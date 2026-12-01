@@ -3902,6 +3902,17 @@ abstract final class LocaleKeys {
   static const providerApikeyPricingLink = 'provider.apikey_pricing_link';
   static const providerApikeyNote = 'provider.apikey_note';
   static const providerDescriptionApikey = 'provider.description_apikey';
+  static const providerNoonooCategory = 'provider.noonoo_category';
+  static const providerNoonooTitle = 'provider.noonoo_title';
+  static const providerNoonooSummary = 'provider.noonoo_summary';
+  static const providerNoonooListTagline = 'provider.noonoo_list_tagline';
+  static const providerNoonooModels = 'provider.noonoo_models';
+  static const providerNoonooSetupTitle = 'provider.noonoo_setup_title';
+  static const providerNoonooSetup = 'provider.noonoo_setup';
+  static const providerNoonooLink = 'provider.noonoo_link';
+  static const providerNoonooPricingLink = 'provider.noonoo_pricing_link';
+  static const providerNoonooNote = 'provider.noonoo_note';
+  static const providerDescriptionNoonoo = 'provider.description_noonoo';
   static const providerApi88DeepseekDiscount =
       'provider.api88_deepseek_discount';
   static const providerApi88DeepseekDetail = 'provider.api88_deepseek_detail';

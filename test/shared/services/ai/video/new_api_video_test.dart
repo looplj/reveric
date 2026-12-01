@@ -139,6 +139,7 @@ void main() {
     'api88',
     'ooki',
     'apikey',
+    'noonoo',
     'infistar',
     'token91',
     'future_new_api',
@@ -155,7 +156,12 @@ void main() {
         '$type $model uses the shared submit, query and content contract',
         () async {
           final config = provider(type);
-          expect(config.supportedModelKinds, AiModelKind.values.toSet());
+          expect(config.supportedModelKinds, {
+            AiModelKind.chat,
+            AiModelKind.image,
+            AiModelKind.video,
+            AiModelKind.audio,
+          });
           final channel = lookupVideoChannelModel(type, model)!;
           final base = config.effectiveBaseUrl;
           final transport = MockClient((req) async {

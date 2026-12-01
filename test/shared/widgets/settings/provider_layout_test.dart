@@ -273,6 +273,7 @@ void main() {
   }
   for (final (type, baseUrl) in [
     ('apikey', 'https://api.apikey.fan/v1'),
+    ('noonoo', 'https://api.noonoo.ai/v1'),
     ('infistar', 'https://infistar.cc/v1'),
   ]) {
     for (final platform in [
@@ -330,11 +331,11 @@ void main() {
             await tester.pumpAndSettle();
             expect(
               draft.name,
-              type == 'apikey'
-                  ? 'APIKEY.FAN'
-                  : locale.languageCode == 'zh'
-                  ? '无限星河'
-                  : 'Infistar',
+              switch (type) {
+                'apikey' => 'APIKEY.FAN',
+                'noonoo' => 'noonoo.ai',
+                _ => locale.languageCode == 'zh' ? '无限星河' : 'Infistar',
+              },
             );
             expect(draft.effectiveBaseUrl, baseUrl);
             expect(draft.supportedModelKinds, {
@@ -347,10 +348,16 @@ void main() {
             final types = providerTypePickerTypes();
             expect(
               types.indexOf(type),
-              types.indexOf(type == 'apikey' ? 'api88' : 'token91') + 1,
+              types.indexOf(switch (type) {
+                    'apikey' => 'api88',
+                    'noonoo' => 'token91',
+                    _ => 'noonoo',
+                  }) +
+                  1,
             );
             if (type == 'infistar') {
               expect(types.indexOf('token91'), types.indexOf('apikey') + 1);
+              expect(types.indexOf('noonoo'), types.indexOf('token91') + 1);
               expect(types.indexOf('ooki'), types.indexOf('infistar') + 1);
             }
             expect(find.text('Claude · GPT · Gemini'), findsOneWidget);
@@ -363,9 +370,11 @@ void main() {
             }
             expect(launched, [
               providerChannelUrls[type],
-              type == 'apikey'
-                  ? 'https://apikey.fun/pricing?aff=axonhub'
-                  : 'https://infistar.cc/pricing?aff=FQHYXMMS&ref_source=link',
+              switch (type) {
+                'apikey' => 'https://apikey.fun/pricing?aff=axonhub',
+                'noonoo' => 'https://noonoo.ai/?aff=Y3u6#pricing',
+                _ => 'https://infistar.cc/pricing?aff=FQHYXMMS&ref_source=link',
+              },
             ]);
             expect(
               outbox.events,

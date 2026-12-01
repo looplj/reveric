@@ -72,6 +72,10 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       run: seedDefaultApikeyProvider,
     ),
     AppInitializationTask(
+      id: 'default_noonoo_provider_v1',
+      run: seedDefaultNoonooProvider,
+    ),
+    AppInitializationTask(
       id: 'default_global_agents_v1',
       run: seedDefaultGlobalAgents,
     ),

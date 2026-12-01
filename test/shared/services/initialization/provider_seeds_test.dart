@@ -108,10 +108,10 @@ void main() {
       aiProviderBuiltinById('api88')!,
     ]);
     expect(ordered.map((p) => p.id), [
-      'metaso',
       'api88',
       'token91',
       'apikey',
+      'metaso',
       'deepseek',
     ]);
     await database.aiProviderDao.upsert(
@@ -157,7 +157,7 @@ void main() {
       aiProviderBuiltinById('metaso')!,
       aiProviderBuiltinById('api88')!,
     ]);
-    expect(ordered.map((p) => p.id), ['metaso', 'api88', 'apikey', 'deepseek']);
+    expect(ordered.map((p) => p.id), ['api88', 'apikey', 'metaso', 'deepseek']);
     await database.aiProviderDao.upsert(
       provider.copyWith(
         apiKey: 'user-key',
@@ -176,6 +176,67 @@ void main() {
     expect(await database.aiProviderDao.getById('apikey'), isNull);
     expect(await database.aiProviderDao.getAllIncludingDeleted(), hasLength(1));
   });
+
+  test(
+    'noonoo.ai seed preserves edits and deletion and follows APIKEY',
+    () async {
+      final tasks = defaultAppInitializationTasks()
+          .where((task) => task.id == 'default_noonoo_provider_v1')
+          .toList();
+      expect(tasks, hasLength(1));
+      await ensureAppInitializationTasks(database: database, tasks: tasks);
+      final provider = (await database.aiProviderDao.getById('noonoo'))!;
+      expect(provider.type, 'noonoo');
+      expect(provider.name, 'noonoo.ai');
+      expect(provider.enabled, false);
+      expect(provider.apiKey, isEmpty);
+      expect(provider.models, isEmpty);
+      expect(provider.canDelete, true);
+      expect(provider.supportedModelKinds, {
+        AiModelKind.chat,
+        AiModelKind.image,
+        AiModelKind.video,
+        AiModelKind.audio,
+      });
+      expect(provider.effectiveBaseUrl, 'https://api.noonoo.ai/v1');
+      final ordered = AiSettings.mergeWithRequiredProviders([
+        provider,
+        aiProviderBuiltinById('deepseek')!,
+        aiProviderBuiltinById('apikey')!,
+        aiProviderBuiltinById('token91')!,
+        aiProviderBuiltinById('metaso')!,
+        aiProviderBuiltinById('api88')!,
+      ]);
+      expect(ordered.map((p) => p.id), [
+        'api88',
+        'token91',
+        'apikey',
+        'noonoo',
+        'metaso',
+        'deepseek',
+      ]);
+      await database.aiProviderDao.upsert(
+        provider.copyWith(
+          apiKey: 'user-key',
+          models: ['claude-sonnet-4-6'],
+          enabled: true,
+        ),
+      );
+      await seedDefaultNoonooProvider(database);
+      final edited = (await database.aiProviderDao.getById('noonoo'))!;
+      expect(edited.apiKey, 'user-key');
+      expect(edited.models, ['claude-sonnet-4-6']);
+      expect(edited.enabled, true);
+      await database.aiProviderDao.softDelete('noonoo');
+      await seedDefaultNoonooProvider(database);
+      await ensureAppInitializationTasks(database: database, tasks: tasks);
+      expect(await database.aiProviderDao.getById('noonoo'), isNull);
+      expect(
+        await database.aiProviderDao.getAllIncludingDeleted(),
+        hasLength(1),
+      );
+    },
+  );
 
   test(
     'METASO seed supplies video models once and preserves user configuration',
