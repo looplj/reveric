@@ -94,7 +94,7 @@ void main() {
     Future<http.Response> Function(http.Request)? download,
     Future<void> Function(String, String, String)? beforeCreate,
     Future<void> Function(GenerationTask)? beforeSubmit,
-    Future<void> Function(GenerationTask)? onGenerationAttempt,
+    MediaGenerationReporter? onGenerationEvent,
     Future<void> Function()? recoverSources,
     DateTime Function()? now,
     bool useDefaultDownloadTransport = false,
@@ -102,7 +102,7 @@ void main() {
     final service = VideoTaskService(
       beforeCreate: beforeCreate,
       beforeSubmit: beforeSubmit,
-      onGenerationAttempt: onGenerationAttempt,
+      onGenerationEvent: onGenerationEvent,
       now: now,
       recoverSources: recoverSources,
       probeResult: (_) async {
@@ -187,7 +187,7 @@ void main() {
       final tasks = make(
         respond: (_) async =>
             http.Response('{"error":{"message":"Rejected"}}', 400),
-        onGenerationAttempt: reporter.onMediaGenerationAttempt,
+        onGenerationEvent: reporter.onMediaGenerationEvent,
       );
       final id = await tasks.create(
         providerId: provider.id,
@@ -224,6 +224,40 @@ void main() {
       expect(posts, 2);
       await outbox.flush();
       expect(sent, hasLength(1));
+    },
+  );
+
+  test(
+    'video polling after restart records the confirmed supplier failure',
+    () async {
+      final events = <MediaGenerationEvent>[];
+      Future<void> report(GenerationTask _, MediaGenerationEvent event) async =>
+          events.add(event);
+      final first = make(onGenerationEvent: report);
+      final id = await first.create(
+        providerId: provider.id,
+        novelId: 'work',
+        sourceType: 'production_clip',
+        sourceId: 'clip',
+        request: request,
+      );
+      await first.submit(id);
+      first.dispose();
+      final recovered = make(
+        onGenerationEvent: report,
+        respond: (_) async => http.Response('{"status":"failed"}', 200),
+      );
+      await recovered.refresh(id);
+      expect(
+        (await recovered.getTask(id))!.status,
+        GenerationTaskStatus.failed,
+      );
+      expect(posts, 1);
+      expect(events, [
+        MediaGenerationEvent.attempted,
+        MediaGenerationEvent.accepted,
+        MediaGenerationEvent.failed,
+      ]);
     },
   );
 
@@ -2400,7 +2434,24 @@ void main() {
   test(
     'probe failure retains downloaded result and retries registration offline',
     () async {
-      final service = make();
+      SharedPreferences.setMockInitialValues({'device_id': 'test-device'});
+      final client = MockClient(
+        (_) async => throw StateError('Unexpected flush'),
+      );
+      final outbox = AnonymousOutboxService(
+        database: db,
+        httpClient: client,
+        getBaseUrl: () => null,
+        getEnabled: () => true,
+        autoFlush: false,
+      );
+      addTearDown(client.close);
+      addTearDown(outbox.dispose);
+      final reporter = TraceReporterService(
+        deviceIdService: DeviceIdService(),
+        outbox: outbox,
+      );
+      final service = make(onGenerationEvent: reporter.onMediaGenerationEvent);
       final id = await service.create(
         id: 'probe-retry',
         providerId: provider.id,
@@ -2426,6 +2477,27 @@ void main() {
       expect(asset.durationMs, 5000);
       expect(posts, 1);
       expect(queries, 1);
+      final rows = await db.select(db.anonymousOutboxEvents).get();
+      final payloads = rows
+          .map((row) => jsonDecode(row.payloadJson) as Map<String, dynamic>)
+          .toList();
+      expect(payloads.map((event) => event['event_type']), [
+        'media_generation_attempted',
+        'media_generation_accepted',
+        'media_generation_finished',
+        'media_generation_save_failed',
+        'media_generation_saved',
+      ]);
+      expect(
+        payloads.map((event) => event['session_id']).toSet(),
+        hasLength(1),
+      );
+      expect(rows.map((row) => row.eventId).toSet(), hasLength(5));
+      expect(jsonDecode(payloads[2]['message'] as String), {
+        'media_kind': 'video',
+        'provider_type': provider.type,
+        'outcome': 'succeeded',
+      });
     },
   );
 

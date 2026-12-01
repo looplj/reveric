@@ -73,7 +73,7 @@ void main() {
     ProductionImageInvoke invoke, {
     Future<AiImageGenerationResult> Function(AiProvider, app.GenerationTask)?
     fetch,
-    Future<void> Function(app.GenerationTask)? onGenerationAttempt,
+    MediaGenerationReporter? onGenerationEvent,
     Future<String?> Function(app.GenerationTask)? sourceName,
   }) {
     final result = results();
@@ -86,7 +86,7 @@ void main() {
       beforeSubmit: result.beforeSubmit,
       recoverSources: result.recover,
       fetchResult: fetch ?? (_, _) => throw StateError('Must not fetch'),
-      onGenerationAttempt: onGenerationAttempt,
+      onGenerationEvent: onGenerationEvent,
       sourceName: sourceName,
     );
   }
@@ -227,7 +227,7 @@ void main() {
       final service = jobs((_, _, _, _, _, _) async {
         submissions++;
         throw StateError('Provider denied generation');
-      }, onGenerationAttempt: reporter.onMediaGenerationAttempt);
+      }, onGenerationEvent: reporter.onMediaGenerationEvent);
       addTearDown(service.shutdown);
       final preview = await ProductionImageGenerateOrchestrator().preview(
         canvas,
@@ -262,6 +262,29 @@ void main() {
       });
     },
   );
+
+  test('image polling records the confirmed supplier failure', () async {
+    final events = <MediaGenerationEvent>[];
+    final service = jobs((_, _, _, onSubmitted, _, _) async {
+      await onSubmitted(ProviderSubmitted('private-remote-task-id'));
+      await onSubmitted(
+        ProviderSubmitted('private-remote-task-id', state: {'poll': 1}),
+      );
+      throw const AiImageTerminalException('Rejected output', status: 'failed');
+    }, onGenerationEvent: (_, event) async => events.add(event));
+    addTearDown(service.shutdown);
+    final preview = await ProductionImageGenerateOrchestrator().preview(
+      canvas,
+      node.id,
+    );
+    final id = await submit(service, preview);
+    expect((await service.requireRun(id)).status, GenerationTaskStatus.failed);
+    expect(events, [
+      MediaGenerationEvent.attempted,
+      MediaGenerationEvent.accepted,
+      MediaGenerationEvent.failed,
+    ]);
+  });
 
   testWidgets(
     'candidate grid shows all four and selects the third without generation',
@@ -330,6 +353,7 @@ void main() {
         for (var i = 0; i < 4; i++) 'https://images.example/$i.png',
       ];
       var generations = 0;
+      final events = <MediaGenerationEvent>[];
       final service = jobs(
         (taskId, provider, _, _, onOutputs, cancellation) async {
           generations++;
@@ -354,6 +378,7 @@ void main() {
               ),
           ]);
         },
+        onGenerationEvent: (_, event) async => events.add(event),
       );
       final preview = await ProductionImageGenerateOrchestrator().preview(
         canvas,
@@ -369,6 +394,13 @@ void main() {
       expect(task.status, GenerationTaskStatus.completed);
       expect(task.resultAssetIds, hasLength(4));
       expect(generations, 1);
+      expect(events, [
+        MediaGenerationEvent.attempted,
+        MediaGenerationEvent.accepted,
+        MediaGenerationEvent.succeeded,
+        MediaGenerationEvent.save_failed,
+        MediaGenerationEvent.saved,
+      ]);
       service.dispose();
     },
   );

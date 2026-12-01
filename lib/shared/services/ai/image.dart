@@ -311,6 +311,7 @@ class AiImageFetchException extends AiImageGenerationException {
     this.urls = const [],
     this.providerOutputs = const [],
     this.providerState,
+    this.providerSucceeded = false,
     super.debugMessage,
   });
 
@@ -319,6 +320,7 @@ class AiImageFetchException extends AiImageGenerationException {
   final List<String> urls;
   final List<ProviderOutput> providerOutputs;
   final Map<String, dynamic>? providerState;
+  final bool providerSucceeded;
 }
 
 class AiImageGenerationResult {
@@ -1064,6 +1066,7 @@ class AiImageGenerationService {
           providerOutputs: outputs.hasGrid(confirmed)
               ? const []
               : confirmed.outputs,
+          providerSucceeded: true,
           debugMessage: error.debugMessage,
         );
       } catch (error) {
@@ -1080,6 +1083,7 @@ class AiImageGenerationService {
                     .toList(),
           providerTaskId: remoteId,
           providerState: state,
+          providerSucceeded: true,
           debugMessage: '$error',
         );
       }

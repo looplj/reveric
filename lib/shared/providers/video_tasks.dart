@@ -107,9 +107,9 @@ final videoTaskServiceProvider = FutureProvider<VideoTaskService>((ref) async {
     beforeSubmit: results.beforeSubmit,
     recoverSources: results.recover,
     sourceName: results.sourceName,
-    onGenerationAttempt: ref
+    onGenerationEvent: ref
         .watch(traceReporterServiceProvider)
-        .onMediaGenerationAttempt,
+        .onMediaGenerationEvent,
     database: database,
     probeResult: ref.watch(mediaServiceProvider).probe,
     rootDirectory: root,

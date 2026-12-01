@@ -52,6 +52,8 @@ import 'minimax.dart';
 import 'openrouter.dart';
 import 'purefox.dart';
 import '../new_api.dart';
+import '../trace_reporter_service.dart'
+    show MediaGenerationEvent, MediaGenerationReporter;
 import 'reference_storage_service.dart';
 import '../../../models/video/capabilities.dart';
 import 'wan.dart';
@@ -84,7 +86,7 @@ class VideoTaskService {
     this.beforeSubmit,
     this.recoverSources,
     this.sourceName,
-    this.onGenerationAttempt,
+    this.onGenerationEvent,
     http.Client Function(AiProvider)? providerTransport,
     http.Client Function(AiProvider)? downloadTransport,
     DateTime Function()? now,
@@ -102,7 +104,7 @@ class VideoTaskService {
   beforeCreate;
   final Future<void> Function(GenerationTask task)? beforeSubmit;
   final Future<void> Function()? recoverSources;
-  final Future<void> Function(GenerationTask task)? onGenerationAttempt;
+  final MediaGenerationReporter? onGenerationEvent;
 
   /// 结果入库时的资产名（不含扩展名）；为 null 或返回 null 时用任务 id。
   final Future<String?> Function(GenerationTask task)? sourceName;
@@ -463,7 +465,10 @@ class VideoTaskService {
     _requireActive();
     final preparedTask = await _task(id);
     if (reportAttempt && preparedTask.status == GenerationTaskStatus.prepared) {
-      await onGenerationAttempt?.call(preparedTask);
+      await onGenerationEvent?.call(
+        preparedTask,
+        MediaGenerationEvent.attempted,
+      );
     }
     if (await _cancelUnsubmitted(preparedTask)) {
       return;
@@ -597,7 +602,7 @@ class VideoTaskService {
           current.status == GenerationTaskStatus.action_required ||
           current.cancelRequestedAt != null ||
           _disposed;
-      await database.generationTaskDao.transition(
+      final recorded = await database.generationTaskDao.transition(
         id,
         {GenerationTaskStatus.submitting, GenerationTaskStatus.action_required},
         GenerationTasksCompanion(
@@ -623,6 +628,9 @@ class VideoTaskService {
               : const Value(null),
         ),
       );
+      if (recorded) {
+        await onGenerationEvent?.call(current, MediaGenerationEvent.accepted);
+      }
     });
   }
 
@@ -909,6 +917,7 @@ class VideoTaskService {
             throw const VideoException(VideoErrorCode.invalid_response);
           }
           final output = result.outputs.single as ProviderUrlOutput;
+          await onGenerationEvent?.call(task, MediaGenerationEvent.succeeded);
           if (!await database.generationTaskDao.transition(
             task.id,
             {task.status},
@@ -927,6 +936,7 @@ class VideoTaskService {
           // 鉴权头只随本次查询结果在内存中使用；重试时重新查询获取。
           await _save(task, Uri.parse(output.url), provider, output.headers);
         case ProviderFailed():
+          await onGenerationEvent?.call(task, MediaGenerationEvent.failed);
           await _status(
             task,
             GenerationTaskStatus.failed,
@@ -935,6 +945,12 @@ class VideoTaskService {
             detail: result.error.detail,
           );
         case ProviderStopped():
+          await onGenerationEvent?.call(
+            task,
+            result.cancelled
+                ? MediaGenerationEvent.cancelled
+                : MediaGenerationEvent.expired,
+          );
           await _status(
             task,
             result.cancelled
@@ -959,6 +975,10 @@ class VideoTaskService {
         if (downloading) {
           final current = await _task(id);
           if (current.status == GenerationTaskStatus.saving) {
+            await onGenerationEvent?.call(
+              current,
+              MediaGenerationEvent.save_failed,
+            );
             await _status(
               current,
               GenerationTaskStatus.saving,
@@ -1117,39 +1137,46 @@ class VideoTaskService {
           throw const MediaException(MediaFailure.invalid_media);
         }
         final title = await sourceName?.call(task);
-        await database.generationTaskDao.registerResult(
-          task.id,
-          AssetsCompanion.insert(
-            id: buildRandomId('ast', length: 12),
-            type: 'video',
-            purpose: AssetPurpose.production_generated.value,
-            name: Value(
-              await database.assetDao.uniqueName(
-                task.novelId,
-                'video',
-                title == null ? task.id : '$title.mp4',
-              ),
+        final asset = AssetsCompanion.insert(
+          id: buildRandomId('ast', length: 12),
+          type: 'video',
+          purpose: AssetPurpose.production_generated.value,
+          name: Value(
+            await database.assetDao.uniqueName(
+              task.novelId,
+              'video',
+              title == null ? task.id : '$title.mp4',
             ),
-            novelId: Value(task.novelId),
-            source: const Value('generated'),
-            path: Value(relative),
-            content: Value(
-              VideoAssetContent(
-                mimeType: 'video/mp4',
-                bytes: await file.length(),
-                width: media.width,
-                height: media.height,
-                durationMs: media.duration.inMilliseconds,
-              ),
+          ),
+          novelId: Value(task.novelId),
+          source: const Value('generated'),
+          path: Value(relative),
+          content: Value(
+            VideoAssetContent(
+              mimeType: 'video/mp4',
+              bytes: await file.length(),
+              width: media.width,
+              height: media.height,
+              durationMs: media.duration.inMilliseconds,
             ),
           ),
         );
+        await database.transaction(() async {
+          final assetId = await database.generationTaskDao.registerResult(
+            task.id,
+            asset,
+          );
+          if (assetId != null) {
+            await onGenerationEvent?.call(task, MediaGenerationEvent.saved);
+          }
+        });
       } catch (error, stack) {
         _log.error(
           'result asset registration failed id=${task.id}',
           error: error,
           stackTrace: stack,
         );
+        await onGenerationEvent?.call(task, MediaGenerationEvent.save_failed);
         await database.generationTaskDao.transition(
           task.id,
           {GenerationTaskStatus.saving},

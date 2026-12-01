@@ -34,6 +34,8 @@ import '../ai/image/output.dart';
 import '../ai/image/staging.dart';
 import '../../models/generation/provider_result.dart';
 import '../ai/media_diagnostics.dart';
+import '../ai/trace_reporter_service.dart'
+    show MediaGenerationEvent, MediaGenerationReporter;
 import '../image_library_service.dart';
 import '../storyboard/service.dart';
 import 'image_generate_orchestrator.dart';
@@ -51,7 +53,7 @@ class ImageTaskService {
     this.sourceName,
     this.fetchResult,
     this.pluginHost,
-    this.onGenerationAttempt,
+    this.onGenerationEvent,
   });
   final PluginHostService? pluginHost;
   final AppDatabase database;
@@ -61,7 +63,7 @@ class ImageTaskService {
   beforeCreate;
   final Future<void> Function(GenerationTask task) beforeSubmit;
   final Future<void> Function() recoverSources;
-  final Future<void> Function(GenerationTask task)? onGenerationAttempt;
+  final MediaGenerationReporter? onGenerationEvent;
 
   /// 结果入库时的资产名（不含扩展名）；为 null 或返回 null 时用文件名。
   final Future<String?> Function(GenerationTask task)? sourceName;
@@ -122,6 +124,7 @@ class ImageTaskService {
           existing: row.imageOutputs?.items,
         );
         if (staged.outputs != null) {
+          await _reportGenerationSucceeded(row);
           await _stageReceipt(row.id, staged.outputs!);
           row = await requireRun(row.id);
         } else if (staged.hasUnconfirmed &&
@@ -316,7 +319,7 @@ class ImageTaskService {
       await onPrepared?.call(id);
       _requireActive();
       final prepared = await requireRun(id);
-      await onGenerationAttempt?.call(prepared);
+      await onGenerationEvent?.call(prepared, MediaGenerationEvent.attempted);
       if (prepared.cancelRequestedAt != null ||
           prepared.status == GenerationTaskStatus.cancelled) {
         await database.generationTaskDao.transition(
@@ -408,7 +411,7 @@ class ImageTaskService {
       final stoppedLocally =
           task.status == GenerationTaskStatus.cancelled &&
           task.errorCode == 'local_wait_cancelled';
-      await database.generationTaskDao.transition(
+      final recorded = await database.generationTaskDao.transition(
         id,
         {
           GenerationTaskStatus.running,
@@ -423,6 +426,9 @@ class ImageTaskService {
               : const Value.absent(),
         ),
       );
+      if (recorded && task.providerTaskId == null) {
+        await onGenerationEvent?.call(task, MediaGenerationEvent.accepted);
+      }
     });
   }
 
@@ -446,6 +452,7 @@ class ImageTaskService {
     if (previous != null && previous.length != result.outputs.length) {
       throw const StoryboardException('invalid_result');
     }
+    await _reportGenerationSucceeded(task);
     final receipt = <ImageTaskOutput>[];
     for (final (index, output) in result.outputs.indexed) {
       final existing = previous == null ? null : previous[index];
@@ -582,6 +589,7 @@ class ImageTaskService {
         throw AiImageFetchException(
           tr(LocaleKeys.aiImageCandidatesFetchFailed),
           providerTaskId: task.providerTaskId,
+          providerSucceeded: true,
           debugMessage: 'Candidate staging failed: $error',
         );
       }
@@ -599,6 +607,9 @@ class ImageTaskService {
         ) ==
         true) {
       return;
+    }
+    if (result.localFilePath != null) {
+      await _reportGenerationSucceeded(persisted);
     }
     if (result.additionalImages.isEmpty) {
       final path = result.localFilePath;
@@ -658,6 +669,17 @@ class ImageTaskService {
         imageOutputs: Value(ImageTaskOutputs(outputs)),
       ),
     );
+  }
+
+  Future<void> _reportGenerationSucceeded(GenerationTask task) async {
+    if (task.imageOutputs != null || task.path != null) {
+      return;
+    }
+    // Synchronous providers return outputs in place of a submission receipt.
+    if (task.providerTaskId == null) {
+      await onGenerationEvent?.call(task, MediaGenerationEvent.accepted);
+    }
+    await onGenerationEvent?.call(task, MediaGenerationEvent.succeeded);
   }
 
   Future<void> recordOutput(String id, String path, String hash) async {
@@ -878,6 +900,24 @@ class ImageTaskService {
     }.contains(task.status)) {
       return;
     }
+    try {
+      if (!await _registerOutput(task)) {
+        return;
+      }
+    } catch (_) {
+      if (task.imageOutputs != null || task.path != null) {
+        await onGenerationEvent?.call(task, MediaGenerationEvent.save_failed);
+      }
+      rethrow;
+    }
+    await _cleanupRegistered(id);
+    if (!_disposed) {
+      await recoverSources();
+    }
+  }
+
+  Future<bool> _registerOutput(GenerationTask task) async {
+    final id = task.id;
     if (task.imageOutputs != null) {
       final outputs = task.imageOutputs!.items;
       for (final output in outputs) {
@@ -904,35 +944,33 @@ class ImageTaskService {
       }
       // 先读来源标题，避免持有任务库事务时等待作品库。
       final title = await sourceName?.call(task);
-      await database.generationTaskDao.completeImageResults(id, () async {
-        final assets = <AssetRow>[];
-        for (final (index, output) in outputs.indexed) {
-          if (output.assetId != null) {
-            assets.add((await database.assetDao.getAsset(output.assetId!))!);
-            continue;
-          }
-          assets.add(
-            await images.importGenerated(
-              AiImageGenerationResult(
-                localFilePath: RevericPaths.resolveStored(output.path),
+      return _registerWithTelemetry(
+        task,
+        () => database.generationTaskDao.completeImageResults(id, () async {
+          final assets = <AssetRow>[];
+          for (final (index, output) in outputs.indexed) {
+            if (output.assetId != null) {
+              assets.add((await database.assetDao.getAsset(output.assetId!))!);
+              continue;
+            }
+            assets.add(
+              await images.importGenerated(
+                AiImageGenerationResult(
+                  localFilePath: RevericPaths.resolveStored(output.path),
+                ),
+                novelId: task.novelId,
+                purpose: AssetPurpose.production_generated,
+                name: title == null
+                    ? null
+                    : '$title-${index + 1}${p.extension(output.path!)}',
+                prompt: task.imageRequest.prompt,
+                model: task.modelId,
               ),
-              novelId: task.novelId,
-              purpose: AssetPurpose.production_generated,
-              name: title == null
-                  ? null
-                  : '$title-${index + 1}${p.extension(output.path!)}',
-              prompt: task.imageRequest.prompt,
-              model: task.modelId,
-            ),
-          );
-        }
-        return assets;
-      });
-      await _cleanupRegistered(id);
-      if (!_disposed) {
-        await recoverSources();
-      }
-      return;
+            );
+          }
+          return assets;
+        }),
+      );
     }
     if (task.path == null ||
         task.outputHash == null ||
@@ -946,27 +984,37 @@ class ImageTaskService {
       throw const StoryboardException('invalid_result');
     }
     if (_disposed) {
-      return;
+      return false;
     }
     final title = await sourceName?.call(task);
-    await database.generationTaskDao.completeResult(
-      id,
-      () => images.importGenerated(
-        AiImageGenerationResult(
-          localFilePath: RevericPaths.resolveStored(task.path),
+    return _registerWithTelemetry(
+      task,
+      () => database.generationTaskDao.completeResult(
+        id,
+        () => images.importGenerated(
+          AiImageGenerationResult(
+            localFilePath: RevericPaths.resolveStored(task.path),
+          ),
+          novelId: task.novelId,
+          name: title == null ? null : '$title${p.extension(task.path!)}',
+          prompt: task.imageRequest.prompt,
+          model: task.modelId,
+          purpose: AssetPurpose.production_generated,
         ),
-        novelId: task.novelId,
-        name: title == null ? null : '$title${p.extension(task.path!)}',
-        prompt: task.imageRequest.prompt,
-        model: task.modelId,
-        purpose: AssetPurpose.production_generated,
       ),
     );
-    await _cleanupRegistered(id);
-    if (!_disposed) {
-      await recoverSources();
-    }
   }
+
+  Future<bool> _registerWithTelemetry(
+    GenerationTask task,
+    Future<String?> Function() register,
+  ) => database.transaction(() async {
+    if (await register() == null) {
+      return false;
+    }
+    await onGenerationEvent?.call(task, MediaGenerationEvent.saved);
+    return true;
+  });
 
   Future<void> _cleanupRegistered(String id) async {
     try {
@@ -1052,6 +1100,15 @@ class ImageTaskService {
       return;
     }
     if (error is AiImageTerminalException) {
+      final outcome = switch (error.status) {
+        'failed' => MediaGenerationEvent.failed,
+        'cancelled' => MediaGenerationEvent.cancelled,
+        'expired' => MediaGenerationEvent.expired,
+        _ => null,
+      };
+      if (outcome != null) {
+        await onGenerationEvent?.call(task, outcome);
+      }
       await database.generationTaskDao.transition(
         id,
         {task.status},
@@ -1072,6 +1129,20 @@ class ImageTaskService {
     final fetch = task.path == null && error is AiImageFetchException
         ? error
         : null;
+    final receivedOutputs =
+        fetch != null &&
+        (fetch.providerSucceeded ||
+            fetch.url != null ||
+            fetch.urls.isNotEmpty ||
+            fetch.providerOutputs.isNotEmpty);
+    if (receivedOutputs) {
+      await _reportGenerationSucceeded(task);
+    } else if (fetch?.providerTaskId != null && task.providerTaskId == null) {
+      await onGenerationEvent?.call(task, MediaGenerationEvent.accepted);
+    }
+    if (receivedOutputs || task.imageOutputs != null || task.path != null) {
+      await onGenerationEvent?.call(task, MediaGenerationEvent.save_failed);
+    }
     await database.generationTaskDao.transition(
       id,
       {task.status},

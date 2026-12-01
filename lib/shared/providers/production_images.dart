@@ -111,9 +111,9 @@ final imageTaskServiceProvider = Provider<ImageTaskService>((ref) {
     beforeSubmit: results.beforeSubmit,
     recoverSources: results.recover,
     sourceName: results.sourceName,
-    onGenerationAttempt: ref
+    onGenerationEvent: ref
         .watch(traceReporterServiceProvider)
-        .onMediaGenerationAttempt,
+        .onMediaGenerationEvent,
   );
   ref.onDispose(service.dispose);
   return service;
