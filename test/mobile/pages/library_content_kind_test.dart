@@ -239,6 +239,13 @@ void main() {
       expect(_inGrid('Novel 0'), findsWidgets);
       expect(find.byTooltip('Drafts'), findsOneWidget);
 
+      await tester.tap(find.byTooltip('New').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Import TXT'), findsOneWidget);
+      expect(find.text('Distill Novel'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Distill Novel'))).pop();
+      await tester.pumpAndSettle();
+
       await pumpPage(contentKindScreenplay);
       await _capture(tester, 'screenplays');
       expect(find.textContaining('Novel '), findsNothing);
@@ -250,6 +257,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Quick Start'), findsNothing);
       expect(find.text('Import TXT'), findsNothing);
+      expect(find.text('Distill Novel'), findsNothing);
       expect(find.text('Import Screenplay'), findsOneWidget);
       await tester.tap(find.text('New Screenplay'));
       await tester.pumpAndSettle();

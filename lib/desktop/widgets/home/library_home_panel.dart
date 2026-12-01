@@ -41,6 +41,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
     required this.novelsAsync,
     required this.headerGestureExclusionKey,
     required this.onQuickStart,
+    this.onDistill,
     required this.onCreateNovel,
     required this.onImportNovel,
     required this.onImportScreenplay,
@@ -60,6 +61,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
   final AsyncValue<List<Novel>> novelsAsync;
   final GlobalKey headerGestureExclusionKey;
   final VoidCallback onQuickStart;
+  final VoidCallback? onDistill;
 
   /// 新建本库类型的作品。
   final VoidCallback onCreateNovel;
@@ -152,6 +154,9 @@ class HomeLibraryPanel extends HookConsumerWidget {
                       // 快速开书只落在小说库。剧本库导入走 AI 改编，画布库导入画布包。
                       onQuickStart: contentKind == contentKindNovel
                           ? onQuickStart
+                          : null,
+                      onDistill: contentKind == contentKindNovel
+                          ? onDistill
                           : null,
                       onCreateNovel: onCreateNovel,
                       createLabel: context.t(

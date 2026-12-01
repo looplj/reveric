@@ -162,11 +162,13 @@ class MobileNovelEditorPage extends HookConsumerWidget {
     super.key,
     required this.novel,
     this.initialChatKickoffPrompt,
+    this.initialChatKickoffTitle,
     this.openChatOnEntry = false,
   });
 
   final Novel novel;
   final String? initialChatKickoffPrompt;
+  final String? initialChatKickoffTitle;
 
   /// 新建小说进入时打开全屏聊天，等待用户输入，不自动发送消息。
   final bool openChatOnEntry;
@@ -207,7 +209,8 @@ class MobileNovelEditorPage extends HookConsumerWidget {
     final path = databasePath.value;
     final kickoffPrompt = initialChatKickoffPrompt?.trim();
     final hasKickoff = kickoffPrompt != null && kickoffPrompt.isNotEmpty;
-    final kickoffLabel = context.t(LocaleKeys.libraryQuickStart);
+    final kickoffLabel =
+        initialChatKickoffTitle ?? context.t(LocaleKeys.libraryQuickStart);
     useEffect(() {
       if (path == null || (!openChatOnEntry && !hasKickoff)) {
         return null;

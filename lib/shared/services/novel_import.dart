@@ -19,6 +19,16 @@ import 'novel_content.dart';
 
 final _log = AppLogger.forModule('Import');
 
+const novelDistillationKickoffPrompt = '''
+请用本次导入的小说正文蒸馏可复用的写作风格，并保存成一个新的全局 AgentSkill。
+
+先找 writing-dna-skill。已安装且可用时直接用 AgentSkill 加载。缺失时，按技能管理指引，通过 Run agent-skills search 搜索技能广场（source=marketplace，query=writing-dna-skill）。选择名称完全匹配的条目，查看技能详情，取得安装确认后安装，并用安装结果里的 call_name 加载技能。若已安装但停用、下载失败或用户取消，说明实际情况并暂停。
+
+用 Read 列出当前作品的 /chapters，按返回的 path 读取章节正文，把小说章节作为分析样本。根据 writing-dna-skill 的方法提炼有文本依据的叙事、语言和结构规则，说明读了哪些章节与实际可分析的范围。仅根据读到的正文下结论，保留原作品内容。
+
+通过 Run agent-skills create 新建风格技能。把可直接执行的写作规则写进 prompt，把需要单独查阅的分析写入 references。避免把人物、情节或长段原文写进可复用规则。如果名称已存在，给新技能名追加序号后重试，保留已有技能。以工具返回的结果为准，告诉我保存到技能库的名称。
+''';
+
 class ParsedNovelImport {
   const ParsedNovelImport({
     required this.suggestedTitle,
@@ -199,39 +209,65 @@ class NovelImportService {
     required String type,
     required List<String> tags,
   }) async {
-    final parsed = await parseTxtFile(filePath);
+    return importParsed(
+      await parseTxtFile(filePath),
+      title: title,
+      description: description,
+      category: category,
+      type: type,
+      tags: tags,
+    );
+  }
+
+  /// 未指定 [title] 时，用文件建议标题导入，重名时给新作品追加序号。
+  Future<NovelImportResult> importParsed(
+    ParsedNovelImport parsed, {
+    String? title,
+    String description = '',
+    String category = '',
+    String type = novelTypeOriginal,
+    List<String> tags = const [],
+  }) async {
     if (parsed.chapters.isEmpty) {
       throw const NovelImportException('TXT 文件未识别到章节，无法导入。');
     }
-    // Check for duplicate title before attempting creation.
-    final existing = await actions.findNovelByTitle(title);
-    if (existing != null) {
-      throw NovelImportException('作品「$title」已存在，请使用不同的名称。');
-    }
+    final preferredTitle = title ?? parsed.suggestedTitle;
     String? novelId;
     try {
       // 章节在作品登记前写入内容库：导入失败时作品不会登记，也不会进回收站。
       var totalWordCount = 0;
-      novelId = await actions.createNovel(
-        title: title,
-        description: description,
-        category: category,
-        type: novelTypes.contains(type) ? type : novelTypeOriginal,
-        tags: tags,
-        setNovelOnboardingEligible: false,
-        populateContent: (contentDatabase) async {
-          final contentService = NovelContentService(
-            contentDatabase,
-            novelActionsService: actions,
+      for (var number = 1; ; number++) {
+        final candidate = number == 1
+            ? preferredTitle
+            : '$preferredTitle ($number)';
+        try {
+          novelId = await actions.createNovel(
+            title: candidate,
+            description: description,
+            category: category,
+            type: novelTypes.contains(type) ? type : novelTypeOriginal,
+            tags: tags,
+            setNovelOnboardingEligible: false,
+            populateContent: (contentDatabase) async {
+              final contentService = NovelContentService(
+                contentDatabase,
+                novelActionsService: actions,
+              );
+              await _chapterImporter(contentService, parsed.chapters);
+              final importedChapters = await contentService.getChapters();
+              totalWordCount = importedChapters.fold<int>(
+                0,
+                (sum, chapter) => sum + chapter.wordCount,
+              );
+            },
           );
-          await _chapterImporter(contentService, parsed.chapters);
-          final importedChapters = await contentService.getChapters();
-          totalWordCount = importedChapters.fold<int>(
-            0,
-            (sum, chapter) => sum + chapter.wordCount,
-          );
-        },
-      );
+          break;
+        } on NovelTitleConflictException {
+          if (title != null) {
+            throw NovelImportException('作品「$title」已存在，请使用不同的名称。');
+          }
+        }
+      }
       await actions.updateNovelWordCount(
         novelId: novelId,
         wordCount: totalWordCount,

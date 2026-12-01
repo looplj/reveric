@@ -603,7 +603,7 @@ class NovelHomePage extends HookConsumerWidget {
       showNovelAdaptationDialog(context, ref, novel);
     }
 
-    Future<void> openImportNovelDialog() async {
+    Future<void> openImportNovelDialog({bool distill = false}) async {
       final file = await openFile(
         acceptedTypeGroups: [
           const XTypeGroup(label: 'text', extensions: ['txt']),
@@ -618,13 +618,13 @@ class NovelHomePage extends HookConsumerWidget {
       final importService = NovelImportService(actions: actions);
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
-      late final ParsedNovelImport parsed;
+      final NovelImportResult? importResult;
       try {
-        parsed = await importService.parseTxtFile(filePath);
+        final parsed = await importService.parseTxtFile(filePath);
+        if (!context.mounted) {
+          return;
+        }
         if (parsed.chapters.isEmpty) {
-          if (!context.mounted) {
-            return;
-          }
           // 提示里带了章节标题的格式要求，多留些时间读完。
           messenger.showSnackBar(
             SnackBar(
@@ -634,43 +634,43 @@ class NovelHomePage extends HookConsumerWidget {
           );
           return;
         }
-      } catch (error) {
-        if (!context.mounted) {
-          return;
-        }
-        messenger.showSnackBar(
-          SnackBar(content: Text(context.t(LocaleKeys.libraryImportTxtFailed))),
-        );
-        return;
-      }
-
-      if (!context.mounted) {
-        return;
-      }
-      final importResult = await showRevericDialog<NovelImportResult>(
-        context: context,
-        builder: (_) => NovelImportDialog(
-          filePath: filePath,
-          parsed: parsed,
-          onSubmit:
-              ({
-                required title,
-                required description,
-                required category,
-                required type,
-                required tags,
-              }) {
-                return importService.importTxt(
+        importResult = distill
+            ? await importService.importParsed(parsed)
+            : await showRevericDialog<NovelImportResult>(
+                context: context,
+                builder: (_) => NovelImportDialog(
                   filePath: filePath,
-                  title: title,
-                  description: description,
-                  category: category,
-                  type: type,
-                  tags: tags,
-                );
-              },
-        ),
-      );
+                  parsed: parsed,
+                  onSubmit:
+                      ({
+                        required title,
+                        required description,
+                        required category,
+                        required type,
+                        required tags,
+                      }) {
+                        return importService.importTxt(
+                          filePath: filePath,
+                          title: title,
+                          description: description,
+                          category: category,
+                          type: type,
+                          tags: tags,
+                        );
+                      },
+                ),
+              );
+      } catch (error, stackTrace) {
+        _log.error('Import novel failed', error: error, stackTrace: stackTrace);
+        if (context.mounted) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(context.t(LocaleKeys.libraryImportTxtFailed)),
+            ),
+          );
+        }
+        return;
+      }
       if (!context.mounted || importResult == null) {
         return;
       }
@@ -688,11 +688,19 @@ class NovelHomePage extends HookConsumerWidget {
         ),
       );
 
+      final importedNovelId = importResult.novelId;
+      final kickoffTitle = distill
+          ? context.t(LocaleKeys.libraryDistill)
+          : null;
       navigator.push(
         MaterialPageRoute(
           builder: (_) => WorkspaceEditorPage(
-            novelId: importResult.novelId,
+            novelId: importedNovelId,
             openChatOnEntry: true,
+            initialChatKickoffPrompt: distill
+                ? novelDistillationKickoffPrompt
+                : null,
+            initialChatKickoffTitle: kickoffTitle,
           ),
         ),
       );
@@ -1037,6 +1045,7 @@ class NovelHomePage extends HookConsumerWidget {
         novelsAsync: novelsAsync,
         headerGestureExclusionKey: greetingHeaderKeys[contentKind]!,
         onQuickStart: quickStartNovel,
+        onDistill: () => openImportNovelDialog(distill: true),
         onCreateNovel: () => openCreateNovelDialog(contentKind),
         onImportNovel: contentKind == contentKindCanvas
             ? () => importCanvasFromShelf(context)

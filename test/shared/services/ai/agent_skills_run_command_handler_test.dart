@@ -13,12 +13,15 @@ import 'package:reveric/shared/app_config.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter/services.dart' show AssetBundle, MethodChannel;
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/marketplace_agent_skill.dart';
 import 'package:reveric/shared/models/novel_agent_skill.dart';
 import 'package:reveric/shared/providers/agent_skill_catalog_providers.dart';
 import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
@@ -213,14 +216,119 @@ void main() {
     final combined = await handler.run({'action': 'search'});
     expect(combined['ok'], isTrue);
     expect(combined['entries'], hasLength(1));
-    expect(combined['unavailable_sources'], ['marketplace']);
-    final market = await handler.run({
-      'action': 'search',
-      'source': 'marketplace',
-    });
-    expect(market['ok'], isFalse);
-    expect(market['error_code'], 'unavailable');
+    expect(combined, isNot(contains('unavailable_sources')));
   });
+
+  test(
+    'marketplace finds and installs only the selected repository skill',
+    () async {
+      const sourceUrl = 'https://github.com/example/writing-dna-skill';
+      const name = 'writing-dna-skill';
+      final catalog = _FakeAgentSkillCatalogService(
+        officialList: const OfficialAgentSkillCatalog(agentSkills: []),
+        marketplace: const [
+          MarketplaceAgentSkill(
+            name: name,
+            description: 'Distill a writing style',
+            url: sourceUrl,
+            tags: ['style'],
+          ),
+          MarketplaceAgentSkill(
+            name: 'outline',
+            description: 'Plan chapters',
+            url: 'https://github.com/example/outline',
+          ),
+        ],
+      );
+      final archive = ZipEncoder().encode(
+        Archive()
+          ..add(
+            ArchiveFile.string(
+              'repository/SKILL.md',
+              '---\nname: writing-dna-skill\ndescription: Extract a writing style\n---\nUse the sample text.\n',
+            ),
+          )
+          ..add(
+            ArchiveFile.string(
+              'repository/references/workflow.md',
+              'Analyze rhythm and structure.',
+            ),
+          )
+          ..add(
+            ArchiveFile.string(
+              'repository/skills/other/SKILL.md',
+              '---\nname: other\ndescription: Unrelated tool\n---\nDo something else.\n',
+            ),
+          ),
+      );
+      final downloads = <Uri>[];
+      final temp = await Directory.systemTemp.createTemp('marketplace_import_');
+      addTearDown(() => temp.delete(recursive: true));
+      const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        pathChannel,
+        (call) async => temp.path,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(pathChannel, null));
+
+      final container = await _buildContainer(
+        overrides: [
+          agentSkillCatalogServiceProvider.overrideWithValue(catalog),
+          skillHttpClientFactoryProvider.overrideWithValue(() async {
+            return Dio()
+              ..httpClientAdapter = _RepositoryAdapter(archive, downloads);
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final handler = AgentSkillsRunCommandHandler(container: container);
+      final result = await handler.run({
+        'action': 'search',
+        'source': 'marketplace',
+        'query': 'style',
+      });
+      final entries = result['entries']! as List;
+      final entry = entries.single as Map<String, dynamic>;
+      expect(entry['name'], name);
+      expect(entry['source_id'], sourceUrl);
+      expect(entry['can_import'], isTrue);
+      expect(downloads, isEmpty);
+
+      final details = await handler.run({
+        'action': 'get',
+        'source': 'marketplace',
+        'source_id': entry['source_id'],
+      });
+      expect(details['prompt'], contains('Use the sample text.'));
+
+      final command = {
+        'action': 'install',
+        'source': 'marketplace',
+        'source_id': entry['source_id'],
+      };
+      final unlisted = await handler.run({
+        ...command,
+        'source_id': 'https://github.com/example/not-in-catalog',
+      });
+      expect(unlisted['error_code'], 'not_found');
+      expect(downloads, hasLength(1));
+
+      final installed = await handler.run(command);
+      expect(installed['ok'], isTrue, reason: '$installed');
+      expect((installed['skill'] as Map)['call_name'], name);
+      final notifier = container.read(installedAgentSkillsProvider.notifier);
+      final loaded = await notifier.readPackageByName(name, forExecution: true);
+      expect(loaded?.prompt, contains('Use the sample text.'));
+      expect(loaded?.references.single.path, 'references/workflow.md');
+      expect((await notifier.readCurrent()).map((skill) => skill.name), [name]);
+
+      final duplicate = await handler.run(command);
+      expect(duplicate['error_code'], 'already_exists');
+      expect((await notifier.readCurrent()).single.id, loaded?.id);
+    },
+  );
 
   // 目录量小：search 暂返回来源全量，不做 query 文本过滤（见 handler._search）。
   test('search returns full source catalog ignoring query text', () async {
@@ -754,11 +862,17 @@ class _FakeInstalledAgentSkillsNotifier extends InstalledAgentSkillsNotifier {
   Future<List<NovelAgentSkillModel>> build() async => _skills;
 }
 
-/// 实现 [AgentSkillCatalogService] 接口的 fake，仅实现本测试用到的 listOfficial。
 class _FakeAgentSkillCatalogService extends AgentSkillCatalogService {
-  _FakeAgentSkillCatalogService({required this._officialList});
+  _FakeAgentSkillCatalogService({
+    required this._officialList,
+    this.marketplace = const [],
+  });
 
   final OfficialAgentSkillCatalog _officialList;
+  final List<MarketplaceAgentSkill> marketplace;
+
+  @override
+  Future<List<MarketplaceAgentSkill>> listMarketplace() async => marketplace;
 
   @override
   Future<OfficialAgentSkillCatalog> listOfficial() async => _officialList;
@@ -766,4 +880,25 @@ class _FakeAgentSkillCatalogService extends AgentSkillCatalogService {
   @override
   Future<OfficialAgentSkill> getOfficial({required String listingId}) =>
       throw UnimplementedError('getOfficial is not used in this test.');
+}
+
+class _RepositoryAdapter implements HttpClientAdapter {
+  _RepositoryAdapter(this.archive, this.downloads);
+
+  final List<int> archive;
+  final List<Uri> downloads;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    expect(options.uri.path, '/repos/example/writing-dna-skill/zipball');
+    downloads.add(options.uri);
+    return ResponseBody.fromBytes(archive, 200);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

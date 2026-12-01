@@ -32,6 +32,7 @@
   "library.category_male": "Male",
   "library.category_female": "Female",
   "library.import_txt": "Import TXT",
+  "library.distill": "Distill Novel",
   "library.import_txt_summary": "Detected {volumes} volume(s) and {chapters} chapter(s). Check the details before importing.",
   "library.import_txt_success": "Imported {volumes} volume(s) and {chapters} chapter(s).",
   "library.import_txt_failed": "Failed to import TXT. Make sure the file is plain text encoded in UTF-8 or GBK.",

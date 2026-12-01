@@ -220,7 +220,7 @@ void main() {
       expect(novel!.type, novelTypeSequel);
     });
 
-    test('imports txt into created novel content database', () async {
+    test('imports TXT and gives automatic imports unique titles', () async {
       final tempDir = await Directory.systemTemp.createTemp(
         'reveric_import_success_test_',
       );
@@ -266,7 +266,7 @@ void main() {
       final service = NovelImportService(actions: NovelActionsService(appDb));
       final result = await service.importTxt(
         filePath: txtFile.path,
-        title: '成功导入',
+        title: 'novel',
         description: '',
         category: '',
         type: novelTypeOriginal,
@@ -297,6 +297,27 @@ void main() {
       expect(
         novel.wordCount,
         chapters.fold<int>(0, (sum, chapter) => sum + chapter.wordCount),
+      );
+
+      final parsed = await service.parseTxtFile(txtFile.path);
+      final automaticImports = await Future.wait([
+        service.importParsed(parsed),
+        service.importParsed(parsed),
+      ]);
+      final automaticNovels = await Future.wait([
+        for (final imported in automaticImports)
+          appDb.novelDao.get(imported.novelId),
+      ]);
+      expect(
+        automaticNovels.map((novel) => novel?.title),
+        unorderedEquals(['novel (2)', 'novel (3)']),
+      );
+      expect(automaticImports.map((imported) => imported.chapterCount), [3, 3]);
+      expect((await appDb.novelDao.get(result.novelId))?.title, 'novel');
+
+      await expectLater(
+        service.importParsed(parsed, title: 'novel'),
+        throwsA(isA<NovelImportException>()),
       );
     });
 

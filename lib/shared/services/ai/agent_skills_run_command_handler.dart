@@ -11,6 +11,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/error-handling.md
 
+import 'package:dio/dio.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -19,10 +20,14 @@ import '../../providers/async_read.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import '../../models/agent_skill_reference.dart';
+import '../../models/marketplace_agent_skill.dart';
 import '../../models/novel_agent_skill.dart';
 import '../../providers/agent_skill_catalog_providers.dart';
 import '../../providers/novel_agent_skill_providers.dart';
 import '../../services/agent_skill_catalog_service.dart';
+import '../../services/agent_skill_import_orchestrator.dart';
+import '../../services/agent_skill_import_source.dart';
+import '../../services/agent_skill_transfer.dart';
 import '../../services/bundled_control_skills.dart';
 import 'tool_error_normalize.dart';
 
@@ -409,24 +414,20 @@ class AgentSkillsRunCommandHandler {
           case 'official':
             await _searchOfficial(category, tag, results);
           case 'marketplace':
-            throw _AgentSkillsCommandFailure.marketplaceNotConnected();
+            await _searchMarketplace(query, category, tag, results);
           default:
             return _invalidSource(item);
         }
-      } on _AgentSkillsCommandFailure catch (failure) {
-        if (source.isEmpty &&
-            item == 'marketplace' &&
-            failure.code == ToolErrorCode.unavailable) {
-          unavailableSources.add(item);
-          continue;
-        }
-        return failure.toJson();
       } catch (error, stackTrace) {
         _log.error(
           'agent-skills search source=$item failed',
           error: error,
           stackTrace: stackTrace,
         );
+        if (source.isEmpty && item == 'marketplace') {
+          unavailableSources.add(item);
+          continue;
+        }
         return _sourceRequestFailed(item);
       }
     }
@@ -475,6 +476,79 @@ class AgentSkillsRunCommandHandler {
     }
   }
 
+  Future<List<MarketplaceAgentSkill>> _marketplaceEntries() =>
+      container.read(agentSkillCatalogServiceProvider).listMarketplace();
+
+  Future<void> _searchMarketplace(
+    String query,
+    String category,
+    String tag,
+    List<Map<String, dynamic>> results,
+  ) async {
+    for (final entry in await _marketplaceEntries()) {
+      if ((query.isNotEmpty && !entry.matches(query)) ||
+          (category.isNotEmpty && entry.category != category) ||
+          (tag.isNotEmpty && !entry.tags.contains(tag))) {
+        continue;
+      }
+      results.add({
+        'source': 'marketplace',
+        'source_id': entry.url,
+        'name': entry.name,
+        'description': entry.description,
+        'category': entry.category,
+        'tags': entry.tags,
+        'can_import': entry.canImport,
+      });
+    }
+  }
+
+  Future<T> _withMarketplaceCandidate<T>(
+    String sourceId,
+    Future<T> Function(AgentSkillImportCandidate candidate) useCandidate,
+  ) async {
+    final entries = await _marketplaceEntries();
+    final entry = entries.where((entry) => entry.url == sourceId).firstOrNull;
+    if (entry == null) {
+      throw const _AgentSkillsCommandFailure(
+        'Skill source was not found in the marketplace catalog',
+        ToolErrorCode.not_found,
+      );
+    }
+    if (!entry.canImport) {
+      throw const _AgentSkillsCommandFailure(
+        'This marketplace link does not support skill import',
+        ToolErrorCode.unavailable,
+      );
+    }
+
+    final client = await container.read(skillHttpClientFactoryProvider)();
+    try {
+      final candidates = await AgentSkillImportOrchestrator().discover(
+        source: AgentSkillImportSource.parse(entry.url),
+        existingNames: const {},
+        client: client,
+        cancelToken: CancelToken(),
+      );
+      final matches = candidates
+          .where((candidate) => candidate.name.trim() == entry.name)
+          .toList();
+      if (matches.length != 1) {
+        throw _AgentSkillsCommandFailure(
+          matches.isEmpty
+              ? 'No skill named "${entry.name}" found in the repository'
+              : 'Multiple skills named "${entry.name}" found in the repository',
+          matches.isEmpty
+              ? ToolErrorCode.not_found
+              : ToolErrorCode.invalid_argument,
+        );
+      }
+      return await useCandidate(matches.single);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<Map<String, dynamic>> _get(Map<String, dynamic> command) async {
     final source = command['source']?.toString().trim() ?? '';
     final sourceId = command['source_id']?.toString().trim() ?? '';
@@ -485,6 +559,23 @@ class AgentSkillsRunCommandHandler {
       );
     }
     try {
+      if (source == 'marketplace') {
+        return await _withMarketplaceCandidate(sourceId, (candidate) async {
+          final parsed = candidate.parsed;
+          return {
+            'ok': true,
+            'source': source,
+            'source_id': sourceId,
+            'name': parsed.name,
+            'description': parsed.description,
+            'when_to_use': parsed.whenToUse,
+            'category': parsed.category,
+            'tags': parsed.tags,
+            'prompt': parsed.body,
+            'has_scripts': candidate.hasScripts,
+          };
+        });
+      }
       final sourceData = await _readSource(source, sourceId);
       return _sourceJson(source, sourceId, sourceData);
     } on _AgentSkillsCommandFailure catch (failure) {
@@ -495,7 +586,9 @@ class AgentSkillsRunCommandHandler {
         error: error,
         stackTrace: stackTrace,
       );
-      return _sourceRequestFailed(source);
+      return source == 'marketplace'
+          ? _marketplacePackageFailure(error)
+          : _sourceRequestFailed(source);
     }
   }
 
@@ -511,6 +604,10 @@ class AgentSkillsRunCommandHandler {
     final requestedName = command['call_name']?.toString().trim() ?? '';
     final conflictResolution =
         command['conflict_resolution']?.toString().trim() ?? '';
+
+    if (source == 'marketplace') {
+      return _installMarketplace(sourceId, requestedName, conflictResolution);
+    }
 
     late OfficialAgentSkill sourceData;
     try {
@@ -547,6 +644,77 @@ class AgentSkillsRunCommandHandler {
     }
   }
 
+  Future<Map<String, dynamic>> _installMarketplace(
+    String sourceId,
+    String requestedName,
+    String conflictResolution,
+  ) async {
+    final notifier = container.read(installedAgentSkillsProvider.notifier);
+    try {
+      return await _withMarketplaceCandidate(sourceId, (candidate) async {
+        final name = requestedName.isEmpty
+            ? candidate.name.trim()
+            : requestedName;
+        final existing = (await notifier.readCurrent())
+            .where((skill) => skill.name == name)
+            .firstOrNull;
+        final overwrite = existing != null && conflictResolution == 'overwrite';
+        if (existing != null && !overwrite) {
+          return _nameConflict(name, existingId: existing.id);
+        }
+        final installed = await const AgentSkillTransferService()
+            .installCandidate(
+              candidate: candidate,
+              notifier: notifier,
+              callName: name,
+              overwrite: overwrite,
+            );
+        return {
+          'ok': true,
+          'skill': _skillJson(installed),
+          if (overwrite) 'overwritten': true,
+        };
+      });
+    } on _AgentSkillsCommandFailure catch (failure) {
+      return failure.toJson();
+    } on NovelSkillNameConflictException catch (error) {
+      return _nameConflict(error.name);
+    } catch (error, stackTrace) {
+      _log.error(
+        'agent-skills marketplace install failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return _marketplacePackageFailure(error);
+    }
+  }
+
+  Map<String, dynamic> _marketplacePackageFailure(Object error) {
+    return switch (error) {
+      AgentSkillImportLimitException() => _failure(
+        'Skill package exceeds import limits',
+        code: ToolErrorCode.invalid_argument,
+      ),
+      AgentSkillImportUnavailableException() => _failure(
+        'Skill repository revision is unavailable',
+        code: ToolErrorCode.unavailable,
+      ),
+      DioException(:final response, :final type) => _failure(
+        'Skill repository request failed',
+        code: ToolErrorCode.unavailable,
+        extra: {
+          if (response != null) 'http_status': response.statusCode,
+          'request_error': type.name,
+        },
+      ),
+      FormatException(:final message) => _failure(
+        message,
+        code: ToolErrorCode.invalid_argument,
+      ),
+      _ => _sourceRequestFailed('marketplace'),
+    };
+  }
+
   Future<OfficialAgentSkill> _readSource(String source, String sourceId) async {
     switch (source) {
       case 'official':
@@ -554,8 +722,6 @@ class AgentSkillsRunCommandHandler {
           officialAgentSkillDetailProvider(sourceId).future,
         );
         return detail;
-      case 'marketplace':
-        throw _AgentSkillsCommandFailure.marketplaceNotConnected();
       default:
         throw _AgentSkillsCommandFailure.invalidSource(source);
     }
@@ -862,13 +1028,6 @@ class _AgentSkillsCommandFailure implements Exception {
     this.code, [
     this.extra = const {},
   ]);
-
-  factory _AgentSkillsCommandFailure.marketplaceNotConnected() {
-    return _AgentSkillsCommandFailure(
-      tr(LocaleKeys.agentSkillMarketNotConnected),
-      ToolErrorCode.unavailable,
-    );
-  }
 
   factory _AgentSkillsCommandFailure.invalidSource(String source) {
     return _AgentSkillsCommandFailure(

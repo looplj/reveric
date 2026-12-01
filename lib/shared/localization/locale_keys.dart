@@ -3176,6 +3176,7 @@ abstract final class LocaleKeys {
   static const libraryImportingTxt = 'library.importing_txt';
   static const libraryImportTagsHint = 'library.import_tags_hint';
   static const libraryImportTxt = 'library.import_txt';
+  static const libraryDistill = 'library.distill';
   static const libraryImportTxtEmpty = 'library.import_txt_empty';
   static const libraryImportTxtFailed = 'library.import_txt_failed';
   static const libraryImportTxtSuccess = 'library.import_txt_success';

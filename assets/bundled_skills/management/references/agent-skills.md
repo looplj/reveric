@@ -91,16 +91,15 @@ Run {"command":"agent-skills","subcommand":"reference-delete","options":{"name":
 
 ### 1. 搜索并查看完整内容
 
-先搜索候选技能，再对用户可能安装的候选使用 `get` 查看完整 prompt。`official` 是本地打包目录，默认显式查询该来源。`marketplace` 尚未接入；未指定来源的搜索会返回可用的官方目录，并在 `unavailable_sources` 中标明市场不可用。
+先搜索候选技能，再对用户可能安装的候选使用 `get` 查看完整 prompt。`official` 是本地打包目录。`marketplace` 是技能广场，查询时用 `query` 按技能名称或用途缩小范围。返回 `can_import: false` 的条目仅供查看链接。
 
-`source_id` 必须来自搜索结果：官方技能用 `name`，市场技能用 `listing_id`。不要编造 id。
+`source_id` 必须照抄搜索结果，广场条目的 `source_id` 是目录中的来源链接。
 
 ```text
 Run {"command":"agent-skills","subcommand":"search","options":{"query":"章节审稿","source":"official"}}
 Run {"command":"agent-skills","subcommand":"get","options":{"source":"official","source_id":"章节规划"}}
+Run {"command":"agent-skills","subcommand":"search","options":{"query":"writing-dna-skill","source":"marketplace"}}
 ```
-
-显式指定 `marketplace` 的 `search`、`get` 或 `install` 返回 `error_code: "unavailable"` 时，说明市场尚未接入并停止市场操作。可继续使用本地官方目录或已安装技能。
 
 若返回 `not_found`、`unavailable` 或 `invalid_argument`，根据 `error` 说明操作失败的具体原因。不要把失败伪装成“没有搜索结果”。
 
@@ -114,7 +113,7 @@ Run {"command":"agent-skills","subcommand":"get","options":{"source":"official",
 Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"章节规划"}}
 ```
 
-不要在 Run 调用后等待它自动向用户确认；确认是本层 agent 的职责。
+广场技能使用 `source: "marketplace"` 和同一条目的 `source_id`。安装成功后，用返回的 `skill.call_name` 立即调用 `AgentSkill` 继续当前任务。
 
 ### 3. call_name 冲突
 

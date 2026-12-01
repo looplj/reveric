@@ -32,6 +32,7 @@
   "library.category_male": "男频",
   "library.category_female": "女频",
   "library.import_txt": "导入 TXT",
+  "library.distill": "蒸馏小说",
   "library.import_txt_summary": "已识别 {volumes} 卷、{chapters} 章。确认信息后开始导入。",
   "library.import_txt_success": "已导入 {volumes} 卷、{chapters} 章。",
   "library.import_txt_failed": "导入 TXT 失败，请确认文件是 UTF-8 或 GBK 编码的纯文本。",

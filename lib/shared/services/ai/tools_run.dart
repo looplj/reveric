@@ -1797,12 +1797,9 @@ mixin _AiToolManagerRunMixin
 
   /// 组装 `agent-skills search` 命令参数。
   ///
-  /// 临时：handler 侧会返回来源全量目录（不做 query 过滤），故此处 `query` /
-  /// `limit` 均非必需；`query` 可选透传仅供意图标注。详见
-  /// `AgentSkillsRunCommandHandler._search`。
+  /// query 用于缩小技能广场搜索范围，官方目录仅按类别和标签过滤。
   Map<String, dynamic> _runAgentSkillsSearch(Map<String, dynamic> options) {
     final command = <String, dynamic>{'action': 'search'};
-    // query 可选：不参与过滤，仅透传。
     final query = _optionalOption(options, 'query');
     if (query.isNotEmpty) {
       command['query'] = query;

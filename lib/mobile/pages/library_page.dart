@@ -184,7 +184,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       );
     }
 
-    Future<void> openImportNovel() async {
+    Future<void> openImportNovel({bool distill = false}) async {
       final file = await openFile(
         acceptedTypeGroups: [mobileTextDocumentImportTypeGroup],
       );
@@ -196,13 +196,13 @@ class MobileLibraryPage extends HookConsumerWidget {
       final actions = ref.read(novelActionsProvider);
       final importService = NovelImportService(actions: actions);
       final messenger = ScaffoldMessenger.of(context);
-      late final ParsedNovelImport parsed;
+      final NovelImportResult? importResult;
       try {
-        parsed = await importService.parseTxtFile(filePath);
+        final parsed = await importService.parseTxtFile(filePath);
+        if (!context.mounted) {
+          return;
+        }
         if (parsed.chapters.isEmpty) {
-          if (!context.mounted) {
-            return;
-          }
           // 提示里带了章节标题的格式要求，多留些时间读完。
           messenger.showSnackBar(
             SnackBar(
@@ -212,44 +212,44 @@ class MobileLibraryPage extends HookConsumerWidget {
           );
           return;
         }
-      } catch (_) {
-        if (!context.mounted) {
-          return;
-        }
-        messenger.showSnackBar(
-          SnackBar(content: Text(context.t(LocaleKeys.libraryImportTxtFailed))),
-        );
-        return;
-      }
-
-      if (!context.mounted) {
-        return;
-      }
-      final importResult = await Navigator.of(context).push<NovelImportResult>(
-        MaterialPageRoute(
-          builder: (_) => MobileNovelImportPage(
-            filePath: filePath,
-            parsed: parsed,
-            onSubmit:
-                ({
-                  required title,
-                  required description,
-                  required category,
-                  required type,
-                  required tags,
-                }) {
-                  return importService.importTxt(
+        importResult = distill
+            ? await importService.importParsed(parsed)
+            : await Navigator.of(context).push<NovelImportResult>(
+                MaterialPageRoute(
+                  builder: (_) => MobileNovelImportPage(
                     filePath: filePath,
-                    title: title,
-                    description: description,
-                    category: category,
-                    type: type,
-                    tags: tags,
-                  );
-                },
-          ),
-        ),
-      );
+                    parsed: parsed,
+                    onSubmit:
+                        ({
+                          required title,
+                          required description,
+                          required category,
+                          required type,
+                          required tags,
+                        }) {
+                          return importService.importTxt(
+                            filePath: filePath,
+                            title: title,
+                            description: description,
+                            category: category,
+                            type: type,
+                            tags: tags,
+                          );
+                        },
+                  ),
+                ),
+              );
+      } catch (error, stackTrace) {
+        _log.error('Import novel failed', error: error, stackTrace: stackTrace);
+        if (context.mounted) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(context.t(LocaleKeys.libraryImportTxtFailed)),
+            ),
+          );
+        }
+        return;
+      }
       if (!context.mounted || importResult == null) {
         return;
       }
@@ -272,10 +272,19 @@ class MobileLibraryPage extends HookConsumerWidget {
         return;
       }
 
+      final kickoffTitle = distill
+          ? context.t(LocaleKeys.libraryDistill)
+          : null;
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) =>
-              MobileWorkspaceEditorPage(novel: novel, openChatOnEntry: true),
+          builder: (_) => MobileWorkspaceEditorPage(
+            novel: novel,
+            openChatOnEntry: true,
+            initialChatKickoffPrompt: distill
+                ? novelDistillationKickoffPrompt
+                : null,
+            initialChatKickoffTitle: kickoffTitle,
+          ),
         ),
       );
     }
@@ -445,6 +454,7 @@ class MobileLibraryPage extends HookConsumerWidget {
           : LocaleKeys.libraryCreateNovel,
       onCreate: () => _openCreate(context, contentKind),
       onQuickStart: isScreenplay ? null : quickStart,
+      onDistill: isScreenplay ? null : () => openImportNovel(distill: true),
       importLabelKey: isScreenplay
           ? LocaleKeys.libraryImportScreenplay
           : LocaleKeys.libraryImportTxt,
@@ -732,6 +742,7 @@ void _showCreateSheet({
   required String createLabelKey,
   required VoidCallback onCreate,
   required VoidCallback? onQuickStart,
+  required VoidCallback? onDistill,
   required String importLabelKey,
   required VoidCallback onImport,
 }) {
@@ -763,6 +774,12 @@ void _showCreateSheet({
                 onQuickStart,
               ),
             item(RevericIcons.upload, importLabelKey, onImport),
+            if (onDistill != null)
+              item(
+                RevericIcons.auto_awesome,
+                LocaleKeys.libraryDistill,
+                onDistill,
+              ),
           ],
         ),
       );

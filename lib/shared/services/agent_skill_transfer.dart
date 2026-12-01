@@ -311,49 +311,12 @@ class AgentSkillTransferService {
         continue;
       }
 
-      Directory? packageDirectory;
       try {
-        var parsed = candidate.parsed;
-        var references = const <AgentSkillReferenceFile>[];
-        final materialize = candidate.materialize;
-        if (materialize != null) {
-          packageDirectory = await (await temporaryDirectory()).createTemp(
-            'reveric_skill_import_',
-          );
-          await materialize(packageDirectory);
-          final markdown = File(
-            p.join(packageDirectory.path, skillMarkdownFileName),
-          );
-          if (await markdown.length() > agentSkillMaxMarkdownBytes) {
-            throw const AgentSkillImportLimitException();
-          }
-          final current = AgentSkillImportParser.parse(
-            await markdown.readAsString(),
-          );
-          if (current == null || current.name.trim() != name) {
-            throw const FormatException(
-              'Skill name or Markdown changed after discovery',
-            );
-          }
-          parsed = current;
-          references = await _readReferences(packageDirectory);
-        }
-        final input = InstallSkillInput(
-          sourceKind: AgentSkillSourceKind.novelLocal,
-          name: name,
-          description: parsed.description,
-          prompt: parsed.body,
-          whenToUse: parsed.whenToUse,
-          category: parsed.category,
-          tags: parsed.tags,
-          references: references,
-          packageDirectory: packageDirectory,
+        await installCandidate(
+          candidate: candidate,
+          notifier: notifier,
+          overwrite: candidate.nameConflict || existingNames.contains(name),
         );
-        if (candidate.nameConflict || existingNames.contains(name)) {
-          await notifier.installOverwrite(input);
-        } else {
-          await notifier.createNovelLocalSkill(input);
-        }
         existingNames.add(name);
         handledNames.add(name);
         imported++;
@@ -375,20 +338,6 @@ class AgentSkillTransferService {
             _ => AgentSkillImportFailureReason.failed,
           },
         ));
-      } finally {
-        if (packageDirectory != null) {
-          try {
-            if (await packageDirectory.exists()) {
-              await packageDirectory.delete(recursive: true);
-            }
-          } on FileSystemException catch (error, stackTrace) {
-            _log.error(
-              'Skill import cache cleanup failed',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        }
       }
     }
 
@@ -400,6 +349,72 @@ class AgentSkillTransferService {
       failedFiles: failedFiles,
       failures: failures,
     );
+  }
+
+  /// 安装单个已选技能。除非明确指定覆盖，写入时仍检查同名冲突。
+  Future<NovelAgentSkillModel> installCandidate({
+    required AgentSkillImportCandidate candidate,
+    required InstalledAgentSkillsNotifier notifier,
+    String? callName,
+    bool overwrite = false,
+  }) async {
+    final name = candidate.name.trim();
+    Directory? packageDirectory;
+    try {
+      var parsed = candidate.parsed;
+      var references = const <AgentSkillReferenceFile>[];
+      final materialize = candidate.materialize;
+      if (materialize != null) {
+        packageDirectory = await (await temporaryDirectory()).createTemp(
+          'reveric_skill_import_',
+        );
+        await materialize(packageDirectory);
+        final markdown = File(
+          p.join(packageDirectory.path, skillMarkdownFileName),
+        );
+        if (await markdown.length() > agentSkillMaxMarkdownBytes) {
+          throw const AgentSkillImportLimitException();
+        }
+        final current = AgentSkillImportParser.parse(
+          await markdown.readAsString(),
+        );
+        if (current == null || current.name.trim() != name) {
+          throw const FormatException(
+            'Skill name or Markdown changed after discovery',
+          );
+        }
+        parsed = current;
+        references = await _readReferences(packageDirectory);
+      }
+      final input = InstallSkillInput(
+        sourceKind: AgentSkillSourceKind.novelLocal,
+        name: callName ?? name,
+        description: parsed.description,
+        prompt: parsed.body,
+        whenToUse: parsed.whenToUse,
+        category: parsed.category,
+        tags: parsed.tags,
+        references: references,
+        packageDirectory: packageDirectory,
+      );
+      return overwrite
+          ? await notifier.installOverwrite(input)
+          : await notifier.createNovelLocalSkill(input);
+    } finally {
+      if (packageDirectory != null) {
+        try {
+          if (await packageDirectory.exists()) {
+            await packageDirectory.delete(recursive: true);
+          }
+        } on FileSystemException catch (error, stackTrace) {
+          _log.error(
+            'Skill import cache cleanup failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+    }
   }
 
   /// 导出为 Agent Skills 目录布局：每个技能一个子目录 + `SKILL.md`。

@@ -36,6 +36,7 @@ class GreetingHeader extends StatelessWidget {
   const GreetingHeader({
     super.key,
     required this.onQuickStart,
+    this.onDistill,
     required this.onCreateNovel,
     required this.createLabel,
     required this.onImport,
@@ -49,6 +50,7 @@ class GreetingHeader extends StatelessWidget {
 
   /// 为 null 时不显示快速开书（剧本库）。
   final VoidCallback? onQuickStart;
+  final VoidCallback? onDistill;
   final VoidCallback onCreateNovel;
   final String createLabel;
 
@@ -147,6 +149,11 @@ class GreetingHeader extends StatelessWidget {
                     onPressed: onImport,
                     icon: const RevericIcon(RevericIcons.upload, size: 16),
                     label: Text(importLabel),
+                  ),
+                if (onDistill case final distill?)
+                  OutlinedButton(
+                    onPressed: distill,
+                    child: Text(context.t(LocaleKeys.libraryDistill)),
                   ),
                 // 新建作品 — 有快速开书时是次按钮（outlined），走完整表单对话框；
                 // 没有时它就是唯一的主操作。
