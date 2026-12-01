@@ -129,6 +129,7 @@ class RoleplayOrchestrator {
       sessionId: () => sessionId,
       model: () => aiService.chatModel,
       providerId: () => aiService.providerId,
+      providerType: () => aiService.providerType,
       sessionMode: AiSessionMode.roleplay.value,
     );
   }

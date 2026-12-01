@@ -2183,7 +2183,7 @@ void main() {
       final selections = <String>[];
       var releases = 0;
       final parentCancellation = AgentCancellationController();
-      final trace = diagnosticHook();
+      final trace = diagnosticHook().copyWith(providerType: () => 'gemini');
       final run =
           buildHandler(
             parentClient,
@@ -2205,6 +2205,7 @@ void main() {
                   return SpawnAgentResources(
                     client: child,
                     toolManager: FakeAgentToolDispatcher(),
+                    providerType: 'api88',
                     release: () => releases++,
                   );
                 },
@@ -2249,6 +2250,12 @@ void main() {
       final persisted = await persistence.getSession(run.subSessionId);
       expect(persisted?.provider, 'provider_parent');
       expect(persisted?.model, 'model_parent');
+      final events = await appDb.select(appDb.anonymousOutboxEvents).get();
+      final turn = events
+          .map((event) => jsonDecode(event.payloadJson) as Map<String, dynamic>)
+          .singleWhere((payload) => payload['event_type'] == 'turn_end');
+      expect(turn['session_id'], run.subSessionId);
+      expect(turn['provider_type'], 'api88');
       // 回退成功属于设计内降级，不上报匿名错误。
       expect(await toolErrorPayloads(), isEmpty);
     },

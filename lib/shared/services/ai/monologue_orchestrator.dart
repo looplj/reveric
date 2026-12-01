@@ -111,6 +111,7 @@ class MonologueOrchestrator {
       sessionId: () => sessionId,
       model: () => aiService.chatModel,
       providerId: () => aiService.providerId,
+      providerType: () => aiService.providerType,
       sessionMode: AiSessionMode.monologue.value,
     );
   }

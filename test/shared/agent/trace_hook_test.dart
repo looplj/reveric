@@ -31,6 +31,46 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test(
+    'turn usage carries the active supplier type through the outbox',
+    () async {
+      final fixture = await _TraceFixture.create();
+      addTearDown(fixture.dispose);
+      final hook = fixture.hook().copyWith(
+        providerId: () => 'private-provider-instance',
+        providerType: () => 'api88',
+      );
+      await hook.onStart('task');
+      await hook.afterLLM(
+        AgentRoundResult(
+          text: '',
+          thinking: '',
+          toolCalls: const [],
+          usage: const AiUsage(inputTokens: 40, outputTokens: 8),
+        ),
+      );
+      await hook.onEnd();
+
+      final rows = await fixture.database
+          .select(fixture.database.anonymousOutboxEvents)
+          .get();
+      final payloads = <String, Map<String, dynamic>>{};
+      for (final row in rows) {
+        final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+        payloads[payload['event_type'] as String] = payload;
+      }
+      expect(payloads['turn_start']?['provider_type'], 'api88');
+      expect(payloads['turn_end']?['provider_type'], 'api88');
+      expect(payloads['turn_end']?['request_count'], 1);
+      expect(payloads['turn_end']?['input_tokens'], 40);
+      expect(payloads['turn_end']?['output_tokens'], 8);
+      expect(
+        rows.map((row) => row.payloadJson).join(),
+        isNot(contains('private-provider-instance')),
+      );
+    },
+  );
+
+  test(
     'MCP anonymous errors contain neither service identity nor business payload',
     () async {
       final fixture = await _TraceFixture.create();

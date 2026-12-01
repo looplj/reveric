@@ -31,12 +31,14 @@ class SpawnAgentResources {
     required this.client,
     required this.toolManager,
     required this._release,
+    this.providerType,
     this.temperature,
     this.enableTemperature,
   });
 
   final ProviderClient client;
   final AgentToolDispatcher toolManager;
+  final String? providerType;
   final double? temperature;
   final bool? enableTemperature;
   final void Function() _release;

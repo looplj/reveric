@@ -124,6 +124,7 @@ class TheaterOrchestrator {
       sessionId: () => sessionId,
       model: () => aiService.chatModel,
       providerId: () => aiService.providerId,
+      providerType: () => aiService.providerType,
       sessionMode: AiSessionMode.theater.value,
     );
   }

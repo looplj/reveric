@@ -95,6 +95,7 @@ class TraceReporterService {
   Future<void> onTurnStart(
     String sessionId,
     String model, {
+    String? providerType,
     String sessionMode = 'chat',
   }) async {
     if (_log.isDebugEnabled) {
@@ -105,6 +106,7 @@ class TraceReporterService {
     await _enqueue(
       sessionId: sessionId,
       model: model,
+      providerType: providerType,
       sessionMode: sessionMode,
       eventType: 'turn_start',
     );
@@ -117,6 +119,7 @@ class TraceReporterService {
     int requestCount,
     int toolCallCount,
     AiUsage usage, {
+    String? providerType,
     String sessionMode = 'chat',
   }) async {
     if (_log.isDebugEnabled) {
@@ -137,6 +140,7 @@ class TraceReporterService {
     await _enqueue(
       sessionId: sessionId,
       model: model,
+      providerType: providerType,
       sessionMode: sessionMode,
       eventType: 'turn_end',
       requestCount: requestCount,
@@ -184,6 +188,7 @@ class TraceReporterService {
     required String sessionId,
     required String model,
     String? providerId,
+    String? providerType,
     required String sessionMode,
     required String eventType,
     int requestCount = 0,
@@ -211,6 +216,7 @@ class TraceReporterService {
           'session_mode': sessionMode,
           'model': model,
           'provider_kind': anonymousProviderKind(providerId),
+          'provider_type': ?providerType,
           'event_type': eventType,
           'app_version': appVersion,
           'platform': _platform,

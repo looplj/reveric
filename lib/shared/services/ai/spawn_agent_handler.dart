@@ -352,6 +352,7 @@ class SpawnAgentHandler {
       runId: spawnRunId,
       runLabel: spawnRunLabel,
       providerId: modelResolution.providerId ?? defaultProviderId,
+      providerType: execution._resources!.providerType,
       model: modelResolution.model ?? defaultModel,
       cancelSource: () => execution._cancellationSource,
     );
@@ -1168,6 +1169,7 @@ List<AgentHook> _hooksForSpawn(
   required String runId,
   required String runLabel,
   required String? providerId,
+  required String? providerType,
   required String? model,
   required String? Function() cancelSource,
 }) {
@@ -1185,6 +1187,7 @@ List<AgentHook> _hooksForSpawn(
         hook.copyWith(
           cancelSource: cancelSource,
           providerId: () => providerId,
+          providerType: () => providerType,
           sessionId: () => sessionId,
           model: () => model,
         )

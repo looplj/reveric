@@ -950,7 +950,10 @@ class ChatTurnRunner {
     ];
   }
 
-  List<AgentHook> _traceHooks({required String? sessionId}) {
+  List<AgentHook> _traceHooks({
+    required String? sessionId,
+    required AiClient client,
+  }) {
     final initialSession = container.read(aiChatSessionProvider(sessionId));
     if (initialSession.model == null) {
       return const [];
@@ -962,9 +965,9 @@ class ChatTurnRunner {
       sessionId: () =>
           container.read(aiChatSessionProvider(sessionId)).sessionId ??
           sessionId,
-      model: () => container.read(aiChatSessionProvider(sessionId)).model,
-      providerId: () =>
-          container.read(aiChatSessionProvider(sessionId)).providerId,
+      model: () => client.chatModel,
+      providerId: () => client.providerId,
+      providerType: () => client.providerType,
       sessionMode: initialSession.sessionMode.value,
       cancelSource: () => runtime.lastCancellationSource,
     );
@@ -1674,7 +1677,7 @@ class ChatTurnRunner {
 
     final chatHooks = [
       ..._usageHooks(sessionId: parentSessionId, source: 'chat'),
-      ..._traceHooks(sessionId: parentSessionId),
+      ..._traceHooks(sessionId: parentSessionId, client: client),
     ];
     final currentNovelDb = currentDatabasePath == null
         ? null

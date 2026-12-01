@@ -33,6 +33,7 @@ class TraceHook extends AgentHook {
   final String? Function() _sessionId;
   final String? Function() _model;
   final String? Function()? _providerId;
+  final String? Function()? _providerType;
   final String Function() _sessionMode;
   final String? Function()? _cancelSource;
 
@@ -48,6 +49,7 @@ class TraceHook extends AgentHook {
     required this._sessionId,
     required this._model,
     this._providerId,
+    this._providerType,
     required this._sessionMode,
     this._cancelSource,
   });
@@ -56,6 +58,7 @@ class TraceHook extends AgentHook {
     String? Function()? sessionId,
     String? Function()? model,
     String? Function()? providerId,
+    String? Function()? providerType,
     String? Function()? cancelSource,
   }) {
     return TraceHook(
@@ -63,6 +66,7 @@ class TraceHook extends AgentHook {
       sessionId: sessionId ?? _sessionId,
       model: model ?? _model,
       providerId: providerId ?? _providerId,
+      providerType: providerType ?? _providerType,
       sessionMode: _sessionMode,
       cancelSource: cancelSource ?? _cancelSource,
     );
@@ -83,7 +87,12 @@ class TraceHook extends AgentHook {
       _log.debug('onStart sid=$sid model=$model mode=$sessionMode');
     }
     if (sid != null && model != null) {
-      await _reporter.onTurnStart(sid, model, sessionMode: sessionMode);
+      await _reporter.onTurnStart(
+        sid,
+        model,
+        providerType: _providerType?.call(),
+        sessionMode: sessionMode,
+      );
     }
     return const HookAction.proceed();
   }
@@ -340,6 +349,7 @@ class TraceHook extends AgentHook {
         _turnRequestCount,
         _turnToolCallCount,
         _turnUsage,
+        providerType: _providerType?.call(),
         sessionMode: sessionMode,
       );
     }
@@ -353,6 +363,7 @@ List<AgentHook> buildTraceHooks({
   required String? Function() model,
   required String sessionMode,
   String? Function()? providerId,
+  String? Function()? providerType,
   String? Function()? cancelSource,
 }) {
   return [
@@ -361,6 +372,7 @@ List<AgentHook> buildTraceHooks({
       sessionId: sessionId,
       model: model,
       providerId: providerId,
+      providerType: providerType,
       sessionMode: () => sessionMode,
       cancelSource: cancelSource,
     ),

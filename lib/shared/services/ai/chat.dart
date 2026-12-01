@@ -192,6 +192,7 @@ class AiClient {
   AiToolManager? get toolManager => _toolManager;
 
   String get providerId => _config.id;
+  String get providerType => _config.type;
 
   String get chatModel => _chatModel;
 
@@ -326,6 +327,7 @@ class AiClient {
       return SpawnAgentResources(
         client: client,
         toolManager: ownedManager,
+        providerType: config.type,
         temperature: config.temperature,
         enableTemperature: config.providerConfig.enableTemperature,
         release: () {
