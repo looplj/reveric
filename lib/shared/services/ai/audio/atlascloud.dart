@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import '../../../logger/app_logger.dart';
 import '../../../utils/ai_error.dart';
 import '../../../localization/locale_keys.dart';
+import '../../../models/audio/atlascloud.dart';
 import '../../../models/audio/channels.dart';
 import '../../../models/audio/exception.dart';
 import '../../../models/audio/request.dart';
@@ -57,9 +58,10 @@ class AtlasCloudAudioClient extends AudioClient {
     final music = request.modelId.startsWith('minimax/music-');
     final seed = request.modelId == 'bytedance/seed-audio-1.0';
     final xai = request.modelId == 'xai/tts-v1';
+    final voice = parameters.voice;
     final configurableFormat =
         music || seed || xai || request.modelId.startsWith('minimax/speech-');
-    if ((music || seed) && parameters.voice?.isNotEmpty == true) {
+    if ((music || seed) && voice?.isNotEmpty == true) {
       throw const AudioException('invalid_config');
     }
     if ((!configurableFormat &&
@@ -67,6 +69,10 @@ class AtlasCloudAudioClient extends AudioClient {
         (seed && parameters.bitrate != null)) {
       throw const AudioException('invalid_config');
     }
+    final requestVoice =
+        voice != null && request.modelId == atlasCloudElevenLabsTtsModel
+        ? resolveAtlasCloudElevenLabsVoice(voice)
+        : voice;
     return {
       'model': request.modelId,
       if (music) ...{
@@ -74,8 +80,7 @@ class AtlasCloudAudioClient extends AudioClient {
         'is_instrumental': true,
       } else
         'text': request.prompt,
-      if (parameters.voice != null)
-        (xai ? 'voice_id' : 'voice'): parameters.voice,
+      (xai ? 'voice_id' : 'voice'): ?requestVoice,
       if (xai) 'language': 'auto',
       if (configurableFormat) ...{
         (xai ? 'codec' : 'format'): parameters.responseFormat,

@@ -69,6 +69,12 @@ void main() {
         final context = tester.element(find.byType(NarrationVoiceSelect));
         expect(localizedAudioVoiceName(context, 'my-voice'), 'my-voice');
         expect(
+          localizedAudioVoiceName(context, 'gOupLcAkjEnguROwi4oS'),
+          locale.languageCode == 'zh'
+              ? 'Darian · 温暖沉稳的叙述声'
+              : 'Darian · Warm storyteller',
+        );
+        expect(
           localizedAudioVoiceName(context, 'JBFqnCBsd6RMkjVDRZzb'),
           localizedAudioVoiceName(context, 'george'),
         );

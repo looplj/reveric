@@ -1,13 +1,46 @@
-// 职责: 登记 AtlasCloud 语音型号的预设音色与文本上限。
+// 职责: 登记 AtlasCloud 语音型号的预设音色与文本上限，并解析已保存的旧音色 ID。
 // 关联文件:
 //   lib/shared/models/audio/config.dart
 //   lib/shared/models/audio/catalog.dart
 //   lib/shared/models/audio/channels.dart
+//   lib/shared/services/ai/audio/atlascloud.dart
+import 'dart:collection';
 import 'config.dart';
 
+const atlasCloudElevenLabsTtsModel = 'elevenlabs/v3/text-to-speech';
+
+// AtlasCloud 预设顺序及 ElevenLabs Default voices 的官方替换映射。
+// https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices
+const _elevenLabsVoiceIds = <String, String>{
+  'hpp4J3VqNfWAUOO0d1Us': 'hpp4J3VqNfWAUOO0d1Us', // Bella
+  'CwhRBWXzGAHq8TQ4Fs17': 'gOupLcAkjEnguROwi4oS', // Roger → Darian
+  'EXAVITQu4vr4xnSDxMaL': 'OZ0L6eISlOejga3XjDFt', // Sarah → Talia
+  'FGY2WhTYpPnrIDTdsKH5': 'WQP7cQUF5aAS6Axh5yaa', // Laura → Elara
+  'IKne3meq5aSn9XLyUdCD': 'jSuBIjxMKhqIfb0wCK1F', // Charlie → Baxter
+  'JBFqnCBsd6RMkjVDRZzb': '6WwXjDDEMyNmFG95zycZ', // George → Eldrin
+  'N2lVS1w4EtoT3dr4eOWO': 'fs2OqxduwXgp9foh2xjK', // Callum → Callum
+  'SAz9YHcvj6GT2YYXdXww': 'dvbL7qkNGZY1IqPGZAjM', // River → Elowen
+  'SOYHLrjzK2X1ezoPC6cr': '10NkTYmU7tSz3Kkl3Lex', // Harry → Kaelen
+  'TX3LPaxmHKxFdv7VOQHJ': 'ktkP7Nsj67dw2zcplQYt', // Liam → Lawrence
+  'Xb7hH8MSUJpSbSDYk0k2': 'BFd5oBc2DDna33pSi4Gf', // Alice → Alicia
+  'XrExE9yKIg1WjnnlVkGX': 'QtY3JBOUKEB5xzrRfOKc', // Matilda → Maisie
+  'bIHbv24MWmeRgasZH58o': '7QN34D2r3hCNwbOYIeK0', // Will → Warren
+  'cgSgspJ2msm6clMCkdW9': 'g7LVvkPWALzPxOQbF6OE', // Jessica → Jade
+  'cjVigY5qzO86Huf0OWal': 'l7kNoIfnJKPg7779LI2t', // Eric → Eddie
+  'iP95p4xoKVk53GoZ742B': 'AaOhDHYJ1XLZk74lXhdE', // Chris → Caleb
+  'nPczCjzI2devNBz1zQrb': '8dEUmyPMdDdK91vboYih', // Brian → Sawyer
+  'onwK4e9ZLuTAKqWW03F9': 'fnYMz3F5gMEDGMWcH1ex', // Daniel → Finley
+  'pFZP5JQG7iQjIQuC4Bku': '22N9cF8z0o7y23njdyaY', // Lily → Florence
+  'pNInz6obpgDQGcFmaJgB': 'pNInz6obpgDQGcFmaJgB', // Adam
+  'pqHfZKP75CvOlQylNhV4': 'FrS6cKLB1wg4WYgPa9GW', // Bill → Wyatt
+};
+
+String resolveAtlasCloudElevenLabsVoice(String voiceId) =>
+    _elevenLabsVoiceIds[voiceId] ?? voiceId;
+
 // https://static.atlascloud.ai/model/schema/<model-id-with-slashes-replaced-by-hyphens>.json
-const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
-  'minimax/speech-2.6-turbo': AudioModelCapabilities(
+final atlasCloudSpeechModels = UnmodifiableMapView({
+  'minimax/speech-2.6-turbo': const AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
     voices: [
@@ -28,7 +61,7 @@ const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
       'English_ReservedYoungMan',
     ],
   ),
-  'minimax/speech-2.6-hd': AudioModelCapabilities(
+  'minimax/speech-2.6-hd': const AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
     voices: [
@@ -49,34 +82,12 @@ const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
       'English_ReservedYoungMan',
     ],
   ),
-  'elevenlabs/v3/text-to-speech': AudioModelCapabilities(
+  atlasCloudElevenLabsTtsModel: AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
-    voices: [
-      'hpp4J3VqNfWAUOO0d1Us',
-      'CwhRBWXzGAHq8TQ4Fs17',
-      'EXAVITQu4vr4xnSDxMaL',
-      'FGY2WhTYpPnrIDTdsKH5',
-      'IKne3meq5aSn9XLyUdCD',
-      'JBFqnCBsd6RMkjVDRZzb',
-      'N2lVS1w4EtoT3dr4eOWO',
-      'SAz9YHcvj6GT2YYXdXww',
-      'SOYHLrjzK2X1ezoPC6cr',
-      'TX3LPaxmHKxFdv7VOQHJ',
-      'Xb7hH8MSUJpSbSDYk0k2',
-      'XrExE9yKIg1WjnnlVkGX',
-      'bIHbv24MWmeRgasZH58o',
-      'cgSgspJ2msm6clMCkdW9',
-      'cjVigY5qzO86Huf0OWal',
-      'iP95p4xoKVk53GoZ742B',
-      'nPczCjzI2devNBz1zQrb',
-      'onwK4e9ZLuTAKqWW03F9',
-      'pFZP5JQG7iQjIQuC4Bku',
-      'pNInz6obpgDQGcFmaJgB',
-      'pqHfZKP75CvOlQylNhV4',
-    ],
+    voices: List.unmodifiable(_elevenLabsVoiceIds.values),
   ),
-  'xai/tts-v1': AudioModelCapabilities(
+  'xai/tts-v1': const AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
     voices: [
@@ -153,7 +164,7 @@ const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
       '3a7889066fa2',
     ],
   ),
-  'google/gemini-3.1-flash-tts': AudioModelCapabilities(
+  'google/gemini-3.1-flash-tts': const AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
     voices: [
@@ -189,7 +200,7 @@ const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
       'Sulafat',
     ],
   ),
-  'google/gemini-2.5-flash-tts': AudioModelCapabilities(
+  'google/gemini-2.5-flash-tts': const AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
     voices: [
@@ -225,7 +236,7 @@ const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
       'Sulafat',
     ],
   ),
-  'google/gemini-2.5-pro-tts': AudioModelCapabilities(
+  'google/gemini-2.5-pro-tts': const AudioModelCapabilities(
     speech: true,
     maxPromptCharacters: 4000,
     voices: [
@@ -261,4 +272,4 @@ const atlasCloudSpeechModels = <String, AudioModelCapabilities>{
       'Sulafat',
     ],
   ),
-};
+});

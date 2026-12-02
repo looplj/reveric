@@ -172,6 +172,26 @@ abstract final class LocaleKeys {
   static const audioVoiceElevenLily = 'audio.voice.elevenLily';
   static const audioVoiceElevenAdam = 'audio.voice.elevenAdam';
   static const audioVoiceElevenBill = 'audio.voice.elevenBill';
+  static const audioVoiceElevenDarian = 'audio.voice.elevenDarian';
+  static const audioVoiceElevenTalia = 'audio.voice.elevenTalia';
+  static const audioVoiceElevenElara = 'audio.voice.elevenElara';
+  static const audioVoiceElevenBaxter = 'audio.voice.elevenBaxter';
+  static const audioVoiceElevenEldrin = 'audio.voice.elevenEldrin';
+  static const audioVoiceElevenCallumInfinity =
+      'audio.voice.elevenCallumInfinity';
+  static const audioVoiceElevenElowen = 'audio.voice.elevenElowen';
+  static const audioVoiceElevenKaelen = 'audio.voice.elevenKaelen';
+  static const audioVoiceElevenLawrence = 'audio.voice.elevenLawrence';
+  static const audioVoiceElevenAlicia = 'audio.voice.elevenAlicia';
+  static const audioVoiceElevenMaisie = 'audio.voice.elevenMaisie';
+  static const audioVoiceElevenWarren = 'audio.voice.elevenWarren';
+  static const audioVoiceElevenJade = 'audio.voice.elevenJade';
+  static const audioVoiceElevenEddie = 'audio.voice.elevenEddie';
+  static const audioVoiceElevenCaleb = 'audio.voice.elevenCaleb';
+  static const audioVoiceElevenSawyer = 'audio.voice.elevenSawyer';
+  static const audioVoiceElevenFinley = 'audio.voice.elevenFinley';
+  static const audioVoiceElevenFlorence = 'audio.voice.elevenFlorence';
+  static const audioVoiceElevenWyatt = 'audio.voice.elevenWyatt';
   static const audioVoiceXaiEve = 'audio.voice.xaiEve';
   static const audioVoiceXaiAra = 'audio.voice.xaiAra';
   static const audioVoiceXaiLeo = 'audio.voice.xaiLeo';
