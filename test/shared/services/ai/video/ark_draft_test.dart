@@ -58,7 +58,7 @@ void main() {
         );
       });
 
-      for (final mode in VideoMode.values) {
+      for (final mode in VideoMode.generationModes) {
         test('$mode draft preserves inputs and requests 480p MP4', () async {
           final roles = switch (mode) {
             VideoMode.text => <VideoInputRole>[],
@@ -68,6 +68,9 @@ void main() {
               VideoInputRole.last_frame,
             ],
             VideoMode.reference => [VideoInputRole.reference_image],
+            VideoMode.video_edit => throw StateError(
+              'Editing is not a draft mode',
+            ),
           };
           await client.submitNative(
             request(mode: mode),

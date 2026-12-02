@@ -65,6 +65,12 @@
     "source": "https://agnes-ai.com/images/biglogo.png",
     "file": "agnes.png"
   },
+  "bach": {
+    "page": "https://www.bach.art",
+    "source": "https://www.bach.art/favicon.ico",
+    "file": "bach.png",
+    "processing": "Convert the official 64px favicon to PNG."
+  },
   "atlascloud": {
     "page": "https://www.atlascloud.ai",
     "source": "https://www.atlascloud.ai/favicon.ico?favicon.3tuhsz7wre5om.ico",

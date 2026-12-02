@@ -58,6 +58,7 @@ List<VideoMode> productionEditingModes(
       VideoMode.first_last_frame
     else if (modes.contains(VideoMode.first_frame))
       VideoMode.first_frame,
+    if (modes.contains(VideoMode.video_edit)) VideoMode.video_edit,
   ];
 }
 
@@ -70,6 +71,12 @@ List<VideoInputRole> productionRoles(VideoMode mode) => mode == VideoMode.text
     ? const []
     : mode == VideoMode.first_frame
     ? const [VideoInputRole.first_frame]
+    : mode == VideoMode.video_edit
+    ? const [
+        VideoInputRole.reference_video,
+        VideoInputRole.reference_image,
+        VideoInputRole.reference_audio,
+      ]
     : productionUsesFrames(mode)
     ? const [
         VideoInputRole.first_frame,
@@ -99,7 +106,11 @@ VideoMode productionSubmitMode(
   VideoMode mode,
   Iterable<VideoInputRole> roles, {
   bool explicit = false,
-}) => explicit || mode == VideoMode.text || mode == VideoMode.first_frame
+}) =>
+    explicit ||
+        mode == VideoMode.text ||
+        mode == VideoMode.first_frame ||
+        mode == VideoMode.video_edit
     ? mode
     : productionUsesFrames(mode)
     ? (roles.contains(VideoInputRole.last_frame) ||
@@ -164,7 +175,9 @@ List<VideoReferenceSlot> productionSlots(
       VideoInputRole.first_frame => 'first frame',
       VideoInputRole.last_frame => 'last frame',
       VideoInputRole.middle_frame => 'middle frame $index',
-      _ when protocol == VideoProtocol.atlascloud_video =>
+      _
+          when protocol == VideoProtocol.atlascloud_video ||
+              protocol == VideoProtocol.bach_video =>
         '@${switch (kind) {
           VideoMediaKind.image => 'Image',
           VideoMediaKind.video => 'Video',
@@ -322,7 +335,9 @@ class ProductionGenerateOrchestrator {
       );
     }
     final durationMs = shot.durationMs;
-    if (durationMs != null && durationMs % 1000 != 0) {
+    if (raw.mode != VideoMode.video_edit &&
+        durationMs != null &&
+        durationMs % 1000 != 0) {
       throw StoryboardException(
         'invalid_config',
         'duration_ms is in milliseconds and must be whole seconds '

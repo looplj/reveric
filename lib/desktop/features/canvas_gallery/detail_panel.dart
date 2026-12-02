@@ -570,7 +570,10 @@ class GalleryReadOnlyComposer extends HookWidget {
     final videoMode = isVideo && rawMode != null
         ? VideoMode.values.where((m) => m.name == rawMode).firstOrNull
         : null;
-    final ratio = (params['ratio'] as String?) ?? clip?.ratio ?? '';
+    final videoEdit = videoMode == VideoMode.video_edit;
+    final ratio = videoEdit
+        ? ''
+        : (params['ratio'] as String?) ?? clip?.ratio ?? '';
     final resolution =
         (params['resolution'] as String?) ?? clip?.resolution ?? '';
     final durationMs = (params['duration_ms'] as int?) ?? clip?.durationMs;
@@ -654,7 +657,7 @@ class GalleryReadOnlyComposer extends HookWidget {
             ],
           ),
         ),
-      if (isVideo && durationMs != null && durationMs > 0)
+      if (isVideo && !videoEdit && durationMs != null && durationMs > 0)
         ProductionPill(
           onTap: null,
           child: Text(
@@ -674,6 +677,7 @@ class GalleryReadOnlyComposer extends HookWidget {
               VideoMode.first_frame => LocaleKeys.productionFirstFrame,
               VideoMode.first_last_frame => LocaleKeys.storyboardFirstLastFrame,
               VideoMode.reference => LocaleKeys.storyboardReference,
+              VideoMode.video_edit => LocaleKeys.productionVideoEdit,
             }),
             style: typo.uiSmall.copyWith(color: colors.textPrimary),
           ),

@@ -16,6 +16,7 @@ String videoProviderType(VideoProtocol protocol) => switch (protocol) {
   VideoProtocol.agnes_video => 'agnes',
   VideoProtocol.openrouter_video => 'openrouter',
   VideoProtocol.atlascloud_video => 'atlascloud',
+  VideoProtocol.bach_video => 'bach',
   VideoProtocol.purefox_media => 'purefox_media',
 };
 

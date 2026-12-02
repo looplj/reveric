@@ -1893,6 +1893,52 @@ void main() {
     },
   );
   test(
+    'video edit creates a connected node without scheduling a task',
+    () async {
+      await asset('original-video', type: 'video');
+      final source = await service.ensureShotNode(shot.id);
+      await service.adopt(source.id, 'original-video');
+      final media = await service.addMedia(source.canvasId, 'original-video');
+      final editWithoutProvider = await service.addVideoEdit(media.id);
+      final unconfigured = await service.shots.getShot(
+        editWithoutProvider.clipId!,
+      );
+      expect(unconfigured!.referenceMode, VideoMode.video_edit.name);
+      expect(unconfigured.providerId, isNull);
+      expect(unconfigured.prompt, isEmpty);
+
+      await appDb.aiProviderDao.upsert(
+        aiProviderBuiltinById('openai')!.copyWith(
+          id: 'bach-test',
+          type: 'bach',
+          enabled: true,
+          apiKey: 'bach-test-key',
+          videoModels: ['Bach-1.0-Pro'],
+        ),
+      );
+      final edit = await service.addVideoEdit(source.id);
+      final configured = await service.shots.getShot(edit.clipId!);
+      expect(configured!.referenceMode, VideoMode.video_edit.name);
+      expect(configured.providerId, 'bach-test');
+      expect(configured.modelId, 'Bach-1.0-Pro');
+      expect(configured.adoptedAssetId, isNull);
+      final inputs = await service.draftInputs(edit.id);
+      expect(inputs.single.role, VideoInputRole.reference_video);
+      expect(inputs.single.sourceNodeId, source.id);
+      expect((await service.inputAsset(inputs.single)).id, 'original-video');
+      expect(
+        (await service.content(source.canvasId)).edges,
+        contains(
+          isA<ProductionConnection>()
+              .having((e) => e.sourceNodeId, 'source', source.id)
+              .having((e) => e.targetNodeId, 'target', edit.id),
+        ),
+      );
+      expect(await appDb.select(appDb.generationTasks).get(), isEmpty);
+    },
+  );
+
+  test(
     'video tools read the adopted or media video and hang outputs to its right',
     () async {
       final clip = await service.ensureShotNode(shot.id);

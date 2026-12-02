@@ -83,6 +83,7 @@ String localizedProviderTypeDescription(
     AiProviderType.doubao => LocaleKeys.providerDescriptionDoubao,
     AiProviderType.volcengine => LocaleKeys.providerDescriptionVolcengine,
     AiProviderType.doubao_audio => LocaleKeys.providerDescriptionDoubaoAudio,
+    AiProviderType.bach => LocaleKeys.providerDescriptionBach,
     AiProviderType.metaso => LocaleKeys.providerDescriptionMetaso,
     AiProviderType.minimax => LocaleKeys.providerDescriptionMinimax,
     AiProviderType.moss => LocaleKeys.providerDescriptionMoss,

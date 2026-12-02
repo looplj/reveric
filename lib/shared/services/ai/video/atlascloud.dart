@@ -91,6 +91,10 @@ class AtlasCloudVideoClient extends VideoClient {
       VideoMode.text => 'text-to-video',
       VideoMode.first_frame || VideoMode.first_last_frame => 'image-to-video',
       VideoMode.reference => 'reference-to-video',
+      VideoMode.video_edit => throw const VideoException(
+        VideoErrorCode.invalid_request,
+        field: 'references',
+      ),
     };
     return {
       'model': '${request.modelId}/$suffix',

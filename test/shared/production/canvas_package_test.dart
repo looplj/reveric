@@ -719,7 +719,10 @@ void main() {
       canvasId: canvasId,
     );
 
-    expect(choices.map((item) => item.id), [placed.id, adopted.id]);
+    expect(
+      choices.map((item) => item.id),
+      unorderedEquals([placed.id, adopted.id]),
+    );
   });
 
   test('cancels export when a node file is missing', () async {

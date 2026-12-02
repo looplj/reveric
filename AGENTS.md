@@ -97,6 +97,10 @@
 - **验证中遇到失败直接修**：测试、静态分析等失败时自行排查根因并修复，不要停下来区分是否本次改动引入，也不要只报告「原有问题」；修复后重跑确认，最终汇报中逐项列出失败现象、根因和修法。
 - 只报告实际执行的命令与结果；测试被跳过、没有对应测试或环境无法运行时，说明原因和替代验证。
 
+## macOS Cua Driver 权限核查
+
+先用 `cua-driver status` 检查 daemon。未启动时用 `open -n -g -a CuaDriver --args serve` 从 LaunchServices 后台启动。再用 `cua-driver permissions status --json` 核对 `source.bundle_id` 为 `com.trycua.driver`，`source.responsible_ppid` 为 `1`。终端启动的 daemon 可能因 macOS TCC 身份归属不同，把已有授权报告为 `unknown` 或 `permissions_pending`。若本轮由终端启动了 daemon，先停止该实例、按上述方式重启并复查。只有正确应用身份下的检查仍显示缺权限，才请用户授权。详见 `cua-driver` skill 的 `MACOS.md`。
+
 ## 运行时日志位置
 
 排查客户端运行问题时，先看 app 容器日志（`logs/latest.log` 为当前运行实例，`logs/startup_*.log` 为各次启动）：

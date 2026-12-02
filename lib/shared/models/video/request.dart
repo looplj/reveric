@@ -11,10 +11,24 @@ enum VideoProtocol {
   openrouter_video,
   new_api_video,
   atlascloud_video,
+  bach_video,
   purefox_media,
 }
 
-enum VideoMode { text, first_frame, first_last_frame, reference }
+enum VideoMode {
+  text,
+  first_frame,
+  first_last_frame,
+  reference,
+  video_edit;
+
+  static const generationModes = [
+    text,
+    first_frame,
+    first_last_frame,
+    reference,
+  ];
+}
 
 enum VideoInputRole {
   first_frame,

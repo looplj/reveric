@@ -753,6 +753,12 @@ abstract final class LocaleKeys {
   static const storyboardMode = 'screenplay.storyboard.mode';
   static const storyboardFirstLastFrame =
       'screenplay.storyboard.first_last_frame';
+  static const productionVideoEdit = 'production.video_edit';
+  static const productionVideoEditSourceSpec =
+      'production.video_edit_source_spec';
+  static const productionVideoEditDuration = 'production.video_edit_duration';
+  static const productionVideoEditOneVideo = 'production.video_edit_one_video';
+  static const providerDescriptionBach = 'provider.description_bach';
   static const storyboardReference = 'screenplay.storyboard.reference';
   static const storyboardDuration = 'screenplay.storyboard.duration';
   static const storyboardDurationMs = 'screenplay.storyboard.duration_ms';
@@ -3988,6 +3994,7 @@ abstract final class LocaleKeys {
   static const providerMetasoPricingNote = 'provider.metaso_pricing_note';
   static const providerMetasoListTagline = 'provider.metaso_list_tagline';
   static const providerDescriptionMetaso = 'provider.description_metaso';
+  static const providerBachListTagline = 'provider.bach_list_tagline';
   static const providerSearchHint = 'provider.search_hint';
   static const providerTypeVolcengine = 'provider.type_volcengine';
   static const providerTypeDoubaoAudio = 'provider.type_doubao_audio';

@@ -699,6 +699,7 @@ class StoryboardService {
     if (!{
       VideoMode.reference.name,
       VideoMode.first_last_frame.name,
+      if (kind == 'video') VideoMode.video_edit.name,
     }.contains(mode)) {
       throw const StoryboardException.field('invalid_config', 'reference_mode');
     }

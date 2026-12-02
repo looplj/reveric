@@ -205,6 +205,10 @@ class NewApiVideoClient extends VideoClient {
             VideoMode.first_frame => 'image_to_video',
             VideoMode.first_last_frame => 'first_tail_to_video',
             VideoMode.reference => 'reference_to_video',
+            VideoMode.video_edit => throw const VideoException(
+              VideoErrorCode.invalid_request,
+              field: 'references',
+            ),
           },
           'aspect_ratio': request.ratio,
           if (request.audio != null) 'audio': request.audio,

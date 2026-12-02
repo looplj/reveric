@@ -41,9 +41,13 @@ const providerShowcases = <String, ProviderShowcase>{
 
 /// 供应商列表中的促销标语；未登记时回退到能力摘要。
 const providerListTaglines = <String, String Function(BuildContext context)>{
+  'bach': _bachListTagline,
   'purefox': _purefoxListTagline,
   'purefox_media': _purefoxMediaListTagline,
 };
+
+String _bachListTagline(BuildContext context) =>
+    context.t(LocaleKeys.providerBachListTagline);
 
 String _purefoxListTagline(BuildContext context) =>
     context.t(LocaleKeys.providerPurefoxPromoListTagline);

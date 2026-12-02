@@ -4,13 +4,28 @@
 //   lib/shared/models/video/request.dart
 //   lib/shared/models/video/task_result.dart
 //   lib/shared/services/ai/video/client.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/production.json
+//   assets/translations/zh-CN/production.json
 
+import '../../localization/locale_keys.dart';
 import 'catalog.dart';
 import '../ai_provider.dart';
 import '../provider_model.dart';
 import 'channels.dart';
 import 'request.dart';
 import 'task_result.dart';
+
+/// 编辑源视频的时长窗口。目录里的参考视频最短 2 秒，编辑另有这条下限。
+const videoEditSourceMinDurationMs = 5000;
+const videoEditSourceMaxDurationMs = 15000;
+
+/// 探测时长经常比标称时长短几十毫秒。刚好 5 秒或 15 秒的成片仍可编辑。
+const videoEditDurationSlackMs = 100;
+
+bool videoEditSourceDurationAllowed(int durationMs) =>
+    durationMs >= videoEditSourceMinDurationMs - videoEditDurationSlackMs &&
+    durationMs <= videoEditSourceMaxDurationMs + videoEditDurationSlackMs;
 
 /// 内置未登记型号保留原有校验；插件必须提供实例声明或冻结能力。
 class VideoCapabilities {
@@ -64,6 +79,7 @@ class VideoCapabilities {
       }
       _check(request.prompt.trim().isNotEmpty, 'prompt');
       _check(!roles.contains(VideoInputRole.middle_frame), 'references');
+      _check(request.mode != VideoMode.video_edit, 'references');
       return;
     }
     _validateParameters(channel, request, roles);
@@ -84,12 +100,15 @@ class VideoCapabilities {
       );
     }
     _check(channel.resolutions.contains(request.resolution), 'resolution');
-    _check(
-      channel
-          .durationsForResolution(request.resolution)
-          .contains(request.durationSeconds),
-      'duration',
-    );
+    if (request.mode != VideoMode.video_edit) {
+      _check(
+        channel
+            .durationsForResolution(request.resolution)
+            .contains(request.durationSeconds),
+        'duration',
+      );
+      _check(channel.ratios.contains(request.ratio), 'ratio');
+    }
     _check(
       roles
           .where(
@@ -105,7 +124,6 @@ class VideoCapabilities {
         .where((r) => r == VideoInputRole.middle_frame)
         .length;
     _check(middleCount <= model.maxMiddleFrames, 'middle_frame_count');
-    _check(channel.ratios.contains(request.ratio), 'ratio');
     _check((request.audio != null) == channel.requiresAudio, 'audio');
     _check(
       (request.promptExtend != null) == channel.requiresPromptExtend,
@@ -150,6 +168,21 @@ class VideoCapabilities {
           !channel.capabilities.framesRequireAdaptiveRatio ||
               request.ratio == 'adaptive',
           'ratio',
+        );
+      case VideoMode.video_edit:
+        _check(
+          roles
+                      .where((role) => role == VideoInputRole.reference_video)
+                      .length ==
+                  1 &&
+              roles.every(
+                (role) => const {
+                  VideoInputRole.reference_video,
+                  VideoInputRole.reference_image,
+                  VideoInputRole.reference_audio,
+                }.contains(role),
+              ),
+          'references',
         );
       case VideoMode.reference:
         _check(
@@ -275,10 +308,21 @@ class VideoCapabilities {
       }
       if (kind != VideoMediaKind.image) {
         final duration = info.durationMs ?? 0;
-        _check(
-          _within(duration, limits.minDurationMs, limits.maxDurationMs),
-          'input_duration',
-        );
+        if (request.mode == VideoMode.video_edit &&
+            kind == VideoMediaKind.video) {
+          if (!videoEditSourceDurationAllowed(duration)) {
+            throw const VideoException(
+              VideoErrorCode.invalid_request,
+              field: 'input_duration',
+              messageKey: LocaleKeys.productionVideoEditDuration,
+            );
+          }
+        } else {
+          _check(
+            _within(duration, limits.minDurationMs, limits.maxDurationMs),
+            'input_duration',
+          );
+        }
         durations[kind] = (durations[kind] ?? 0) + duration;
         if (kind == VideoMediaKind.video) {
           final fps = info.frameRate ?? 0;
@@ -305,11 +349,16 @@ class VideoCapabilities {
           '${kind.name}_size',
         );
       }
+      final totalMax = limits.maxTotalDurationMs;
       _check(
         _within(
           durations[kind] ?? 0,
           durations.containsKey(kind) ? limits.minTotalDurationMs : null,
-          limits.maxTotalDurationMs,
+          request.mode == VideoMode.video_edit &&
+                  kind == VideoMediaKind.video &&
+                  totalMax != null
+              ? totalMax + videoEditDurationSlackMs
+              : totalMax,
         ),
         '${kind.name}_duration',
       );

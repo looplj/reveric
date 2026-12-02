@@ -22,6 +22,7 @@ import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/ai/video/ark.dart';
 import 'package:reveric/shared/services/ai/video/new_api.dart';
 import 'package:reveric/shared/services/ai/video/atlascloud.dart';
+import 'package:reveric/shared/services/ai/video/bach.dart';
 import 'package:reveric/shared/services/ai/video/openrouter.dart';
 import 'package:reveric/shared/services/ai/video/agnes.dart';
 import 'package:reveric/shared/services/ai/video/client.dart';
@@ -39,7 +40,9 @@ VideoRequest request(
   modelId: model,
   prompt: 'A bird flying',
   mode: mode,
-  resolution: protocol == VideoProtocol.atlascloud_video
+  resolution: protocol == VideoProtocol.bach_video
+      ? '1080p'
+      : protocol == VideoProtocol.atlascloud_video
       ? '720p'
       : protocol == VideoProtocol.openrouter_video
       ? (lookupVideoChannelModel(
@@ -107,6 +110,12 @@ VideoClient client(VideoProtocol protocol, http.Client transport) =>
         endpoint: Uri.parse('https://example.com/proxy/v1'),
         apiKey: 'secret',
       ),
+      VideoProtocol.bach_video => BachVideoClient(
+        httpClient: transport,
+        providerType: videoProviderType(protocol),
+        endpoint: Uri.parse('https://example.com/api/vdr'),
+        apiKey: 'secret',
+      ),
       VideoProtocol.atlascloud_video => AtlasCloudVideoClient(
         httpClient: transport,
         providerType: videoProviderType(protocol),
@@ -151,6 +160,10 @@ VideoClient client(VideoProtocol protocol, http.Client transport) =>
     };
 
 Map<String, dynamic> receipt(VideoProtocol protocol) => switch (protocol) {
+  VideoProtocol.bach_video => {
+    'code': 200,
+    'data': {'task_id': 'task-1', 'status': 'TASK_PENDING'},
+  },
   VideoProtocol.atlascloud_video => {
     'code': 200,
     'data': {'id': 'task-1', 'status': 'processing'},
@@ -176,6 +189,19 @@ Map<String, dynamic> result(
   String status, {
   bool withUrl = true,
 }) => switch (protocol) {
+  VideoProtocol.bach_video => {
+    'code': 200,
+    'data': <String, dynamic>{
+      'status': switch (status) {
+        'queued' => 'TASK_PENDING',
+        'running' => 'TASK_PROCESSING',
+        'succeeded' => 'TASK_SUCCEEDED',
+        'failed' => 'TASK_FAILED',
+        _ => status,
+      },
+      if (withUrl) 'video_url': 'https://result.example/movie.mp4',
+    },
+  },
   VideoProtocol.atlascloud_video => {
     'code': 200,
     'data': {
@@ -714,7 +740,9 @@ void main() {
       '$protocol preserves output review failure on a successful poll',
       () async {
         final payload = result(protocol, 'failed');
-        final target = protocol == VideoProtocol.atlascloud_video
+        final target =
+            protocol == VideoProtocol.atlascloud_video ||
+                protocol == VideoProtocol.bach_video
             ? payload['data'] as Map<String, dynamic>
             : payload;
         target['error'] = {
@@ -975,7 +1003,7 @@ void main() {
         expect(submission.taskId, 'task-1');
         final body = jsonDecode(seen.first.body) as Map;
         expect(
-          body['model'],
+          body[protocol == VideoProtocol.bach_video ? 'model_name' : 'model'],
           protocol == VideoProtocol.atlascloud_video
               ? '$model/reference-to-video'
               : model,
@@ -989,6 +1017,21 @@ void main() {
               'frame_type': 'first_frame',
             },
           ]);
+        } else if (protocol == VideoProtocol.bach_video) {
+          expect(seen.first.url.path, '/api/vdr/video/v2');
+          expect(seen.last.url.path, '/api/vdr/video/v2/task-1');
+          expect(body['input'], {
+            'task': 'r2v',
+            'prompt': 'A bird flying',
+            'duration': 5,
+            'aspect_ratio': '16:9',
+            'resolution': '1080p',
+            'generate_audio': true,
+            'reference_inputs': [
+              for (final ref in refs)
+                {'type': ref.role.kind.name, 'url': ref.url},
+            ],
+          });
         } else if (protocol == VideoProtocol.atlascloud_video) {
           expect(
             seen.first.url.toString(),

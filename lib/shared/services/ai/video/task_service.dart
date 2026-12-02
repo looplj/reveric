@@ -42,6 +42,7 @@ import '../../../utils/short_entity_id_allocator.dart';
 import 'ark.dart';
 import 'agnes.dart';
 import 'atlascloud.dart';
+import 'bach.dart';
 import 'client.dart';
 import '../../plugins/files.dart';
 import '../../plugins/host.dart';
@@ -584,6 +585,9 @@ class VideoTaskService {
         );
       } else if (!_disposed) {
         await _failure(id, error, submitting: true);
+        if ((await _task(id)).status == GenerationTaskStatus.cancelled) {
+          return;
+        }
       }
       _logFailure(id, 'submit', error, stack);
       rethrow;
@@ -1346,8 +1350,21 @@ class VideoTaskService {
     required bool submitting,
   }) async {
     final task = await _task(id);
+    if (task.status == GenerationTaskStatus.cancelled) {
+      return;
+    }
     if (task.status == GenerationTaskStatus.action_required &&
         task.errorCode?.startsWith('provider_configuration_changed') == true) {
+      return;
+    }
+    // 用户已经取消，而且视频还没提交到远端。上传中断记成已取消。
+    if (task.cancelRequestedAt != null &&
+        task.providerTaskId == null &&
+        {
+          GenerationTaskStatus.prepared,
+          GenerationTaskStatus.uploading,
+        }.contains(task.status)) {
+      await _status(task, GenerationTaskStatus.cancelled);
       return;
     }
     if (task.cancelRequestedAt != null &&
@@ -1514,6 +1531,12 @@ class VideoTaskService {
     final endpoint = Uri.parse(provider.effectiveBaseUrl);
     final apiKey = provider.effectiveApiKey;
     return switch (aiProviderTypeConfigFor(type)?.videoProtocol) {
+      VideoProtocol.bach_video => BachVideoClient(
+        httpClient: transport,
+        providerType: type,
+        endpoint: endpoint,
+        apiKey: apiKey,
+      ),
       VideoProtocol.atlascloud_video => AtlasCloudVideoClient(
         httpClient: transport,
         providerType: type,

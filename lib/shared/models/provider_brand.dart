@@ -31,6 +31,7 @@ const providerChannelUrls = {
       'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default',
   'minimax': 'https://platform.minimax.io/console/access',
   'agnes': 'https://platform.agnes-ai.com/',
+  'bach': 'https://www.bach.art/api/keys',
   'atlascloud': 'https://www.atlascloud.ai?ref=6MQKFA',
 };
 
@@ -51,6 +52,7 @@ const providerLogoAssets = <String, String>{
   'openrouter': 'assets/icons/providers/openrouter.png',
   'xai': 'assets/icons/providers/xai.png',
   'agnes': 'assets/icons/providers/agnes.png',
+  'bach': 'assets/icons/providers/bach.png',
   'atlascloud': 'assets/icons/providers/atlascloud.png',
   'api88': 'assets/icons/providers/api88.png',
   'apikey': 'assets/icons/providers/apikey.png',

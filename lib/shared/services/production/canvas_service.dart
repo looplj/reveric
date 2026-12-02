@@ -19,6 +19,8 @@ import '../../database/app_database.dart'
 import '../../models/generation/task.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/video/request.dart';
+import '../../models/ai_provider.dart' show AiProviderType, AiProviderX;
+import '../../models/provider_model.dart';
 import '../../models/director/document.dart';
 import '../../models/production/settings.dart';
 import '../../models/production/panorama.dart';
@@ -807,6 +809,71 @@ class ProductionCanvasService {
       );
 
   /// 派生草稿、输入与节点一次写入；后续任务提交失败仍保留可编辑草稿。
+  Future<CanvasNode> addVideoEdit(
+    String sourceNodeId, {
+    ProductionNodePlacement? placement,
+  }) async {
+    final asset = await videoSource(sourceNodeId);
+    final providers = await library.database.aiProviderDao.getAll();
+    final models = [
+      for (final provider in providers)
+        if (provider.type == AiProviderType.bach.name &&
+            provider.enabled &&
+            provider.hasCredentialConfiguration)
+          for (final model in provider.videoModels)
+            if (resolveVideoModel(
+                  provider,
+                  model,
+                )?.capabilities.modes.contains(VideoMode.video_edit) ==
+                true)
+              (provider.id, model),
+    ];
+    return write(sourceNodeId, () async {
+      final source = await requireNode(sourceNodeId);
+      final sourceClip = source.clipId == null
+          ? null
+          : await shots.getShot(source.clipId!);
+      if ((source.mediaAssetId ?? sourceClip?.adoptedAssetId) != asset.id) {
+        throw const StoryboardException('invalid_reference');
+      }
+      final preferred = (sourceClip?.providerId, sourceClip?.modelId);
+      final selected =
+          models.where((model) => model == preferred).firstOrNull ??
+          models.firstOrNull;
+      final episodeId = await episodeForCanvas(source.canvasId);
+      final clip = await shots.createVideo(
+        episodeId,
+        values: {
+          'reference_mode': VideoMode.video_edit.name,
+          'duration_ms': defaultDurationMs,
+          'resolution': '1080p',
+          if (selected != null) ...{
+            'provider_id': selected.$1,
+            'model_id': selected.$2,
+          },
+        },
+      );
+      final node = await shots.ensureClipNode(clip.id);
+      if (placement != null) {
+        await _moveAll(source.canvasId, placement.moves);
+      }
+      final position =
+          placement?.at ??
+          (x: source.x + (source.width ?? 300) + 120, y: source.y);
+      await db.canvasDao.updateActiveNodeFields(
+        node.id,
+        CanvasNodesCompanion(x: Value(position.x), y: Value(position.y)),
+      );
+      await shots.restoreInputs(clip.id, [
+        ProductionInput.node(
+          source.id,
+          VideoInputRole.reference_video,
+        ).toJson(),
+      ]);
+      return requireNode(node.id);
+    });
+  }
+
   Future<CanvasNode> addDerivedImage({
     required String sourceNodeId,
     required ProductionImageDraft draft,

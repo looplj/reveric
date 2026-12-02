@@ -28,6 +28,7 @@ import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/video/capabilities.dart';
 import '../../../shared/models/video/request.dart' show VideoInputRole;
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/providers/video_tasks.dart';
@@ -373,6 +374,16 @@ class ProductionNodeBar extends HookConsumerWidget {
         }
       }
     });
+    void editVideo() => process((_, place) async {
+      final created = await service.addVideoEdit(
+        node.id,
+        placement: place?.call(),
+      );
+      if (context.mounted) {
+        onSelectNode(created);
+      }
+      return created;
+    });
     void captureFrame(VideoFramePosition position) => process(
       (tools, place) => tools.frame(service, node.id, position, place: place),
     );
@@ -696,6 +707,28 @@ class ProductionNodeBar extends HookConsumerWidget {
                         hasAudio: sourceVideo == null || hasAudio,
                       ),
                     if (sourceVideo != null) ...[
+                      Tooltip(
+                        message:
+                            sourceVideo.durationMs != null &&
+                                !videoEditSourceDurationAllowed(
+                                  sourceVideo.durationMs!,
+                                )
+                            ? context.t(LocaleKeys.productionVideoEditDuration)
+                            : '',
+                        child: _BarButton(
+                          icon: RevericIcons.edit_outlined,
+                          label: context.t(LocaleKeys.commonEdit),
+                          onTap:
+                              processing.value ||
+                                  sourceVideo.path == null ||
+                                  (sourceVideo.durationMs != null &&
+                                      !videoEditSourceDurationAllowed(
+                                        sourceVideo.durationMs!,
+                                      ))
+                              ? null
+                              : editVideo,
+                        ),
+                      ),
                       menuButton(
                         RevericIcons.tune,
                         context.t(LocaleKeys.productionVideoTools),

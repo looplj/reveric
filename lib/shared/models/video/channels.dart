@@ -39,6 +39,7 @@ class AtlasCloudVideoOptions extends VideoProtocolOptions {
               ? frames
               : null),
     VideoMode.reference => reference,
+    VideoMode.video_edit => null,
   };
 }
 
@@ -252,6 +253,10 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
     ),
   },
   // https://www.atlascloud.ai/docs/more-models/bytedance/seedance-2.5-reference-to-video/generateVideo
+  VideoProtocol.bach_video: {
+    'Bach-1.0-Pro': VideoChannelModel(catalogId: 'Bach-1.0-Pro'),
+    'Bach-1.0-Pro-Ads': VideoChannelModel(catalogId: 'Bach-1.0-Pro-Ads'),
+  },
   VideoProtocol.atlascloud_video: {
     'bytedance/seedance-2.5': VideoChannelModel(
       catalogId: 'doubao-seedance-2-5-260628',
@@ -342,7 +347,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame},
         maxReferences: 9,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -503,7 +508,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 6,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -586,7 +591,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         // dart format on
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 20,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: true,
         supportsAudioOnlyReference: false,
         references: {
@@ -696,7 +701,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         // dart format on
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 20,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: true,
         supportsAudioOnlyReference: false,
         references: {
@@ -871,7 +876,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 15,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: true,
         supportsAudioOnlyReference: false,
         references: {
@@ -963,7 +968,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 15,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: true,
         supportsAudioOnlyReference: false,
         references: {
@@ -1223,7 +1228,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {4, 6, 8},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 3,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -1668,7 +1673,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 12,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -1793,7 +1798,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 12,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -1898,7 +1903,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
         maxReferences: 12,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -2102,7 +2107,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame},
         maxReferences: 7,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         supportsAdaptiveTextRatio: false,
         supportsAudioOnlyReference: false,
         references: {
@@ -2272,7 +2277,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30},
         // dart format on
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
     ),
     'bytedance/seedance-2.5-flash': VideoChannelModel(
@@ -2291,7 +2296,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         ratios: {'1:1', '3:4', '9:16', '4:3', '16:9', '21:9', '9:21'},
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
     ),
     'bytedance/seedance-2.0-fast': VideoChannelModel(
@@ -2302,7 +2307,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         references: videoModelsCatalog['doubao-seedance-2-0-fast-260128']!
             .capabilities
             .references,
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
       requestDefaults: VideoRequestDefaults(audio: ConfigValue(true)),
     ),
@@ -2313,14 +2318,14 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         ratios: {'1:1', '3:4', '9:16', '4:3', '16:9', '21:9', '9:21'},
         durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
     ),
     'google/veo-3.1': VideoChannelModel(
       catalogId: 'veo-3.1',
       capabilities: VideoModelCapabilities(
         references: {VideoMediaKind.video: null, VideoMediaKind.audio: null},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
       requestDefaults: VideoRequestDefaults(audio: ConfigValue(true)),
     ),
@@ -2379,7 +2384,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         durations: {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30},
         // dart format on
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
       requestDefaults: VideoRequestDefaults(audio: ConfigValue(true)),
     ),
@@ -2405,7 +2410,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
       catalogId: 'wan-2.7',
       capabilities: VideoModelCapabilities(
         references: {VideoMediaKind.video: null, VideoMediaKind.audio: null},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
       requestDefaults: VideoRequestDefaults(audio: ConfigValue(true)),
     ),
@@ -2464,7 +2469,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         ratios: {'21:9', '16:9', '4:3', '1:1', '3:4', '9:16'},
         durations: {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
         frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
       requestDefaults: VideoRequestDefaults(audio: ConfigValue(true)),
     ),
@@ -2516,7 +2521,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
     'heygen/heygen-video-1': VideoChannelModel(
       catalogId: 'heygen-video-1',
       capabilities: VideoModelCapabilities(
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
         maxReferences: 12,
         supportsAudioOnlyReference: false,
         references: {
@@ -2530,7 +2535,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
       catalogId: 'happyhorse-1.1',
       capabilities: VideoModelCapabilities(
         references: {VideoMediaKind.video: null, VideoMediaKind.audio: null},
-        modes: VideoMode.values,
+        modes: VideoMode.generationModes,
       ),
     ),
   },

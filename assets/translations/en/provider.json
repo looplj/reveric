@@ -81,6 +81,8 @@
   "provider.metaso_no_gpu": "No GPU to deploy. Just focus on creating.",
   "provider.metaso_pricing_note": "Prices above are standard-channel rates for clips up to 15 s; 16–30 s clips are billed at 2× the base rate. Select MiniMax-H3-priority for priority processing at 2× the selected-duration standard-channel rate. Actual pricing follows the official site.",
   "provider.metaso_list_tagline": "MiniMax H3 from ¥{price}/s",
+  "provider.bach_list_tagline": "Advanced video generation · 1080P $0.12/s",
+  "provider.description_bach": "Video generation and AI video editing with Bach.",
   "provider.description_metaso": "MiniMax H3 and Seedance video generation with one API key.",
   "provider.search_hint": "Search providers",
   "provider.type_volcengine": "Volcengine",

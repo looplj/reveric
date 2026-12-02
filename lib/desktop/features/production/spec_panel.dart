@@ -236,49 +236,51 @@ class ProductionSpecPanel extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: RevericSpacing.lg),
-          title(LocaleKeys.productionSpecRatio),
-          Wrap(
-            spacing: RevericSpacing.sm,
-            runSpacing: RevericSpacing.sm,
-            children: [
-              for (final value in ratios)
-                SizedBox(
-                  width: cell,
-                  child: option(
-                    selected: value == ratio,
-                    height: 64,
-                    onTap: () => onChanged(ratio: value),
-                    child: Stack(
-                      children: [
-                        Center(
-                          child: Builder(
-                            builder: (context) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ProductionRatioBox(ratio: value),
-                                const SizedBox(height: RevericSpacing.xs),
-                                Text(productionRatioLabel(context, value)),
-                              ],
+          if (ratios.isNotEmpty) ...[
+            const SizedBox(height: RevericSpacing.lg),
+            title(LocaleKeys.productionSpecRatio),
+            Wrap(
+              spacing: RevericSpacing.sm,
+              runSpacing: RevericSpacing.sm,
+              children: [
+                for (final value in ratios)
+                  SizedBox(
+                    width: cell,
+                    child: option(
+                      selected: value == ratio,
+                      height: 64,
+                      onTap: () => onChanged(ratio: value),
+                      child: Stack(
+                        children: [
+                          Center(
+                            child: Builder(
+                              builder: (context) => Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ProductionRatioBox(ratio: value),
+                                  const SizedBox(height: RevericSpacing.xs),
+                                  Text(productionRatioLabel(context, value)),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        if (value == ratio)
-                          Positioned(
-                            top: RevericSpacing.xs,
-                            right: RevericSpacing.xs,
-                            child: RevericIcon(
-                              RevericIcons.check,
-                              size: 12,
-                              color: colors.accent,
+                          if (value == ratio)
+                            Positioned(
+                              top: RevericSpacing.xs,
+                              right: RevericSpacing.xs,
+                              child: RevericIcon(
+                                RevericIcons.check,
+                                size: 12,
+                                color: colors.accent,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
+          ],
           if (complexities.isNotEmpty) ...[
             const SizedBox(height: RevericSpacing.lg),
             title(LocaleKeys.commonComplexity),
@@ -378,6 +380,7 @@ class ProductionSpecPill extends StatelessWidget {
     required this.ratio,
     required this.resolution,
     required this.onChanged,
+    this.ratioLabel,
     this.complexities = const [],
     this.complexity,
     this.onComplexity,
@@ -389,6 +392,7 @@ class ProductionSpecPill extends StatelessWidget {
   final List<String> ratios;
   final List<String> resolutions;
   final String ratio;
+  final String? ratioLabel;
   final String resolution;
   final ProductionSpecChange onChanged;
   final List<String> complexities;
@@ -424,7 +428,7 @@ class ProductionSpecPill extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '${productionRatioLabel(context, ratio)} · '
+              '${ratioLabel ?? productionRatioLabel(context, ratio)} · '
               '${sampleOn == true ? context.t(LocaleKeys.productionSampleSpec, namedArgs: {'resolution': productionResolutionLabel(sampleResolution!)}) : productionResolutionLabel(resolution)}'
               '${complexity == null ? '' : ' · ${productionComplexityLabel(context, complexity!)}'}'
               '${audio == null ? '' : ' · '}',

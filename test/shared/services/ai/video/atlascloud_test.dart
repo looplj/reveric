@@ -121,7 +121,7 @@ void testAtlasRoutes() {
     if (options is! AtlasCloudVideoOptions) {
       continue; // Existing Seedance routes are covered by client_test.dart.
     }
-    for (final mode in VideoMode.values) {
+    for (final mode in VideoMode.generationModes) {
       final route = options.routeFor(mode);
       if (route == null) {
         continue;
@@ -145,6 +145,9 @@ void testAtlasRoutes() {
                 if ((route.referenceCounts[role.kind] ?? 0) > 0)
                   reference(role),
             ],
+            VideoMode.video_edit => throw StateError(
+              'Unsupported AtlasCloud mode',
+            ),
           };
           final methods = <String>[];
           final api = client(

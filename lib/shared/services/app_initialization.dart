@@ -76,6 +76,10 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       run: seedDefaultNoonooProvider,
     ),
     AppInitializationTask(
+      id: 'default_bach_provider_v1',
+      run: seedDefaultBachProvider,
+    ),
+    AppInitializationTask(
       id: 'default_global_agents_v1',
       run: seedDefaultGlobalAgents,
     ),

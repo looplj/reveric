@@ -83,6 +83,22 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
   setUp(() => rootBundle.clear());
+  test('Bach has a bundled logo and appears under video providers', () async {
+    final asset = providerLogoAsset('bach');
+    expect(asset, isNotNull);
+    expect((await rootBundle.load(asset!)).lengthInBytes, greaterThan(0));
+    expect(providerChannelUrls['bach'], 'https://www.bach.art/api/keys');
+    expect(
+      providerTypePickerTypes().skipWhile((type) => type != 'metaso').take(2),
+      ['metaso', 'bach'],
+    );
+    final ordered = AiSettings.mergeWithRequiredProviders([
+      aiProviderBuiltinById('bach')!,
+      aiProviderBuiltinById('metaso')!,
+    ]);
+    expect(ordered.map((provider) => provider.id), ['metaso', 'bach']);
+    expect(providerTypePickerKinds('bach'), [AiModelKind.video]);
+  });
   test('the picker offers Doubao Audio under audio and transcription', () {
     expect(providerTypePickerTypes(), contains('doubao_audio'));
     expect(providerTypePickerKinds('doubao_audio'), [
@@ -329,14 +345,11 @@ void main() {
               ),
             );
             await tester.pumpAndSettle();
-            expect(
-              draft.name,
-              switch (type) {
-                'apikey' => 'APIKEY.FAN',
-                'noonoo' => 'noonoo.ai',
-                _ => locale.languageCode == 'zh' ? '无限星河' : 'Infistar',
-              },
-            );
+            expect(draft.name, switch (type) {
+              'apikey' => 'APIKEY.FAN',
+              'noonoo' => 'noonoo.ai',
+              _ => locale.languageCode == 'zh' ? '无限星河' : 'Infistar',
+            });
             expect(draft.effectiveBaseUrl, baseUrl);
             expect(draft.supportedModelKinds, {
               AiModelKind.chat,

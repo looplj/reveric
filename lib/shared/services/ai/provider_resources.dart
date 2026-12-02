@@ -156,6 +156,7 @@ Map<String, dynamic>? _video(AiProvider provider, String model) {
                     caps.frameRoles.contains(VideoInputRole.first_frame) &&
                         caps.frameRoles.contains(VideoInputRole.last_frame),
                   VideoMode.reference => kinds.isNotEmpty,
+                  VideoMode.video_edit => false,
                 },
           )
           .map((mode) => mode.name)

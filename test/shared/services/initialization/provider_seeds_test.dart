@@ -15,6 +15,47 @@ void main() {
   setUp(() => database = AppDatabase.forTest(NativeDatabase.memory()));
   tearDown(() => database.close());
 
+  test(
+    'Bach initializes on upgrade and preserves its settings and deletion',
+    () async {
+      await database.appStateDao.set(
+        key: 'app_initialization.default_noonoo_provider_v1',
+        value: 'done',
+      );
+      final tasks = defaultAppInitializationTasks()
+          .where((task) => task.id == 'default_bach_provider_v1')
+          .toList();
+      expect(tasks, hasLength(1));
+      await ensureAppInitializationTasks(database: database, tasks: tasks);
+      final provider = (await database.aiProviderDao.getById('bach'))!;
+      expect(provider.builtin, isTrue);
+      expect(provider.enabled, isFalse);
+      expect(provider.apiKey, isEmpty);
+      expect(provider.effectiveBaseUrl, 'https://api-gen-na.bach.art/api/vdr');
+      expect(provider.supportedModelKinds, {AiModelKind.video});
+      expect(provider.videoModels, ['Bach-1.0-Pro', 'Bach-1.0-Pro-Ads']);
+      final configured = provider.copyWith(
+        apiKey: 'configured-key',
+        enabled: true,
+        videoModels: ['Bach-1.0-Pro-Ads'],
+      );
+      await database.aiProviderDao.upsert(configured);
+      await seedDefaultBachProvider(database);
+      final saved = (await database.aiProviderDao.getById(provider.id))!;
+      expect(saved.apiKey, configured.apiKey);
+      expect(saved.videoModels, configured.videoModels);
+      expect(saved.enabled, isTrue);
+      await database.aiProviderDao.softDelete(provider.id);
+      await ensureAppInitializationTasks(database: database, tasks: tasks);
+      await seedDefaultBachProvider(database);
+      expect(await database.aiProviderDao.getById(provider.id), isNull);
+      expect(
+        await database.aiProviderDao.getAllIncludingDeleted(),
+        hasLength(1),
+      );
+    },
+  );
+
   test('Infistar has no automatic initialization task', () {
     expect(
       defaultAppInitializationTasks().map((task) => task.id),

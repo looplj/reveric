@@ -1,4 +1,8 @@
 {
+  "production.video_edit": "AI Video Editing",
+  "production.video_edit_source_spec": "5–15 seconds; duration and ratio follow the source",
+  "production.video_edit_duration": "The source video must be between 5 and 15 seconds.",
+  "production.video_edit_one_video": "Add exactly one video to edit.",
   "production.addToChat": "Add to chat",
   "production.image_wait_cancelled": "Stopped waiting. The provider may still be processing. You can fetch the result later.",
   "production.reference_upload_failed": "Reference upload failed. Check the channel credentials, file format and connection, then retry.",

@@ -227,7 +227,7 @@ VideoModelCapabilities _video(_Reader r) {
   );
   final modes = r.strings('modes', required: true, nonempty: true);
   r.check(
-    modes.every(VideoMode.values.asNameMap().containsKey),
+    modes.every((mode) => VideoMode.generationModes.any((m) => m.name == mode)),
     'modes contains an unknown value',
   );
   final roles = r.strings('frameRoles', required: true);

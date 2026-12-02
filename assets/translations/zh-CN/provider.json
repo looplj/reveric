@@ -81,6 +81,8 @@
   "provider.metaso_no_gpu": "无需自行部署 GPU，专注创作本身。",
   "provider.metaso_pricing_note": "以上为标准通道 15 秒及以内的单价；16–30 秒按基础费用的 2 倍计费。选择 MiniMax-H3-priority 使用优先通道，按所选时长的普通通道费用再乘 2。实际计费以官网为准。",
   "provider.metaso_list_tagline": "MiniMax H3 ¥{price}/秒起",
+  "provider.bach_list_tagline": "前沿视频生成 · 1080P $0.12/秒",
+  "provider.description_bach": "使用 Bach 生成视频或编辑已有视频。",
   "provider.description_metaso": "使用同一个 API Key 接入 MiniMax H3 和 Seedance 视频生成。",
   "provider.search_hint": "搜索供应商",
   "provider.type_volcengine": "火山引擎",

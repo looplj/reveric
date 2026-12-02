@@ -208,7 +208,7 @@ class VideoModelCapabilities {
   final ConfigValue<VideoDraftCapabilities>? _draft;
   VideoDraftCapabilities? get draft => _draft?.value;
   final List<VideoMode>? _modes;
-  List<VideoMode> get modes => _modes ?? VideoMode.values;
+  List<VideoMode> get modes => _modes ?? VideoMode.generationModes;
   final Map<String, int>? _maxDurationByResolution;
   Map<String, int> get maxDurationByResolution =>
       _maxDurationByResolution ?? const {};

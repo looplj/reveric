@@ -4,6 +4,8 @@
 //   lib/desktop/features/production/region.dart
 //   lib/desktop/features/production/storage_dialog.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/production.json
+//   assets/translations/zh-CN/production.json
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 //   assets/translations/en/common.json
@@ -71,6 +73,9 @@ String productionReferenceErrorKey({
   required VideoMode mode,
   required List<VideoInputRole> roles,
 }) {
+  if (mode == VideoMode.video_edit) {
+    return LocaleKeys.productionVideoEditOneVideo;
+  }
   if (roles.contains(VideoInputRole.middle_frame) &&
       productionUsesFrames(mode) &&
       channel.capabilities.maxMiddleFrames == 0) {
@@ -553,6 +558,7 @@ class _ComposerForm extends HookConsumerWidget {
       form,
       () => VideoMode.values.byName(value(ShotField.mode)),
     );
+    final videoEdit = mode == VideoMode.video_edit;
     final generateAudio = useListenableSelector(
       form,
       () => form.getValue<bool>(ShotField.generateAudio),
@@ -563,6 +569,29 @@ class _ComposerForm extends HookConsumerWidget {
       () => value(ShotField.resolution),
     );
     final allowed = productionRoles(mode);
+    final editSources = videoEdit
+        ? inputs.value
+              .where(
+                (input) =>
+                    !input.isPrompt &&
+                    input.role == VideoInputRole.reference_video,
+              )
+              .toList()
+        : const <ProductionInput>[];
+    final editAsset = useStream<AssetRow?>(
+      useMemoized(
+        () => editSources.length == 1
+            ? service
+                  .watchInputAsset(editSources.single)
+                  .map<AssetRow?>((asset) => asset)
+            : const Stream<AssetRow?>.empty(),
+        [
+          service,
+          videoEdit,
+          editSources.map((input) => input.sourceIdentity).join('|'),
+        ],
+      ),
+    );
     final textNodes = ProductionTextInputScope.of(context);
     final supportsMiddleFrames =
         !productionUsesFrames(mode) ||
@@ -687,6 +716,12 @@ class _ComposerForm extends HookConsumerWidget {
             !textInputs.containsKey(part.inputId),
       )) {
         return context.t(LocaleKeys.productionGenerateReferenceMissing);
+      }
+      final sourceDuration = editAsset.data?.durationMs;
+      if (videoEdit &&
+          sourceDuration != null &&
+          !videoEditSourceDurationAllowed(sourceDuration)) {
+        return context.t(LocaleKeys.productionVideoEditDuration);
       }
       try {
         VideoCapabilities.forProvider(provider).validateParameters(
@@ -1043,10 +1078,17 @@ class _ComposerForm extends HookConsumerWidget {
                                 items: [
                                   for (final p in providers.data ?? [])
                                     if (p.enabled)
-                                      for (final model in p.videoModels.where(
-                                        (m) =>
-                                            productionSupportsVideoModel(p, m),
-                                      ))
+                                      for (final model in p.videoModels.where((
+                                        m,
+                                      ) {
+                                        final model = resolveVideoModel(p, m);
+                                        return model != null &&
+                                            (!videoEdit ||
+                                                model.capabilities.modes
+                                                    .contains(
+                                                      VideoMode.video_edit,
+                                                    ));
+                                      }))
                                         RevericSelectItem(
                                           value: (p.id, model),
                                           label: model,
@@ -1123,7 +1165,10 @@ class _ComposerForm extends HookConsumerWidget {
                       ),
                     ),
                     ProductionSpecPill(
-                      ratios: ratios,
+                      ratios: videoEdit ? const [] : ratios,
+                      ratioLabel: videoEdit
+                          ? context.t(LocaleKeys.productionVideoEditSourceSpec)
+                          : null,
                       resolutions: modelConfig?.resolutions.toList() ?? [],
                       ratio: ratio,
                       resolution: resolution,
@@ -1148,7 +1193,9 @@ class _ComposerForm extends HookConsumerWidget {
                           final allowed = modelConfig?.durationsForResolution(
                             resolution,
                           );
-                          if (allowed != null && !allowed.contains(duration)) {
+                          if (!videoEdit &&
+                              allowed != null &&
+                              !allowed.contains(duration)) {
                             form.updateValue(
                               ShotField.duration,
                               '${allowed.last}',
@@ -1157,26 +1204,29 @@ class _ComposerForm extends HookConsumerWidget {
                         }
                       },
                     ),
-                    pill(
-                      ShotField.duration,
-                      [
-                        if (modelConfig != null)
-                          for (
-                            var s = modelConfig.minDurationSeconds;
-                            s <= modelConfig.maxDurationSeconds;
-                            s++
-                          )
-                            if (modelConfig
-                                .durationsForResolution(resolution)
-                                .contains(s))
-                              '$s',
-                      ],
-                      width: 40,
-                      label: (s) => '${s}s',
-                    ),
+                    if (!videoEdit)
+                      pill(
+                        ShotField.duration,
+                        [
+                          if (modelConfig != null)
+                            for (
+                              var s = modelConfig.minDurationSeconds;
+                              s <= modelConfig.maxDurationSeconds;
+                              s++
+                            )
+                              if (modelConfig
+                                  .durationsForResolution(resolution)
+                                  .contains(s))
+                                '$s',
+                        ],
+                        width: 40,
+                        label: (s) => '${s}s',
+                      ),
                     pill(
                       ShotField.mode,
-                      editingModes.map((mode) => mode.name).toList(),
+                      editingModes.isEmpty && videoEdit
+                          ? [VideoMode.video_edit.name]
+                          : editingModes.map((mode) => mode.name).toList(),
                       label: (m) => context.t(switch (VideoMode.values.byName(
                         m,
                       )) {
@@ -1186,6 +1236,7 @@ class _ComposerForm extends HookConsumerWidget {
                         VideoMode.first_last_frame =>
                           LocaleKeys.storyboardFirstLastFrame,
                         VideoMode.reference => LocaleKeys.storyboardReference,
+                        VideoMode.video_edit => LocaleKeys.productionVideoEdit,
                       }),
                       onPicked: (m) {
                         if (productionUsesFrames(VideoMode.values.byName(m)) &&

@@ -2142,6 +2142,7 @@ class _Clip {
         !{
           VideoMode.reference.name,
           VideoMode.first_last_frame.name,
+          VideoMode.video_edit.name,
         }.contains(mode) ||
         (duration != null && (duration is! int || duration <= 0)) ||
         (audio != null && audio is! bool) ||

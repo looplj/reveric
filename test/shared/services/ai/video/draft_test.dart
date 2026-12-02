@@ -13,7 +13,7 @@ import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/ai/video/atlascloud.dart';
 
 void main() {
-  for (final mode in VideoMode.values) {
+  for (final mode in VideoMode.generationModes) {
     test(
       '$mode draft preserves its inputs and explicitly requests 480p MP4',
       () async {
@@ -25,6 +25,9 @@ void main() {
             VideoInputRole.last_frame,
           ],
           VideoMode.reference => [VideoInputRole.reference_image],
+          VideoMode.video_edit => throw StateError(
+            'Editing is not a draft mode',
+          ),
         };
         final transport = MockClient((r) async {
           final body = jsonDecode(r.body) as Map<String, dynamic>;
@@ -39,6 +42,7 @@ void main() {
               VideoMode.text => 'text-to-video',
               VideoMode.first_frame || VideoMode.first_last_frame => 'image-to-video',
               VideoMode.reference => 'reference-to-video',
+              VideoMode.video_edit => throw StateError('Editing is not a draft mode'),
             }}',
           );
           if (roles.contains(VideoInputRole.first_frame)) {

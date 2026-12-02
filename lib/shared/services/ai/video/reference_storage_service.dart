@@ -32,6 +32,7 @@ import '../../../models/object_storage_config.dart';
 import '../../object_storage/service.dart';
 import '../uploads/api88.dart';
 import '../uploads/atlascloud.dart';
+import '../uploads/bach.dart';
 import '../uploads/minimax.dart';
 import '../uploads/purefox.dart';
 import 'package:crypto/crypto.dart';
@@ -680,6 +681,8 @@ class ReferenceStorageService {
       return;
     }
     switch (provider.typeConfig.uploadProtocol) {
+      case UploadProtocol.bach_media:
+        BachUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.atlascloud_media:
         AtlasCloudUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.api88_media:
@@ -874,13 +877,22 @@ class ReferenceStorageService {
         _clients.add(client);
         final unlink = cancellation?.onCancel(client.close);
         try {
+          if (provider.typeConfig.uploadProtocol == UploadProtocol.bach_media) {
+            return await BachUploadOrchestrator().run(
+              provider: provider,
+              file: file,
+              mimeType: mimeType,
+              client: client,
+              cancellation: cancellation,
+            );
+          }
           final run = switch (provider.typeConfig.uploadProtocol) {
             UploadProtocol.atlascloud_media =>
               AtlasCloudUploadOrchestrator().run,
             UploadProtocol.purefox_uploads => PurefoxUploadOrchestrator().run,
             UploadProtocol.api88_media => Api88UploadOrchestrator().run,
             UploadProtocol.minimax_files => MinimaxUploadOrchestrator().run,
-            null => throw const VideoException(
+            UploadProtocol.bach_media || null => throw const VideoException(
               VideoErrorCode.configuration_required,
             ),
           };
