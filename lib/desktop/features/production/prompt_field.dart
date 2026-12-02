@@ -11,7 +11,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';

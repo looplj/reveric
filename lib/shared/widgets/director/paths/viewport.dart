@@ -4,7 +4,7 @@
 //   lib/shared/services/director/camera.dart
 //   lib/shared/widgets/director/viewport.dart
 // 遵循的 Rules: .agents/rules/hooks.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';

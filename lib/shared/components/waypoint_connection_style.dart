@@ -3,7 +3,7 @@
 //   lib/shared/models/canvas_connection_path.dart
 //   lib/third/flow/vyuh_node_flow.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../third/flow/vyuh_node_flow.dart' as flow;
 // PathSegment / CubicSegment 与 BezierConnectionStyle 没有走 connections.dart

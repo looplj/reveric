@@ -10,7 +10,7 @@
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/theme/canvas_colors.dart';
 import '../../../../shared/theme/theme.dart';

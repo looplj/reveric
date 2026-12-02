@@ -6,7 +6,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../theme/theme.dart';

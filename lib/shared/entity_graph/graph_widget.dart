@@ -15,7 +15,7 @@
 //   .agents/rules/hooks.md
 import 'dart:math';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -511,8 +511,7 @@ class EntityGraphWidget extends HookConsumerWidget {
     }
 
     final center = nodePosition + canvasOffset;
-    final right =
-        center.dx + kEntityGraphNodeTotalSize / 2 + RevericSpacing.lg;
+    final right = center.dx + kEntityGraphNodeTotalSize / 2 + RevericSpacing.lg;
     final left =
         right + kEntityGraphHoverCardWidth <=
             canvasSize.width - RevericSpacing.x2l

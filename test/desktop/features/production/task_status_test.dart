@@ -7,7 +7,7 @@ import 'package:reveric/shared/models/generation/task.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/production/task_status.dart';
@@ -21,6 +21,7 @@ import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Widget wrap(Widget child) => EasyLocalization(
   supportedLocales: const [Locale('en')],
@@ -30,7 +31,7 @@ Widget wrap(Widget child) => EasyLocalization(
   fallbackLocale: const Locale('en'),
   child: Builder(
     builder: (context) => MaterialApp(
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
       theme: RevericThemeData.reveric.toThemeData(),

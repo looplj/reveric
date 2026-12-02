@@ -21,7 +21,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 //   .agents/rules/error-handling.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -202,10 +202,7 @@ class SubAgentPromptEditPanel extends HookConsumerWidget {
                 children: [
                   IconButton(
                     onPressed: onBack,
-                    icon: const RevericIcon(
-                      RevericIcons.arrow_back,
-                      size: 16,
-                    ),
+                    icon: const RevericIcon(RevericIcons.arrow_back, size: 16),
                   ),
                   const SizedBox(width: RevericSpacing.xs),
                   Expanded(
@@ -272,14 +269,13 @@ class SubAgentPromptEditPanel extends HookConsumerWidget {
                           HookedFormField<_PromptField, bool>(
                             fieldHook: _PromptField.useCustomPrompt,
                             notifyOnChange: true,
-                            builder: (value, onChanged, error) =>
-                                RevericSwitch(
-                                  value: value ?? false,
-                                  onChanged: (next) {
-                                    onChanged?.call(next);
-                                    notifyDirtyIfNeeded();
-                                  },
-                                ),
+                            builder: (value, onChanged, error) => RevericSwitch(
+                              value: value ?? false,
+                              onChanged: (next) {
+                                onChanged?.call(next);
+                                notifyDirtyIfNeeded();
+                              },
+                            ),
                           ),
                         ],
                       ],

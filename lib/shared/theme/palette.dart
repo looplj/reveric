@@ -3,7 +3,7 @@
 //   lib/shared/theme/reveric_colors.dart
 //   lib/shared/theme/reveric_theme.dart
 //   lib/shared/services/themes_orchestrator.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'reveric_colors.dart';
 import 'reveric_theme.dart';
 

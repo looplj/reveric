@@ -7,7 +7,7 @@
 //   assets/translations/zh-CN/workspace.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/components/reveric_button.dart';

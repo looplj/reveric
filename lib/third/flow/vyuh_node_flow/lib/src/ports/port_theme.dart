@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../shared/shapes/marker_shape.dart';
 import '../shared/shapes/marker_shapes.dart';

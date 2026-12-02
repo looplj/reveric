@@ -11,7 +11,7 @@
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -33,6 +33,7 @@ import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/character/character_profile_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 const _databasePath = 'desktop_character_editor_region_test';
 const _pastAutoSaveDebounce = Duration(milliseconds: 900);
@@ -341,7 +342,7 @@ Widget _wrap(Widget child) {
     child: Builder(
       builder: (context) {
         return MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),

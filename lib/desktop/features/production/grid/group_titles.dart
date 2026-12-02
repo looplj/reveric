@@ -6,7 +6,7 @@
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/editor/element_scope.dart';
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/editor/drag_session.dart';

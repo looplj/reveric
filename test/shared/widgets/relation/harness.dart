@@ -4,13 +4,14 @@
 //   lib/shared/widgets/relation/history.dart
 //   lib/shared/localization/merging_asset_loader.dart
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Widget relationHarness(
   NovelContentDatabase db,
@@ -33,7 +34,7 @@ Widget relationHarness(
     startLocale: const Locale('en'),
     child: Builder(
       builder: (context) => MaterialApp(
-        localizationsDelegates: context.localizationDelegates,
+        localizationsDelegates: context.revericLocalizationDelegates,
         supportedLocales: context.supportedLocales,
         locale: context.locale,
         theme: RevericThemeData.reveric.toThemeData().copyWith(

@@ -5,7 +5,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/document.dart';

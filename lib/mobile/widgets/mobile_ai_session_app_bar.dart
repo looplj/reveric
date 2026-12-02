@@ -10,7 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/localization/app_localization.dart';

@@ -12,7 +12,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/testing.md
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/pages/agent_model_settings_page.dart';
@@ -26,6 +26,7 @@ import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 const _writer = SubAgent(
   id: 'writer-1',
@@ -149,7 +150,7 @@ void main() {
               availableAiModelsProvider.overrideWithValue(const []),
             ],
             child: MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               theme: RevericThemeData.reveric.toThemeData(),

@@ -9,7 +9,7 @@
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';

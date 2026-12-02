@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Generic spatial indexing interface for 2D objects
 abstract class SpatialIndexable {

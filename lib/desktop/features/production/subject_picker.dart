@@ -15,7 +15,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_dialog.dart';

@@ -9,7 +9,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/dotted_border_box.dart';
@@ -255,11 +255,7 @@ class _ManagementNoResults extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          RevericIcon(
-            RevericIcons.search,
-            size: 28,
-            color: colors.textSubtle,
-          ),
+          RevericIcon(RevericIcons.search, size: 28, color: colors.textSubtle),
           const SizedBox(height: RevericSpacing.lg),
           Text(
             context.t(LocaleKeys.commonNoResults),

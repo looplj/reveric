@@ -21,12 +21,13 @@ import '../../../shared/models/ai_provider.dart';
 import '../../../shared/hooks/use_ai_providers.dart';
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/components/reveric_select.dart';
 import '../../../shared/database/novel_content_database.dart';
-import '../../../shared/database/app_database.dart' show AssetRow;
+import '../../../shared/database/app_database.dart'
+    show AssetMediaSummary, AssetRow;
 import '../../../shared/form/form.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';

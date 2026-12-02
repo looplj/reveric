@@ -5,7 +5,7 @@
 //   lib/desktop/widgets/ai/chat/chat_side_panel.dart
 //   lib/desktop/widgets/desktop_window_frame.dart
 //   lib/desktop/pages/novel_editor.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../shared/database/app_database.dart' show Novel;
 

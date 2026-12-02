@@ -7,7 +7,7 @@
 //   .agents/rules/testing.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +24,7 @@ import 'package:reveric/shared/services/ai/ai_http_client_lease.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 import '../../../helpers/novel_fixture.dart';
 
@@ -127,7 +128,7 @@ void main() {
               startLocale: const Locale('en'),
               child: Builder(
                 builder: (context) => MaterialApp(
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   theme: RevericThemeData.reveric.toThemeData(),

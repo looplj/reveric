@@ -14,7 +14,7 @@
 //   .agents/rules/i18n.md
 //   .agents/rules/code-style.md
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -29,6 +29,7 @@ import 'package:reveric/shared/widgets/agent_skill_import_source_form.dart';
 import 'package:reveric/shared/widgets/guide/trigger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/providers/agent_skill_catalog_providers.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../shared/widgets/agent_skill/marketplace_test_support.dart';
 
 void main() {
@@ -174,7 +175,7 @@ Widget _wrap(Widget child) {
         return RevericTheme(
           data: RevericThemeData.reveric,
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

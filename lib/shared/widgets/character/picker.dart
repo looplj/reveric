@@ -19,7 +19,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/hooks.md
 //   .agents/rules/search-debounce.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../components/reveric_search_field.dart';

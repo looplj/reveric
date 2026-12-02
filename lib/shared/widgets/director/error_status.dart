@@ -7,7 +7,7 @@
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
@@ -23,8 +23,9 @@ class DirectorErrorStatus extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.lg),
           child: Text(
             tr(context, session.error!),
-            style: RevericTheme.typographyOf(context).uiSmall
-                .copyWith(color: RevericTheme.colorsOf(context).error),
+            style: RevericTheme.typographyOf(
+              context,
+            ).uiSmall.copyWith(color: RevericTheme.colorsOf(context).error),
           ),
         );
 }

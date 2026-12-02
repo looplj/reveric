@@ -5,7 +5,7 @@
 //   lib/shared/providers/settings_providers.dart
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +28,7 @@ import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../services/plugins/host_test.dart' show FakeExecutor;
 
 class _Executor extends FakeExecutor {
@@ -351,7 +352,7 @@ Widget _wrap(ProviderContainer container, Widget child) =>
         fallbackLocale: const Locale('en'),
         child: Builder(
           builder: (context) => MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

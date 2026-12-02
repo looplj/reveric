@@ -3,7 +3,7 @@
 //   lib/shared/components/fullscreen_system_ui.dart
 //   lib/shared/services/system_ui_service.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/system_ui_service.dart';
 

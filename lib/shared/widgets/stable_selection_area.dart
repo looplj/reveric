@@ -3,7 +3,7 @@
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/chat/chat_message_parts.dart
 //   lib/shared/widgets/ai/thinking_card.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// [SelectionArea] 的安全封装。
 ///

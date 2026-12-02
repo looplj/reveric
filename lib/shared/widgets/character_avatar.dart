@@ -3,7 +3,7 @@
 //   lib/shared/models/character_profile.dart
 //   lib/shared/widgets/agent_avatar.dart
 //   lib/shared/widgets/media_asset_image.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/character_profile.dart';
 import 'media_asset_image.dart';

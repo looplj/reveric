@@ -3,7 +3,7 @@
 //   lib/shared/hooks/use_theater_run.dart
 //   lib/desktop/features/theater/performance_section.dart
 //   lib/mobile/features/theater/page_widgets.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../hooks/use_theater_run.dart';
 import '../../localization/app_localization.dart';

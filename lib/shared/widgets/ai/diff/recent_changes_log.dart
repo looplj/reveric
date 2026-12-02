@@ -13,7 +13,7 @@
 //   assets/translations/en/history.json
 //   assets/translations/zh-CN/history.json
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../database/novel_content_database.dart';

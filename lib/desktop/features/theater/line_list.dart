@@ -4,7 +4,7 @@
 //   lib/desktop/features/theater/line_card.dart
 //   lib/shared/widgets/ai/theater_direction_note.dart
 //   lib/shared/widgets/ai/user_respecting_auto_scroll_controller.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/localization/app_localization.dart';

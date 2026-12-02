@@ -15,7 +15,7 @@
 //   .agents/rules/i18n.md
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/agent_management/agent_rules_grid_page.dart';
@@ -27,6 +27,7 @@ import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 const _targetPath = 'agent-rule-copy-target';
 const _sourcePath = 'agent-rule-copy-source';
@@ -125,7 +126,7 @@ void main() {
           child: Builder(
             builder: (context) {
               return MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: RevericThemeData.reveric.toThemeData(),

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/user_avatar.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/user_avatar.dart';

@@ -4,7 +4,7 @@
 //   lib/shared/entity_graph/constants.dart
 //   lib/shared/entity_graph/models.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/entity_graph/colors.dart';
 import 'package:reveric/shared/entity_graph/constants.dart';

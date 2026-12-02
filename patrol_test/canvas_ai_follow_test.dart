@@ -13,7 +13,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -38,6 +38,7 @@ import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 /// 画布区尺寸：与桌面窗口减去 chat panel 后的宽度同量级。
 const Size _surface = Size(1100, 760);
@@ -313,7 +314,7 @@ class _CanvasHarness extends StatelessWidget {
         builder: (context) => UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

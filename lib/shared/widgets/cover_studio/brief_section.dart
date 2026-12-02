@@ -11,7 +11,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../localization/app_localization.dart';
@@ -264,11 +264,7 @@ class _BriefBody extends StatelessWidget {
         // 「按哪一版稿子读的」—— 判断要不要重读全靠这一行。
         Row(
           children: [
-            RevericIcon(
-              RevericIcons.clock,
-              size: 12,
-              color: colors.textSubtle,
-            ),
+            RevericIcon(RevericIcons.clock, size: 12, color: colors.textSubtle),
             const SizedBox(width: RevericSpacing.xxs),
             Expanded(
               child: Text(

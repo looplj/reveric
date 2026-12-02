@@ -11,7 +11,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/directory-structure.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/agent/agent_run_state.dart';

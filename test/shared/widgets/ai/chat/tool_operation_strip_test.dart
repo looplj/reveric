@@ -11,7 +11,7 @@ import 'dart:async';
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -24,6 +24,7 @@ import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/chat/tool_operation_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -133,7 +134,7 @@ Widget _wrap(ProviderContainer container, Widget child) {
       startLocale: const Locale('en'),
       child: Builder(
         builder: (context) => MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: theme.toThemeData().copyWith(platform: TargetPlatform.macOS),

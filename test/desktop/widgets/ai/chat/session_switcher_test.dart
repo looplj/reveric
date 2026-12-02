@@ -10,7 +10,7 @@
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +21,7 @@ import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 class _FakeSessionPersistence extends AiSessionPersistenceService {
   _FakeSessionPersistence(super.appDatabase, super.novelId);
@@ -152,7 +153,7 @@ Widget _wrap(Widget child) {
     child: Builder(
       builder: (context) {
         return MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),

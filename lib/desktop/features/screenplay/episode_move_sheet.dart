@@ -11,7 +11,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/theme/theme.dart';
 
 import '../../../shared/database/novel_content_database.dart';

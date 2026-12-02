@@ -11,7 +11,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
@@ -163,9 +163,7 @@ class RelationHistory extends HookConsumerWidget {
                         bottom: RevericSpacing.sm,
                       ),
                       child: Container(
-                        padding: const EdgeInsets.only(
-                          left: RevericSpacing.md,
-                        ),
+                        padding: const EdgeInsets.only(left: RevericSpacing.md),
                         decoration: BoxDecoration(
                           border: BorderDirectional(
                             start: BorderSide(

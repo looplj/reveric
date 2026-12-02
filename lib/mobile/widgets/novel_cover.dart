@@ -5,7 +5,7 @@
 //   lib/shared/theme/theme.dart
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../shared/models/novel.dart';
 import '../../shared/theme/theme.dart';

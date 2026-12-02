@@ -12,7 +12,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 //   .agents/rules/icons.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -210,10 +210,7 @@ class _ReviewActions extends StatelessWidget {
               child: OutlinedButton.icon(
                 key: const ValueKey('mobile_map_regenerate'),
                 onPressed: onRegenerate,
-                icon: const RevericIcon(
-                  RevericIcons.arrow_clockwise,
-                  size: 14,
-                ),
+                icon: const RevericIcon(RevericIcons.arrow_clockwise, size: 14),
                 label: Text(context.t(LocaleKeys.mapEditorStudioRegenerate)),
               ),
             ),

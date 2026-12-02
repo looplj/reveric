@@ -10,7 +10,7 @@
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';

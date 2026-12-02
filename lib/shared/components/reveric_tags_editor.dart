@@ -8,7 +8,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 //   .agents/rules/text-input-ime.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/theme.dart';

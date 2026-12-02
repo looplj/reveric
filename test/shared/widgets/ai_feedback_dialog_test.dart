@@ -9,7 +9,7 @@
 //   assets/translations/zh-CN/common.json
 import 'dart:convert';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -23,6 +23,7 @@ import 'package:reveric/shared/providers/upload_providers.dart';
 import 'package:reveric/shared/services/anonymous_file_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/chat/feedback_dialog.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -69,7 +70,7 @@ void main() {
             startLocale: const Locale('zh', 'CN'),
             child: Builder(
               builder: (context) => MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: RevericThemeData.reveric.toThemeData().copyWith(

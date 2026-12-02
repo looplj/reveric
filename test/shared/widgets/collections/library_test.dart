@@ -17,7 +17,7 @@ import 'package:reveric/shared/widgets/collections/empty.dart';
 import 'package:reveric/shared/widgets/collections/shelf.dart';
 import 'package:reveric/shared/services/initialization/collection_seeds.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +38,7 @@ import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/collections/membership_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 class _Settings extends AppSettingsNotifier {
   @override
@@ -636,7 +637,7 @@ Widget _wrap(AppDatabase db, Widget child, {bool mobile = false}) =>
         fallbackLocale: const Locale('en'),
         child: Builder(
           builder: (context) => MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData().copyWith(

@@ -31,9 +31,10 @@ permissions:
 
 # Pin the experimental desktop windowing API together with the macOS input and
 # lifecycle fixes (#191780, #188772), Windows windowing fixes through #193233,
-# and the view-rendering optimization rollback (#193360). Keep in sync with .fvmrc.
+# and the macOS semantics and texture crash fixes (#193372, #192522).
+# Keep in sync with .fvmrc.
 env:
-  FLUTTER_VERSION: '0b771a584214b44aa1f94f9707f2756207356f41'
+  FLUTTER_VERSION: '12464d4ba645f63986454050241207ee4720a079'
   FLUTTER_CHANNEL: 'master'
   FASTFORGE_VERSION: '0.6.6'
 

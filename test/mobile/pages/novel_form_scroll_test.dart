@@ -11,7 +11,7 @@
 //   .agents/rules/form.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/form/form.dart';
 import 'package:reveric/mobile/pages/novel_import_page.dart';
@@ -26,6 +26,7 @@ import 'package:reveric/shared/providers/dictionary_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -61,7 +62,7 @@ void main() {
               startLocale: const Locale('en'),
               child: Builder(
                 builder: (context) => MaterialApp(
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   theme: RevericThemeData.reveric.toThemeData(),

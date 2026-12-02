@@ -10,7 +10,7 @@
 //   .agents/rules/form.md
 //   .agents/rules/text-input-ime.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../components/reveric_text_field.dart';
 import '../../localization/app_localization.dart';

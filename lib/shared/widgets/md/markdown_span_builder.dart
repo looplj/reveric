@@ -6,7 +6,7 @@
 //   .agents/rules/code-style.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../theme/theme.dart';
 
@@ -290,9 +290,7 @@ TextSpan _buildMarkdownTextSpan({
     }
     final line = lines[index];
     final isActive = index >= activeStart && index <= activeEnd;
-    children.add(
-      RevericMarkdownSpanBuilder._parseLine(line, styles, isActive),
-    );
+    children.add(RevericMarkdownSpanBuilder._parseLine(line, styles, isActive));
   }
   return TextSpan(children: children);
 }

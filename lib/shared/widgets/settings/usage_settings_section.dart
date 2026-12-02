@@ -8,7 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/directory-structure.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 渲染用量统计 body 的构建器。桌面端注入 UsagePage，移动端注入 UsageView。
 typedef UsageBodyBuilder = Widget Function();

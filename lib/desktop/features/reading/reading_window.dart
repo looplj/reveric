@@ -7,7 +7,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/database/app_database.dart';
 import '../../widgets/detached_window.dart';

@@ -6,7 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/theme/canvas_colors.dart';
 import '../../../../shared/theme/theme.dart';

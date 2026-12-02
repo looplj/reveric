@@ -6,8 +6,9 @@
 //   .agents/rules/icons.md
 //   .agents/rules/hooks.md
 //   .agents/rules/search-debounce.md
-import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme.dart';
 
@@ -24,12 +25,51 @@ typedef DebouncedSearch = ({
 DebouncedSearch useDebouncedSearch({
   Duration delay = const Duration(milliseconds: 250),
 }) {
-  final controller = useTextEditingController();
+  final controller = _useSearchEditingController();
   final value = useValueListenable(controller);
   final raw = value.text.trim().toLowerCase();
   final debounced = useDebounced(raw, delay);
   final query = raw.isEmpty ? '' : (debounced ?? '');
   return (controller: controller, query: query, active: query.isNotEmpty);
+}
+
+TextEditingController _useSearchEditingController({String? text}) {
+  final controller = useMemoized(() => _SearchEditingController(text: text));
+  useEffect(() => controller.dispose, [controller]);
+  return controller;
+}
+
+class _SearchEditingController extends TextEditingController {
+  _SearchEditingController({super.text});
+
+  bool _notificationPending = false;
+
+  @override
+  void notifyListeners() {
+    if (_notificationPending) {
+      return;
+    }
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      // macOS can deliver IME updates during semantics. Keep the editing value
+      // synchronous and notify both EditableText and search after the frame.
+      _notificationPending = true;
+      scheduler.addPostFrameCallback((_) {
+        if (_notificationPending) {
+          _notificationPending = false;
+          super.notifyListeners();
+        }
+      });
+      return;
+    }
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _notificationPending = false;
+    super.dispose();
+  }
 }
 
 /// 自持 controller 的 debounce 搜索框：输入稳定后回调 [onDebouncedChanged]。
@@ -63,7 +103,7 @@ class RevericDebouncedSearchField extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = useTextEditingController(text: initialQuery);
+    final controller = _useSearchEditingController(text: initialQuery);
     final value = useValueListenable(controller);
     final raw = value.text.trim().toLowerCase();
     final debounced = useDebounced(raw, debounce);

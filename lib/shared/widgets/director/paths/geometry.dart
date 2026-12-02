@@ -9,7 +9,7 @@
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../components/reveric_button.dart';
 import '../../../models/director/sampling.dart';
 import '../../../services/director/session.dart';

@@ -6,7 +6,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/monologue.json
 //   assets/translations/zh-CN/monologue.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/hooks/use_monologue_run.dart';
 import '../../../shared/localization/app_localization.dart';

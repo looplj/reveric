@@ -8,7 +8,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../components/reveric_button.dart';

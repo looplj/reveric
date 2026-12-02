@@ -3,7 +3,7 @@
 //   lib/desktop/features/theater/panel.dart
 //   lib/desktop/features/theater/line_list.dart
 //   lib/shared/hooks/use_theater_run.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/hooks/use_theater_run.dart';
 import '../../../shared/localization/app_localization.dart';

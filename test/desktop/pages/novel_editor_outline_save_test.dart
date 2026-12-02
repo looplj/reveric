@@ -14,7 +14,7 @@ import 'dart:async';
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +42,7 @@ import 'package:reveric/shared/services/outline_service.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 import '../../helpers/outline_fixture.dart';
 
@@ -153,7 +154,7 @@ void main() {
           startLocale: const Locale('zh', 'CN'),
           child: Builder(
             builder: (context) => MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               theme: RevericThemeData.reveric.toThemeData(),
@@ -170,30 +171,32 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
-  testWidgets('chapter deletion finishes after the editor is unmounted', (
-    tester,
-  ) async {
-    final chapterId = await service.createChapter(
-      title: 'Delete me',
-      siblingOrder: 0,
-    );
-    await mount(tester);
-    service.deleteGate = Completer<void>();
-    final pending = tester
-        .widget<LeftSidebar>(find.byType(LeftSidebar))
-        .onDeleteChapter!(chapterId);
-    // Observe failure immediately so the old callback cannot escape the test zone.
-    Object? failure;
-    final observed = pending.catchError((Object error) {
-      failure = error;
-    });
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-    service.deleteGate!.complete();
-    await observed;
-    expect(await service.getChapterById(chapterId), isNull);
-    expect(failure, isNull);
-  }, timeout: const Timeout(Duration(seconds: 60)));
+  testWidgets(
+    'chapter deletion finishes after the editor is unmounted',
+    (tester) async {
+      final chapterId = await service.createChapter(
+        title: 'Delete me',
+        siblingOrder: 0,
+      );
+      await mount(tester);
+      service.deleteGate = Completer<void>();
+      final pending = tester
+          .widget<LeftSidebar>(find.byType(LeftSidebar))
+          .onDeleteChapter!(chapterId);
+      // Observe failure immediately so the old callback cannot escape the test zone.
+      Object? failure;
+      final observed = pending.catchError((Object error) {
+        failure = error;
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      service.deleteGate!.complete();
+      await observed;
+      expect(await service.getChapterById(chapterId), isNull);
+      expect(failure, isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 
   testWidgets(
     'dialog changes, cancellation, reorder, delete, rapid queue and resource switches persist identities',

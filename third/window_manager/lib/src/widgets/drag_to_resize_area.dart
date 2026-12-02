@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/src/resize_edge.dart';
 import 'package:window_manager/src/window_manager.dart';
 

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/ai/user_respecting_auto_scroll_controller.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/widgets/ai/user_respecting_auto_scroll_controller.dart';
 

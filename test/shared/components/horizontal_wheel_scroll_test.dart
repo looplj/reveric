@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/components/horizontal_wheel_scroll.dart
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/components/horizontal_wheel_scroll.dart';
 

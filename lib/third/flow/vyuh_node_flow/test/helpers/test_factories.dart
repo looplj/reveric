@@ -4,7 +4,7 @@
 /// customized as needed for specific test scenarios.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 // Import internal classes needed for test factories
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/connections/connection_painter.dart';
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/connections/connection_path_cache.dart';

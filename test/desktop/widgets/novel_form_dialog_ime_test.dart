@@ -1,7 +1,7 @@
 // 职责: 回归「作品名称先出必填错误、再输入中文时首个拼音被吞」—— 错误文案增删不得重挂载输入框。
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/components/dialog_feedback.dart';
@@ -11,6 +11,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 /// 纯组件用：RevericTextField 不含可本地化文案，跳过 EasyLocalization。
 Widget _wrapPlain(Widget child) {
@@ -33,7 +34,7 @@ Widget _wrap(Widget child) {
     child: Builder(
       builder: (context) {
         return MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),

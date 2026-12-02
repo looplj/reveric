@@ -7,7 +7,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/performance.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/editor/unbounded_widgets.dart';
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/plugins/layer_provider.dart';

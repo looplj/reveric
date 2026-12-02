@@ -9,7 +9,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/workspace.json
 //   assets/translations/zh-CN/workspace.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_surfaces.dart';

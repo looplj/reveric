@@ -9,7 +9,7 @@
 //   .agents/rules/design-system.md
 
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import '../../models/screenplay_element.dart';
 import '../../theme/theme.dart';

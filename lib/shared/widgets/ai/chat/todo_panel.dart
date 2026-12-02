@@ -8,7 +8,7 @@
 //   assets/translations/en/todo.json
 //   assets/translations/zh-CN/todo.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:reveric/shared/localization/app_localization.dart';

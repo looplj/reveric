@@ -10,7 +10,7 @@
 //   assets/translations/zh-CN/settings.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../components/reveric_icon_button.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';

@@ -13,7 +13,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../components/reveric_checkbox.dart';
 import '../localization/app_localization.dart';
@@ -120,9 +120,7 @@ class EntityGraphEntityTypeFilter extends StatelessWidget {
                 horizontal: usePillStyle
                     ? RevericSpacing.md
                     : RevericSpacing.sm,
-                vertical: usePillStyle
-                    ? RevericSpacing.xs
-                    : RevericSpacing.xxs,
+                vertical: usePillStyle ? RevericSpacing.xs : RevericSpacing.xxs,
               ),
               decoration: BoxDecoration(
                 borderRadius: borderRadius,

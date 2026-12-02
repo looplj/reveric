@@ -11,7 +11,7 @@
 //   .agents/rules/i18n.md
 //   .agents/rules/icons.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../localization/app_localization.dart';

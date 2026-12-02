@@ -10,7 +10,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -23,6 +23,7 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/screenplay/editing_controller.dart';
 import 'package:reveric/shared/widgets/screenplay/editing_scope.dart';
 import 'package:reveric/shared/widgets/screenplay/editing_row.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 late Map<String, dynamic> _translations;
 
@@ -675,7 +676,7 @@ Widget _wrap(Widget child) => EasyLocalization(
     builder: (context) => RevericTheme(
       data: RevericThemeData.reveric,
       child: MaterialApp(
-        localizationsDelegates: context.localizationDelegates,
+        localizationsDelegates: context.revericLocalizationDelegates,
         supportedLocales: context.supportedLocales,
         locale: context.locale,
         theme: RevericThemeData.reveric.toThemeData(),

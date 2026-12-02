@@ -5,7 +5,7 @@
 //   lib/desktop/pages/home.dart
 //   lib/desktop/widgets/sidebar/rail.dart
 //   lib/mobile/widgets/plugin_pages.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../models/plugin/view.dart';
 import '../../providers/plugin_providers.dart';

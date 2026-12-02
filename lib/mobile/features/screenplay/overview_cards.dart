@@ -13,7 +13,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/database/app_database.dart' show Novel;

@@ -3,7 +3,7 @@
 //   lib/shared/providers/novel_providers.dart
 //   lib/desktop/widgets/history/change_history_panel.dart
 //   lib/shared/services/working_change_summary.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/dialog_feedback.dart';
 import '../../../shared/localization/app_localization.dart';

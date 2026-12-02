@@ -6,7 +6,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/tool.json
 //   assets/translations/zh-CN/tool.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';

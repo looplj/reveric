@@ -5,7 +5,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 同一份实例传给显示、命中与光标 painter，保证只存在一套文本几何。
 class MarkdownBlockStyle {

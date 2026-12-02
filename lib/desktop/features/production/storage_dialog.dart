@@ -14,7 +14,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/reveric_button.dart';

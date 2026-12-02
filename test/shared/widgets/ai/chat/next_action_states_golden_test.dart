@@ -8,7 +8,7 @@
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +20,7 @@ import 'package:reveric/shared/widgets/ai/chat/assistant_empty_state.dart';
 import 'package:reveric/shared/widgets/ai/chat/next_action_bar.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Future<void> _loadFont(String family, String path) async {
   final loader = FontLoader(family);
@@ -92,7 +93,7 @@ Widget _wrap() {
         builder: (context) {
           return MaterialApp(
             debugShowCheckedModeBanner: false,
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             // UI 文本样式不指定 family，测试环境默认字体没有中文字形（渲染成方框）。

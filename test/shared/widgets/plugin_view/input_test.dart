@@ -4,7 +4,7 @@
 //   lib/shared/widgets/plugin_view/tree_view.dart
 //   lib/shared/models/plugin/ui_tree.dart
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -15,6 +15,7 @@ import 'package:reveric/shared/models/plugin/ui_tree.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/shared/widgets/plugin_view/tree_view.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../models/plugin/ui_tree_test.dart'
     show batch, create, set, insert, id;
 
@@ -31,7 +32,7 @@ Widget wrap(Widget child, {TargetPlatform platform = TargetPlatform.macOS}) =>
           child: MaterialApp(
             locale: context.locale,
             supportedLocales: context.supportedLocales,
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             theme: RevericThemeData.reveric.toThemeData().copyWith(
               platform: platform,
             ),

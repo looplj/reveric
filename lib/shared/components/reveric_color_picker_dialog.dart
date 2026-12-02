@@ -6,7 +6,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 import '../localization/app_localization.dart';

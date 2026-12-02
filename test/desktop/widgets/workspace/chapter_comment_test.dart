@@ -14,7 +14,7 @@
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/workspace/chapter_comment_highlight.dart';
@@ -30,6 +30,7 @@ import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/chapter_comment_anchor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 const _databasePath = 'desktop_chapter_comment_test';
 const _body = '船家的灯笼挂在桅杆上，照见雨水沿着甲板的纹路缓缓淌下去。';
@@ -393,7 +394,7 @@ Widget _wrap({
             editorEntityRecognitionEnabledProvider.overrideWithValue(false),
           ],
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

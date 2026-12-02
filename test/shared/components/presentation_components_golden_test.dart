@@ -8,7 +8,7 @@
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/components/reveric_segmented_control.dart';
@@ -19,6 +19,7 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 RevericTypography _withFont(RevericTypography source) {
   TextStyle font(TextStyle style) =>
@@ -204,7 +205,7 @@ Widget _wrap(
   child: Builder(
     builder: (context) => MaterialApp(
       debugShowCheckedModeBanner: false,
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
       theme: data

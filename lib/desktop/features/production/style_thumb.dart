@@ -7,7 +7,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/theme/theme.dart';
 
 enum ProductionStyleThumbKind { none, preset, custom, create, missing }

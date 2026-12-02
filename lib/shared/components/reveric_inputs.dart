@@ -3,7 +3,7 @@
 //   lib/shared/components/reveric_input_decoration.dart
 //   lib/shared/theme/theme.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme.dart';
 import 'reveric_input_decoration.dart';

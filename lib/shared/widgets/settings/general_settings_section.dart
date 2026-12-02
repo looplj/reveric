@@ -13,7 +13,7 @@
 //   .agents/rules/design-system.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../app_config.dart';
@@ -146,7 +146,8 @@ class _PrivacySection extends ConsumerWidget {
                             const SizedBox(height: RevericSpacing.xxs),
                             Text(
                               context.t(
-                                LocaleKeys.settingsAnonymousReportingDescription,
+                                LocaleKeys
+                                    .settingsAnonymousReportingDescription,
                               ),
                               style: typo.uiSmall.copyWith(
                                 color: colors.textMuted,

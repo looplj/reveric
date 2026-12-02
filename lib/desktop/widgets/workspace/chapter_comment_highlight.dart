@@ -4,7 +4,7 @@
 //   lib/shared/utils/chapter_comment_anchor.dart
 //   lib/shared/theme/theme.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/chapter_comment_anchor.dart';

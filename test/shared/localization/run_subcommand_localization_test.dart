@@ -12,13 +12,14 @@
 //   .agents/rules/i18n.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/widgets/ai/tools/tool_card_descriptor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 const _commands = <String, List<String>>{
   'settings': ['open'],
@@ -113,7 +114,7 @@ void main() {
           saveLocale: false,
           child: Builder(
             builder: (context) => MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: Builder(

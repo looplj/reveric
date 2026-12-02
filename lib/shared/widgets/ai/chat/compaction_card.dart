@@ -6,7 +6,7 @@
 //   lib/shared/widgets/ai/markdown_text.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:reveric/shared/components/reveric_spinner.dart';
 import 'package:reveric/shared/localization/app_localization.dart';

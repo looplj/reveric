@@ -15,7 +15,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/widgets/novel_open_boundary.dart';

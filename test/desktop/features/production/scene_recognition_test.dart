@@ -6,7 +6,7 @@ import 'dart:io';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/production/scene_recognition.dart';

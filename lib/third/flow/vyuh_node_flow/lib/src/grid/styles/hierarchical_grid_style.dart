@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../editor/themes/node_flow_theme.dart';
 import 'grid_style.dart';

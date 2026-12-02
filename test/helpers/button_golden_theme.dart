@@ -3,7 +3,7 @@
 //   test/shared/components/reveric_button_golden_test.dart
 //   test/shared/widgets/update/about_settings_test.dart
 //   test/desktop/widgets/agent_management/agent_rule_copy_dialog_golden_test.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 ThemeData withGoldenButtonFont(
   ThemeData theme, {

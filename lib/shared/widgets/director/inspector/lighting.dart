@@ -6,7 +6,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../models/director/sampling.dart';
 import '../../../services/director/session.dart';
 import '../strings.dart';

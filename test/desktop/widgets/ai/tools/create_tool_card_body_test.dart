@@ -4,7 +4,7 @@
 //   lib/shared/models/ai_message_block.dart
 //   lib/shared/theme/theme.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/widgets/ai/tools/create_tool_card_body.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';

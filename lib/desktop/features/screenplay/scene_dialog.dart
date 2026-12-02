@@ -4,7 +4,7 @@
 //   lib/desktop/features/screenplay/scene_list.dart
 //   lib/shared/models/screenplay.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/models/screenplay.dart';
 import '../../../shared/widgets/screenplay/scene_properties.dart';
 

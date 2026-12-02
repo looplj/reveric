@@ -3,8 +3,7 @@
 // found in the LICENSE file.
 
 import 'src/video_player_mdk.dart'
-    if (dart.library.js_interop) 'src/video_player_dummy.dart'
-    if (dart.library.html) 'src/video_player_dummy.dart';
+    if (dart.library.js_interop) 'src/video_player_dummy.dart';
 
 export 'src/controller.dart';
 
@@ -44,7 +43,8 @@ export 'src/controller.dart';
 /// ```
 ///
 Future<void> registerWith({dynamic options}) async {
-  await MdkVideoPlayerPlatform.registerVideoPlayerPlatformsWith(options: options);
+  await MdkVideoPlayerPlatform.registerVideoPlayerPlatformsWith(
+      options: options);
 }
 
 /// Registers this plugin automatically by dart tooling. requires `dartPluginClass: VideoPlayerRegistrant` in pubspec.yaml

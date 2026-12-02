@@ -10,7 +10,7 @@
 //   .agents/rules/design-system.md
 
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/models/canvas_connection_path.dart';

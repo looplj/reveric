@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/director/viewport.dart
 //   lib/shared/services/director/camera.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as v;
 import '../../services/director/camera.dart';
 

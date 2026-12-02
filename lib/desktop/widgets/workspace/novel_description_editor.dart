@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/widgets/workspace/novel_workspace_panel.dart
 //   lib/shared/database/app_database.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';

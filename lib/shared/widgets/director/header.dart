@@ -11,7 +11,7 @@
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../components/reveric_badge.dart';
 import '../../components/reveric_icon_button.dart';

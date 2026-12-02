@@ -3,7 +3,7 @@
 //   lib/desktop/features/theater/panel.dart
 //   lib/shared/hooks/use_theater_run.dart
 //   lib/shared/widgets/character/picker.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/hooks/use_theater_run.dart';
@@ -136,10 +136,7 @@ class TheaterSetupSection extends ConsumerWidget {
                         color: colors.surface,
                       ),
                     )
-                  : RevericIcon(
-                      RevericIcons.theater_comedy_rounded,
-                      size: 18,
-                    ),
+                  : RevericIcon(RevericIcons.theater_comedy_rounded, size: 18),
               label: Text(
                 run.isRunning
                     ? context.t(LocaleKeys.theaterPerforming)

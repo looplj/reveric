@@ -10,7 +10,7 @@
 //   .agents/rules/testing.md
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +23,7 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/services/themes_orchestrator.dart';
 import 'package:reveric/shared/widgets/settings/custom_themes_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 class _Settings extends AppSettingsNotifier {
   final commands = <Map<String, dynamic>>[];
@@ -91,7 +92,7 @@ void main() {
             assetLoader: const MergingAssetLoader(),
             child: Builder(
               builder: (context) => MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 home: Consumer(

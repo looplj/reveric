@@ -12,7 +12,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/hooks.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../shared/components/reveric_search_field.dart';
@@ -190,11 +190,7 @@ class _ChapterSearchDropdown extends StatelessWidget {
                 style: typo.ui.copyWith(color: selectedColor),
               ),
             ),
-            RevericIcon(
-              RevericIcons.search,
-              size: 16,
-              color: colors.textMuted,
-            ),
+            RevericIcon(RevericIcons.search, size: 16, color: colors.textMuted),
           ],
         ),
       ),

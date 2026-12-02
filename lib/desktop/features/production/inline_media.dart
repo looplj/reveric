@@ -14,7 +14,7 @@
 
 import 'dart:async';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:video_player/video_player.dart';
@@ -232,9 +232,7 @@ class ProductionInlineControls extends HookWidget {
             child: Padding(
               padding: const EdgeInsets.all(RevericSpacing.xxs),
               child: RevericIcon(
-                value.isPlaying
-                    ? RevericIcons.pause
-                    : RevericIcons.play_arrow,
+                value.isPlaying ? RevericIcons.pause : RevericIcons.play_arrow,
                 size: 14,
                 color: foreground,
               ),

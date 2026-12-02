@@ -6,13 +6,14 @@
 //   .agents/rules/testing.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/components/dialog_feedback.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUpAll(() async {
@@ -232,16 +233,14 @@ Widget _wrap(Widget child) {
     child: Builder(
       builder: (context) {
         return MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),
           // 和 main.dart 一致挂在 builder 上：dialog 走 Navigator，
           // 挂在 home 里的话弹窗子树看不到 RevericTheme。
-          builder: (context, navigator) => RevericTheme(
-            data: RevericThemeData.reveric,
-            child: navigator!,
-          ),
+          builder: (context, navigator) =>
+              RevericTheme(data: RevericThemeData.reveric, child: navigator!),
           home: Scaffold(body: child),
         );
       },

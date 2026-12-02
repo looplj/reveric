@@ -13,7 +13,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 //   .agents/rules/code-style.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -341,11 +341,7 @@ class _AddReferenceRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              RevericIcon(
-                RevericIcons.add,
-                size: 15,
-                color: colors.textSubtle,
-              ),
+              RevericIcon(RevericIcons.add, size: 15, color: colors.textSubtle),
               const SizedBox(width: RevericSpacing.sm),
               Expanded(
                 child: Text(

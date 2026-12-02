@@ -8,7 +8,7 @@
 //   assets/translations/zh-CN/monologue.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/hooks/use_monologue_run.dart';
 import '../../../shared/localization/app_localization.dart';

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/models/storyboard/prompt.dart
 //   lib/desktop/features/production/composer.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/models/storyboard/prompt.dart';
 import '../../../shared/theme/theme.dart';
 

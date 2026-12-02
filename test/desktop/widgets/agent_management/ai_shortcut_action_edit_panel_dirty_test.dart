@@ -1,6 +1,6 @@
 // 职责: 验证 AI 快捷方式编辑面板向父级注册 save，并在文本变更后上报 dirty。
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/agent_management/ai_shortcut_action_edit_panel.dart';
@@ -8,6 +8,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_shortcut_action.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 AiShortcutActionDefinition _action({
   required String name,
@@ -46,7 +47,7 @@ void main() {
           builder: (context) {
             return ProviderScope(
               child: MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: RevericThemeData.reveric.toThemeData(),

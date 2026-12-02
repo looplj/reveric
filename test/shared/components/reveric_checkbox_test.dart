@@ -5,7 +5,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/components/reveric_checkbox.dart';

@@ -10,7 +10,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme.dart';
 
@@ -66,9 +66,7 @@ class RevericPlaceholder extends StatelessWidget {
               ),
             ),
             if (title != null && title!.isNotEmpty) ...[
-              SizedBox(
-                height: compact ? RevericSpacing.sm : RevericSpacing.lg,
-              ),
+              SizedBox(height: compact ? RevericSpacing.sm : RevericSpacing.lg),
               Text(
                 title!,
                 textAlign: TextAlign.center,

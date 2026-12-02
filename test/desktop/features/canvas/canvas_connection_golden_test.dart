@@ -7,7 +7,7 @@
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/canvas/canvas_palette.dart';
@@ -19,6 +19,7 @@ import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Future<void> _loadFont(String family, String path) async {
   final loader = FontLoader(family);
@@ -254,12 +255,10 @@ Widget _wrap(Widget child) {
       builder: (context) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
-          theme: RevericThemeData.reveric.toThemeData(
-            fontFamily: 'LXGWWenKai',
-          ),
+          theme: RevericThemeData.reveric.toThemeData(fontFamily: 'LXGWWenKai'),
           home: RevericTheme(
             data: RevericThemeData.reveric,
             child: Scaffold(

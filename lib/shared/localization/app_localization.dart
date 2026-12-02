@@ -8,12 +8,18 @@
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 
 import '../../shared/models/novel_workspace.dart';
 import '../utils/number_format.dart';
 import 'locale_keys.dart';
 
 extension BuildContextLocalizationX on BuildContext {
+  List<LocalizationsDelegate<dynamic>> get revericLocalizationDelegates => [
+    EasyLocalization.of(this)!.delegate,
+    ...GlobalMaterialLocalizations.delegates,
+  ];
+
   String t(
     String key, {
     List<String>? args,

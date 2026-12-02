@@ -13,7 +13,7 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -45,6 +45,7 @@ import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Widget _wrap(Widget child, {TargetPlatform? platform}) => EasyLocalization(
   supportedLocales: const [Locale('en')],
@@ -54,7 +55,7 @@ Widget _wrap(Widget child, {TargetPlatform? platform}) => EasyLocalization(
   fallbackLocale: const Locale('en'),
   child: Builder(
     builder: (context) => MaterialApp(
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
       theme: RevericThemeData.reveric.toThemeData().copyWith(
@@ -1076,76 +1077,75 @@ void main() {
     },
   );
 
-  testWidgets(
-    'input tile renders extracted first frame for video assets',
-    (tester) async {
-      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-      final main = app.AppDatabase.forTest(NativeDatabase.memory());
-      final root = (await tester.runAsync(
-        () => Directory.systemTemp.createTemp('video-input-tile-'),
-      ))!;
-      final file = File('${root.path}/file_workspaces/work/videos/ref.mp4');
-      final media = _ThumbnailMedia();
-      try {
-        await tester.runAsync(() async {
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(const [1, 2, 3, 4]);
-        });
-        await main.assetDao.insertAsset(
-          app.AssetsCompanion.insert(
-            id: 'video_asset_reference',
-            type: 'video',
-            purpose: 'upload',
-            path: const Value('file_workspaces/work/videos/ref.mp4'),
-            content: const Value(
-              VideoAssetContent(mimeType: 'video/mp4', durationMs: 2000),
-            ),
+  testWidgets('input tile renders extracted first frame for video assets', (
+    tester,
+  ) async {
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    final main = app.AppDatabase.forTest(NativeDatabase.memory());
+    final root = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('video-input-tile-'),
+    ))!;
+    final file = File('${root.path}/file_workspaces/work/videos/ref.mp4');
+    final media = _ThumbnailMedia();
+    try {
+      await tester.runAsync(() async {
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(const [1, 2, 3, 4]);
+      });
+      await main.assetDao.insertAsset(
+        app.AssetsCompanion.insert(
+          id: 'video_asset_reference',
+          type: 'video',
+          purpose: 'upload',
+          path: const Value('file_workspaces/work/videos/ref.mp4'),
+          content: const Value(
+            VideoAssetContent(mimeType: 'video/mp4', durationMs: 2000),
           ),
-        );
-        final service = ProductionCanvasService(
-          StoryboardService(db),
-          MediaLibraryService(main, media, root),
-          'work',
-        );
-        await tester.pumpWidget(
-          _wrap(
-            Center(
-              child: ProductionInputTile(
-                service: service,
-                input: ProductionInput.asset(
-                  'video_asset_reference',
-                  VideoInputRole.reference_video,
-                ),
-                valid: true,
-                onRole: null,
-                onMove: null,
-                onRemove: () {},
+        ),
+      );
+      final service = ProductionCanvasService(
+        StoryboardService(db),
+        MediaLibraryService(main, media, root),
+        'work',
+      );
+      await tester.pumpWidget(
+        _wrap(
+          Center(
+            child: ProductionInputTile(
+              service: service,
+              input: ProductionInput.asset(
+                'video_asset_reference',
+                VideoInputRole.reference_video,
               ),
+              valid: true,
+              onRole: null,
+              onMove: null,
+              onRemove: () {},
             ),
           ),
+        ),
+      );
+      final decodedImage = find.byWidgetPredicate(
+        (widget) => widget is RawImage && widget.image != null,
+      );
+      for (var i = 0; i < 50 && decodedImage.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
-        final decodedImage = find.byWidgetPredicate(
-          (widget) => widget is RawImage && widget.image != null,
-        );
-        for (var i = 0; i < 50 && decodedImage.evaluate().isEmpty; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 20)),
-          );
-          await tester.pump();
-          expect(tester.takeException(), isNull);
-        }
-        expect(media.thumbnailCalls, 1);
-        expect(decodedImage, findsOneWidget);
-        expect(find.byType(ErrorWidget), findsNothing);
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-        await db.close();
-        await main.close();
-        await tester.runAsync(() => root.delete(recursive: true));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
       }
-    },
-  );
+      expect(media.thumbnailCalls, 1);
+      expect(decodedImage, findsOneWidget);
+      expect(find.byType(ErrorWidget), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await db.close();
+      await main.close();
+      await tester.runAsync(() => root.delete(recursive: true));
+    }
+  });
 
   testWidgets(
     'compact canvas zoom skips video thumbnail extraction until uncompacted',

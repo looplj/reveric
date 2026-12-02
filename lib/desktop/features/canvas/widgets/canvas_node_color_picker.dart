@@ -12,7 +12,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/reveric_color_picker_dialog.dart';
 import '../../../../shared/localization/app_localization.dart';

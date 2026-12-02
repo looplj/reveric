@@ -4,7 +4,7 @@
 //   lib/shared/widgets/settings/plugins/detail_page.dart
 //   lib/shared/widgets/settings/plugins/preview_page.dart
 //   lib/desktop/widgets/agent_management/plugins_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../services/plugins/package_archive.dart';
 import '../../../theme/theme.dart';
 import 'detail_page.dart';

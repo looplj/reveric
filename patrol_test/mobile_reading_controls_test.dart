@@ -18,7 +18,7 @@ import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,6 +32,7 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/reading/reading_theme_palette.dart';
 import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 const _databasePath = 'reading_controls_patrol_db';
 
@@ -214,14 +215,12 @@ class _ReadingHarness extends StatelessWidget {
         child: Builder(
           builder: (context) {
             return MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               theme: RevericThemeData.reveric.toThemeData(),
-              builder: (context, child) => RevericTheme(
-                data: RevericThemeData.reveric,
-                child: child!,
-              ),
+              builder: (context, child) =>
+                  RevericTheme(data: RevericThemeData.reveric, child: child!),
               home: const MobileReadingPage(
                 novelId: 'reading_controls_patrol_novel',
                 novelTitle: 'Reading patrol novel',

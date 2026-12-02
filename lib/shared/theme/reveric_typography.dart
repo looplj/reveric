@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/theme/reveric_theme.dart
 //   designs/SYSTEM.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RevericTypography {
   final TextStyle display;

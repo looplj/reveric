@@ -26,12 +26,13 @@ import 'dart:ui' show AppExitResponse;
 import 'package:drift/drift.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 import 'desktop/pages/home.dart';
 import 'desktop/widgets/desktop_window_frame.dart';
@@ -635,7 +636,7 @@ class MyApp extends ConsumerWidget {
       themeMode: flutterThemeMode,
       locale: context.locale,
       supportedLocales: context.supportedLocales,
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       builder: (context, child) {
         final brightness = Theme.of(context).brightness;
         final activeData = brightness == Brightness.dark

@@ -3,7 +3,7 @@
 //   lib/desktop/features/production/grid/session.dart
 //   lib/desktop/features/production/grid/split_overlay.dart
 //   lib/desktop/features/production/grid/spec_picker.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/production/grid/session.dart';

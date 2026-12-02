@@ -17,7 +17,7 @@
 //   .agents/rules/i18n.md
 //   .agents/rules/icons.md
 //   .agents/rules/code-style.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';

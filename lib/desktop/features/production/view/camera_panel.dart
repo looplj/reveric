@@ -4,7 +4,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/models/production/view_presets.dart';

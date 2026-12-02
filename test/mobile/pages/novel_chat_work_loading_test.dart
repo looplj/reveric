@@ -17,7 +17,7 @@
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,6 +32,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 class _ReplacementObserver extends NavigatorObserver {
   Route<dynamic>? replacement;
@@ -70,11 +71,9 @@ void main() {
               navigatorObservers: [observer],
               locale: context.locale,
               supportedLocales: context.supportedLocales,
-              localizationsDelegates: context.localizationDelegates,
-              builder: (_, child) => RevericTheme(
-                data: RevericThemeData.reveric,
-                child: child!,
-              ),
+              localizationsDelegates: context.revericLocalizationDelegates,
+              builder: (_, child) =>
+                  RevericTheme(data: RevericThemeData.reveric, child: child!),
               home: Builder(
                 builder: (context) {
                   routeContext = context;
@@ -146,7 +145,7 @@ void main() {
                 builder: (context) => MaterialApp(
                   locale: context.locale,
                   supportedLocales: context.supportedLocales,
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   home: RevericTheme(
                     data: RevericThemeData.reveric,
                     child: page,

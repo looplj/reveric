@@ -4,7 +4,7 @@
 //   lib/shared/widgets/ai/tool_approval_card.dart
 //   lib/shared/providers/tool_permissions.dart
 //   lib/shared/services/ai/tool_operations.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../models/ai_message_block.dart';
 import '../../providers/tool_operations.dart';

@@ -18,7 +18,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/hooks.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../components/reveric_search_field.dart';
 import '../../components/reveric_icon_button.dart';
 import 'provider_logo.dart';

@@ -9,7 +9,7 @@
 //   .agents/rules/design-system.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -21,6 +21,7 @@ import 'package:reveric/shared/widgets/reading/reading_content_view.dart';
 import 'package:reveric/shared/widgets/reading/reading_theme_palette.dart';
 import 'package:patrol/patrol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 typedef _ChapterProgress = ({String chapterId, double scrollOffset});
 
@@ -132,7 +133,7 @@ Widget _wrap(Widget child) {
         return RevericTheme(
           data: RevericThemeData.reveric,
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

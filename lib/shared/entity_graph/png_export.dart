@@ -14,7 +14,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -374,8 +374,7 @@ _LegendLayout? _layoutLegend({
     return null;
   }
   final titlePainter = _layoutText(legendTitle, style.legendTitleStyle);
-  final itemsLeft =
-      RevericSpacing.x2l + titlePainter.width + RevericSpacing.md;
+  final itemsLeft = RevericSpacing.x2l + titlePainter.width + RevericSpacing.md;
   final available = max(
     kEntityGraphExportLegendSwatchWidth * 4,
     maxWidth - itemsLeft - RevericSpacing.x2l,
@@ -403,8 +402,7 @@ _LegendLayout? _layoutLegend({
     rows: rows,
     itemsLeft: itemsLeft,
     height:
-        RevericSpacing.sm * 2 +
-        rows.length * kEntityGraphExportLegendRowHeight,
+        RevericSpacing.sm * 2 + rows.length * kEntityGraphExportLegendRowHeight,
   );
 }
 
@@ -431,10 +429,7 @@ void _paintLegend(
       top + RevericSpacing.sm + kEntityGraphExportLegendRowHeight / 2;
   layout.titlePainter.paint(
     canvas,
-    Offset(
-      RevericSpacing.x2l,
-      firstRowCenter - layout.titlePainter.height / 2,
-    ),
+    Offset(RevericSpacing.x2l, firstRowCenter - layout.titlePainter.height / 2),
   );
 
   for (var row = 0; row < layout.rows.length; row++) {

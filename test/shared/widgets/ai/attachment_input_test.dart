@@ -8,7 +8,7 @@ import 'package:easy_localization/easy_localization.dart';
 // ignore: depend_on_referenced_packages
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -17,6 +17,7 @@ import 'package:reveric/shared/widgets/ai/chat/attachment_input.dart';
 import 'package:reveric/shared/widgets/ai/chat/composer_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_clipboard/super_clipboard.dart' as clip;
+import 'package:reveric/shared/localization/app_localization.dart';
 
 class _PlainTextReader implements clip.DataReader {
   @override
@@ -130,7 +131,7 @@ void main() {
           startLocale: const Locale('en'),
           child: Builder(
             builder: (context) => MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               home: Scaffold(body: SizedBox(key: action)),

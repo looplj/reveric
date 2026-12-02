@@ -16,7 +16,7 @@
 //   .agents/rules/file-access.md
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/services/director/session.dart';
 import '../../../shared/widgets/director/viewport.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';

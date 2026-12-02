@@ -4,7 +4,7 @@
 //   lib/shared/services/ai/mode_output_parser.dart
 //   lib/desktop/features/theater/line_card.dart
 //   lib/mobile/features/theater/page_widgets.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../services/ai/mode_output_parser.dart';
 import '../../theme/theme.dart';

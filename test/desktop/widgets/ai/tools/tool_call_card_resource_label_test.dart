@@ -22,7 +22,7 @@ import 'dart:async';
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/app_config.dart';
@@ -39,6 +39,7 @@ import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUpAll(() async {
@@ -656,31 +657,33 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('canvas path labels localize collection and subcollection', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _wrapDescriptorAssertions((context) {
-        for (final entry in {
-          '/canvas': '画布',
-          '/canvas/主线': '画布 · 主线',
-          '/canvas/主线/nodes': '画布 · 主线 · 节点',
-          '/canvas/主线/edges': '画布 · 主线 · 连线',
-          '/canvas/主线/layout': '画布 · 主线 · 布局',
-          '/canvas/主线/nodes/node_456': '画布 · 主线 · 节点',
-          '/canvas/主线/nodes/node_456/content': '画布 · 主线 · 节点',
-          '/canvas/主线/edges/edge_456': '画布 · 主线 · 连线',
-        }.entries) {
-          expect(
-            localizedToolPathLabel(context, entry.key),
-            entry.value,
-            reason: 'path ${entry.key} should localize to ${entry.value}',
-          );
-        }
-      }),
-    );
-    await tester.pumpAndSettle();
-  }, skip: !ideationCanvasEnabled);
+  testWidgets(
+    'canvas path labels localize collection and subcollection',
+    (tester) async {
+      await tester.pumpWidget(
+        _wrapDescriptorAssertions((context) {
+          for (final entry in {
+            '/canvas': '画布',
+            '/canvas/主线': '画布 · 主线',
+            '/canvas/主线/nodes': '画布 · 主线 · 节点',
+            '/canvas/主线/edges': '画布 · 主线 · 连线',
+            '/canvas/主线/layout': '画布 · 主线 · 布局',
+            '/canvas/主线/nodes/node_456': '画布 · 主线 · 节点',
+            '/canvas/主线/nodes/node_456/content': '画布 · 主线 · 节点',
+            '/canvas/主线/edges/edge_456': '画布 · 主线 · 连线',
+          }.entries) {
+            expect(
+              localizedToolPathLabel(context, entry.key),
+              entry.value,
+              reason: 'path ${entry.key} should localize to ${entry.value}',
+            );
+          }
+        }),
+      );
+      await tester.pumpAndSettle();
+    },
+    skip: !ideationCanvasEnabled,
+  );
 
   testWidgets('production paths localize canvas, clips and settings', (
     tester,
@@ -1508,7 +1511,7 @@ Widget _wrapDescriptorAssertions(
     child: Builder(
       builder: (context) {
         return MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),

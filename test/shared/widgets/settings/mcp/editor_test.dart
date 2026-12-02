@@ -16,7 +16,7 @@ import 'package:reveric/shared/services/mcp/diagnostics.dart';
 import 'package:reveric/shared/widgets/settings/mcp/server_row.dart';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -30,6 +30,7 @@ import 'package:reveric/shared/widgets/settings/mcp/server_editor.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/mcp/config.dart';
 import 'package:reveric/shared/services/mcp/settings_service.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../services/mcp/runtime_test.dart' show FakeConnection;
 
 void main() {
@@ -109,7 +110,7 @@ void main() {
               startLocale: const Locale('en'),
               child: Builder(
                 builder: (context) => MaterialApp(
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   theme: RevericThemeData.reveric.toThemeData(),
@@ -189,7 +190,7 @@ void main() {
               startLocale: const Locale('en'),
               child: Builder(
                 builder: (context) => MaterialApp(
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   theme: RevericThemeData.reveric.toThemeData(),
@@ -304,7 +305,7 @@ void main() {
               startLocale: const Locale('en'),
               child: Builder(
                 builder: (context) => MaterialApp(
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   theme: RevericThemeData.reveric.toThemeData(),
@@ -416,7 +417,7 @@ void main() {
               startLocale: const Locale('en'),
               child: Builder(
                 builder: (context) => MaterialApp(
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   theme: RevericThemeData.reveric.toThemeData(),
@@ -598,7 +599,8 @@ void main() {
                 startLocale: const Locale('en'),
                 child: Builder(
                   builder: (context) => MaterialApp(
-                    localizationsDelegates: context.localizationDelegates,
+                    localizationsDelegates:
+                        context.revericLocalizationDelegates,
                     supportedLocales: context.supportedLocales,
                     locale: context.locale,
                     theme: RevericThemeData.reveric.toThemeData(),

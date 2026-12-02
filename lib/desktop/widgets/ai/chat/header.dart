@@ -10,7 +10,7 @@
 //   assets/translations/zh-CN/ai.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/localization/app_localization.dart';

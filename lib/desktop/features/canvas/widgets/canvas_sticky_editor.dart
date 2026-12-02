@@ -20,7 +20,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/reveric_context_menu.dart';
 import '../../../../shared/components/reveric_more_menu_button.dart';

@@ -9,7 +9,7 @@
 //   .agents/rules/design-system.md
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';

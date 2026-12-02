@@ -14,7 +14,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -244,9 +244,7 @@ class MobileOnboardingPage extends HookConsumerWidget {
                       alpha: 0.45,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        RevericRadius.button,
-                      ),
+                      borderRadius: BorderRadius.circular(RevericRadius.button),
                     ),
                   ),
                   child: isSubmitting.value

@@ -10,7 +10,7 @@
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/localization/app_localization.dart';

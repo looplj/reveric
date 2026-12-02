@@ -7,7 +7,7 @@ import 'dart:math' as math;
 import '../../models/director/rig.dart';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
 import '../../models/director/document.dart';

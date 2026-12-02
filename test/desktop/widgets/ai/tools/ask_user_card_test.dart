@@ -13,7 +13,7 @@
 //   .agents/rules/design-system.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/widgets/ai/tools/ask_user_card.dart';
@@ -22,6 +22,7 @@ import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/models/ask_user_models.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   // Cached asset Futures cannot be shared across testWidgets FakeAsync zones.
@@ -223,7 +224,7 @@ Widget _wrapCard(Widget child) {
     child: Builder(
       builder: (context) {
         return MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),

@@ -3,7 +3,7 @@
 //   lib/desktop/features/production/node_card.dart
 //   lib/desktop/features/production/task_status.dart
 //   lib/shared/services/production/canvas_service.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/models/storyboard/prompt.dart';
 import '../../../shared/services/production/canvas_service.dart';

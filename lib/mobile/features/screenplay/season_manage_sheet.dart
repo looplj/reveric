@@ -3,7 +3,7 @@
 //   lib/mobile/features/screenplay/episode_picker_sheet.dart
 //   lib/shared/widgets/screenplay/season_manager.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/season_manager.dart';

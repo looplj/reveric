@@ -9,7 +9,7 @@
 //   assets/translations/zh-CN/council.json
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../agent/agent_run_state.dart';
 import '../../localization/app_localization.dart';

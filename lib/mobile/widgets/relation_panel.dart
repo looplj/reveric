@@ -13,7 +13,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/components/reveric_button.dart';
 import '../../shared/entity_graph/entity_list_section.dart';

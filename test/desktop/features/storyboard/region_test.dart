@@ -8,7 +8,7 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +27,7 @@ import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -137,7 +138,7 @@ void main() {
                   theme: RevericThemeData.reveric.toThemeData(
                     fontFamily: 'Roboto',
                   ),
-                  localizationsDelegates: context.localizationDelegates,
+                  localizationsDelegates: context.revericLocalizationDelegates,
                   supportedLocales: context.supportedLocales,
                   locale: context.locale,
                   home: Scaffold(

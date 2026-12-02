@@ -12,12 +12,13 @@
 //   .agents/rules/testing.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/diff/diff_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUpAll(() async {
@@ -66,10 +67,7 @@ void main() {
 
       const toggleKey = ValueKey('diff-review-toggle-d:2|i:2');
       expect(find.byKey(toggleKey), findsOneWidget);
-      expect(
-        _iconFinder(RevericIcons.arrow_counter_clockwise),
-        findsOneWidget,
-      );
+      expect(_iconFinder(RevericIcons.arrow_counter_clockwise), findsOneWidget);
 
       await tester.tap(find.byKey(toggleKey));
       expect(calls.last.$1, ['d:2', 'i:2']);
@@ -161,7 +159,7 @@ Widget _wrap(Widget child) {
         return RevericTheme(
           data: RevericThemeData.reveric,
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

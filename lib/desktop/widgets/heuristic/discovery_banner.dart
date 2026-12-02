@@ -6,7 +6,7 @@
 //   assets/translations/zh-CN/heuristic.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_icon_button.dart';

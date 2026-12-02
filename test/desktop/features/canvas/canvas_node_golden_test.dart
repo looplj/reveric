@@ -7,7 +7,7 @@
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_flow_adapter.dart';
@@ -17,6 +17,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Future<void> _loadFont(String family, String path) async {
   final loader = FontLoader(family);
@@ -55,10 +56,7 @@ void main() {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _reference(
-                  title: '穿越之始',
-                  refType: entityTypeChapter,
-                ),
+                _reference(title: '穿越之始', refType: entityTypeChapter),
                 const SizedBox(width: 24),
                 _sticky(
                   title: 'Beat 0 穿越降临',
@@ -75,10 +73,7 @@ void main() {
                   content: '【首个成果】第11-15章\n原型完成，苏瑶关键算法突破',
                 ),
                 const SizedBox(width: 24),
-                _sticky(
-                  title: 'Beat 3 破圈爆发',
-                  content: '【破圈爆发】第16-20章',
-                ),
+                _sticky(title: 'Beat 3 破圈爆发', content: '【破圈爆发】第16-20章'),
               ],
             ),
             const SizedBox(height: 40),
@@ -87,10 +82,7 @@ void main() {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _sticky(
-                  title: '磨合期暗生情愫',
-                  content: '第8-10章左右\n苏瑶发现林默长期熬夜背后的秘密',
-                ),
+                _sticky(title: '磨合期暗生情愫', content: '第8-10章左右\n苏瑶发现林默长期熬夜背后的秘密'),
                 const SizedBox(width: 24),
                 _sticky(
                   title: '好感升级→确认交往',
@@ -104,10 +96,7 @@ void main() {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _reference(
-                  title: '穿越的秘密',
-                  refType: entityTypeForeshadowing,
-                ),
+                _reference(title: '穿越的秘密', refType: entityTypeForeshadowing),
                 const SizedBox(width: 24),
                 _reference(
                   title: "黑客'鸭舌帽'的攻击",
@@ -164,20 +153,15 @@ Widget _wrap(Widget child) {
       builder: (context) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
-          theme: RevericThemeData.reveric.toThemeData(
-            fontFamily: 'LXGWWenKai',
-          ),
+          theme: RevericThemeData.reveric.toThemeData(fontFamily: 'LXGWWenKai'),
           home: RevericTheme(
             data: RevericThemeData.reveric,
             child: Scaffold(
               backgroundColor: RevericThemeData.reveric.colors.canvas,
-              body: Padding(
-                padding: const EdgeInsets.all(32),
-                child: child,
-              ),
+              body: Padding(padding: const EdgeInsets.all(32), child: child),
             ),
           ),
         );

@@ -9,7 +9,7 @@
 //   assets/translations/zh-CN/tool.json
 //   assets/translations/en/agent_skill.json
 //   assets/translations/zh-CN/agent_skill.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:reveric/shared/components/reveric_spinner.dart';
 import 'package:reveric/shared/localization/app_localization.dart';

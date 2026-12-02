@@ -10,7 +10,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/material.dart' show Brightness;
+import 'package:flutter/widgets.dart' show Brightness;
 import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';

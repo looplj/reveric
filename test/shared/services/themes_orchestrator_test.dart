@@ -4,7 +4,7 @@
 //   lib/shared/database/app_database.dart
 //   lib/shared/theme/palette.dart
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/daos/app_settings_dao.dart';

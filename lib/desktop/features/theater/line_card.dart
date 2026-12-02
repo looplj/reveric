@@ -8,7 +8,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/theater.json
 //   assets/translations/zh-CN/theater.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/localization/app_localization.dart';

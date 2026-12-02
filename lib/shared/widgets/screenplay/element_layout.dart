@@ -3,7 +3,7 @@
 //   lib/shared/widgets/screenplay/text_styles.dart
 //   lib/shared/models/screenplay_element.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/screenplay_element.dart';
 import '../../theme/theme.dart';
 import 'text_styles.dart';

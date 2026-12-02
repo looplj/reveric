@@ -3,7 +3,7 @@
 //   lib/shared/widgets/md/reveric_markdown_editor.dart
 //   lib/desktop/widgets/workspace/chapter_editor.dart
 //   lib/mobile/pages/chapter_editor_page.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 /// 正文回车缩进 formatter — 首字符补齐默认段首缩进，新行继承上一行行首空白。

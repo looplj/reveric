@@ -8,7 +8,7 @@
 //   .agents/rules/code-style.md
 //   .agents/rules/text-input-ime.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'markdown_block_document.dart';

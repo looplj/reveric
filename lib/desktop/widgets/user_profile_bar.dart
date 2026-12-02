@@ -9,7 +9,7 @@
 import '../../shared/components/reveric_dialog.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/user_profile_edit_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/providers/settings_providers.dart';

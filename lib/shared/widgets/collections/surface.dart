@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/mobile/widgets/sheet.dart
 //   lib/shared/components/reveric_dialog.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../mobile/widgets/sheet.dart';
 import '../../components/reveric_dialog.dart';
 import '../../theme/theme.dart';

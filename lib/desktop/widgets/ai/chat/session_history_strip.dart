@@ -4,7 +4,7 @@
 //   lib/desktop/features/theater/panel.dart
 //   lib/desktop/features/monologue/panel.dart
 //   lib/shared/database/app_database.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';

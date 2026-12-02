@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/grid/session.dart
 //   lib/desktop/features/production/node_card.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../shared/theme/theme.dart';
 import '../support.dart';
 import 'session.dart';

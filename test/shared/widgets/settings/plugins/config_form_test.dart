@@ -12,7 +12,7 @@ import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -28,6 +28,7 @@ import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/shared/widgets/settings/plugins/config_form.dart';
 import 'package:reveric/shared/widgets/settings/plugins/config_surface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 Widget _wrap(Widget child) {
   return EasyLocalization(
@@ -41,7 +42,7 @@ Widget _wrap(Widget child) {
         return ProviderScope(
           overrides: [appBackgroundActiveProvider.overrideWithValue(false)],
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),
@@ -358,30 +359,32 @@ void main() {
     timeout: const Timeout(Duration(minutes: 1)),
   );
 
-  testWidgets('draft form exposes a validated snapshot without saving', (
-    tester,
-  ) async {
-    final draft = PluginConfigDraftController();
-    final saved = await _pump(
-      tester,
-      draftController: draft,
-      onAction: (_, submission) async => (ok: true, code: null),
-    );
-    expect(_button('Save'), findsNothing);
-    expect(() => draft.read(), throwsFormatException);
-    await tester.enterText(_field('API Key'), 'draft-key');
-    await tester.pumpAndSettle();
-    expect(draft.read().secrets, {'apiKey': 'draft-key'});
-    expect(saved, isEmpty);
-    await tester.ensureVisible(_button('Verify key'));
-    await tester.tap(_button('Verify key'));
-    await tester.pumpAndSettle();
-    expect(find.text('Verify key: Succeeded'), findsOneWidget);
-    expect(draft.read().secrets, {'apiKey': 'draft-key'});
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-    expect(() => draft.read(), throwsStateError);
-  }, timeout: const Timeout(Duration(minutes: 1)));
+  testWidgets(
+    'draft form exposes a validated snapshot without saving',
+    (tester) async {
+      final draft = PluginConfigDraftController();
+      final saved = await _pump(
+        tester,
+        draftController: draft,
+        onAction: (_, submission) async => (ok: true, code: null),
+      );
+      expect(_button('Save'), findsNothing);
+      expect(() => draft.read(), throwsFormatException);
+      await tester.enterText(_field('API Key'), 'draft-key');
+      await tester.pumpAndSettle();
+      expect(draft.read().secrets, {'apiKey': 'draft-key'});
+      expect(saved, isEmpty);
+      await tester.ensureVisible(_button('Verify key'));
+      await tester.tap(_button('Verify key'));
+      await tester.pumpAndSettle();
+      expect(find.text('Verify key: Succeeded'), findsOneWidget);
+      expect(draft.read().secrets, {'apiKey': 'draft-key'});
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(() => draft.read(), throwsStateError);
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 
   testWidgets('the result line shows only the latest outcome', (tester) async {
     await _pump(

@@ -14,7 +14,7 @@ import 'package:easy_localization/easy_localization.dart';
 // ignore: depend_on_referenced_packages
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/editing/export_dialog.dart';
@@ -30,6 +30,7 @@ import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/confirm_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../shared/production/editing/commands_test.dart' show fixture;
 
 class _SavePanel extends FileSelectorPlatform {
@@ -124,56 +125,61 @@ void main() {
     TargetPlatform.linux,
   ]) {
     for (final locale in [const Locale('zh', 'CN'), const Locale('en')]) {
-      testWidgets('$platform $locale episode filename and close alignment', (
-        tester,
-      ) async {
-        debugDefaultTargetPlatformOverride = platform;
-        tester.view.physicalSize = const Size(1200, 1000);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final zh = locale.languageCode == 'zh';
-        await tester.pumpWidget(
-          _wrap(
-            locale,
-            Builder(
-              builder: (context) {
-                expect(
-                  editingEpisodeExportName(context, 1, '一脚踹飞'),
-                  zh ? '第一集 一脚踹飞' : 'Episode 1 一脚踹飞',
-                );
-                expect(
-                  editingEpisodeExportName(context, 21, ''),
-                  zh ? '第二十一集' : 'Episode 21',
-                );
-                expect(
-                  editingEpisodeExportName(context, 1, '雨/夜:风'),
-                  zh ? '第一集 雨 夜 风' : 'Episode 1 雨 夜 风',
-                );
-                return EditingExportDialog(
-                  renderer: renderer,
-                  document: fixture(),
-                  title: editingEpisodeExportName(context, 1, '一脚踹飞'),
-                );
-              },
+      testWidgets(
+        '$platform $locale episode filename and close alignment',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = platform;
+          tester.view.physicalSize = const Size(1200, 1000);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final zh = locale.languageCode == 'zh';
+          await tester.pumpWidget(
+            _wrap(
+              locale,
+              Builder(
+                builder: (context) {
+                  expect(
+                    editingEpisodeExportName(context, 1, '一脚踹飞'),
+                    zh ? '第一集 一脚踹飞' : 'Episode 1 一脚踹飞',
+                  );
+                  expect(
+                    editingEpisodeExportName(context, 21, ''),
+                    zh ? '第二十一集' : 'Episode 21',
+                  );
+                  expect(
+                    editingEpisodeExportName(context, 1, '雨/夜:风'),
+                    zh ? '第一集 雨 夜 风' : 'Episode 1 雨 夜 风',
+                  );
+                  return EditingExportDialog(
+                    renderer: renderer,
+                    document: fixture(),
+                    title: editingEpisodeExportName(context, 1, '一脚踹飞'),
+                  );
+                },
+              ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final close = find.byTooltip(zh ? '关闭' : 'Close');
-        final export = find.widgetWithText(RevericButton, zh ? '导出' : 'Export');
-        for (final width in [1200.0, 650.0, 440.0]) {
-          tester.view.physicalSize = Size(width, 1000);
-          await tester.pumpAndSettle();
-          expect(
-            tester.getRect(close).right,
-            closeTo(tester.getRect(export).right, 1),
           );
-          expect(tester.takeException(), isNull);
-        }
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-        debugDefaultTargetPlatformOverride = null;
-      }, timeout: const Timeout(Duration(seconds: 30)));
+          await tester.pumpAndSettle();
+          final close = find.byTooltip(zh ? '关闭' : 'Close');
+          final export = find.widgetWithText(
+            RevericButton,
+            zh ? '导出' : 'Export',
+          );
+          for (final width in [1200.0, 650.0, 440.0]) {
+            tester.view.physicalSize = Size(width, 1000);
+            await tester.pumpAndSettle();
+            expect(
+              tester.getRect(close).right,
+              closeTo(tester.getRect(export).right, 1),
+            );
+            expect(tester.takeException(), isNull);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          debugDefaultTargetPlatformOverride = null;
+        },
+        timeout: const Timeout(Duration(seconds: 30)),
+      );
     }
   }
 
@@ -313,7 +319,7 @@ Widget _wrap(Locale locale, Widget child) => EasyLocalization(
     builder: (context) => MaterialApp(
       locale: context.locale,
       supportedLocales: context.supportedLocales,
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       theme: RevericThemeData.reveric.toThemeData(),
       home: RevericTheme(
         data: RevericThemeData.reveric,

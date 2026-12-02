@@ -6,7 +6,7 @@
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,6 +32,7 @@ import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_dialog.dart';
 import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/components/reveric_filter_chip.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 final _metaso = aiProviderBuiltinById('metaso')!;
 final _configs = [_metaso, aiProviderBuiltinById('deepseek')!];
@@ -1010,7 +1011,7 @@ Widget _wrap(Widget child, bool dark, {Locale locale = const Locale('en')}) {
     fallbackLocale: const Locale('en'),
     child: Builder(
       builder: (context) => MaterialApp(
-        localizationsDelegates: context.localizationDelegates,
+        localizationsDelegates: context.revericLocalizationDelegates,
         supportedLocales: context.supportedLocales,
         locale: context.locale,
         theme: theme.toThemeData(),

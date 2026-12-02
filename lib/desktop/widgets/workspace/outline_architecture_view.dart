@@ -17,7 +17,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/hooks.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../shared/components/reveric_context_menu.dart';
@@ -415,9 +415,7 @@ class _ArchitectureNode extends StatelessWidget {
       ),
     );
 
-    final markerOuter = singleColumn
-        ? RevericSpacing.x3l
-        : RevericSpacing.x4l;
+    final markerOuter = singleColumn ? RevericSpacing.x3l : RevericSpacing.x4l;
     final markerInner = singleColumn ? RevericSpacing.sm : RevericSpacing.md;
     final railWidth = singleColumn ? RevericSpacing.x5l : RevericSpacing.x6l;
 

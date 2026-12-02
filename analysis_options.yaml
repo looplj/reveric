@@ -28,7 +28,6 @@ analyzer:
     - lib/third/flow/vyuh_node_flow/test/**
     # Standalone packages resolve their dependencies separately from the app.
     - third/fjs/cargokit/build_tool/**
-    - third/fjs/example/**
     - build/**
     - android/**
     - ios/**

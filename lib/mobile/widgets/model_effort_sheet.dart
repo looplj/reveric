@@ -14,7 +14,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../pages/ai_providers_settings_page.dart';
 import '../../shared/localization/app_localization.dart';

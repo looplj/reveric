@@ -10,7 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/components/reveric_button.dart';
 
@@ -436,9 +436,7 @@ class _MobileSectionCardState extends State<MobileSectionCard>
     }
 
     if (widget.onDelete == null || controller == null) {
-      return cardBody(
-        borderRadius: BorderRadius.circular(RevericRadius.large),
-      );
+      return cardBody(borderRadius: BorderRadius.circular(RevericRadius.large));
     }
 
     return ClipRRect(

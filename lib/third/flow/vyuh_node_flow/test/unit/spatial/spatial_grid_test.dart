@@ -13,7 +13,7 @@
 @Tags(['unit'])
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 // Vendored tests live under lib/ but use the root package's dev dependency.
 // ignore: depend_on_referenced_packages
 import 'package:flutter_test/flutter_test.dart';

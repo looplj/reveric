@@ -11,7 +11,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/text-input-ime.md
 //   .agents/rules/i18n.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/hooks/use_map_generate_form.dart';
 import '../../../shared/localization/app_localization.dart';

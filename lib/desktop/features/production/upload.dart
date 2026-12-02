@@ -14,7 +14,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/components/reveric_popover.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/database/novel_content_database.dart';

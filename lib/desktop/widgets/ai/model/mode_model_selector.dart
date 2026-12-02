@@ -1,7 +1,7 @@
 // 关联文件:
 //   lib/desktop/widgets/ai/model/model_selector.dart
 //   lib/shared/hooks/use_ai_mode_model_selection.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/hooks/use_ai_mode_model_selection.dart';
 import '../../../../shared/models/ai_provider.dart';

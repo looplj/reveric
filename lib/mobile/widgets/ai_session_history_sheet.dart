@@ -24,7 +24,7 @@
 //   .agents/rules/error-handling.md
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -499,11 +499,7 @@ class _SessionHistoryRowState extends ConsumerState<_SessionHistoryRow>
               ),
               if (widget.isCurrent) ...[
                 const SizedBox(width: RevericSpacing.sm),
-                RevericIcon(
-                  RevericIcons.check,
-                  size: 18,
-                  color: colors.accent,
-                ),
+                RevericIcon(RevericIcons.check, size: 18, color: colors.accent),
               ],
             ],
           ),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Attribution overlay widget that renders "Powered by Vyuh" label at the bottom center
 class AttributionOverlay extends StatelessWidget {

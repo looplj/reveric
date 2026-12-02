@@ -13,7 +13,7 @@ import 'dart:collection';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Curves;
+import 'package:flutter/animation.dart' show Curves;
 
 import '../../../shared/models/canvas_ai_activity.dart';
 import '../../../third/flow/vyuh_node_flow.dart' as flow;

@@ -11,7 +11,7 @@
 //   .agents/rules/design-system.md
 
 import 'package:a2ui_core/a2ui_core.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../components/reveric_spinner.dart';

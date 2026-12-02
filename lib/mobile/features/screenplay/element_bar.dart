@@ -8,7 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/components/horizontal_wheel_scroll.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/models/screenplay_element.dart';

@@ -7,7 +7,7 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/database/novel_content_database.dart'
     show ScreenplayEpisodeRow, ScreenplaySeasonRow;

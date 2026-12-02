@@ -14,7 +14,7 @@ import 'package:drift/native.dart';
 import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -27,6 +27,7 @@ import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -138,7 +139,7 @@ Widget _wrapSidebar({
             ),
           ],
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

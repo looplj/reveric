@@ -16,13 +16,14 @@ import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/src/widgets/_window.dart';
 import 'package:flutter/src/widgets/_window_macos.dart';
 import 'package:flutter/src/widgets/_window_win32.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 import '../../shared/logger/app_logger.dart';
 import '../../shared/providers/settings_providers.dart';
@@ -602,7 +603,7 @@ class _DetachedWindowApp extends StatelessWidget {
       themeMode: themeMode,
       locale: context.locale,
       supportedLocales: context.supportedLocales,
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       builder: (context, child) {
         final activeData = Theme.of(context).brightness == Brightness.dark
             ? dark

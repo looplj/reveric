@@ -9,7 +9,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../components/reveric_switch.dart';
@@ -510,11 +510,7 @@ class _ReadingBackgroundThemeOption extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: RevericSpacing.xs),
-                RevericIcon(
-                  RevericIcons.check,
-                  size: 14,
-                  color: colors.accent,
-                ),
+                RevericIcon(RevericIcons.check, size: 14, color: colors.accent),
               ],
             ],
           ),

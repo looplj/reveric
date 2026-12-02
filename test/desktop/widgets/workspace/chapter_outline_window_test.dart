@@ -4,7 +4,7 @@
 //   lib/desktop/widgets/detached_window.dart
 
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/detached_window.dart';
 import 'package:reveric/desktop/widgets/workspace/chapter_outline_window.dart';

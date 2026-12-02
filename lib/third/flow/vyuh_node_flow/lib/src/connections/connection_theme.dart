@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'connection_endpoint.dart';
 import 'effects/connection_effect.dart';

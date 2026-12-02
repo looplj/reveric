@@ -8,7 +8,7 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../components/reveric_autocomplete.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';

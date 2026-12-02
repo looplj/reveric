@@ -3,7 +3,7 @@
 //   lib/shared/models/theater_models.dart
 //   lib/desktop/features/theater/line_list.dart
 //   lib/mobile/features/theater/page_widgets.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';

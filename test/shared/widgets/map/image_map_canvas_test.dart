@@ -1,7 +1,7 @@
 // 职责: 验证图片地图在视口缩放后仍使用一致的命中与地点坐标
 // 关联文件:
 //   lib/shared/widgets/map/image_map_canvas.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/widgets/map/image_map_canvas.dart';
 

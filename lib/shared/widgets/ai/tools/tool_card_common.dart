@@ -3,7 +3,7 @@
 //   lib/shared/widgets/ai/tool_activity_group.dart
 //   lib/shared/widgets/ai/tools/tool_card_descriptor.dart
 //   lib/shared/theme/theme.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:reveric/shared/components/reveric_spinner.dart';
 import 'package:reveric/shared/localization/app_localization.dart';

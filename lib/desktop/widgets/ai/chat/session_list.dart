@@ -7,7 +7,7 @@
 //   assets/translations/zh-CN/ai.json
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/database/app_database.dart';

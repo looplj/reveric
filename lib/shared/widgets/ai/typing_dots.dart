@@ -1,7 +1,7 @@
 // 职责: 三点跳动的「正在输入」动画，AI 模式消息卡片在还没出字时占位用。
 // 关联文件:
 //   lib/shared/widgets/ai/agent_message_card.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class TypingDots extends StatefulWidget {
   const TypingDots({super.key, required this.color});

@@ -6,7 +6,7 @@
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
 // 遵循的 Rules: .agents/rules/hooks.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../components/reveric_icon_button.dart';

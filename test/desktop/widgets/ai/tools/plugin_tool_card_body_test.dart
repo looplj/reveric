@@ -7,7 +7,7 @@
 //   assets/translations/zh-CN/ai.json
 import 'dart:async';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
@@ -23,6 +23,7 @@ import 'package:reveric/shared/widgets/ai/tools/tool_detail_body.dart';
 import 'package:reveric/shared/widgets/ai/tools/tool_card_descriptor.dart';
 import 'package:reveric/shared/widgets/ai/tools/plugin_tool_card_body.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 class _CardHost extends PluginHostService {
   _CardHost(AppDatabase db)
@@ -216,7 +217,7 @@ Widget _wrap(Widget child) => EasyLocalization(
   startLocale: const Locale('en'),
   child: Builder(
     builder: (context) => MaterialApp(
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
       theme: RevericThemeData.reveric.toThemeData(),

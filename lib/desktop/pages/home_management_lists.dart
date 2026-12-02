@@ -17,7 +17,7 @@
 //   .agents/rules/search-debounce.md
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/components/reveric_context_menu.dart';
@@ -270,9 +270,7 @@ class _ShortcutActionKindTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return HomeManagementMetaTag(
-      icon: isBuiltin
-          ? RevericIcons.check_circle
-          : RevericIcons.edit_outlined,
+      icon: isBuiltin ? RevericIcons.check_circle : RevericIcons.edit_outlined,
       label: context.t(
         isBuiltin
             ? LocaleKeys.agentShortcutBuiltin

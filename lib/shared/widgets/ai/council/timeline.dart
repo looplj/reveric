@@ -9,7 +9,7 @@
 //   assets/translations/zh-CN/council.json
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../agent/agent_run_state.dart';
 import '../../../components/reveric_surfaces.dart';

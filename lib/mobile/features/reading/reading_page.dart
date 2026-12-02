@@ -31,7 +31,7 @@ import 'dart:async';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -56,8 +56,7 @@ import '../../../shared/widgets/reading/reading_theme_palette.dart';
 
 const _readingTocItemExtent = RevericSizes.buttonHeight + RevericSpacing.x4l;
 const _minimumReadingBrightness = 0.35;
-const _readingContextBarHeight =
-    RevericSizes.buttonHeight + RevericSpacing.xs;
+const _readingContextBarHeight = RevericSizes.buttonHeight + RevericSpacing.xs;
 const _readingFooterReservedHeight = RevericSizes.buttonHeight;
 
 final _log = AppLogger.forModule('MobileReading');
@@ -1287,8 +1286,7 @@ class _ReadingControlIconButton extends StatelessWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       constraints: const BoxConstraints.tightFor(
-        width:
-            RevericSizes.iconButtonSize + RevericSizes.iconButtonPadding * 2,
+        width: RevericSizes.iconButtonSize + RevericSizes.iconButtonPadding * 2,
         height:
             RevericSizes.iconButtonSize + RevericSizes.iconButtonPadding * 2,
       ),

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/view/form.dart
 //   lib/shared/components/reveric_segmented_control.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../../shared/components/reveric_segmented_control.dart';
 import '../../../../shared/components/reveric_select.dart';
 import '../../../../shared/form/form.dart';

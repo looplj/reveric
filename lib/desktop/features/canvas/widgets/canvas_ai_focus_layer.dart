@@ -8,7 +8,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/performance.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 // layer_provider / unbounded_widgets 未在库 barrel 导出，直接引 src(与 canvas_detail_layer.dart 同一先例)。

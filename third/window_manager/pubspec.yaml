@@ -28,6 +28,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.12.0
   path: ^1.8.2
   screen_retriever: ^0.2.2
 

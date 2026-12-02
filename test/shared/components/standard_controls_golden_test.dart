@@ -6,7 +6,7 @@
 //   lib/mobile/widgets/editor_app_bar.dart
 //   lib/shared/components/reveric_search_field.dart
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/ai/shared/ai_panel_header.dart';
@@ -19,6 +19,7 @@ import 'package:reveric/shared/components/reveric_icon_button.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 RevericTypography _withFont(RevericTypography source) {
   TextStyle font(TextStyle style) => style.copyWith(fontFamily: 'ControlsTest');
@@ -83,7 +84,7 @@ void main() {
             saveLocale: false,
             child: Builder(
               builder: (context) => MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: data

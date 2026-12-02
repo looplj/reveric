@@ -15,7 +15,7 @@
 //   .agents/rules/i18n.md
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/reveric_text_field.dart';

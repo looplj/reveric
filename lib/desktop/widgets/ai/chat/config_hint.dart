@@ -3,7 +3,7 @@
 //   lib/desktop/widgets/ai/chat/panel.dart
 //   lib/desktop/widgets/agent_management/ai_providers_page.dart
 //   lib/shared/localization/locale_keys.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/components/reveric_button.dart';
 import '../../../../shared/localization/app_localization.dart';

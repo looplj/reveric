@@ -12,7 +12,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../shared/localization/app_localization.dart';
@@ -418,9 +418,7 @@ class _Actions extends StatelessWidget {
           onPressed: canSubmit ? onSubmit : null,
           style: FilledButton.styleFrom(
             minimumSize: const Size(0, RevericSizes.buttonHeightSm),
-            padding: const EdgeInsets.symmetric(
-              horizontal: RevericSpacing.x2l,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.x2l),
             textStyle: typo.uiSmall,
           ),
           child: Text(context.t(LocaleKeys.commonSave)),

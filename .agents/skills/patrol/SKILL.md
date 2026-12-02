@@ -156,7 +156,7 @@ await $.pumpWidgetAndSettle(
       ],
       child: Builder(
         builder: (context) => MaterialApp(
-          localizationsDelegates: context.localizationDelegates,
+          localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),

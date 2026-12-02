@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/camera_picker.dart
 //   test/desktop/director/harness.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/production/camera_picker.dart';

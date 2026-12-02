@@ -1,7 +1,7 @@
 // 职责: 回归「新建 rule 保存后仍停留在编辑页 / 再次切换仍弹窗」的父级守卫流程。
 //   验证父级（会随未保存状态反复 rebuild）能稳定拿到面板注册的保存函数。
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +10,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/agent_rule.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../helpers/markdown_editor_test_helper.dart';
 
 final notDeletedSentinel = DateTime.fromMillisecondsSinceEpoch(0);
@@ -122,7 +123,7 @@ void main() {
           builder: (context) {
             return ProviderScope(
               child: MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: RevericThemeData.reveric.toThemeData(),

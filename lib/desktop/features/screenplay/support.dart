@@ -12,7 +12,7 @@
 // 遵循的 Rules:
 //   .agents/rules/i18n.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_text_field.dart';
 import '../../../shared/localization/app_localization.dart';

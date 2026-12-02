@@ -7,7 +7,7 @@
 //   .agents/rules/text-input-ime.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../../models/screenplay_editing.dart';
 import '../../utils/text_input_composing.dart';

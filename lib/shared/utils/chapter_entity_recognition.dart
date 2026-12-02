@@ -3,7 +3,7 @@
 //   lib/desktop/widgets/workspace/chapter_editor.dart
 //   lib/shared/database/novel_content_database.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../database/novel_content_database.dart';
 import '../models/character_profile.dart';

@@ -12,7 +12,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/material.dart' show Brightness;
+import 'package:flutter/widgets.dart' show Brightness;
 import 'package:reveric/desktop/widgets/workspace/chapter_outline_window.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/ai_provider.dart';

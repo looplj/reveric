@@ -6,7 +6,7 @@
 //   assets/translations/zh-CN/common.json
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -14,6 +14,7 @@ import 'package:reveric/shared/models/subject_photo.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/subject_photo_name.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUpAll(() async {
@@ -125,7 +126,7 @@ Widget _wrap(TargetPlatform platform, Widget child) => EasyLocalization(
   startLocale: const Locale('en'),
   child: Builder(
     builder: (context) => MaterialApp(
-      localizationsDelegates: context.localizationDelegates,
+      localizationsDelegates: context.revericLocalizationDelegates,
       supportedLocales: context.supportedLocales,
       locale: context.locale,
       theme: RevericThemeData.reveric.toThemeData().copyWith(

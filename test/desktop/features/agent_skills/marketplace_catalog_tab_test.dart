@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/agent_skills/marketplace_catalog_tab.dart
 //   test/shared/widgets/agent_skill/marketplace_test_support.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:reveric/desktop/features/agent_skills/marketplace_catalog_tab.dart';
 import '../../../shared/widgets/agent_skill/marketplace_test_support.dart';
 

@@ -19,7 +19,7 @@ import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/features/screenplay/library_meta.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/widgets/novel_export_form.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +36,7 @@ import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/initialization/collection_seeds.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUpAll(() async {
@@ -320,7 +321,7 @@ Widget _wrap(
         return RevericTheme(
           data: mobileTheme,
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: mobileTheme.toThemeData().copyWith(

@@ -4,7 +4,7 @@
 //   lib/shared/widgets/ai/user_respecting_auto_scroll_controller.dart
 //   lib/shared/models/roleplay_models.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/roleplay/message_list.dart';
 import 'package:reveric/shared/models/roleplay_models.dart';

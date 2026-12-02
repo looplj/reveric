@@ -5,7 +5,7 @@
 //   lib/desktop/features/roleplay/panel.dart
 //   lib/mobile/features/council/page_widgets.dart
 //   lib/mobile/features/roleplay/page_widgets.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 /// 为会持续追加内容的列表保留「仅在用户仍停留在底部时自动跟随」的语义。

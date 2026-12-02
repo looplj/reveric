@@ -1,7 +1,7 @@
 // 职责: 验证 AgentRuleEditPanel 通过 onRegisterSave 暴露的保存函数行为。
 //   保存只持久化、返回是否成功，且不触发导航（onSaved）。
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/agent_management/agent_edit_save_contract.dart';
@@ -10,6 +10,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/agent_rule.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../helpers/markdown_editor_test_helper.dart';
 
 AgentRule _rule({required String name, required String content}) {
@@ -50,7 +51,7 @@ void main() {
           builder: (context) {
             return ProviderScope(
               child: MaterialApp(
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: RevericThemeData.reveric.toThemeData(),

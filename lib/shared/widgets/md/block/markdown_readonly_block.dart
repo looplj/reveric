@@ -10,7 +10,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/performance.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../text_find_replace_scope.dart';

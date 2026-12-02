@@ -8,7 +8,7 @@
 import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/canvas/canvas_palette.dart';
@@ -21,6 +21,7 @@ import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 /// 真实数据(canvas「全书伏笔地图」)：14 个章节排 row 0、14 个伏笔排 row 1，
 /// 伏笔在行内的顺序与其指向的章节无关 —— 于是 21 条边全成了横穿画布的长线。
@@ -188,7 +189,7 @@ void main() {
             builder: (context) {
               return MaterialApp(
                 debugShowCheckedModeBanner: false,
-                localizationsDelegates: context.localizationDelegates,
+                localizationsDelegates: context.revericLocalizationDelegates,
                 supportedLocales: context.supportedLocales,
                 locale: context.locale,
                 theme: RevericThemeData.reveric.toThemeData(

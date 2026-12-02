@@ -15,7 +15,7 @@
 //   .agents/rules/icons.md
 
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/localization/app_localization.dart';

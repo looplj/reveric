@@ -22,7 +22,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:super_clipboard/super_clipboard.dart' as clip;
 import '../../../shared/models/ai_provider.dart';
 import 'package:path/path.dart' as p;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/components/reveric_icon_button.dart';

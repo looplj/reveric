@@ -7,7 +7,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -107,9 +107,7 @@ class AgentMessageCard extends StatelessWidget {
                 ),
               ],
               if (openDetail != null) ...[
-                SizedBox(
-                  width: mobile ? RevericSpacing.xs : RevericSpacing.sm,
-                ),
+                SizedBox(width: mobile ? RevericSpacing.xs : RevericSpacing.sm),
                 mobile
                     ? _MobileDetailButton(onTap: openDetail)
                     : _PanelDetailButton(onTap: openDetail),

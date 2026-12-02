@@ -8,7 +8,7 @@
 //   assets/translations/zh-CN/settings.json
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../mobile/widgets/model_selector.dart';

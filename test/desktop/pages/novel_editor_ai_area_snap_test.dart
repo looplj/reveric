@@ -4,7 +4,7 @@
 //   lib/desktop/pages/novel_editor_ai_area.dart
 // 遵循的 Rules:
 //   .agents/rules/code-style.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Novel editor snaps AI pane width while dragging by omitting [AnimatedSize].

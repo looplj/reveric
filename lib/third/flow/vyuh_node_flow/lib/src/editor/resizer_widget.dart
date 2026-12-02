@@ -1,5 +1,5 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'non_trackpad_pan_gesture_recognizer.dart';
 import 'unbounded_widgets.dart';

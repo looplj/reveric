@@ -3,7 +3,7 @@
 //   lib/shared/models/provider_brand.dart
 //   lib/shared/widgets/settings/ai_providers_section.dart
 //   lib/shared/widgets/settings/mobile_provider_list.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../models/provider_brand.dart';
 import '../../theme/theme.dart';

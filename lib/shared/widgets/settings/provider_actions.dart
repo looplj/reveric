@@ -17,7 +17,7 @@
 //   .agents/rules/i18n.md
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../components/reveric_context_menu.dart';
 import '../../localization/ai_provider_localization.dart';

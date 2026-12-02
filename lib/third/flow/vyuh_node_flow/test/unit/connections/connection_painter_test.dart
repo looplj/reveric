@@ -35,7 +35,7 @@ import 'dart:ui'
         Vertices;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart' hide Image;
+import 'package:material_ui/material_ui.dart' hide Image;
 import 'package:flutter_test/flutter_test.dart';
 // Import internal classes for type declarations
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/connections/connection_painter.dart';

@@ -3,7 +3,7 @@
 //   lib/desktop/features/screenplay/context_panel.dart
 //   lib/shared/widgets/screenplay/season_manager.dart
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/season_manager.dart';
 

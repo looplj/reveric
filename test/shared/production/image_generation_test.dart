@@ -6,7 +6,7 @@
 import 'package:reveric/shared/models/generation/task.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'dart:async';
-import 'package:flutter/material.dart' show SizedBox, ValueKey;
+import 'package:flutter/widgets.dart' show SizedBox, ValueKey;
 import 'package:reveric/desktop/features/production/image_candidates.dart';
 import '../../desktop/director/harness.dart';
 import 'dart:convert';

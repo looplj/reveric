@@ -12,7 +12,7 @@
 //   .agents/rules/i18n.md
 
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -24,6 +24,7 @@ import 'package:reveric/shared/widgets/ai/tool_activity_group.dart';
 import 'package:reveric/shared/widgets/ai/tools/tool_card_common.dart';
 import 'package:reveric/shared/widgets/ai/tools/tool_detail_body.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -265,7 +266,7 @@ Widget _wrap(Widget child) {
         return ProviderScope(
           overrides: [appDebugModeProvider.overrideWithValue(false)],
           child: MaterialApp(
-            localizationsDelegates: context.localizationDelegates,
+            localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
             theme: RevericThemeData.reveric.toThemeData(),

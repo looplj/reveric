@@ -8,7 +8,7 @@
 //   .agents/rules/desktop-window-frame.md
 //   .agents/rules/widget-decomposition.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme.dart';
 import '../desktop_window_frame.dart';

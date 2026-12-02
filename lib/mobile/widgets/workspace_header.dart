@@ -8,7 +8,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../shared/components/reveric_icon_button.dart';
 import '../../shared/theme/theme.dart';

@@ -4,7 +4,7 @@
 //   lib/desktop/widgets/agent_management/novel_editor_subagent_nav.dart
 //   lib/shared/models/subagent.dart
 //   lib/shared/localization/locale_keys.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../shared/theme/theme.dart';
 

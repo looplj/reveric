@@ -11,7 +11,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/form.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../third/form/flutter_hook_form.dart';
 import '../../database/app_database.dart';

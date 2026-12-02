@@ -7,7 +7,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';

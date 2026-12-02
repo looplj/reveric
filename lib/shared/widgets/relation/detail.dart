@@ -10,7 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_badge.dart';
 import '../../entity_graph/colors.dart';

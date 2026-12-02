@@ -10,7 +10,7 @@
 //   assets/translations/en/tool.json
 //   assets/translations/zh-CN/tool.json
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../models/ai_message_block.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';

@@ -3,7 +3,7 @@
 //   lib/shared/models/novel.dart
 //   lib/shared/utils/storage_paths.dart
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/novel.dart';
 import '../../models/content_kind.dart';
 import '../../theme/theme.dart';

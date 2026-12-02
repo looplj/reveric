@@ -14,7 +14,7 @@
 //   assets/translations/zh-CN/history.json
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -33,6 +33,7 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/diff/diff_view.dart';
 import 'package:reveric/shared/widgets/ai/diff/recent_changes_log.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 import '../../../../helpers/outline_fixture.dart';
 
@@ -87,7 +88,7 @@ void main() {
           startLocale: const Locale('en'),
           child: Builder(
             builder: (context) => MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               theme: RevericThemeData.reveric.toThemeData(),
@@ -171,10 +172,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(contentDiff().rejectedLineKeys, {
-        'd:2',
-        'i:2',
-      }, reason: 'an outline update must preserve the content selection');
+      expect(
+        contentDiff().rejectedLineKeys,
+        {'d:2', 'i:2'},
+        reason: 'an outline update must preserve the content selection',
+      );
       await tester.runAsync(
         () => overlay.stageTextChange(
           resourcePath: rows.first.resourcePath,
@@ -315,107 +317,109 @@ void main() {
     [workingChangeStatusCommitted],
     [workingChangeStatusCommitted, workingChangeStatusActive],
   ]) {
-    testWidgets('desktop rollback all restores historical text for $statuses', (
-      tester,
-    ) async {
-      final changes = (await tester.runAsync(() async {
-        final changes = <WorkingChange>[];
-        for (var index = 0; index < statuses.length; index++) {
-          final id = await content.createChapter(
-            siblingOrder: index + 1,
-            title: 'Chapter $index',
-          );
-          await content.updateChapterContent(
-            chapterId: id,
-            title: 'Chapter $index',
-            outline: '',
-            content: 'original $index',
-          );
-          final change = await overlay.stageTextChange(
-            resourcePath: 'chapters/$id/content',
-            resourceType: 'chapters',
-            resourceId: id,
-            field: 'content',
-            oldText: 'original $index',
-            newText: 'AI edit $index',
-            source: workingChangeSourceAi,
-          );
-          if (statuses[index] == workingChangeStatusCommitted) {
-            await overlay.commitWorkingChanges(
-              [change.id],
-              source: workingChangeSourceAi,
-              message: 'auto accept',
+    testWidgets(
+      'desktop rollback all restores historical text for $statuses',
+      (tester) async {
+        final changes = (await tester.runAsync(() async {
+          final changes = <WorkingChange>[];
+          for (var index = 0; index < statuses.length; index++) {
+            final id = await content.createChapter(
+              siblingOrder: index + 1,
+              title: 'Chapter $index',
             );
+            await content.updateChapterContent(
+              chapterId: id,
+              title: 'Chapter $index',
+              outline: '',
+              content: 'original $index',
+            );
+            final change = await overlay.stageTextChange(
+              resourcePath: 'chapters/$id/content',
+              resourceType: 'chapters',
+              resourceId: id,
+              field: 'content',
+              oldText: 'original $index',
+              newText: 'AI edit $index',
+              source: workingChangeSourceAi,
+            );
+            if (statuses[index] == workingChangeStatusCommitted) {
+              await overlay.commitWorkingChanges(
+                [change.id],
+                source: workingChangeSourceAi,
+                message: 'auto accept',
+              );
+            }
+            await content.updateChapterContent(
+              chapterId: id,
+              title: 'Chapter $index',
+              outline: 'unrelated outline',
+              content: 'later edit $index',
+            );
+            changes.add((await db.workingChangeDao.getById(change.id))!);
           }
-          await content.updateChapterContent(
-            chapterId: id,
-            title: 'Chapter $index',
-            outline: 'unrelated outline',
-            content: 'later edit $index',
-          );
-          changes.add((await db.workingChangeDao.getById(change.id))!);
-        }
-        return changes;
-      }))!;
-      await mount(
-        tester,
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => PendingChangesDetailDialog.showFromChanges(
-              context,
-              novelId: 'work',
-              databasePath: _path,
-              changes: changes,
+          return changes;
+        }))!;
+        await mount(
+          tester,
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => PendingChangesDetailDialog.showFromChanges(
+                context,
+                novelId: 'work',
+                databasePath: _path,
+                changes: changes,
+              ),
+              child: const Text('Review'),
             ),
-            child: const Text('Review'),
           ),
-        ),
-        mobile: false,
-      );
-      await tester.tap(find.text('Review'));
-      await tester.pumpAndSettle();
-      final rollbackButton = find.widgetWithText(
-        OutlinedButton,
-        'Roll Back All',
-      );
-      expect(
-        tester.widget<OutlinedButton>(rollbackButton).onPressed,
-        isNotNull,
-      );
-      await tester.tap(rollbackButton);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
-      await tester.pumpAndSettle();
-      for (var index = 0; index < changes.length; index++) {
-        final change = changes[index];
-        expect(
-          (await content.getChapterById(change.resourceId!))!.content,
-          'later edit $index',
+          mobile: false,
+        );
+        await tester.tap(find.text('Review'));
+        await tester.pumpAndSettle();
+        final rollbackButton = find.widgetWithText(
+          OutlinedButton,
+          'Roll Back All',
         );
         expect(
-          (await db.workingChangeDao.getById(change.id))!.status,
-          statuses[index],
+          tester.widget<OutlinedButton>(rollbackButton).onPressed,
+          isNotNull,
         );
-      }
-      await tester.tap(rollbackButton);
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Roll back'));
-      await tester.pumpAndSettle();
-      expect(find.byType(PendingChangesDetailDialog), findsNothing);
-      expect(find.byType(AlertDialog), findsNothing);
-      for (final change in changes) {
-        final chapter = (await content.getChapterById(change.resourceId!))!;
-        expect(chapter.content, change.oldText);
-        expect(chapter.outline, 'unrelated outline');
-        expect(
-          (await db.workingChangeDao.getById(change.id))!.status,
-          workingChangeStatusRejected,
-        );
-      }
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    }, timeout: const Timeout(Duration(seconds: 60)));
+        await tester.tap(rollbackButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        for (var index = 0; index < changes.length; index++) {
+          final change = changes[index];
+          expect(
+            (await content.getChapterById(change.resourceId!))!.content,
+            'later edit $index',
+          );
+          expect(
+            (await db.workingChangeDao.getById(change.id))!.status,
+            statuses[index],
+          );
+        }
+        await tester.tap(rollbackButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Roll back'));
+        await tester.pumpAndSettle();
+        expect(find.byType(PendingChangesDetailDialog), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
+        for (final change in changes) {
+          final chapter = (await content.getChapterById(change.resourceId!))!;
+          expect(chapter.content, change.oldText);
+          expect(chapter.outline, 'unrelated outline');
+          expect(
+            (await db.workingChangeDao.getById(change.id))!.status,
+            workingChangeStatusRejected,
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+      timeout: const Timeout(Duration(seconds: 60)),
+    );
   }
 
   for (final mobile in [false, true]) {

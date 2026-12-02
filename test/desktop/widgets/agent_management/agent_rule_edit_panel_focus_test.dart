@@ -1,6 +1,6 @@
 // 职责: 回归 AgentRule 编辑面板输入首字符后不应失焦。
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +9,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/agent_rule.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 final _notDeletedSentinel = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -66,7 +67,7 @@ Future<void> _pumpHarness(WidgetTester tester, AgentRule rule) async {
         builder: (context) {
           return ProviderScope(
             child: MaterialApp(
-              localizationsDelegates: context.localizationDelegates,
+              localizationsDelegates: context.revericLocalizationDelegates,
               supportedLocales: context.supportedLocales,
               locale: context.locale,
               theme: RevericThemeData.reveric.toThemeData(),

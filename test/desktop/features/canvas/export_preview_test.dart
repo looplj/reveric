@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/canvas/export_preview.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_node_widget.dart';
@@ -18,6 +18,7 @@ import 'package:reveric/shared/theme/canvas_colors.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:xml/xml.dart';
+import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
   setUpAll(() async {
@@ -106,7 +107,7 @@ void main() {
           startLocale: const Locale('en'),
           child: Builder(
             builder: (outer) => MaterialApp(
-              localizationsDelegates: outer.localizationDelegates,
+              localizationsDelegates: outer.revericLocalizationDelegates,
               supportedLocales: outer.supportedLocales,
               locale: outer.locale,
               theme: RevericThemeData.reveric.toThemeData(),

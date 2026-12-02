@@ -9,7 +9,7 @@
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules: .agents/rules/hooks.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_placeholder.dart';
@@ -27,6 +27,7 @@ class DirectorSessionHost extends HookWidget {
     required this.onClose,
     required this.builder,
   });
+
   /// 宿主先准备所用视口的依赖，再加载会话；自定义视口不需要默认 GPU 资源。
   final Future<DirectorSession> Function() sessionLoader;
   final VoidCallback onClose;

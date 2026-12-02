@@ -12,7 +12,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import 'package:reveric/shared/components/reveric_text_field.dart';
@@ -366,9 +366,7 @@ class AskUserCard extends HookWidget {
                     padding: const EdgeInsets.all(RevericSpacing.sm),
                     decoration: BoxDecoration(
                       color: colors.surfaceContainer,
-                      borderRadius: BorderRadius.circular(
-                        RevericRadius.medium,
-                      ),
+                      borderRadius: BorderRadius.circular(RevericRadius.medium),
                     ),
                     child: Text(
                       context.t(LocaleKeys.askUserCancelled),
