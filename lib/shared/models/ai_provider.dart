@@ -320,6 +320,7 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
   'agnes': AiProviderTypeConfig(
     displayName: 'Agnes',
     modelIdSource: ModelIdSource.open,
+    textModelKinds: _chatOnlyKinds,
     imageProtocol: ImageProtocol.agnes_image,
     videoProtocol: VideoProtocol.agnes_video,
     fixedBaseUrl: true,
@@ -407,6 +408,8 @@ String minimaxAnthropicBaseUrl(String baseUrl) {
 }
 
 const agnesDefaultBaseUrl = 'https://apihub.agnes-ai.com/v1';
+
+const agnesPresetChatModels = <String>['agnes-3.0-flash', 'agnes-3.0-pro'];
 
 const qwenDefaultBaseUrl = 'https://maas.qianwenaiapi.com/compatible-mode/v1';
 

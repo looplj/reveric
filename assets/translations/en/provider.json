@@ -114,7 +114,7 @@
   "provider.description_doubao_audio": "Generate audio and transcribe recordings with a Doubao Speech API key. Transcription requires object storage.",
   "provider.description_minimax": "Access MiniMax for chat, video, speech, and music generation.",
   "provider.description_moss": "Generate images and speech with MOSS.",
-  "provider.description_agnes": "Access Agnes AI for image and video generation.",
+  "provider.description_agnes": "Access Agnes AI for text, image, and video generation.",
   "provider.description_atlascloud": "Access models from multiple providers through AtlasCloud for chat, image, video, and audio generation.",
   "provider.unsupported_badge": "Unsupported in this version",
   "provider.type_unsupported": "This version does not support provider type {type}.",

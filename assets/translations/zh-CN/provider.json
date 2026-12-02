@@ -114,7 +114,7 @@
   "provider.description_doubao_audio": "使用豆包语音 API Key 生成音频和转写录音。录音转写需要配置对象存储。",
   "provider.description_minimax": "接入 MiniMax，用于对话、视频、语音和音乐生成。",
   "provider.description_moss": "接入 MOSS，生成图像和语音。",
-  "provider.description_agnes": "接入 Agnes AI，用于图像和视频生成。",
+  "provider.description_agnes": "接入 Agnes AI，用于文本、图像和视频生成。",
   "provider.description_atlascloud": "通过 AtlasCloud 接入多家模型，支持对话、图像、视频和音频生成。",
   "provider.unsupported_badge": "当前版本不支持",
   "provider.type_unsupported": "当前版本不支持提供商类型 {type}。",

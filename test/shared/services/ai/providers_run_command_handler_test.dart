@@ -418,7 +418,8 @@ void main() {
         (configured, null),
         (configured.copyWith(enabled: false), 'provider_disabled'),
         (configured.copyWith(apiKey: ''), 'configuration_required'),
-        (configured.copyWith(type: 'agnes'), 'model_disabled_or_unsupported'),
+        (configured.copyWith(type: 'agnes'), null),
+        (configured.copyWith(type: 'moss'), 'model_disabled_or_unsupported'),
       ]) {
         providers = [config];
 
@@ -629,7 +630,7 @@ void main() {
     expect(detail['capabilities']['resolutions'], ['480p', '720p']);
     expect(
       detail['capabilities']['reference_roles'],
-      isNot(contains('reference_video')),
+      containsAll(['reference_video', 'reference_audio']),
     );
     final sound = (await run('models', {
       'provider_id': 'openrouter',

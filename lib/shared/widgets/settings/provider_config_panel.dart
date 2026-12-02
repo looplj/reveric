@@ -925,6 +925,9 @@ Future<List<String>> fetchProviderModels(
   if (config.typeEnum == AiProviderType.minimax && kind == AiModelKind.chat) {
     return minimaxPresetChatModels;
   }
+  if (config.typeEnum == AiProviderType.agnes && kind == AiModelKind.chat) {
+    return {...agnesPresetChatModels, ...config.availableModels}.toList();
+  }
   // 有预设清单的渠道直接使用清单。OpenRouter 与 AtlasCloud 图片走各自的
   // 模型列表，未登记型号仍返回，沿用制作侧已有的通用规格。
   final imagePresets =

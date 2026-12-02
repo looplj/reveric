@@ -123,10 +123,6 @@ class AiProviderInitializer {
         );
       case AiProviderType.moss:
         throw UnsupportedError('MOSS supports image and audio generation only');
-      case AiProviderType.agnes:
-        throw UnsupportedError(
-          'Agnes is configured for image and video generation only',
-        );
       case AiProviderType.metaso:
         throw UnsupportedError('METASO supports video generation only');
       case AiProviderType.codex:
@@ -148,6 +144,7 @@ class AiProviderInitializer {
         );
       case AiProviderType.openrouter:
       case AiProviderType.atlascloud:
+      case AiProviderType.agnes:
       case AiProviderType.purefox:
       case AiProviderType.openai_compatible:
       case AiProviderType.xai:

@@ -107,9 +107,8 @@ void main() {
         expect(caps.allowsReferenceCount(32), isTrue);
         expect(
           caps.size('16:9', '2K'),
-          ['openrouter', 'gemini', 'purefox_media'].contains(type)
-              ? null
-              : '2048x1152',
+          ['openrouter', 'gemini'].contains(type) ? null : '2048x1152',
+          reason: type,
         );
         expect(
           () => caps.validate(
@@ -394,26 +393,35 @@ void main() {
     enabled: true,
     baseUrl: '',
     apiKey: 'key',
+    models: const [],
     imageModels: imageModelsForProvider('agnes'),
     videoModels: ['agnes-video-2.5-flash'],
   );
-  test('Agnes is a preset image/video provider with its official endpoint', () {
-    expect(customAiProviderTypes, contains(AiProviderType.agnes.name));
-    expect(provider.supportedModelKinds, {
-      AiModelKind.image,
-      AiModelKind.video,
-    });
-    expect(provider.effectiveBaseUrl, agnesDefaultBaseUrl);
-    expect(provider.hasFixedBaseUrl, true);
-    expect(
-      provider.copyWith(baseUrl: 'https://proxy.test/v1').effectiveBaseUrl,
-      agnesDefaultBaseUrl,
-    );
-    expect(provider.availableModels, isEmpty);
-    expect(provider.availableAudioModels, isEmpty);
-    expect(provider.availableVideoModels, ['agnes-video-2.5-flash']);
-    expect(provider.isValid, true);
-  });
+  test(
+    'Existing Agnes configurations can add chat models at the official endpoint',
+    () {
+      expect(customAiProviderTypes, contains(AiProviderType.agnes.name));
+      expect(provider.supportedModelKinds, {
+        AiModelKind.chat,
+        AiModelKind.image,
+        AiModelKind.video,
+      });
+      expect(provider.effectiveBaseUrl, agnesDefaultBaseUrl);
+      expect(provider.hasFixedBaseUrl, true);
+      expect(
+        provider.copyWith(baseUrl: 'https://proxy.test/v1').effectiveBaseUrl,
+        agnesDefaultBaseUrl,
+      );
+      expect(provider.availableModels, isEmpty);
+      final configured = provider.copyWith(models: agnesPresetChatModels);
+      expect(configured.availableModels, agnesPresetChatModels);
+      expect(configured.availableImageModels, provider.availableImageModels);
+      expect(configured.availableVideoModels, provider.availableVideoModels);
+      expect(provider.availableAudioModels, isEmpty);
+      expect(provider.availableVideoModels, ['agnes-video-2.5-flash']);
+      expect(provider.isValid, true);
+    },
+  );
 
   for (final model in imageModelsForProvider('agnes')) {
     test('$model production sizes round trip to documented API parameters', () {

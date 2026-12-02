@@ -174,6 +174,20 @@ void main() {
   );
 
   test(
+    'Agnes chat picker offers official presets and retains custom selections',
+    () async {
+      final provider = aiProviderBuiltinById('openai')!.copyWith(
+        type: 'agnes',
+        models: const ['agnes-3.0-flash', 'custom-chat-model'],
+      );
+      final models = await http.runWithClient(
+        () => fetchProviderModels(provider),
+        () => MockClient((_) => throw StateError('no network needed')),
+      );
+      expect(models, ['agnes-3.0-flash', 'agnes-3.0-pro', 'custom-chat-model']);
+    },
+  );
+  test(
     'Agnes image picker offers its catalog without fetching unrelated models',
     () async {
       final provider = aiProviderBuiltinById('openai')!.copyWith(type: 'agnes');

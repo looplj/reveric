@@ -96,44 +96,45 @@ void main() {
     );
   }
 
-  test('AtlasCloud reuses Chat Completions with its account key', () async {
-    final provider = aiProviderBuiltinById(
-      'openai',
-    )!.copyWith(type: 'atlascloud', apiKey: 'atlas-key');
-    final initializer = AiProviderInitializer(
-      config: provider,
-      chatModel: 'deepseek-ai/deepseek-v3.2',
-      httpClient: MockClient((r) async {
-        expect(
-          r.url.toString(),
-          'https://api.atlascloud.ai/v1/chat/completions',
-        );
-        expect(r.headers['Authorization'], 'Bearer atlas-key');
-        expect(
-          (jsonDecode(r.body) as Map)['model'],
-          'deepseek-ai/deepseek-v3.2',
-        );
-        return http.Response(
-          jsonEncode({
-            'choices': [
-              {
-                'index': 0,
-                'message': {'role': 'assistant', 'content': 'ok'},
-                'finish_reason': 'stop',
-              },
-            ],
-          }),
-          200,
-          headers: {'content-type': 'application/json'},
-        );
-      }),
-    );
-    addTearDown(initializer.dispose);
-    final api = await initializer.initialize();
-    await api.chat(
-      messages: [AgentMessage.user(id: 'user', content: 'hello')],
-    );
-  });
+  for (final (type, baseUrl, model) in [
+    ('atlascloud', 'https://api.atlascloud.ai/v1', 'deepseek-ai/deepseek-v3.2'),
+    for (final model in agnesPresetChatModels)
+      ('agnes', 'https://apihub.agnes-ai.com/v1', model),
+  ]) {
+    test('$type sends $model through Chat Completions', () async {
+      final provider = aiProviderBuiltinById(
+        'openai',
+      )!.copyWith(type: type, apiKey: 'account-key', models: [model]);
+      final initializer = AiProviderInitializer(
+        config: provider,
+        chatModel: model,
+        httpClient: MockClient((r) async {
+          expect(r.method, 'POST');
+          expect(r.url.toString(), '$baseUrl/chat/completions');
+          expect(r.headers['Authorization'], 'Bearer account-key');
+          expect((jsonDecode(r.body) as Map)['model'], model);
+          return http.Response(
+            jsonEncode({
+              'choices': [
+                {
+                  'index': 0,
+                  'message': {'role': 'assistant', 'content': 'ok'},
+                  'finish_reason': 'stop',
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(initializer.dispose);
+      final api = await initializer.initialize();
+      await api.chat(
+        messages: [AgentMessage.user(id: 'user', content: 'hello')],
+      );
+    });
+  }
   test(
     'Volcengine chat uses the fixed domestic Ark route and shared API key',
     () async {
