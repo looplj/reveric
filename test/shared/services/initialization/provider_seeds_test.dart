@@ -151,8 +151,8 @@ void main() {
     expect(ordered.map((p) => p.id), [
       'api88',
       'token91',
-      'apikey',
       'metaso',
+      'apikey',
       'deepseek',
     ]);
     await database.aiProviderDao.upsert(
@@ -198,7 +198,7 @@ void main() {
       aiProviderBuiltinById('metaso')!,
       aiProviderBuiltinById('api88')!,
     ]);
-    expect(ordered.map((p) => p.id), ['api88', 'apikey', 'metaso', 'deepseek']);
+    expect(ordered.map((p) => p.id), ['api88', 'metaso', 'apikey', 'deepseek']);
     await database.aiProviderDao.upsert(
       provider.copyWith(
         apiKey: 'user-key',
@@ -245,15 +245,23 @@ void main() {
         aiProviderBuiltinById('deepseek')!,
         aiProviderBuiltinById('apikey')!,
         aiProviderBuiltinById('token91')!,
+        aiProviderBuiltinById('bach')!,
         aiProviderBuiltinById('metaso')!,
         aiProviderBuiltinById('api88')!,
+        provider.copyWith(
+          id: 'custom',
+          name: 'A Custom Provider',
+          builtin: false,
+        ),
       ]);
       expect(ordered.map((p) => p.id), [
         'api88',
         'token91',
+        'metaso',
+        'bach',
         'apikey',
         'noonoo',
-        'metaso',
+        'custom',
         'deepseek',
       ]);
       await database.aiProviderDao.upsert(

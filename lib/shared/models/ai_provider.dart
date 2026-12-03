@@ -481,50 +481,6 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
   ),
   AiProvider(
     asrModels: const [],
-    id: 'apikey',
-    name: 'APIKEY.FAN',
-    builtin: true,
-    type: 'apikey',
-    enabled: false,
-    apiKey: '',
-    baseUrl: aiProviderFixedBaseUrl(AiProviderType.apikey),
-    models: const [],
-    imageModels: const [],
-    audioModels: const [],
-    videoModels: const [],
-    embeddingModels: const [],
-    temperature: 0.7,
-    maxTurns: 512,
-    proxyUrl: '',
-    proxyUsername: '',
-    proxyPassword: '',
-    updatedAt: _builtinEpoch,
-    deletedAt: notDeletedSentinel,
-  ),
-  AiProvider(
-    asrModels: const [],
-    id: 'noonoo',
-    name: 'noonoo.ai',
-    builtin: true,
-    type: 'noonoo',
-    enabled: false,
-    apiKey: '',
-    baseUrl: aiProviderFixedBaseUrl(AiProviderType.noonoo),
-    models: const [],
-    imageModels: const [],
-    audioModels: const [],
-    videoModels: const [],
-    embeddingModels: const [],
-    temperature: 0.7,
-    maxTurns: 512,
-    proxyUrl: '',
-    proxyUsername: '',
-    proxyPassword: '',
-    updatedAt: _builtinEpoch,
-    deletedAt: notDeletedSentinel,
-  ),
-  AiProvider(
-    asrModels: const [],
     id: 'metaso',
     name: '秘塔科技',
     builtin: true,
@@ -563,6 +519,50 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     imageModels: const [],
     audioModels: const [],
     videoModels: const ['Bach-1.0-Pro', 'Bach-1.0-Pro-Ads'],
+    embeddingModels: const [],
+    temperature: 0.7,
+    maxTurns: 512,
+    proxyUrl: '',
+    proxyUsername: '',
+    proxyPassword: '',
+    updatedAt: _builtinEpoch,
+    deletedAt: notDeletedSentinel,
+  ),
+  AiProvider(
+    asrModels: const [],
+    id: 'apikey',
+    name: 'APIKEY.FAN',
+    builtin: true,
+    type: 'apikey',
+    enabled: false,
+    apiKey: '',
+    baseUrl: aiProviderFixedBaseUrl(AiProviderType.apikey),
+    models: const [],
+    imageModels: const [],
+    audioModels: const [],
+    videoModels: const [],
+    embeddingModels: const [],
+    temperature: 0.7,
+    maxTurns: 512,
+    proxyUrl: '',
+    proxyUsername: '',
+    proxyPassword: '',
+    updatedAt: _builtinEpoch,
+    deletedAt: notDeletedSentinel,
+  ),
+  AiProvider(
+    asrModels: const [],
+    id: 'noonoo',
+    name: 'noonoo.ai',
+    builtin: true,
+    type: 'noonoo',
+    enabled: false,
+    apiKey: '',
+    baseUrl: aiProviderFixedBaseUrl(AiProviderType.noonoo),
+    models: const [],
+    imageModels: const [],
+    audioModels: const [],
+    videoModels: const [],
     embeddingModels: const [],
     temperature: 0.7,
     maxTurns: 512,
@@ -1476,17 +1476,19 @@ class AiSettings {
     for (final provider in input) {
       byId[provider.id] = provider;
     }
-    final builtins = <AiProvider>[
+    // Sort the DeepSeek preset by name with the remaining providers.
+    final fixedOrder = <AiProvider>[
       for (final provider in aiProviderBuiltinDefaults)
-        if (byId.containsKey(provider.id)) byId[provider.id]!,
+        if (provider.id != 'deepseek' && byId.containsKey(provider.id))
+          byId[provider.id]!,
     ];
-    final builtinIds = builtins.map((provider) => provider.id).toSet();
-    final customs =
+    final fixedIds = fixedOrder.map((provider) => provider.id).toSet();
+    final remaining =
         byId.values
-            .where((provider) => !builtinIds.contains(provider.id))
+            .where((provider) => !fixedIds.contains(provider.id))
             .toList()
           ..sort((a, b) => a.name.compareTo(b.name));
-    return [...builtins, ...customs];
+    return [...fixedOrder, ...remaining];
   }
 }
 
