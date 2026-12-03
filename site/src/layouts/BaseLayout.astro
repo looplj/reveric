@@ -2,6 +2,7 @@
 import 'cineview/cineview.css';
 import '../styles/landing.css';
 import Topbar from '../components/Topbar.astro';
+import CommunityModal from '../components/CommunityModal.astro';
 
 interface Props {
   title: string;
@@ -109,5 +110,6 @@ const allSchemas = noindex ? [] : [...baseSchemas, ...extraSchemas];
   <body>
     <Topbar />
     <slot />
+    <CommunityModal />
   </body>
 </html>

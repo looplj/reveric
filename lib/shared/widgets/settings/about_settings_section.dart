@@ -1,10 +1,11 @@
-// 职责: 展示应用版本、更新检查、本地日志与诊断上传、QQ 群交流与开源署名入口，供桌面和移动端设置使用。
+// 职责: 展示应用版本、更新检查、本地日志与诊断上传、社区交流与开源署名入口，供桌面和移动端设置使用。
 // 关联文件:
 //   lib/shared/components/reveric_button.dart
 //   lib/shared/providers/update_providers.dart
 //   lib/shared/logger/log_manager.dart
 //   lib/shared/widgets/settings/diagnostics_upload_button.dart
 //   lib/shared/widgets/community_links.dart
+//   lib/shared/widgets/community_group_dialog.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
@@ -13,6 +14,7 @@
 
 import 'dart:io';
 import 'diagnostics_upload_button.dart';
+import '../community_group_dialog.dart';
 import '../community_links.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -20,11 +22,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../app_config.dart'
-    show
-        appVersion,
-        revericAttribution,
-        revericGitHubRepoUrl,
-        revericQqGroupNumber;
+    show appVersion, revericAttribution, revericGitHubRepoUrl;
 import '../../components/dialog_feedback.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -33,7 +31,7 @@ import '../../providers/update_providers.dart';
 import '../../services/update.dart';
 import '../../theme/theme.dart';
 
-/// 关于设置 section：版本、更新、本地日志与诊断上传、QQ 群交流和开源署名。
+/// 关于设置 section：版本、更新、本地日志与诊断上传、社区交流和开源署名。
 class AboutSettingsSection extends HookConsumerWidget {
   const AboutSettingsSection({super.key, this.compact = false});
 
@@ -114,12 +112,36 @@ class AboutSettingsSection extends HookConsumerWidget {
             style: _descriptionStyle(typo, colors),
           ),
           SizedBox(height: actionGap),
-          _buildExternalLinkButton(
-            colors,
-            typo,
-            label:
-                '${context.t(LocaleKeys.settingsAboutJoinQqGroup)} · $revericQqGroupNumber',
-            onTap: () => openQqGroup(context),
+          Row(
+            children: [
+              Expanded(
+                child: _buildExternalLinkButton(
+                  colors,
+                  typo,
+                  icon: RevericIcons.qq_logo,
+                  trailingIcon: RevericIcons.chevron_right,
+                  label: context.t(LocaleKeys.settingsCommunityQq),
+                  onTap: () => showCommunityGroups(
+                    context,
+                    filter: CommunityGroupFilter.qq,
+                  ),
+                ),
+              ),
+              const SizedBox(width: RevericSpacing.md),
+              Expanded(
+                child: _buildExternalLinkButton(
+                  colors,
+                  typo,
+                  icon: RevericIcons.wechat,
+                  trailingIcon: RevericIcons.chevron_right,
+                  label: context.t(LocaleKeys.settingsCommunityWechat),
+                  onTap: () => showCommunityGroups(
+                    context,
+                    filter: CommunityGroupFilter.wechat,
+                  ),
+                ),
+              ),
+            ],
           ),
           SizedBox(height: sectionGap),
           _buildSectionTitle(
@@ -677,6 +699,8 @@ class AboutSettingsSection extends HookConsumerWidget {
   Widget _buildExternalLinkButton(
     RevericColors colors,
     RevericTypography typo, {
+    String icon = RevericIcons.arrow_square_out,
+    String? trailingIcon,
     required String label,
     required VoidCallback onTap,
   }) {
@@ -695,11 +719,7 @@ class AboutSettingsSection extends HookConsumerWidget {
         ),
         child: Row(
           children: [
-            RevericIcon(
-              RevericIcons.arrow_square_out,
-              size: 20,
-              color: colors.textSecondary,
-            ),
+            RevericIcon(icon, size: 20, color: colors.textSecondary),
             const SizedBox(width: RevericSpacing.md),
             Expanded(
               child: Text(
@@ -707,6 +727,8 @@ class AboutSettingsSection extends HookConsumerWidget {
                 style: typo.ui.copyWith(color: colors.textPrimary),
               ),
             ),
+            if (trailingIcon != null)
+              RevericIcon(trailingIcon, size: 16, color: colors.textSubtle),
           ],
         ),
       ),

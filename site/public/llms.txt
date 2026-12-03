@@ -22,5 +22,5 @@
 - 官网下载页: https://reveric.app/#download
 - macOS (Apple Silicon `.dmg`), Windows (64 位 `.exe`), Android (`arm64 .apk`)
 - 开源仓库: https://github.com/looplj/reveric
-- QQ 交流群: 924148054 (https://qm.qq.com/q/Ap8pfOWHDO)
+- 社区交流群: QQ 群 301656164 (https://qm.qq.com/q/CqdYioTxUA)，以及通过官网与客户端动态获取的最新 QQ 群 / 微信群二维码
 - 商业授权联系: bababaa261@gmail.com

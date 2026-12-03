@@ -15,8 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../app_config.dart'
-    show revericGitHubRepoUrl, revericQqGroupJoinUrl, revericQqGroupNumber;
+import '../app_config.dart' show revericGitHubRepoUrl;
 import '../components/dialog_feedback.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
@@ -24,11 +23,8 @@ import '../logger/app_logger.dart';
 
 final _log = AppLogger.forModule('CommunityLinks');
 
-Future<void> openQqGroup(BuildContext context) => openExternalLink(
-  context,
-  Uri.parse(revericQqGroupJoinUrl),
-  LocaleKeys.settingsAboutQqOpenFailed,
-);
+Future<void> openQqGroup(BuildContext context, Uri joinUrl) =>
+    openExternalLink(context, joinUrl, LocaleKeys.settingsAboutQqOpenFailed);
 
 Future<void> openGitHubRepo(BuildContext context) => openExternalLink(
   context,
@@ -36,8 +32,8 @@ Future<void> openGitHubRepo(BuildContext context) => openExternalLink(
   LocaleKeys.settingsAboutOpenRepositoryFailed,
 );
 
-Future<void> copyQqGroupNumber(BuildContext context) async {
-  await Clipboard.setData(const ClipboardData(text: revericQqGroupNumber));
+Future<void> copyQqGroupNumber(BuildContext context, String number) async {
+  await Clipboard.setData(ClipboardData(text: number));
   if (!context.mounted) {
     return;
   }

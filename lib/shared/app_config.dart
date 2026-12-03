@@ -22,9 +22,12 @@ const startupFailureReportingUrl =
 /// 公开仓库地址，供关于页展示项目主页。
 const revericGitHubRepoUrl = 'https://github.com/looplj/reveric';
 
-/// QQ 交流群官方邀请链接。
-const revericQqGroupJoinUrl = 'https://qm.qq.com/q/Ap8pfOWHDO';
-const revericQqGroupNumber = '924148054';
+/// 社区群目录由后端公开提供。
+const communityGroupsUrl = '$anonymousReportingBaseUrl/v1/community/groups';
+
+/// 加载远程群列表期间、或加载失败时显示的内置 QQ 群。
+const revericQqGroupJoinUrl = 'https://qm.qq.com/q/CqdYioTxUA';
+const revericQqGroupNumber = '301656164';
 
 /// 技能广场只读取公开链接目录，导入沿用各来源平台的现有流程。
 const revericSkillsCatalogUrl =

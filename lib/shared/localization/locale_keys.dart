@@ -5189,7 +5189,24 @@ abstract final class LocaleKeys {
   static const settingsAboutFeedback = 'settings.about_feedback';
   static const settingsAboutFeedbackDescription =
       'settings.about_feedback_description';
-  static const settingsAboutJoinQqGroup = 'settings.about_join_qq_group';
+  static const settingsCommunityJoin = 'settings.community_join';
+  static const settingsCommunityQq = 'settings.community_qq';
+  static const settingsCommunityWechat = 'settings.community_wechat';
+  static const settingsCommunityLocalQq = 'settings.community_local_qq';
+  static const settingsCommunityLoading = 'settings.community_loading';
+  static const settingsCommunityLocal = 'settings.community_local';
+  static const settingsCommunityEmpty = 'settings.community_empty';
+  static const settingsCommunityViewQr = 'settings.community_view_qr';
+  static const settingsCommunityOpenQq = 'settings.community_open_qq';
+  static const settingsCommunityQqQrScan = 'settings.community_qq_qr_scan';
+  static const settingsCommunityQqQrAndroid =
+      'settings.community_qq_qr_android';
+  static const settingsCommunityQrScan = 'settings.community_qr_scan';
+  static const settingsCommunityQrAndroid = 'settings.community_qr_android';
+  static const settingsCommunityQrExpired = 'settings.community_qr_expired';
+  static const settingsCommunityQrFailed = 'settings.community_qr_failed';
+  static const settingsCommunityShareQr = 'settings.community_share_qr';
+  static const settingsCommunityShareFailed = 'settings.community_share_failed';
   static const settingsAboutGithubRepository =
       'settings.about_github_repository';
   static const settingsAboutQqOpenFailed = 'settings.about_qq_open_failed';

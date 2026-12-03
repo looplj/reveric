@@ -3,6 +3,7 @@
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/widgets/user_profile_edit_dialog.dart
 //   lib/shared/widgets/community_links.dart
+//   lib/shared/widgets/community_group_dialog.dart
 //   lib/shared/utils/storage_paths.dart
 //   lib/shared/widgets/settings/general_settings_section.dart
 //   lib/shared/widgets/settings/appearance_settings_section.dart
@@ -33,6 +34,7 @@
 
 import '../../shared/widgets/settings/mcp/section.dart';
 import '../../shared/widgets/settings/plugins/section.dart';
+import '../../shared/widgets/community_group_dialog.dart';
 import '../../shared/widgets/community_links.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/user_profile_edit_dialog.dart';
@@ -65,7 +67,6 @@ import '../../shared/widgets/settings/trash_settings_section.dart';
 import '../../shared/widgets/settings/usage_settings_section.dart';
 import '../../shared/widgets/settings/usage_view.dart';
 import '../../shared/components/reveric_dialog.dart';
-import '../../shared/components/reveric_icon_button.dart';
 import '../widgets/detail_scaffold.dart';
 
 /// 从更新提醒直达现有关于详情页。
@@ -328,13 +329,19 @@ class SettingsPage extends HookConsumerWidget {
             _buildGroup(context, LocaleKeys.settingsGroupCommunity, [
               MobileDetailNavRow(
                 icon: RevericIcons.qq_logo,
-                label: context.t(LocaleKeys.settingsAboutJoinQqGroup),
-                trailing: RevericIconButton(
-                  icon: RevericIcons.copy,
-                  tooltip: context.t(LocaleKeys.commonCopy),
-                  onPressed: () => copyQqGroupNumber(context),
+                label: context.t(LocaleKeys.settingsCommunityQq),
+                onTap: () => showCommunityGroups(
+                  context,
+                  filter: CommunityGroupFilter.qq,
                 ),
-                onTap: () => openQqGroup(context),
+              ),
+              MobileDetailNavRow(
+                icon: RevericIcons.wechat,
+                label: context.t(LocaleKeys.settingsCommunityWechat),
+                onTap: () => showCommunityGroups(
+                  context,
+                  filter: CommunityGroupFilter.wechat,
+                ),
               ),
               MobileDetailNavRow(
                 icon: RevericIcons.github_logo,
