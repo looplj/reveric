@@ -1,4 +1,4 @@
-// 职责: 启动、迁移与桌面生命周期失败时绕过本地数据库，向配置的地址上报匿名诊断。
+// 职责: 绕过本地数据库直连上报匿名错误诊断，并对全局错误回调去重。
 // 关联文件:
 //   lib/main.dart
 //   lib/shared/database/app_database.dart
@@ -23,6 +23,59 @@ import 'app_logger.dart';
 final _log = AppLogger.forModule('StartupFailureReporter');
 
 enum StartupFailureReportOutcome { reported, skipped, retryableFailure }
+
+/// 供全局框架和异步错误回调共用，在创建 HTTP client 前去重。
+class UnhandledErrorReporter {
+  UnhandledErrorReporter({
+    this._createReporter = StartupFailureReporter.new,
+    this._elapsed,
+  });
+
+  static const _window = Duration(minutes: 5);
+  static const _maxFingerprints = 256;
+
+  final StartupFailureReporter Function() _createReporter;
+  final Duration Function()? _elapsed;
+  final _clock = Stopwatch()..start();
+  final _reportAfter = <(String, Type, int, int), Duration>{};
+
+  Future<void> report({
+    required String phase,
+    required Object error,
+    required StackTrace stackTrace,
+  }) async {
+    final now = _elapsed?.call() ?? _clock.elapsed;
+    final stackTop = StartupFailureReporter._sanitizeStackTop(stackTrace);
+    final message = error.toString();
+    final lineEnd = message.indexOf('\n');
+    final fingerprint = (
+      phase,
+      error.runtimeType,
+      (lineEnd == -1 ? message : message.substring(0, lineEnd)).hashCode,
+      (stackTop.isEmpty ? stackTrace.toString() : stackTop).hashCode,
+    );
+    final reportAfter = _reportAfter[fingerprint];
+    if (reportAfter != null && reportAfter > now) {
+      return;
+    }
+
+    // 按登记顺序回收过期项。容量耗尽时仍保留本窗口的去重记录。
+    while (_reportAfter.isNotEmpty && _reportAfter.values.first <= now) {
+      _reportAfter.remove(_reportAfter.keys.first);
+    }
+    if (_reportAfter.length >= _maxFingerprints) {
+      return;
+    }
+
+    // 请求发出前占位，失败的请求也受窗口约束，避免错误风暴持续打满网络。
+    _reportAfter[fingerprint] = now + _window;
+    await _createReporter().report(
+      phase: phase,
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
 
 /// 直连上报启动期间的关键失败。
 ///
@@ -230,7 +283,7 @@ class StartupFailureReporter {
     return '${raw.substring(0, _maxMessageLength)}...[truncated]';
   }
 
-  String _sanitizeStackTop(StackTrace stackTrace) {
+  static String _sanitizeStackTop(StackTrace stackTrace) {
     final frames = <String>[];
     final projectFrames = <String>[];
     final pattern = RegExp(r'\((.*?):(\d+)(?::(\d+))?\)');

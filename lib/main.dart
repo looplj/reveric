@@ -107,9 +107,10 @@ Future<void> main() async {
 
   // 首先初始化日志服务，确保能捕获所有启动日志
   await LogManager.instance.initialize();
+  final unhandledErrorReporter = UnhandledErrorReporter();
   installFlutterErrorLogger(
     reportErrorOverride: (error, stackTrace) {
-      return StartupFailureReporter().report(
+      return unhandledErrorReporter.report(
         phase: 'flutter_framework',
         error: error,
         stackTrace: stackTrace,
@@ -123,7 +124,7 @@ Future<void> main() async {
       stackTrace: stackTrace,
     );
     unawaited(
-      StartupFailureReporter().report(
+      unhandledErrorReporter.report(
         phase: 'uncaught_async',
         error: error,
         stackTrace: stackTrace,

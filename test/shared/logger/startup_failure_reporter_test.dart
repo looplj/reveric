@@ -14,6 +14,97 @@ import 'package:reveric/shared/services/crash_reporting/crash_sentinel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('sends one request per error fingerprint during a burst', () async {
+    final client = _RecordingClient();
+    var elapsed = Duration.zero;
+    var reportersCreated = 0;
+    final reporter = UnhandledErrorReporter(
+      elapsed: () => elapsed,
+      createReporter: () {
+        reportersCreated++;
+        return StartupFailureReporter(
+          httpClient: client,
+          getDeviceId: () async => 'device-123',
+          getEnabled: () async => true,
+        );
+      },
+    );
+    final tooltipStack = StackTrace.fromString(
+      '#0 createTicker (package:flutter/src/widgets/ticker_provider.dart:335:7)\n'
+      '#1 controller (package:flutter/src/widgets/raw_tooltip.dart:564:35)',
+    );
+    final error = StateError('multiple tickers were created');
+    Future<void> reportTooltip() => reporter.report(
+      phase: 'flutter_framework',
+      error: error,
+      stackTrace: tooltipStack,
+    );
+
+    await Future.wait([for (var i = 0; i < 1000; i++) reportTooltip()]);
+    expect(client.requests, hasLength(1));
+    expect(reportersCreated, 1);
+
+    elapsed = const Duration(minutes: 4, seconds: 59);
+    await reportTooltip();
+    expect(client.requests, hasLength(1));
+
+    await reporter.report(
+      phase: 'uncaught_async',
+      error: error,
+      stackTrace: tooltipStack,
+    );
+    await reporter.report(
+      phase: 'flutter_framework',
+      error: StateError('another failure'),
+      stackTrace: tooltipStack,
+    );
+    await reporter.report(
+      phase: 'flutter_framework',
+      error: error,
+      stackTrace: StackTrace.fromString(
+        '#0 handle (package:reveric/shared/widgets/another_widget.dart:30:5)',
+      ),
+    );
+    expect(client.requests, hasLength(4));
+
+    elapsed = const Duration(minutes: 5);
+    await reportTooltip();
+    expect(client.requests, hasLength(5));
+  });
+
+  test(
+    'keeps existing fingerprints when the reporting window is full',
+    () async {
+      final client = _RecordingClient(statusCode: 503);
+      var elapsed = Duration.zero;
+      final reporter = UnhandledErrorReporter(
+        elapsed: () => elapsed,
+        createReporter: () => StartupFailureReporter(
+          httpClient: client,
+          getDeviceId: () async => 'device-123',
+          getBaseUrl: () => 'https://anonymous.example',
+          getEnabled: () async => true,
+        ),
+      );
+      final stackTrace = StackTrace.current;
+      Future<void> report(int id) => reporter.report(
+        phase: 'uncaught_async',
+        error: StateError('async failure $id'),
+        stackTrace: stackTrace,
+      );
+
+      for (var id = 0; id < 257; id++) {
+        await report(id);
+      }
+      await report(0);
+      expect(client.requests, hasLength(256));
+
+      elapsed = const Duration(minutes: 5);
+      await report(256);
+      expect(client.requests, hasLength(257));
+    },
+  );
+
   test(
     'sends startup failures to the anonymous error endpoint by default',
     () async {
