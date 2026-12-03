@@ -342,6 +342,7 @@ class SystemTrayService {
   }) async {
     final stopwatch = Stopwatch()..start();
     var failed = false;
+    var dataCleanupSucceeded = false;
     // 独立阶段预算合计 4500ms；测试可等比例缩短，总耗时不会被单个任务占满。
     Future<(Object, StackTrace)?> stage(
       String phase,
@@ -430,19 +431,42 @@ class SystemTrayService {
             '[DB] table=app_database operation=CLOSE_FOR_PROCESS_EXIT',
       );
 
-      // 保存或关库不完整时保留诊断 marker，但仍释放单实例锁。
-      // watchdog 失败并不表示数据保存失败；数据清理成功仍可以正常清 marker。
-      if (cleanupError == null &&
+      dataCleanupSucceeded =
+          cleanupError == null &&
           !cleanupFailed &&
           contentError == null &&
-          appError == null) {
-        await stage('clean_marker', 50, () async {
-          if (cleanExit != null) {
-            await cleanExit();
-          } else {
-            CrashSentinel.markActiveSessionCleanExitSync();
-          }
-        });
+          appError == null;
+      await stage(
+        'allow_window_close',
+        50,
+        () => windowManager.setPreventClose(false),
+      );
+    } catch (error, stack) {
+      failed = true;
+      _log.error(
+        '[EXIT] shutdown interrupted; terminating',
+        error: error,
+        stackTrace: stack,
+      );
+    } finally {
+      try {
+        CrashSentinel.markActiveExitProgressSync(
+          source: 'tray',
+          phase: 'disposing_tray',
+        );
+        _disposeTray();
+        // 释放原生托盘也可能中断退出。清标记时仍持有单实例锁。
+        if (dataCleanupSucceeded) {
+          await stage('clean_marker', 50, () async {
+            if (cleanExit != null) {
+              await cleanExit();
+            } else {
+              CrashSentinel.markActiveSessionCleanExitSync();
+            }
+          });
+        }
+      } catch (error, stackTrace) {
+        _log.warning('tray dispose failed error=$error\n$stackTrace');
       }
       final unlockError = await stage(
         'unlock',
@@ -465,24 +489,6 @@ class SystemTrayService {
                 stackTrace: stack,
               ),
         );
-      }
-      await stage(
-        'allow_window_close',
-        50,
-        () => windowManager.setPreventClose(false),
-      );
-    } catch (error, stack) {
-      failed = true;
-      _log.error(
-        '[EXIT] shutdown interrupted; terminating',
-        error: error,
-        stackTrace: stack,
-      );
-    } finally {
-      try {
-        _disposeTray();
-      } catch (error, stackTrace) {
-        _log.warning('tray dispose failed error=$error\n$stackTrace');
       }
       unawaited(
         windowManager.close().catchError((Object error) {

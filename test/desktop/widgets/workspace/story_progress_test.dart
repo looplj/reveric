@@ -11,6 +11,8 @@
 //   .agents/rules/i18n.md
 //   .agents/rules/testing.md
 
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -309,6 +311,50 @@ void main() {
     expect(autoTensionStep(1500), 50);
     // 超出最大阶梯后不再增长，宁可让曲线滚动也不无限压缩。
     expect(autoTensionStep(100000), 100);
+  });
+
+  testWidgets('replacing a selected snapshot starts a fresh selection', (
+    tester,
+  ) async {
+    const path = '/tmp/story_progress_selection_test.sqlite';
+    final snapshots = StreamController<NovelStateSnapshot?>();
+    addTearDown(snapshots.close);
+    NovelStateSnapshot snapshot(String id, String content) =>
+        NovelStateSnapshot(
+          id: id,
+          content: content,
+          status: novelStateSnapshotStatusActive,
+          createdBy: novelStateSnapshotCreatedByChronicler,
+          createdAt: DateTime.utc(2026),
+        );
+
+    await tester.pumpWidget(
+      _wrap(
+        const StoryProgressPanel(databasePath: path, chapters: []),
+        overrides: [
+          currentStateSnapshotProvider(
+            path,
+          ).overrideWith((ref) => snapshots.stream),
+        ],
+      ),
+    );
+    snapshots.add(snapshot('first', '旧进展 `一` `二` `三` 结束'));
+    await tester.pumpAndSettle();
+    final region = find.byType(SelectableRegion);
+    final oldSelection = tester.state<SelectableRegionState>(region);
+    oldSelection.selectAll(SelectionChangedCause.keyboard);
+    await tester.pumpAndSettle();
+
+    snapshots.add(snapshot('second', '新进展 `下一个事件`'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<SelectableRegionState>(region),
+      isNot(same(oldSelection)),
+    );
+    expect(find.textContaining('新进展', findRichText: true), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('snapshot draft survives scrolling away in a short viewport', (

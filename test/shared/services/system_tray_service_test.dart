@@ -3,6 +3,7 @@
 //   lib/shared/services/system_tray_service.dart
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:tray_manager/tray_manager.dart' as tray;
@@ -11,6 +12,7 @@ import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/services/system_tray_service.dart';
 import 'package:reveric/shared/logger/startup_failure_reporter.dart';
+import 'package:reveric/shared/services/crash_reporting/crash_sentinel.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -371,26 +373,48 @@ void main() {
     },
   );
 
-  test('exit disposes the native tray before closing the window', () async {
+  test('exit disposes the native tray before clearing the marker', () async {
     final service = SystemTrayService.forTesting(
       _TrayIcon(() => calls.add('tray.dispose')),
     );
-    await service.exitApplicationForTesting((code) => calls.add('exit.$code'));
+    await service.exitApplicationForTesting(
+      (code) => calls.add('exit.$code'),
+      cleanExit: () async => calls.add('marker.clean'),
+    );
     expect(calls, [
       'process.arm',
       'window.setPreventClose',
       'tray.dispose',
+      'marker.clean',
       'window.close',
       'exit.0',
     ]);
   });
 
-  test('native tray disposal failure does not prevent termination', () async {
+  test('native tray disposal failure preserves the marker and exits', () async {
     final service = SystemTrayService.forTesting(
       _TrayIcon(() => throw StateError('native disposal failed')),
     );
-    await service.exitApplicationForTesting((code) => calls.add('exit.$code'));
+    await service.exitApplicationForTesting(
+      (code) => calls.add('exit.$code'),
+      cleanExit: () async => calls.add('marker.clean'),
+    );
     expect(calls, containsAllInOrder(['window.close', 'exit.0']));
+    expect(calls, isNot(contains('marker.clean')));
+  });
+
+  test('crash marker reports the interrupted tray disposal phase', () {
+    final crash = PreviousSessionCrash(
+      origin: PreviousSessionCrashOrigin.pendingReplay,
+      markerContent: jsonEncode({
+        'exit_source': 'tray',
+        'exit_phase': 'disposing_tray',
+        'native_exit_phase': 'crash_handler',
+        'native_crash': true,
+      }),
+    );
+    expect(crash.classification, 'confirmed_crash');
+    expect(crash.toString(), contains('"exit_phase":"disposing_tray"'));
   });
 
   test('window activation must verify the native visibility result', () async {

@@ -66,9 +66,12 @@ class PreviousSessionCrash implements Exception {
   String toString() {
     final data = diagnostic;
     final nativePhase = data['native_exit_phase'];
-    final phase = nativePhase != null && nativePhase != 'running'
-        ? nativePhase
-        : data['exit_phase'];
+    final phase = switch (nativePhase) {
+      null || 'running' => data['exit_phase'],
+      // Native crash capture replaces its phase with crash_handler.
+      'crash_handler' => data['exit_phase'] ?? nativePhase,
+      _ => nativePhase,
+    };
     final summary = {
       'pid': data['pid'],
       'exit_source': data['exit_source'] ?? data['native_exit_source'],
