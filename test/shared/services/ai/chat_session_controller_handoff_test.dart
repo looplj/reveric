@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/ai/chat_session_controller.dart
 //   lib/shared/services/ai/handoff_service.dart
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -191,46 +192,47 @@ void main() {
         );
   });
 
-  ChatSessionController controller() => ChatSessionController(
-    container: container,
-    scope: ChatScope(
-      activeSessionId: activeId,
-      novel: buildTestNovel(id: novelId, databasePath: databasePath),
-      databasePath: databasePath,
-    ),
-    host: ChatHost(
-      clearComposer: () => composer = '',
-      focusComposer: () {},
-      openModelSelector: () {},
-      resetScroll: () {},
-      isMounted: () => true,
-      restoreComposerText: (text) => composer = text,
-      onComposerWarning: warnings.add,
-      onActiveSessionIdChanged: (id) async {
-        if (rejectAdoption) {
-          throw StateError('adoption failed');
-        }
-        activeId = id!;
-        adopted.add(id);
-        container
-            .read(aiModeProcessingTrackerProvider.notifier)
-            .setForegroundSession(
-              mode: AiSessionMode.chat,
-              sessionId: id,
-              foreground: true,
-            );
-        container.read(aiChatRuntimeProvider(id).notifier).agent = agent;
-      },
-    ),
-    store: store,
-    promptBuilder: ChatPromptBuilder(),
-    availableSubAgents: const [],
-    aiPromptService: AiPromptService(),
-    promptContext: AiSessionContext(
-      databasePath: databasePath,
-      novelName: 'Test Novel',
-    ),
-  );
+  ChatSessionController controller({ProviderContainer? scope}) =>
+      ChatSessionController(
+        container: scope ?? container,
+        scope: ChatScope(
+          activeSessionId: activeId,
+          novel: buildTestNovel(id: novelId, databasePath: databasePath),
+          databasePath: databasePath,
+        ),
+        host: ChatHost(
+          clearComposer: () => composer = '',
+          focusComposer: () {},
+          openModelSelector: () {},
+          resetScroll: () {},
+          isMounted: () => true,
+          restoreComposerText: (text) => composer = text,
+          onComposerWarning: warnings.add,
+          onActiveSessionIdChanged: (id) async {
+            if (rejectAdoption) {
+              throw StateError('adoption failed');
+            }
+            activeId = id!;
+            adopted.add(id);
+            container
+                .read(aiModeProcessingTrackerProvider.notifier)
+                .setForegroundSession(
+                  mode: AiSessionMode.chat,
+                  sessionId: id,
+                  foreground: true,
+                );
+            container.read(aiChatRuntimeProvider(id).notifier).agent = agent;
+          },
+        ),
+        store: store,
+        promptBuilder: ChatPromptBuilder(),
+        availableSubAgents: const [],
+        aiPromptService: AiPromptService(),
+        promptContext: AiSessionContext(
+          databasePath: databasePath,
+          novelName: 'Test Novel',
+        ),
+      );
   test(
     'draft is read only; source-only first send creates an independent top-level chat',
     () async {
@@ -250,7 +252,7 @@ void main() {
       final target = await appDb.aiChatSessionDao.getById(activeId);
       expect(target!.parentId, isNull);
       expect(target.mode, 'chat');
-      expect(target.reasoningEffort, isNull);
+      expect(target.reasoningEffort, 'none');
       expect(store.pendingHandoff, isNull);
       final inputs = client.capturedStreamRequests
           .expand((r) => r.messages)
@@ -456,6 +458,48 @@ void main() {
       expect(store.pendingHandoff, isNull);
     },
   );
+
+  for (final detached in [false, true]) {
+    test(
+      'disposing the ${detached ? 'detached scope' : 'root container'} during a send completes the request',
+      () async {
+        await controller().send(composer);
+        store.sendGuardUntil = null;
+        final requestStarted = Completer<void>();
+        final response = Completer<FakeProviderClientResponse>();
+        agent = FakeAgent.create(
+          client: FakeProviderClient(
+            responder: (_) {
+              requestStarted.complete();
+              return response.future;
+            },
+          ),
+          toolManager: FakeAgentToolDispatcher(),
+        );
+        final runtime = container.read(
+          aiChatRuntimeProvider(activeId).notifier,
+        );
+        runtime.agent = agent;
+        final sendScope = detached
+            ? ProviderContainer(parent: container)
+            : container;
+        addTearDown(sendScope.dispose);
+        final sending = controller(scope: sendScope).send('Continue');
+        await requestStarted.future.timeout(const Duration(seconds: 5));
+        final completed = runtime.waitForActiveRequests();
+        expect(runtime.hasActiveRequest, isTrue);
+
+        sendScope.dispose();
+        response.complete(
+          const FakeProviderClientResponse.text('late response'),
+        );
+
+        await sending;
+        await completed.timeout(const Duration(seconds: 5));
+        expect(runtime.hasActiveRequest, isFalse);
+      },
+    );
+  }
 }
 
 class _ObservedSkillStore extends AgentSkillFileStore {

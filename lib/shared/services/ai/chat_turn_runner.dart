@@ -1823,11 +1823,43 @@ class ChatTurnRunner {
     String? sourceTurnId,
     bool completionInput = false,
   }) async {
+    final scopeLifetime = container.listen(
+      aiChatSessionProvider(sessionId).exists,
+      (_, _) {},
+    );
+    try {
+      return await _runTurn(
+        text,
+        requestId: requestId,
+        sessionId: sessionId,
+        streamingMessageId: streamingMessageId,
+        userMessageId: userMessageId,
+        sourceTurnId: sourceTurnId,
+        completionInput: completionInput,
+        scopeLifetime: scopeLifetime,
+      );
+    } finally {
+      scopeLifetime.close();
+    }
+  }
+
+  Future<ChatTurnOutcome> _runTurn(
+    String text, {
+    required int requestId,
+    required String? sessionId,
+    required String? streamingMessageId,
+    required String? userMessageId,
+    required String? sourceTurnId,
+    required bool completionInput,
+    required ProviderSubscription<bool> scopeLifetime,
+  }) async {
     if (completionInput && (sourceTurnId == null || sourceTurnId.isEmpty)) {
       throw ArgumentError('Completion input requires its original user turn.');
     }
     final serviceUnavailableText = tr(LocaleKeys.aiServiceUnavailable);
     final requestFailedText = tr(LocaleKeys.aiRequestFailed);
+    ChatTurnOutcome cancelledAfterDisposal() =>
+        ChatTurnOutcome.cancelled(sessionId: sessionId, requestId: requestId);
     final sessionNotifier = container.read(
       aiChatSessionProvider(sessionId).notifier,
     );
@@ -2087,6 +2119,9 @@ class ChatTurnRunner {
         _resolveOrchestratorAllowedTools(agent.toolManager, mode),
       );
     } catch (error, stackTrace) {
+      if (scopeLifetime.closed) {
+        return cancelledAfterDisposal();
+      }
       final wasUserCancelled = runtime.cancelledRequestIds.contains(requestId);
       sessionNotifier.setWaitingForResponse(false);
       sessionNotifier.endStreamingMessage();
@@ -2165,6 +2200,9 @@ class ChatTurnRunner {
               inputMessage.blocks.any((b) => b is AiAttachmentBlock)
           ? await hydrateChatBlocks(inputMessage.blocks, strict: true)
           : <MessageBlock>[];
+      if (scopeLifetime.closed) {
+        return cancelledAfterDisposal();
+      }
       _log.info(
         'turn timing stage=input_hydrated elapsedMs=${turnWatch.elapsedMilliseconds} '
         'blocks=${inputBlocks.length} requestId=$requestId',
@@ -2177,6 +2215,9 @@ class ChatTurnRunner {
         completionInput: completionInput,
         takeCompletionMessages: takeCompletionMessages,
       )) {
+        if (scopeLifetime.closed) {
+          return cancelledAfterDisposal();
+        }
         if (!loggedFirstEvent) {
           loggedFirstEvent = true;
           _log.info(
@@ -2759,6 +2800,9 @@ class ChatTurnRunner {
         }
       }
 
+      if (scopeLifetime.closed) {
+        return cancelledAfterDisposal();
+      }
       settleActiveToolCallsForTurn();
 
       if (uiAssistantStreaming) {
@@ -2785,10 +2829,10 @@ class ChatTurnRunner {
         onAgentContextSettled?.call(runtime.agent!);
       }
     } catch (e, st) {
-      final wasUserCancelled = container
-          .read(aiChatRuntimeProvider(sessionId).notifier)
-          .cancelledRequestIds
-          .contains(requestId);
+      if (scopeLifetime.closed) {
+        return cancelledAfterDisposal();
+      }
+      final wasUserCancelled = runtime.cancelledRequestIds.contains(requestId);
       String? warningMessage;
       if (wasUserCancelled) {
         _log.info('requestId=$requestId request cancelled during error path');
@@ -2827,13 +2871,17 @@ class ChatTurnRunner {
     } finally {
       // AgentCompactionEnd / 重试后的下一事件可能因取消或事件流异常未被消费；
       // 无论 turn 如何结束，都不能让瞬态提示泄漏到下一轮。
-      if (container.read(aiChatRuntimeProvider(sessionId)).requestSequence ==
-          requestId) {
+      if (!scopeLifetime.closed &&
+          container.read(aiChatRuntimeProvider(sessionId)).requestSequence ==
+              requestId) {
         sessionNotifier.setCompactingContext(false);
         sessionNotifier.setWaitingForResponse(false);
       }
     }
 
+    if (scopeLifetime.closed) {
+      return cancelledAfterDisposal();
+    }
     if (wasCancelled || turnError == null) {
       await _maybeAutoCommitTurn(
         sessionId,
@@ -2842,6 +2890,9 @@ class ChatTurnRunner {
             ? requestSourceTurnIds
             : null,
       );
+    }
+    if (scopeLifetime.closed) {
+      return cancelledAfterDisposal();
     }
 
     // 统一返回：失败优先，其次取消，否则完成。failed 的 finalText 取 AgentDone（不含错误文案）。

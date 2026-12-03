@@ -60,7 +60,11 @@ class EditingPreview extends HookConsumerWidget {
     final generation = useRef(0);
     final syncingPosition = useRef(false);
     final owner = useMemoized(() => Object().hashCode.toString());
-    final still = _useStill(controller, renderer.runner, enabled: !ready.value);
+    final still = _useStill(
+      controller,
+      renderer.runner,
+      enabled: !ready.value || active != owner,
+    );
     useEffect(() {
       generation.value++;
       busy.value = false;
@@ -84,14 +88,14 @@ class EditingPreview extends HookConsumerWidget {
       }());
       return null;
     }, [document]);
+    final readyPlayer = ready.value && active == owner ? player.player : null;
     useEffect(() {
-      if (!ready.value) {
+      if (readyPlayer == null) {
         return null;
       }
-      final activePlayer = player.player;
       void updatePosition() {
-        final position = activePlayer.value.position;
-        if (ready.value) {
+        final position = readyPlayer.value.position;
+        if (ready.value && player.active.value == owner) {
           syncingPosition.value = true;
           playhead.value = editingFrames(
             position.inMicroseconds,
@@ -100,9 +104,9 @@ class EditingPreview extends HookConsumerWidget {
         }
       }
 
-      activePlayer.addListener(updatePosition);
-      return () => activePlayer.removeListener(updatePosition);
-    }, [player, owner, ready.value]);
+      readyPlayer.addListener(updatePosition);
+      return () => readyPlayer.removeListener(updatePosition);
+    }, [readyPlayer]);
     useEffect(
       () => () {
         generation.value++;
@@ -122,7 +126,9 @@ class EditingPreview extends HookConsumerWidget {
         // 旧预览的画面跟不上新的播放头，改看源素材的帧。
         frozen.value = false;
       }
-      if (ready.value && !syncingPosition.value) {
+      if (ready.value &&
+          player.active.value == owner &&
+          !syncingPosition.value) {
         unawaited(
           editingRun(
             context,
@@ -161,12 +167,21 @@ class EditingPreview extends HookConsumerWidget {
           await player.release(owner);
           return;
         }
-        await player.player.seekTo(
+        if (player.active.value != owner) {
+          return;
+        }
+        final openedPlayer = player.player;
+        await openedPlayer.seekTo(
           Duration(microseconds: editingMicroseconds(playhead.value)),
         );
+        if (!context.mounted ||
+            generation.value != run ||
+            player.active.value != owner) {
+          return;
+        }
         ready.value = true;
         frozen.value = false;
-        await player.player.play();
+        await openedPlayer.play();
       } on MediaException catch (error) {
         if (error.reason != MediaFailure.cancelled) {
           rethrow;
@@ -185,9 +200,10 @@ class EditingPreview extends HookConsumerWidget {
     }
 
     Future<void> toggle() async {
-      if (ready.value) {
+      if (ready.value && player.active.value == owner) {
         await player.playOrPause();
       } else if (!busy.value && document.totalFrames > 0) {
+        ready.value = false;
         if (playhead.value >= document.totalFrames) {
           playhead.value = 0;
         }
@@ -230,7 +246,7 @@ class EditingPreview extends HookConsumerWidget {
                               fit: BoxFit.contain,
                               gaplessPlayback: true,
                             ),
-                          if (!ready.value &&
+                          if (readyPlayer == null &&
                               !empty &&
                               (busy.value || showing || still == null))
                             ColoredBox(
@@ -289,7 +305,7 @@ class EditingPreview extends HookConsumerWidget {
         ),
         _Transport(
           controller: controller,
-          player: ready.value ? player.player : null,
+          player: readyPlayer,
           onToggle: () => editingRun(context, toggle),
         ),
       ],

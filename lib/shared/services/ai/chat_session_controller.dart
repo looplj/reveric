@@ -804,6 +804,12 @@ class ChatSessionController {
       aiChatSessionProvider(targetSessionId),
       (_, _) {},
     );
+    // An existence subscription closes with this scope even when the session
+    // provider itself lives in the parent container.
+    final scopeLifetime = container.listen(
+      aiChatSessionProvider(targetSessionId).exists,
+      (_, _) {},
+    );
     final temporarySignal = materialized.temporarySignal;
     // 认领临时 signal、或本轮刚新建 session，两种情况都必须把真实 id 交还父级。
     // 只判 temporarySignal 会漏掉 activeSessionId 为 null 时直接 create 的路径：
@@ -828,6 +834,7 @@ class ChatSessionController {
         );
         host.onComposerWarning?.call(tr(LocaleKeys.aiChatSessionOpenFailed));
         runtime.markRequestIdle(requestId, notifyOnComplete: false);
+        scopeLifetime.close();
         sessionKeepAlive.close();
         return;
       }
@@ -847,7 +854,8 @@ class ChatSessionController {
         sessionId: targetSessionId,
       );
       aiService = resolution.client;
-      if (runtime.cancelledRequestIds.contains(requestId)) {
+      if (scopeLifetime.closed ||
+          runtime.cancelledRequestIds.contains(requestId)) {
         aiService?.dispose();
         aiService = null;
         return;
@@ -986,31 +994,41 @@ class ChatSessionController {
 
       rethrow;
     } finally {
-      if (restoreContinuation &&
-          pendingHandoff?.isSessionContinuation == true &&
-          host.isMounted()) {
-        store.pendingHandoff ??= pendingHandoff;
-        store.attachedReferences = [
-          ...refs.where((ref) => !store.attachedReferences.contains(ref)),
-          ...store.attachedReferences,
-        ];
-        // clearComposer dropped the attachment atoms; rebuild them from blocks.
-        host.restoreComposerText?.call(
-          sentBlocks.isEmpty
-              ? trimmedText
-              : host.encodeComposerBlocks?.call(sentBlocks) ?? trimmedText,
-        );
+      try {
+        if (restoreContinuation &&
+            pendingHandoff?.isSessionContinuation == true &&
+            !scopeLifetime.closed &&
+            host.isMounted()) {
+          store.pendingHandoff ??= pendingHandoff;
+          store.attachedReferences = [
+            ...refs.where((ref) => !store.attachedReferences.contains(ref)),
+            ...store.attachedReferences,
+          ];
+          // clearComposer dropped the attachment atoms; rebuild them from blocks.
+          host.restoreComposerText?.call(
+            sentBlocks.isEmpty
+                ? trimmedText
+                : host.encodeComposerBlocks?.call(sentBlocks) ?? trimmedText,
+          );
+        }
+      } finally {
+        try {
+          // The runtime completes the request even after its scope is disposed.
+          runtime.markRequestIdle(
+            requestId,
+            notifyOnComplete: notifyOnComplete,
+          );
+          if (aiService != null) {
+            runtime.clearAiService(aiService);
+          }
+          if (!scopeLifetime.closed) {
+            await _flushQueuedMessageAfterRequest(targetSessionId, requestId);
+          }
+        } finally {
+          scopeLifetime.close();
+          sessionKeepAlive.close();
+        }
       }
-      sessionKeepAlive.close();
-      container
-          .read(aiChatRuntimeProvider(targetSessionId).notifier)
-          .markRequestIdle(requestId, notifyOnComplete: notifyOnComplete);
-      if (aiService != null) {
-        container
-            .read(aiChatRuntimeProvider(targetSessionId).notifier)
-            .clearAiService(aiService);
-      }
-      await _flushQueuedMessageAfterRequest(targetSessionId, requestId);
     }
   }
 
