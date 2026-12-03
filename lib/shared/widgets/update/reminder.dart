@@ -1,6 +1,7 @@
-// 职责: 展示自动更新轻提示及调试页发起的验证，管理关闭与超时。
+// 职责: 展示自动更新轻提示（含精选更新摘要）及调试页发起的验证，管理关闭与超时。
 // 关联文件:
 //   lib/shared/providers/update_providers.dart
+//   lib/shared/services/update/release_changelogs.dart
 //   lib/main.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
@@ -95,6 +96,10 @@ class UpdateReminder extends HookConsumerWidget {
     }
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final locale = Localizations.localeOf(context);
+    final changelog = info?.version == version ? info?.changelog : null;
+    final highlightText = changelog?.highlight?.resolve(locale);
+    final hasHighlight = highlightText != null && highlightText.isNotEmpty;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     // 移动端按触控目标放大关闭热区，桌面端沿用统一 IconButton 尺寸。
     final closeSize = mobile
@@ -127,17 +132,23 @@ class UpdateReminder extends HookConsumerWidget {
                 ),
               ),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
+                constraints: const BoxConstraints(
+                  maxWidth: RevericSizes.toastMaxWidth,
+                ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: colors.surface,
-                    borderRadius: BorderRadius.circular(RevericRadius.x2l),
-                    border: Border.all(color: colors.border),
+                    borderRadius: BorderRadius.circular(RevericRadius.card),
+                    border: Border.all(
+                      color: colors.isDark
+                          ? colors.border
+                          : colors.borderSubtle,
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: colors.textPrimary.withValues(alpha: 0.16),
-                        blurRadius: 40,
-                        offset: const Offset(0, 12),
+                        color: colors.textPrimary.withValues(alpha: 0.14),
+                        blurRadius: 32,
+                        offset: const Offset(0, 10),
                       ),
                     ],
                   ),
@@ -154,12 +165,20 @@ class UpdateReminder extends HookConsumerWidget {
                         liveRegion: true,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: hasHighlight
+                              ? CrossAxisAlignment.start
+                              : CrossAxisAlignment.center,
                           children: [
                             Container(
                               width: RevericSizes.iconButtonSize,
                               height: RevericSizes.iconButtonSize,
+                              margin: EdgeInsets.only(
+                                top: hasHighlight ? RevericSpacing.xxs : 0,
+                              ),
                               decoration: BoxDecoration(
-                                color: colors.accent.withValues(alpha: 0.12),
+                                color: colors.accentAmber.withValues(
+                                  alpha: 0.12,
+                                ),
                                 borderRadius: BorderRadius.circular(
                                   RevericRadius.large,
                                 ),
@@ -168,21 +187,38 @@ class UpdateReminder extends HookConsumerWidget {
                               child: RevericIcon(
                                 RevericIcons.system_update_outlined,
                                 size: RevericSizes.aiAvatarSm,
-                                color: colors.accent,
+                                color: colors.accentAmber,
                               ),
                             ),
                             const SizedBox(width: RevericSpacing.lg),
                             Flexible(
-                              child: Text(
-                                context.t(
-                                  LocaleKeys.settingsUpdateReleased,
-                                  namedArgs: {'version': version},
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: typo.uiMedium.copyWith(
-                                  color: colors.textPrimary,
-                                ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    context.t(
+                                      LocaleKeys.settingsUpdateReleased,
+                                      namedArgs: {'version': version},
+                                    ),
+                                    maxLines: hasHighlight ? 1 : 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typo.uiSemibold.copyWith(
+                                      color: colors.textPrimary,
+                                    ),
+                                  ),
+                                  if (hasHighlight) ...[
+                                    const SizedBox(height: RevericSpacing.xxs),
+                                    Text(
+                                      highlightText,
+                                      maxLines: mobile ? 2 : 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: typo.uiSmall.copyWith(
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                             const SizedBox(width: RevericSpacing.sm),
@@ -192,7 +228,7 @@ class UpdateReminder extends HookConsumerWidget {
                                 onViewUpdate();
                               },
                               style: TextButton.styleFrom(
-                                foregroundColor: colors.accent,
+                                foregroundColor: colors.accentAmber,
                                 textStyle: typo.uiSmallSemibold,
                                 minimumSize: Size(0, closeSize),
                                 padding: const EdgeInsets.symmetric(

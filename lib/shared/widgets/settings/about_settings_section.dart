@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/components/reveric_button.dart
 //   lib/shared/providers/update_providers.dart
+//   lib/shared/widgets/update/update_card.dart
 //   lib/shared/logger/log_manager.dart
 //   lib/shared/widgets/settings/diagnostics_upload_button.dart
 //   lib/shared/widgets/community_links.dart
@@ -30,6 +31,7 @@ import '../../logger/log_manager.dart';
 import '../../providers/update_providers.dart';
 import '../../services/update.dart';
 import '../../theme/theme.dart';
+import '../update/update_card.dart';
 
 /// 关于设置 section：版本、更新、本地日志与诊断上传、社区交流和开源署名。
 class AboutSettingsSection extends HookConsumerWidget {
@@ -274,6 +276,34 @@ class AboutSettingsSection extends HookConsumerWidget {
     AsyncValue<UpdateCheckResult?> updateResultAsync,
     UpdateProgress downloadState,
   ) {
+    final resultValue = updateResultAsync.value;
+    final availableInfo = resultValue is UpdateAvailable
+        ? resultValue.info
+        : ref.read(updateServiceProvider).pendingUpdate;
+    final hasActiveTransfer =
+        downloadState.state != UpdateDownloadState.idle ||
+        downloadState.error != null;
+
+    if (availableInfo != null &&
+        (hasActiveTransfer || resultValue is UpdateAvailable)) {
+      return UpdateAvailableCard(
+        info: availableInfo,
+        downloadState: downloadState,
+        compact: compact,
+        onDownload: () async {
+          await ref.read(updateDownloadProvider.notifier).startDownload();
+        },
+        onCancelDownload: () =>
+            ref.read(updateDownloadProvider.notifier).cancelDownload(),
+        onApplyAndRestart: () =>
+            ref.read(updateDownloadProvider.notifier).applyUpdateAndRestart(),
+        onClearDownload: () =>
+            ref.read(updateDownloadProvider.notifier).clear(),
+        checkButton: _buildCheckButton(ref),
+        formatError: _formatUpdateError,
+      );
+    }
+
     if (downloadState.state == UpdateDownloadState.downloading) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,7 +314,7 @@ class AboutSettingsSection extends HookConsumerWidget {
                 child: LinearProgressIndicator(
                   value: downloadState.progress,
                   backgroundColor: colors.border,
-                  valueColor: AlwaysStoppedAnimation(colors.accent),
+                  valueColor: AlwaysStoppedAnimation(colors.accentAmber),
                 ),
               ),
               const SizedBox(width: RevericSpacing.sm),
@@ -302,20 +332,11 @@ class AboutSettingsSection extends HookConsumerWidget {
                 style: typo.uiSmall.copyWith(color: colors.textMuted),
               ),
               const Spacer(),
-              TextButton(
+              RevericButton.text(
+                size: RevericButtonSize.compact,
+                label: context.t(LocaleKeys.commonCancel),
                 onPressed: () =>
                     ref.read(updateDownloadProvider.notifier).cancelDownload(),
-                style: TextButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: RevericSpacing.sm,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(
-                  context.t(LocaleKeys.commonCancel),
-                  style: typo.uiSmall.copyWith(color: colors.error),
-                ),
               ),
             ],
           ),
@@ -332,7 +353,7 @@ class AboutSettingsSection extends HookConsumerWidget {
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: colors.accent,
+              color: colors.accentAmber,
             ),
           ),
           const SizedBox(width: RevericSpacing.sm),
@@ -345,28 +366,25 @@ class AboutSettingsSection extends HookConsumerWidget {
     }
 
     if (downloadState.state == UpdateDownloadState.downloaded) {
-      return Row(
+      return Wrap(
+        spacing: RevericSpacing.sm,
+        runSpacing: RevericSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          FilledButton.icon(
+          RevericButton.primary(
+            icon: RevericIcons.system_update_outlined,
+            label: context.t(
+              Platform.isAndroid
+                  ? LocaleKeys.settingsAboutInstallUpdate
+                  : LocaleKeys.settingsAboutRestartToUpdate,
+            ),
             onPressed: () => ref
                 .read(updateDownloadProvider.notifier)
                 .applyUpdateAndRestart(),
-            icon: const RevericIcon(
-              RevericIcons.system_update_outlined,
-              size: 16,
-            ),
-            label: Text(
-              context.t(
-                Platform.isAndroid
-                    ? LocaleKeys.settingsAboutInstallUpdate
-                    : LocaleKeys.settingsAboutRestartToUpdate,
-              ),
-            ),
           ),
-          const SizedBox(width: RevericSpacing.sm),
-          TextButton(
+          RevericButton.text(
+            label: context.t(LocaleKeys.commonCancel),
             onPressed: () => ref.read(updateDownloadProvider.notifier).clear(),
-            child: Text(context.t(LocaleKeys.commonCancel)),
           ),
         ],
       );
@@ -379,8 +397,8 @@ class AboutSettingsSection extends HookConsumerWidget {
           Container(
             padding: const EdgeInsets.all(RevericSpacing.md),
             decoration: BoxDecoration(
-              color: colors.error.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(RevericRadius.medium),
+              color: colors.deletionBg,
+              borderRadius: BorderRadius.circular(RevericRadius.large),
             ),
             child: Row(
               children: [
@@ -412,12 +430,22 @@ class AboutSettingsSection extends HookConsumerWidget {
         }
 
         return switch (result) {
-          UpdateAvailable(info: var info) => _buildUpdateAvailable(
-            context,
-            colors,
-            typo,
-            ref,
-            info,
+          UpdateAvailable(info: var info) => UpdateAvailableCard(
+            info: info,
+            downloadState: downloadState,
+            compact: compact,
+            onDownload: () async {
+              await ref.read(updateDownloadProvider.notifier).startDownload();
+            },
+            onCancelDownload: () =>
+                ref.read(updateDownloadProvider.notifier).cancelDownload(),
+            onApplyAndRestart: () => ref
+                .read(updateDownloadProvider.notifier)
+                .applyUpdateAndRestart(),
+            onClearDownload: () =>
+                ref.read(updateDownloadProvider.notifier).clear(),
+            checkButton: _buildCheckButton(ref),
+            formatError: _formatUpdateError,
           ),
           UpdateUpToDate() => Wrap(
             spacing: RevericSpacing.md,
@@ -444,7 +472,7 @@ class AboutSettingsSection extends HookConsumerWidget {
             height: 16,
             child: CircularProgressIndicator(
               strokeWidth: 2,
-              color: colors.accent,
+              color: colors.accentAmber,
             ),
           ),
           const SizedBox(width: RevericSpacing.sm),
@@ -507,78 +535,6 @@ class AboutSettingsSection extends HookConsumerWidget {
           Text(
             context.t(LocaleKeys.settingsAboutUpToDate),
             style: typo.uiSmall.copyWith(color: colors.additionBorder),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUpdateAvailable(
-    BuildContext context,
-    RevericColors colors,
-    RevericTypography typo,
-    WidgetRef ref,
-    UpdateInfo info,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(RevericSpacing.lg),
-      decoration: BoxDecoration(
-        color: colors.surfaceDim,
-        borderRadius: BorderRadius.circular(RevericRadius.medium),
-        border: Border.all(color: colors.accent),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              RevericIcon(
-                RevericIcons.system_update_outlined,
-                size: 20,
-                color: colors.accent,
-              ),
-              const SizedBox(width: RevericSpacing.sm),
-              Text(
-                context.t(LocaleKeys.settingsAboutUpdateAvailable),
-                style: typo.uiSemibold.copyWith(color: colors.textPrimary),
-              ),
-            ],
-          ),
-          const SizedBox(height: RevericSpacing.sm),
-          Text(
-            'v${info.version}',
-            style: (compact ? typo.uiSemibold : typo.heading2).copyWith(
-              color: colors.accent,
-              fontSize: compact ? null : 18,
-            ),
-          ),
-          if (info.fileSize != null) ...[
-            const SizedBox(height: RevericSpacing.xs),
-            Text(
-              _formatFileSize(info.fileSize!),
-              style: typo.uiSmall.copyWith(color: colors.textMuted),
-            ),
-          ],
-          const SizedBox(height: RevericSpacing.lg),
-          Wrap(
-            spacing: RevericSpacing.sm,
-            runSpacing: RevericSpacing.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                onPressed: () async {
-                  await ref
-                      .read(updateDownloadProvider.notifier)
-                      .startDownload();
-                },
-                icon: const RevericIcon(
-                  RevericIcons.download_outlined,
-                  size: 16,
-                ),
-                label: Text(context.t(LocaleKeys.settingsAboutDownloadUpdate)),
-              ),
-              _buildCheckButton(ref),
-            ],
           ),
         ],
       ),
@@ -733,16 +689,5 @@ class AboutSettingsSection extends HookConsumerWidget {
         ),
       ),
     );
-  }
-
-  String _formatFileSize(int bytes) {
-    if (bytes >= 1073741824) {
-      return '${(bytes / 1073741824).toStringAsFixed(1)} GB';
-    } else if (bytes >= 1048576) {
-      return '${(bytes / 1048576).toStringAsFixed(1)} MB';
-    } else if (bytes >= 1024) {
-      return '${(bytes / 1024).toStringAsFixed(0)} KB';
-    }
-    return '$bytes B';
   }
 }

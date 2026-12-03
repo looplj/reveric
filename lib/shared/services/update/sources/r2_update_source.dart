@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 import '../../../localization/locale_keys.dart';
 import '../../../logger/app_logger.dart';
 import '../models.dart';
+import '../release_changelogs.dart';
 import '../update_source.dart';
 
 final _log = AppLogger.forModule('R2UpdateSource');
@@ -96,6 +97,7 @@ class R2UpdateSource implements UpdateSource {
           fallbackDownloadUrl: asset['fallback_download_url'] as String?,
           fileSize: asset['file_size'] as int?,
           releaseNotes: manifest['release_notes'] as String?,
+          changelog: ReleaseChangelog.tryFromJson(manifest['changelog']),
         ),
       );
     } catch (error, stack) {

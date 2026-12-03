@@ -5185,6 +5185,22 @@ abstract final class LocaleKeys {
   static const settingsUpdateView = 'settings.update_view';
   static const settingsUpdateEntry = 'settings.update_entry';
   static const settingsAboutUpdateAvailable = 'settings.about_update_available';
+  static const settingsAboutUpdateNewBadge = 'settings.about_update_new_badge';
+  static const settingsAboutUpdateChangesCount =
+      'settings.about_update_changes_count';
+  static const settingsAboutUpdateChangelogAdded =
+      'settings.about_update_changelog_added';
+  static const settingsAboutUpdateChangelogImproved =
+      'settings.about_update_changelog_improved';
+  static const settingsAboutUpdateChangelogFixed =
+      'settings.about_update_changelog_fixed';
+  static const settingsAboutUpdateChangelogExpand =
+      'settings.about_update_changelog_expand';
+  static const settingsAboutUpdateChangelogCollapse =
+      'settings.about_update_changelog_collapse';
+  static const settingsAboutUpdateChangelogViewCount =
+      'settings.about_update_changelog_view_count';
+  static const settingsAboutUpdateReady = 'settings.about_update_ready';
   static const settingsAboutDownloadUpdate = 'settings.about_download_update';
   static const settingsAboutDownloadingProgress =
       'settings.about_downloading_progress';

@@ -2,6 +2,7 @@
 #
 # release.sh — 更新本地版本并创建 tag（可选创建 GitHub Release）
 # 新 tag 的注释包含自上一个版本 tag 以来的提交记录。
+# 发布前检查 scripts/change_logs.json 中是否有目标版本的更新明细。
 #
 # 用法:
 #   ./release.sh 1.2.3                            本地 commit + tag
@@ -41,6 +42,8 @@ fi
 VERSION="${VERSION#v}"
 TAG_VERSION="${VERSION%%+*}"
 TAG="v$TAG_VERSION"
+CHANGELOG_PATH="scripts/change_logs.json"
+RELEASE_FILES=(pubspec.yaml lib/shared/app_config.dart)
 
 if [[ "$SKIP_TAG" == true && "$GITHUB_RELEASE" == true ]]; then
   echo "ERROR: --skip-tag 不能与 --github-release 同时使用。GitHub Release 必须绑定 tag。"
@@ -57,6 +60,39 @@ run() {
 }
 
 pushd "$SCRIPT_DIR" >/dev/null
+
+check_changelog() {
+  python3 -c '
+import json
+import sys
+
+version, source = sys.argv[1:]
+try:
+    changelogs = json.load(sys.stdin)
+except ValueError as error:
+    sys.exit(f"ERROR: 无法解析 {source}：{error}")
+
+changelog = changelogs.get(version) if isinstance(changelogs, dict) else None
+if isinstance(changelog, dict):
+    for category in ("added", "improved", "fixed"):
+        items = changelog.get(category)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict) and all(
+                isinstance(item.get(lang), str) and item[lang].strip()
+                for lang in ("zh", "en")
+            ):
+                sys.exit(0)
+sys.exit(f"ERROR: {source} 缺少 v{version} 的双语更新明细。")
+' "$TAG_VERSION" "$1"
+}
+
+if [[ ! -f "$CHANGELOG_PATH" ]]; then
+  printf 'ERROR: 缺少 %s，请先补充 %s 的更新明细。\n' "$CHANGELOG_PATH" "$TAG" >&2
+  exit 1
+fi
+check_changelog "$CHANGELOG_PATH" < "$CHANGELOG_PATH"
 
 existing_tag_target() {
   git rev-list -n 1 "$TAG" 2>/dev/null || true
@@ -87,7 +123,9 @@ if [[ "$SKIP_TAG" != true ]]; then
       echo "       HEAD -> $HEAD_COMMIT"
       exit 1
     fi
+    git show "$TAG:$CHANGELOG_PATH" | check_changelog "$TAG:$CHANGELOG_PATH"
   else
+    RELEASE_FILES+=("$CHANGELOG_PATH")
     # 在版本更新 commit 之前收集，避免把本次版本号更新列入 changelog。
     PREVIOUS_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
     CHANGELOG_RANGE="HEAD"
@@ -113,16 +151,15 @@ print('Version set to $VERSION')
 run "更新 app_config.dart appVersion 为 $VERSION" \
   "sed -i '' \"s/const appVersion = '[^']*'/const appVersion = '$VERSION'/\" lib/shared/app_config.dart"
 
-if [[ "$DRY_RUN" == "--dry-run" ]]; then
-  run "git commit pubspec.yaml + app_config.dart" \
-    "git add pubspec.yaml lib/shared/app_config.dart && git commit -m 'chore: bump version to $VERSION'"
-else
-  if git diff --quiet -- pubspec.yaml lib/shared/app_config.dart; then
-    echo -e "\n==> pubspec.yaml + app_config.dart 已是 ${VERSION}，跳过 commit"
-  else
-    run "git commit pubspec.yaml + app_config.dart" \
-      "git add pubspec.yaml lib/shared/app_config.dart && git commit -m 'chore: bump version to $VERSION'"
+if [[ "$DRY_RUN" == "--dry-run" || -n "$(git status --porcelain -- "${RELEASE_FILES[@]}")" ]]; then
+  printf '\n==> 提交发布文件\n    git add -- %s && git commit -m %q -- %s\n' \
+    "${RELEASE_FILES[*]}" "chore: bump version to $VERSION" "${RELEASE_FILES[*]}"
+  if [[ "$DRY_RUN" != "--dry-run" ]]; then
+    git add -- "${RELEASE_FILES[@]}"
+    git commit -m "chore: bump version to $VERSION" -- "${RELEASE_FILES[@]}"
   fi
+else
+  printf '\n==> 发布文件没有改动，跳过 commit\n'
 fi
 
 if [[ "$SKIP_TAG" == true ]]; then

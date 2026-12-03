@@ -37,7 +37,7 @@ const revericSkillsCatalogUrl =
 const revericPluginMarketplaceIndexUrl =
     'https://downloads.reveric.app/plugins/index.json';
 
-/// AGPLv3 第 7 条附加条款要求修改版保留的作者署名，与 NOTICES 保持一致，不做本地化。
+/// 许可证与 NOTICES 要求修改版保留的作者署名，不做本地化。
 const revericAttribution = 'Based on Reveric by looplj.';
 
 /// 接收用户通过邮件私下发送的反馈与诊断文件。

@@ -32,22 +32,28 @@ class DesktopUpdateEntry extends ConsumerWidget {
       LocaleKeys.settingsUpdateEntry,
       namedArgs: {'version': info.version},
     );
+    final highlight = info.changelog?.highlight?.resolve(
+      Localizations.localeOf(context),
+    );
+    final tooltipMessage = highlight != null && highlight.isNotEmpty
+        ? '$label\n$highlight'
+        : label;
     void open() {
       showSettingsSectionDialog(context, 'about');
     }
 
     if (iconOnly) {
       return IconButton(
-        tooltip: label,
+        tooltip: tooltipMessage,
         onPressed: open,
         icon: RevericIcon(
           RevericIcons.system_update_outlined,
-          color: colors.accent,
+          color: colors.accentAmber,
         ),
       );
     }
     return Tooltip(
-      message: label,
+      message: tooltipMessage,
       child: TextButton(
         onPressed: open,
         child: Text(
@@ -56,7 +62,7 @@ class DesktopUpdateEntry extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
           style: RevericTheme.typographyOf(
             context,
-          ).uiSmall.copyWith(color: colors.accent),
+          ).uiSmallSemibold.copyWith(color: colors.accentAmber),
         ),
       ),
     );

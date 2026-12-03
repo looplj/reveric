@@ -105,4 +105,29 @@ void main() {
       isA<UpdateCheckFailed>(),
     );
   });
+
+  test(
+    'parses structured bilingual changelog when present in manifest',
+    () async {
+      final manifest = {
+        ..._manifest(),
+        'changelog': {
+          'summary': {'zh': '精选摘要', 'en': 'Curated summary'},
+          'added': [
+            {'zh': '支持离线导出', 'en': 'Support offline export'},
+          ],
+          'fixed': [
+            {'zh': '修复闪退', 'en': 'Fixed crash'},
+          ],
+        },
+      };
+      final result = await _check(manifest: manifest);
+      final info = (result as UpdateAvailable).info;
+      expect(info.changelog, isNotNull);
+      expect(info.changelog!.totalCount, 2);
+      expect(info.changelog!.summary!.zh, '精选摘要');
+      expect(info.changelog!.added.single.en, 'Support offline export');
+      expect(info.changelog!.fixed.single.zh, '修复闪退');
+    },
+  );
 }

@@ -39,15 +39,16 @@ Widget _wrap({
   required VoidCallback onView,
   bool mobile = false,
   _Source? source,
+  Locale locale = const Locale('en'),
 }) {
   return ProviderScope(
     overrides: [updateSourceProvider.overrideWithValue(source ?? _Source())],
     child: EasyLocalization(
-      supportedLocales: const [Locale('en')],
+      supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
       path: 'assets/translations',
       assetLoader: const MergingAssetLoader(),
       fallbackLocale: const Locale('en'),
-      startLocale: const Locale('en'),
+      startLocale: locale,
       child: Builder(
         builder: (context) => MaterialApp(
           localizationsDelegates: context.revericLocalizationDelegates,
@@ -185,4 +186,50 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  for (final mobile in [false, true]) {
+    testWidgets(
+      'reminder shows localized curated summary when changelog exists (mobile=$mobile)',
+      (tester) async {
+        tester.view.physicalSize = Size(mobile ? 390 : 1000, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final source = _Source(
+          Future.value(
+            const UpdateAvailable(
+              UpdateInfo(
+                version: '9.4.0',
+                downloadUrl: 'https://example.com/update.zip',
+                changelog: ReleaseChangelog(
+                  summary: LocalizedChangelogText(
+                    zh: '新增精选更新摘要提示',
+                    en: 'Curated release summary',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          _wrap(
+            onView: () {},
+            mobile: mobile,
+            source: source,
+            locale: const Locale('zh', 'CN'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('新版本 v9.4.0 已发布'), findsOneWidget);
+        expect(find.text('新增精选更新摘要提示'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
 }

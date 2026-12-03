@@ -62,6 +62,7 @@
 | UI、主题、间距、背景、输入框与下拉控件、操作菜单与 Select、横向滚动、内容刷新或高频重建 | `.agents/rules/design-system.md`、`.agents/rules/performance.md`；桌面页面根、页头（包括嵌入区域）或窗口按钮避让再读 `.agents/rules/desktop-window-frame.md` |
 | 新增或修改图标 | `.agents/rules/icons.md` |
 | 新增、修改或删除用户可见文案、AI 提示词 | `.agents/rules/i18n.md` |
+| 撰写应用内更新说明、补录历史版本或准备发布文案 | `.agents/rules/change-logs.md` |
 | 搜索、过滤或昂贵 query | `.agents/rules/search-debounce.md` |
 | 作品归属与身份、内容库路径、文件选择、目录选择、附件、导入、导出、备份、临时文件或移动端路径 | `.agents/rules/file-access.md` |
 | 错误、fallback、必备依赖或 DB 写日志 | `.agents/rules/error-handling.md` |

@@ -37,7 +37,7 @@ class UpdateBadge extends ConsumerWidget {
                 width: RevericSpacing.sm,
                 height: RevericSpacing.sm,
                 decoration: BoxDecoration(
-                  color: RevericTheme.colorsOf(context).accent,
+                  color: RevericTheme.colorsOf(context).accentAmber,
                   shape: BoxShape.circle,
                 ),
               ),

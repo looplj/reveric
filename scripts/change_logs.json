@@ -1,0 +1,696 @@
+{
+  "0.11.0": {
+    "summary": {
+      "zh": "桌面端新增本地 MCP 服务，支持用 Bach 生成和编辑视频",
+      "en": "A local MCP server for desktop, plus video generation and editing with Bach"
+    },
+    "added": [
+      {
+        "zh": "桌面端可在设置中开启本地 MCP 服务，让 Codex、Claude Code 或 Cursor 访问和编辑 Reveric 作品。",
+        "en": "Enable the local MCP server in desktop settings to let Codex, Claude Code, or Cursor access and edit Reveric works."
+      },
+      {
+        "zh": "新增 Bach 视频提供商，可生成新视频，也可从画布上的已有视频发起编辑。",
+        "en": "Use the new Bach provider to generate videos or start editing an existing video on the canvas."
+      },
+      {
+        "zh": "Agnes 提供商新增 Agnes 3.0 Flash 和 Pro 对话模型预设。",
+        "en": "Added Agnes 3.0 Flash and Pro chat model presets to the Agnes provider."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "检查更新后，可在下载前查看本次更新的双语明细。",
+        "en": "After checking for an update, you can view its release notes in Chinese or English before downloading."
+      },
+      {
+        "zh": "应用和官网的社区入口可直接查看 QQ 群和微信群的加入方式。",
+        "en": "Find out how to join the QQ and WeChat groups from the community links in the app and on the website."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "AtlasCloud 语音合成会自动用对应的 Infinity 音色替换即将停用的 ElevenLabs 音色，已有配置可继续使用。",
+        "en": "AtlasCloud speech synthesis automatically substitutes the matching Infinity voices for retiring ElevenLabs voices so existing settings still work."
+      },
+      {
+        "zh": "修复剪辑预览有时无法重新播放的问题。",
+        "en": "Fixed an issue that sometimes prevented editing previews from playing again."
+      }
+    ]
+  },
+  "0.10.8": {
+    "summary": {
+      "zh": "从 TXT 小说提炼写作风格，新增 noonoo.ai 提供商",
+      "en": "Distill writing styles from TXT novels and connect to noonoo.ai"
+    },
+    "added": [
+      {
+        "zh": "作品页新增「蒸馏小说」，可从 TXT 小说提炼写作风格，并保存为可复用的写作技能。",
+        "en": "Use Distill Novel on the Works page to turn a TXT novel's writing style into a reusable writing skill."
+      },
+      {
+        "zh": "新增 noonoo.ai 提供商，可接入 Claude、GPT、Gemini 等模型。",
+        "en": "Added noonoo.ai as a provider for models such as Claude, GPT, and Gemini."
+      }
+    ]
+  },
+  "0.10.7": {
+    "summary": {
+      "zh": "章节编辑器新增高亮，AI 可查找其他作品的素材",
+      "en": "Highlight text in the chapter editor and find assets from other works with AI"
+    },
+    "added": [
+      {
+        "zh": "章节编辑器可手动高亮选中的文字，也可在设置中开启对白高亮。",
+        "en": "Highlight selected text in the chapter editor or turn on automatic dialogue highlighting in Settings."
+      },
+      {
+        "zh": "可让 AI 查找其他作品的素材，也可让它把素材库里的素材共享给所有作品。",
+        "en": "Ask AI to find assets in other works or share library assets across all works."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "从仓库导入技能时会一并导入脚本和资源，导出技能时也会保留这些文件。",
+        "en": "Scripts and resources are now included when you import skills from a repository or export them."
+      },
+      {
+        "zh": "改进 GPT-6 系列模型的识别，并允许为应用尚未识别的聊天模型手动选择推理强度。",
+        "en": "Improved recognition of GPT-6 models and let you choose a reasoning effort for chat models the app doesn't recognize."
+      },
+      {
+        "zh": "桌面端的作品技能编辑页移除了「版本历史」入口。",
+        "en": "Removed the Version history button from the desktop editor for work-specific skills."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复了通过 OpenRouter 生成视频时，部分模型的参考音视频无法正确提交的问题。",
+        "en": "Fixed an issue that prevented audio and video references from being sent to some OpenRouter video models."
+      }
+    ]
+  },
+  "0.10.6": {
+    "summary": {
+      "zh": "桌面聊天可调用本地命令，MCP 返回的图片可直接查看",
+      "en": "Run local commands in desktop chat and view images returned by MCP tools"
+    },
+    "added": [
+      {
+        "zh": "桌面端的 AI 聊天可调用 Bash 或 PowerShell，也可通过文件选择器把本地文件路径插入对话。",
+        "en": "Desktop AI chat can run Bash or PowerShell commands, and the file picker can insert local file paths into a conversation."
+      },
+      {
+        "zh": "MCP 工具返回的图片可直接在聊天中查看。",
+        "en": "View images returned by MCP tools directly in chat."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "首次上手时可跟着引导完成提供商配置和技能体验。",
+        "en": "Follow the onboarding guide from provider setup through trying a skill."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 PureFox Media 生成图片时可能忽略所选比例和分辨率的问题。",
+        "en": "Fixed PureFox Media sometimes ignoring the selected image aspect ratio and resolution."
+      },
+      {
+        "zh": "修复画布缺少个别引用时可能无法打开或导入，以及下拉菜单可能超出窗口边缘的问题。",
+        "en": "Fixed canvas packages sometimes failing to open or import when a reference was missing, and dropdowns extending beyond the window."
+      }
+    ]
+  },
+  "0.10.5": {
+    "summary": {
+      "zh": "小说可只朗读对白，画布支持批量导入和粘贴图片",
+      "en": "Dialogue-only novel narration, plus batch import and image paste on the canvas"
+    },
+    "added": [
+      {
+        "zh": "小说朗读可只播放对白，并为不同角色分别设置音色。",
+        "en": "Read only the dialogue in novels and assign a different voice to each character."
+      },
+      {
+        "zh": "新增独立的豆包语音提供商，可用于语音合成和转写。",
+        "en": "Added a dedicated Doubao speech provider for voice synthesis and transcription."
+      },
+      {
+        "zh": "画布可一次导入多个文件，也可直接粘贴图片，导入时会显示进度。",
+        "en": "Import multiple files at once or paste images directly onto the canvas, with progress shown during import."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面端和 Android 端的设置使用相同的分组，展开聊天后更容易阅读长回复。",
+        "en": "Desktop and Android now use the same settings groups, and long replies are easier to read in expanded chat."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复在没有 ffprobe 的环境中，生成图像时无法读取参考图尺寸的问题。",
+        "en": "Fixed image generation failing to read reference image dimensions when ffprobe is unavailable."
+      },
+      {
+        "zh": "修复部分 GPT Image 2.6 和 PureFox 图像模型的复杂度或分辨率选项与实际支持不一致的问题。",
+        "en": "Fixed complexity or resolution options that did not match what some GPT Image 2.6 and PureFox image models support."
+      }
+    ]
+  },
+  "0.10.4": {
+    "summary": {
+      "zh": "小说章节支持朗读，画布新增音视频转写和共享素材",
+      "en": "Novel narration, media transcription, and shared canvas assets"
+    },
+    "added": [
+      {
+        "zh": "可朗读小说章节、编辑器中的草稿或选中的文字，音色设置按作品保存。",
+        "en": "Read a novel chapter, an editor draft, or selected text aloud, with voice settings saved per work."
+      },
+      {
+        "zh": "可将画布上的音频或视频转成文字，模型返回时间戳时会一并显示。",
+        "en": "Transcribe audio or video on the canvas, with timestamps when provided by the model."
+      },
+      {
+        "zh": "制片素材库可将素材设为共享，供其他作品使用。",
+        "en": "Share assets from the production asset library so other works can use them."
+      },
+      {
+        "zh": "图像生成可自定义数量和尺寸，剪辑导出可选择添加水印。",
+        "en": "Set a custom image count and size for generation, and optionally add a watermark to video exports."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "写作记忆可在不同作品之间复用偏好，并提示重复或冲突的记忆。",
+        "en": "Reuse writing preferences across works and get suggestions when memories overlap or conflict."
+      },
+      {
+        "zh": "桌面端新增视频导出操作，并改进视频预览播放。",
+        "en": "Added a desktop video export action and improved video preview playback."
+      }
+    ]
+  },
+  "0.10.3": {
+    "summary": {
+      "zh": "画布可发布到画廊，AI 对话任务可转到其他作品",
+      "en": "Publish canvases to the gallery and hand AI chat tasks off to another work"
+    },
+    "added": [
+      {
+        "zh": "可将整张画布和引用的素材发布到公共画廊，并选择是否附带已保存的对话。",
+        "en": "Publish a canvas and its referenced assets to the public gallery and choose whether to include saved conversations."
+      },
+      {
+        "zh": "AI 可建议把任务转到另一个作品，打开后可先编辑携带过去的消息再发送。",
+        "en": "AI can suggest handing a task off to another work, where you can edit the follow-up message before sending it."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复在空白章节开头用输入法输入时，自动缩进可能打乱正在输入的文字。",
+        "en": "Fixed auto-indent interfering with text composition in an empty chapter."
+      },
+      {
+        "zh": "修复只恢复部分作品时，共享素材或存放在其他工作区的素材可能遗漏的问题。",
+        "en": "Fixed selective backup restores missing shared assets or assets stored in another workspace."
+      },
+      {
+        "zh": "修复生成素材或等待 AI 文件操作确认时，其他画布编辑有时会被卡住的问题。",
+        "en": "Fixed canvas edits sometimes getting blocked while generating media or waiting for approval of an AI file action."
+      }
+    ]
+  },
+  "0.10.2": {
+    "summary": {
+      "zh": "新增 Seedance 2.5 Flash，修复提供商保存与数据库升级问题",
+      "en": "Seedance 2.5 Flash and fixes for provider settings and database upgrades"
+    },
+    "added": [
+      {
+        "zh": "新增 Seedance 2.5 Flash 视频模型，并能识别部分中转服务使用的模型别名。",
+        "en": "Added Seedance 2.5 Flash and support for model aliases used by some video gateways."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复保存一个 AI 提供商时可能连带保存其他提供商未提交改动的问题。",
+        "en": "Fixed saving one AI provider also saving unsubmitted changes to other providers."
+      },
+      {
+        "zh": "修复曾用旧版应用打开过的数据在重新升级时，可能因重复添加字段而无法打开的问题。",
+        "en": "Fixed a database upgrade failure that could occur after opening the data in an older version of the app."
+      }
+    ]
+  },
+  "0.10.1": {
+    "summary": {
+      "zh": "新增模型配置引导，剪辑支持变速和文字轨",
+      "en": "New model setup guides, clip speed controls, and text tracks"
+    },
+    "added": [
+      {
+        "zh": "新增首页、AI 提供商和模型设置的分步引导。",
+        "en": "Follow new step-by-step guides for the home screen, AI providers, and model settings."
+      },
+      {
+        "zh": "剪辑台可单独调整音视频片段的速度，添加文字轨，并查看素材和时间线的音量。",
+        "en": "Adjust the speed of individual audio and video clips, add text tracks, and inspect audio levels in media or on the timeline."
+      },
+      {
+        "zh": "可将画布节点附到聊天中，也可把导演台和剪辑台的导出视频关联回原节点。",
+        "en": "Attach canvas nodes to chat and link videos exported from the director studio or editor back to their source nodes."
+      },
+      {
+        "zh": "制作封面和地图草稿时可选择图像模型。",
+        "en": "Choose an image model when drafting covers or maps."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "导入同名技能时可选择替换已有技能。",
+        "en": "When importing a skill with the same name as an existing one, you can replace it."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 AI 回复期间发送下一条消息时，后续消息可能无法正常发送的问题。",
+        "en": "Fixed queued messages sometimes failing to send while AI was already replying."
+      },
+      {
+        "zh": "修复部分中文章标题因章号后的顿号而无法被 TXT 导入识别的问题。",
+        "en": "Fixed TXT import failing to recognize some Chinese chapter headings with a list separator after the chapter number."
+      },
+      {
+        "zh": "修复 Windows 和 macOS 上从托盘退出时，应用可能一直留在后台的问题。",
+        "en": "Fixed the app sometimes remaining in the background after quitting from the tray on Windows or macOS."
+      }
+    ]
+  },
+  "0.10.0": {
+    "summary": {
+      "zh": "新增插件市场，画布支持导入、导出和拖放素材",
+      "en": "A plugin marketplace, plus canvas import, export, and drag and drop"
+    },
+    "added": [
+      {
+        "zh": "新增插件市场，小云雀短片和营销插件可从市场安装。",
+        "en": "Install the Xiaoyunque short video and marketing plugins from the new plugin marketplace."
+      },
+      {
+        "zh": "画布可打包导入和导出，也可直接拖入文字和媒体素材。",
+        "en": "Import and export canvas packages, and drag text or media directly onto the canvas."
+      },
+      {
+        "zh": "可从画布复制图像到剪贴板，也可在工具栏导出视频节点。",
+        "en": "Copy images from the canvas to the clipboard or export video nodes from the toolbar."
+      },
+      {
+        "zh": "新增 91Token 提供商。",
+        "en": "Added 91Token as a provider."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面端设置改为首页内的独立页面。",
+        "en": "Settings now opens as a dedicated page within the desktop home screen."
+      },
+      {
+        "zh": "Android 导入大型备份时减少内存占用。",
+        "en": "Importing large backups on Android uses less memory."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复停止 AI 回复时可能因模型请求未返回而一直等待的问题。",
+        "en": "Fixed stopping an AI reply getting stuck while waiting for the model's request to finish."
+      },
+      {
+        "zh": "修复 Gemini 对话在收到工具返回的图片后可能无法继续的问题。",
+        "en": "Fixed Gemini conversations sometimes failing to continue after a tool returned an image."
+      }
+    ]
+  },
+  "0.9.0": {
+    "summary": {
+      "zh": "新增独立画布，支持撤销和重做",
+      "en": "Standalone canvases with undo and redo"
+    },
+    "added": [
+      {
+        "zh": "桌面端可单独创建画布作品，用文字和媒体节点整理素材，也可让 AI 在画布上协助创作。",
+        "en": "Create standalone canvas works on desktop, organize materials with text and media nodes, and ask AI to work on the canvas."
+      },
+      {
+        "zh": "制片画布支持撤销和重做，也可按场次组织片段并一起移动。",
+        "en": "Undo and redo on the production canvas, and group segments by scene so they can move together."
+      },
+      {
+        "zh": "新增朱雀文本检测插件，以及 APIKEY.FAN 和无限星河提供商。",
+        "en": "Added the Zhuque text detection plugin and the APIKEY.FAN and Infistar providers."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "Midjourney 每次生成的四张候选图都会保留，方便逐张比较。",
+        "en": "All four Midjourney image candidates are kept so you can compare them individually."
+      },
+      {
+        "zh": "桌面端可从首页侧栏直接打开插件。",
+        "en": "Open plugins directly from the desktop home sidebar."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复点击最近对话后未打开聊天，以及长对话里的审批卡片有时无法定位的问题。",
+        "en": "Fixed recent conversations failing to open and approval cards sometimes being hard to locate in long chats."
+      },
+      {
+        "zh": "修复 macOS 上按 Esc 后可能出现 CPU 占用持续升高的问题。",
+        "en": "Fixed an issue that could cause sustained high CPU usage after pressing Esc on macOS."
+      }
+    ]
+  },
+  "0.8.3": {
+    "summary": {
+      "zh": "视频参考可经提供商上传，新增 Keenable 搜索插件",
+      "en": "Upload video references through supported providers and search with Keenable"
+    },
+    "added": [
+      {
+        "zh": "使用 88API、AtlasCloud、秘塔科技或 PureFox 生成视频时，可通过这些提供商上传本地参考素材。",
+        "en": "Upload local reference media through 88API, AtlasCloud, METASO, or PureFox when generating videos with those providers."
+      },
+      {
+        "zh": "内置 Keenable 插件可用于搜索和读取网页，启用后可直接使用公共服务。",
+        "en": "Enable the bundled Keenable plugin to search and read web pages through its public service."
+      }
+    ]
+  },
+  "0.8.2": {
+    "summary": {
+      "zh": "可直接从画布预览素材，修复 Gemini 调用工具失败的问题",
+      "en": "Preview media from the canvas and use Gemini tools more reliably"
+    },
+    "added": [
+      {
+        "zh": "画布上的图像和视频可通过操作菜单直接打开预览。",
+        "en": "Open image and video previews directly from the canvas action menu."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 Gemini 对话在使用部分工具时无法发送请求的问题。",
+        "en": "Fixed Gemini conversations failing to send requests when using some tools."
+      }
+    ]
+  },
+  "0.8.1": {
+    "summary": {
+      "zh": "桌面制片拆分为分镜和画布入口，修复下载绕过代理的问题",
+      "en": "Separate desktop storyboard and canvas views, with a fix for downloads bypassing proxies"
+    },
+    "improved": [
+      {
+        "zh": "桌面制片提供独立的「分镜」和「画布」入口，可直接切到需要的视图。",
+        "en": "Desktop production now has separate Storyboard and Canvas entries so you can open either view directly."
+      },
+      {
+        "zh": "导入 TXT 后会直接打开小说，即时改编选项已从导入表单移除。",
+        "en": "Importing a TXT file now opens the novel directly, and the import form no longer offers immediate adaptation."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复下载应用更新或部分音视频素材时未走已配置代理的问题。",
+        "en": "Fixed downloads of app updates and some media bypassing the configured proxy."
+      }
+    ]
+  },
+  "0.8.0": {
+    "summary": {
+      "zh": "小说和剧本分开展示，Linux 支持播放与导出音视频",
+      "en": "Separate novel and screenplay libraries, plus media playback and export on Linux"
+    },
+    "added": [
+      {
+        "zh": "小说和剧本有各自的作品入口，也可把文本文件直接导入为剧本。",
+        "en": "Novels and screenplays have separate library entries, and you can import a text file directly as a screenplay."
+      },
+      {
+        "zh": "Linux 安装包内置媒体工具，可预览、播放和导出音视频。",
+        "en": "The Linux package includes the media tools needed to preview, play, and export audio and video."
+      },
+      {
+        "zh": "新增 PureFox 对话提供商和 PureFox Media 图像、视频提供商。",
+        "en": "Added PureFox for chat and PureFox Media for image and video generation."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "可从制片角色的照片集中移除单张照片，原素材仍保留在素材库。",
+        "en": "Remove an individual photo from a production character's collection while keeping the original asset in the library."
+      }
+    ]
+  },
+  "0.7.1": {
+    "summary": {
+      "zh": "误删作品可从回收站恢复，新增图像和视频模型",
+      "en": "Restore deleted works from Trash and use new image and video models"
+    },
+    "added": [
+      {
+        "zh": "删除的作品会进入「设置」里的回收站，保留期内可连同对话和文件一起恢复。",
+        "en": "Deleted works go to Trash in Settings, where you can restore them with their chats and files during the retention period."
+      },
+      {
+        "zh": "新增 GPT Image 2.6 和 HappyHorse 视频模型，支持的 GPT Image 2.6 渠道可选择生成复杂度。",
+        "en": "Added GPT Image 2.6 and HappyHorse video models, with selectable image complexity on supported GPT Image 2.6 channels."
+      },
+      {
+        "zh": "新增千问 Token Plan 和 MOSS 提供商。",
+        "en": "Added Qwen Token Plan and MOSS as providers."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 Gemini 请求未使用自定义服务地址的问题。",
+        "en": "Fixed Gemini requests ignoring a custom service URL."
+      },
+      {
+        "zh": "修复制片工具栏和场次标题在窄面板中可能被挤出可视区域的问题。",
+        "en": "Fixed production toolbars and scene headers overflowing in narrow panels."
+      }
+    ]
+  },
+  "0.7.0": {
+    "summary": {
+      "zh": "小说导入与剧本改编更连贯，桌面首页可直接管理 AI",
+      "en": "A simpler novel-to-screenplay workflow and AI settings on the desktop home page"
+    },
+    "added": [
+      {
+        "zh": "导入 TXT 小说时可同时创建改编剧本，从小说创建剧本也会带入书名、简介和标签。",
+        "en": "Create an adapted screenplay while importing a TXT novel, or start from an existing novel and carry over its title, description, and tags."
+      },
+      {
+        "zh": "新增 OOKiAPI 提供商，AtlasCloud 增加 H3、Kling 4.0 等视频模型。",
+        "en": "Added OOKiAPI as a provider and expanded AtlasCloud's video selection with models including H3 and Kling 4.0."
+      },
+      {
+        "zh": "使用支持的模型生成视频时，可在首尾帧之间再添加参考关键帧。",
+        "en": "Add intermediate keyframes between the first and last frames when using a video model that supports them."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面首页可直接打开提供商、助手和 MCP 管理页面。",
+        "en": "Open provider, assistant, and MCP management directly from the desktop home page."
+      },
+      {
+        "zh": "剧本编辑移除了「节拍」入口，灵感画布默认隐藏。",
+        "en": "Removed the Beats entry from the screenplay editor and hid the ideation canvas by default."
+      }
+    ]
+  },
+  "0.6.2": {
+    "summary": {
+      "zh": "改进提供商和对象存储设置，修复万相视频任务查询",
+      "en": "Updated provider and storage settings, plus a fix for Wan video tasks"
+    },
+    "added": [
+      {
+        "zh": "「关于」页新增 QQ 群入口。",
+        "en": "The About page now includes a link to the QQ community."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "新增 AI 提供商时可先选择接口格式，再填写连接信息。",
+        "en": "When adding an AI provider, choose its API format before entering connection details."
+      },
+      {
+        "zh": "对象存储设置提供阿里云 OSS、腾讯云 COS、Cloudflare R2 和 Amazon S3 预设。",
+        "en": "Object storage settings now include presets for Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, and Amazon S3."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复部分万相视频任务提交成功后无法查询进度的问题。",
+        "en": "Fixed progress checks for some Wan video jobs after successful submission."
+      }
+    ]
+  },
+  "0.6.1": {
+    "summary": {
+      "zh": "修复部分聊天附件无法读取的问题",
+      "en": "Fixed an issue that made some chat attachments unreadable"
+    },
+    "fixed": [
+      {
+        "zh": "修复 AI 读取当前作品的附件时，部分文件因路径错误而找不到的问题。",
+        "en": "Fixed a path error that prevented AI from finding some attachments in the current work."
+      },
+      {
+        "zh": "修复一次调用多个工具时，图片结果可能与其他结果顺序错乱的问题。",
+        "en": "Fixed image results appearing out of order when AI calls several tools in one turn."
+      }
+    ]
+  },
+  "0.6.0": {
+    "summary": {
+      "zh": "新增插件和技能广场，支持秘塔科技视频生成",
+      "en": "Plugins, a skill marketplace, and video generation through METASO"
+    },
+    "added": [
+      {
+        "zh": "可安装和管理本地插件，联网搜索、网页读取和写作记忆可通过插件使用。",
+        "en": "Install and manage local plugins for web search, page reading, and writing memory."
+      },
+      {
+        "zh": "新增技能广场，可浏览并安装智能体技能。",
+        "en": "Browse and install agent skills from the new skill marketplace."
+      },
+      {
+        "zh": "新增秘塔科技（METASO）视频提供商，也可在制片画布里直接添加提供商。",
+        "en": "Added METASO as a video provider and made it possible to add providers from the production canvas."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "写作记忆改为内置插件，可在插件页单独启用和设置使用的模型。",
+        "en": "Writing memory is now a bundled plugin that you can enable separately and configure with a model."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复配置了代理但未填写账号密码时，应用可能卡在启动页面的问题。",
+        "en": "Fixed a startup hang when a proxy was configured without a username or password."
+      }
+    ]
+  },
+  "0.5.0": {
+    "summary": {
+      "zh": "AI 聊天可连接 MCP 服务，界面文字大小可单独调节",
+      "en": "Connect AI chat to MCP servers and adjust the interface text size"
+    },
+    "added": [
+      {
+        "zh": "可在设置中连接 MCP 服务，让 AI 在聊天中调用服务提供的工具。",
+        "en": "Connect MCP servers in Settings so AI can call their tools in chat."
+      },
+      {
+        "zh": "设置新增界面文字大小选项。",
+        "en": "Settings now lets you adjust the interface text size."
+      },
+      {
+        "zh": "新增 88API 提供商，支持生成视频时选择是否生成声音。",
+        "en": "Added 88API as a provider and an option to turn sound generation on or off when making videos."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "生成失败时优先显示服务商给出的原因，便于判断是配置、额度还是模型问题。",
+        "en": "When generation fails, the app shows the provider's explanation when available to help you identify issues with settings, quota, or the model."
+      },
+      {
+        "zh": "移除了桌面的全局悬浮聊天和小说搜索入口。",
+        "en": "Removed the desktop-wide floating chat and novel search."
+      }
+    ]
+  },
+  "0.4.0": {
+    "summary": {
+      "zh": "新增全局代理与自定义工作区目录，制作画布操作更流畅",
+      "en": "Global proxy settings, custom workspace folders, and a more responsive production canvas"
+    },
+    "added": [
+      {
+        "zh": "可在设置里配置全局网络代理，并选择文件工作区的存放目录。",
+        "en": "Configure a global network proxy and choose where workspace files are stored."
+      },
+      {
+        "zh": "新增千问和 AtlasCloud 音频生成，并支持从视频生成深度图。",
+        "en": "Generate audio with Qwen or AtlasCloud and create depth maps from videos."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "macOS 提供 Apple 芯片专用安装包，检查更新时会按本机架构选择安装包。",
+        "en": "macOS offers a package for Apple silicon, and update checks select the package for your Mac's architecture."
+      },
+      {
+        "zh": "节点较多时，制片画布减少了拖动和浏览时的卡顿。",
+        "en": "Panning and dragging are more responsive on production canvases with many nodes."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复部分视频任务在提交失败后无法重新提交的问题。",
+        "en": "Fixed an issue that prevented some failed video submissions from being retried."
+      }
+    ]
+  },
+  "0.3.0": {
+    "summary": {
+      "zh": "桌面端与 Android 端更新主题，桌面首页显示最近打开的作品",
+      "en": "A new theme for desktop and Android, with recent work shown on the desktop home page"
+    },
+    "improved": [
+      {
+        "zh": "更新桌面端和 Android 端的浅色、深色主题及界面字体。",
+        "en": "Updated the light and dark themes and interface typography on desktop and Android."
+      },
+      {
+        "zh": "桌面首页的问候区域会显示最近打开的作品名称。",
+        "en": "The greeting on the desktop home page now shows the title of your most recently opened work."
+      }
+    ]
+  },
+  "0.2.0": {
+    "summary": {
+      "zh": "首个正式版，支持小说、剧本、分镜和剪辑",
+      "en": "First release with novel writing, screenplays, storyboards, and video editing"
+    },
+    "added": [
+      {
+        "zh": "在同一部作品里维护章节、大纲和人物设定，并让 AI 参考已有内容协助写作。",
+        "en": "Keep chapters, outlines, and character notes in one work and let AI use them when helping you write."
+      },
+      {
+        "zh": "可把小说改编为剧本，在制片画布上制作分镜并生成图像、视频和音频素材。",
+        "en": "Adapt novels into screenplays, build storyboards on the production canvas, and generate images, video, and audio."
+      },
+      {
+        "zh": "提供 3D 导演台和多轨剪辑台，可布置机位、预演镜头和剪辑成片。",
+        "en": "Stage camera shots and preview them in the 3D director studio, then assemble your video in the multitrack editor."
+      },
+      {
+        "zh": "桌面端可朗读剧本，并为不同角色设置不同音色。",
+        "en": "Read screenplays aloud on desktop and assign a different voice to each character."
+      }
+    ]
+  }
+}

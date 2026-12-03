@@ -34,7 +34,8 @@ class _Source implements UpdateSource {
 }
 
 class _PendingUpdateService extends UpdateService {
-  _PendingUpdateService() : super(source: _Source());
+  _PendingUpdateService({UpdateSource? source})
+    : super(source: source ?? _Source());
 
   final applied = Completer<bool>();
   final events = <String>[];
@@ -131,7 +132,7 @@ void main() {
             .read(updateDownloadProvider.notifier)
             .applyUpdateAndRestart();
         await container.pump();
-        expect(container.exists(updateDownloadProvider), isFalse);
+        expect(container.read(updateDownloadProvider.exists), isFalse);
         expect(service.events, ['applying', 'disposed']);
         service.applied.complete(success);
         expect(await update, success);
@@ -245,4 +246,112 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  for (final compact in [false, true]) {
+    testWidgets(
+      'renders structured bilingual changelog with expand/collapse and ignores raw releaseNotes (compact=$compact)',
+      (tester) async {
+        tester.view.physicalSize = Size(compact ? 390 : 1000, 1200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        const changelog = ReleaseChangelog(
+          added: [
+            LocalizedChangelogText(zh: '新增项 1', en: 'Added item 1'),
+            LocalizedChangelogText(zh: '新增项 2', en: 'Added item 2'),
+          ],
+          improved: [
+            LocalizedChangelogText(zh: '优化项 1', en: 'Improved item 1'),
+            LocalizedChangelogText(zh: '优化项 2', en: 'Improved item 2'),
+          ],
+          fixed: [LocalizedChangelogText(zh: '修复项 1', en: 'Fixed item 1')],
+        );
+
+        final source = _Source()
+          ..response = () async => const UpdateAvailable(
+            UpdateInfo(
+              version: '9.2.0',
+              downloadUrl: 'https://example.com/update.zip',
+              fileSize: 10 * 1024 * 1024,
+              releaseNotes: '- feat(telemetry): internal raw commit (deadbeef)',
+              changelog: changelog,
+            ),
+          );
+
+        await tester.pumpWidget(
+          _wrap(source, compact, locale: const Locale('zh', 'CN')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('v9.2.0'), findsOneWidget);
+        expect(find.text('新版本'), findsOneWidget);
+        expect(find.text('新增'), findsOneWidget);
+        expect(find.text('新增项 1'), findsOneWidget);
+        // Raw commit releaseNotes must never be rendered.
+        expect(find.textContaining('telemetry'), findsNothing);
+        // Collapsed initially: 5 items total -> desktop shows 4, mobile shows 3.
+        expect(find.text('修复项 1'), findsNothing);
+        final remaining = compact ? 2 : 1;
+        final expandFinder = find.text('展开其余 $remaining 项更新');
+        expect(expandFinder, findsOneWidget);
+
+        await tester.tap(expandFinder);
+        await tester.pumpAndSettle();
+        expect(find.text('修复'), findsOneWidget);
+        expect(find.text('修复项 1'), findsOneWidget);
+        expect(find.text('收起更新明细'), findsOneWidget);
+
+        await tester.tap(find.text('收起更新明细'));
+        await tester.pumpAndSettle();
+        expect(find.text('修复项 1'), findsNothing);
+
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
+  testWidgets('keeps changelog expandable during active download', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final source = _Source()
+      ..response = () async => const UpdateAvailable(
+        UpdateInfo(
+          version: '9.3.0',
+          downloadUrl: 'https://example.com/update.zip',
+          changelog: ReleaseChangelog(
+            added: [
+              LocalizedChangelogText(
+                zh: '下载中可查看的新增功能',
+                en: 'Feature visible while downloading',
+              ),
+            ],
+          ),
+        ),
+      );
+    final service = _PendingUpdateService(source: source);
+    service._progress = const UpdateProgress.downloading(0.5);
+
+    await tester.pumpWidget(_wrap(source, false, service: service));
+    await tester.pumpAndSettle();
+
+    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('View release notes (1 changes)'), findsOneWidget);
+    expect(find.text('Feature visible while downloading'), findsNothing);
+
+    await tester.tap(find.text('View release notes (1 changes)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Feature visible while downloading'), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }
