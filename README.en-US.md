@@ -310,7 +310,13 @@ Scan the QR code or [join via link](https://qm.qq.com/q/Ap8pfOWHDO) (group numbe
 
 ## License
 
-Licensed under the [AGPLv3](./LICENSE). See [NOTICES](./NOTICES) for additional terms and third-party notices. For commercial licensing inquiries, contact [bababaa261@gmail.com](mailto:bababaa261@gmail.com).
+Reveric is licensed under the [Reveric Source Available License 1.0](./LICENSE) (a source-available license, not an OSI-approved open-source license). See [NOTICES](./NOTICES) for attribution requirements and third-party notices.
+
+- **Permitted for free**: Personal and internal team/studio use (self-hosting) of unmodified Reveric, open-source modifications whose full source code is publicly released under this license, and commercial monetization of creative outputs (novels, screenplays, storyboards, videos, etc.) created with Reveric.
+- **Commercial license required**: Closed-source or private modifications (without publishing modified source code), as well as reselling, repackaging, white-labeling, paid deployment or custom delivery, commercial product integration, or offering Reveric as a hosted/external service without prior written authorization, are prohibited.
+- **Historical releases**: Versions previously released under AGPLv3 remain governed by AGPLv3.
+
+For commercial licensing inquiries, contact [bababaa261@gmail.com](mailto:bababaa261@gmail.com).
 
 ---
 

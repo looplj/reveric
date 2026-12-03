@@ -310,7 +310,13 @@ Reveric 为短剧制片与无限画布深度集成了主流视频生成大模型
 
 ## 许可证
 
-本项目基于 [AGPLv3](./LICENSE) 授权开源，附加条款与第三方依赖声明详见 [NOTICES](./NOTICES)。商业授权请联系 [bababaa261@gmail.com](mailto:bababaa261@gmail.com)。
+本项目采用 [Reveric Source Available License 1.0](./LICENSE)（源码可用协议，非 OSI 定义的开源协议），第三方依赖声明与署名要求详见 [NOTICES](./NOTICES)。
+
+- **免费允许**：个人及团队/工作室内部免费直接使用（自部署）未修改的 Reveric、基于本协议公开修改后源码的开源二次开发，以及使用 Reveric 创作、导出并商业化变现小说、剧本、分镜、成片等作品。
+- **需商业授权**：未经书面授权，禁止闭源/私有二次开发（修改后不公开源码），以及以任何形式转卖、套壳/换皮销售、打包收费分发、收费代部署/定制交付，或对外提供托管/SaaS 服务。
+- **历史版本**：此前按 AGPLv3 发布的版本仍适用原 AGPLv3 协议。
+
+商业授权请联系 [bababaa261@gmail.com](mailto:bababaa261@gmail.com)。
 
 ---
 

@@ -1,32 +1,30 @@
 Reveric
 Copyright (c) 2026 looplj and contributors.
 
-This project is licensed under the GNU Affero General Public License v3.0.
-See LICENSE for the full project license terms.
+This project is licensed under the Reveric Source Available License 1.0
+(a source-available license, not an OSI-approved open-source license).
+See LICENSE for the full license terms. Historical versions previously
+released under AGPLv3 remain governed by AGPLv3.
 
-==== Additional Terms under AGPLv3 Section 7 ====
+==== Attribution and Origin Notice ====
 
-Pursuant to Section 7(b) of the GNU Affero General Public License version 3,
-the following reasonable legal notice and author attribution must be preserved
-by modified versions in the Appropriate Legal Notices and in any prominent
-about, legal, footer, or attribution location presented by the user interface:
+Pursuant to Section 6 of the Reveric Source Available License 1.0, modified
+versions that present a user interface must preserve the following author
+attribution and a visible link to the original project in a prominent about,
+legal, footer, or attribution location:
 
 "Based on Reveric by looplj."
-
-Modified versions that present a user interface must also preserve a visible
-link to the original project in a prominent about, legal, footer, or
-attribution location:
-
 https://github.com/looplj/reveric
 
 Modified versions must not misrepresent the origin of the software and must
-mark their changes in accordance with AGPLv3 Section 7(c).
+clearly distinguish themselves from official Reveric releases.
 
 ==== Commercial License ====
 
-If your organization's policies do not permit the use of AGPLv3-licensed
-software, or you wish to use Reveric without the obligations of AGPLv3,
-contact bababaa261@gmail.com for a commercial license.
+If you wish to resell, repackage, white-label, provide paid deployment or
+custom delivery, integrate Reveric into a commercial product, or offer Reveric
+as a hosted/external service, contact bababaa261@gmail.com for a commercial
+license.
 
 ==== Third-Party Notices ====
 
