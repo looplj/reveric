@@ -7,10 +7,10 @@ part of 'tools.dart';
 
 const _removeDescription = '''删除指定资源。
 
-- 删除文件夹前先 AskUser，说明路径及会一并删掉的子项；用户同意后再 Remove 并传 recursive=true。不要在同一轮既问确认又执行删除。
+- 删除文件夹前先询问用户确认，说明路径及会一并删掉的子项；用户同意后再 Remove 并传 recursive=true。不要在同一轮既问确认又执行删除。
 - 删画布节点会一并删掉以它为端点的边。
 
-示例：先 AskUser 确认，再 {"path": "lore/魔法系统", "recursive": true}
+示例：先询问用户确认，再 {"path": "lore/魔法系统", "recursive": true}
 ''';
 
 final _removeInputSchema = const {
@@ -21,7 +21,7 @@ final _removeInputSchema = const {
       'type': 'boolean',
       'description':
           '是否递归删除文件夹及其子项，对应 rm -r。删除 lore/materials 文件夹时必须为 true。'
-          '调用前须先 AskUser 获得用户确认。默认 false。',
+          '调用前须先获得用户确认。默认 false。',
     },
     'force': {
       'type': 'boolean',
@@ -212,7 +212,7 @@ mixin _AiToolManagerRemoveMixin
                   'Remove refused to delete folder "${document.title}" without recursive=true',
               operation: 'delete',
               hint:
-                  'AskUser to confirm with the user first, then retry Remove with recursive=true to delete the folder and all nested documents.',
+                  'Confirm with the user first, then retry Remove with recursive=true to delete the folder and all nested documents.',
             );
           }
           await _contentService.documentsService.deleteDocumentRecursive(
@@ -238,7 +238,7 @@ mixin _AiToolManagerRemoveMixin
                   'Remove refused to delete "${document.title}" because it still has ${children.length} nested document(s)',
               operation: 'delete',
               hint:
-                  'AskUser to confirm with the user first, then retry Remove with recursive=true to delete it and all nested documents.',
+                  'Confirm with the user first, then retry Remove with recursive=true to delete it and all nested documents.',
             );
           }
         }

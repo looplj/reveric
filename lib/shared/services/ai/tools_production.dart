@@ -9,7 +9,9 @@ part of 'tools.dart';
 
 extension _ProductionStyleAccess on _AiToolManagerBase {
   Future<ProductionCanvasService> _productionStyleService() async {
-    final build = productionStyleServiceBuilder;
+    final build =
+        _currentResourceCallContext?.productionStyleServiceBuilder ??
+        productionStyleServiceBuilder;
     if (build == null) {
       throw const ToolOperationException(
         'unavailable',

@@ -23,12 +23,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/mcp_providers.dart';
+import 'package:reveric/shared/providers/mcp_server_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/settings/leave_guard.dart';
 import 'package:reveric/shared/widgets/settings/mcp/server_editor.dart';
 
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/mcp/config.dart';
+import 'package:reveric/shared/models/mcp_server/config.dart';
 import 'package:reveric/shared/services/mcp/settings_service.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../services/mcp/runtime_test.dart' show FakeConnection;
@@ -293,6 +295,10 @@ void main() {
               mcpSettingsProvider.overrideWith(
                 (_) => Stream.value(McpSettings([server])),
               ),
+              mcpServerSettingsProvider.overrideWith(
+                (_) => Stream.value(const McpServerSettings()),
+              ),
+              mcpServerServiceProvider.overrideWithValue(null),
               mcpConnectionStatesProvider.overrideWith(
                 (_) => Stream.value(const {}),
               ),
@@ -337,9 +343,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Open fixture'));
         await tester.pumpAndSettle();
+        expect(find.text('Local MCP server'), findsOneWidget);
         expect(find.text('notes'), findsOneWidget);
         expect(find.text('Remote HTTP'), findsOneWidget);
 
+        await tester.ensureVisible(find.text('notes'));
         await tester.tap(find.text('notes'));
         await tester.pumpAndSettle();
         expect(find.text('Cancel'), findsOneWidget);
@@ -405,6 +413,10 @@ void main() {
               mcpSettingsProvider.overrideWith(
                 (_) => Stream.value(McpSettings([])),
               ),
+              mcpServerSettingsProvider.overrideWith(
+                (_) => Stream.value(const McpServerSettings()),
+              ),
+              mcpServerServiceProvider.overrideWithValue(null),
               mcpConnectionStatesProvider.overrideWith(
                 (_) => Stream.value(const {}),
               ),

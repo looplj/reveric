@@ -212,6 +212,9 @@ class RevericSizes {
   /// 设置页 AI 供应商列表栏宽。
   static const double settingsProviderListWidth = 280;
 
+  /// 设置行内短数字输入框（如端口号）的宽度。
+  static const double settingsNumberFieldWidth = 120;
+
   /// 添加自定义供应商的类型选择弹层宽度与最大高度（桌面）。
   static const double providerTypePickerWidth = 320;
   static const double providerTypePickerMaxHeight = 440;

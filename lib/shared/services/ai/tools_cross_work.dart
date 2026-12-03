@@ -1,4 +1,4 @@
-// 职责: 冻结 AI 资源调用的作品作用域与依赖，管理跨作品只读 lease 并序列化结果引用。
+// 职责: 冻结 AI 资源调用的作品作用域与依赖，管理跨作品 lease 并序列化结果引用。
 // 关联文件:
 //   lib/shared/services/ai/tools.dart
 //   lib/shared/services/ai/tools_support.dart
@@ -56,14 +56,23 @@ class _ResourceCallContext {
     required this.operation,
     required this.service,
     required this.novelReader,
+    required this.workingOverlay,
+    required this.novelWriter,
+    required this.createLocationCallback,
     required this.executionContext,
+    this.productionStyleServiceBuilder,
   });
 
   final _ResourceScope scope;
   final String operation;
   final NovelContentService service;
   final AiNovelReader? novelReader;
+  final WorkingOverlayService? workingOverlay;
+  final AiNovelWriter? novelWriter;
+  final AiCreateLocationCallback? createLocationCallback;
   final ToolExecutionContext? executionContext;
+  final Future<ProductionCanvasService> Function()?
+  productionStyleServiceBuilder;
 }
 
 /// 仅资源引用参与路径序列化，业务 payload 不经过路径推断。
@@ -121,36 +130,41 @@ class CrossWorkDescriptor {
   }
 }
 
-/// 一次跨作品内容库借用；[release] 同步且幂等。
+/// 一次跨作品内容库借用；[release] 幂等。
 class CrossWorkLease {
   CrossWorkLease({
     required this.work,
     required this.service,
     required this._release,
+    this.workingOverlay,
+    this.novelWriter,
+    this.createLocationCallback,
+    this.commitAiChanges,
+    this.productionStyleServiceBuilder,
   });
 
   final CrossWorkDescriptor work;
   final NovelContentService service;
-  final void Function() _release;
-  bool _released = false;
+  final WorkingOverlayService? workingOverlay;
+  final AiNovelWriter? novelWriter;
+  final AiCreateLocationCallback? createLocationCallback;
+  final Future<void> Function(String sourceSessionId)? commitAiChanges;
+  final Future<ProductionCanvasService> Function()?
+  productionStyleServiceBuilder;
+  final FutureOr<void> Function() _release;
+  Future<void>? _releaseFuture;
 
   String get workId => work.workId;
   AiNovelReader get novelReader => work.novelReader;
 
-  void release() {
-    if (_released) {
-      return;
-    }
-    _released = true;
-    _release();
-  }
+  Future<void> release() => _releaseFuture ??= Future.sync(_release);
 }
 
-/// Tool Manager 所需的跨作品发现与只读内容库获取契约。
+/// Tool Manager 所需的跨作品发现与内容库获取契约。
 abstract interface class CrossWorkAccess {
   Future<List<CrossWorkDescriptor>> listWorks();
 
-  String get currentWorkId;
+  String? get currentWorkId;
 
   Future<CrossWorkLease> acquire(String workId);
 }
@@ -166,27 +180,37 @@ class CrossWorkAccessException implements Exception {
 }
 
 typedef CrossWorkDatabaseOpener = NovelContentDatabase Function(String path);
+typedef CrossWorkLeaseBuilder =
+    CrossWorkLease Function(
+      CrossWorkDescriptor work,
+      NovelContentDatabase database,
+    );
 
-/// 从应用主库解析作品，并从内容库缓存工厂借用只读连接。
+/// 从应用主库解析作品，并从内容库缓存工厂借用连接。
 class CrossWorkResolver implements CrossWorkAccess {
   CrossWorkResolver({
     required this._appDatabase,
-    required this._currentContentService,
-    required String currentWorkId,
+    this._currentContentService,
+    String? currentWorkId,
     this._databaseOpener = NovelContentDatabase.new,
-  }) : _currentWorkId = currentWorkId.trim();
+    this._leaseBuilder,
+  }) : _currentWorkId = currentWorkId?.trim(),
+       assert(currentWorkId == null || _currentContentService != null);
 
   final AppDatabase _appDatabase;
-  final NovelContentService _currentContentService;
-  final String _currentWorkId;
+  final NovelContentService? _currentContentService;
+  final String? _currentWorkId;
   final CrossWorkDatabaseOpener _databaseOpener;
+  final CrossWorkLeaseBuilder? _leaseBuilder;
 
   @override
   Future<List<CrossWorkDescriptor>> listWorks() async {
     final novels = await _appDatabase.novelDao.getAll(includeDrafts: false);
-    final current =
-        novels.where((novel) => novel.id == _currentWorkId).firstOrNull ??
-        await _appDatabase.novelDao.get(_currentWorkId);
+    final currentWorkId = _currentWorkId;
+    final current = currentWorkId == null
+        ? null
+        : novels.where((novel) => novel.id == currentWorkId).firstOrNull ??
+              await _appDatabase.novelDao.get(currentWorkId);
     final works = <CrossWorkDescriptor>[];
     for (final novel in novels) {
       final storedPath = novel.contentDatabasePath?.trim();
@@ -211,7 +235,7 @@ class CrossWorkResolver implements CrossWorkAccess {
   }
 
   @override
-  String get currentWorkId => _currentWorkId;
+  String? get currentWorkId => _currentWorkId;
 
   @override
   Future<CrossWorkLease> acquire(String workId) async {
@@ -261,7 +285,7 @@ class CrossWorkResolver implements CrossWorkAccess {
     if (novel.id == _currentWorkId) {
       return CrossWorkLease(
         work: descriptor,
-        service: _currentContentService,
+        service: _currentContentService!,
         release: () {},
       );
     }
@@ -277,21 +301,25 @@ class CrossWorkResolver implements CrossWorkAccess {
       database = _databaseOpener(storedPath);
       await database.customSelect('SELECT 1').getSingle();
       final acquired = database;
-      return CrossWorkLease(
-        work: descriptor,
-        service: NovelContentService(acquired),
-        release: () {
-          unawaited(
-            acquired.close().catchError((Object error, StackTrace stackTrace) {
-              _log.error(
-                'cross-work database close failed workId=$normalizedWorkId',
-                error: error,
-                stackTrace: stackTrace,
+      return _leaseBuilder?.call(descriptor, acquired) ??
+          CrossWorkLease(
+            work: descriptor,
+            service: NovelContentService(acquired),
+            release: () {
+              unawaited(
+                acquired.close().catchError((
+                  Object error,
+                  StackTrace stackTrace,
+                ) {
+                  _log.error(
+                    'cross-work database close failed workId=$normalizedWorkId',
+                    error: error,
+                    stackTrace: stackTrace,
+                  );
+                }),
               );
-            }),
+            },
           );
-        },
-      );
     } catch (error, stackTrace) {
       if (database != null) {
         try {
@@ -478,7 +506,7 @@ mixin _AiToolManagerCrossWorkMixin
     final scope = _resolveCrossWorkScope([
       _parseStringArgument(input['path'], trim: true),
       _parseStringArgument(input['pattern'], trim: true),
-    ]);
+    ], global: _primaryContentService == null);
     if (scope.error != null) {
       return scope.error!;
     }
@@ -505,7 +533,7 @@ mixin _AiToolManagerCrossWorkMixin
     final scope = _resolveCrossWorkScope([
       _parseStringArgument(input['path'], trim: true),
       _parseStringArgument(input['glob'], trim: true),
-    ]);
+    ], global: _primaryContentService == null);
     if (scope.error != null) {
       return scope.error!;
     }
@@ -560,12 +588,19 @@ mixin _AiToolManagerCrossWorkMixin
         'Resource contracts are read-only.',
       );
     }
-    final currentWorkId = crossWorkAccess?.currentWorkId ?? workId;
+    final global = _primaryContentService == null;
+    final currentWorkId = global
+        ? null
+        : crossWorkAccess?.currentWorkId ?? workId;
+    const scopeKeys = ['path', 'glob'];
     String? targetWorkId;
-    for (final key in const ['path', 'glob']) {
+    for (final key in scopeKeys) {
       final value = _parseStringArgument(input[key], trim: true);
       final scope = _pathWorkScope(value);
       if (scope.ambiguous) {
+        if (allowCrossWorkMutation) {
+          return _workIdRequiredResult(global: global);
+        }
         return _crossWorkMutationDenied(
           toolName,
           value,
@@ -576,7 +611,12 @@ mixin _AiToolManagerCrossWorkMixin
       if (workId == null) {
         continue;
       }
-      if (currentWorkId == null || workId != currentWorkId) {
+      if (targetWorkId != null &&
+          workId != targetWorkId &&
+          allowCrossWorkMutation) {
+        return _conflictingWorkIdsResult();
+      }
+      if (!allowCrossWorkMutation && workId != currentWorkId) {
         return _crossWorkMutationDenied(
           toolName,
           value,
@@ -590,11 +630,10 @@ mixin _AiToolManagerCrossWorkMixin
       return _withCurrentResourceContext(toolName, () => run(input));
     }
 
-    final localWorkId = currentWorkId!;
     final localInput = Map<String, dynamic>.from(input);
-    for (final key in const ['path', 'glob']) {
+    for (final key in scopeKeys) {
       final value = _parseStringArgument(localInput[key], trim: true);
-      if (_pathWorkScope(value).workId == localWorkId) {
+      if (_pathWorkScope(value).workId == targetWorkId) {
         final target = key == 'path' ? parsed : parseAiToolPath(value);
         if (target.collection == 'works' &&
             (toolName != 'Replace' ||
@@ -602,8 +641,16 @@ mixin _AiToolManagerCrossWorkMixin
                 !target._isWorkMetadata)) {
           continue;
         }
-        localInput[key] = _stripWorkPrefix(value, localWorkId);
+        localInput[key] = _stripWorkPrefix(value, targetWorkId);
       }
+    }
+    if (targetWorkId != currentWorkId) {
+      return _withCrossWork(
+        targetWorkId,
+        toolName,
+        () => run(localInput),
+        mutation: true,
+      );
     }
     return _withCurrentResourceContext(
       toolName,
@@ -617,11 +664,14 @@ mixin _AiToolManagerCrossWorkMixin
     String operation,
     Future<Map<String, dynamic>> Function() run, {
     ParsedPath? resultTarget,
+    bool mutation = false,
   }) async {
     if (_crossWorkDisposed) {
       return _crossWorkDisposedResult(workId);
     }
-    if (workId == (crossWorkAccess?.currentWorkId ?? this.workId)) {
+    final hasPrimary = _primaryContentService != null;
+    if (hasPrimary &&
+        workId == (crossWorkAccess?.currentWorkId ?? this.workId)) {
       return _withCurrentResourceContext(
         operation,
         run,
@@ -634,10 +684,12 @@ mixin _AiToolManagerCrossWorkMixin
       return _crossWorkUnavailable('/works/$workId');
     }
 
-    final acquisition = _crossWorkAcquisitions.putIfAbsent(
-      workId,
-      () => _acquireCrossWork(access, workId),
-    );
+    final acquisition = hasPrimary
+        ? _crossWorkAcquisitions.putIfAbsent(
+            workId,
+            () => _acquireCrossWork(access, workId),
+          )
+        : _acquireCrossWork(access, workId);
     final _CrossWorkLeaseEntry entry;
     try {
       entry = await acquisition;
@@ -662,13 +714,18 @@ mixin _AiToolManagerCrossWorkMixin
       );
     }
 
-    if (_crossWorkDisposed) {
-      entry.lease.release();
-      return _crossWorkDisposedResult(workId);
-    }
-
     entry.inFlight += 1;
     try {
+      if (_crossWorkDisposed) {
+        return _crossWorkDisposedResult(workId);
+      }
+      if (mutation && entry.lease.workingOverlay == null) {
+        return _workAccessError(
+          workId,
+          'work_unavailable',
+          'Work editing is unavailable: $workId',
+        );
+      }
       final context = _ResourceCallContext(
         scope: _ResourceScope(
           currentWorkId: access.currentWorkId,
@@ -679,17 +736,29 @@ mixin _AiToolManagerCrossWorkMixin
         operation: operation,
         service: entry.lease.service,
         novelReader: entry.lease.novelReader,
+        workingOverlay: entry.lease.workingOverlay,
+        novelWriter: entry.lease.novelWriter,
+        createLocationCallback: entry.lease.createLocationCallback,
         executionContext: _currentToolExecutionContext,
+        productionStyleServiceBuilder:
+            entry.lease.productionStyleServiceBuilder,
       );
       final result = await runZoned(
         run,
         zoneValues: {_resourceCallContextZoneKey: context},
       );
+      final sessionId = context.executionContext?.sourceSessionId;
+      if (mutation &&
+          operation != 'Remove' &&
+          sessionId != null &&
+          toolResultIsSuccess(result)) {
+        await entry.lease.commitAiChanges?.call(sessionId);
+      }
       return _serializeCallResult(result, context, resultTarget: resultTarget);
     } finally {
       entry.inFlight -= 1;
-      if (_crossWorkDisposed && entry.inFlight == 0) {
-        entry.lease.release();
+      if ((!hasPrimary || _crossWorkDisposed) && entry.inFlight == 0) {
+        await entry.lease.release();
       }
     }
   }
@@ -700,6 +769,10 @@ mixin _AiToolManagerCrossWorkMixin
     bool absolutePaths = false,
     ParsedPath? resultTarget,
   }) async {
+    final service = _primaryContentService;
+    if (service == null) {
+      return _workIdRequiredResult(global: true);
+    }
     final kind = _ResourceWorkKind.parse(contentKind);
     final currentWorkId = crossWorkAccess?.currentWorkId ?? workId;
     if (kind == null) {
@@ -718,8 +791,11 @@ mixin _AiToolManagerCrossWorkMixin
         absolutePaths: absolutePaths,
       ),
       operation: operation,
-      service: _primaryContentService,
+      service: service,
       novelReader: _primaryNovelReader,
+      workingOverlay: _primaryWorkingOverlayService,
+      novelWriter: _primaryNovelWriter,
+      createLocationCallback: _primaryCreateLocationCallback,
       executionContext: _currentToolExecutionContext,
     );
     final result = await runZoned(
@@ -737,21 +813,21 @@ mixin _AiToolManagerCrossWorkMixin
   ) async {
     final lease = await access.acquire(workId);
     if (_crossWorkDisposed) {
-      lease.release();
+      await lease.release();
       throw const CrossWorkAccessException(
         'tool_manager_disposed',
         'Tool manager has been disposed.',
       );
     }
     if (lease.workId != workId) {
-      lease.release();
+      await lease.release();
       throw const CrossWorkAccessException(
         'work_unavailable',
         'The acquired content does not belong to the requested work.',
       );
     }
     if (_ResourceWorkKind.parse(lease.work.contentKind) == null) {
-      lease.release();
+      await lease.release();
       throw const CrossWorkAccessException(
         'unsupported_content_kind',
         'The target work has an unsupported content kind.',
@@ -769,9 +845,9 @@ mixin _AiToolManagerCrossWorkMixin
     _crossWorkAcquisitions.clear();
     for (final acquisition in acquisitions) {
       unawaited(
-        acquisition.then((entry) {
+        acquisition.then((entry) async {
           if (entry.inFlight == 0) {
-            entry.lease.release();
+            await entry.lease.release();
           }
         }, onError: (Object _, StackTrace _) {}),
       );
@@ -779,30 +855,33 @@ mixin _AiToolManagerCrossWorkMixin
   }
 }
 
-_CrossWorkScope _resolveCrossWorkScope(List<String> values) {
+_CrossWorkScope _resolveCrossWorkScope(
+  List<String> values, {
+  bool global = false,
+}) {
   String? resolvedWorkId;
   for (final value in values) {
     final scope = _pathWorkScope(value);
     if (scope.ambiguous) {
-      return _CrossWorkScope(error: _workIdRequiredResult());
+      return _CrossWorkScope(error: _workIdRequiredResult(global: global));
     }
     final workId = scope.workId;
     if (workId == null) {
       continue;
     }
     if (resolvedWorkId != null && resolvedWorkId != workId) {
-      return _CrossWorkScope(
-        error: {
-          'ok': false,
-          'error': 'A tool call can target only one work_id.',
-          'error_code': ToolErrorCode.invalid_argument.name,
-        },
-      );
+      return _CrossWorkScope(error: _conflictingWorkIdsResult());
     }
     resolvedWorkId = workId;
   }
   return _CrossWorkScope(workId: resolvedWorkId);
 }
+
+Map<String, dynamic> _conflictingWorkIdsResult() => {
+  'ok': false,
+  'error': 'A tool call can target only one work_id.',
+  'error_code': ToolErrorCode.invalid_argument.name,
+};
 
 _SinglePathWorkScope _pathWorkScope(String rawPath) {
   if (rawPath.trim().isEmpty) {
@@ -941,11 +1020,15 @@ String _prefixWorkPath(String path, String workId) {
   return '/works/$workId/$canonical';
 }
 
-Map<String, dynamic> _workIdRequiredResult() {
+Map<String, dynamic> _workIdRequiredResult({bool global = false}) {
   return {
     'ok': false,
-    'error': 'Choose one work_id before searching across works.',
-    'error_code': ToolErrorCode.invalid_argument.name,
+    'error': global
+        ? 'Choose one work_id before accessing work resources.'
+        : 'Choose one work_id before searching across works.',
+    'error_code': global
+        ? 'work_id_required'
+        : ToolErrorCode.invalid_argument.name,
     'hint': 'Read /works, then target /works/{work_id}/… in one work.',
   };
 }

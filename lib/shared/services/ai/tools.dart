@@ -76,6 +76,7 @@ import '../../models/screenplay_element.dart';
 import '../../models/screenplay_element_render.dart';
 import '../../models/subagent.dart';
 import '../../models/agent_skill.dart';
+import '../../models/agent_skill_reference.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/type_converters.dart' show SubjectPhotoListConverter;
 import '../novel_actions.dart';
@@ -3527,10 +3528,14 @@ typedef AiCanvasActivityReporter =
     FutureOr<void> Function(CanvasAiActivity activity);
 
 abstract class _AiToolManagerBase {
-  NovelContentService get _primaryContentService;
+  NovelContentService? get _primaryContentService;
+  WorkingOverlayService? get _primaryWorkingOverlayService;
   AiNovelReader? get _primaryNovelReader;
+  AiNovelWriter? get _primaryNovelWriter;
+  AiCreateLocationCallback? get _primaryCreateLocationCallback;
   NovelContentService get _contentService;
   CrossWorkAccess? get crossWorkAccess;
+  bool get allowCrossWorkMutation;
   NovelActionsService? get workCreationService;
   Future<List<AiProvider>> Function()? get providerReader;
   WorkingOverlayService get workingOverlayService;
@@ -3581,7 +3586,7 @@ abstract class _AiToolManagerBase {
   AiCanvasActivityReporter? get canvasActivityReporter;
 
   /// Callback for creating locations directly (bypasses working change patch).
-  AiCreateLocationCallback? createLocationCallback;
+  AiCreateLocationCallback? get createLocationCallback;
 
   _ResourceDefinition? _getCollectionSchema(String name) =>
       _toolResourceDefinition(name);
@@ -3842,11 +3847,12 @@ class AiToolManager extends _AiToolManagerBase
     implements AgentToolDispatcher, McpRunCommandHost {
   AiToolManager(
     this._primaryContentService, {
-    required this.workingOverlayService,
+    WorkingOverlayService? workingOverlayService,
     AiNovelReader? novelReader,
     this.crossWorkAccess,
+    this.allowCrossWorkMutation = false,
     this.providerReader,
-    this.novelWriter,
+    AiNovelWriter? novelWriter,
     this.onToolCallRequested,
     this.onToolStarted,
     this.onToolFinished,
@@ -3875,26 +3881,38 @@ class AiToolManager extends _AiToolManagerBase
     this.workId,
     this.currentSeasonId,
     this.currentEpisodeId,
-  }) : _primaryNovelReader = novelReader {
+  }) : _primaryNovelReader = novelReader,
+       _primaryNovelWriter = novelWriter,
+       _primaryWorkingOverlayService = workingOverlayService,
+       _primaryCreateLocationCallback = createLocationCallback {
+    assert(_primaryContentService == null || workingOverlayService != null);
     _validateResourceDefinitions(_resourceDefinitions);
-    this.createLocationCallback = createLocationCallback;
   }
 
   @override
   NovelContentService get _contentService =>
-      _currentResourceCallContext?.service ?? _primaryContentService;
+      (_currentResourceCallContext?.service ?? _primaryContentService)!;
 
   @override
-  final NovelContentService _primaryContentService;
+  final NovelContentService? _primaryContentService;
 
   @override
   final CrossWorkAccess? crossWorkAccess;
 
   @override
+  final bool allowCrossWorkMutation;
+
+  @override
   final Future<List<AiProvider>> Function()? providerReader;
 
   @override
-  final WorkingOverlayService workingOverlayService;
+  WorkingOverlayService get workingOverlayService =>
+      (_currentResourceCallContext == null
+      ? _primaryWorkingOverlayService
+      : _currentResourceCallContext!.workingOverlay)!;
+
+  @override
+  final WorkingOverlayService? _primaryWorkingOverlayService;
 
   @override
   final String? sessionId;
@@ -3923,7 +3941,25 @@ class AiToolManager extends _AiToolManagerBase
   final AiNovelReader? _primaryNovelReader;
 
   @override
-  final AiNovelWriter? novelWriter;
+  AiNovelWriter? get novelWriter => _currentResourceCallContext == null
+      ? _primaryNovelWriter
+      : _currentResourceCallContext!.novelWriter;
+
+  @override
+  final AiNovelWriter? _primaryNovelWriter;
+
+  @override
+  AiCreateLocationCallback? get createLocationCallback =>
+      _currentResourceCallContext == null
+      ? _primaryCreateLocationCallback
+      : _currentResourceCallContext!.createLocationCallback;
+
+  @override
+  AiCreateLocationCallback? _primaryCreateLocationCallback;
+
+  set createLocationCallback(AiCreateLocationCallback? callback) {
+    _primaryCreateLocationCallback = callback;
+  }
 
   @override
   NovelActionsService? workCreationService;
@@ -4603,7 +4639,8 @@ class AiToolManager extends _AiToolManagerBase
       _parseStringArgument(input['path'], trim: true),
       schemaLookup: _getCollectionSchema,
     );
-    if ((parsed.isCrossWork &&
+    if (_primaryContentService == null ||
+        (parsed.isCrossWork &&
             parsed.workId != (crossWorkAccess?.currentWorkId ?? workId)) ||
         parsed.isWorksListing) {
       return (parsed.displayPath, null, null);
@@ -4695,7 +4732,8 @@ class AiToolManager extends _AiToolManagerBase
     final parsed = _parseEditPath(
       _parseStringArgument(input['path'], trim: true),
     );
-    if (_prepareEditTarget(parsed) != null ||
+    if (_primaryContentService == null ||
+        _prepareEditTarget(parsed) != null ||
         (parsed.isCrossWork &&
             parsed.workId != (crossWorkAccess?.currentWorkId ?? workId)) ||
         parsed.isWorksListing) {

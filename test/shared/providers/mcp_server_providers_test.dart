@@ -1,0 +1,185 @@
+// 职责: 验证应用容器的 MCP 设置订阅、启停和作品删除协调。
+// 关联文件:
+//   lib/shared/providers/mcp_server_providers.dart
+//   lib/shared/providers/novel_providers.dart
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mcp_dart/mcp_dart.dart' as sdk;
+import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/mcp_server/runtime_state.dart';
+import 'package:reveric/shared/models/novel_agent_skill.dart';
+import 'package:reveric/shared/providers/mcp_server_providers.dart';
+import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/services/agent_skill_file_store.dart';
+import 'package:reveric/shared/services/ai/tools.dart'
+    show CrossWorkAccessException;
+import 'package:reveric/shared/utils/storage_paths.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('persisted settings start and stop the desktop listener', () async {
+    final database = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(database),
+        appSettingsDatabaseProvider.overrideWithValue(database),
+      ],
+    );
+    addTearDown(container.dispose);
+    final temporary = await Directory.systemTemp.createTemp(
+      'reveric_mcp_settings_',
+    );
+    addTearDown(() => temporary.delete(recursive: true));
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => temporary.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await AgentSkillFileStore(() async => temporary).migrateLegacy(database);
+
+    final service = container.read(mcpServerServiceProvider)!;
+    addTearDown(service.close);
+    final write = container.read(mcpServerSettingsWriterProvider);
+    final settingsSubscription = container.listen(
+      mcpServerSettingsProvider,
+      (_, _) {},
+    );
+    addTearDown(settingsSubscription.close);
+    expect(
+      (await container.read(mcpServerSettingsProvider.future)).enabled,
+      isFalse,
+    );
+    expect(() => write(port: 1023), throwsRangeError);
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = socket.port;
+    await socket.close();
+
+    final running = service.states.firstWhere(
+      (state) => state.status == McpServerStatus.running,
+    );
+    await Future.wait([write(port: port), write(enabled: true)]);
+    expect(
+      (await running.timeout(const Duration(seconds: 10))).boundPort,
+      port,
+    );
+    expect(
+      await database.appSettingsDao.get('mcp_server_settings'),
+      contains('"enabled":true'),
+    );
+
+    final previousHttpOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = previousHttpOverrides);
+    final client = sdk.McpClient(
+      const sdk.Implementation(name: 'skill-fixture', version: '1.0.0'),
+    );
+    addTearDown(client.close);
+    await client.connect(
+      sdk.StreamableHttpClientTransport(Uri.parse(service.state.endpointUrl!)),
+    );
+    const skillName = '故事连续性维护';
+    Future<sdk.CallToolResult> callSkill([String? path]) => client.callTool(
+      sdk.CallToolRequest(
+        name: 'AgentSkill',
+        arguments: {'name': skillName, 'path': ?path},
+      ),
+    );
+    final skill = await callSkill();
+    expect(skill.isError, isFalse);
+    expect(
+      skill.structuredContent?['content'],
+      contains('references/novel.md'),
+    );
+    expect(skill.structuredContent?['content'], isNot(contains('# 小说事实提取')));
+    final attachment = await callSkill('references/novel.md');
+    expect(attachment.isError, isFalse);
+    expect(attachment.structuredContent?['content'], startsWith('# 小说事实提取'));
+    expect(
+      (await callSkill(
+        'references/absent.md',
+      )).structuredContent?['error_code'],
+      'not_found',
+    );
+    expect(
+      (await callSkill(
+        'references/../SKILL.md',
+      )).structuredContent?['error_code'],
+      'invalid_argument',
+    );
+    final installed = container.read(installedAgentSkillsProvider.notifier);
+    final override = await installed.install(
+      const InstallSkillInput(
+        sourceKind: AgentSkillSourceKind.novelLocal,
+        name: skillName,
+        description: 'Fixture override for the bundled skill',
+        prompt: 'Fixture instructions',
+      ),
+    );
+    await installed.toggleEnabled(override.id);
+    expect((await callSkill()).isError, isTrue);
+    expect((await callSkill('references/novel.md')).isError, isTrue);
+    await client.close();
+
+    final stopped = service.states.firstWhere(
+      (state) => state.status == McpServerStatus.stopped,
+    );
+    await write(enabled: false);
+    await stopped.timeout(const Duration(seconds: 10));
+    expect(service.state.endpointUrl, isNull);
+  });
+
+  test(
+    'novel deletion drains its MCP lease before closing its database',
+    () async {
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(database),
+          appSettingsDatabaseProvider.overrideWithValue(database),
+        ],
+      );
+      addTearDown(container.dispose);
+      final temporary = await Directory.systemTemp.createTemp(
+        'reveric_mcp_delete_work_',
+      );
+      addTearDown(() => temporary.delete(recursive: true));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => temporary.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await RevericPaths.initialize();
+
+      final access = container.read(mcpServerServiceProvider)!.workAccess;
+      final actions = container.read(novelActionsProvider);
+      final workId = await actions.createNovel(
+        title: 'A temporary work',
+        description: '',
+      );
+      final novel = (await database.novelDao.get(workId))!;
+      final borrow = await access.acquire(workId);
+      final pending = actions.deleteNovel(novel);
+      try {
+        await expectLater(
+          access.acquire(workId),
+          throwsA(isA<CrossWorkAccessException>()),
+        );
+        expect(await database.novelDao.get(workId), isNotNull);
+      } finally {
+        await borrow.release();
+        await pending;
+      }
+      expect(await database.novelDao.get(workId), isNull);
+      expect(await database.novelDao.getDeleted(workId), isNotNull);
+    },
+  );
+}

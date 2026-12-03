@@ -14,6 +14,17 @@ void main() {
       expect(collectionFromToolPath('/.agents/rules/foo'), 'agents_rules');
       expect(collectionFromToolPath('/'), isNull);
     });
+
+    test('reads the collection under a work prefix', () {
+      expect(collectionFromToolPath('/works/nov_8HZQNB/chapters'), 'chapters');
+      expect(
+        collectionFromToolPath('/works/nov_8HZQNB/chapters/chp_TDHQT0/title'),
+        'chapters',
+      );
+      expect(collectionFromToolPath('/works'), 'works');
+      expect(collectionFromToolPath('/works/nov_8HZQNB'), 'works');
+      expect(collectionFromToolPath('/works/nov_8HZQNB/description'), 'works');
+    });
   });
 
   group('inferEnumField', () {
@@ -68,6 +79,15 @@ void main() {
       );
       expect(normalized['error_code'], 'not_found');
       expect(normalized['collection'], 'outlines');
+    });
+
+    test('keeps a nested collection after the work prefix is applied', () {
+      final normalized = normalizeToolFailureResult({
+        'error': 'Missing title in fields.',
+        'error_code': ToolErrorCode.invalid_argument.name,
+        'path': '/works/nov_8HZQNB/chapters',
+      });
+      expect(normalized['collection'], 'chapters');
     });
 
     test(

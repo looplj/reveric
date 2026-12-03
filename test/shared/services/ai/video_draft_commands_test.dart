@@ -528,8 +528,13 @@ void main() {
     final read = await readTask(id);
     expect(read['can_complete_draft'], false);
     expect(read['draft_completion_blocked_reason'], 'draft_expired');
+    final runId = receipt['run_id'] as String;
+    final terminal = registry.changes.firstWhere(
+      (record) => record.runId == runId && record.terminal,
+    );
     await approvals.resolve(approval, allow: true);
-    final done = await operations.wait(receipt['run_id'] as String, context);
+    await terminal;
+    final done = await operations.wait(runId, context);
     expect(done['result']['error_code'], 'draft_expired', reason: '$done');
     expect(
       (await generate({'draft_task_id': id}))['error_code'],

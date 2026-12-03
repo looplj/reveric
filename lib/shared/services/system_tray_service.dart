@@ -30,6 +30,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'single_instance_service.dart';
 import '../../desktop/widgets/novel_form_dialog.dart';
 import '../providers/novel_providers.dart';
+import '../providers/mcp_server_providers.dart';
 import '../../desktop/pages/workspace_editor_page.dart';
 import '../components/reveric_dialog.dart';
 import '../components/reveric_button.dart';
@@ -382,11 +383,30 @@ class SystemTrayService {
       );
 
       var cleanupFailed = false;
+      var mcpStopped = true;
+      Future<void> stopMcpServer() async {
+        final context = navigatorKey.currentState?.context;
+        if (context == null) {
+          return;
+        }
+        final container = ProviderScope.containerOf(context, listen: false);
+        final service = container.exists(mcpServerServiceProvider)
+            ? container.read(mcpServerServiceProvider)
+            : null;
+        if (service == null) {
+          return;
+        }
+        mcpStopped = false;
+        await service.close();
+        mcpStopped = true;
+      }
+
       final cleanupError = await stage(
         'cleanup',
         2800,
-        () => Future.wait<void>(
-          List<Future<bool> Function()>.of(_exitGuards.reversed).map((
+        () => Future.wait<void>([
+          stopMcpServer(),
+          ...List<Future<bool> Function()>.of(_exitGuards.reversed).map((
             guard,
           ) async {
             try {
@@ -405,33 +425,42 @@ class SystemTrayService {
               );
             }
           }),
-        ),
+        ]),
       );
 
+      // A timed-out MCP write can still be using both databases. Let the
+      // process exit deadline take over without force-closing its connection.
+      final canCloseDatabases = mcpStopped;
       CrashSentinel.markActiveExitProgressSync(
         source: 'tray',
         phase: 'closing_content_databases',
       );
-      final contentError = await stage(
-        'close_content_databases',
-        400,
-        closeContentDatabases ??
-            NovelContentDatabase.closeAllCachedForProcessExit,
-        errorMessage: '[DB] table=novel_content_databases operation=CLOSE_ALL',
-      );
+      final contentError = canCloseDatabases
+          ? await stage(
+              'close_content_databases',
+              400,
+              closeContentDatabases ??
+                  NovelContentDatabase.closeAllCachedForProcessExit,
+              errorMessage:
+                  '[DB] table=novel_content_databases operation=CLOSE_ALL',
+            )
+          : null;
       CrashSentinel.markActiveExitProgressSync(
         source: 'tray',
         phase: 'closing_app_database',
       );
-      final appError = await stage(
-        'close_app_database',
-        400,
-        closeAppDatabase ?? AppDatabase.closeCachedForProcessExit,
-        errorMessage:
-            '[DB] table=app_database operation=CLOSE_FOR_PROCESS_EXIT',
-      );
+      final appError = canCloseDatabases
+          ? await stage(
+              'close_app_database',
+              400,
+              closeAppDatabase ?? AppDatabase.closeCachedForProcessExit,
+              errorMessage:
+                  '[DB] table=app_database operation=CLOSE_FOR_PROCESS_EXIT',
+            )
+          : null;
 
       dataCleanupSucceeded =
+          canCloseDatabases &&
           cleanupError == null &&
           !cleanupFailed &&
           contentError == null &&

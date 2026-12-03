@@ -58,7 +58,7 @@ void main() {
         ),
       );
       expect(rendered, contains('SuggestNextAction'));
-      expect(rendered, contains('在画布中只给 `kind=prompt` 建议'));
+      expect(rendered, contains('当前画布的后续制作任务用 `kind=prompt` 建议'));
       expect(rendered, isNot(contains('feature=ai_council')));
     });
     test('调用时机写在 orchestrator.md，不写进工具描述', () {

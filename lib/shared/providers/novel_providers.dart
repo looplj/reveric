@@ -26,6 +26,7 @@ import '../services/working_overlay.dart';
 import '../services/working_change_summary.dart';
 import 'production_media.dart' show mediaLibraryServiceProvider;
 import 'ai_providers.dart' show AiChatCancelSource, aiChatRuntimeProvider;
+import 'mcp_server_providers.dart' show mcpServerServiceProvider;
 
 part 'novel_providers.g.dart';
 
@@ -99,6 +100,12 @@ NovelActionsService novelActions(Ref ref) {
   return NovelActionsService(
     database,
     imageLibraryService: ref.watch(imageLibraryServiceProvider),
+    aroundDeleteNovel: (novelId, delete) {
+      final server = container.exists(mcpServerServiceProvider)
+          ? container.read(mcpServerServiceProvider)
+          : null;
+      return server?.workAccess.whileWorkClosed(novelId, delete) ?? delete();
+    },
 
     onBeforeDeleteContentDatabase: (novelId, databasePath) async {
       // 包含已隐藏和子会话：仍在收尾的执行体也不能访问即将关闭的内容库。

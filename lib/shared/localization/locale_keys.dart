@@ -4295,6 +4295,36 @@ abstract final class LocaleKeys {
   static const settingsMcpExposure = 'settings.mcp_exposure';
   static const settingsMcpDeferred = 'settings.mcp_deferred';
   static const settingsMcpDirect = 'settings.mcp_direct';
+  static const settingsMcpServerTitle = 'settings.mcp_server_title';
+  static const settingsMcpServerDescription = 'settings.mcp_server_description';
+  static const settingsMcpServerEnabled = 'settings.mcp_server_enabled';
+  static const settingsMcpServerLan = 'settings.mcp_server_lan';
+  static const settingsMcpServerLanDescription =
+      'settings.mcp_server_lan_description';
+  static const settingsMcpServerLanUnavailable =
+      'settings.mcp_server_lan_unavailable';
+  static const settingsMcpServerLocalTarget =
+      'settings.mcp_server_local_target';
+  static const settingsMcpServerLanTarget = 'settings.mcp_server_lan_target';
+  static const settingsMcpServerPort = 'settings.mcp_server_port';
+  static const settingsMcpServerPortRange = 'settings.mcp_server_port_range';
+  static const settingsMcpServerStopped = 'settings.mcp_server_stopped';
+  static const settingsMcpServerStarting = 'settings.mcp_server_starting';
+  static const settingsMcpServerRunning = 'settings.mcp_server_running';
+  static const settingsMcpServerStartFailed =
+      'settings.mcp_server_start_failed';
+  static const settingsMcpServerConnections = 'settings.mcp_server_connections';
+  static const settingsMcpServerCopyUrl = 'settings.mcp_server_copy_url';
+  static const settingsMcpServerClientConfiguration =
+      'settings.mcp_server_client_configuration';
+  static const settingsMcpServerCopyConfiguration =
+      'settings.mcp_server_copy_configuration';
+  static const settingsMcpServerCodexGuide = 'settings.mcp_server_codex_guide';
+  static const settingsMcpServerClaudeCodeGuide =
+      'settings.mcp_server_claude_code_guide';
+  static const settingsMcpServerCursorGuide =
+      'settings.mcp_server_cursor_guide';
+  static const settingsMcpServerJsonGuide = 'settings.mcp_server_json_guide';
   static const settingsMcpEnabled = 'settings.mcp_enabled';
   static const settingsMcpConnectTimeout = 'settings.mcp_connect_timeout';
   static const settingsMcpCallTimeout = 'settings.mcp_call_timeout';

@@ -1164,6 +1164,91 @@ void main() {
       expect(access.acquireCount, 0);
     });
 
+    test(
+      'global tools require work scope and borrow the target for each call',
+      () async {
+        final actions = NovelActionsService(appDatabase);
+        Map<String, dynamic>? writtenMetadata;
+        final globalAccess = _FakeCrossWorkAccess(
+          targetService,
+          currentWorkId: null,
+          overlay: WorkingOverlayService(
+            targetDatabase,
+            targetService,
+            novelActionsService: actions,
+          ),
+          writer: (fields) async {
+            writtenMetadata = fields;
+          },
+        );
+        final global = AiToolManager(
+          null,
+          allowCrossWorkMutation: true,
+          crossWorkAccess: globalAccess,
+        )..registerAllTools();
+        addTearDown(global.dispose);
+        Future<Map<String, dynamic>> call(
+          String name,
+          Map<String, dynamic> input,
+        ) => global.executeTool(name: name, input: input);
+
+        for (final path in ['/', '/_schema', '/works']) {
+          expect((await call('Read', {'path': path}))['ok'], isTrue);
+        }
+        for (final (name, input) in <(String, Map<String, dynamic>)>[
+          ('Read', {'path': 'chapters'}),
+          ('Glob', {'pattern': 'chapters/*'}),
+          ('Grep', {'pattern': '第一行'}),
+          ('GraphSearch', {'start_entity_id': 'character_current'}),
+          ('Create', {'path': 'chapters'}),
+          ('Write', {'path': 'chapters/$targetChapterId/title'}),
+          ('Edit', {'path': 'chapters/$targetChapterId/content'}),
+          ('Replace', {'pattern': '第一行', 'glob': 'chapters/*/content'}),
+          ('Remove', {'path': 'chapters/$targetChapterId'}),
+        ]) {
+          expect(
+            (await call(name, input))['error_code'],
+            'work_id_required',
+            reason: name,
+          );
+        }
+        expect(globalAccess.acquireCount, 0);
+
+        const workPath = '/works/work_target';
+        final chapterPath = '$workPath/chapters/$targetChapterId';
+        final edited = await call('Edit', {
+          'path': '$chapterPath/content',
+          'old_text': '第一行',
+          'new_text': '修改后的第一行',
+        });
+        expect(edited['ok'], isTrue, reason: '$edited');
+        expect(edited['path'], '$chapterPath/content');
+        expect(globalAccess.releaseCount, 1);
+        final readBack = await call('Read', {'path': '$chapterPath/content'});
+        expect(readBack['value'], startsWith('修改后的第一行'));
+        final wrote = await call('Write', {
+          'path': workPath,
+          'fields': {'title': '新标题'},
+        });
+        expect(wrote['ok'], isTrue, reason: '$wrote');
+        expect(writtenMetadata, {'title': '新标题'});
+        final replaced = await call('Replace', {
+          'pattern': '跨作品线索',
+          'replacement': '新线索',
+          'glob': '$workPath/chapters/*/content',
+        });
+        expect(replaced['matched_fields'], 1, reason: '$replaced');
+        final created = await call('Create', {
+          'path': '$workPath/chapters',
+          'fields': {'title': '目标作品新章'},
+        });
+        expect(created['ok'], isTrue, reason: '$created');
+        expect(created['path'], startsWith('$workPath/chapters/'));
+        expect((await call('Remove', {'path': created['path']}))['ok'], isTrue);
+        expect(globalAccess.acquireCount, globalAccess.releaseCount);
+      },
+    );
+
     test('all mutating tools reject works scope before reading', () async {
       final cases = <(String, Map<String, dynamic>)>[
         (
@@ -1754,10 +1839,18 @@ void main() {
 }
 
 class _FakeCrossWorkAccess implements CrossWorkAccess {
-  _FakeCrossWorkAccess(this.targetService, {this.acquireGate});
+  _FakeCrossWorkAccess(
+    this.targetService, {
+    this.acquireGate,
+    this.currentWorkId = 'work_current',
+    this.overlay,
+    this.writer,
+  });
 
   final NovelContentService targetService;
   final Completer<void>? acquireGate;
+  final WorkingOverlayService? overlay;
+  final AiNovelWriter? writer;
   int acquireCount = 0;
   int releaseCount = 0;
   String contentKind = contentKindNovel;
@@ -1765,7 +1858,7 @@ class _FakeCrossWorkAccess implements CrossWorkAccess {
   Object? acquireFailure;
 
   @override
-  String get currentWorkId => 'work_current';
+  final String? currentWorkId;
 
   CrossWorkDescriptor get descriptor => CrossWorkDescriptor(
     workId: 'work_target',
@@ -1801,6 +1894,8 @@ class _FakeCrossWorkAccess implements CrossWorkAccess {
     return CrossWorkLease(
       work: descriptor,
       service: targetService,
+      workingOverlay: overlay,
+      novelWriter: writer,
       release: () {
         releaseCount += 1;
       },

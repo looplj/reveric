@@ -1489,6 +1489,22 @@ void main() {
         );
         expect(toolRowTarget(context, skillBlock, null), '章节规划');
         expect(toolHeaderSubtitle(context, skillBlock, null), '使用技能 章节规划');
+        expect(localizedToolCallTitle(context, skillBlock), '使用技能');
+
+        const referenceBlock = AiToolCallBlock(
+          id: 'skill-reference',
+          callId: 'call_skill_reference',
+          toolName: 'AgentSkill',
+          arguments: {'name': 'ksr', 'path': 'references/forms.md'},
+          status: AiToolCallStatus.success,
+        );
+        expect(localizedToolCallTitle(context, referenceBlock), '读取附件');
+        expect(toolActionVerb(context, referenceBlock), '读取附件');
+        expect(toolRowTarget(context, referenceBlock, null), 'forms.md');
+        expect(
+          toolHeaderSubtitle(context, referenceBlock, null),
+          '读取附件 forms.md',
+        );
       }),
     );
     await tester.pumpAndSettle();

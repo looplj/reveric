@@ -174,7 +174,7 @@ void main() {
         MediaLibraryService(app, MediaService(FfmpegRunner()), root),
         'work',
       );
-      final content = NovelContentService(db);
+      final content = NovelContentService(db).forNovel('work');
       sessions = EditingSessions();
       operations = ToolOperationManager(
         ownerSessionId: 'session',
@@ -197,7 +197,7 @@ void main() {
           db,
           content,
           novelActionsService: NovelActionsService(app),
-        ),
+        ).forNovel('work'),
         novelReader: () async => {
           'title': 'Canvas',
           'author_name': 'Tester',

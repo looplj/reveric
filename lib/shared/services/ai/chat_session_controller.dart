@@ -31,7 +31,6 @@ import '../../logger/app_logger.dart';
 import '../../models/ai_chat_models.dart';
 import '../../models/ai_provider.dart';
 import '../../models/agent_skill.dart';
-import '../../models/agent_skill_reference.dart';
 import '../../models/novel_agent_skill.dart';
 import '../../providers/novel_agent_skill_providers.dart';
 import '../../models/content_kind.dart';
@@ -2331,10 +2330,7 @@ class ChatSessionController {
       blockName,
       instructions: skill.prompt,
       skillRoot: skill.skillRoot,
-      references: [
-        for (final ref in skill.references)
-          AgentSkillReferenceDescriptor(path: ref.path),
-      ],
+      references: skill.references,
     );
     return "<system-remind type='slash_skill_load' skill-name='$escapedName'>"
         '用户通过 slash 命令主动加载了技能「$escapedName」，以下是其完整指令，'

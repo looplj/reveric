@@ -3,15 +3,16 @@
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/chat/chat_message_parts.dart
 //   lib/shared/widgets/ai/thinking_card.dart
+// 遵循的 Rules:
+//   .agents/rules/flutter-workarounds.md
 import 'package:material_ui/material_ui.dart';
 
 /// [SelectionArea] 的安全封装。
 ///
-/// Flutter 框架的 SelectableRegion 在选区内内容持续变更时会索引失稳，
-/// 抛 ConcurrentModificationError / RangeError（flutter/flutter#111821，
-/// 2022 年起仍未修复）。将 [selectable] 置为 false 时改用
-/// [SelectionContainer.disabled]，让流式增长的文本不注册选区，
-/// 内容稳定后再恢复可选。
+/// 流式内容增长时将 [selectable] 置为 false，通过 [SelectionContainer.disabled]
+/// 避免选区元素在遍历期间变化，内容稳定后再恢复选择。
+/// 见 .agents/rules/flutter-workarounds.md 和相关问题
+/// https://github.com/flutter/flutter/issues/111821。
 class StableSelectionArea extends StatelessWidget {
   const StableSelectionArea({
     super.key,

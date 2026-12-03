@@ -24,6 +24,8 @@ void main() {
   test('only explorer changes actual generic subagent Host permissions', () {
     final previous = {
       'Run',
+      bashToolName,
+      powerShellToolName,
       'Read',
       'Glob',
       'Grep',

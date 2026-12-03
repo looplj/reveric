@@ -5,6 +5,7 @@
 //   lib/desktop/widgets/agent_management/page_dialog.dart
 //   lib/shared/widgets/settings/mcp/section.dart
 //   lib/shared/widgets/settings/mcp/server_editor.dart
+//   lib/shared/widgets/settings/mcp/server_section.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
@@ -18,6 +19,7 @@ import '../../../shared/models/mcp/config.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/settings/mcp/section.dart';
 import '../../../shared/widgets/settings/mcp/server_editor.dart';
+import '../../../shared/widgets/settings/mcp/server_section.dart';
 import 'home_management_cards.dart';
 import 'page_dialog.dart';
 
@@ -67,6 +69,7 @@ class McpServersRegion extends HookWidget {
     final target = editing.value;
     if (target == null) {
       return McpSettingsSection(
+        leadingSection: const McpServerSection(),
         onEdit: (config) => editing.value = (config: config),
       );
     }

@@ -74,7 +74,10 @@ String toolActionVerb(BuildContext context, AiToolCallBlock block) {
     'GenerateAvatar' => LocaleKeys.toolActionGeneratingAvatar,
     'GeneratePhoto' => LocaleKeys.toolActionGeneratingPhoto,
     'TodoWrite' => LocaleKeys.toolActionUpdatingTasks,
-    'AgentSkill' => LocaleKeys.toolActionLoadingSkill,
+    'AgentSkill' =>
+      agentSkillReferencePathFromInput(block.arguments) == null
+          ? LocaleKeys.toolActionLoadingSkill
+          : LocaleKeys.toolRunAgentSkillsReferenceGet,
     'ForkAgent' => LocaleKeys.toolActionForkingAgent,
     'Run' => _runActionVerbKey(ParsedRunCommand.fromBlock(block)),
     _ => null,
@@ -91,6 +94,13 @@ String toolActionVerb(BuildContext context, AiToolCallBlock block) {
 String localizedToolCallTitle(BuildContext context, AiToolCallBlock block) {
   if (isPluginToolBlock(block)) {
     return pluginToolTitle(context, block);
+  }
+  if (block.toolName == 'AgentSkill') {
+    return context.t(
+      agentSkillReferencePathFromInput(block.arguments) == null
+          ? LocaleKeys.toolNameSkill
+          : LocaleKeys.toolRunAgentSkillsReferenceGet,
+    );
   }
   if (block.toolName != 'Run') {
     return localizedToolName(context, block.toolName);
@@ -573,6 +583,10 @@ String? toolHeaderSubtitle(
     case 'ForkAgent':
       return verb;
     case 'AgentSkill':
+      final referencePath = agentSkillReferencePathFromInput(block.arguments);
+      if (referencePath != null) {
+        return '$verb ${agentSkillReferenceDisplayPath(referencePath)}';
+      }
       final skillName = agentSkillNameFromInput(block.arguments);
       if (skillName.isNotEmpty) {
         return '$verb $skillName';
@@ -751,6 +765,10 @@ String? toolRowTarget(
       if (outlineTitle.isNotEmpty) return outlineTitle;
       return null;
     case 'AgentSkill':
+      final referencePath = agentSkillReferencePathFromInput(block.arguments);
+      if (referencePath != null) {
+        return agentSkillReferenceDisplayPath(referencePath);
+      }
       final skillName = agentSkillNameFromInput(block.arguments);
       if (skillName.isNotEmpty) {
         return skillName;

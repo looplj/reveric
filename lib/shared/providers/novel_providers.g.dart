@@ -532,7 +532,7 @@ final class NovelActionsProvider
   }
 }
 
-String _$novelActionsHash() => r'dd478a9a9a9b1984a51cc9d44941d8afef3e9c27';
+String _$novelActionsHash() => r'92bc12b7e86c1baf80754a2277820f1d486358ab';
 
 @ProviderFor(novelContentDatabase)
 final novelContentDatabaseProvider = NovelContentDatabaseFamily._();

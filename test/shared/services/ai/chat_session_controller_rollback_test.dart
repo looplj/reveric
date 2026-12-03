@@ -33,11 +33,13 @@ import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
+import 'package:reveric/shared/models/novel_agent_skill.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/models/subagent.dart';
-import 'package:reveric/shared/providers/agent_skill_providers.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/providers/novel_agent_skill_providers.dart'
+    show InstalledAgentSkillsNotifier, installedAgentSkillsProvider;
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
@@ -96,6 +98,11 @@ class _FailingHistoryPersistence extends AiSessionPersistenceService {
 class _EmptyGlobalSubAgents extends GlobalSubAgents {
   @override
   Future<List<SubAgent>> build() async => const [];
+}
+
+class _EmptyInstalledSkills extends InstalledAgentSkillsNotifier {
+  @override
+  Future<List<NovelAgentSkillModel>> build() async => const [];
 }
 
 class _InFlightToolFixture {
@@ -2646,7 +2653,7 @@ void main() {
           novelContentDatabaseProvider(
             databasePath,
           ).overrideWithValue(fixture.novelDb),
-          agentSkillAppDatabaseProvider.overrideWithValue(fixture.appDb),
+          installedAgentSkillsProvider.overrideWith(_EmptyInstalledSkills.new),
           todoDaoProvider.overrideWith((ref) => TodoDao(fixture.appDb)),
           aiSettingsProvider.overrideWithValue(
             AiSettings(providers: [provider]),

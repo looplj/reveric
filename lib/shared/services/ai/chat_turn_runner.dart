@@ -55,7 +55,6 @@ import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import '../../models/map_studio_nav.dart' show mapTopLevelWorldOf;
 import '../../models/agent_skill.dart';
-import '../../models/agent_skill_reference.dart';
 import '../../models/ai_chat_models.dart';
 import '../../models/ai_run_failure.dart';
 import '../../models/novel_agent_skill.dart';
@@ -870,10 +869,7 @@ class ChatTurnRunner {
         return AgentSkillLoadResult(
           instructions: skill.prompt,
           skillRoot: skill.skillRoot,
-          references: [
-            for (final ref in skill.references)
-              AgentSkillReferenceDescriptor(path: ref.path),
-          ],
+          references: skill.references,
         );
       }
       // Bundled Control Skills fallback：仅对 bundledControlCallNames 中的固定
@@ -890,10 +886,7 @@ class ChatTurnRunner {
         }
         return AgentSkillLoadResult(
           instructions: bundled.prompt,
-          references: [
-            for (final reference in bundled.references)
-              AgentSkillReferenceDescriptor(path: reference.path),
-          ],
+          references: bundled.references,
         );
       }
       return null;

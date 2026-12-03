@@ -24,6 +24,24 @@ String agentSkillNameFromInput(Map<String, dynamic> input) {
   return '';
 }
 
+/// AgentSkill 的 `path` 表示读取该技能的参考附件。省略时加载技能正文。
+String? agentSkillReferencePathFromInput(Map<String, dynamic> input) {
+  final value = input['path']?.toString().trim().replaceAll('\\', '/') ?? '';
+  if (value.isEmpty) {
+    return null;
+  }
+  return value;
+}
+
+/// 活动行上的附件名。去掉固定的 `references/` 前缀。
+String agentSkillReferenceDisplayPath(String path) {
+  const prefix = '${AgentSkillReferences.relativeDir}/';
+  if (path.startsWith(prefix) && path.length > prefix.length) {
+    return path.substring(prefix.length);
+  }
+  return path;
+}
+
 /// 技能全量模型
 class SkillDefinition {
   const SkillDefinition({
@@ -100,7 +118,7 @@ class SkillDraft {
   final bool enabled;
 }
 
-/// AgentSkill 工具加载结果（instructions + references 清单）。
+/// AgentSkill 工具加载结果（instructions + references 附件）。
 class AgentSkillLoadResult {
   const AgentSkillLoadResult({
     required this.instructions,
@@ -110,7 +128,7 @@ class AgentSkillLoadResult {
 
   final String instructions;
   final String? skillRoot;
-  final List<AgentSkillReferenceDescriptor> references;
+  final List<AgentSkillReferenceFile> references;
 }
 
 /// 把技能完整指令包成模型识别的 `<agent_skill>` 块。
@@ -118,13 +136,13 @@ class AgentSkillLoadResult {
 /// AgentSkill 工具（模型自行加载）与 slash「直接加载」共用同一封套，
 /// 从而触发模型的同名去重规则（上下文已有同名块则禁止重复加载）。
 ///
-/// [references] 非空时附带 `<skill_resources>`，只给出一次
-/// `Run agent-skills reference-list` 目录发现命令，不预读路径或正文。
+/// [references] 非空时附带 `<skill_resources>`，提示按正文提到的路径通过
+/// `AgentSkill(name, path)` 按需读取附件，不展开附件路径列表也不预读正文。
 String buildAgentSkillBlock(
   String name, {
   required String instructions,
   String? skillRoot,
-  List<AgentSkillReferenceDescriptor> references = const [],
+  List<AgentSkillReferenceFile> references = const [],
 }) {
   final buffer = StringBuffer();
   buffer.writeln('<agent_skill>');
@@ -142,25 +160,12 @@ String buildAgentSkillBlock(
   buffer.writeln(instructions.trim());
   buffer.writeln('  </instructions>');
   if (references.isNotEmpty) {
-    buffer.writeln('  <skill_resources>');
+    buffer.writeln('  <skill_resources count="${references.length}">');
     buffer.writeln(
-      '    <instruction>正文已给出准确附件路径时直接读取；未知路径时再列目录。读取单个文件时将当前技能名 '
-      '`$name` 与正文或目录中的准确 path 一起传入：'
-      '{"command":"agent-skills","subcommand":"reference-get",'
-      '"options":{"name":"$name","path":"&lt;exact path&gt;"}}。'
+      '    <instruction>读取正文提到的参考附件时，调用 AgentSkill 并传入当前技能名 '
+      '`$name` 与附件相对路径：{"name":"$name","path":"&lt;exact path&gt;"}。'
       '不要臆造路径或预读。</instruction>',
     );
-    buffer.writeln(
-      '    <reference_files count="${references.length}" '
-      'discovery="on_demand">',
-    );
-    buffer.writeln('      <command tool="Run" action="reference-list">');
-    buffer.writeln(
-      '        {"command":"agent-skills","subcommand":"reference-list",'
-      '"options":{"name":"$name"}}',
-    );
-    buffer.writeln('      </command>');
-    buffer.writeln('    </reference_files>');
     buffer.writeln('  </skill_resources>');
   }
   buffer.writeln('</agent_skill>');

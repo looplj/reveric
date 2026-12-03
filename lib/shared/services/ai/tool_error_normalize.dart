@@ -81,7 +81,28 @@ String sanitizeToolTraceToken(String? raw) {
   return cleaned;
 }
 
-/// 从工具 path 提取匿名 collection（如 `/chapters/x/title` → `chapters`）。
+/// 作品资源自身的字段。与 `tools_create.dart` 的 `_worksDefinition.fields` 一致。
+///
+/// `/works/{work_id}/description` 仍属于 works；新增作品字段时两边一起改。
+const _workResourceFields = {
+  'id',
+  'title',
+  'author_name',
+  'description',
+  'category',
+  'status',
+  'tags',
+  'draft',
+  'content_kind',
+  'type',
+  'source_novel_id',
+};
+
+/// 从工具 path 提取匿名 collection。
+///
+/// 相对路径取第一段，如 `/chapters/x/title` → `chapters`。
+/// 跨作品出口会把路径改成 `/works/{work_id}/...`，集合在第三段；
+/// `/works`、`/works/{work_id}` 和作品字段仍是 `works`。
 String? collectionFromToolPath(String? path) {
   if (path == null || path.isEmpty) {
     return null;
@@ -95,6 +116,14 @@ String? collectionFromToolPath(String? path) {
     final joined = parts.take(2).join('_');
     final token = sanitizeToolTraceToken(joined);
     return token.isEmpty ? null : token;
+  }
+  if (parts.first == 'works') {
+    if (parts.length < 3 ||
+        (parts.length == 3 && _workResourceFields.contains(parts[2]))) {
+      return 'works';
+    }
+    final nested = sanitizeToolTraceToken(parts[2]);
+    return nested.isEmpty ? null : nested;
   }
   final token = sanitizeToolTraceToken(parts.first);
   return token.isEmpty ? null : token;

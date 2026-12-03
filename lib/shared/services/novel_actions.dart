@@ -46,6 +46,7 @@ class NovelActionsService {
   NovelActionsService(
     this._database, {
     this._onBeforeDeleteContentDatabase,
+    this._aroundDeleteNovel,
     this._imageLibraryService,
     @visibleForTesting
     NovelContentDatabase Function(String path)? contentDatabaseFactory,
@@ -60,6 +61,8 @@ class NovelActionsService {
   final AppDatabase _database;
   final Future<void> Function(String novelId, String databasePath)?
   _onBeforeDeleteContentDatabase;
+  final Future<void> Function(String novelId, Future<void> Function() delete)?
+  _aroundDeleteNovel;
   final ImageLibraryService? _imageLibraryService;
   final NovelContentDatabase Function(String path) _contentDatabaseFactory;
   final Future<void> Function(NovelContentDatabase database)?
@@ -329,6 +332,15 @@ class NovelActionsService {
   /// 移入回收站：停止该作品的会话并关闭内容库，作品及其会话、文件原样保留，
   /// 到期后由 StorageCleanupService 彻底删除。
   Future<void> deleteNovel(Novel novel) async {
+    final aroundDelete = _aroundDeleteNovel;
+    if (aroundDelete != null) {
+      await aroundDelete(novel.id, () => _deleteNovel(novel));
+      return;
+    }
+    await _deleteNovel(novel);
+  }
+
+  Future<void> _deleteNovel(Novel novel) async {
     await _closeContentDatabase(novel.id, novel.contentDatabasePath);
     try {
       await _database.novelDao.softDelete(novel.id);

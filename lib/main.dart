@@ -17,6 +17,7 @@
 //   assets/translations/zh-CN/common.json
 import 'shared/providers/plugin_providers.dart';
 import 'shared/providers/mcp_providers.dart';
+import 'shared/providers/mcp_server_providers.dart';
 import 'dart:async';
 import 'settings_navigation_host.dart';
 import 'shared/providers/depth.dart';
@@ -717,6 +718,7 @@ class _EagerInitialization extends ConsumerWidget {
     // 仅桌面端：headless run 宿主与 bridge 都只存在于桌面端。
     if (_isDesktopPlatform) {
       ref.watch(assistantCoordinatorProvider);
+      ref.watch(mcpServerServiceProvider);
     }
     return child;
   }
@@ -786,6 +788,9 @@ class _AppLifecycleWatcherState extends ConsumerState<AppLifecycleWatcher>
 
   @override
   Future<AppExitResponse> didRequestAppExit() async {
+    if (_isDesktopPlatform) {
+      await ref.read(mcpServerServiceProvider)?.close();
+    }
     await ref.read(mcpSettingsServiceProvider).close();
     if (Platform.isMacOS || Platform.isWindows) {
       await ref.read(depthTaskProvider).stop();

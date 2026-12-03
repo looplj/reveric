@@ -5,6 +5,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/agent_skill.dart';
+import 'package:reveric/shared/models/agent_skill_reference.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 
 void main() {
@@ -82,4 +83,41 @@ void main() {
       ]);
     },
   );
+
+  test('AgentSkill reads reference file by relative path', () async {
+    Future<AgentSkillLoadResult?> loader(String name) async =>
+        name == 'continuity'
+        ? const AgentSkillLoadResult(
+            instructions: 'See references/timeline.md.',
+            references: [
+              AgentSkillReferenceFile(
+                path: 'references/timeline.md',
+                content: 'Track character ages.',
+              ),
+            ],
+          )
+        : null;
+
+    final loaded = await handleAgentSkillTool({
+      'name': 'continuity',
+      'path': 'references/timeline.md',
+    }, loader);
+    expect(loaded['ok'], isTrue);
+    expect(loaded['content'], 'Track character ages.');
+
+    final invalid = await handleAgentSkillTool({
+      'name': 'continuity',
+      'path': '../secret.md',
+    }, loader);
+    expect(invalid['ok'], isFalse);
+    expect(invalid['error_code'], 'invalid_argument');
+
+    final missing = await handleAgentSkillTool({
+      'name': 'continuity',
+      'path': 'references/unknown.md',
+    }, loader);
+    expect(missing['ok'], isFalse);
+    expect(missing['error_code'], 'not_found');
+    expect(missing['available_reference_paths'], ['references/timeline.md']);
+  });
 }

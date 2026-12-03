@@ -1,0 +1,160 @@
+// 职责: 将本地 MCP 调用限定到目标作品，绑定内容服务与变更历史，并等待借用释放。
+// 关联文件:
+//   lib/shared/services/ai/tools_cross_work.dart
+//   lib/shared/database/novel_content_database.dart
+//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/working_overlay.dart
+import 'dart:async';
+
+import '../../database/app_database.dart';
+import '../../database/novel_content_database.dart';
+import '../../localization/locale_keys.dart';
+import '../ai/tools.dart';
+import '../image_library_service.dart';
+import '../novel_actions.dart';
+import '../novel_content.dart';
+import '../production/canvas_service.dart';
+import '../production/library_service.dart';
+import '../storyboard/service.dart';
+import '../working_overlay.dart';
+
+class McpWorkAccess implements CrossWorkAccess {
+  McpWorkAccess({
+    required AppDatabase database,
+    required this._novelActions,
+    required this._mediaLibrary,
+    this._imageLibrary,
+  }) {
+    _resolver = CrossWorkResolver(
+      appDatabase: database,
+      leaseBuilder: _createLease,
+    );
+  }
+
+  final NovelActionsService _novelActions;
+  final MediaLibraryService Function() _mediaLibrary;
+  final ImageLibraryService? _imageLibrary;
+  late final CrossWorkResolver _resolver;
+  final _borrows = <String, Set<Completer<void>>>{};
+  final _paused = <String, int>{};
+
+  @override
+  String? get currentWorkId => null;
+
+  @override
+  Future<List<CrossWorkDescriptor>> listWorks() => _resolver.listWorks();
+
+  @override
+  Future<CrossWorkLease> acquire(String workId) async {
+    if (_paused.containsKey(workId)) {
+      throw const CrossWorkAccessException(
+        'work_unavailable',
+        'The work is closing.',
+      );
+    }
+    final borrow = Completer<void>();
+    final active = _borrows.putIfAbsent(workId, () => {});
+    active.add(borrow);
+    void releaseBorrow() {
+      active.remove(borrow);
+      if (active.isEmpty) {
+        _borrows.remove(workId);
+      }
+      borrow.complete();
+    }
+
+    try {
+      final lease = await _resolver.acquire(workId);
+      return CrossWorkLease(
+        work: lease.work,
+        service: lease.service,
+        workingOverlay: lease.workingOverlay,
+        novelWriter: lease.novelWriter,
+        createLocationCallback: lease.createLocationCallback,
+        commitAiChanges: lease.commitAiChanges,
+        productionStyleServiceBuilder: lease.productionStyleServiceBuilder,
+        release: () async {
+          try {
+            await lease.release();
+          } finally {
+            releaseBorrow();
+          }
+        },
+      );
+    } catch (_) {
+      releaseBorrow();
+      rethrow;
+    }
+  }
+
+  Future<void> whileWorkClosed(
+    String workId,
+    Future<void> Function() action,
+  ) async {
+    _paused.update(workId, (count) => count + 1, ifAbsent: () => 1);
+    try {
+      await Future.wait([
+        for (final borrow in _borrows[workId] ?? <Completer<void>>{})
+          borrow.future,
+      ]);
+      await action();
+    } finally {
+      final remaining = _paused[workId]! - 1;
+      if (remaining == 0) {
+        _paused.remove(workId);
+      } else {
+        _paused[workId] = remaining;
+      }
+    }
+  }
+
+  CrossWorkLease _createLease(
+    CrossWorkDescriptor work,
+    NovelContentDatabase database,
+  ) {
+    final service = NovelContentService(
+      database,
+      novelActionsService: _novelActions,
+      imageLibraryService: _imageLibrary,
+    ).forNovel(work.workId);
+    final overlay = WorkingOverlayService(
+      database,
+      service,
+      novelActionsService: _novelActions,
+    ).forNovel(work.workId);
+    return CrossWorkLease(
+      work: work,
+      service: service,
+      workingOverlay: overlay,
+      novelWriter: (fields) => _novelActions.updateNovelMetadata(
+        novelId: work.workId,
+        title: fields['title'] as String?,
+        authorName: fields['author_name'] as String?,
+        description: fields['description'] as String?,
+        category: fields['category'] as String?,
+        tags: fields['tags'] as List<String>?,
+        status: fields['status'] as String?,
+        draft: fields['draft'] as bool?,
+      ),
+      createLocationCallback: ({required name, description, type, parentId}) =>
+          service.locationsService.createLocation(
+            name: name,
+            description: description ?? '',
+            type: type ?? locationTypeGeneric,
+            parentId: parentId,
+          ),
+      productionStyleServiceBuilder: () async => ProductionCanvasService(
+        StoryboardService(database, contentKind: work.contentKind),
+        _mediaLibrary(),
+        work.workId,
+      ),
+      commitAiChanges: (sessionId) async {
+        await overlay.commitActiveAiChangesForSession(
+          sessionId,
+          message: LocaleKeys.historyCommitMessageAutoCommitAiChanges,
+        );
+      },
+      release: database.close,
+    );
+  }
+}
