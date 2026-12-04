@@ -8,7 +8,7 @@
 //   lib/shared/services/ai/chat.dart
 //   lib/shared/services/ai/session_persistence.dart
 //   lib/shared/providers/ai_providers.dart
-//   lib/desktop/widgets/agent_management/agent_model_settings_page.dart
+//   lib/desktop/widgets/agent_management/ai_providers_page.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
@@ -82,7 +82,7 @@ import 'config_hint.dart';
 import 'composer.dart';
 import '../diff/pending_changes_summary_card.dart';
 import 'chat_onboarding_bubble.dart';
-import '../../agent_management/agent_model_settings_page.dart';
+import '../../agent_management/ai_providers_page.dart';
 import 'package:reveric/shared/widgets/ai/chat/todo_panel.dart';
 
 import 'handoff_activation.dart';

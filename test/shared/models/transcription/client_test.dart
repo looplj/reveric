@@ -26,7 +26,7 @@ void main() {
   });
   tearDown(() async => root.delete(recursive: true));
 
-  test('ASR lists use the configured model and clear a removed default', () {
+  test('ASR lists use the configured model and reject default selection', () {
     const modelId = 'volc.seedasr.auc';
     final provider = aiProviderBuiltinById('openai')!.copyWith(
       type: 'doubao_audio',
@@ -41,14 +41,12 @@ void main() {
     expect(provider.isValid, true);
     expect(provider.modelsForKind(AiModelKind.asr), [modelId]);
     final optionId = '${provider.id}::$modelId';
-    final settings = AiSettings(
-      providers: [provider],
-    ).setDefaultOptionId(AiModelKind.asr, optionId);
-    expect(AiSettings.fromJson(settings.toJson()).defaultAsrModelId, optionId);
-    final afterRemoval = settings.updateConfig(
-      provider.copyWith(asrModels: const []),
+    final settings = AiSettings(providers: [provider]);
+    expect(settings.defaultOptionIdForKind(AiModelKind.asr), isNull);
+    expect(
+      () => settings.setDefaultOptionId(AiModelKind.asr, optionId),
+      throwsUnsupportedError,
     );
-    expect(afterRemoval.defaultAsrModelId, isNull);
   });
 
   test(

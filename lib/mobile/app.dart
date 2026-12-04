@@ -27,6 +27,7 @@ import 'pages/ai_providers_settings_page.dart';
 import 'pages/library_page.dart';
 import 'pages/chat_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/subagent_manage_page.dart';
 import 'providers/tab_providers.dart';
 import 'widgets/tab_bar.dart';
 
@@ -70,7 +71,11 @@ class MobileApp extends HookConsumerWidget {
           title: ctx.t(LocaleKeys.onboardingGuideHomeMobileAssistantTitle),
           description: ctx.t(LocaleKeys.onboardingGuideHomeMobileAssistantBody),
           onBeforeEnter: () => ref.read(mobileTabIndexProvider.notifier).set(2),
-          childTours: const [GuideTourId.aiProviders, GuideTourId.skills],
+          childTours: const [
+            GuideTourId.aiProviders,
+            GuideTourId.skills,
+            GuideTourId.subagents,
+          ],
         ),
         GuideStep(
           id: 'mobile_home_settings',
@@ -109,6 +114,7 @@ class MobileApp extends HookConsumerWidget {
       final Widget? page = switch (target) {
         GuideTourId.aiProviders => const MobileAiProvidersSettingsPage(),
         GuideTourId.skills => const GlobalSkillSetupPage(),
+        GuideTourId.subagents => const MobileExpertTeamPage(),
         GuideTourId.home || null => null,
       };
       if (page == null) {

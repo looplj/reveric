@@ -1193,14 +1193,16 @@ abstract final class LocaleKeys {
   static const agentSkillExportFailed = 'agent_skill.export_failed';
   static const agentSkillExportEmpty = 'agent_skill.export_empty';
   // ── agent_studio ────────────────────────────────────────
+  static const agentStudioBuiltin = 'agent_studio.builtin';
   static const agentStudioChat = 'agent_studio.chat';
   static const agentStudioChatDescription = 'agent_studio.chat_description';
   static const agentStudioChronicler = 'agent_studio.chronicler';
   static const agentStudioChroniclerDescription =
       'agent_studio.chronicler_description';
   static const agentStudioCouncilExperts = 'agent_studio.council_experts';
-  static const agentStudioDefaultTranscription =
-      'agent_studio.default_transcription';
+  static const agentStudioDefaultModels = 'agent_studio.default_models';
+  static const agentStudioDefaultModelsDescription =
+      'agent_studio.default_models_description';
   static const agentStudioExplorer = 'agent_studio.explorer';
   static const agentStudioExplorerDescription =
       'agent_studio.explorer_description';
@@ -1212,24 +1214,12 @@ abstract final class LocaleKeys {
   static const agentStudioEditPrompt = 'agent_studio.edit_prompt';
   static const agentStudioImage = 'agent_studio.image';
   static const agentStudioImageDescription = 'agent_studio.image_description';
-  static const agentStudioModelLabel = 'agent_studio.model_label';
-  static const agentStudioModelSettings = 'agent_studio.model_settings';
-  static const agentStudioModelSettingsDescription =
-      'agent_studio.model_settings_description';
-  static const agentStudioMyExperts = 'agent_studio.my_experts';
-  static const agentStudioOfficialExperts = 'agent_studio.official_experts';
-  static const agentStudioOfficialExpertsHint =
-      'agent_studio.official_experts_hint';
   static const agentStudioReview = 'agent_studio.review';
   static const agentStudioReviewDescription = 'agent_studio.review_description';
   static const agentStudioSearchExperts = 'agent_studio.search_experts';
   static const agentStudioStylePolish = 'agent_studio.style_polish';
   static const agentStudioStylePolishDescription =
       'agent_studio.style_polish_description';
-  static const agentStudioTranscriptionDescription =
-      'agent_studio.transcription_description';
-  static const agentStudioTranscriptionEmpty =
-      'agent_studio.transcription_empty';
   static const agentStudioWriter = 'agent_studio.writer';
   static const agentStudioWriterDescription = 'agent_studio.writer_description';
   // ── ai ────────────────────────────────────────
@@ -3698,8 +3688,6 @@ abstract final class LocaleKeys {
       'onboarding.model_defaults_description';
   static const onboardingGuideReplayTooltip = 'onboarding.guide.replay_tooltip';
   static const onboardingGuideDone = 'onboarding.guide.done';
-  static const onboardingGuideGoModelSettings =
-      'onboarding.guide.go_model_settings';
   static const onboardingGuideProvidersListTitle =
       'onboarding.guide.providers.list_title';
   static const onboardingGuideProvidersListBody =
@@ -3720,6 +3708,10 @@ abstract final class LocaleKeys {
       'onboarding.guide.providers.enable_title';
   static const onboardingGuideProvidersEnableBody =
       'onboarding.guide.providers.enable_body';
+  static const onboardingGuideProvidersDefaultModelsTitle =
+      'onboarding.guide.providers.default_models_title';
+  static const onboardingGuideProvidersDefaultModelsBody =
+      'onboarding.guide.providers.default_models_body';
   static const onboardingGuideProvidersMobileDetailTitle =
       'onboarding.guide.providers.mobile_detail_title';
   static const onboardingGuideProvidersMobileDetailBody =
@@ -3748,6 +3740,10 @@ abstract final class LocaleKeys {
       'onboarding.guide.home.skills_title';
   static const onboardingGuideHomeSkillsBody =
       'onboarding.guide.home.skills_body';
+  static const onboardingGuideHomeSubagentsTitle =
+      'onboarding.guide.home.subagents_title';
+  static const onboardingGuideHomeSubagentsBody =
+      'onboarding.guide.home.subagents_body';
   static const onboardingGuideHomeMobileScreenplayBody =
       'onboarding.guide.home.mobile_screenplay_body';
   static const onboardingGuideHomeMobileAssistantTitle =
@@ -3766,6 +3762,16 @@ abstract final class LocaleKeys {
       'onboarding.guide.skills.market_title';
   static const onboardingGuideSkillsMarketBody =
       'onboarding.guide.skills.market_body';
+  static const onboardingGuideSubagentsBuiltinTitle =
+      'onboarding.guide.subagents.builtin_title';
+  static const onboardingGuideSubagentsBuiltinBody =
+      'onboarding.guide.subagents.builtin_body';
+  static const onboardingGuideSubagentsCustomizeTitle =
+      'onboarding.guide.subagents.customize_title';
+  static const onboardingGuideSubagentsCustomizeBody =
+      'onboarding.guide.subagents.customize_body';
+  static const onboardingGuideSubagentsMobileCustomizeBody =
+      'onboarding.guide.subagents.mobile_customize_body';
   static const onboardingGuideHomeGalleryTitle =
       'onboarding.guide.home.gallery_title';
   static const onboardingGuideHomeGalleryBody =
@@ -4817,7 +4823,6 @@ abstract final class LocaleKeys {
   static const settingsChangeRecordRetentionDays =
       'settings.change_record_retention_days';
   static const settingsChineseSimplified = 'settings.chinese_simplified';
-  static const settingsCustomBadge = 'settings.custom_badge';
   static const settingsDeleteProviderConfirm =
       'settings.delete_provider_confirm';
   static const settingsRemote = 'settings.remote';

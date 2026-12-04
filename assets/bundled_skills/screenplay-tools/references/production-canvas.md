@@ -76,7 +76,7 @@
 
 只处理已登记的素材时，用 `Run assets transcribe` 或 `Run assets separate-audio`，options 需要 `id`。前者交付包含正文和可用时间戳的 JSON，后者将视频音轨登记为独立 M4A 素材，返回其资产 ID。两个素材命令均不创建画布节点。
 
-两个 `transcribe` 命令都可以在 options 中同时传入已启用的渠道 ID `provider_id` 和该渠道配置的转录模型 ID `model_id`。用 `Run providers models` 按 `provider_id` 和 `kind=asr` 查询，取 `available=true` 的条目，其 `id` 即 `model_id`。两项都省略时使用「模型设置」中的「默认转录模型」。
+两个 `transcribe` 命令都必须在 options 中同时传入已启用的渠道 ID `provider_id` 和该渠道配置的转录模型 ID `model_id`。用 `Run providers models` 按 `provider_id` 和 `kind=asr` 查询，取 `available=true` 的条目，其 `id` 即 `model_id`。
 
 用 `Run operations read/wait` 跟踪返回的 `run_id`。转录开始执行后不能取消；尚未向渠道提交、仍在等待审批时可以取消。成功的转录结果含 `transcript_path` 和 `segment_count`。用 `Run files read-text` 读取 `transcript_path`，需要时按其分页参数继续读取。画布命令还会返回结果的 `node_id` 和 `node_path`。
 

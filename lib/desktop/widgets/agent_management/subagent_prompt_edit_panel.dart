@@ -207,7 +207,7 @@ class SubAgentPromptEditPanel extends HookConsumerWidget {
                   const SizedBox(width: RevericSpacing.xs),
                   Expanded(
                     child: EditPanelBreadcrumb(
-                      rootLabel: context.t(LocaleKeys.agentStudioModelSettings),
+                      rootLabel: context.t(LocaleKeys.agentStudioExpertTeam),
                       title: context.t(LocaleKeys.agentStudioEditPrompt),
                     ),
                   ),

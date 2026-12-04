@@ -31,7 +31,7 @@ import '../../shared/providers/ai_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/character_image_prompt_builder.dart';
 import '../../shared/theme/theme.dart';
-import '../pages/agent_model_settings_page.dart';
+import '../pages/ai_providers_settings_page.dart';
 import '../pages/novel_chat_page.dart';
 import 'character_image_style_sheet.dart';
 import 'sheet.dart';
@@ -63,7 +63,7 @@ class MobileCharacterImageActions extends HookConsumerWidget {
       busy.value = true;
       try {
         if (!ref.read(isImageGenerationConfiguredProvider)) {
-          await openMobileAgentModelSettingsPage(context);
+          await openMobileAiProvidersSettingsPage(context);
           return;
         }
         final label = context.t(

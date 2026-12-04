@@ -133,6 +133,7 @@ class SubAgentEditPanel extends HookConsumerWidget {
     final initialModelId = agent.providerId != null && agent.model != null
         ? '${agent.providerId}::${agent.model}'
         : null;
+    final isBuiltin = builtinSubAgentSlugs.contains(agent.slug);
     final defaultPrompt = _defaultPromptFromAsset(agent.slug);
     final hasDefaultPrompt = defaultPrompt.isNotEmpty;
 
@@ -301,7 +302,7 @@ class SubAgentEditPanel extends HookConsumerWidget {
       final baselinePrompt = agent.useCustomPrompt || !hasDefaultPrompt
           ? agent.prompt
           : defaultPrompt;
-      return nameController.text != agent.name ||
+      return (!isBuiltin && nameController.text != agent.name) ||
           descriptionController.text != agent.description ||
           promptController.text != baselinePrompt ||
           useCustomPrompt !=
@@ -374,7 +375,7 @@ class SubAgentEditPanel extends HookConsumerWidget {
       );
       if (!form.validate()) return false;
 
-      final name = nameController.text.trim();
+      final name = isBuiltin ? agent.name : nameController.text.trim();
       final slug = agent.id.startsWith('__new__')
           ? _slugForNewExpert(name, agent.id)
           : agent.slug;
@@ -554,7 +555,7 @@ class SubAgentEditPanel extends HookConsumerWidget {
                         return _buildTextField(
                           context,
                           controller: nameController,
-                          editable: !readOnly,
+                          editable: !readOnly && !isBuiltin,
                           errorText: error,
                         );
                       },

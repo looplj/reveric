@@ -19,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:reveric/mobile/pages/agent_model_settings_page.dart';
+import 'package:reveric/mobile/pages/ai_providers_settings_page.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
 import 'package:reveric/mobile/widgets/character_image_actions.dart';
 import 'package:reveric/mobile/widgets/character_image_style_sheet.dart';
@@ -60,7 +60,7 @@ class _DestinationObserver extends NavigatorObserver {
       return;
     }
     final page = route.builder(navigator!.context);
-    if (page is MobileNovelChatPage || page is MobileAgentModelSettingsPage) {
+    if (page is MobileNovelChatPage || page is MobileAiProvidersSettingsPage) {
       destinations.add(page);
       scheduleMicrotask(() => navigator!.pop());
     }
@@ -279,7 +279,10 @@ void main() {
       await pumpActions(tester, configured: false);
       await tester.tap(find.byKey(const ValueKey('character-generate-avatar')));
       await tester.pumpAndSettle();
-      expect(observer.destinations.single, isA<MobileAgentModelSettingsPage>());
+      expect(
+        observer.destinations.single,
+        isA<MobileAiProvidersSettingsPage>(),
+      );
       expect(preparations, 0);
       expect(find.byType(MobileCharacterImageStyleSheet), findsNothing);
       await finish(tester);

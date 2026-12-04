@@ -3,7 +3,6 @@
 //   lib/mobile/widgets/assistant_hub.dart
 //   lib/mobile/widgets/delete_confirm.dart
 //   lib/mobile/widgets/detail_scaffold.dart
-//   lib/mobile/pages/agent_model_settings_page.dart
 //   lib/mobile/pages/settings_page.dart
 //   lib/mobile/pages/subagent_manage_page.dart
 //   lib/mobile/features/agent_skills/global_skill_setup_page.dart
@@ -59,7 +58,6 @@ import 'chat_session_page.dart';
 import '../features/council/page.dart';
 import '../features/monologue/page.dart';
 import 'novel_chat_page.dart';
-import 'agent_model_settings_page.dart';
 import 'settings_page.dart';
 import 'subagent_manage_page.dart';
 
@@ -108,16 +106,16 @@ class MobileChatPage extends ConsumerWidget {
                   MobileDetailFieldList(
                     children: [
                       MobileDetailNavRow(
+                        key: const ValueKey('mobile_model_settings_entry'),
                         icon: RevericIcons.hub_outlined,
                         label: context.t(LocaleKeys.providerTitle),
                         onTap: () =>
                             showMobileSettingsPage(context, 'providers'),
                       ),
                       MobileDetailNavRow(
-                        key: const ValueKey('mobile_model_settings_entry'),
-                        icon: RevericIcons.tune,
-                        label: context.t(LocaleKeys.agentStudioModelSettings),
-                        onTap: () => openMobileAgentModelSettingsPage(context),
+                        icon: RevericIcons.bar_chart_outlined,
+                        label: context.t(LocaleKeys.settingsUsage),
+                        onTap: () => showMobileSettingsPage(context, 'usage'),
                       ),
                     ],
                   ),

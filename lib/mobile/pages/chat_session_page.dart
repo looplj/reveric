@@ -26,7 +26,7 @@ import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 
 import '../providers/chat_providers.dart';
 import '../widgets/chat_image_actions.dart';
-import 'agent_model_settings_page.dart';
+import 'ai_providers_settings_page.dart';
 
 class MobileChatSessionPage extends HookConsumerWidget {
   const MobileChatSessionPage({
@@ -122,7 +122,7 @@ class MobileChatSessionPage extends HookConsumerWidget {
               message: uiMessages[index],
               activeSessionId: session.id,
               onConfigureImageModel: () =>
-                  openMobileAgentModelSettingsPage(context),
+                  openMobileAiProvidersSettingsPage(context),
               onSetAsAvatar: path == null
                   ? null
                   : (assetId, characterId) => setGeneratedImageAsAvatar(

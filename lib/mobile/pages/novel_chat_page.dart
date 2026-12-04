@@ -144,7 +144,7 @@ import '../widgets/model_effort_sheet.dart';
 import '../widgets/model_selector.dart';
 import '../widgets/mobile_ai_mode.dart';
 import '../widgets/mobile_ai_session_app_bar.dart';
-import 'agent_model_settings_page.dart';
+import 'ai_providers_settings_page.dart';
 import 'character_editor_page.dart';
 import 'chapter_editor_page.dart';
 import 'entry_editor_page.dart';
@@ -1725,7 +1725,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
               message: msg,
               activeSessionId: sessionId,
               onConfigureImageModel: () =>
-                  openMobileAgentModelSettingsPage(context),
+                  openMobileAiProvidersSettingsPage(context),
               onSetAsAvatar: (assetId, characterId) =>
                   setGeneratedImageAsAvatar(
                     context,

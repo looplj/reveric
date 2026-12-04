@@ -107,7 +107,6 @@
   "settings.debug_provider_deepseek_truncated": "调试 · DeepSeek · 正文截断",
   "settings.debug_provider_openai_responses_partial_tool": "调试 · OpenAI Responses · 半截工具调用",
   "settings.debug_provider_openai_responses_thinking_only": "调试 · OpenAI Responses · 仅思考",
-  "settings.custom_badge": "自定义",
   "settings.status_active": "启用",
   "settings.status_inactive": "未启用",
   "settings.reasoning_effort": "推理强度",

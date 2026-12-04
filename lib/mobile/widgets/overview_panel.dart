@@ -49,7 +49,7 @@ import '../../shared/providers/cover_studio_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/chapter_last_sentence.dart';
-import '../pages/agent_model_settings_page.dart';
+import '../pages/ai_providers_settings_page.dart';
 import '../pages/novel_create_page.dart';
 import '../../shared/widgets/media_asset_image.dart';
 
@@ -1027,7 +1027,7 @@ class _CoverThumbnail extends HookWidget {
         if (canOpenCoverStudio) {
           onOpenCoverStudio();
         } else {
-          await openMobileAgentModelSettingsPage(context);
+          await openMobileAiProvidersSettingsPage(context);
         }
         break;
       case _CoverAction.upload:

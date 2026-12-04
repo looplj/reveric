@@ -107,7 +107,6 @@
   "settings.debug_provider_deepseek_truncated": "Debug · DeepSeek · truncated",
   "settings.debug_provider_openai_responses_partial_tool": "Debug · OpenAI Responses · partial tool",
   "settings.debug_provider_openai_responses_thinking_only": "Debug · OpenAI Responses · thinking only",
-  "settings.custom_badge": "CUSTOM",
   "settings.status_active": "Active",
   "settings.status_inactive": "Inactive",
   "settings.reasoning_effort": "Reasoning Effort",

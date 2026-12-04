@@ -42,7 +42,7 @@ import '../../../shared/widgets/map/map_history_tab.dart';
 import '../../../shared/widgets/map/location_photos.dart';
 import '../../../shared/widgets/map/map_location_children.dart';
 import '../../../shared/models/map_studio_models.dart';
-import '../../widgets/agent_management/agent_model_settings_page.dart';
+import '../../widgets/agent_management/ai_providers_page.dart';
 
 enum MapCartographerTab { generate, inspector, history }
 
@@ -460,7 +460,7 @@ class _GenerateTab extends HookConsumerWidget {
               (location) => location.parentId == rootId,
             ),
             mapId: estimateMapId,
-            onConfigureImageModel: () => showAgentModelSettingsDialog(context),
+            onConfigureImageModel: () => showAiProviderSettingsDialog(context),
             onGenerate: busy
                 ? () {}
                 : () {

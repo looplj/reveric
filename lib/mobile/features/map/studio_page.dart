@@ -50,7 +50,7 @@ import '../../../shared/widgets/map/image_map_canvas.dart';
 import '../../../shared/widgets/map/location_types.dart';
 import '../../../shared/widgets/map/map_generate_footer.dart';
 import '../../../shared/widgets/map/start_map_generation.dart';
-import '../../pages/agent_model_settings_page.dart';
+import '../../pages/ai_providers_settings_page.dart';
 import '../../pages/location_editor_page.dart';
 import '../../pages/novel_chat_page.dart';
 import 'bottom_bar.dart';
@@ -573,7 +573,7 @@ class _StudioGenerateFooter extends ConsumerWidget {
         (location) => location.parentId == ownerId,
       ),
       mapId: map?.id ?? ownerId,
-      onConfigureImageModel: () => openMobileAgentModelSettingsPage(context),
+      onConfigureImageModel: () => openMobileAiProvidersSettingsPage(context),
       onGenerate: onGenerate,
     );
   }

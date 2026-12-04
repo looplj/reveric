@@ -401,7 +401,7 @@ void main() {
   );
 
   test(
-    'default transcription model persists in ai_settings until cleared',
+    'transcription provider models persist independently without a default ASR model',
     () async {
       final database = AppDatabase.forTest(NativeDatabase.memory());
       final container = _createContainer(database);
@@ -420,24 +420,10 @@ void main() {
       );
       await notifier.setAiProviderConfig(provider);
       final optionId = '${provider.id}::$modelId';
-      await notifier.setDefaultAiModelForKind(AiModelKind.asr, optionId);
-
-      Future<Map<String, dynamic>> stored() async =>
-          jsonDecode((await database.appSettingsDao.get('ai_settings'))!)
-              as Map<String, dynamic>;
-      expect((await stored())['defaultAsrModelId'], optionId);
-      container.invalidate(appSettingsProvider);
-      expect(
-        (await container.read(
-          appSettingsProvider.future,
-        )).aiSettings.defaultAsrModelId,
-        optionId,
+      await expectLater(
+        notifier.setDefaultAiModelForKind(AiModelKind.asr, optionId),
+        throwsUnsupportedError,
       );
-
-      await container
-          .read(appSettingsProvider.notifier)
-          .setDefaultAiModelForKind(AiModelKind.asr, null);
-      expect(await stored(), isNot(contains('defaultAsrModelId')));
       expect((await database.aiProviderDao.getById(provider.id))?.asrModels, [
         modelId,
       ]);

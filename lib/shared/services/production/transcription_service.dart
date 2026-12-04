@@ -51,7 +51,6 @@ class TranscriptionService {
     required this.library,
     required this.storage,
     required this.canvasForWork,
-    required this.defaultAsrModelId,
     this.pollDelay = const Duration(seconds: 2),
     this.createClient,
   });
@@ -60,7 +59,6 @@ class TranscriptionService {
   final MediaLibraryService library;
   final ObjectStorageService storage;
   final Future<ProductionCanvasService> Function(String) canvasForWork;
-  final Future<String?> Function() defaultAsrModelId;
   final Duration pollDelay;
   final http.Client Function(AiProvider)? createClient;
   final _recoveryCancellation = AgentCancellationController();
@@ -68,37 +66,29 @@ class TranscriptionService {
   void dispose() => _recoveryCancellation.cancel();
 
   Future<TranscriptionSelection> selection({
-    String? providerId,
-    String? modelId,
+    required String providerId,
+    required String modelId,
   }) async {
-    final useDefault = providerId == null && modelId == null;
-    if (useDefault) {
-      final selected = await defaultAsrModelId();
-      final delimiter = selected?.indexOf('::') ?? -1;
-      if (selected != null && delimiter > 0) {
-        providerId = selected.substring(0, delimiter);
-        modelId = selected.substring(delimiter + 2);
-      }
+    final trimmedProvider = providerId.trim();
+    final trimmedModel = modelId.trim();
+    if (trimmedProvider.isEmpty || trimmedModel.isEmpty) {
+      throw const TranscriptionException(
+        'transcription_model_required',
+        'Pass both provider_id and model_id for transcription.',
+      );
     }
-    final provider = providerId == null
+    final provider = await database.aiProviderDao.getById(trimmedProvider);
+    final model = provider == null
         ? null
-        : await database.aiProviderDao.getById(providerId);
-    final model = provider == null || modelId == null
-        ? null
-        : lookupAsrModel(provider.type, modelId);
+        : lookupAsrModel(provider.type, trimmedModel);
     if (provider == null ||
         !provider.enabled ||
         model == null ||
         !provider.availableAsrModels.contains(model.id)) {
-      throw useDefault
-          ? const TranscriptionException(
-              'transcription_model_required',
-              'Choose a default transcription model in Model Settings, or pass provider_id and model_id.',
-            )
-          : const TranscriptionException(
-              'invalid_config',
-              'Choose an enabled provider and a transcription model configured for it.',
-            );
+      throw const TranscriptionException(
+        'invalid_config',
+        'Choose an enabled provider and a transcription model configured for it.',
+      );
     }
     if (!provider.hasApiKey) {
       throw const TranscriptionException('authentication');

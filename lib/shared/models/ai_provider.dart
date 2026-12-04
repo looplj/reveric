@@ -1174,7 +1174,6 @@ class AiSettings {
   final String? defaultChatModelId;
   final String? defaultChatReasoningEffort;
   final String? defaultImageModelId;
-  final String? defaultAsrModelId;
   final String? defaultPlannerModelId;
   final String? defaultWriterModelId;
 
@@ -1186,7 +1185,6 @@ class AiSettings {
     this.defaultChatModelId,
     this.defaultChatReasoningEffort,
     this.defaultImageModelId,
-    this.defaultAsrModelId,
     this.defaultPlannerModelId,
     this.defaultWriterModelId,
     this.modelNameLocale,
@@ -1213,7 +1211,6 @@ class AiSettings {
       defaultChatModelId: json['defaultChatModelId'] as String?,
       defaultChatReasoningEffort: json['defaultChatReasoningEffort'] as String?,
       defaultImageModelId: json['defaultImageModelId'] as String?,
-      defaultAsrModelId: json['defaultAsrModelId'] as String?,
       defaultPlannerModelId: json['defaultPlannerModelId'] as String?,
       defaultWriterModelId: json['defaultWriterModelId'] as String?,
     );
@@ -1224,7 +1221,6 @@ class AiSettings {
     if (defaultChatReasoningEffort != null)
       'defaultChatReasoningEffort': defaultChatReasoningEffort,
     if (defaultImageModelId != null) 'defaultImageModelId': defaultImageModelId,
-    'defaultAsrModelId': ?defaultAsrModelId,
     if (defaultPlannerModelId != null)
       'defaultPlannerModelId': defaultPlannerModelId,
     if (defaultWriterModelId != null)
@@ -1236,7 +1232,6 @@ class AiSettings {
     Object? defaultChatModelId = _sentinel,
     Object? defaultChatReasoningEffort = _sentinel,
     Object? defaultImageModelId = _sentinel,
-    Object? defaultAsrModelId = _sentinel,
     Object? defaultPlannerModelId = _sentinel,
     Object? defaultWriterModelId = _sentinel,
     Locale? modelNameLocale,
@@ -1253,9 +1248,6 @@ class AiSettings {
       defaultImageModelId: defaultImageModelId == _sentinel
           ? this.defaultImageModelId
           : defaultImageModelId as String?,
-      defaultAsrModelId: defaultAsrModelId == _sentinel
-          ? this.defaultAsrModelId
-          : defaultAsrModelId as String?,
       defaultPlannerModelId: defaultPlannerModelId == _sentinel
           ? this.defaultPlannerModelId
           : defaultPlannerModelId as String?,
@@ -1400,8 +1392,7 @@ class AiSettings {
   String? defaultOptionIdForKind(AiModelKind kind) => switch (kind) {
     AiModelKind.chat => defaultChatModelId,
     AiModelKind.image => defaultImageModelId,
-    AiModelKind.asr => defaultAsrModelId,
-    AiModelKind.video || AiModelKind.audio => null,
+    AiModelKind.video || AiModelKind.audio || AiModelKind.asr => null,
   };
 
   String? defaultOptionIdForRole(AiModelRole role) => switch (role) {
@@ -1424,9 +1415,10 @@ class AiSettings {
               ),
       ),
       AiModelKind.image => copyWith(defaultImageModelId: optionId),
-      AiModelKind.asr => copyWith(defaultAsrModelId: optionId),
-      AiModelKind.video || AiModelKind.audio => throw UnsupportedError(
-        'Video requests choose their model explicitly',
+      AiModelKind.video ||
+      AiModelKind.audio ||
+      AiModelKind.asr => throw UnsupportedError(
+        '${kind.name} requests choose their model explicitly',
       ),
     };
   }
@@ -1460,7 +1452,6 @@ class AiSettings {
           ? defaultChatReasoningEffort
           : null,
       defaultImageModelId: keep(AiModelKind.image, defaultImageModelId),
-      defaultAsrModelId: keep(AiModelKind.asr, defaultAsrModelId),
       defaultPlannerModelId: keep(AiModelKind.chat, defaultPlannerModelId),
       defaultWriterModelId: keep(AiModelKind.chat, defaultWriterModelId),
     );

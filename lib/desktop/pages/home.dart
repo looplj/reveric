@@ -67,7 +67,6 @@ import '../../shared/widgets/guide/trigger.dart';
 import '../../shared/widgets/settings/leave_guard.dart';
 import '../../shared/widgets/unsaved_changes_dialog.dart';
 import '../../shared/services/demo_novel.dart';
-import '../widgets/agent_management/agent_model_settings_page.dart';
 import '../widgets/agent_management/plugins_page.dart';
 import '../widgets/agent_management/ai_assistant_page.dart';
 import '../widgets/agent_management/ai_providers_page.dart';
@@ -124,10 +123,6 @@ final class _HomeSubAgentPromptSelection extends _HomeContentSelection {
   const _HomeSubAgentPromptSelection(this.agent);
 
   final SubAgent agent;
-}
-
-final class _HomeAgentModelSettingsSelection extends _HomeContentSelection {
-  const _HomeAgentModelSettingsSelection();
 }
 
 final class _HomeExpertTeamSelection extends _HomeContentSelection {
@@ -716,11 +711,6 @@ class NovelHomePage extends HookConsumerWidget {
           _HomeSubAgentPromptSelection(agent: final nextAgent),
         ) =>
           currentAgent.id == nextAgent.id,
-        (
-          _HomeAgentModelSettingsSelection(),
-          _HomeAgentModelSettingsSelection(),
-        ) =>
-          true,
         (_HomeExpertTeamSelection(), _HomeExpertTeamSelection()) => true,
         (_HomeAiProvidersSelection(), _HomeAiProvidersSelection()) => true,
         (_HomeAiAssistantSelection(), _HomeAiAssistantSelection()) => true,
@@ -835,9 +825,8 @@ class NovelHomePage extends HookConsumerWidget {
 
     _HomeContentSelection listSelectionForCurrentEdit() {
       return switch (selection.value) {
-        _HomeSubAgentSelection() => const _HomeExpertTeamSelection(),
-        _HomeSubAgentPromptSelection() =>
-          const _HomeAgentModelSettingsSelection(),
+        _HomeSubAgentSelection() ||
+        _HomeSubAgentPromptSelection() => const _HomeExpertTeamSelection(),
         _HomeGlobalSkillSelection() => const _HomeSkillListSelection(),
         _ => const _HomeLibrarySelection(contentKindNovel),
       };
@@ -869,6 +858,7 @@ class NovelHomePage extends HookConsumerWidget {
         canvas: GlobalKey(),
         models: GlobalKey(),
         skills: GlobalKey(),
+        subagents: GlobalKey(),
         plugins: GlobalKey(),
         usage: GlobalKey(),
       ),
@@ -938,6 +928,16 @@ class NovelHomePage extends HookConsumerWidget {
           childTours: const [GuideTourId.aiProviders],
         ),
         GuideStep(
+          id: 'home_usage',
+          targetKey: homeGuideKeys.usage,
+          icon: RevericIcons.bar_chart_outlined,
+          title: ctx.t(LocaleKeys.onboardingGuideHomeUsageTitle),
+          description: ctx.t(LocaleKeys.onboardingGuideHomeUsageBody),
+          onBeforeEnter: () {
+            unawaited(selectContent(const _HomeUsageSelection()));
+          },
+        ),
+        GuideStep(
           id: 'home_skills',
           targetKey: homeGuideKeys.skills,
           icon: RevericIcons.auto_awesome_outlined,
@@ -949,6 +949,17 @@ class NovelHomePage extends HookConsumerWidget {
           childTours: const [GuideTourId.skills],
         ),
         GuideStep(
+          id: 'home_subagents',
+          targetKey: homeGuideKeys.subagents,
+          icon: RevericIcons.groups_outlined,
+          title: ctx.t(LocaleKeys.onboardingGuideHomeSubagentsTitle),
+          description: ctx.t(LocaleKeys.onboardingGuideHomeSubagentsBody),
+          onBeforeEnter: () {
+            unawaited(selectContent(const _HomeExpertTeamSelection()));
+          },
+          childTours: const [GuideTourId.subagents],
+        ),
+        GuideStep(
           id: 'home_plugins',
           targetKey: homeGuideKeys.plugins,
           icon: RevericIcons.layers_outlined,
@@ -956,16 +967,6 @@ class NovelHomePage extends HookConsumerWidget {
           description: ctx.t(LocaleKeys.onboardingGuideHomePluginsBody),
           onBeforeEnter: () {
             unawaited(selectContent(const _HomePluginsSelection()));
-          },
-        ),
-        GuideStep(
-          id: 'home_usage',
-          targetKey: homeGuideKeys.usage,
-          icon: RevericIcons.bar_chart_outlined,
-          title: ctx.t(LocaleKeys.onboardingGuideHomeUsageTitle),
-          description: ctx.t(LocaleKeys.onboardingGuideHomeUsageBody),
-          onBeforeEnter: () {
-            unawaited(selectContent(const _HomeUsageSelection()));
           },
         ),
       ],
@@ -982,6 +983,8 @@ class NovelHomePage extends HookConsumerWidget {
           unawaited(selectContent(const _HomeAiProvidersSelection()));
         case GuideTourId.skills:
           unawaited(selectContent(const _HomeSkillListSelection()));
+        case GuideTourId.subagents:
+          unawaited(selectContent(const _HomeExpertTeamSelection()));
         case GuideTourId.home || null:
           break;
       }
@@ -1047,18 +1050,9 @@ class NovelHomePage extends HookConsumerWidget {
     }
 
     final mainContent = switch (contentSelection) {
-      _HomeAgentModelSettingsSelection() => AgentModelSettingsPage(
-        headerGestureExclusionKey: editPanelHeaderKey,
-        headerTrailingInset: DesktopWindowFrame.trailingInset,
-        onEditPrompt: (agent) {
-          selectContent(_HomeSubAgentPromptSelection(agent));
-        },
-      ),
       _HomeAiProvidersSelection() => AiProvidersPage(
         headerGestureExclusionKey: editPanelHeaderKey,
         headerTrailingInset: DesktopWindowFrame.trailingInset,
-        onOpenModelSettings: () =>
-            selectContent(const _HomeAgentModelSettingsSelection()),
       ),
       _HomeAiAssistantSelection() => AiAssistantPage(
         headerGestureExclusionKey: editPanelHeaderKey,
@@ -1086,6 +1080,9 @@ class NovelHomePage extends HookConsumerWidget {
         onOpen: (agent) {
           selectContent(_HomeSubAgentSelection(agent));
         },
+        onEditPrompt: (agent) {
+          selectContent(_HomeSubAgentPromptSelection(agent));
+        },
         onCreate: () {
           selectContent(_HomeSubAgentSelection(newSubAgentDraft()));
         },
@@ -1108,7 +1105,7 @@ class NovelHomePage extends HookConsumerWidget {
         headerGestureExclusionKey: editPanelHeaderKey,
         headerTrailingInset: DesktopWindowFrame.trailingInset,
         onBack: () {
-          selectContent(const _HomeAgentModelSettingsSelection());
+          selectContent(const _HomeExpertTeamSelection());
         },
         onSaved: handleEntitySaved,
         onHasChangesChanged: (hasChanges) {
@@ -1256,6 +1253,7 @@ class NovelHomePage extends HookConsumerWidget {
       GlobalKey canvas,
       GlobalKey models,
       GlobalKey skills,
+      GlobalKey subagents,
       GlobalKey plugins,
       GlobalKey usage,
     })
@@ -1265,12 +1263,10 @@ class NovelHomePage extends HookConsumerWidget {
     final libraryKind = selection is _HomeLibrarySelection
         ? selection.contentKind
         : null;
-    final modelSettingsSelected =
-        selection is _HomeAgentModelSettingsSelection ||
-        selection is _HomeSubAgentPromptSelection;
     final expertTeamSelected =
         selection is _HomeExpertTeamSelection ||
-        selection is _HomeSubAgentSelection;
+        selection is _HomeSubAgentSelection ||
+        selection is _HomeSubAgentPromptSelection;
     final skillsSelected =
         selection is _HomeSkillListSelection ||
         selection is _HomeGlobalSkillSelection;
@@ -1336,36 +1332,27 @@ class NovelHomePage extends HookConsumerWidget {
                 ),
                 const SizedBox(height: RevericSpacing.md),
                 // Section 2: 模型
-                Column(
-                  key: homeGuideKeys.models,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildSectionGroupHeader(
-                      context,
-                      title: context.t(LocaleKeys.homeSectionModel),
-                    ),
-                    _buildLeafNavItem(
-                      context,
-                      icon: RevericIcons.hub_outlined,
-                      title: context.t(LocaleKeys.providerTitle),
-                      isSelected: selection is _HomeAiProvidersSelection,
-                      onTap: () {
-                        onContentSelected(const _HomeAiProvidersSelection());
-                      },
-                    ),
-                    _buildLeafNavItem(
-                      context,
-                      icon: RevericIcons.tune,
-                      title: context.t(LocaleKeys.agentStudioModelSettings),
-                      isSelected: modelSettingsSelected,
-                      onTap: () {
-                        onContentSelected(
-                          const _HomeAgentModelSettingsSelection(),
-                        );
-                      },
-                    ),
-                  ],
+                _buildSectionGroupHeader(
+                  context,
+                  title: context.t(LocaleKeys.homeSectionModel),
+                ),
+                _buildLeafNavItem(
+                  context,
+                  itemKey: homeGuideKeys.models,
+                  icon: RevericIcons.hub_outlined,
+                  title: context.t(LocaleKeys.providerTitle),
+                  isSelected: selection is _HomeAiProvidersSelection,
+                  onTap: () {
+                    onContentSelected(const _HomeAiProvidersSelection());
+                  },
+                ),
+                _buildLeafNavItem(
+                  context,
+                  itemKey: homeGuideKeys.usage,
+                  icon: RevericIcons.bar_chart_outlined,
+                  title: context.t(LocaleKeys.homeUsage),
+                  isSelected: selection is _HomeUsageSelection,
+                  onTap: () => onContentSelected(const _HomeUsageSelection()),
                 ),
                 const SizedBox(height: RevericSpacing.md),
                 // Section 3: 智能体
@@ -1394,6 +1381,7 @@ class NovelHomePage extends HookConsumerWidget {
                 ),
                 _buildLeafNavItem(
                   context,
+                  itemKey: homeGuideKeys.subagents,
                   icon: RevericIcons.groups_outlined,
                   title: context.t(LocaleKeys.agentStudioExpertTeam),
                   isSelected: expertTeamSelected,
@@ -1465,14 +1453,6 @@ class NovelHomePage extends HookConsumerWidget {
                   onTap: () {
                     onContentSelected(const _HomePluginsSelection());
                   },
-                ),
-                _buildLeafNavItem(
-                  context,
-                  itemKey: homeGuideKeys.usage,
-                  icon: RevericIcons.bar_chart_outlined,
-                  title: context.t(LocaleKeys.homeUsage),
-                  isSelected: selection is _HomeUsageSelection,
-                  onTap: () => onContentSelected(const _HomeUsageSelection()),
                 ),
               ],
             ),

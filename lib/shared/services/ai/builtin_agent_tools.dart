@@ -17,7 +17,17 @@ const builtinPrimaryAgentSlugs = {
   'theater_actor',
 };
 
-/// Chat SubAgent 白名单。`chronicler` 为 orchestrator 内部调用，不出现在管理 UI。
+/// 内置执行型子智能体（固定展示顺序）：在子智能体管理页的「内置子智能体」下展示，
+/// 支持单独指定模型、推理强度和编辑提示词，不可删除或停用。
+const builtinExecutionSubAgentSlugs = <String>[
+  'writer',
+  'review',
+  'style_polish',
+  'explorer',
+  'chronicler',
+];
+
+/// Chat SubAgent 白名单。`chronicler` 为 orchestrator 内部调用，不出现在聊天切换 UI。
 const builtinSubAgentSlugs = {
   'explorer',
   'writer',

@@ -60,7 +60,6 @@ void main() {
   late http.Client Function() storageTransport;
   late ObjectStorageService storage;
   late TranscriptionService transcription;
-  String? defaultAsr;
   final context = ToolExecutionContext(
     sessionId: 'owner',
     sourceTurnId: 'turn',
@@ -176,13 +175,11 @@ void main() {
       database: appDb,
       client: () => storageTransport(),
     );
-    defaultAsr = null;
     transcription = TranscriptionService(
       database: appDb,
       library: canvas.library,
       storage: storage,
       canvasForWork: (_) async => canvas,
-      defaultAsrModelId: () async => defaultAsr,
       pollDelay: Duration.zero,
       createClient: (provider) => transcriptionTransport(provider),
     );
@@ -341,14 +338,12 @@ void main() {
         ToolPermissionDecision.allow,
       );
       const modelId = 'sample/transcribe-from-provider';
-      const defaultModelId = 'sample/default-asr';
-      defaultAsr = 'openai::$defaultModelId';
       await appDb.aiProviderDao.upsert(
         aiProviderBuiltinById('openai')!.copyWith(
           type: 'openrouter',
           enabled: true,
           apiKey: 'fixture',
-          asrModels: const [modelId, defaultModelId],
+          asrModels: const [modelId],
         ),
       );
       runner.audioOffsetSeconds = 0.25;
@@ -434,7 +429,6 @@ void main() {
         ToolPermissionDecision.allow,
       );
       const modelId = 'volc.seedasr.auc';
-      defaultAsr = 'speech::$modelId';
       await appDb.aiProviderDao.upsert(
         aiProviderBuiltinById('openai')!.copyWith(
           id: 'speech',
@@ -495,9 +489,10 @@ void main() {
         }
       });
 
-      final answer = await run(
-        'transcribe',
-      ).timeout(const Duration(seconds: 5));
+      final answer = await run('transcribe', {
+        'provider_id': 'speech',
+        'model_id': modelId,
+      }).timeout(const Duration(seconds: 5));
       expect(answer['ok'], true, reason: '$answer');
       final result = answer['result'] as Map;
       expect(result['segment_count'], 1);
@@ -624,6 +619,10 @@ void main() {
   );
 
   test('transcription requires a complete explicit model selection', () async {
+    final missingBoth = await run('transcribe');
+    expect(missingBoth['error_code'], 'invalid_argument');
+    expect(missingBoth['error'], contains('both provider_id and model_id'));
+
     final missingModel = await run('transcribe', {'provider_id': 'openai'});
     expect(missingModel['error_code'], 'invalid_argument');
     expect(missingModel['error'], contains('both provider_id and model_id'));

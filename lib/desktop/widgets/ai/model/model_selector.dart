@@ -392,41 +392,58 @@ class _ModelSelectorState extends State<ModelSelector> {
             children: [
               Expanded(
                 child: selectedOption != null
-                    ? Row(
-                        children: [
-                          RevericIcon(
-                            providerModelIcon(selectedOption.providerId),
-                            size: 16,
-                            color: widget.enabled
-                                ? colors.textSecondary
-                                : colors.textMuted,
-                          ),
-                          const SizedBox(width: RevericSpacing.sm),
-                          Flexible(
-                            child: Text(
-                              selectedOption.displayModelName,
-                              overflow: TextOverflow.ellipsis,
-                              style: typo.ui.copyWith(
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final maxProviderWidth = (constraints.maxWidth * 0.35)
+                              .clamp(0.0, double.infinity);
+                          return Row(
+                            children: [
+                              RevericIcon(
+                                providerModelIcon(selectedOption.providerId),
+                                size: 16,
                                 color: widget.enabled
-                                    ? colors.textPrimary
+                                    ? colors.textSecondary
                                     : colors.textMuted,
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: RevericSpacing.sm),
-                          Flexible(
-                            child: Text(
-                              selectedOption.providerDisplayName,
-                              overflow: TextOverflow.ellipsis,
-                              style: typo.uiSmall.copyWith(
-                                color: colors.textMuted,
+                              const SizedBox(width: RevericSpacing.sm),
+                              Flexible(
+                                child: Text(
+                                  selectedOption.displayModelName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: typo.ui.copyWith(
+                                    color: widget.enabled
+                                        ? colors.textPrimary
+                                        : colors.textMuted,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
+                              if (selectedOption
+                                  .providerDisplayName
+                                  .isNotEmpty) ...[
+                                const SizedBox(width: RevericSpacing.sm),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: maxProviderWidth,
+                                  ),
+                                  child: Text(
+                                    selectedOption.providerDisplayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: typo.uiSmall.copyWith(
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          );
+                        },
                       )
                     : Text(
                         widget.unsetLabel ?? widget.placeholder ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: typo.ui.copyWith(
                           color: colors.textSubtle,
                           fontStyle: FontStyle.italic,

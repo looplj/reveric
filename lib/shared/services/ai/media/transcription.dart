@@ -26,8 +26,8 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
   required String callId,
   required String id,
   required bool nodeScope,
-  String? providerId,
-  String? modelId,
+  required String providerId,
+  required String modelId,
 }) async {
   try {
     final node = nodeScope ? await canvas.requireNode(id) : null;
@@ -60,8 +60,8 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
       background: true,
       input: {
         nodeScope ? 'node_id' : 'id': id,
-        'provider_id': ?providerId,
-        'model_id': ?modelId,
+        'provider_id': providerId,
+        'model_id': modelId,
       },
       permission: ToolActionRequest(
         action: 'media.transcribe',

@@ -24,7 +24,8 @@ const guideTourStateKeyPrefix = 'guide_tour_seen.';
 enum GuideTourId {
   home('home'),
   aiProviders('ai_providers'),
-  skills('skills');
+  skills('skills'),
+  subagents('subagents');
 
   const GuideTourId(this.keySuffix);
 

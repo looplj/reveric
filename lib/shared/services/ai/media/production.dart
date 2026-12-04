@@ -409,22 +409,18 @@ class ProductionToolHost {
     required bool nodeScope,
     required Map<String, dynamic> options,
   }) {
-    String? providerId;
-    String? modelId;
-    if (options.containsKey('provider_id') || options.containsKey('model_id')) {
-      final provider = options['provider_id'];
-      final model = options['model_id'];
-      if (provider is! String ||
-          provider.trim().isEmpty ||
-          model is! String ||
-          model.trim().isEmpty) {
-        throw const FormatException(
-          'Provide both provider_id and model_id as nonempty strings, or omit both.',
-        );
-      }
-      providerId = provider.trim();
-      modelId = model.trim();
+    final provider = options['provider_id'];
+    final model = options['model_id'];
+    if (provider is! String ||
+        provider.trim().isEmpty ||
+        model is! String ||
+        model.trim().isEmpty) {
+      throw const FormatException(
+        'Provide both provider_id and model_id as nonempty strings.',
+      );
     }
+    final providerId = provider.trim();
+    final modelId = model.trim();
     final service = transcription;
     if (service == null) {
       throw const ToolOperationException(

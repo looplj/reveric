@@ -1,4 +1,4 @@
-// 职责: 移动端专家团 — 分开管理我的专家和官方专家，并进入编辑页修改（名称/描述/类型/模型/推理强度/提示词/启用）。
+// 职责: 移动端专家团 — 按执行型与讨论型分区展示全部自定义与内置子智能体，并进入编辑页修改配置。
 // 关联文件:
 //   lib/shared/providers/subagent_providers.dart
 //   lib/shared/models/subagent.dart
@@ -42,12 +42,54 @@ import '../../shared/services/ai/builtin_agent_tools.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/agent_avatar.dart';
 import '../../shared/widgets/ai/reasoning_effort_bars.dart';
+import '../../shared/widgets/guide/tour.dart';
+import '../../shared/widgets/guide/trigger.dart';
 import '../../third/form/flutter_hook_form.dart';
 import '../widgets/agent_edit_scaffold.dart';
+import '../widgets/detail_scaffold.dart';
 import '../widgets/section_scaffold.dart';
-import '../widgets/segmented_tab_switcher.dart';
 
 final _log = AppLogger.forModule('MobileSubAgent');
+
+const _builtinExecutionCopyKeys =
+    <String, ({String titleKey, String descriptionKey})>{
+      'writer': (
+        titleKey: LocaleKeys.agentStudioWriter,
+        descriptionKey: LocaleKeys.agentStudioWriterDescription,
+      ),
+      'review': (
+        titleKey: LocaleKeys.agentStudioReview,
+        descriptionKey: LocaleKeys.agentStudioReviewDescription,
+      ),
+      'style_polish': (
+        titleKey: LocaleKeys.agentStudioStylePolish,
+        descriptionKey: LocaleKeys.agentStudioStylePolishDescription,
+      ),
+      'explorer': (
+        titleKey: LocaleKeys.agentStudioExplorer,
+        descriptionKey: LocaleKeys.agentStudioExplorerDescription,
+      ),
+      'chronicler': (
+        titleKey: LocaleKeys.agentStudioChronicler,
+        descriptionKey: LocaleKeys.agentStudioChroniclerDescription,
+      ),
+    };
+
+String _mobileExpertTitle(BuildContext context, SubAgent agent) {
+  final copy = _builtinExecutionCopyKeys[agent.slug];
+  if (copy != null) {
+    return context.t(copy.titleKey);
+  }
+  return agent.name.isEmpty ? context.t(LocaleKeys.commonUntitled) : agent.name;
+}
+
+String _mobileExpertDescription(BuildContext context, SubAgent agent) {
+  final copy = _builtinExecutionCopyKeys[agent.slug];
+  if (copy != null) {
+    return context.t(copy.descriptionKey);
+  }
+  return agent.description;
+}
 
 Future<bool> _confirmAndDeleteSubAgent(
   BuildContext context,
@@ -81,25 +123,59 @@ Future<bool> _confirmAndDeleteSubAgent(
 }
 
 /// 专家团列表页。
-class MobileExpertTeamPage extends ConsumerWidget {
+class MobileExpertTeamPage extends HookConsumerWidget {
   const MobileExpertTeamPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final agentsAsync = ref.watch(globalSubAgentsProvider);
-    final agents = (agentsAsync.asData?.value ?? const <SubAgent>[])
+    final listGuideKey = useMemoized(GlobalKey.new);
+    final firstCardGuideKey = useMemoized(GlobalKey.new);
+    final guideReady = agentsAsync.hasValue;
+    useAutoGuideTour(
+      ref: ref,
+      tourId: GuideTourId.subagents,
+      ready: guideReady,
+      keys: [guideReady],
+      buildSteps: (ctx) => [
+        GuideStep(
+          id: 'mobile_subagents_builtin',
+          targetKey: listGuideKey,
+          icon: RevericIcons.groups_outlined,
+          title: ctx.t(LocaleKeys.onboardingGuideSubagentsBuiltinTitle),
+          description: ctx.t(LocaleKeys.onboardingGuideSubagentsBuiltinBody),
+        ),
+        GuideStep(
+          id: 'mobile_subagents_customize',
+          targetKey: firstCardGuideKey,
+          icon: RevericIcons.tune,
+          title: ctx.t(LocaleKeys.onboardingGuideSubagentsCustomizeTitle),
+          description: ctx.t(
+            LocaleKeys.onboardingGuideSubagentsMobileCustomizeBody,
+          ),
+        ),
+      ],
+    );
+    final allAgents = agentsAsync.asData?.value ?? const <SubAgent>[];
+    final agentsBySlug = {for (final agent in allAgents) agent.slug: agent};
+    final visible = allAgents
         .where(isUserVisibleSubAgent)
         .toList(growable: false);
-    final myExperts = agents
+    final myExperts = visible
         .where((agent) => !builtinSubAgentSlugs.contains(agent.slug))
         .toList(growable: false);
-    final officialExperts = agents
+    final officialExecution = builtinExecutionSubAgentSlugs
+        .map((slug) => agentsBySlug[slug])
+        .whereType<SubAgent>()
+        .toList(growable: false);
+    final officialCouncil = visible
         .where(
           (agent) =>
               builtinSubAgentSlugs.contains(agent.slug) &&
               agent.mode == SubAgentMode.council.value,
         )
         .toList(growable: false);
+    final allExperts = [...myExperts, ...officialExecution, ...officialCouncil];
 
     void openEdit(SubAgent agent) {
       Navigator.of(context).push(
@@ -126,35 +202,23 @@ class MobileExpertTeamPage extends ConsumerWidget {
     return MobileManageScaffold(
       title: context.t(LocaleKeys.agentStudioExpertTeam),
       onAdd: create,
-      child: agentsAsync.isLoading && agents.isEmpty
+      child: agentsAsync.isLoading && allAgents.isEmpty
           ? const Center(child: CircularProgressIndicator())
           : Padding(
               padding: const EdgeInsets.fromLTRB(
                 RevericSpacing.x4l,
-                RevericSpacing.x2l,
+                RevericSpacing.md,
                 RevericSpacing.x4l,
                 0,
               ),
-              child: MobileSegmentedTabSwitcher(
-                tabs: [
-                  context.t(LocaleKeys.agentStudioMyExperts),
-                  context.t(LocaleKeys.agentStudioOfficialExperts),
-                ],
-                children: [
-                  _ExpertList(
-                    experts: myExperts,
-                    emptyHint: context.t(LocaleKeys.subagentEmpty),
-                    onOpen: openEdit,
-                    onDelete: (agent) =>
-                        _confirmAndDeleteSubAgent(context, ref, agent),
-                  ),
-                  _ExpertList(
-                    experts: officialExperts,
-                    emptyHint: context.t(LocaleKeys.agentStudioExpertTeamEmpty),
-                    onOpen: openEdit,
-                    official: true,
-                  ),
-                ],
+              child: _ExpertList(
+                experts: allExperts,
+                emptyHint: context.t(LocaleKeys.subagentEmpty),
+                onOpen: openEdit,
+                onDelete: (agent) =>
+                    _confirmAndDeleteSubAgent(context, ref, agent),
+                listGuideKey: listGuideKey,
+                firstCardGuideKey: firstCardGuideKey,
               ),
             ),
     );
@@ -166,15 +230,17 @@ class _ExpertList extends StatelessWidget {
     required this.experts,
     required this.emptyHint,
     required this.onOpen,
-    this.onDelete,
-    this.official = false,
+    required this.onDelete,
+    this.listGuideKey,
+    this.firstCardGuideKey,
   });
 
   final List<SubAgent> experts;
   final String emptyHint;
   final ValueChanged<SubAgent> onOpen;
-  final Future<bool> Function(SubAgent agent)? onDelete;
-  final bool official;
+  final Future<bool> Function(SubAgent agent) onDelete;
+  final GlobalKey? listGuideKey;
+  final GlobalKey? firstCardGuideKey;
 
   @override
   Widget build(BuildContext context) {
@@ -194,111 +260,116 @@ class _ExpertList extends StatelessWidget {
       );
     }
 
-    return ListView.separated(
+    Widget buildCard(SubAgent agent) {
+      final isBuiltin = builtinSubAgentSlugs.contains(agent.slug);
+      return MobileSectionCard(
+        cardKey: ValueKey('mobile_expert_card_${agent.id}'),
+        onTap: () => onOpen(agent),
+        onDelete: isBuiltin ? null : () => onDelete(agent),
+        deleteLabel: context.t(LocaleKeys.commonDelete),
+        child: Row(
+          children: [
+            AgentAvatar(
+              avatarPath: agent.avatarPath,
+              slug: agent.slug,
+              avatarEmoji: agent.avatarEmoji,
+              size: 42,
+              backgroundColor: colors.accent.withValues(alpha: 0.13),
+            ),
+            const SizedBox(width: RevericSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _mobileExpertTitle(context, agent),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typo.uiSemibold.copyWith(color: colors.textPrimary),
+                  ),
+                  const SizedBox(height: RevericSpacing.xs),
+                  Wrap(
+                    spacing: RevericSpacing.xs,
+                    runSpacing: RevericSpacing.xxs,
+                    children: [
+                      MobileSectionTagChip(
+                        label: agent.mode == SubAgentMode.council.value
+                            ? context.t(LocaleKeys.subagentModeCouncil)
+                            : context.t(LocaleKeys.subagentModeChat),
+                      ),
+                      if (isBuiltin)
+                        MobileSectionTagChip(
+                          label: context.t(LocaleKeys.agentStudioBuiltin),
+                          backgroundColor: colors.surfaceDim,
+                          foregroundColor: colors.textSubtle,
+                        ),
+                      if (!agent.enabled &&
+                          !builtinExecutionSubAgentSlugs.contains(agent.slug))
+                        MobileSectionTagChip(
+                          label: context.t(LocaleKeys.agentRuleDisabled),
+                          backgroundColor: colors.surfaceDim,
+                          foregroundColor: colors.textSubtle,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: RevericSpacing.xs),
+                  MobileSectionPreviewText(
+                    preview: _mobileExpertDescription(context, agent),
+                    emptyPlaceholder: context.t(LocaleKeys.subagentDescription),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: RevericSpacing.sm),
+            const MobileSectionTrailingChevron(),
+          ],
+        ),
+      );
+    }
+
+    final execution = experts
+        .where((agent) => agent.mode != SubAgentMode.council.value)
+        .toList(growable: false);
+    final council = experts
+        .where((agent) => agent.mode == SubAgentMode.council.value)
+        .toList(growable: false);
+
+    return ListView(
+      key: listGuideKey,
       padding: const EdgeInsets.only(
-        top: RevericSpacing.md,
+        top: RevericSpacing.xs,
         bottom: RevericSpacing.x5l,
       ),
-      itemCount: experts.length + (official ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: RevericSpacing.sm),
-      itemBuilder: (context, index) {
-        if (official && index == 0) {
-          return _OfficialExpertsHint();
-        }
-        final agent = experts[index - (official ? 1 : 0)];
-        return MobileSectionCard(
-          cardKey: ValueKey('mobile_expert_card_${agent.id}'),
-          onTap: () => onOpen(agent),
-          onDelete: onDelete == null ? null : () => onDelete!(agent),
-          deleteLabel: context.t(LocaleKeys.commonDelete),
-          child: Row(
-            children: [
-              AgentAvatar(
-                avatarPath: agent.avatarPath,
-                slug: agent.slug,
-                avatarEmoji: agent.avatarEmoji,
-                size: 42,
-                backgroundColor: colors.accent.withValues(alpha: 0.13),
-              ),
-              const SizedBox(width: RevericSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            agent.name.isEmpty
-                                ? context.t(LocaleKeys.commonUntitled)
-                                : agent.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: typo.uiSemibold.copyWith(
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: RevericSpacing.sm),
-                        MobileSectionTagChip(
-                          label: agent.mode == SubAgentMode.council.value
-                              ? context.t(LocaleKeys.subagentModeCouncil)
-                              : context.t(LocaleKeys.subagentModeChat),
-                        ),
-                        if (!agent.enabled) ...[
-                          const SizedBox(width: RevericSpacing.xs),
-                          MobileSectionTagChip(
-                            label: context.t(LocaleKeys.agentRuleDisabled),
-                            backgroundColor: colors.surfaceDim,
-                            foregroundColor: colors.textSubtle,
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: RevericSpacing.xs),
-                    MobileSectionPreviewText(
-                      preview: agent.description,
-                      emptyPlaceholder: context.t(
-                        LocaleKeys.subagentDescription,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: RevericSpacing.sm),
-              const MobileSectionTrailingChevron(),
-            ],
+      children: [
+        if (execution.isNotEmpty) ...[
+          MobileDetailSectionLabel(
+            text: context.t(LocaleKeys.agentStudioExecutionExperts),
           ),
-        );
-      },
-    );
-  }
-}
-
-class _OfficialExpertsHint extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
-    final typo = RevericTheme.typographyOf(context);
-    return Container(
-      padding: const EdgeInsets.all(RevericSpacing.lg),
-      decoration: BoxDecoration(
-        color: colors.surfaceDim,
-        borderRadius: BorderRadius.circular(RevericRadius.large),
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      child: Row(
-        children: [
-          RevericIcon(RevericIcons.info, size: 16, color: colors.accent),
-          const SizedBox(width: RevericSpacing.sm),
-          Expanded(
-            child: Text(
-              context.t(LocaleKeys.agentStudioOfficialExpertsHint),
-              style: typo.uiSmall.copyWith(color: colors.textMuted),
-            ),
-          ),
+          for (var i = 0; i < execution.length; i++) ...[
+            if (i > 0) const SizedBox(height: RevericSpacing.sm),
+            if (i == 0 && firstCardGuideKey != null)
+              KeyedSubtree(
+                key: firstCardGuideKey,
+                child: buildCard(execution[i]),
+              )
+            else
+              buildCard(execution[i]),
+          ],
         ],
-      ),
+        if (council.isNotEmpty) ...[
+          if (execution.isNotEmpty) const SizedBox(height: RevericSpacing.x2l),
+          MobileDetailSectionLabel(
+            text: context.t(LocaleKeys.agentStudioCouncilExperts),
+          ),
+          for (var i = 0; i < council.length; i++) ...[
+            if (i > 0) const SizedBox(height: RevericSpacing.sm),
+            if (execution.isEmpty && i == 0 && firstCardGuideKey != null)
+              KeyedSubtree(key: firstCardGuideKey, child: buildCard(council[i]))
+            else
+              buildCard(council[i]),
+          ],
+        ],
+      ],
     );
   }
 }
@@ -331,6 +402,10 @@ class _SubAgentEditPage extends HookConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
     final isNew = agent.id.startsWith('__new__');
     final isBuiltin = builtinSubAgentSlugs.contains(agent.slug);
+    final isBuiltinExecution = builtinExecutionSubAgentSlugs.contains(
+      agent.slug,
+    );
+    final displayTitle = _mobileExpertTitle(context, agent);
     final initialModelId = agent.providerId != null && agent.model != null
         ? '${agent.providerId}::${agent.model}'
         : null;
@@ -375,13 +450,19 @@ class _SubAgentEditPage extends HookConsumerWidget {
       if (!form.validate()) {
         return;
       }
-      final name = nameCtrl.text.trim();
-      final description = descCtrl.text.trim();
-      final mode =
-          (form.getValue<SubAgentMode>(_Field.mode) ?? SubAgentMode.chat).value;
+      final name = isBuiltin ? agent.name : nameCtrl.text.trim();
+      final description = isBuiltinExecution
+          ? agent.description
+          : descCtrl.text.trim();
+      final mode = isBuiltinExecution
+          ? agent.mode
+          : (form.getValue<SubAgentMode>(_Field.mode) ?? SubAgentMode.chat)
+                .value;
       final modelId = form.getValue<String?>(_Field.modelId);
       final reasoningEffort = form.getValue<String?>(_Field.reasoningEffort);
-      final enabled = form.getValue<bool>(_Field.enabled) ?? true;
+      final enabled = isBuiltinExecution
+          ? agent.enabled
+          : (form.getValue<bool>(_Field.enabled) ?? true);
       final customPrompt = isBuiltin
           ? (form.getValue<bool>(_Field.useCustomPrompt) ?? false)
           : true;
@@ -433,6 +514,10 @@ class _SubAgentEditPage extends HookConsumerWidget {
               reasoningEffort: effortToSave,
             ),
           );
+          if (isBuiltin && !customPrompt) {
+            ref.invalidate(globalSubAgentsProvider);
+            await ref.read(globalSubAgentsProvider.future);
+          }
         }
         if (context.mounted) {
           Navigator.of(context).pop();
@@ -463,11 +548,7 @@ class _SubAgentEditPage extends HookConsumerWidget {
     }
 
     return MobileAgentEditScaffold(
-      title: isNew
-          ? context.t(LocaleKeys.commonCreate)
-          : (agent.name.isEmpty
-                ? context.t(LocaleKeys.commonEdit)
-                : agent.name),
+      title: isNew ? context.t(LocaleKeys.commonCreate) : displayTitle,
       saving: saving.value,
       canSave: !saving.value,
       onSave: save,
@@ -482,63 +563,72 @@ class _SubAgentEditPage extends HookConsumerWidget {
                 emoji: isNew ? null : agent.avatarEmoji,
                 avatarPath: isNew ? null : agent.avatarPath,
                 avatarSlug: isNew ? null : agent.slug,
-                title: isNew ? context.t(LocaleKeys.commonCreate) : agent.name,
-                subtitle: context.t(LocaleKeys.commonEdit),
+                title: isNew
+                    ? context.t(LocaleKeys.commonCreate)
+                    : displayTitle,
+                subtitle: isBuiltinExecution
+                    ? _mobileExpertDescription(context, agent)
+                    : context.t(LocaleKeys.commonEdit),
               ),
-              const SizedBox(height: RevericSpacing.x2l),
-              AgentEditEnableCard(
-                value: form.getValue<bool>(_Field.enabled) ?? true,
-                onChanged: (v) {
-                  form.updateValue(_Field.enabled, v, notify: true);
-                },
-              ),
-              const SizedBox(height: RevericSpacing.x2l),
-              AgentEditField(
-                label: context.t(LocaleKeys.subagentName),
-                child: HookedFormField<_Field, String>(
-                  fieldHook: _Field.name,
-                  notifyOnChange: true,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  validator: (value) => (value == null || value.trim().isEmpty)
-                      ? context.t(LocaleKeys.subagentNameRequired)
-                      : null,
-                  builder: (value, onChanged, error) => RevericTextField(
-                    controller: nameCtrl,
-                    autofocus: isNew,
-                    errorText: error,
-                    onChanged: (v) => onChanged?.call(v),
+              if (!isBuiltinExecution) ...[
+                const SizedBox(height: RevericSpacing.x2l),
+                AgentEditEnableCard(
+                  value: form.getValue<bool>(_Field.enabled) ?? true,
+                  onChanged: (v) {
+                    form.updateValue(_Field.enabled, v, notify: true);
+                  },
+                ),
+                if (!isBuiltin) ...[
+                  const SizedBox(height: RevericSpacing.x2l),
+                  AgentEditField(
+                    label: context.t(LocaleKeys.subagentName),
+                    child: HookedFormField<_Field, String>(
+                      fieldHook: _Field.name,
+                      notifyOnChange: true,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      validator: (value) =>
+                          (value == null || value.trim().isEmpty)
+                          ? context.t(LocaleKeys.subagentNameRequired)
+                          : null,
+                      builder: (value, onChanged, error) => RevericTextField(
+                        controller: nameCtrl,
+                        autofocus: isNew,
+                        errorText: error,
+                        onChanged: (v) => onChanged?.call(v),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: RevericSpacing.x2l),
+                AgentEditField(
+                  label: context.t(LocaleKeys.subagentDescription),
+                  child: HookedFormField<_Field, String>(
+                    fieldHook: _Field.description,
+                    notifyOnChange: true,
+                    builder: (value, onChanged, error) => RevericTextField(
+                      controller: descCtrl,
+                      multiline: true,
+                      minLines: 2,
+                      maxLines: 4,
+                      keyboardType: TextInputType.multiline,
+                      errorText: error,
+                      onChanged: (v) => onChanged?.call(v),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: RevericSpacing.x2l),
-              AgentEditField(
-                label: context.t(LocaleKeys.subagentDescription),
-                child: HookedFormField<_Field, String>(
-                  fieldHook: _Field.description,
-                  notifyOnChange: true,
-                  builder: (value, onChanged, error) => RevericTextField(
-                    controller: descCtrl,
-                    multiline: true,
-                    minLines: 2,
-                    maxLines: 4,
-                    keyboardType: TextInputType.multiline,
-                    errorText: error,
-                    onChanged: (v) => onChanged?.call(v),
+                const SizedBox(height: RevericSpacing.x2l),
+                AgentEditField(
+                  label: context.t(LocaleKeys.subagentMode),
+                  child: HookedFormField<_Field, SubAgentMode>(
+                    fieldHook: _Field.mode,
+                    notifyOnChange: true,
+                    builder: (value, onChanged, error) => _ModeSegmented(
+                      value: value ?? SubAgentMode.chat,
+                      onChanged: (m) => onChanged?.call(m),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: RevericSpacing.x2l),
-              AgentEditField(
-                label: context.t(LocaleKeys.subagentMode),
-                child: HookedFormField<_Field, SubAgentMode>(
-                  fieldHook: _Field.mode,
-                  notifyOnChange: true,
-                  builder: (value, onChanged, error) => _ModeSegmented(
-                    value: value ?? SubAgentMode.chat,
-                    onChanged: (m) => onChanged?.call(m),
-                  ),
-                ),
-              ),
+              ],
               const SizedBox(height: RevericSpacing.x2l),
               AgentEditField(
                 label: context.t(LocaleKeys.subagentModel),

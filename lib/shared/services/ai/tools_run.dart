@@ -794,7 +794,7 @@ mixin _AiToolManagerRunMixin
             'list options={type?, search?, work_id?}; read options={id}; '
             'resolve-path options={asset_id} returns absolute_path; '
             'certify options={id, provider_id}; share options={id}; '
-            'transcribe options={id} or {id, provider_id, model_id}.',
+            'transcribe options={id, provider_id, model_id}.',
           );
         } else {
           lines.add(

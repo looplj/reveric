@@ -216,33 +216,42 @@ class GlobalSubAgents extends _$GlobalSubAgents {
 
   Future<void> updateSubAgent(SubAgent agent) async {
     final currentAgents = state.value ?? await future;
-    if (_slugExists(currentAgents, agent.slug, agent.id)) {
-      throw SubAgentNameConflictException(agent.slug);
+    final existing = currentAgents
+        .where((item) => item.id == agent.id)
+        .firstOrNull;
+    final isBuiltin = builtinSubAgentSlugs.contains(
+      existing?.slug ?? agent.slug,
+    );
+    final sanitized = isBuiltin && existing != null
+        ? agent.copyWith(slug: existing.slug, name: existing.name)
+        : agent;
+    if (_slugExists(currentAgents, sanitized.slug, sanitized.id)) {
+      throw SubAgentNameConflictException(sanitized.slug);
     }
     final db = ref.read(appDatabaseProvider);
     final now = DateTime.now();
-    final updated = agent.copyWith(updatedAt: now);
+    final updated = sanitized.copyWith(updatedAt: now);
     try {
       await db.globalAgentDao.upsert(
         GlobalAgent(
           scope: agentScopeGlobal,
-          id: agent.id,
-          slug: agent.slug,
-          name: agent.name,
-          description: agent.description,
-          prompt: agent.prompt,
-          mode: agent.mode,
+          id: sanitized.id,
+          slug: sanitized.slug,
+          name: sanitized.name,
+          description: sanitized.description,
+          prompt: sanitized.prompt,
+          mode: sanitized.mode,
           category: 'subagent',
-          enabled: agent.enabled,
-          useCustomPrompt: agent.useCustomPrompt,
-          sortOrder: agent.sortOrder,
+          enabled: sanitized.enabled,
+          useCustomPrompt: sanitized.useCustomPrompt,
+          sortOrder: sanitized.sortOrder,
           novelId: '',
           allowedToolNames: const [],
           ignoredSkillNames: const <String>[],
-          providerId: agent.providerId,
-          model: agent.model,
-          reasoningEffort: agent.reasoningEffort,
-          avatarPath: agent.avatarPath,
+          providerId: sanitized.providerId,
+          model: sanitized.model,
+          reasoningEffort: sanitized.reasoningEffort,
+          avatarPath: sanitized.avatarPath,
           createdAt: updated.createdAt ?? now,
           updatedAt: now,
           deletedAt: notDeletedSentinel,

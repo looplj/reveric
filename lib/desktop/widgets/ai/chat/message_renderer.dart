@@ -59,7 +59,7 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
               aiPromptService: ref.read(aiPromptServiceProvider),
             )
           : null,
-      onConfigureImageModel: () => showAgentModelSettingsDialog(context),
+      onConfigureImageModel: () => showAiProviderSettingsDialog(context),
       onFeedback: () => showAiChatFeedbackDialog(
         context: context,
         ref: ref,

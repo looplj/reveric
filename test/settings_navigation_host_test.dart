@@ -296,13 +296,15 @@ void main() {
             matching: find.byType(Scrollable),
           );
           await tester.scrollUntilVisible(
-            find.text('AI Providers'),
+            find.byKey(const ValueKey('mobile_model_settings_entry')),
             160,
             scrollable: aiTabScroll,
           );
-          expect(find.text('Models'), findsOneWidget);
-          expect(find.text('Model Settings'), findsOneWidget);
-          await tester.tap(find.text('AI Providers'));
+          expect(find.text('Models'), findsNWidgets(2));
+          expect(find.text('AI Usage'), findsOneWidget);
+          await tester.tap(
+            find.byKey(const ValueKey('mobile_model_settings_entry')),
+          );
           await tester.pumpAndSettle();
           expect(find.byType(AiProvidersSection), findsOneWidget);
           expect(

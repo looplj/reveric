@@ -15,11 +15,15 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:reveric/desktop/widgets/agent_management/expert_team_page.dart';
+import 'package:reveric/mobile/pages/subagent_manage_page.dart';
 import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/subagent.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/providers/subagent_providers.dart';
 import 'package:reveric/shared/services/app_initialization.dart';
 import 'package:reveric/shared/services/debug/guide_force_show.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -42,6 +46,31 @@ class _TestSettingsNotifier extends AppSettingsNotifier {
     language: 'zh-CN',
     aiSettings: AiSettings(providers: _providers),
   );
+}
+
+class _TestSubAgentsNotifier extends GlobalSubAgents {
+  @override
+  Future<List<SubAgent>> build() async => const [
+    SubAgent(
+      id: 'writer-1',
+      slug: 'writer',
+      name: '正文写手',
+      description: 'Writes delegated chapter batches.',
+      prompt: '',
+      scope: SubAgentScope.global,
+      sortOrder: 0,
+    ),
+    SubAgent(
+      id: 'council-1',
+      slug: 'plot_architect',
+      name: '剧情架构师',
+      description: 'Plans story structure.',
+      prompt: '',
+      mode: 'council',
+      scope: SubAgentScope.global,
+      sortOrder: 1,
+    ),
+  ];
 }
 
 Widget _wrap({
@@ -139,7 +168,6 @@ void main() {
 
       final db = AppDatabase.forTest(NativeDatabase.memory());
       addTearDown(db.close);
-      var openedModelSettings = false;
 
       await tester.pumpWidget(
         _wrap(
@@ -148,9 +176,7 @@ void main() {
             aiProviderBuiltinById('deepseek')!,
             aiProviderBuiltinById('openai')!,
           ],
-          child: AiProvidersSection(
-            onOpenModelSettings: () => openedModelSettings = true,
-          ),
+          child: const AiProvidersSection(),
         ),
       );
       await tester.pumpAndSettle();
@@ -187,10 +213,17 @@ void main() {
         findsOneWidget,
       );
 
-      // Click CTA to jump to model settings
-      await tester.tap(find.text('去看看模型设置'));
+      // Next -> Step 6: 顶部默认模型卡
+      await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
-      expect(openedModelSettings, isTrue);
+      expect(
+        find.byKey(const ValueKey('guide-step-providers_default_models')),
+        findsOneWidget,
+      );
+
+      // Finish guide on the final default-models step
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
       expect(await hasSeenGuideTour(db, GuideTourId.aiProviders), isTrue);
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -234,7 +267,7 @@ void main() {
   );
 
   testWidgets(
-    'mobile AiProvidersSection auto-triggers mobile guide and invokes model settings CTA',
+    'mobile AiProvidersSection auto-triggers mobile guide and completes on default models step',
     variant: TargetPlatformVariant.only(TargetPlatform.android),
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
@@ -243,15 +276,12 @@ void main() {
 
       final db = AppDatabase.forTest(NativeDatabase.memory());
       addTearDown(db.close);
-      var openedModelSettings = false;
 
       await tester.pumpWidget(
         _wrap(
           db: db,
           providers: [aiProviderBuiltinById('deepseek')!],
-          child: AiProvidersSection(
-            onOpenModelSettings: () => openedModelSettings = true,
-          ),
+          child: const AiProvidersSection(),
         ),
       );
       await tester.pumpAndSettle();
@@ -268,9 +298,9 @@ void main() {
         find.byKey(const ValueKey('guide-step-mobile_providers_models')),
         findsOneWidget,
       );
-      await tester.tap(find.text('去看看模型设置'));
+      await tester.tap(find.text('完成'));
       await tester.pumpAndSettle();
-      expect(openedModelSettings, isTrue);
+      expect(await hasSeenGuideTour(db, GuideTourId.aiProviders), isTrue);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -507,6 +537,98 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'desktop AgentExpertTeamPage auto-triggers subagents guide and marks seen',
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            globalSubAgentsProvider.overrideWith(_TestSubAgentsNotifier.new),
+          ],
+          child: _wrap(
+            db: db,
+            providers: const [],
+            child: AgentExpertTeamPage(
+              headerGestureExclusionKey: GlobalKey(),
+              onOpen: (_) {},
+              onCreate: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('guide-step-subagents_builtin')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('guide-step-subagents_customize')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(await hasSeenGuideTour(db, GuideTourId.subagents), isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'mobile MobileExpertTeamPage auto-triggers subagents guide and marks seen',
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            globalSubAgentsProvider.overrideWith(_TestSubAgentsNotifier.new),
+          ],
+          child: _wrap(
+            db: db,
+            providers: const [],
+            child: const MobileExpertTeamPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('guide-step-mobile_subagents_builtin')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('guide-step-mobile_subagents_customize')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(await hasSeenGuideTour(db, GuideTourId.subagents), isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 }
 
 class _ChainHost extends HookConsumerWidget {
@@ -552,6 +674,7 @@ class _ChainHost extends HookConsumerWidget {
           activePage.value = 'providers';
         case GuideTourId.skills:
           activePage.value = 'skills';
+        case GuideTourId.subagents:
         case GuideTourId.home || null:
           break;
       }

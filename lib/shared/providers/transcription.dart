@@ -13,7 +13,6 @@ import '../services/storyboard/service.dart';
 import 'novel_providers.dart';
 import 'object_storage.dart';
 import 'production_media.dart';
-import 'settings_providers.dart';
 
 final transcriptionServiceProvider = Provider<TranscriptionService>((ref) {
   final database = ref.watch(appDatabaseProvider);
@@ -22,9 +21,6 @@ final transcriptionServiceProvider = Provider<TranscriptionService>((ref) {
     database: database,
     library: library,
     storage: ref.watch(objectStorageServiceProvider),
-    defaultAsrModelId: () async => (await ref.read(
-      appSettingsProvider.future,
-    )).aiSettings.defaultAsrModelId,
     canvasForWork: (workId) async {
       final work = await database.novelDao.get(workId);
       final path = work?.contentDatabasePath;
