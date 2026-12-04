@@ -756,7 +756,7 @@ mixin _AiToolManagerRunMixin
     }
     if (owners.contains('providers') && subcommand == 'models') {
       return '\n[hint] Use Run providers models '
-          'provider_id=<id from providers list> kind=chat|image|video|audio.';
+          'provider_id=<id from providers list> kind=chat|image|video|audio|asr.';
     }
     final calls = owners.map((owner) => 'Run $owner $subcommand').join(' or ');
     return '\n[hint] "$subcommand" belongs to $calls.';
@@ -793,7 +793,8 @@ mixin _AiToolManagerRunMixin
           lines.add(
             'list options={type?, search?, work_id?}; read options={id}; '
             'resolve-path options={asset_id} returns absolute_path; '
-            'certify options={id, provider_id}; share options={id}.',
+            'certify options={id, provider_id}; share options={id}; '
+            'transcribe options={id} or {id, provider_id, model_id}.',
           );
         } else {
           lines.add(
@@ -2434,7 +2435,7 @@ String _runHelpText({
   required bool sessionOperations,
 }) {
   return '''Available commands:
-${operations ? _operationHelpLines(contentKind) : ''}${sessionOperations ? _sessionHelpLines : ''}  providers       List configured providers and inspect chat, image, video and audio models.
+${operations ? _operationHelpLines(contentKind) : ''}${sessionOperations ? _sessionHelpLines : ''}  providers       List configured providers and inspect their models.
   debug           Read or filter the application's logs with Run debug log when troubleshooting an app issue.
   sessions        List, read, and search saved AI conversations.
   map             Submit a map design draft for review in Cartographer.

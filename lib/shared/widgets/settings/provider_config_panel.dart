@@ -123,9 +123,6 @@ class ProviderConfigPanel extends ConsumerWidget {
       key: ValueKey(config.id),
       config: config,
       onChanged: settingsNotifier.setAiProviderConfig,
-      defaultAsrModelId: aiSettings.defaultAsrModelId,
-      onDefaultAsrChanged: (id) =>
-          settingsNotifier.setDefaultAiModelForKind(AiModelKind.asr, id),
       badge: StatusBadge(isValid: config.isValid),
       guideKeys: guideKeys,
       headerActions: [
@@ -208,8 +205,6 @@ class ProviderConfigForm extends HookWidget {
     required this.headerActions,
     this.isDraft = false,
     this.pluginDraftController,
-    this.defaultAsrModelId,
-    this.onDefaultAsrChanged,
     this.guideKeys,
   });
 
@@ -218,8 +213,6 @@ class ProviderConfigForm extends HookWidget {
   final Widget badge;
   final List<Widget> headerActions;
   final bool isDraft;
-  final String? defaultAsrModelId;
-  final ValueChanged<String?>? onDefaultAsrChanged;
   final PluginConfigDraftController? pluginDraftController;
   final ProviderConfigGuideKeys? guideKeys;
 
@@ -545,8 +538,6 @@ class ProviderConfigForm extends HookWidget {
                 ProviderTranscriptionSettings(
                   key: ValueKey(config.id),
                   provider: config,
-                  defaultModelId: defaultAsrModelId,
-                  onDefaultChanged: config.isValid ? onDefaultAsrChanged : null,
                   onModelsChanged: (models) => saveChange(
                     (current) => current.copyWith(asrModels: models),
                   ),

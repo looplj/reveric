@@ -568,7 +568,7 @@ Future<String?> showMobileModelPicker(
   WidgetRef ref, {
   String? selectedId,
   List<AiModelOption>? modelOptions,
-
+  String? emptyMessage,
   Set<String> disabledModelIds = const {},
 }) {
   final colors = RevericTheme.colorsOf(context);
@@ -628,7 +628,10 @@ Future<String?> showMobileModelPicker(
                         RevericSpacing.lg,
                       ),
                       child: Text(
-                        sheetContext.t(LocaleKeys.subagentNoModelsAvailable),
+                        emptyMessage ??
+                            sheetContext.t(
+                              LocaleKeys.subagentNoModelsAvailable,
+                            ),
                         style: typo.uiSmall.copyWith(color: colors.textMuted),
                       ),
                     )

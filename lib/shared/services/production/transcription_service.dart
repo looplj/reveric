@@ -71,7 +71,8 @@ class TranscriptionService {
     String? providerId,
     String? modelId,
   }) async {
-    if (providerId == null && modelId == null) {
+    final useDefault = providerId == null && modelId == null;
+    if (useDefault) {
       final selected = await defaultAsrModelId();
       final delimiter = selected?.indexOf('::') ?? -1;
       if (selected != null && delimiter > 0) {
@@ -89,10 +90,15 @@ class TranscriptionService {
         !provider.enabled ||
         model == null ||
         !provider.availableAsrModels.contains(model.id)) {
-      throw const TranscriptionException(
-        'transcription_model_required',
-        'Configure an enabled default transcription model in AI provider settings.',
-      );
+      throw useDefault
+          ? const TranscriptionException(
+              'transcription_model_required',
+              'Choose a default transcription model in Model Settings, or pass provider_id and model_id.',
+            )
+          : const TranscriptionException(
+              'invalid_config',
+              'Choose an enabled provider and a transcription model configured for it.',
+            );
     }
     if (!provider.hasApiKey) {
       throw const TranscriptionException('authentication');

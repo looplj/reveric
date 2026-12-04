@@ -312,6 +312,14 @@ class _AgentModelSettingsContent extends StatelessWidget {
         selectedId: settings.aiSettings.defaultImageModelId,
         onChanged: (optionId) => onDefaultChanged(AiModelKind.image, optionId),
       ),
+      _AgentModelSettingItem(
+        title: context.t(LocaleKeys.agentStudioDefaultTranscription),
+        description: context.t(LocaleKeys.agentStudioTranscriptionDescription),
+        icon: RevericIcons.subtitles,
+        modelKind: AiModelKind.asr,
+        selectedId: settings.aiSettings.defaultAsrModelId,
+        onChanged: (optionId) => onDefaultChanged(AiModelKind.asr, optionId),
+      ),
       for (final agent in builtinAgents)
         () {
           final copy = _builtinCopyKeys[agent.slug]!;
@@ -472,7 +480,11 @@ class _AgentModelSettingRow extends StatelessWidget {
               disabledModelIds: disabledModelIds,
 
               unsetLabel: context.t(LocaleKeys.subagentModelNotSelected),
-              emptyMessage: context.t(LocaleKeys.subagentNoModelsAvailable),
+              emptyMessage: context.t(
+                item.modelKind == AiModelKind.asr
+                    ? LocaleKeys.agentStudioTranscriptionEmpty
+                    : LocaleKeys.subagentNoModelsAvailable,
+              ),
               dense: true,
             ),
           ],

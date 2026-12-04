@@ -26,6 +26,8 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
   required String callId,
   required String id,
   required bool nodeScope,
+  String? providerId,
+  String? modelId,
 }) async {
   try {
     final node = nodeScope ? await canvas.requireNode(id) : null;
@@ -35,7 +37,10 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
     if (source.type != 'audio' && source.type != 'video') {
       throw const TranscriptionException('invalid_media');
     }
-    final selection = await service.selection();
+    final selection = await service.selection(
+      providerId: providerId,
+      modelId: modelId,
+    );
     final episodeId = node == null || await canvas.shots.isCanvasWork
         ? ''
         : (await (canvas.db.select(canvas.db.screenplayEpisodes)
@@ -53,7 +58,11 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
       targetPath: path,
       toolName: 'Run',
       background: true,
-      input: {nodeScope ? 'node_id' : 'id': id},
+      input: {
+        nodeScope ? 'node_id' : 'id': id,
+        'provider_id': ?providerId,
+        'model_id': ?modelId,
+      },
       permission: ToolActionRequest(
         action: 'media.transcribe',
         context: ToolPermissionContext(

@@ -160,6 +160,62 @@ void main() {
   );
 
   test(
+    'configured transcription models are discoverable separately from audio generation',
+    () async {
+      const modelId = 'sample/transcription-model';
+      providers = [
+        provider('openrouter').copyWith(asrModels: const [modelId]),
+        provider(
+          'qwen',
+          enabled: false,
+        ).copyWith(asrModels: const ['qwen3-asr-flash-filetrans']),
+      ];
+      manager.operationHost = null;
+
+      final asr = await run('models', {
+        'provider_id': 'openrouter',
+        'kind': 'asr',
+        'model_id': modelId,
+      });
+      expect(asr['ok'], true, reason: '$asr');
+      final entry = (asr['entries'] as List).single as Map;
+      expect(entry['id'], modelId);
+      expect(entry['provider_id'], 'openrouter');
+      expect(entry['kind'], 'asr');
+      expect(entry['available'], true);
+      expect(entry['capabilities_known'], true);
+      expect(entry['capabilities']['input_formats'], contains('mp3'));
+      expect(jsonEncode(asr), isNot(contains('secret')));
+
+      final all = await run('models', {
+        'provider_id': 'openrouter',
+        'view': 'summary',
+      });
+      final allEntries = all['entries'] as List;
+      expect(
+        allEntries.singleWhere((item) => item['kind'] == 'asr')['id'],
+        modelId,
+      );
+      final audio = await run('models', {
+        'provider_id': 'openrouter',
+        'kind': 'audio',
+      });
+      expect((audio['entries'] as List).map((item) => item['id']), [
+        'bytedance-seed/seed-audio-1-0',
+      ]);
+
+      final disabled = await run('models', {
+        'provider_id': 'qwen',
+        'kind': 'asr',
+      });
+      expect(
+        (disabled['entries'] as List).single['unavailable_reason'],
+        'provider_disabled',
+      );
+    },
+  );
+
+  test(
     'third-party audio discovery exposes channel output formats and defaults',
     () {
       for (final (type, model, format) in [
@@ -252,7 +308,7 @@ void main() {
       final hint = result['hint'];
       expect(hint, isA<String>());
       expect(hint, contains('provider_id required'));
-      expect(hint, contains('optional kind=chat|image|video|audio'));
+      expect(hint, contains('optional kind=chat|image|video|audio|asr'));
       expect(result['output'], contains(hint));
       expect(result['output'], isNot(contains('Available commands:')));
 
@@ -337,7 +393,7 @@ void main() {
         );
         expect(
           result['hint'],
-          contains('optional kind=chat|image|video|audio'),
+          contains('optional kind=chat|image|video|audio|asr'),
         );
       }
       expect(
@@ -456,7 +512,7 @@ void main() {
         );
         expect(
           directed['output'],
-          contains('optional kind=chat|image|video|audio'),
+          contains('optional kind=chat|image|video|audio|asr'),
         );
         expect((await run('list'))['entries'], isNotEmpty);
         final result = await run('models', {

@@ -8,6 +8,7 @@
 import '../../models/ai_provider.dart';
 import '../../models/provider_model.dart';
 import '../../models/production/image_request.dart';
+import '../../models/transcription/catalog.dart';
 import '../../models/video/channels.dart';
 import '../../models/video/request.dart';
 import '../../models/audio/channels.dart';
@@ -28,6 +29,7 @@ List<String> configuredProviderModels(AiProvider provider, String kind) {
     'image' => provider.imageModels,
     'video' => provider.videoModels,
     'audio' => provider.audioModels,
+    'asr' => provider.asrModels,
     _ => const <String>[],
   };
   return models
@@ -47,6 +49,7 @@ Map<String, dynamic> providerModelResource(
     'image' => _image(provider, model),
     'video' => _video(provider, model),
     'audio' => _audio(provider, model),
+    'asr' => _asr(provider, model),
     _ => null,
   };
   final modelKind = AiModelKind.values.byName(kind);
@@ -269,5 +272,21 @@ Map<String, dynamic>? _audio(AiProvider provider, String model) {
       },
     },
     'defaults': channel.requestDefaults.toJson(),
+  };
+}
+
+Map<String, dynamic>? _asr(AiProvider provider, String modelId) {
+  final model = lookupAsrModel(provider.type, modelId);
+  if (model == null) {
+    return null;
+  }
+  return {
+    'capabilities': {
+      'input_formats': model.formats.toList(),
+      'max_input_bytes': model.maxBytes,
+      if (model.maxDuration case final limit?)
+        'max_input_duration_ms': limit.inMilliseconds,
+      'requires_source_url': model.requiresSourceUrl,
+    },
   };
 }

@@ -1,6 +1,6 @@
 ---
 name: 系统管理
-when_to_use: 用户要管理当前作品的长期写作规则、管理 AI 规则，智能体规则、设计、安装或维护 AgentSkill、配置智能体或专家，查询已配置的供应商以及聊天、图像、视频、音频模型能力，打开应用设置分区，或自定义、修改、切换应用界面主题配色时
+when_to_use: 用户要管理当前作品的长期写作规则、管理 AI 规则，智能体规则、设计、安装或维护 AgentSkill、配置智能体或专家，查询已配置的供应商与模型能力，打开应用设置分区，或自定义、修改、切换应用界面主题配色时
 description: 按任务读取对应操作指南，管理创作规则、AI 技能、智能体、界面主题，查询供应商与模型能力，打开应用设置分区。
 agent_scopes: [chat]
 ---
@@ -17,7 +17,7 @@ agent_scopes: [chat]
 | 管理智能体，配置职责与 system prompt | `references/subagents.md` |
 | 创建、修改、应用或删除应用界面主题配色 | `references/themes.md` |
 | 打开应用设置分区，让用户配置供应商、外观、备份、存储等 | `references/settings.md` |
-| 查询供应商、聊天与媒体模型的真实 ID、能力与默认配置 | `references/providers.md` |
+| 查询供应商、模型 ID、能力与默认配置 | `references/providers.md` |
 
 正文已有准确附件路径时直接用 `reference-get` 读取选中文件，未知路径时再用 `<skill_resources>` 中的 `reference-list` 列目录；`name` 使用「系统管理」，`path` 使用正文或目录中的准确路径。已读取且仍在上下文中的附件无需重读，不预读全部附件。
 

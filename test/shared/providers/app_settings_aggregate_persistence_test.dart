@@ -400,6 +400,50 @@ void main() {
     },
   );
 
+  test(
+    'default transcription model persists in ai_settings until cleared',
+    () async {
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      final container = _createContainer(database);
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+      await container.read(appSettingsProvider.future);
+      final notifier = container.read(appSettingsProvider.notifier);
+      const modelId = 'qwen/qwen3-asr-1.7b';
+      final provider = aiProviderBuiltinById('openai')!.copyWith(
+        type: 'openrouter',
+        enabled: true,
+        apiKey: 'test-key',
+        asrModels: const [modelId],
+      );
+      await notifier.setAiProviderConfig(provider);
+      final optionId = '${provider.id}::$modelId';
+      await notifier.setDefaultAiModelForKind(AiModelKind.asr, optionId);
+
+      Future<Map<String, dynamic>> stored() async =>
+          jsonDecode((await database.appSettingsDao.get('ai_settings'))!)
+              as Map<String, dynamic>;
+      expect((await stored())['defaultAsrModelId'], optionId);
+      container.invalidate(appSettingsProvider);
+      expect(
+        (await container.read(
+          appSettingsProvider.future,
+        )).aiSettings.defaultAsrModelId,
+        optionId,
+      );
+
+      await container
+          .read(appSettingsProvider.notifier)
+          .setDefaultAiModelForKind(AiModelKind.asr, null);
+      expect(await stored(), isNot(contains('defaultAsrModelId')));
+      expect((await database.aiProviderDao.getById(provider.id))?.asrModels, [
+        modelId,
+      ]);
+    },
+  );
+
   test('deletion survives config changes and settings reload', () async {
     final database = AppDatabase.forTest(NativeDatabase.memory());
     final container = _createContainer(database);

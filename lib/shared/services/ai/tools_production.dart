@@ -634,8 +634,9 @@ const _assetsHelp =
     '(processing, active, or failed with error_code). '
     'Video generation on that provider then references the certified asset '
     'instead of uploading the file. '
-    'assets transcribe: id required; audio or video. Uses the configured default '
-    'transcription model. Returns a run_id and delivers a transcript JSON file. '
+    'assets transcribe: id required; audio or video. Optionally pass both '
+    'provider_id and model_id. When omitted, uses the Agent default transcription '
+    'model. Returns a run_id and delivers a transcript JSON file. '
     'assets separate-audio: id required; video with an audio track. Returns a run_id '
     'and delivers an independent M4A asset. '
     'list accepts an optional work_id from Read /works and lists assets from '
@@ -674,6 +675,7 @@ extension _AssetCommands on _AiToolManagerBase {
       'list' => {'type', 'search', 'work_id'},
       'resolve-path' => {'asset_id'},
       'certify' => {'id', 'provider_id'},
+      'transcribe' => {'id', 'provider_id', 'model_id'},
       _ => {'id'},
     });
     final id = switch (action) {
@@ -772,7 +774,14 @@ extension _AssetCommands on _AiToolManagerBase {
       }
       final callId = _activeRunCallId ?? '';
       return action == 'transcribe'
-          ? host.transcribe(id, context, manager, callId, nodeScope: false)
+          ? host.transcribe(
+              id,
+              context,
+              manager,
+              callId,
+              nodeScope: false,
+              options: options,
+            )
           : host.separateAudioAsset(id, context, manager, callId);
     }
     final assets = await host.database.assetDao

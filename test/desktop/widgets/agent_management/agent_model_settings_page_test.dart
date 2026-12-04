@@ -62,9 +62,10 @@ class _TestAppSettingsNotifier extends AppSettingsNotifier {
       themeMode: AppThemeMode.light,
       language: 'en',
       aiSettings: AiSettings(
-        providers: [_testProvider],
+        providers: [_testProvider, _transcriptionProvider],
         defaultChatModelId: 'test-provider::deepseek-v4-flash',
         defaultChatReasoningEffort: 'high',
+        defaultAsrModelId: 'speech-provider::whisper-test-a',
       ),
     );
   }
@@ -118,13 +119,21 @@ final _testProvider = AiProvider(
   deletedAt: notDeletedSentinel,
 );
 
+final _transcriptionProvider = _testProvider.copyWith(
+  id: 'speech-provider',
+  name: 'Speech Provider',
+  type: 'openrouter',
+  models: const [],
+  asrModels: const ['whisper-test-a', 'whisper-test-b'],
+);
+
 void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
 
-  testWidgets('chat and built-in agent select effort and clear', (
+  testWidgets('selects and clears chat, transcription and agent models', (
     tester,
   ) async {
     _updatedAgent = null;
@@ -202,6 +211,29 @@ void main() {
 
     expect(_updatedAiSettings?.defaultChatModelId, isNull);
     expect(_updatedAiSettings?.defaultChatReasoningEffort, isNull);
+
+    final asrSelector = find.byKey(
+      const ValueKey('default_model_selector_asr'),
+    );
+    expect(
+      find.descendant(of: asrSelector, matching: find.text('whisper-test-a')),
+      findsOneWidget,
+    );
+    await tester.tap(asrSelector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('whisper-test-b'));
+    await tester.pumpAndSettle();
+    expect(
+      _updatedAiSettings?.defaultAsrModelId,
+      'speech-provider::whisper-test-b',
+    );
+    expect(_updatedAiSettings?.defaultChatModelId, isNull);
+
+    await tester.tap(asrSelector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not selected').last);
+    await tester.pumpAndSettle();
+    expect(_updatedAiSettings?.defaultAsrModelId, isNull);
 
     final editButton = find.byKey(
       const ValueKey('agent_model_prompt_edit_writer-1'),

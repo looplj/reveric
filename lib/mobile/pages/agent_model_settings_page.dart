@@ -357,6 +357,15 @@ class _MobileAgentModelSettingsContent extends StatelessWidget {
         selectedId: settings.aiSettings.defaultImageModelId,
         onChanged: (optionId) => onDefaultChanged(AiModelKind.image, optionId),
       ),
+      _MobileModelSettingItem(
+        key: const ValueKey('mobile_model_setting_asr'),
+        title: context.t(LocaleKeys.agentStudioDefaultTranscription),
+        description: context.t(LocaleKeys.agentStudioTranscriptionDescription),
+        icon: RevericIcons.subtitles,
+        modelKind: AiModelKind.asr,
+        selectedId: settings.aiSettings.defaultAsrModelId,
+        onChanged: (optionId) => onDefaultChanged(AiModelKind.asr, optionId),
+      ),
       for (final agent in builtinAgents)
         () {
           final copy = _builtinCopyKeys[agent.slug]!;
@@ -483,7 +492,9 @@ class _MobileModelSettingCard extends ConsumerWidget {
         ref,
         selectedId: item.selectedId,
         modelOptions: options,
-
+        emptyMessage: item.modelKind == AiModelKind.asr
+            ? context.t(LocaleKeys.agentStudioTranscriptionEmpty)
+            : null,
         disabledModelIds: disabledModelIds,
       );
       if (picked == null) {

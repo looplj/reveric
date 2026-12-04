@@ -4,6 +4,7 @@
   "agent_studio.chronicler": "Fact Ledger",
   "agent_studio.chronicler_description": "Extracts chapter facts, verifies continuity, and archives a fact ledger as a consistent basis for later writing and review.",
   "agent_studio.council_experts": "Council Subagents",
+  "agent_studio.default_transcription": "Default Transcription Model",
   "agent_studio.explorer": "Content Research",
   "agent_studio.explorer_description": "Searches the internet, reads web pages, and browses internal material to collect the information and source material needed.",
   "agent_studio.execution_experts": "Execution Subagents",
@@ -15,7 +16,7 @@
   "agent_studio.image_description": "Generates character, scene, cover, and other image assets.",
   "agent_studio.model_label": "Model",
   "agent_studio.model_settings": "Model Settings",
-  "agent_studio.model_settings_description": "Set the default chat and image models, then give each built-in agent its own model when needed.",
+  "agent_studio.model_settings_description": "Set default models and assign models to individual built-in agents.",
   "agent_studio.my_experts": "My Subagents",
   "agent_studio.official_experts": "Built-in Subagents",
   "agent_studio.official_experts_hint": "Built-in subagents participate in council sessions. They cannot be deleted, but can be disabled or assigned a dedicated model.",
@@ -24,6 +25,8 @@
   "agent_studio.search_experts": "Search subagents",
   "agent_studio.style_polish": "Style Polish",
   "agent_studio.style_polish_description": "Improves fluency, rhythm, and imagery without changing story facts.",
+  "agent_studio.transcription_description": "Agents use this model to transcribe audio and video when no model is specified.",
+  "agent_studio.transcription_empty": "Add a transcription model to an enabled AI provider.",
   "agent_studio.writer": "Long-form Writing",
   "agent_studio.writer_description": "Specializes in long-form web-fiction drafting and writing, suited to delegated batches of four or more chapters."
 }

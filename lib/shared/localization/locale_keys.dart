@@ -1199,6 +1199,8 @@ abstract final class LocaleKeys {
   static const agentStudioChroniclerDescription =
       'agent_studio.chronicler_description';
   static const agentStudioCouncilExperts = 'agent_studio.council_experts';
+  static const agentStudioDefaultTranscription =
+      'agent_studio.default_transcription';
   static const agentStudioExplorer = 'agent_studio.explorer';
   static const agentStudioExplorerDescription =
       'agent_studio.explorer_description';
@@ -1224,6 +1226,10 @@ abstract final class LocaleKeys {
   static const agentStudioStylePolish = 'agent_studio.style_polish';
   static const agentStudioStylePolishDescription =
       'agent_studio.style_polish_description';
+  static const agentStudioTranscriptionDescription =
+      'agent_studio.transcription_description';
+  static const agentStudioTranscriptionEmpty =
+      'agent_studio.transcription_empty';
   static const agentStudioWriter = 'agent_studio.writer';
   static const agentStudioWriterDescription = 'agent_studio.writer_description';
   // ── ai ────────────────────────────────────────
@@ -4134,7 +4140,6 @@ abstract final class LocaleKeys {
   static const providerNewTitle = 'provider.new_title';
   static const providerTypeOpenaiCompatible = 'provider.type_openai_compatible';
   static const providerTranscription = 'provider.transcription';
-  static const providerDefaultTranscription = 'provider.default_transcription';
   static const providerAudioModelsLabel = 'provider.audio_models_label';
   static const providerAssetSection = 'provider.asset_section';
   static const providerAssetProjectLabel = 'provider.asset_project_label';

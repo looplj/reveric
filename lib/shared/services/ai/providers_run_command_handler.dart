@@ -46,12 +46,14 @@ class ProvidersRunCommandHandler {
         ? null
         : requiredText('provider_id');
     final hasModels = subcommand == 'models';
-    const kinds = ['chat', 'image', 'video', 'audio'];
+    const kinds = ['chat', 'image', 'video', 'audio', 'asr'];
     final kind = hasModels && options.containsKey('kind')
         ? requiredText('kind')
         : null;
     if (kind != null && !kinds.contains(kind)) {
-      throw const FormatException('kind must be chat, image, video or audio.');
+      throw const FormatException(
+        'kind must be chat, image, video, audio or asr.',
+      );
     }
     final modelId = options.containsKey('model_id')
         ? requiredText('model_id')
@@ -160,10 +162,10 @@ class ProvidersRunCommandHandler {
   }
 
   static const helpText =
-      '''Read configured providers and their chat, image, video and audio models. Results exclude credentials.
+      '''Read configured providers and their models. Results exclude credentials.
 providers list: optional enabled (boolean), sort (id/name/type/enabled/configured).
 providers read: provider_id required.
-providers models: provider_id required; optional kind=chat|image|video|audio filters model type. Omit kind to return all four types. Optional model_id with kind selects one configured model (not_found if absent). view=summary omits capabilities and defaults; view=full (default) returns capabilities and defaults; optional sort (id/provider_id/kind/available/capabilities_known/unavailable_reason).
+providers models: provider_id required; optional kind=chat|image|video|audio|asr filters model type. Use asr for transcription. Omit kind to return all types. Optional model_id with kind selects one configured model (not_found if absent). view=summary omits capabilities and defaults; view=full (default) returns capabilities and defaults; optional sort (id/provider_id/kind/available/capabilities_known/unavailable_reason).
 Lists return all entries without pagination; offset and limit are not supported. Prefix sort with - for descending order.
 Pass provider_id exactly as returned, without URI encoding. Unknown capabilities remain unknown. Availability reflects local configuration only, not remote access or quota.
 asset_certification: whether the provider can certify assets into its private asset library.

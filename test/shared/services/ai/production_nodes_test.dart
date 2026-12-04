@@ -333,7 +333,7 @@ void main() {
   );
 
   test(
-    'canvas transcription uploads the temporary audio and restores its video offset',
+    'canvas transcription uses the requested model and restores its video offset',
     () async {
       await permissions.setRule(
         'media.transcribe',
@@ -341,13 +341,14 @@ void main() {
         ToolPermissionDecision.allow,
       );
       const modelId = 'sample/transcribe-from-provider';
-      defaultAsr = 'openai::$modelId';
+      const defaultModelId = 'sample/default-asr';
+      defaultAsr = 'openai::$defaultModelId';
       await appDb.aiProviderDao.upsert(
         aiProviderBuiltinById('openai')!.copyWith(
           type: 'openrouter',
           enabled: true,
           apiKey: 'fixture',
-          asrModels: const [modelId],
+          asrModels: const [modelId, defaultModelId],
         ),
       );
       runner.audioOffsetSeconds = 0.25;
@@ -365,9 +366,21 @@ void main() {
         );
       });
 
-      final answer = await run(
-        'transcribe',
-      ).timeout(const Duration(seconds: 5));
+      final invalid = await run('transcribe', {
+        'provider_id': 'openai',
+        'model_id': 'sample/unconfigured-asr',
+      });
+      expect(invalid['error_code'], 'invalid_config');
+      expect(
+        invalid['error'],
+        contains('transcription model configured for it'),
+      );
+      expect(calls, isEmpty);
+
+      final answer = await run('transcribe', {
+        'provider_id': 'openai',
+        'model_id': modelId,
+      }).timeout(const Duration(seconds: 5));
       expect(answer['ok'], true, reason: '$answer');
       final result = answer['result'] as Map;
       expect(calls.single.url.path, '/api/v1/audio/transcriptions');
@@ -403,12 +416,12 @@ void main() {
         ),
         ['source'],
       );
-      expect(
-        (await appDb.generationTaskDao.getById(
-          result['task_id'] as String,
-        ))?.status,
-        app.GenerationTaskStatus.completed,
+      final task = await appDb.generationTaskDao.getById(
+        result['task_id'] as String,
       );
+      expect(task?.status, app.GenerationTaskStatus.completed);
+      expect(task?.providerId, 'openai');
+      expect(task?.modelId, modelId);
     },
   );
 
@@ -497,20 +510,20 @@ void main() {
   );
 
   test(
-    'asset transcription resumes an Atlas prediction without a second submission',
+    'asset transcription without a default resumes an Atlas prediction',
     () async {
       await permissions.setRule(
         'media.transcribe',
         const ToolPermissionScope.global(),
         ToolPermissionDecision.allow,
       );
-      defaultAsr = 'openai::bytedance/seed-asr-2.0';
+      const modelId = 'bytedance/seed-asr-2.0';
       await appDb.aiProviderDao.upsert(
         aiProviderBuiltinById('openai')!.copyWith(
           type: 'atlascloud',
           enabled: true,
           apiKey: 'fixture',
-          asrModels: const ['bytedance/seed-asr-2.0'],
+          asrModels: const [modelId],
         ),
       );
       var submissions = 0;
@@ -561,7 +574,11 @@ void main() {
         input: {
           'command': 'assets',
           'subcommand': 'transcribe',
-          'options': {'id': 'source'},
+          'options': {
+            'id': 'source',
+            'provider_id': 'openai',
+            'model_id': modelId,
+          },
         },
       );
       expect(submitted['background'], true, reason: '$submitted');
@@ -569,10 +586,10 @@ void main() {
       final interrupted = await operations.wait(runId, context);
       expect(interrupted['error_code'], 'polling_interrupted');
       final taskId = interrupted['task_id'] as String;
-      expect(
-        (await appDb.generationTaskDao.getById(taskId))?.providerTaskId,
-        'prediction-123',
-      );
+      final task = await appDb.generationTaskDao.getById(taskId);
+      expect(task?.providerTaskId, 'prediction-123');
+      expect(task?.providerId, 'openai');
+      expect(task?.modelId, modelId);
       expect(queries, 4);
 
       available = true;
@@ -605,6 +622,25 @@ void main() {
       expect(await db.canvasDao.getNodesByCanvas(node.canvasId), hasLength(1));
     },
   );
+
+  test('transcription requires a complete explicit model selection', () async {
+    final missingModel = await run('transcribe', {'provider_id': 'openai'});
+    expect(missingModel['error_code'], 'invalid_argument');
+    expect(missingModel['error'], contains('both provider_id and model_id'));
+
+    final missingProvider = await tools.executeTool(
+      name: 'Run',
+      callId: 'call-transcription-without-provider',
+      context: context,
+      input: {
+        'command': 'assets',
+        'subcommand': 'transcribe',
+        'options': {'id': 'source', 'model_id': 'sample/asr'},
+      },
+    );
+    expect(missingProvider['error_code'], 'invalid_argument');
+    expect(missingProvider['error'], contains('both provider_id and model_id'));
+  });
 
   test(
     'extracting at the asset layer saves audio without adding a canvas node',
