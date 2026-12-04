@@ -34,6 +34,7 @@ abstract class VideoClient {
   VideoClient({
     required this.httpClient,
     required this.providerType,
+    this.providerId,
     required this.endpoint,
     required this.apiKey,
     this.timeout = const Duration(seconds: 30),
@@ -42,6 +43,7 @@ abstract class VideoClient {
 
   /// 用于查找渠道登记的型号能力；同一协议可被多个 provider 类型共用。
   final String providerType;
+  final String? providerId;
   final Uri endpoint;
   final String apiKey;
   final Duration timeout;
@@ -274,7 +276,10 @@ abstract class VideoClient {
         field: 'draft',
       );
     }
-    VideoCapabilities(providerType).validate(request, references);
+    VideoCapabilities(
+      providerType,
+      providerId: providerId,
+    ).validate(request, references);
     final body = encode(request, references);
     validateInlineBody(body, references);
     return body;

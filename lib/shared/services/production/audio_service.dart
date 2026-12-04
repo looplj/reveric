@@ -416,7 +416,11 @@ class AudioTaskService {
     }
     // A receipt reserves no local artifact: backups only require paths published
     // after a complete write. The deterministic destination also supports restart.
-    final channel = lookupAudioChannelModel(task.providerType, task.modelId);
+    final channel = lookupAudioChannelModel(
+      task.providerType,
+      task.modelId,
+      providerId: task.providerId,
+    );
     if (channel == null) {
       throw const AudioException('invalid_config');
     }

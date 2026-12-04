@@ -70,7 +70,13 @@ abstract class AudioClient {
       throw const AudioException('invalid_config');
     }
     // 未登记型号不校验能力，是否允许使用由业务层决定。
-    request = lookupAudioChannelModel(providerType, request.modelId) == null
+    request =
+        lookupAudioChannelModel(
+              providerType,
+              request.modelId,
+              providerId: request.providerId,
+            ) ==
+            null
         ? request.withDefaults(unlistedModelDefaults)
         : resolveAudioRequest(providerType, request);
     final endpoint = submissionUrl(request);

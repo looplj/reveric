@@ -50,9 +50,11 @@ import 'provider_overview.dart';
 import 'provider_logo.dart';
 import '../../models/ai_provider.dart';
 import '../../services/ai/new_api.dart';
+import '../../services/ai/media_catalog_cache.dart';
 import '../../services/ai/purefox_media.dart';
 import '../../models/network_proxy.dart';
 import '../../models/image/channels.dart';
+import '../../models/openrouter_media.dart';
 import '../../models/audio/channels.dart';
 import '../../models/video/channels.dart';
 import '../../agent/client/codex_client.dart';
@@ -895,6 +897,7 @@ class _ModelsFetchHttpException implements Exception {
 Future<List<String>> fetchProviderModels(
   AiProvider config, {
   AiModelKind kind = AiModelKind.chat,
+  MediaCatalogCache? cache,
 }) async {
   if (kind == AiModelKind.asr && config.typeEnum != AiProviderType.openrouter) {
     return asrModelsForProvider(config.type);
@@ -903,8 +906,7 @@ Future<List<String>> fetchProviderModels(
     return NewApiClient(config).modelIds(kind);
   }
   if (config.typeEnum == AiProviderType.purefox_media) {
-    final catalog = await fetchPurefoxMediaModels(config);
-    catalog.register();
+    final catalog = await fetchPurefoxMediaModels(config, cache: cache);
     return catalog.idsOfKind(switch (kind) {
       AiModelKind.image => 'image',
       AiModelKind.video => 'video',
@@ -916,7 +918,8 @@ Future<List<String>> fetchProviderModels(
       config.typeEnum != AiProviderType.openrouter) {
     return audioModelsForProvider(config.type);
   }
-  if (kind == AiModelKind.video) {
+  if (kind == AiModelKind.video &&
+      config.typeEnum != AiProviderType.openrouter) {
     return videoModelsForProvider(config.type);
   }
   if (config.isCodex && kind == AiModelKind.image) {
@@ -973,12 +976,14 @@ Future<List<String>> fetchProviderModels(
         headers = <String, String>{'Content-Type': 'application/json'};
       case AiProviderType.openrouter:
         url = baseUri.replace(
-          path: kind == AiModelKind.image
-              ? '$basePath/images/models'
-              : '$basePath/models',
+          path: switch (kind) {
+            AiModelKind.image => '$basePath/images/models',
+            AiModelKind.audio => '$basePath/audio/speech/models',
+            AiModelKind.video => '$basePath/videos/models',
+            _ => '$basePath/models',
+          },
           queryParameters: switch (kind) {
             AiModelKind.chat => {'output_modalities': 'text'},
-            AiModelKind.audio => {'output_modalities': 'speech'},
             AiModelKind.asr => {'output_modalities': 'transcription'},
             _ => null,
           },
@@ -1035,30 +1040,39 @@ Future<List<String>> fetchProviderModels(
             .toList(),
       AiProviderType.atlascloud when kind == AiModelKind.image =>
         _atlasCloudImageModelIds(body),
+      AiProviderType.openrouter
+          when kind == AiModelKind.image ||
+              kind == AiModelKind.audio ||
+              kind == AiModelKind.video =>
+        await cacheOpenRouterMediaModels(
+          config,
+          kind,
+          body['data'] as List,
+          cache,
+        ),
       _ =>
         (body['data'] as List<dynamic>)
-            .where(
-              (m) =>
-                  config.typeEnum != AiProviderType.openrouter ||
-                  kind != AiModelKind.audio ||
-                  ((m
-                                  as Map<
-                                    String,
-                                    dynamic
-                                  >)['architecture']?['output_modalities']
-                              as List? ??
-                          [])
-                      .contains('speech'),
-            )
             .map((m) => (m as Map<String, dynamic>)['id'] as String)
             .toList(),
     };
 
-    if (config.typeEnum == AiProviderType.openrouter &&
-        kind == AiModelKind.audio) {
-      models.removeWhere(
-        (id) => lookupAudioChannelModel(config.type, id) == null,
+    if (config.typeEnum == AiProviderType.openrouter) {
+      final supported = models.where(
+        (id) => switch (kind) {
+          AiModelKind.audio =>
+            lookupAudioChannelModel(config.type, id, providerId: config.id) !=
+                null,
+          AiModelKind.video =>
+            lookupVideoChannelModel(config.type, id, providerId: config.id) !=
+                null,
+          _ => true,
+        },
       );
+      if (kind == AiModelKind.audio ||
+          kind == AiModelKind.video ||
+          kind == AiModelKind.image) {
+        return {...supported, ...config.modelsForKind(kind)}.toList()..sort();
+      }
     }
     models.sort();
     return models;
@@ -1067,7 +1081,7 @@ Future<List<String>> fetchProviderModels(
   }
 }
 
-class ProviderModelsDialogContent extends StatefulWidget {
+class ProviderModelsDialogContent extends ConsumerStatefulWidget {
   final AiProvider config;
   final AiModelKind kind;
   final Set<String> existingModels;
@@ -1084,7 +1098,7 @@ class ProviderModelsDialogContent extends StatefulWidget {
   });
 
   @override
-  State<ProviderModelsDialogContent> createState() =>
+  ConsumerState<ProviderModelsDialogContent> createState() =>
       _ProviderModelsDialogContentState();
 }
 
@@ -1092,7 +1106,7 @@ const _fetchModelsDialogWidth = 480.0;
 const _fetchModelsDialogContentHeight = 500.0;
 
 class _ProviderModelsDialogContentState
-    extends State<ProviderModelsDialogContent> {
+    extends ConsumerState<ProviderModelsDialogContent> {
   bool _isLoading = true;
   ({String key, int? statusCode, String? detail})? _error;
   List<String> _models = [];
@@ -1112,7 +1126,13 @@ class _ProviderModelsDialogContentState
     });
     try {
       final models = widget.loadModels == null
-          ? await fetchProviderModels(widget.config, kind: widget.kind)
+          ? await fetchProviderModels(
+              widget.config,
+              kind: widget.kind,
+              cache: MediaCatalogCache(
+                ref.read(appSettingsDatabaseProvider).cacheRecordDao,
+              ),
+            )
           : await widget.loadModels!();
 
       if (!mounted) {

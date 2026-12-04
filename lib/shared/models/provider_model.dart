@@ -40,7 +40,11 @@ ImageModelSpec? resolveImageModel(AiProvider provider, String? modelId) {
             rawDefaults: model.requestDefaults,
           );
   }
-  final channel = lookupImageChannelModel(provider.type, modelId);
+  final channel = lookupImageChannelModel(
+    provider.type,
+    modelId,
+    providerId: provider.id,
+  );
   return channel == null
       ? null
       : (
@@ -68,7 +72,11 @@ VideoModelSpec? resolveVideoModel(AiProvider provider, String? modelId) {
             rawDefaults: model.requestDefaults,
           );
   }
-  final channel = lookupVideoChannelModel(provider.type, modelId);
+  final channel = lookupVideoChannelModel(
+    provider.type,
+    modelId,
+    providerId: provider.id,
+  );
   return channel == null
       ? null
       : (

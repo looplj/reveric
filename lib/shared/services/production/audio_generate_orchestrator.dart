@@ -72,6 +72,7 @@ class ProductionAudioGenerateOrchestrator {
     AudioCapabilities(
       request.modelId,
       providerType: providerType,
+      providerId: request.providerId,
     ).validate(request);
     final references = <Uint8List>[];
     for (final ref in request.references) {

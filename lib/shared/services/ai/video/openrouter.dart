@@ -13,6 +13,7 @@ class OpenRouterVideoClient extends VideoClient {
   OpenRouterVideoClient({
     required super.httpClient,
     required super.providerType,
+    super.providerId,
     required super.apiKey,
     super.timeout,
   }) : super(endpoint: Uri.parse('https://openrouter.ai/api/v1'));

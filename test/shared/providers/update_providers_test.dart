@@ -7,15 +7,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/network_proxy.dart';
+import 'package:reveric/shared/providers/novel_providers.dart'
+    show appDatabaseProvider;
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/update_providers.dart';
 import 'package:reveric/shared/services/update.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class _Source implements UpdateSource {
   int calls = 0;
@@ -50,11 +53,14 @@ class _Settings extends AppSettingsNotifier {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  ProviderContainer create(_Source source) => ProviderContainer.test(
-    overrides: [updateSourceProvider.overrideWithValue(source)],
-  );
+  ProviderContainer create(_Source source, {AppDatabase? database}) =>
+      ProviderContainer.test(
+        overrides: [
+          updateSourceProvider.overrideWithValue(source),
+          if (database != null) appDatabaseProvider.overrideWithValue(database),
+        ],
+      );
 
   test(
     'downloads read changed proxy settings and can return to direct',
@@ -274,13 +280,15 @@ void main() {
   test(
     'shown versions stay suppressed across containers; a new version can notify',
     () async {
-      final first = create(_Source());
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(database.close);
+      final first = create(_Source(), database: database);
       await first.read(latestReleaseProvider.future);
       final notifier = first.read(latestReleaseProvider.notifier);
       expect(await notifier.shouldNotify('9.0.0'), true);
       await notifier.markNotified('9.0.0');
       expect(await notifier.shouldNotify('9.0.0'), false);
-      final second = create(_Source());
+      final second = create(_Source(), database: database);
       await second.read(latestReleaseProvider.future);
       final restored = second.read(latestReleaseProvider.notifier);
       expect(await restored.shouldNotify('9.0.0'), false);

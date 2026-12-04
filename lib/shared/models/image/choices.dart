@@ -52,6 +52,7 @@ class ImageModelChoices {
     final options = lookupImageChannelModel(
       provider.type,
       model,
+      providerId: provider.id,
     )?.protocolOptions;
     if (options is AtlasCloudImageOptions && options.qualityLevels.isNotEmpty) {
       return options.qualityLevels.toList();

@@ -161,6 +161,28 @@ final audioModelsCatalog = <String, AudioModelCatalogEntry>{
       sampleRate: ConfigValue(24000),
     ),
   ),
+  // https://ai.byteplus.com/ark/region:ap-southeast-1/docs/seed-audio-1-5
+  'seed-audio-1.5': const AudioModelCatalogEntry(
+    capabilities: AudioModelCapabilities(
+      maxPromptCharacters: 10000,
+      maxOutputDurationMs: ConfigValue(360000),
+      supportsAudioReferencePlaceholders: true,
+      references: {
+        'audio': AudioReferenceLimits(
+          maxCount: 6,
+          maxBytes: 15000000,
+          maxDurationMs: ConfigValue(30000),
+          mimeTypes: {'audio/wav', 'audio/x-wav', 'audio/mpeg'},
+        ),
+        'image': AudioReferenceLimits(
+          maxCount: 1,
+          maxBytes: 10000000,
+          mimeTypes: {'image/jpeg', 'image/png', 'image/webp'},
+        ),
+      },
+    ),
+    requestDefaults: AudioRequestDefaults(responseFormat: ConfigValue('mp3')),
+  ),
   for (final entry in doubaoTtsVoices.entries)
     entry.key: AudioModelCatalogEntry(
       capabilities: AudioModelCapabilities(

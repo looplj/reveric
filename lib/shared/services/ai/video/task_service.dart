@@ -1546,6 +1546,7 @@ class VideoTaskService {
       VideoProtocol.openrouter_video => OpenRouterVideoClient(
         httpClient: transport,
         providerType: type,
+        providerId: provider.id,
         apiKey: apiKey,
       ),
       VideoProtocol.agnes_video => AgnesVideoClient(
@@ -1575,6 +1576,7 @@ class VideoTaskService {
       VideoProtocol.purefox_media => PurefoxVideoClient(
         httpClient: transport,
         providerType: type,
+        providerId: provider.id,
         endpoint: endpoint,
         apiKey: apiKey,
       ),

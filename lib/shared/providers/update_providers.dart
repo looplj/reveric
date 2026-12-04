@@ -13,13 +13,13 @@ import 'dart:async';
 
 import 'package:http/io_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_config.dart' show appVersion;
 import '../logger/app_logger.dart';
 import '../localization/locale_keys.dart';
 import '../services/update.dart';
 import '../services/proxy_client.dart';
+import 'novel_providers.dart' show appDatabaseProvider;
 import 'settings_providers.dart';
 
 part 'update_providers.g.dart';
@@ -72,7 +72,7 @@ Future<void> updateServiceInit(Ref ref) async {
 @Riverpod(keepAlive: true)
 class LatestRelease extends _$LatestRelease {
   static const checkInterval = Duration(hours: 6);
-  static const notifiedVersionsKey = 'update.notified_versions';
+  static const notifiedVersionPrefix = 'update.notified_version.';
   DateTime? _lastCheckedAt;
   Future<UpdateCheckResult>? _request;
   final _notifiedThisSession = <String>{};
@@ -126,10 +126,8 @@ class LatestRelease extends _$LatestRelease {
       return false;
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return !(prefs.getStringList(notifiedVersionsKey) ?? []).contains(
-        version,
-      );
+      final dao = ref.read(appDatabaseProvider).appStateDao;
+      return !await dao.has('$notifiedVersionPrefix$version');
     } catch (error, stack) {
       _log.error(
         'Read update reminder history failed',
@@ -142,15 +140,15 @@ class LatestRelease extends _$LatestRelease {
 
   Future<void> markNotified(String version) async {
     _notifiedThisSession.add(version);
+    final key = '$notifiedVersionPrefix$version';
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final versions = {...?prefs.getStringList(notifiedVersionsKey), version};
-      if (!await prefs.setStringList(notifiedVersionsKey, versions.toList())) {
-        throw StateError('Could not save update reminder history');
-      }
+      await ref
+          .read(appDatabaseProvider)
+          .appStateDao
+          .set(key: key, value: 'true');
     } catch (error, stack) {
       _log.error(
-        'Save update reminder history failed',
+        '[DB] app_states UPSERT key=$key failed',
         error: error,
         stackTrace: stack,
       );

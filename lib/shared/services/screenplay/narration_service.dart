@@ -86,6 +86,7 @@ class NarrationService {
         lookupAudioChannelModel(
               provider.type,
               settings.modelId,
+              providerId: provider.id,
             )?.capabilities.requiresVoice !=
             true) {
       throw const AudioException('invalid_config');

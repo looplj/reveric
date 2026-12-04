@@ -140,9 +140,9 @@ void main() {
         (
           'openai/gpt-image-$version-$variant/text-to-image',
           'openai/gpt-image-$version-$variant/edit',
-          '4K',
-          '16:9',
-          {'size': '3840x2160', 'output_format': 'png'},
+          '2K',
+          '2:1',
+          {'size': '2048x1024', 'output_format': 'png'},
         ),
   ];
   for (final (model, editModel, resolution, ratio, parameters) in samples) {

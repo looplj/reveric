@@ -6,6 +6,7 @@
 //   lib/shared/models/ai_provider.dart
 
 import '../ai_provider.dart' show ModelIdSource, aiProviderTypeConfigFor;
+import '../openrouter_media.dart';
 import 'catalog.dart';
 import 'speech.dart';
 import 'atlascloud.dart';
@@ -32,19 +33,41 @@ class AudioProtocolOptions {
 class AudioChannelModel {
   const AudioChannelModel({
     required this.catalogId,
+    this.discovered,
     this._capabilities = const AudioModelCapabilities(),
     this._requestDefaults = const AudioRequestDefaults(),
     this.protocolOptions = const AudioProtocolOptions(),
   });
   final String catalogId;
+  final OpenRouterSpeechSpec? discovered;
   final AudioModelCapabilities _capabilities;
   final AudioRequestDefaults _requestDefaults;
   final AudioProtocolOptions protocolOptions;
-  AudioModelCatalogEntry get model => audioModelsCatalog[catalogId]!;
-  AudioModelCapabilities get capabilities =>
-      model.capabilities.merge(_capabilities);
-  AudioRequestDefaults get requestDefaults =>
-      model.requestDefaults.merge(_requestDefaults);
+  AudioModelCatalogEntry get model =>
+      audioModelsCatalog[catalogId] ??
+      AudioModelCatalogEntry(
+        capabilities: AudioModelCapabilities(
+          speech: true,
+          requiresVoice: discovered!.hasVoice,
+          references: const {
+            'audio': AudioReferenceLimits(
+              maxBytes: 15 * 1024 * 1024,
+              mimeTypes: {'audio/wav', 'audio/x-wav', 'audio/mpeg'},
+            ),
+            'image': AudioReferenceLimits(
+              maxBytes: 15 * 1024 * 1024,
+              mimeTypes: {'image/jpeg', 'image/png', 'image/webp'},
+            ),
+          },
+        ),
+        requestDefaults: const AudioRequestDefaults(),
+      );
+  AudioModelCapabilities get capabilities => model.capabilities
+      .merge(discovered?.capabilities ?? const AudioModelCapabilities())
+      .merge(_capabilities);
+  AudioRequestDefaults get requestDefaults => model.requestDefaults
+      .merge(discovered?.defaults ?? const AudioRequestDefaults())
+      .merge(_requestDefaults);
 }
 
 final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
@@ -132,6 +155,13 @@ final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
         requiresAllAudioReferencesMentioned: true,
       ),
     ),
+    // https://openrouter.ai/api/v1/audio/speech/models/bytedance-seed/seed-audio-1-5
+    'bytedance-seed/seed-audio-1-5': const AudioChannelModel(
+      catalogId: 'seed-audio-1.5',
+      capabilities: AudioModelCapabilities(
+        references: {'audio': AudioReferenceLimits(maxCount: 3)},
+      ),
+    ),
   },
 };
 
@@ -139,14 +169,28 @@ final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
 /// 中识别目录型号。找不到时返回 null，是否允许使用由业务层决定。
 AudioChannelModel? lookupAudioChannelModel(
   String providerType,
-  String? modelId,
-) {
+  String? modelId, {
+  String? providerId,
+}) {
   final config = aiProviderTypeConfigFor(providerType);
   final models = audioChannelModels[config?.audioProtocol];
   if (config == null || models == null) {
     return null;
   }
   final exact = models[modelId?.trim()];
+  final discovered = config.audioProtocol == AudioProtocol.openrouter_speech
+      ? (openRouterAudio[providerId]?[modelId?.trim()])
+      : null;
+  if (discovered != null && modelId != null) {
+    final catalogId = exact?.catalogId ?? recognizeAudioModel(modelId);
+    return AudioChannelModel(
+      catalogId: catalogId ?? modelId,
+      discovered: discovered,
+      capabilities: exact?._capabilities ?? const AudioModelCapabilities(),
+      requestDefaults: exact?._requestDefaults ?? const AudioRequestDefaults(),
+      protocolOptions: exact?.protocolOptions ?? const AudioProtocolOptions(),
+    );
+  }
   if (exact != null || config.modelIdSource == ModelIdSource.registered) {
     return exact;
   }

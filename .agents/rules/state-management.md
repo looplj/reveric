@@ -31,7 +31,7 @@
 - 谨慎添加 `keepAlive`，尤其是 family provider。family 的每组参数都会有独立缓存；如果整体 `keepAlive`，所有被访问过的参数实例都可能常驻内存。使用前必须说明：为什么不能 autoDispose、最多会保留多少实例、何时释放、保留对象是否持有 controller / stream / client / 大列表等高成本资源。
 - 优先考虑 `keepAlive` 的替代方案：
   - 把真正需要跨页面保留的轻量状态抽到单独 provider，重资源仍随页面释放。
-  - 用持久层（DB / SharedPreferences / 文件）保存可恢复状态，页面回来后重建 runtime。
+  - 用数据库或文件保存可恢复状态，页面回来后重建 runtime。
   - 对运行中任务使用 `ref.keepAlive()` 返回的 `KeepAliveLink` 做临时保活，任务完成、取消、暂停后立即 `close()`。
   - 用全局轻量 tracker 记录任务 id / 状态，UI 通过 tracker 展示后台状态，而不是保活完整 session UI 状态。
   - 对列表/详情数据使用分页、stream watch 或显式 invalidate，避免为了缓存读取结果而保活大量 family 实例。

@@ -166,7 +166,7 @@ final class LatestReleaseProvider
   LatestRelease create() => LatestRelease();
 }
 
-String _$latestReleaseHash() => r'd17296d77f4332ac414231a1bf30cd975082b884';
+String _$latestReleaseHash() => r'a96cc2d5c22d4dd7ae71bc372456473df78bec2c';
 
 /// 跨页面保留一份轻量检查结果，供关于页、更新入口与提醒共同消费。
 

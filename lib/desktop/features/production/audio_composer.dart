@@ -558,7 +558,7 @@ class _AudioForm extends HookConsumerWidget {
                   // 只有用户点开时抢焦点；带着已有说明打开节点时焦点留在台词。
                   autofocus: showInstructions.value && instructions.isEmpty,
                 ),
-              if (capability != null)
+              if (capability?.model.maxPromptCharacters case final limit?)
                 ValueListenableBuilder<TextEditingValue>(
                   valueListenable: prompt,
                   builder: (context, value, child) {
@@ -566,9 +566,9 @@ class _AudioForm extends HookConsumerWidget {
                     return Align(
                       alignment: Alignment.centerRight,
                       child: Text(
-                        '$count/${capability.model.maxPromptCharacters}',
+                        '$count/$limit',
                         style: typo.uiTiny.copyWith(
-                          color: count > capability.model.maxPromptCharacters
+                          color: count > limit
                               ? colors.error
                               : colors.textMuted,
                         ),
@@ -650,6 +650,7 @@ class _AudioForm extends HookConsumerWidget {
                                               lookupAudioChannelModel(
                                                 p.type,
                                                 m,
+                                                providerId: p.id,
                                               ) !=
                                               null,
                                         ))

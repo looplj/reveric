@@ -1137,6 +1137,7 @@ void main() {
       await videoPreview([first]);
       expect(frozen.request.referenceSlots[2].assetId, 'hero-voice');
       expect(frozen.request.prompt, contains('音频2'));
+      const modelWithoutAudioReferences = 'google/veo-3.1';
       await appDb
           .into(appDb.aiProviders)
           .insert(
@@ -1145,13 +1146,13 @@ void main() {
               name: 'No audio',
               type: 'openrouter',
               enabled: const Value(true),
-              videoModels: const Value(['bytedance/seedance-2.0']),
+              videoModels: const Value([modelWithoutAudioReferences]),
             ),
           );
       await canvas.shots.apply(video.id, {
         ...canvas.shots.snapshot((await canvas.shots.getShot(video.id))!),
         'provider_id': 'unsupported-video',
-        'model_id': 'bytedance/seedance-2.0',
+        'model_id': modelWithoutAudioReferences,
       });
       await expectLater(
         videoPreview([first]),

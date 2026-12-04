@@ -478,6 +478,21 @@ void main() {
     );
   });
 
+  test('gpt image pixel requests reuse 2:1 sizes from the catalog', () {
+    for (final id in ['gpt-image-2.5-sunburst', 'gpt-image-2.6-flare']) {
+      final shared = lookupImageModel(id)!.capabilities;
+      final direct = ProductionImageCapabilities(_provider('openai'), id);
+      final openRouter = ProductionImageCapabilities(
+        _provider('openrouter'),
+        'openai/$id',
+      );
+      expect(direct.size('2:1', '2K'), shared.size('2:1', '2K'));
+      expect(direct.size('2:1', '2K'), '2048x1024');
+      expect(openRouter.ratios, contains('2:1'));
+      expect(openRouter.size('2:1', '2K'), isNull);
+    }
+  });
+
   test('gpt image 2.6 complexity comes from the catalog', () {
     final entry = lookupImageModel('gpt-image-2.6')!;
     final purefox = _provider('purefox_media');

@@ -370,9 +370,11 @@ final imageModelsCatalog = <String, ImageModelCatalogEntry>{
   ),
   'gpt-image-2.5-sunburst': ImageModelCatalogEntry(
     capabilities: _gptImage25SunburstCapabilities,
+    requestDefaults: _gptImage25Defaults,
   ),
   'gpt-image-2.5-flare': ImageModelCatalogEntry(
     capabilities: _gptImage25SunburstCapabilities,
+    requestDefaults: _gptImage25Defaults,
   ),
   'mai-image-2.6': ImageModelCatalogEntry(
     capabilities: _maiImage26Capabilities,
@@ -722,10 +724,14 @@ const _mingImage01DesignCapabilities = ImageModelCapabilities(
 );
 
 const _gptImage25SunburstCapabilities = ImageModelCapabilities(
-  ratios: {'1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9', 'auto'},
+  ratios: _gptImageCustomRatios,
   resolutions: {'1K', '2K', '4K'},
+  sizes: _gptImageCustomSizes,
   minReferences: 0,
   maxReferences: 16,
+  minPixels: ConfigValue(655360),
+  maxPixels: ConfigValue(8294400),
+  maxAspectRatio: ConfigValue(3),
 );
 
 const _gpt54Image2Capabilities = ImageModelCapabilities(
@@ -736,15 +742,76 @@ const _gpt54Image2Capabilities = ImageModelCapabilities(
 );
 
 const _gptImage26Capabilities = ImageModelCapabilities(
-  ratios: {'1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9', 'auto'},
+  ratios: _gptImageCustomRatios,
   resolutions: {'1K', '2K', '4K'},
+  sizes: _gptImageCustomSizes,
   minReferences: 0,
   maxReferences: 16,
+  minPixels: ConfigValue(655360),
+  maxPixels: ConfigValue(8294400),
+  maxAspectRatio: ConfigValue(3),
   complexityLevels: {'low', 'medium', 'high'},
 );
 
+// https://developers.openai.com/api/docs/guides/image-generation
+const _gptImageCustomRatios = {
+  '1:1',
+  '3:2',
+  '2:3',
+  '4:3',
+  '3:4',
+  '16:9',
+  '9:16',
+  '2:1',
+  '21:9',
+  'auto',
+};
+
+const _gptImageCustomSizes = {
+  '1K': {
+    '1:1': '1024x1024',
+    '3:2': '1344x896',
+    '2:3': '896x1344',
+    '4:3': '1024x768',
+    '3:4': '768x1024',
+    '16:9': '1536x864',
+    '9:16': '864x1536',
+    '2:1': '1152x576',
+    '21:9': '1568x672',
+  },
+  '2K': {
+    '1:1': '2048x2048',
+    '3:2': '2304x1536',
+    '2:3': '1536x2304',
+    '4:3': '2048x1536',
+    '3:4': '1536x2048',
+    '16:9': '2048x1152',
+    '9:16': '1152x2048',
+    '2:1': '2048x1024',
+    '21:9': '2688x1152',
+  },
+  '4K': {
+    '1:1': '2880x2880',
+    '3:2': '3456x2304',
+    '2:3': '2304x3456',
+    '4:3': '2880x2160',
+    '3:4': '2160x2880',
+    '16:9': '3840x2160',
+    '9:16': '2160x3840',
+    '2:1': '3840x1920',
+    '21:9': '3808x1632',
+  },
+};
+
 const _gptImage26Defaults = ImageRequestDefaults(
   complexity: ConfigValue('high'),
+);
+
+const gptImageCustomDefaultSize = ConfigValue('1024x1024');
+
+const _gptImage25Defaults = ImageRequestDefaults(
+  size: gptImageCustomDefaultSize,
+  outputFormat: ConfigValue('png'),
 );
 
 const _maiImage26Capabilities = ImageModelCapabilities(

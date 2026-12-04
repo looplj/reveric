@@ -7,6 +7,7 @@
 //   assets/translations/zh-CN/settings.json
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/app_config.dart' show appVersion;
 import 'package:reveric/shared/providers/update_providers.dart';
+import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/providers/novel_providers.dart'
+    show appDatabaseProvider;
 import 'package:reveric/shared/services/update.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/update/reminder.dart';
@@ -35,6 +39,8 @@ class _Source implements UpdateSource {
       );
 }
 
+late AppDatabase _database;
+
 Widget _wrap({
   required VoidCallback onView,
   bool mobile = false,
@@ -42,7 +48,10 @@ Widget _wrap({
   Locale locale = const Locale('en'),
 }) {
   return ProviderScope(
-    overrides: [updateSourceProvider.overrideWithValue(source ?? _Source())],
+    overrides: [
+      updateSourceProvider.overrideWithValue(source ?? _Source()),
+      appDatabaseProvider.overrideWithValue(_database),
+    ],
     child: EasyLocalization(
       supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
       path: 'assets/translations',
@@ -78,10 +87,12 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
   setUp(() {
+    _database = AppDatabase.forTest(NativeDatabase.memory());
     // AssetBundle 缓存的 Future 不跨 testWidgets 的 FakeAsync zone 复用。
     rootBundle.clear();
     SharedPreferences.setMockInitialValues({});
   });
+  tearDown(() => _database.close());
 
   testWidgets(
     'preview works without a new release, repeats and does not mark history',
@@ -109,8 +120,12 @@ void main() {
         container.read(latestReleaseProvider).value,
         isA<UpdateUpToDate>(),
       );
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList(LatestRelease.notifiedVersionsKey), isNull);
+      expect(
+        await _database.appStateDao.getAllByPrefix(
+          LatestRelease.notifiedVersionPrefix,
+        ),
+        isEmpty,
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },

@@ -42,6 +42,7 @@
 
 - `docs/` 是方案归档目录。除非用户明确要求查看、修改或同步具体文档，否则不要读取、搜索或修改；常规残留扫描默认排除 `docs/`。
 - 用户业务数据默认软删除。新增任何 DAO `hardDelete`、SQL `DELETE` 或业务数据文件删除前，必须获得用户对具体范围的明确确认；已有例外见 `.agents/rules/data-deletion.md`。
+- **SharedPreferences 使用前必须确认**：非必要不使用。每次新增或修改用法，或通过工具直接读写用户偏好前，先说明用途、必要性和替代方案，获得用户明确确认后再动手。严格禁止使用 `SharedPreferences` 做缓存，包括接口响应、模型目录和其他可重新获取或计算的数据。此规则也适用于 `SharedPreferencesAsync`、`SharedPreferencesWithCache` 和间接封装。
 - 不得静默修改需求、公共 API 或外部系统状态。修改 entitlement、manifest、plist、sandbox 等平台权限时，同步检查所有目标平台。
 - **设计 mockup 前必须确认落点**：每次要产出或修改设计稿时，先向用户确认是新建独立文件，还是在 `designs/desktop/`、`designs/mobile/` 等已有 mockup 上改。不要默认新建一个独立 HTML/JSX 项目——`designs/` 下已有成套的 UI Kit、组件和数据，另起炉灶会分叉设计系统。
 - **发布状态只核对最新正式发布 tag**：判断当前 schema、打包官方技能版本等是否已发布，核对本地最新正式发布 tag 及该 tag 中的相关代码即可，不遍历全部历史 tag。仅在用户明确要求历史追溯，或已有证据表明存在多条发布线、最新 tag 无法代表目标发布线时，才扩大核查范围。

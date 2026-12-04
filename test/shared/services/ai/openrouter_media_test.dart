@@ -6,19 +6,25 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/models/ai_provider.dart';
-import 'package:reveric/shared/models/image/channels.dart';
+import 'package:reveric/shared/models/audio/channels.dart';
+import 'package:reveric/shared/models/openrouter_media.dart';
+import 'package:reveric/shared/models/provider_model.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/models/audio/request.dart';
 import 'package:reveric/shared/models/audio/exception.dart';
+import 'package:reveric/shared/models/video/capabilities.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/ai/audio/openrouter.dart';
 import 'package:reveric/shared/services/ai/image.dart';
+import 'package:reveric/shared/services/ai/media_catalog_cache.dart';
 import 'package:reveric/shared/services/ai/video/openrouter.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/settings/provider_config_panel.dart';
@@ -31,93 +37,357 @@ void main() {
     baseUrl: 'https://ignored.invalid',
   );
   test(
-    'model discovery routes chat and audio separately from media catalogs',
+    'refresh replaces one instance and kind, including removed specs',
     () async {
-      for (final kind in [AiModelKind.chat, AiModelKind.audio]) {
-        final models = await http.runWithClient(
-          () => fetchProviderModels(provider, kind: kind),
-          () => MockClient((r) async {
-            expect(r.url.origin, 'https://openrouter.ai');
-            expect(r.url.path, '/api/v1/models');
-            expect(r.url.queryParameters['output_modalities'], switch (kind) {
-              AiModelKind.chat => 'text',
-              AiModelKind.audio => 'speech',
-              _ => null,
-            });
-            expect(r.headers['Authorization'], 'Bearer key');
-            if (kind == AiModelKind.audio) {
-              return http.Response(
-                jsonEncode({
-                  'data': [
-                    {
-                      'id': 'bytedance-seed/seed-audio-1-0',
-                      'architecture': {
-                        'output_modalities': ['speech'],
-                      },
-                    },
-                    {
-                      'id': 'vendor/model',
-                      'architecture': {
-                        'output_modalities': ['text'],
-                      },
-                    },
-                  ],
-                }),
-                200,
-              );
-            }
-            return http.Response('{"data":[{"id":"vendor/model"}]}', 200);
-          }),
-        );
-        expect(
-          models,
-          kind == AiModelKind.audio
-              ? ['bytedance-seed/seed-audio-1-0']
-              : ['vendor/model'],
-        );
-      }
-      final images = await http.runWithClient(
-        () => fetchProviderModels(provider, kind: AiModelKind.image),
-        () => MockClient((r) async {
-          expect(r.url.origin, 'https://openrouter.ai');
-          expect(r.url.path, '/api/v1/images/models');
-          expect(r.url.queryParameters, isEmpty);
-          expect(r.headers['Authorization'], 'Bearer key');
-          return http.Response(
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(database.close);
+      addTearDown(openRouterAudio.clear);
+      addTearDown(openRouterVideos.clear);
+      final cache = MediaCatalogCache(database.cacheRecordDao);
+      final other = provider.copyWith(id: 'other-openrouter');
+      const removed = 'vendor/removed';
+      const shared = 'vendor/shared';
+      Map<String, dynamic> speech(String id, String format) => {
+        'id': id,
+        'supported_parameters': {
+          'response_format': {
+            'values': [format],
+          },
+        },
+      };
+      await cacheOpenRouterMediaModels(provider, AiModelKind.audio, [
+        speech(removed, 'mp3'),
+        speech(shared, 'mp3'),
+      ], cache);
+      await cacheOpenRouterMediaModels(other, AiModelKind.audio, [
+        speech(shared, 'pcm'),
+      ], cache);
+      await cacheOpenRouterMediaModels(provider, AiModelKind.video, [
+        {
+          'id': shared,
+          'supported_resolutions': ['720p'],
+          'supported_aspect_ratios': ['16:9'],
+          'supported_durations': [5],
+          'input_modalities': [
+            {'type': 'text'},
+          ],
+        },
+      ], cache);
+
+      final refreshed = await http.runWithClient(
+        () => fetchProviderModels(
+          provider,
+          kind: AiModelKind.audio,
+          cache: cache,
+        ),
+        () => MockClient(
+          (_) async => http.Response(
             jsonEncode({
-              'data': [
-                {'id': 'qwen/qwen-image-3'},
-                {'id': 'bytedance-seed/seedream-5.5'},
-              ],
+              'data': [speech(shared, 'wav')],
             }),
             200,
+          ),
+        ),
+      );
+      expect(refreshed, isEmpty);
+
+      void assertCatalogs() {
+        for (final id in [removed, shared]) {
+          expect(
+            () => resolveAudioRequest(
+              'openrouter',
+              AudioRequest(
+                providerId: provider.id,
+                modelId: id,
+                prompt: 'Hello',
+                originalPrompt: 'Hello',
+              ),
+            ),
+            throwsA(
+              isA<AudioException>().having(
+                (error) => error.code,
+                'code',
+                'invalid_config',
+              ),
+            ),
           );
-        }),
-      );
-      expect(images, ['bytedance-seed/seedream-5.5', 'qwen/qwen-image-3']);
-      expect(
-        lookupImageChannelModel('openrouter', 'bytedance-seed/seedream-5.5'),
-        isNull,
-      );
-      final unlisted = ProductionImageCapabilities(
+        }
+        expect(
+          lookupAudioChannelModel(
+            'openrouter',
+            shared,
+            providerId: other.id,
+          )?.requestDefaults.responseFormat,
+          'pcm',
+        );
+        expect(resolveVideoModel(provider, shared)?.durations, {5});
+      }
+
+      assertCatalogs();
+      openRouterAudio.clear();
+      openRouterVideos.clear();
+      await restoreOpenRouterMediaModels([provider, other], cache);
+      assertCatalogs();
+    },
+  );
+
+  test(
+    'video cache preserves frame roles omitted by the remote list',
+    () async {
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(database.close);
+      final cache = MediaCatalogCache(database.cacheRecordDao);
+      addTearDown(openRouterVideos.clear);
+      final samples = [
+        (
+          'google/veo-3.1',
+          '720p',
+          true,
+          [VideoInputRole.first_frame, VideoInputRole.last_frame],
+        ),
+        ('minimax/hailuo-2.3', '1080p', null, [VideoInputRole.first_frame]),
+        ('runway/gen-4.5', '720p', null, [VideoInputRole.first_frame]),
+      ];
+      void validateFrames() {
+        for (final (modelId, resolution, audio, roles) in samples) {
+          VideoCapabilities.forProvider(provider).validateParameters(
+            VideoRequest(
+              modelId: modelId,
+              prompt: 'A lake at sunrise',
+              mode: roles.length == 1
+                  ? VideoMode.first_frame
+                  : VideoMode.first_last_frame,
+              resolution: resolution,
+              ratio: '16:9',
+              durationSeconds: 6,
+              audio: audio,
+            ),
+            roles,
+          );
+        }
+      }
+
+      final rows = [
+        for (final (modelId, resolution, _, _) in samples)
+          {
+            'id': modelId,
+            'supported_resolutions': [resolution],
+            'supported_aspect_ratios': ['16:9'],
+            'supported_durations': [6],
+            'input_modalities': [
+              {'type': 'text'},
+            ],
+          },
+      ];
+      validateFrames();
+      await cacheOpenRouterMediaModels(
         provider,
-        'bytedance-seed/seedream-5.5',
+        AiModelKind.video,
+        rows,
+        cache,
       );
-      expect(unlisted.isSupported, isTrue);
-      expect(unlisted.verifiedCapabilities, isNull);
-      expect(unlisted.ratios, contains('16:9'));
-      expect(unlisted.resolutions, contains('2K'));
-      expect(unlisted.maxReferences, isNull);
+      validateFrames();
+
+      openRouterVideos.clear();
+      await restoreOpenRouterMediaModels([
+        provider.copyWith(id: 'other-instance'),
+        provider.copyWith(apiKey: 'other-key'),
+      ], cache);
+      expect(openRouterVideos, isEmpty);
+
+      await restoreOpenRouterMediaModels([provider], cache);
+      validateFrames();
+
+      await cacheOpenRouterMediaModels(provider, AiModelKind.video, [
+        {...rows.first, 'supported_frame_images': <String>[]},
+        {...rows.first, 'id': 'vendor/text-only'},
+      ], cache);
       expect(
-        lookupImageChannelModel('openrouter', 'qwen/qwen-image-3')!.catalogId,
-        'qwen-image-3.0',
+        resolveVideoModel(provider, 'google/veo-3.1')!.frameRoles,
+        isEmpty,
       );
       expect(
-        await fetchProviderModels(provider, kind: AiModelKind.video),
-        contains('google/veo-3.1'),
+        resolveVideoModel(provider, 'vendor/text-only')!.frameRoles,
+        isEmpty,
       );
     },
   );
+
+  test('media lists resolve new models and keep their original IDs', () async {
+    final database = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(database.close);
+    final cache = MediaCatalogCache(database.cacheRecordDao);
+    const imageId = 'vendor/custom-image';
+    const catalogImageId = 'bytedance-seed/seedream-5.5';
+    const videoId = 'vendor/custom-video';
+    const audioId = 'vendor/custom-speech';
+    const seedId = 'bytedance-seed/seed-audio-1-5';
+    final providerWithModels = provider.copyWith(
+      enabled: true,
+      imageModels: [imageId, catalogImageId],
+      videoModels: [videoId],
+      audioModels: [audioId, seedId],
+    );
+    final routes = {
+      '/api/v1/images/models': [
+        {
+          'id': imageId,
+          'supported_parameters': {
+            'aspect_ratio': {
+              'values': ['2:1'],
+            },
+          },
+        },
+        {'id': catalogImageId},
+      ],
+      '/api/v1/audio/speech/models': [
+        {
+          'id': audioId,
+          'output_modalities': [
+            {
+              'type': 'speech',
+              'supported_parameters': {
+                'response_format': {
+                  'values': ['mp3'],
+                },
+                'voice': {
+                  'values': ['demo'],
+                },
+              },
+            },
+          ],
+        },
+        {
+          'id': seedId,
+          'input_modalities': [
+            {
+              'type': 'audio',
+              'supported_inputs': {
+                'references': {'max': 6},
+              },
+            },
+          ],
+          'output_modalities': [
+            {
+              'type': 'speech',
+              'supported_parameters': {
+                'response_format': {
+                  'values': ['mp3'],
+                },
+              },
+            },
+          ],
+        },
+        {'id': 'vendor/unsupported-audio'},
+      ],
+      '/api/v1/videos/models': [
+        {
+          'id': videoId,
+          'supported_resolutions': ['720p'],
+          'supported_aspect_ratios': ['16:9'],
+          'supported_durations': [5, -1],
+          'supported_frame_images': ['first_frame'],
+          'input_modalities': [
+            {'type': 'text'},
+          ],
+        },
+        {'id': 'vendor/unsupported-video'},
+      ],
+    };
+    await http.runWithClient(
+      () async {
+        expect(
+          await fetchProviderModels(
+            providerWithModels,
+            kind: AiModelKind.image,
+            cache: cache,
+          ),
+          [catalogImageId, imageId],
+        );
+        expect(
+          await fetchProviderModels(
+            providerWithModels,
+            kind: AiModelKind.audio,
+            cache: cache,
+          ),
+          [seedId, audioId],
+        );
+        expect(
+          await fetchProviderModels(
+            providerWithModels,
+            kind: AiModelKind.video,
+            cache: cache,
+          ),
+          [videoId],
+        );
+      },
+      () => MockClient((request) async {
+        expect(request.url.origin, 'https://openrouter.ai');
+        expect(request.url.queryParameters, isEmpty);
+        expect(request.headers['Authorization'], 'Bearer key');
+        return http.Response(
+          jsonEncode({'data': routes[request.url.path]!}),
+          200,
+        );
+      }),
+    );
+
+    openRouterImages.clear();
+    openRouterAudio.clear();
+    openRouterVideos.clear();
+    await restoreOpenRouterMediaModels([provider], cache);
+
+    final image = ProductionImageCapabilities(providerWithModels, imageId);
+    image.validate(
+      prompt: 'A landscape',
+      ratio: '2:1',
+      resolution: 'auto',
+      references: 0,
+    );
+    expect(
+      ProductionImageCapabilities(
+        providerWithModels,
+        catalogImageId,
+      ).maxReferences,
+      10,
+    );
+    final video = resolveVideoModel(providerWithModels, videoId)!;
+    expect(video.durations, {5});
+    expect(video.frameRoles, {VideoInputRole.first_frame});
+    expect(
+      lookupAudioChannelModel(
+        'openrouter',
+        seedId,
+      )!.capabilities.references['audio']!.maxCount,
+      3,
+    );
+    final client = OpenRouterAudioClient(
+      MockClient((request) async {
+        expect(jsonDecode(request.body), {
+          'model': audioId,
+          'input': 'Hello',
+          'voice': 'demo',
+          'response_format': 'mp3',
+        });
+        return http.Response.bytes(
+          [73, 68, 51, 1],
+          200,
+          headers: {'content-type': 'audio/mpeg'},
+        );
+      }),
+      'key',
+      providerType: 'openrouter',
+    );
+    await client.generate(
+      AudioRequest(
+        providerId: provider.id,
+        modelId: audioId,
+        prompt: 'Hello',
+        originalPrompt: 'Hello',
+        parameters: const AudioRequestDefaults(voice: ConfigValue('demo')),
+      ),
+    );
+  });
 
   test(
     'image generation and editing use images JSON endpoint and save PNG',
@@ -235,6 +505,65 @@ void main() {
     expect(wav.getUint16(22, Endian.little), 2);
     expect(wav.getUint16(34, Endian.little), 16);
   });
+
+  test(
+    'Seed Audio 1.5 submits ordered reference clips and returns MP3',
+    () async {
+      const model = 'bytedance-seed/seed-audio-1-5';
+      const prompt = '@Audio1 Welcome. @Audio2 Good to be here.';
+      final clips = [
+        Uint8List.fromList([1, 2, 3]),
+        Uint8List.fromList([4, 5, 6]),
+      ];
+      final mp3 = Uint8List.fromList([73, 68, 51, 1]);
+      final client = OpenRouterAudioClient(
+        MockClient((r) async {
+          expect(r.url.path, '/api/v1/audio/speech');
+          expect(jsonDecode(r.body), {
+            'model': model,
+            'input': prompt,
+            'response_format': 'mp3',
+            'input_references': [
+              for (final clip in clips)
+                {
+                  'type': 'input_audio',
+                  'input_audio': {
+                    'data': 'data:audio/wav;base64,${base64Encode(clip)}',
+                  },
+                },
+            ],
+          });
+          return http.Response.bytes(
+            mp3,
+            200,
+            headers: {'content-type': 'audio/mpeg'},
+          );
+        }),
+        'key',
+        providerType: 'openrouter',
+      );
+      final result = await client.generate(
+        AudioRequest(
+          providerId: 'p',
+          modelId: model,
+          prompt: prompt,
+          originalPrompt: prompt,
+          references: [
+            for (final (index, clip) in clips.indexed)
+              AudioReference(
+                assetId: 'clip-$index',
+                kind: 'audio',
+                mimeType: 'audio/wav',
+                bytes: clip.length,
+                durationMs: 2000,
+              ),
+          ],
+        ),
+        references: clips,
+      );
+      expect(result.bytes, mp3);
+    },
+  );
 
   test(
     'explicit MP3 request overrides the PCM default without transcoding',

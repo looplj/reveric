@@ -999,6 +999,7 @@ class ProductionCanvasRegion extends HookConsumerWidget {
       final audioChannel = lookupAudioChannelModel(
         audioProvider?.type ?? '',
         shot.modelId,
+        providerId: audioProvider?.id,
       );
       final asset = source.clipId == null
           ? await service.requireAsset(source.mediaAssetId!)

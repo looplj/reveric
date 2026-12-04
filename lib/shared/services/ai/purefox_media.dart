@@ -6,6 +6,7 @@
 //   lib/shared/widgets/settings/provider_config_panel.dart
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../models/ai_provider.dart';
@@ -13,9 +14,11 @@ import '../../models/video/catalog.dart';
 import '../../models/video/channels.dart';
 import '../../models/video/request.dart';
 import '../../logger/app_logger.dart';
+import 'media_catalog_cache.dart';
 import 'media_diagnostics.dart';
 
 final _log = AppLogger.forModule('PurefoxMedia');
+final purefoxMediaModelRevision = ValueNotifier(0);
 
 /// PureFox 视频型号写入共享目录时使用的前缀：站点型号名与各家官方型号同名，不加前缀
 /// 会覆盖其它供应商读取的能力。渠道键保持原始型号名，提交时再剥掉前缀。
@@ -123,7 +126,9 @@ class PurefoxMediaModel {
 }
 
 class PurefoxMediaModelCatalog {
-  const PurefoxMediaModelCatalog(this.models);
+  const PurefoxMediaModelCatalog(this.providerId, this.models);
+
+  final String providerId;
 
   final List<PurefoxMediaModel> models;
 
@@ -133,26 +138,26 @@ class PurefoxMediaModelCatalog {
       if (model.kind == kind && model.isUsable) model.id,
   ];
 
-  /// 用带前缀的目录键登记视频能力，渠道表以站点原始 ID 为键。
+  /// 用新的站点目录替换当前供应商实例的全部视频规格。
   void register() {
-    for (final model in models) {
-      if (model.kind != 'video' || !model.isUsable) {
-        continue;
-      }
-      final catalogId = '$purefoxMediaCatalogPrefix${model.id}';
-      videoModelsCatalog[catalogId] = VideoModelCatalogEntry(
-        capabilities: VideoModelCapabilities(
-          ratios: model.ratios.isEmpty ? null : model.ratios.toSet(),
-          resolutions: model.qualities.toSet(),
-          durations: model.durations.toSet(),
-          maxReferences: model.refImages + model.refVideos + model.refAudios,
-          references: _videoReferences(model),
-        ),
-      );
-      purefoxMediaVideoModels[model.id] = VideoChannelModel(
-        catalogId: catalogId,
-      );
-    }
+    purefoxMediaVideoModels[providerId] = {
+      for (final model in models)
+        if (model.kind == 'video' && model.isUsable)
+          model.id: VideoChannelModel(
+            catalogId: '$purefoxMediaCatalogPrefix${model.id}',
+            catalogEntry: VideoModelCatalogEntry(
+              capabilities: VideoModelCapabilities(
+                ratios: model.ratios.isEmpty ? null : model.ratios.toSet(),
+                resolutions: model.qualities.toSet(),
+                durations: model.durations.toSet(),
+                maxReferences:
+                    model.refImages + model.refVideos + model.refAudios,
+                references: _videoReferences(model),
+              ),
+            ),
+          ),
+    };
+    purefoxMediaModelRevision.value++;
   }
 
   /// 线上按素材类型给出参考上限；显式写 null 表示该类型不接受参考素材。
@@ -175,6 +180,8 @@ class PurefoxMediaModelCatalog {
 Future<PurefoxMediaModelCatalog> fetchPurefoxMediaModels(
   AiProvider config, {
   http.Client? httpClient,
+  MediaCatalogCache? cache,
+  bool preferCache = false,
 }) async {
   final endpoint = Uri.parse(config.effectiveBaseUrl.trim());
   final apiKey = config.effectiveApiKey.trim();
@@ -182,6 +189,19 @@ Future<PurefoxMediaModelCatalog> fetchPurefoxMediaModels(
       endpoint.host.isEmpty ||
       apiKey.isEmpty) {
     throw StateError('PureFox media requires a valid base URL and API key');
+  }
+  if (preferCache && cache != null) {
+    final cached = await cache.read(
+      config,
+      'all',
+      (rows) => _catalogFromRows(config.id, rows),
+    );
+    if (cached != null) {
+      if (!purefoxMediaVideoModels.containsKey(config.id)) {
+        cached.register();
+      }
+      return cached;
+    }
   }
   final uri = endpoint.replace(
     path: '${endpoint.path.replaceFirst(RegExp(r'/+$'), '')}/models',
@@ -198,16 +218,26 @@ Future<PurefoxMediaModelCatalog> fetchPurefoxMediaModels(
     final list = decoded is List
         ? decoded
         : (decoded as Map<String, dynamic>)['data'] as List;
-    return PurefoxMediaModelCatalog([
-      for (final item in list)
-        PurefoxMediaModel.fromJson(item as Map<String, dynamic>),
-    ]);
+    final catalog = _catalogFromRows(config.id, list);
+    if (!preferCache || !purefoxMediaVideoModels.containsKey(config.id)) {
+      catalog.register();
+      await cache?.write(config, 'all', list);
+    }
+    return catalog;
   } finally {
     if (httpClient == null) {
       transport.close();
     }
   }
 }
+
+PurefoxMediaModelCatalog _catalogFromRows(
+  String providerId,
+  List<dynamic> list,
+) => PurefoxMediaModelCatalog(providerId, [
+  for (final item in list)
+    PurefoxMediaModel.fromJson(item as Map<String, dynamic>),
+]);
 
 /// 启动时按已保存配置重新登记内存目录中的视频规格。
 ///
@@ -216,6 +246,7 @@ Future<PurefoxMediaModelCatalog> fetchPurefoxMediaModels(
 Future<void> ensurePurefoxMediaModelsRegistered(
   Iterable<AiProvider> providers, {
   http.Client? httpClient,
+  MediaCatalogCache? cache,
 }) async {
   for (final provider in providers) {
     if (!provider.isTypeSupported ||
@@ -230,8 +261,9 @@ Future<void> ensurePurefoxMediaModelsRegistered(
       final catalog = await fetchPurefoxMediaModels(
         provider,
         httpClient: httpClient,
+        cache: cache,
+        preferCache: true,
       );
-      catalog.register();
       _log.info(
         'registered models count=${catalog.models.length} '
         'provider=${provider.id}',

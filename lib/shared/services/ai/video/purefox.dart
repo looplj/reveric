@@ -34,6 +34,7 @@ class PurefoxVideoClient extends VideoClient {
   PurefoxVideoClient({
     required super.httpClient,
     required super.providerType,
+    super.providerId,
     required super.endpoint,
     required super.apiKey,
     super.timeout = const Duration(minutes: 30),
@@ -88,7 +89,10 @@ class PurefoxVideoClient extends VideoClient {
         field: 'draft',
       );
     }
-    VideoCapabilities(providerType).validate(request, references);
+    VideoCapabilities(
+      providerType,
+      providerId: providerId,
+    ).validate(request, references);
     final body = encode(request, references);
     if (references.isNotEmpty) {
       body['refs'] = _referenceRefs(references);

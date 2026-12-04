@@ -9,10 +9,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../database/app_database.dart';
+import '../models/openrouter_media.dart';
 import '../models/plugin/provider_registry.dart';
+import '../services/ai/purefox_media.dart';
 
 AsyncSnapshot<List<AiProvider>> useAiProviders(AppDatabase database) {
   useListenable(pluginProviderModels);
+  useListenable(openRouterMediaModelRevision);
+  useListenable(purefoxMediaModelRevision);
   return useStream(
     useMemoized(() => database.aiProviderDao.watchAll(), [database]),
   );

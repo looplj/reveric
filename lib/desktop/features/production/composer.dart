@@ -190,7 +190,7 @@ class _ComposerForm extends HookConsumerWidget {
     final error = useState<Object?>(null);
     final saved = useRef('');
     // 型号能力由启动时的远端登记决定；完成后重建，让型号下拉拿到最新的能力表。
-    ref.watch(purefoxMediaModelsProvider);
+    ref.watch(mediaModelCatalogsProvider);
     final form = useForm<ShotField>(
       listen: false,
       initialValues: {

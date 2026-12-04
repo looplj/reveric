@@ -60,7 +60,7 @@ class AudioModelCapabilities {
   List<String> get voices => _voices ?? const [];
 
   final int? _maxPromptCharacters;
-  int get maxPromptCharacters => _maxPromptCharacters ?? 0;
+  int? get maxPromptCharacters => _maxPromptCharacters;
 
   /// 覆盖层中值为 null 的类型表示该渠道不接受这种参考素材。
   final Map<String, AudioReferenceLimits?>? _references;

@@ -12,6 +12,7 @@ import '../../localization/locale_keys.dart';
 import '../ai_provider.dart'
     show AiProvider, AiProviderX, ModelIdSource, aiProviderTypeConfigFor;
 import '../provider_model.dart';
+import '../openrouter_media.dart';
 import 'catalog.dart';
 export 'catalog.dart';
 
@@ -84,19 +85,26 @@ class AtlasCloudImageOptions extends ImageProtocolOptions {
 class ImageChannelModel {
   const ImageChannelModel({
     required this.catalogId,
+    this.discoveredCapabilities,
     this.includedInPresets = true,
     this._capabilities = const ImageModelCapabilities(),
     this._requestDefaults = const ImageRequestDefaults(),
     this.protocolOptions,
   });
   final String catalogId;
+  final ImageModelCapabilities? discoveredCapabilities;
   final bool includedInPresets;
   final ImageModelCapabilities _capabilities;
   final ImageRequestDefaults _requestDefaults;
   final ImageProtocolOptions? protocolOptions;
-  ImageModelCatalogEntry get model => imageModelsCatalog[catalogId]!;
-  ImageModelCapabilities get capabilities =>
-      model.capabilities.merge(_capabilities);
+  ImageModelCatalogEntry get model =>
+      imageModelsCatalog[catalogId] ??
+      const ImageModelCatalogEntry(
+        capabilities: ImageModelCapabilities(unlimitedReferences: true),
+      );
+  ImageModelCapabilities get capabilities => model.capabilities
+      .merge(discoveredCapabilities ?? const ImageModelCapabilities())
+      .merge(_capabilities);
   ImageRequestDefaults get requestDefaults =>
       model.requestDefaults.merge(_requestDefaults);
 }
@@ -142,7 +150,14 @@ final imageChannelModels = <ImageProtocol, Map<String, ImageChannelModel>>{
       includedInPresets: false,
     ),
   },
-  ImageProtocol.openai_images: _pixelSizeChannels,
+  ImageProtocol.openai_images: {
+    ..._pixelSizeChannels,
+    for (final id in imageModelsCatalog['gpt-image-2.6']!.aliases)
+      id: const ImageChannelModel(
+        catalogId: 'gpt-image-2.6',
+        includedInPresets: false,
+      ),
+  },
   ImageProtocol.codex_image: _pixelSizeChannels,
   ImageProtocol.gemini_image: _geminiChannels,
   ImageProtocol.purefox_media: {
@@ -198,8 +213,8 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
     // https://static.atlascloud.ai/model/schema/openai-gpt-image-2.6-sunburst-text-to-image.json
     'openai/gpt-image-2.6-sunburst/text-to-image': ImageChannelModel(
       catalogId: 'gpt-image-2.6',
-      capabilities: _atlasGptImage25Capabilities,
-      requestDefaults: _atlasGptImage25Defaults,
+      capabilities: _atlasGptImageCapabilities,
+      requestDefaults: _atlasGptImageDefaults,
       protocolOptions: AtlasCloudImageOptions(
         editModel: 'openai/gpt-image-2.6-sunburst/edit',
         qualityLevels: {'auto', 'low', 'medium', 'high', 'xhigh', 'max'},
@@ -207,8 +222,8 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
     ),
     'openai/gpt-image-2.6-flare/text-to-image': ImageChannelModel(
       catalogId: 'gpt-image-2.6',
-      capabilities: _atlasGptImage25Capabilities,
-      requestDefaults: _atlasGptImage25Defaults,
+      capabilities: _atlasGptImageCapabilities,
+      requestDefaults: _atlasGptImageDefaults,
       protocolOptions: AtlasCloudImageOptions(
         editModel: 'openai/gpt-image-2.6-flare/edit',
         qualityLevels: {'auto', 'low', 'medium', 'high', 'xhigh', 'max'},
@@ -217,8 +232,8 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
     // https://static.atlascloud.ai/model/schema/openai-gpt-image-2.5-sunburst-text-to-image.json
     'openai/gpt-image-2.5-sunburst/text-to-image': ImageChannelModel(
       catalogId: 'gpt-image-2.5-sunburst',
-      capabilities: _atlasGptImage25Capabilities,
-      requestDefaults: _atlasGptImage25Defaults,
+      capabilities: _atlasGptImageCapabilities,
+      requestDefaults: _atlasGptImageDefaults,
       protocolOptions: AtlasCloudImageOptions(
         editModel: 'openai/gpt-image-2.5-sunburst/edit',
         qualityLevels: {'auto', 'low', 'medium', 'high', 'xhigh', 'max'},
@@ -226,8 +241,8 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
     ),
     'openai/gpt-image-2.5-flare/text-to-image': ImageChannelModel(
       catalogId: 'gpt-image-2.5-flare',
-      capabilities: _atlasGptImage25Capabilities,
-      requestDefaults: _atlasGptImage25Defaults,
+      capabilities: _atlasGptImageCapabilities,
+      requestDefaults: _atlasGptImageDefaults,
       protocolOptions: AtlasCloudImageOptions(
         editModel: 'openai/gpt-image-2.5-flare/edit',
         qualityLevels: {'auto', 'low', 'medium', 'high', 'xhigh', 'max'},
@@ -484,18 +499,22 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
     ),
     'openai/gpt-image-2.6-sunburst': ImageChannelModel(
       catalogId: 'gpt-image-2.6',
+      capabilities: _openrouterGptImageCapabilities,
       requestDefaults: _openrouterDefaults,
     ),
     'openai/gpt-image-2.6-flare': ImageChannelModel(
       catalogId: 'gpt-image-2.6',
+      capabilities: _openrouterGptImageCapabilities,
       requestDefaults: _openrouterDefaults,
     ),
     'openai/gpt-image-2.5-sunburst': ImageChannelModel(
       catalogId: 'gpt-image-2.5-sunburst',
+      capabilities: _openrouterGptImageCapabilities,
       requestDefaults: _openrouterDefaults,
     ),
     'openai/gpt-image-2.5-flare': ImageChannelModel(
       catalogId: 'gpt-image-2.5-flare',
+      capabilities: _openrouterGptImageCapabilities,
       requestDefaults: _openrouterDefaults,
     ),
     'microsoft/mai-image-2.6': ImageChannelModel(
@@ -889,14 +908,32 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
 /// 中识别目录型号。找不到时返回 null，是否允许使用由业务层决定。
 ImageChannelModel? lookupImageChannelModel(
   String providerType,
-  String? modelId,
-) {
+  String? modelId, {
+  String? providerId,
+}) {
   final config = aiProviderTypeConfigFor(providerType);
   final models = imageChannelModels[config?.imageProtocol];
   if (config == null || models == null) {
     return null;
   }
   final exact = models[modelId?.trim()];
+  if (config.imageProtocol == ImageProtocol.openrouter_image &&
+      modelId != null) {
+    final catalogId = exact?.catalogId ?? recognizeImageModel(modelId);
+    final discovered = openRouterImages[providerId]?[modelId.trim()];
+    if (catalogId != null || discovered != null) {
+      return ImageChannelModel(
+        catalogId: catalogId ?? modelId,
+        discoveredCapabilities: discovered,
+        includedInPresets: exact?.includedInPresets ?? false,
+        capabilities: const ImageModelCapabilities(
+          sizes: {},
+        ).merge(exact?._capabilities ?? const ImageModelCapabilities()),
+        requestDefaults: exact?._requestDefaults ?? _openrouterDefaults,
+        protocolOptions: exact?.protocolOptions,
+      );
+    }
+  }
   if (exact != null || config.modelIdSource == ModelIdSource.registered) {
     return exact;
   }
@@ -972,20 +1009,16 @@ final _pixelSizeChannels = {
     catalogId: 'gpt-image-2',
     includedInPresets: false,
   ),
-  for (final id in ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'])
-    id: ImageChannelModel(
-      catalogId: id,
-      includedInPresets: false,
-      capabilities: _atlasGptImage25Capabilities,
-      requestDefaults: _atlasGptImage25Defaults,
-    ),
   for (final entry in imageModelsCatalog.entries)
-    if (entry.value.capabilities.sizes.isNotEmpty)
+    if (entry.value.capabilities.sizes.isNotEmpty &&
+        entry.key != 'gpt-image-2.6')
       entry.key: ImageChannelModel(
         catalogId: entry.key,
         includedInPresets: false,
       ),
 };
+
+const _openrouterGptImageCapabilities = ImageModelCapabilities(sizes: {});
 
 // Gemini 直连与网关共用 generateContent 契约，直接沿用目录登记的 Gemini 能力。
 final _geminiChannels = {
@@ -1018,41 +1051,13 @@ const _atlasBananaDefaults = ImageRequestDefaults(
   outputFormat: ConfigValue('png'),
 );
 
-// AtlasCloud accepts WIDTHxHEIGHT; each edge must be divisible by 16.
-const _atlasGptImage25Capabilities = ImageModelCapabilities(
-  ratios: {'1:1', '4:3', '3:4', '16:9', '9:16'},
-  resolutions: {'1K', '2K', '4K'},
+const _atlasGptImageCapabilities = ImageModelCapabilities(
   maxReferences: 16,
-  maxPixels: ConfigValue(8294400),
-  maxAspectRatio: ConfigValue(3),
   // 这组 schema 没有 complexity，空集盖掉目录里 2.6 的复杂度档位。
   complexityLevels: {},
-  sizes: {
-    '1K': {
-      '1:1': '1024x1024',
-      '4:3': '1024x768',
-      '3:4': '768x1024',
-      '16:9': '1536x864',
-      '9:16': '864x1536',
-    },
-    '2K': {
-      '1:1': '2048x2048',
-      '4:3': '2048x1536',
-      '3:4': '1536x2048',
-      '16:9': '2048x1152',
-      '9:16': '1152x2048',
-    },
-    '4K': {
-      '1:1': '2880x2880',
-      '4:3': '2880x2160',
-      '3:4': '2160x2880',
-      '16:9': '3840x2160',
-      '9:16': '2160x3840',
-    },
-  },
 );
-const _atlasGptImage25Defaults = ImageRequestDefaults(
-  size: ConfigValue('1024x1024'),
+const _atlasGptImageDefaults = ImageRequestDefaults(
+  size: gptImageCustomDefaultSize,
   outputFormat: ConfigValue('png'),
 );
 
@@ -1062,6 +1067,9 @@ const _purefoxImageCapabilities = ImageModelCapabilities(
   ratios: {'1:1', '4:3', '3:4', '16:9', '9:16', '21:9'},
   resolutions: {'1K', '2K', '4K'},
   maxReferences: 4,
+  minPixels: ConfigValue(null),
+  maxPixels: ConfigValue(null),
+  maxAspectRatio: ConfigValue(null),
   // 这组端点没有复杂度档位，空集盖掉目录里 2.6 的复杂度档位。
   complexityLevels: {},
   sizes: {

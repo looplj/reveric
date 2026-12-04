@@ -1131,6 +1131,418 @@ class AppStatesCompanion extends UpdateCompanion<AppState> {
   }
 }
 
+class $CacheRecordsTable extends CacheRecords
+    with TableInfo<$CacheRecordsTable, CacheRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CacheRecordsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _namespaceMeta = const VerificationMeta(
+    'namespace',
+  );
+  @override
+  late final GeneratedColumn<String> namespace = GeneratedColumn<String>(
+    'namespace',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _expiredAtMeta = const VerificationMeta(
+    'expiredAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> expiredAt = GeneratedColumn<DateTime>(
+    'expired_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    namespace,
+    key,
+    value,
+    createdAt,
+    updatedAt,
+    expiredAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cache_records';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CacheRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('namespace')) {
+      context.handle(
+        _namespaceMeta,
+        namespace.isAcceptableOrUnknown(data['namespace']!, _namespaceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_namespaceMeta);
+    }
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('expired_at')) {
+      context.handle(
+        _expiredAtMeta,
+        expiredAt.isAcceptableOrUnknown(data['expired_at']!, _expiredAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {namespace, key};
+  @override
+  CacheRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CacheRecord(
+      namespace: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}namespace'],
+      )!,
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      expiredAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}expired_at'],
+      ),
+    );
+  }
+
+  @override
+  $CacheRecordsTable createAlias(String alias) {
+    return $CacheRecordsTable(attachedDatabase, alias);
+  }
+}
+
+class CacheRecord extends DataClass implements Insertable<CacheRecord> {
+  final String namespace;
+  final String key;
+  final String value;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? expiredAt;
+  const CacheRecord({
+    required this.namespace,
+    required this.key,
+    required this.value,
+    required this.createdAt,
+    required this.updatedAt,
+    this.expiredAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['namespace'] = Variable<String>(namespace);
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || expiredAt != null) {
+      map['expired_at'] = Variable<DateTime>(expiredAt);
+    }
+    return map;
+  }
+
+  CacheRecordsCompanion toCompanion(bool nullToAbsent) {
+    return CacheRecordsCompanion(
+      namespace: Value(namespace),
+      key: Value(key),
+      value: Value(value),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      expiredAt: expiredAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(expiredAt),
+    );
+  }
+
+  factory CacheRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CacheRecord(
+      namespace: serializer.fromJson<String>(json['namespace']),
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      expiredAt: serializer.fromJson<DateTime?>(json['expiredAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'namespace': serializer.toJson<String>(namespace),
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'expiredAt': serializer.toJson<DateTime?>(expiredAt),
+    };
+  }
+
+  CacheRecord copyWith({
+    String? namespace,
+    String? key,
+    String? value,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> expiredAt = const Value.absent(),
+  }) => CacheRecord(
+    namespace: namespace ?? this.namespace,
+    key: key ?? this.key,
+    value: value ?? this.value,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    expiredAt: expiredAt.present ? expiredAt.value : this.expiredAt,
+  );
+  CacheRecord copyWithCompanion(CacheRecordsCompanion data) {
+    return CacheRecord(
+      namespace: data.namespace.present ? data.namespace.value : this.namespace,
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      expiredAt: data.expiredAt.present ? data.expiredAt.value : this.expiredAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CacheRecord(')
+          ..write('namespace: $namespace, ')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('expiredAt: $expiredAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(namespace, key, value, createdAt, updatedAt, expiredAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CacheRecord &&
+          other.namespace == this.namespace &&
+          other.key == this.key &&
+          other.value == this.value &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.expiredAt == this.expiredAt);
+}
+
+class CacheRecordsCompanion extends UpdateCompanion<CacheRecord> {
+  final Value<String> namespace;
+  final Value<String> key;
+  final Value<String> value;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> expiredAt;
+  final Value<int> rowid;
+  const CacheRecordsCompanion({
+    this.namespace = const Value.absent(),
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.expiredAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CacheRecordsCompanion.insert({
+    required String namespace,
+    required String key,
+    required String value,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.expiredAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : namespace = Value(namespace),
+       key = Value(key),
+       value = Value(value),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<CacheRecord> custom({
+    Expression<String>? namespace,
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? expiredAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (namespace != null) 'namespace': namespace,
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (expiredAt != null) 'expired_at': expiredAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CacheRecordsCompanion copyWith({
+    Value<String>? namespace,
+    Value<String>? key,
+    Value<String>? value,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? expiredAt,
+    Value<int>? rowid,
+  }) {
+    return CacheRecordsCompanion(
+      namespace: namespace ?? this.namespace,
+      key: key ?? this.key,
+      value: value ?? this.value,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      expiredAt: expiredAt ?? this.expiredAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (namespace.present) {
+      map['namespace'] = Variable<String>(namespace.value);
+    }
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (expiredAt.present) {
+      map['expired_at'] = Variable<DateTime>(expiredAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CacheRecordsCompanion(')
+          ..write('namespace: $namespace, ')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('expiredAt: $expiredAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $NovelsTable extends Novels with TableInfo<$NovelsTable, Novel> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -1579,7 +1991,7 @@ class Novel extends DataClass implements Insertable<Novel> {
   final int wordCount;
 
   /// 快速开书草稿标记：true = 尚未「加入书架」，书库不显示。
-  /// 仅由显式动作清除（编辑器「加入书架」按钮 / Run novel add-to-library），不自动清。
+  /// 由「加入书架」或显式写入作品草稿状态修改。
   final bool draft;
   final String category;
   final List<String> tags;
@@ -24071,6 +24483,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
   late final $CustomThemesTable customThemes = $CustomThemesTable(this);
   late final $AppStatesTable appStates = $AppStatesTable(this);
+  late final $CacheRecordsTable cacheRecords = $CacheRecordsTable(this);
   late final $NovelsTable novels = $NovelsTable(this);
   late final $NovelCollectionsTable novelCollections = $NovelCollectionsTable(
     this,
@@ -24172,6 +24585,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this as AppDatabase,
   );
   late final AppStateDao appStateDao = AppStateDao(this as AppDatabase);
+  late final CacheRecordDao cacheRecordDao = CacheRecordDao(
+    this as AppDatabase,
+  );
   late final TodoDao todoDao = TodoDao(this as AppDatabase);
   late final ReadingProgressDao readingProgressDao = ReadingProgressDao(
     this as AppDatabase,
@@ -24192,6 +24608,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     appSettings,
     customThemes,
     appStates,
+    cacheRecords,
     novels,
     novelCollections,
     novelCollectionMembers,
@@ -24917,6 +25334,234 @@ typedef $$AppStatesTableProcessedTableManager =
       $$AppStatesTableUpdateCompanionBuilder,
       (AppState, BaseReferences<_$AppDatabase, $AppStatesTable, AppState>),
       AppState,
+      PrefetchHooks Function()
+    >;
+typedef $$CacheRecordsTableCreateCompanionBuilder =
+    CacheRecordsCompanion Function({
+      required String namespace,
+      required String key,
+      required String value,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> expiredAt,
+      Value<int> rowid,
+    });
+typedef $$CacheRecordsTableUpdateCompanionBuilder =
+    CacheRecordsCompanion Function({
+      Value<String> namespace,
+      Value<String> key,
+      Value<String> value,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> expiredAt,
+      Value<int> rowid,
+    });
+
+class $$CacheRecordsTableFilterComposer
+    extends Composer<_$AppDatabase, $CacheRecordsTable> {
+  $$CacheRecordsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get namespace => $composableBuilder(
+    column: $table.namespace,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get expiredAt => $composableBuilder(
+    column: $table.expiredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CacheRecordsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CacheRecordsTable> {
+  $$CacheRecordsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get namespace => $composableBuilder(
+    column: $table.namespace,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get expiredAt => $composableBuilder(
+    column: $table.expiredAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CacheRecordsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CacheRecordsTable> {
+  $$CacheRecordsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get namespace =>
+      $composableBuilder(column: $table.namespace, builder: (column) => column);
+
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get expiredAt =>
+      $composableBuilder(column: $table.expiredAt, builder: (column) => column);
+}
+
+class $$CacheRecordsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CacheRecordsTable,
+          CacheRecord,
+          $$CacheRecordsTableFilterComposer,
+          $$CacheRecordsTableOrderingComposer,
+          $$CacheRecordsTableAnnotationComposer,
+          $$CacheRecordsTableCreateCompanionBuilder,
+          $$CacheRecordsTableUpdateCompanionBuilder,
+          (
+            CacheRecord,
+            BaseReferences<_$AppDatabase, $CacheRecordsTable, CacheRecord>,
+          ),
+          CacheRecord,
+          PrefetchHooks Function()
+        > {
+  $$CacheRecordsTableTableManager(_$AppDatabase db, $CacheRecordsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CacheRecordsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CacheRecordsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CacheRecordsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> namespace = const Value.absent(),
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> expiredAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CacheRecordsCompanion(
+                namespace: namespace,
+                key: key,
+                value: value,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                expiredAt: expiredAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String namespace,
+                required String key,
+                required String value,
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> expiredAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CacheRecordsCompanion.insert(
+                namespace: namespace,
+                key: key,
+                value: value,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                expiredAt: expiredAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CacheRecordsTable, CacheRecord>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CacheRecordsTable,
+                    CacheRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CacheRecordsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CacheRecordsTable,
+      CacheRecord,
+      $$CacheRecordsTableFilterComposer,
+      $$CacheRecordsTableOrderingComposer,
+      $$CacheRecordsTableAnnotationComposer,
+      $$CacheRecordsTableCreateCompanionBuilder,
+      $$CacheRecordsTableUpdateCompanionBuilder,
+      (
+        CacheRecord,
+        BaseReferences<_$AppDatabase, $CacheRecordsTable, CacheRecord>,
+      ),
+      CacheRecord,
       PrefetchHooks Function()
     >;
 typedef $$NovelsTableCreateCompanionBuilder =
@@ -37234,6 +37879,8 @@ class $AppDatabaseManager {
       $$CustomThemesTableTableManager(_db, _db.customThemes);
   $$AppStatesTableTableManager get appStates =>
       $$AppStatesTableTableManager(_db, _db.appStates);
+  $$CacheRecordsTableTableManager get cacheRecords =>
+      $$CacheRecordsTableTableManager(_db, _db.cacheRecords);
   $$NovelsTableTableManager get novels =>
       $$NovelsTableTableManager(_db, _db.novels);
   $$NovelCollectionsTableTableManager get novelCollections =>

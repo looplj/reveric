@@ -952,12 +952,14 @@ class ProductionBoard extends HookConsumerWidget {
                       latestAudioProviderTypes.value[targetInfo?.providerId] ??
                           '',
                       targetInfo?.modelId,
+                      providerId: targetInfo?.providerId,
                     ) !=
                     null &&
                 AudioCapabilities(
                   targetInfo?.modelId ?? '',
                   providerType:
                       latestAudioProviderTypes.value[targetInfo?.providerId],
+                  providerId: targetInfo?.providerId,
                 ).accepts([...existingKinds, kind]);
             final allowed =
                 !context.isSelfConnection &&

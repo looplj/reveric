@@ -92,7 +92,6 @@ Future<PurefoxMediaModelCatalog> _registerCatalog() async {
       return http.Response(_payload(), 200);
     }),
   );
-  catalog.register();
   return catalog;
 }
 
@@ -125,13 +124,12 @@ String _collidingPayload() => jsonEncode({
 });
 
 Future<void> _registerCollidingCatalog() async {
-  final catalog = await fetchPurefoxMediaModels(
+  await fetchPurefoxMediaModels(
     _media(),
     httpClient: MockClient(
       (_) async => http.Response(_collidingPayload(), 200),
     ),
   );
-  catalog.register();
 }
 
 VideoRequest _videoRequest({
@@ -182,12 +180,7 @@ void main() {
           const MethodChannel('plugins.flutter.io/path_provider'),
           null,
         );
-    purefoxMediaVideoModels.remove(_videoId);
-    videoModelsCatalog.remove(_catalogId(_videoId));
-    purefoxMediaVideoModels.remove(_noRatiosVideoId);
-    videoModelsCatalog.remove(_catalogId(_noRatiosVideoId));
-    purefoxMediaVideoModels.remove(_collidingVideoId);
-    videoModelsCatalog.remove(_catalogId(_collidingVideoId));
+    purefoxMediaVideoModels.clear();
     await support.delete(recursive: true);
   });
 
@@ -213,7 +206,11 @@ void main() {
 
     expect(lookupImageChannelModel('purefox_media', _imageId), isNull);
 
-    final video = lookupVideoChannelModel('purefox_media', _videoId);
+    final video = lookupVideoChannelModel(
+      'purefox_media',
+      _videoId,
+      providerId: _media().id,
+    );
     expect(video, isNotNull);
     expect(video!.capabilities.resolutions, {'720p'});
     expect(video.capabilities.ratios, {'16:9', '9:16', '21:9'});
@@ -222,12 +219,20 @@ void main() {
 
     // 缺时长的视频不登记，避免 minDurationSeconds 崩溃/误提交。
     expect(
-      lookupVideoChannelModel('purefox_media', 'no-duration-video'),
+      lookupVideoChannelModel(
+        'purefox_media',
+        'no-duration-video',
+        providerId: _media().id,
+      ),
       isNull,
     );
 
     // 缺少 ratios 的视频沿用本地默认画幅。
-    final noRatios = lookupVideoChannelModel('purefox_media', _noRatiosVideoId);
+    final noRatios = lookupVideoChannelModel(
+      'purefox_media',
+      _noRatiosVideoId,
+      providerId: _media().id,
+    );
     expect(noRatios, isNotNull);
     expect(noRatios!.capabilities.ratios, videoRatios);
   });
@@ -253,7 +258,14 @@ void main() {
       );
 
       expect(requests, 1);
-      expect(lookupVideoChannelModel('purefox_media', _videoId), isNotNull);
+      expect(
+        lookupVideoChannelModel(
+          'purefox_media',
+          _videoId,
+          providerId: _media().id,
+        ),
+        isNotNull,
+      );
     },
   );
 
@@ -264,8 +276,84 @@ void main() {
       ], httpClient: MockClient((_) async => http.Response('boom', 500))),
       completes,
     );
-    expect(lookupVideoChannelModel('purefox_media', _videoId), isNull);
+    expect(
+      lookupVideoChannelModel(
+        'purefox_media',
+        _videoId,
+        providerId: _media().id,
+      ),
+      isNull,
+    );
   });
+
+  test(
+    'refresh removes old video specs for only the refreshed provider',
+    () async {
+      final provider = _media();
+      final other = provider.copyWith(id: 'other-purefox');
+      final payload = jsonDecode(_payload()) as Map<String, dynamic>;
+      final data = payload['data'] as List<dynamic>;
+      await _registerCatalog();
+      await fetchPurefoxMediaModels(
+        other,
+        httpClient: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  ...(data[1] as Map<String, dynamic>),
+                  'durations': [10],
+                  'duration': null,
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+      );
+      await fetchPurefoxMediaModels(
+        provider,
+        httpClient: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': _videoId,
+                  'kind': 'video',
+                  'qualities': ['720p'],
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+      );
+      expect(
+        lookupVideoChannelModel(
+          'purefox_media',
+          _videoId,
+          providerId: provider.id,
+        ),
+        isNull,
+      );
+      expect(
+        lookupVideoChannelModel(
+          'purefox_media',
+          _noRatiosVideoId,
+          providerId: provider.id,
+        ),
+        isNull,
+      );
+      expect(
+        lookupVideoChannelModel(
+          'purefox_media',
+          _videoId,
+          providerId: other.id,
+        )?.durations,
+        {10},
+      );
+    },
+  );
 
   test('non-200 becomes an exception carrying the status code', () async {
     await expectLater(
@@ -368,6 +456,7 @@ void main() {
     final api = PurefoxVideoClient(
       httpClient: transport,
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -401,6 +490,7 @@ void main() {
       final api = PurefoxVideoClient(
         httpClient: transport,
         providerType: 'purefox_media',
+        providerId: _media().id,
         endpoint: Uri.parse('https://img.purefox.org/v1'),
         apiKey: 'purefox-key',
       );
@@ -418,6 +508,7 @@ void main() {
     final api = PurefoxVideoClient(
       httpClient: transport,
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -445,6 +536,7 @@ void main() {
     final api = PurefoxVideoClient(
       httpClient: transport,
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -473,6 +565,7 @@ void main() {
       final api = PurefoxVideoClient(
         httpClient: transport,
         providerType: 'purefox_media',
+        providerId: _media().id,
         endpoint: Uri.parse('https://img.purefox.org/v1'),
         apiKey: 'purefox-key',
       );
@@ -497,6 +590,7 @@ void main() {
     final api = PurefoxVideoClient(
       httpClient: transport,
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -530,6 +624,7 @@ void main() {
         );
       }),
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -564,6 +659,7 @@ void main() {
         ),
       ),
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -599,6 +695,7 @@ void main() {
         ),
       ),
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -626,6 +723,7 @@ void main() {
         );
       }),
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );
@@ -692,13 +790,17 @@ void main() {
       isFalse,
     );
 
-    final video = lookupVideoChannelModel('purefox_media', _collidingVideoId);
+    final video = lookupVideoChannelModel(
+      'purefox_media',
+      _collidingVideoId,
+      providerId: _media().id,
+    );
     expect(video, isNotNull);
     expect(video!.capabilities.resolutions, {'480p'});
     expect(video.capabilities.durations, {4});
     expect(
       videoModelsCatalog.containsKey(_catalogId(_collidingVideoId)),
-      isTrue,
+      isFalse,
     );
   });
 
@@ -748,6 +850,7 @@ void main() {
     final api = PurefoxVideoClient(
       httpClient: MockClient((_) async => http.Response('', 200)),
       providerType: 'purefox_media',
+      providerId: _media().id,
       endpoint: Uri.parse('https://img.purefox.org/v1'),
       apiKey: 'purefox-key',
     );

@@ -434,6 +434,7 @@ class AiImageGenerationService {
     final options = lookupImageChannelModel(
       _config.type,
       model ?? _model,
+      providerId: _config.id,
     )?.protocolOptions;
     if (options is MidjourneyImageOptions) {
       return MidjourneyImageClient(

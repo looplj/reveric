@@ -8,6 +8,7 @@
 import 'dart:math';
 
 import '../ai_provider.dart' show ModelIdSource, aiProviderTypeConfigFor;
+import '../openrouter_media.dart';
 import 'catalog.dart';
 import 'request.dart';
 
@@ -97,6 +98,8 @@ enum VideoModelNotice {
 class VideoChannelModel {
   const VideoChannelModel({
     required this.catalogId,
+    this.discovered,
+    this.catalogEntry,
     this._capabilities = const VideoModelCapabilities(),
     this._requestDefaults = const VideoRequestDefaults(),
     this.protocolOptions = const VideoProtocolOptions(),
@@ -104,16 +107,29 @@ class VideoChannelModel {
     this.notices = const [],
   });
   final String catalogId;
+  final OpenRouterVideoSpec? discovered;
+  final VideoModelCatalogEntry? catalogEntry;
   final List<VideoModelHighlight> highlights;
   final List<VideoModelNotice> notices;
   final VideoModelCapabilities _capabilities;
   final VideoRequestDefaults _requestDefaults;
   final VideoProtocolOptions protocolOptions;
-  VideoModelCatalogEntry get model => videoModelsCatalog[catalogId]!;
-  VideoModelCapabilities get capabilities =>
-      model.capabilities.merge(_capabilities);
-  VideoRequestDefaults get requestDefaults =>
-      model.requestDefaults.merge(_requestDefaults);
+  VideoModelCatalogEntry get model =>
+      catalogEntry ??
+      videoModelsCatalog[catalogId] ??
+      VideoModelCatalogEntry(
+        capabilities: VideoModelCapabilities(
+          modes: discovered!.modes,
+          frameRoles: const {},
+          maxReferences: discovered!.maxReferences,
+        ),
+      );
+  VideoModelCapabilities get capabilities => model.capabilities
+      .merge(discovered?.capabilities ?? const VideoModelCapabilities())
+      .merge(_capabilities);
+  VideoRequestDefaults get requestDefaults => model.requestDefaults
+      .merge(discovered?.defaults ?? const VideoRequestDefaults())
+      .merge(_requestDefaults);
   Set<String> get resolutions => capabilities.resolutions;
   Set<String> get ratios => capabilities.ratios;
   Set<int> get durations => capabilities.durations;
@@ -2672,13 +2688,11 @@ final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
       ),
     ),
   },
-  // 站点只接受自己返回的模型 ID；目录在「获取模型」时按 `/v1/models` 登记。
-  'purefox_media': purefoxMediaVideoModels,
 };
 
 /// PureFox 媒体网关的视频型号目录：不预置，填 key 后按站点 `/v1/models`
 /// 返回的 kind / qualities / duration / ref* 登记。
-final purefoxMediaVideoModels = <String, VideoChannelModel>{};
+final purefoxMediaVideoModels = <String, Map<String, VideoChannelModel>>{};
 
 /// 部分网关将视频型号标为 openai，按协议系列识别而不限定具体型号。
 bool isNewApiVideoModel(String id) {
@@ -2704,8 +2718,12 @@ List<String> videoModelsForProvider(String providerType) =>
 /// 中识别目录型号。找不到时返回 null，是否允许使用由业务层决定。
 VideoChannelModel? lookupVideoChannelModel(
   String providerType,
-  String? modelId,
-) {
+  String? modelId, {
+  String? providerId,
+}) {
+  if (providerType == 'purefox_media') {
+    return purefoxMediaVideoModels[providerId]?[modelId?.trim()];
+  }
   final config = aiProviderTypeConfigFor(providerType);
   final models =
       _providerVideoModels[providerType] ??
@@ -2714,6 +2732,21 @@ VideoChannelModel? lookupVideoChannelModel(
     return null;
   }
   final exact = models[modelId?.trim()];
+  final discovered = config.videoProtocol == VideoProtocol.openrouter_video
+      ? (openRouterVideos[providerId]?[modelId?.trim()])
+      : null;
+  if (discovered != null && modelId != null) {
+    final catalogId = exact?.catalogId ?? recognizeVideoModel(modelId);
+    return VideoChannelModel(
+      catalogId: catalogId ?? modelId,
+      discovered: discovered,
+      capabilities: exact?._capabilities ?? const VideoModelCapabilities(),
+      requestDefaults: exact?._requestDefaults ?? const VideoRequestDefaults(),
+      protocolOptions: exact?.protocolOptions ?? const VideoProtocolOptions(),
+      highlights: exact?.highlights ?? const [],
+      notices: exact?.notices ?? const [],
+    );
+  }
   if (exact != null || config.modelIdSource == ModelIdSource.registered) {
     return exact;
   }

@@ -89,20 +89,29 @@ class AudioRequest {
 }
 
 class AudioCapabilities {
-  const AudioCapabilities(this.modelId, {this.providerType});
+  const AudioCapabilities(this.modelId, {this.providerType, this.providerId});
   factory AudioCapabilities.forProvider(String modelId, AiProvider provider) {
     if (!supports(provider)) {
       throw const AudioException('invalid_config');
     }
-    return AudioCapabilities(modelId, providerType: provider.type);
+    return AudioCapabilities(
+      modelId,
+      providerType: provider.type,
+      providerId: provider.id,
+    );
   }
   final String modelId;
 
   /// 为 null 时只按目录型号校验，不叠加渠道覆盖。
   final String? providerType;
+  final String? providerId;
   AudioModelCapabilities get model {
     if (providerType != null) {
-      return lookupAudioChannelModel(providerType!, modelId)?.capabilities ??
+      return lookupAudioChannelModel(
+            providerType!,
+            modelId,
+            providerId: providerId,
+          )?.capabilities ??
           (throw const AudioException('invalid_config'));
     }
     return lookupAudioModel(modelId)?.capabilities ??
@@ -112,7 +121,12 @@ class AudioCapabilities {
   static bool supports(AiProvider provider) =>
       provider.typeConfig.audioProtocol != null;
   bool supportsProvider(AiProvider provider) =>
-      lookupAudioChannelModel(provider.type, modelId) != null;
+      lookupAudioChannelModel(
+        provider.type,
+        modelId,
+        providerId: provider.id,
+      ) !=
+      null;
 
   void validateSelection(Iterable<String> kinds) {
     final counts = <String, int>{};
@@ -155,9 +169,10 @@ class AudioCapabilities {
   }
 
   void validate(AudioRequest request) {
+    final limit = model.maxPromptCharacters;
     if (request.modelId != modelId ||
         request.prompt.trim().isEmpty ||
-        request.prompt.runes.length > model.maxPromptCharacters) {
+        (limit != null && request.prompt.runes.length > limit)) {
       throw const AudioException('audio_prompt_length');
     }
     if (model.requiresVoice &&
@@ -198,6 +213,7 @@ class AudioCapabilities {
         lookupAudioChannelModel(
               providerType!,
               modelId,
+              providerId: providerId,
             )?.protocolOptions.requiresAllAudioReferencesMentioned ==
             true &&
         request.references.length > 1) {
@@ -212,7 +228,11 @@ class AudioCapabilities {
 
 /// 合并渠道登记的请求默认值并校验能力；型号未登记时报 invalid_config。
 AudioRequest resolveAudioRequest(String providerType, AudioRequest request) {
-  final channel = lookupAudioChannelModel(providerType, request.modelId);
+  final channel = lookupAudioChannelModel(
+    providerType,
+    request.modelId,
+    providerId: request.providerId,
+  );
   if (channel == null) {
     throw const AudioException('invalid_config');
   }
@@ -220,6 +240,7 @@ AudioRequest resolveAudioRequest(String providerType, AudioRequest request) {
   AudioCapabilities(
     request.modelId,
     providerType: providerType,
+    providerId: request.providerId,
   ).validate(resolved);
   if (resolved.parameters.responseFormat == null ||
       (resolved.parameters.sampleRate != null &&

@@ -47,6 +47,7 @@ import 'daos/app_settings_dao.dart';
 import 'daos/plugin_dao.dart';
 import 'daos/plugin_task_dao.dart';
 import 'daos/app_state_dao.dart';
+import 'daos/cache_record_dao.dart';
 import 'daos/novel_dao.dart';
 import 'daos/novel_collection_dao.dart';
 import 'daos/reading_progress_dao.dart';
@@ -826,6 +827,18 @@ class AppStates extends Table {
   Set<Column<Object>> get primaryKey => {key};
 }
 
+class CacheRecords extends Table {
+  TextColumn get namespace => text()();
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get expiredAt => dateTime().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {namespace, key};
+}
+
 // 应用级全局可执行 AgentSkill。Setup 引导状态复用 NovelContentDatabase 的
 // NovelStates（key='agent_skill_setup'），不再独立建表。
 
@@ -1203,6 +1216,7 @@ final _log = AppLogger.forModule('Database');
     AppSettings,
     CustomThemes,
     AppStates,
+    CacheRecords,
     Novels,
     NovelCollections,
     NovelCollectionMembers,
@@ -1257,6 +1271,7 @@ final _log = AppLogger.forModule('Database');
     AssistantSessionDao,
     AssistantInboxDao,
     AppStateDao,
+    CacheRecordDao,
     TodoDao,
     ReadingProgressDao,
     AnonymousOutboxDao,
@@ -1291,7 +1306,7 @@ class AppDatabase extends _$AppDatabase {
 
   static _CachedAppDatabase? _cachedDatabase;
 
-  static const currentSchemaVersion = 10;
+  static const currentSchemaVersion = 11;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -1402,6 +1417,18 @@ class AppDatabase extends _$AppDatabase {
         } catch (error, stackTrace) {
           _log.error(
             '[DB] ALTER ai_providers ADD asr_models schema=10',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          rethrow;
+        }
+      }
+      if (from < 11) {
+        try {
+          await migrations.migrateToV11(migrator);
+        } catch (error, stackTrace) {
+          _log.error(
+            '[DB] CREATE cache_records schema=11',
             error: error,
             stackTrace: stackTrace,
           );

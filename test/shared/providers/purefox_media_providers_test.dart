@@ -16,11 +16,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
-import 'package:reveric/shared/models/video/catalog.dart';
 import 'package:reveric/shared/models/video/channels.dart';
 import 'package:reveric/shared/providers/purefox_media_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/ai/purefox_media.dart';
 
 const _videoId = 'startup-video-model';
 
@@ -49,8 +47,7 @@ void main() {
   });
 
   tearDown(() async {
-    purefoxMediaVideoModels.remove(_videoId);
-    videoModelsCatalog.remove('$purefoxMediaCatalogPrefix$_videoId');
+    purefoxMediaVideoModels.clear();
     await database.close();
   });
 
@@ -83,12 +80,34 @@ void main() {
       }),
     );
 
-    await container.read(purefoxMediaModelsProvider.future);
+    await container.read(mediaModelCatalogsProvider.future);
 
     expect(requests, 1);
-    final channel = lookupVideoChannelModel('purefox_media', _videoId);
+    final channel = lookupVideoChannelModel(
+      'purefox_media',
+      _videoId,
+      providerId: media.id,
+    );
     expect(channel, isNotNull);
     expect(channel!.capabilities.durations, {5});
+
+    purefoxMediaVideoModels.remove(media.id);
+    final restarted = await createContainer(
+      MockClient((_) async {
+        requests++;
+        return http.Response('offline', 500);
+      }),
+    );
+    await restarted.read(mediaModelCatalogsProvider.future);
+    expect(requests, 1);
+    expect(
+      lookupVideoChannelModel(
+        'purefox_media',
+        _videoId,
+        providerId: media.id,
+      )?.durations,
+      {5},
+    );
   });
 
   test('startup keeps working when the gateway fails', () async {
@@ -104,10 +123,13 @@ void main() {
     );
 
     await expectLater(
-      container.read(purefoxMediaModelsProvider.future),
+      container.read(mediaModelCatalogsProvider.future),
       completes,
     );
-    expect(lookupVideoChannelModel('purefox_media', _videoId), isNull);
+    expect(
+      lookupVideoChannelModel('purefox_media', _videoId, providerId: media.id),
+      isNull,
+    );
   });
 
   test(
@@ -121,7 +143,7 @@ void main() {
         }),
       );
 
-      await container.read(purefoxMediaModelsProvider.future);
+      await container.read(mediaModelCatalogsProvider.future);
 
       expect(requests, 0);
     },

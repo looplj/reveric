@@ -29,7 +29,7 @@ bool videoEditSourceDurationAllowed(int durationMs) =>
 
 /// 内置未登记型号保留原有校验；插件必须提供实例声明或冻结能力。
 class VideoCapabilities {
-  const VideoCapabilities(this.providerType)
+  const VideoCapabilities(this.providerType, {this.providerId})
     : _provider = null,
       _snapshot = null,
       _defaults = null;
@@ -38,9 +38,11 @@ class VideoCapabilities {
     VideoModelCapabilities? capabilities,
     this._defaults,
   }) : providerType = provider.type,
+       providerId = provider.id,
        _provider = provider,
        _snapshot = capabilities;
   final String providerType;
+  final String? providerId;
   final AiProvider? _provider;
   final VideoModelCapabilities? _snapshot;
   final VideoRequestDefaults? _defaults;
@@ -55,7 +57,11 @@ class VideoCapabilities {
     if (_provider case final provider?) {
       return resolveVideoModel(provider, id);
     }
-    final channel = lookupVideoChannelModel(providerType, id);
+    final channel = lookupVideoChannelModel(
+      providerType,
+      id,
+      providerId: providerId,
+    );
     return channel == null
         ? null
         : (

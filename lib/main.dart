@@ -709,9 +709,7 @@ class _EagerInitialization extends ConsumerWidget {
     // 同步本地官方目录：安装新增技能，升级已有官方安装，保留用户删除选择。
     ref.watch(officialAgentSkillsProvider(agentSkillCatalogFilter()));
     ref.watch(officialSkillSyncProvider);
-    // PureFox Media 的型号能力只存在内存目录，冷启动后按已保存配置重新登记；
-    // 失败由 provider 内部记录，不阻塞启动。
-    ref.watch(purefoxMediaModelsProvider);
+    ref.watch(mediaModelCatalogsProvider);
     ref.watch(communityGroupsProvider.select((_) => null));
     // 预热远程桥接：coordinator 会级联实例化 bridge/forwarder 并触发
     // remoteBridgeAutoRestoreProvider（免扫码恢复 + 重挂 run 订阅 + 孤儿 run 对账 +

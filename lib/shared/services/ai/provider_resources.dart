@@ -77,6 +77,7 @@ Map<String, dynamic> providerModelResource(
       'catalog_model_id': lookupVideoChannelModel(
         provider.type,
         model,
+        providerId: provider.id,
       )?.catalogId,
     'unavailable_reason': reason,
     if (capabilities == null)
@@ -222,7 +223,11 @@ Map<String, dynamic>? _video(AiProvider provider, String model) {
 }
 
 Map<String, dynamic>? _audio(AiProvider provider, String model) {
-  final channel = lookupAudioChannelModel(provider.type, model);
+  final channel = lookupAudioChannelModel(
+    provider.type,
+    model,
+    providerId: provider.id,
+  );
   if (channel == null) {
     return null;
   }

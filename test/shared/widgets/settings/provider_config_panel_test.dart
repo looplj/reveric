@@ -300,7 +300,7 @@ void main() {
         () => MockClient((r) async {
           expect(
             r.url.toString(),
-            'https://openrouter.ai/api/v1/models?output_modalities=speech',
+            'https://openrouter.ai/api/v1/audio/speech/models',
           );
           return http.Response(
             jsonEncode({

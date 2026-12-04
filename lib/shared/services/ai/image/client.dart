@@ -92,7 +92,7 @@ abstract class ImageClient {
 
   @protected
   ImageChannelModel? channelFor(String model) =>
-      lookupImageChannelModel(config.type, model);
+      lookupImageChannelModel(config.type, model, providerId: config.id);
 
   /// 校验渠道登记的参考图数量和尺寸；未登记型号直接放行。
   @protected

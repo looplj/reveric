@@ -53,6 +53,9 @@ class AppDatabaseMigrations {
   Future<void> migrateToV10(Migrator m) =>
       m.addColumnIfMissing(db.aiProviders, db.aiProviders.asrModels);
 
+  /// v11: 通用可重建缓存。
+  Future<void> migrateToV11(Migrator m) => m.createTable(db.cacheRecords);
+
   /// v6: 同次图片任务的有序候选结果。
   Future<void> migrateToV6(Migrator m) =>
       m.addColumnIfMissing(db.generationTasks, db.generationTasks.imageOutputs);
