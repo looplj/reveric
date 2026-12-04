@@ -142,6 +142,7 @@ void main() {
       expect(SettingsPage.navigableSections, shared);
       expect(SettingsNavigationHost.desktopNavigableSections, {
         ...shared,
+        'shortcuts',
         'storage',
         'remote',
       });

@@ -50,9 +50,11 @@ class ProductionCanvasTools extends StatelessWidget {
     super.key,
     required this.onAssets,
     required this.onImport,
+    this.assetsOpen = false,
   });
   final VoidCallback? onAssets;
   final VoidCallback? onImport;
+  final bool assetsOpen;
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -92,6 +94,7 @@ class ProductionCanvasTools extends StatelessWidget {
         CanvasFloatingButton(
           icon: RevericIcons.folder_outlined,
           tooltip: context.t(LocaleKeys.productionAssets),
+          selected: assetsOpen,
           onTap: onAssets,
           divider: true,
         ),

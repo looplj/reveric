@@ -879,6 +879,7 @@ class NovelEditorPage extends HookConsumerWidget {
           case NovelWorkspaceSection.novel_description:
           case NovelWorkspaceSection.entity_graph:
           case NovelWorkspaceSection.story_progress:
+          case NovelWorkspaceSection.media_assets:
           case NovelWorkspaceSection.canvas:
           case NovelWorkspaceSection.screenplay_script:
           case NovelWorkspaceSection.screenplay_outline:
@@ -1327,6 +1328,7 @@ class NovelEditorPage extends HookConsumerWidget {
         case NovelWorkspaceSection.novel_description:
         case NovelWorkspaceSection.entity_graph:
         case NovelWorkspaceSection.story_progress:
+        case NovelWorkspaceSection.media_assets:
         case NovelWorkspaceSection.canvas:
         case NovelWorkspaceSection.screenplay_script:
         case NovelWorkspaceSection.screenplay_outline:
@@ -2913,6 +2915,7 @@ class NovelEditorPage extends HookConsumerWidget {
         case NovelWorkspaceSection.maps:
         case NovelWorkspaceSection.entity_graph:
         case NovelWorkspaceSection.story_progress:
+        case NovelWorkspaceSection.media_assets:
         case NovelWorkspaceSection.canvas:
         case NovelWorkspaceSection.screenplay_script:
         case NovelWorkspaceSection.screenplay_outline:

@@ -27,6 +27,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/ai_shortcut_action.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/settings/about_settings_section.dart';
@@ -40,9 +41,13 @@ import '../../../shared/widgets/settings/leave_guard.dart';
 import '../../../shared/widgets/settings/backup_settings_section.dart';
 import '../../../shared/widgets/settings/remote_bridge_settings_section.dart';
 import '../../../shared/widgets/settings/trash_settings_section.dart';
+import '../../../shared/widgets/unsaved_changes_dialog.dart';
+import '../../pages/home_management_lists.dart';
 import '../../pages/settings/usage_page.dart';
+import '../agent_management/ai_shortcut_action_edit_panel.dart';
 import '../agent_management/home_management_cards.dart';
 import '../agent_management/page_dialog.dart';
+import '../desktop_save_shortcut.dart';
 import 'settings_storage_section.dart';
 
 part 'settings_general_section.dart';
@@ -50,6 +55,7 @@ part 'settings_appearance_section.dart';
 part 'settings_remote_section.dart';
 part 'settings_editor_section.dart';
 part 'settings_reading_section.dart';
+part 'settings_shortcuts_section.dart';
 part 'settings_backup_section.dart';
 part 'settings_trash_section.dart';
 part 'settings_about_section.dart';
@@ -142,6 +148,11 @@ class SettingsRegion extends HookConsumerWidget {
       id: 'reading',
       labelKey: LocaleKeys.settingsReading,
       icon: RevericIcons.book_open,
+    ),
+    _SettingsNavItem(
+      id: 'shortcuts',
+      labelKey: LocaleKeys.agentShortcutTitle,
+      icon: RevericIcons.rocket_launch_outlined,
     ),
     _SettingsNavItem(
       id: 'remote',
@@ -340,6 +351,7 @@ class SettingsRegion extends HookConsumerWidget {
       'remote' => _RemoteSettingsSection(),
       'editor' => const _EditorSettingsSection(),
       'reading' => const _ReadingSettingsSection(),
+      'shortcuts' => const _ShortcutsSettingsSection(),
       'storage' => const StorageSettingsSection(),
       'backup' => const _BackupSettingsSection(),
       'trash' => const _TrashSettingsSection(),

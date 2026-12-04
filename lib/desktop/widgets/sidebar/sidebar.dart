@@ -384,8 +384,9 @@ class _LeftSidebarState extends ConsumerState<LeftSidebar> {
       // 不再展开中栏。
       case NovelWorkspaceSection.maps:
       case NovelWorkspaceSection.overview:
-      // 当前进展没有二级列表，和 overview 同类。
+      // 当前进展与媒体资产库没有二级列表，整体占用 Main。
       case NovelWorkspaceSection.story_progress:
+      case NovelWorkspaceSection.media_assets:
         return false;
     }
   }

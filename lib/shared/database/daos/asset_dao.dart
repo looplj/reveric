@@ -14,9 +14,163 @@ part 'asset_dao.drift.dart';
 
 final _log = AppLogger.forModule('AssetDao');
 
+/// 统一媒体资产查询条件，供全局与作品级资产库共享。
+class AssetQueryFilter {
+  const AssetQueryFilter({
+    this.novelId,
+    this.includeShared = false,
+    this.sharedOnly = false,
+    this.type,
+    this.inLibraryOnly = false,
+    this.favoriteOnly = false,
+    this.searchQuery = '',
+  });
+
+  /// 非空时限定该作品资产；与 [includeShared] 配合可同时含共享资产。
+  final String? novelId;
+
+  /// 当 [novelId] 非空时是否一并包含 `novelId == null` 的共享资产。
+  final bool includeShared;
+
+  /// 仅列出 `novelId == null` 的全局共享资产。
+  final bool sharedOnly;
+
+  /// `image` / `video` / `audio`，为空时不限类型。
+  final String? type;
+
+  final bool inLibraryOnly;
+  final bool favoriteOnly;
+  final String searchQuery;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AssetQueryFilter &&
+          novelId == other.novelId &&
+          includeShared == other.includeShared &&
+          sharedOnly == other.sharedOnly &&
+          type == other.type &&
+          inLibraryOnly == other.inLibraryOnly &&
+          favoriteOnly == other.favoriteOnly &&
+          searchQuery == other.searchQuery;
+
+  @override
+  int get hashCode => Object.hash(
+    novelId,
+    includeShared,
+    sharedOnly,
+    type,
+    inLibraryOnly,
+    favoriteOnly,
+    searchQuery,
+  );
+}
+
+class _AssetSearchExpression extends Expression<bool> {
+  const _AssetSearchExpression(
+    this.nameColumn,
+    this.contentColumn,
+    this.pattern,
+  );
+
+  final Expression<String> nameColumn;
+  final Expression<String> contentColumn;
+  final String pattern;
+
+  @override
+  void writeInto(GenerationContext context) {
+    context.buffer.write('(LOWER(');
+    nameColumn.writeInto(context);
+    context.buffer.write(') LIKE ');
+    Variable.withString(pattern).writeInto(context);
+    context.buffer.write(r" ESCAPE '\' OR LOWER(COALESCE(");
+    contentColumn.writeInto(context);
+    context.buffer.write(", '')) LIKE ");
+    Variable.withString(pattern).writeInto(context);
+    context.buffer.write(r" ESCAPE '\')");
+  }
+}
+
 @DriftAccessor(tables: [Assets])
 class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
   AssetDao(super.db);
+
+  Expression<bool> _filterPredicate($AssetsTable t, AssetQueryFilter filter) {
+    Expression<bool> predicate =
+        t.deletedAt.equals(notDeletedSentinel) &
+        t.type.isIn(fileAssetTypes) &
+        t.path.isNotNull();
+    if (filter.sharedOnly) {
+      predicate = predicate & t.novelId.isNull();
+    } else if (filter.novelId != null) {
+      predicate =
+          predicate &
+          (filter.includeShared
+              ? (t.novelId.equals(filter.novelId!) | t.novelId.isNull())
+              : t.novelId.equals(filter.novelId!));
+    }
+    if (filter.type != null) {
+      predicate = predicate & t.type.equals(filter.type!);
+    }
+    if (filter.inLibraryOnly) {
+      predicate = predicate & t.inLibrary.equals(true);
+    }
+    if (filter.favoriteOnly) {
+      predicate = predicate & t.favorite.equals(true);
+    }
+    final trimmed = filter.searchQuery.trim().toLowerCase();
+    if (trimmed.isNotEmpty) {
+      final escaped = trimmed
+          .replaceAll(r'\', r'\\')
+          .replaceAll('%', r'\%')
+          .replaceAll('_', r'\_');
+      final pattern = '%$escaped%';
+      predicate =
+          predicate & _AssetSearchExpression(t.name, t.content, pattern);
+    }
+    return predicate;
+  }
+
+  /// 按条件实时监听分页资产列表（SQL 层过滤与 limit，避免全表拉取）。
+  Stream<List<AssetRow>> watchFilteredAssets(
+    AssetQueryFilter filter, {
+    required int limit,
+    int offset = 0,
+  }) {
+    final query = select(assets)
+      ..where((t) => _filterPredicate(t, filter))
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.createdAt),
+        (t) => OrderingTerm.desc(t.id),
+      ])
+      ..limit(limit, offset: offset);
+    return query.watch();
+  }
+
+  /// 按条件实时监听匹配的资产总数，用于展示统计和判断是否还有更多页。
+  Stream<int> watchAssetCount(AssetQueryFilter filter) {
+    final countExp = assets.id.count();
+    final query = selectOnly(assets)
+      ..addColumns([countExp])
+      ..where(_filterPredicate(assets, filter));
+    return query.watchSingle().map((row) => row.read(countExp) ?? 0);
+  }
+
+  /// 按条件一次性查询单页资产。
+  Future<List<AssetRow>> queryFilteredPage(
+    AssetQueryFilter filter, {
+    required int limit,
+    int offset = 0,
+  }) {
+    final query = select(assets)
+      ..where((t) => _filterPredicate(t, filter))
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.createdAt),
+        (t) => OrderingTerm.desc(t.id),
+      ])
+      ..limit(limit, offset: offset);
+    return query.get();
+  }
 
   /// [inLibrary] 为 true 时只列用户收进素材库的资产。
   Stream<List<AssetRow>> watchAssets({
@@ -86,11 +240,11 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
     }
   }
 
-  /// 同一作品内同字节的资产；给出 [purpose] 时只找该业务场景的那条。
+  /// 同一归属（作品或共享）内同字节的资产；给出 [purpose] 时只找该业务场景的那条。
   Future<AssetRow?> findByHash(
     String hash,
     String type,
-    String novelId, {
+    String? novelId, {
     String? purpose,
   }) =>
       (select(assets)
@@ -98,7 +252,9 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
               (t) =>
                   t.sha256.equals(hash) &
                   t.type.equals(type) &
-                  t.novelId.equals(novelId) &
+                  (novelId == null
+                      ? t.novelId.isNull()
+                      : t.novelId.equals(novelId)) &
                   (purpose == null
                       ? const Constant(true)
                       : t.purpose.equals(purpose)) &
@@ -107,8 +263,8 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
             ..limit(1))
           .getSingleOrNull();
 
-  /// 同作品同类型里已有同名资产时，在扩展名前补「 (2)」「 (3)」…直到不重名。
-  Future<String> uniqueName(String novelId, String type, String name) async {
+  /// 同归属同类型里已有同名资产时，在扩展名前补「 (2)」「 (3)」…直到不重名。
+  Future<String> uniqueName(String? novelId, String type, String name) async {
     final dot = name.lastIndexOf('.');
     final stem = dot > 0 ? name.substring(0, dot) : name;
     final extension = dot > 0 ? name.substring(dot) : '';
@@ -117,7 +273,9 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
           in await (selectOnly(assets)
                 ..addColumns([assets.name])
                 ..where(
-                  assets.novelId.equals(novelId) &
+                  (novelId == null
+                          ? assets.novelId.isNull()
+                          : assets.novelId.equals(novelId)) &
                       assets.type.equals(type) &
                       assets.deletedAt.equals(notDeletedSentinel),
                 ))

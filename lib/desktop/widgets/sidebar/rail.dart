@@ -202,6 +202,11 @@ const _RailGroup _writingGroupScreenplay = _RailGroup(
       target: _RailProductionTarget(ProductionViewMode.canvas),
     ),
     _RailEntry(
+      icon: RevericIcons.folder_outlined,
+      labelKey: LocaleKeys.assetLibraryTitle,
+      target: _RailSystemTarget(NovelWorkspaceSection.media_assets),
+    ),
+    _RailEntry(
       icon: _iconFolderSimpleStar,
       labelKey: LocaleKeys.workspaceSidebarAssets,
       target: _RailContentTarget(NovelWorkspaceSection.materials),

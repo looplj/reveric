@@ -117,10 +117,10 @@ class RevericPaths {
         absolute.endsWith('.part');
   }
 
-  /// 已有文件只有实际位于当前作品及类型目录内才能原地登记。
+  /// 已有文件只有实际位于目标归属（作品或共享）及类型目录内才能原地登记。
   static Future<bool> ownsMediaFile(
     Directory root,
-    String novelId,
+    String? novelId,
     String type,
     File file,
   ) async {

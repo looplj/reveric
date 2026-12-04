@@ -82,6 +82,7 @@ import 'chapter_outline_window.dart';
 import '../../features/reading/reading_window.dart';
 import '../detached_window.dart';
 import 'chapter_preview_dialog.dart';
+import '../../features/asset/asset_library_view.dart';
 import 'story_progress_panel.dart';
 import '../desktop_window_frame.dart';
 import '../entity_graph_panel.dart';
@@ -548,6 +549,8 @@ class NovelWorkspacePanel extends ConsumerWidget {
           databasePath: databasePath,
           chapters: chapters,
         );
+      case NovelWorkspaceSection.media_assets:
+        return AssetLibraryView(fixedNovelId: novel.id, showHeader: false);
       case NovelWorkspaceSection.chapters:
         final selectedChapterMeta = chapters
             .where((chapter) => chapter.id == selection.itemId)
@@ -1168,6 +1171,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
       case NovelWorkspaceSection.maps:
       case NovelWorkspaceSection.entity_graph:
       case NovelWorkspaceSection.story_progress:
+      case NovelWorkspaceSection.media_assets:
       case NovelWorkspaceSection.canvas:
       case NovelWorkspaceSection.screenplay_script:
       case NovelWorkspaceSection.screenplay_outline:
@@ -1233,6 +1237,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
         return true;
       case NovelWorkspaceSection.entity_graph:
       case NovelWorkspaceSection.story_progress:
+      case NovelWorkspaceSection.media_assets:
       case NovelWorkspaceSection.screenplay_script:
       case NovelWorkspaceSection.screenplay_outline:
       case NovelWorkspaceSection.storyboard:
@@ -1369,6 +1374,8 @@ class NovelWorkspacePanel extends ConsumerWidget {
       case NovelWorkspaceSection.entity_graph:
         return const <dynamic>[];
       case NovelWorkspaceSection.story_progress:
+        return const <dynamic>[];
+      case NovelWorkspaceSection.media_assets:
         return const <dynamic>[];
       case NovelWorkspaceSection.maps:
         return const <dynamic>[];
@@ -1513,6 +1520,8 @@ class NovelWorkspacePanel extends ConsumerWidget {
         return context.t(LocaleKeys.workspaceOverview);
       case NovelWorkspaceSection.story_progress:
         return context.t(LocaleKeys.workspaceStoryProgress);
+      case NovelWorkspaceSection.media_assets:
+        return context.t(LocaleKeys.assetLibraryTitle);
       case NovelWorkspaceSection.canvas:
         return selectedCanvasName ?? context.t(LocaleKeys.workspaceCanvas);
       case NovelWorkspaceSection.screenplay_script:

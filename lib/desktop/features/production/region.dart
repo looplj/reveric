@@ -62,7 +62,9 @@ import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/widgets/screenplay/labels.dart';
 import '../../../shared/widgets/screenplay/loading.dart';
+import '../asset/asset_library_view.dart';
 import '../canvas/widgets/floating_cluster.dart';
+import '../../widgets/desktop_window_frame.dart';
 import '../screenplay/chrome.dart';
 import '../storyboard/region.dart';
 import 'board.dart';
@@ -336,6 +338,7 @@ class ProductionCanvasRegion extends HookConsumerWidget {
     final focusedClip = useState<String?>(selectedClipId);
     final composerEpoch = useState(0);
     final selected = useState<CanvasNode?>(null);
+    final assetDrawerOpen = useState(false);
     // 失败提醒上的「查看原因」：选中节点并展开「结果」；n 递增让工具条重新挂载后展开。
     final resultsRequest = useState<({String nodeId, int n})?>(null);
     // 节点右键：在指针处打开工具条的「…」菜单；n 递增表示一次新请求。
@@ -698,26 +701,18 @@ class ProductionCanvasRegion extends HookConsumerWidget {
       return node;
     }
 
-    // 从资产库选一个素材放到画布；types 为空表示不限图片 / 视频 / 音频。
-    Future<void> placeAsset(Set<String>? types) async {
+    // 从侧抽屉资产库直接把选中的媒体放到画布。
+    Future<void> addAssetToCanvas(AssetRow asset) async {
       if (!await session.close() || !context.mounted) {
         return;
       }
       final canvasId = canvas.data!.id;
-      CanvasNode? placed;
-      final asset = await pickProductionAsset(
-        context,
-        service,
-        types: types ?? const {'image', 'video', 'audio'},
-        addToCanvas: (asset) async {
-          placed = await createAndPlace(
-            () => service.addMedia(canvasId, asset.id),
-            selectNode: false,
-          );
-        },
+      final placed = await createAndPlace(
+        () => service.addMedia(canvasId, asset.id),
+        selectNode: false,
       );
-      if (asset != null && placed != null && context.mounted) {
-        await select(placed!);
+      if (context.mounted) {
+        await select(placed);
       }
     }
 
@@ -1551,9 +1546,13 @@ class ProductionCanvasRegion extends HookConsumerWidget {
                           composerBottomInset:
                               ProductionAddDock.extent + RevericSpacing.x2l,
                           tools: ProductionCanvasTools(
+                            assetsOpen: assetDrawerOpen.value,
                             onAssets: busy.value
                                 ? null
-                                : () => run(() => placeAsset(null)),
+                                : () {
+                                    assetDrawerOpen.value =
+                                        !assetDrawerOpen.value;
+                                  },
                             onImport: busy.value
                                 ? null
                                 : () => run(importMedia),
@@ -1581,6 +1580,40 @@ class ProductionCanvasRegion extends HookConsumerWidget {
         ),
         if (!canvasWork && view.value != ProductionViewMode.segments)
           Positioned(top: 0, left: 0, right: 0, child: toolbar),
+        if (assetDrawerOpen.value && view.value == ProductionViewMode.canvas)
+          Positioned(
+            top: canvasWork
+                ? DesktopWindowFrame.titleBarHeight + RevericSpacing.sm
+                : ScreenplayRegionToolbar.floatingExtent,
+            left: RevericSpacing.lg,
+            bottom:
+                ProductionAddDock.extent +
+                RevericSpacing.x3l +
+                RevericSpacing.md,
+            width: 440,
+            child: Material(
+              color: RevericTheme.colorsOf(context).surface,
+              elevation: 8,
+              borderRadius: BorderRadius.circular(RevericRadius.xl),
+              clipBehavior: Clip.antiAlias,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(RevericRadius.xl),
+                  border: Border.all(
+                    color: RevericTheme.colorsOf(context).border,
+                  ),
+                ),
+                child: AssetLibraryView(
+                  fixedNovelId: novel.id,
+                  compact: true,
+                  onClose: () {
+                    assetDrawerOpen.value = false;
+                  },
+                  onAddToCanvas: (asset) => run(() => addAssetToCanvas(asset)),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

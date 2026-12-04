@@ -105,7 +105,7 @@ class MediaLibraryService implements MediaPathResolver {
   Future<AssetRow> importFile(
     File file, {
     required String name,
-    required String novelId,
+    String? novelId,
     required AssetPurpose purpose,
     required MediaCancellation cancellation,
     bool addToLibrary = false,

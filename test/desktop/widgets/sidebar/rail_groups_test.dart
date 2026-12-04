@@ -44,6 +44,7 @@ void main() {
       LocaleKeys.screenplayScenes,
       LocaleKeys.storyboardBoard,
       LocaleKeys.productionCanvas,
+      LocaleKeys.assetLibraryTitle,
       LocaleKeys.workspaceSidebarAssets,
     ]);
   });

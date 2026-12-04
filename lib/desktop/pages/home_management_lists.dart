@@ -44,7 +44,63 @@ bool _matches(String query, List<String> haystacks) {
   return false;
 }
 
-class HomeShortcutActionGridPage extends HookConsumerWidget {
+class ShortcutActionGridContent extends HookConsumerWidget {
+  const ShortcutActionGridContent({
+    super.key,
+    required this.onOpen,
+    required this.onCreate,
+  });
+
+  final ValueChanged<AiShortcutActionDefinition> onOpen;
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final actionsAsync = ref.watch(aiShortcutActionsProvider);
+    final search = useDebouncedSearch();
+
+    return actionsAsync.when(
+      loading: () => const HomeManagementLoadingState(),
+      error: (_, _) => HomeManagementErrorState(
+        message: context.t(LocaleKeys.commonLoadFailed),
+      ),
+      data: (actions) {
+        if (actions.isEmpty) {
+          return HomeManagementEmptyState(
+            icon: RevericIcons.rocket_launch_outlined,
+            emptyKey: LocaleKeys.agentShortcutEmpty,
+            createLabelKey: LocaleKeys.commonCreate,
+            onCreate: onCreate,
+          );
+        }
+        final filtered = actions
+            .where((a) => _matches(search.query, [a.name, a.prompt]))
+            .toList(growable: false);
+        return HomeManagementGrid(
+          subtitleKey: LocaleKeys.agentShortcutSubtitle,
+          sectionTitleKey: LocaleKeys.agentShortcutTitle,
+          itemCount: filtered.length,
+          searchController: search.controller,
+          searchHintKey: LocaleKeys.commonSearch,
+          searchActive: search.active,
+          createLabelKey: LocaleKeys.commonCreate,
+          onCreate: onCreate,
+          mainAxisExtent: 250,
+          cards: [
+            for (final action in filtered)
+              _ShortcutActionCard(
+                key: ValueKey('home_shortcut_action_card_${action.id}'),
+                action: action,
+                onOpen: () => onOpen(action),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class HomeShortcutActionGridPage extends StatelessWidget {
   const HomeShortcutActionGridPage({
     super.key,
     required this.headerGestureExclusionKey,
@@ -59,10 +115,7 @@ class HomeShortcutActionGridPage extends HookConsumerWidget {
   final VoidCallback onCreate;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final actionsAsync = ref.watch(aiShortcutActionsProvider);
-    final search = useDebouncedSearch();
-
+  Widget build(BuildContext context) {
     return HomeManagementScaffold(
       headerGestureExclusionKey: headerGestureExclusionKey,
       headerTrailingInset: headerTrailingInset,
@@ -70,44 +123,7 @@ class HomeShortcutActionGridPage extends HookConsumerWidget {
       titleKey: LocaleKeys.agentShortcutTitle,
       createLabelKey: LocaleKeys.commonCreate,
       onCreate: onCreate,
-      child: actionsAsync.when(
-        loading: () => const HomeManagementLoadingState(),
-        error: (_, _) => HomeManagementErrorState(
-          message: context.t(LocaleKeys.commonLoadFailed),
-        ),
-        data: (actions) {
-          if (actions.isEmpty) {
-            return HomeManagementEmptyState(
-              icon: RevericIcons.rocket_launch_outlined,
-              emptyKey: LocaleKeys.agentShortcutEmpty,
-              createLabelKey: LocaleKeys.commonCreate,
-              onCreate: onCreate,
-            );
-          }
-          final filtered = actions
-              .where((a) => _matches(search.query, [a.name, a.prompt]))
-              .toList(growable: false);
-          return HomeManagementGrid(
-            subtitleKey: LocaleKeys.agentShortcutSubtitle,
-            sectionTitleKey: LocaleKeys.agentShortcutTitle,
-            itemCount: filtered.length,
-            searchController: search.controller,
-            searchHintKey: LocaleKeys.commonSearch,
-            searchActive: search.active,
-            createLabelKey: LocaleKeys.commonCreate,
-            onCreate: onCreate,
-            mainAxisExtent: 250,
-            cards: [
-              for (final action in filtered)
-                _ShortcutActionCard(
-                  key: ValueKey('home_shortcut_action_card_${action.id}'),
-                  action: action,
-                  onOpen: () => onOpen(action),
-                ),
-            ],
-          );
-        },
-      ),
+      child: ShortcutActionGridContent(onOpen: onOpen, onCreate: onCreate),
     );
   }
 }

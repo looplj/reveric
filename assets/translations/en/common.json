@@ -103,6 +103,7 @@
   "common.redo": "Redo",
   "common.import": "Import",
   "common.export": "Export",
+  "common.preview": "Preview",
   "common.play": "Play",
   "common.upload": "Upload",
   "common.view": "View",

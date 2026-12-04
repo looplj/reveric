@@ -71,5 +71,6 @@ String sectionLocaleKey(NovelWorkspaceSection section) {
     NovelWorkspaceSection.screenplay_outline => LocaleKeys.screenplayOutline,
     NovelWorkspaceSection.screenplay_scenes => LocaleKeys.screenplayScenes,
     NovelWorkspaceSection.storyboard => LocaleKeys.productionTitle,
+    NovelWorkspaceSection.media_assets => LocaleKeys.assetLibraryTitle,
   };
 }

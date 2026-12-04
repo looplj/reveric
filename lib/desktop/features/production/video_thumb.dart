@@ -32,6 +32,7 @@ class ProductionCoverFileImage extends StatelessWidget {
     required this.fallback,
     this.gaplessPlayback = false,
     this.placeholderUntilDecoded = false,
+    this.fit = BoxFit.cover,
   });
 
   final File file;
@@ -39,6 +40,7 @@ class ProductionCoverFileImage extends StatelessWidget {
   final Widget fallback;
   final bool gaplessPlayback;
   final bool placeholderUntilDecoded;
+  final BoxFit fit;
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +60,7 @@ class ProductionCoverFileImage extends StatelessWidget {
                   policy: ResizeImagePolicy.fit,
                 )
               : provider,
-          fit: BoxFit.cover,
+          fit: fit,
           gaplessPlayback: gaplessPlayback,
           frameBuilder: placeholderUntilDecoded
               ? (context, child, frame, wasSynchronouslyLoaded) {

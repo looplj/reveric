@@ -155,6 +155,7 @@ class ChatPromptBuilder {
       NovelWorkspaceSection.screenplay_outline => '大纲',
       NovelWorkspaceSection.screenplay_scenes => '场次',
       NovelWorkspaceSection.storyboard => '视频',
+      NovelWorkspaceSection.media_assets => '资产库',
       null => '工作区',
     };
   }
@@ -201,6 +202,7 @@ class ChatPromptBuilder {
       NovelWorkspaceSection.screenplay_outline => '大纲',
       NovelWorkspaceSection.screenplay_scenes => '场次',
       NovelWorkspaceSection.storyboard => '视频',
+      NovelWorkspaceSection.media_assets => '资产库',
     };
   }
 

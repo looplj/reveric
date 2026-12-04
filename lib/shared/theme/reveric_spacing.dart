@@ -94,6 +94,17 @@ class RevericSizes {
   static const double canvasGalleryContentMaxWidth = 1280;
   static const double canvasGalleryCardInfoHeight = 88;
 
+  /// 资产库：网格卡片宽度上限与固定高度（常规 / 画布侧抽屉紧凑）。
+  static const double assetLibraryCardMaxWidth = 220;
+  static const double assetLibraryCardHeight = 196;
+  static const double assetLibraryCardMaxWidthCompact = 180;
+  static const double assetLibraryCardHeightCompact = 168;
+
+  /// 资产库：右侧详情栏、作品范围选择器与搜索框宽度。
+  static const double assetLibraryDetailWidth = 300;
+  static const double assetLibraryScopeSelectWidth = 210;
+  static const double assetLibrarySearchWidth = 240;
+
   /// 画布画廊顶部 hero 的封面宽度范围，实际宽度随内容区约占一半。
   static const double canvasGalleryHeroCoverMinWidth = 320;
   static const double canvasGalleryHeroCoverMaxWidth = 560;

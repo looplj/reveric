@@ -2704,6 +2704,7 @@ Future<void> _openWorkspaceResource(
     case NovelWorkspaceSection.story_progress:
     case NovelWorkspaceSection.canvas:
     case NovelWorkspaceSection.storyboard:
+    case NovelWorkspaceSection.media_assets:
       return;
     case NovelWorkspaceSection.screenplay_script:
     case NovelWorkspaceSection.screenplay_outline:

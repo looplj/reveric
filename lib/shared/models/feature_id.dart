@@ -73,6 +73,7 @@ extension NovelWorkspaceSectionFeatureIdX on NovelWorkspaceSection {
     NovelWorkspaceSection.screenplay_script ||
     NovelWorkspaceSection.screenplay_outline ||
     NovelWorkspaceSection.storyboard ||
+    NovelWorkspaceSection.media_assets ||
     NovelWorkspaceSection.screenplay_scenes => null,
   };
 }

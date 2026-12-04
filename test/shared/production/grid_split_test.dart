@@ -251,7 +251,7 @@ class _Library extends MediaLibraryService {
   Future<app.AssetRow> importFile(
     File file, {
     required String name,
-    required String novelId,
+    String? novelId,
     required AssetPurpose purpose,
     required MediaCancellation cancellation,
     bool addToLibrary = false,

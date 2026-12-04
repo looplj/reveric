@@ -2016,6 +2016,7 @@ abstract final class LocaleKeys {
   static const commonImport = 'common.import';
   static const commonRefresh = 'common.refresh';
   static const commonExport = 'common.export';
+  static const commonPreview = 'common.preview';
   static const commonPlay = 'common.play';
   static const commonRevoke = 'common.revoke';
   static const commonGrant = 'common.grant';
@@ -2449,6 +2450,38 @@ abstract final class LocaleKeys {
   static const mediaVideoShortcuts = 'assets.media_video_shortcuts';
   static const mediaExportFailed = 'assets.media_export_failed';
   static const mediaDeleteConfirm = 'assets.media_delete_confirm';
+  static const assetLibraryTitle = 'assets.library_title';
+  static const assetLibrarySubtitle = 'assets.library_subtitle';
+  static const assetLibraryScopeAll = 'assets.library_scope_all';
+  static const assetLibraryScopeCurrent = 'assets.library_scope_current';
+  static const assetLibraryScopeShared = 'assets.library_scope_shared';
+  static const assetLibraryScopeCurrentAndShared =
+      'assets.library_scope_current_and_shared';
+  static const assetLibraryFilterAll = 'assets.library_filter_all';
+  static const assetLibraryFilterInLibrary = 'assets.library_filter_in_library';
+  static const assetLibraryFilterFavorites = 'assets.library_filter_favorites';
+  static const assetLibrarySearchHint = 'assets.library_search_hint';
+  static const assetLibraryTotalCount = 'assets.library_total_count';
+  static const assetLibraryLoadMore = 'assets.library_load_more';
+  static const assetLibraryFavoriteAdd = 'assets.library_favorite_add';
+  static const assetLibraryFavoriteRemove = 'assets.library_favorite_remove';
+  static const assetLibraryShareGlobal = 'assets.library_share_global';
+  static const assetLibraryShareGlobalDone = 'assets.library_share_global_done';
+  static const assetLibraryOpenWork = 'assets.library_open_work';
+  static const assetLibraryAddToCanvas = 'assets.library_add_to_canvas';
+  static const assetLibraryExportSuccess = 'assets.library_export_success';
+  static const assetLibraryImportSuccess = 'assets.library_import_success';
+  static const assetLibraryFieldSource = 'assets.library_field_source';
+  static const assetLibraryFieldType = 'assets.library_field_type';
+  static const assetLibraryFieldDimensions = 'assets.library_field_dimensions';
+  static const assetLibraryFieldDuration = 'assets.library_field_duration';
+  static const assetLibraryFieldSize = 'assets.library_field_size';
+  static const assetLibraryFieldModel = 'assets.library_field_model';
+  static const assetLibraryFieldPrompt = 'assets.library_field_prompt';
+  static const assetLibraryFieldCreated = 'assets.library_field_created';
+  static const assetLibraryEmpty = 'assets.library_empty';
+  static const assetLibraryEmptyHint = 'assets.library_empty_hint';
+  static const assetLibraryWorkDeleted = 'assets.library_work_deleted';
   // Detail page
   // ── diff ────────────────────────────────────────
   static const diffReviewAppliedCount = 'diff.review_applied_count';
@@ -3030,6 +3063,7 @@ abstract final class LocaleKeys {
   static const homeSectionWorks = 'home.section_works';
   static const homeUsage = 'home.usage';
   static const homeNavWorks = 'home.nav_works';
+  static const homeNavAssets = 'home.nav_assets';
   static const homeResumeEyebrow = 'home.resume_eyebrow';
   static const homeResumeRecent = 'home.resume_recent';
   static const homeResumeLastWritten = 'home.resume_last_written';

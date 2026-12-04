@@ -13,6 +13,7 @@ extension NovelWorkspaceSectionX on NovelWorkspaceSection {
     NovelWorkspaceSection.overview ||
     NovelWorkspaceSection.entity_graph ||
     NovelWorkspaceSection.story_progress ||
+    NovelWorkspaceSection.media_assets ||
     _ => false,
   };
 
@@ -38,6 +39,7 @@ extension NovelWorkspaceSectionX on NovelWorkspaceSection {
     NovelWorkspaceSection.screenplay_outline => 'screenplay_episodes',
     NovelWorkspaceSection.screenplay_scenes => 'screenplay_scenes',
     NovelWorkspaceSection.storyboard => 'production_clips',
+    NovelWorkspaceSection.media_assets => 'media_assets',
   };
 
   String? aiResourcePath({String? itemId, String? title}) {
@@ -164,6 +166,7 @@ enum NovelWorkspaceSection {
   screenplay_outline,
   screenplay_scenes,
   storyboard,
+  media_assets,
 }
 
 /// 「图鉴」聚合的四类条目 — 共用 Item 模型、共用一个侧栏入口与一套增删改回调。

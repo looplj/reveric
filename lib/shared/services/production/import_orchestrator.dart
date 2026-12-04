@@ -32,7 +32,7 @@ class MediaImportOrchestrator {
     required MediaService media,
     required File file,
     required String name,
-    required String novelId,
+    String? novelId,
     required AssetPurpose purpose,
     required MediaCancellation cancellation,
     bool addToLibrary = false,

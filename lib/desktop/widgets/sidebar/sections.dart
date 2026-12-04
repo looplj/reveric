@@ -178,8 +178,9 @@ extension _LeftSidebarSections on _LeftSidebarState {
       case NovelWorkspaceSection.novel_description:
       case NovelWorkspaceSection.overview:
       case NovelWorkspaceSection.maps:
-      // 当前进展是整块只读视图，没有二级列表。
+      // 当前进展与媒体资产库直接在 Main 展示，没有二级列表。
       case NovelWorkspaceSection.story_progress:
+      case NovelWorkspaceSection.media_assets:
         return const SizedBox.shrink();
     }
   }
