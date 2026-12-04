@@ -1,4 +1,4 @@
-// 职责: 定义技能包的导入路径、文件限额和流式复制规则。
+// 职责: 校验技能包导入路径并按文件流式复制。
 // 关联文件:
 //   lib/shared/services/agent_skill_transfer.dart
 //   lib/shared/services/agent_skill_import_orchestrator.dart
@@ -6,7 +6,6 @@
 //   lib/mobile/services/android_saf_directory_import.dart
 
 import 'dart:io';
-import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -14,12 +13,6 @@ import '../models/agent_skill_reference.dart';
 import '../utils/storage_paths.dart';
 
 const agentSkillMarkdownName = 'SKILL.md';
-const agentSkillMaxMarkdownBytes = 1024 * 1024;
-const agentSkillMaxPackageBytes = 128 * 1024 * 1024;
-const agentSkillMaxPackageFiles = 5000;
-const agentSkillMaxScanEntries = 20000;
-const agentSkillMaxCandidates = 500;
-const agentSkillMaxScanMarkdownBytes = 32 * 1024 * 1024;
 const agentSkillIgnoredDirectories = {
   'node_modules',
   '__pycache__',
@@ -42,10 +35,6 @@ const agentSkillScriptExtensions = {
   '.lua',
   '.dart',
 };
-
-class AgentSkillImportLimitException implements Exception {
-  const AgentSkillImportLimitException();
-}
 
 final _unsafeSegment = RegExp(r'[\\:<>"|?*\x00-\x1f]');
 final _reservedName = RegExp(
@@ -139,9 +128,10 @@ class AgentSkillPackageWriter {
 
   final Directory directory;
   final _paths = <String>{};
-  var _bytes = 0;
-  var _referenceCount = 0;
-  var _referenceBytes = 0;
+  var _bytesWritten = 0;
+
+  int get fileCount => _paths.length;
+  int get bytesWritten => _bytesWritten;
 
   Future<void> copyFrom(File markdown, {required Directory sourceRoot}) async {
     await RevericPaths.requireNoLinks(sourceRoot, markdown.path);
@@ -164,63 +154,38 @@ class AgentSkillPackageWriter {
   }
 
   Future<void> addStream(String path, Stream<List<int>> bytes, {int? size}) =>
-      write(path, size: size, (file, limit) async {
+      write(path, (file) async {
         final handle = await file.open(mode: FileMode.writeOnly);
         try {
           var written = 0;
           await for (final chunk in bytes) {
             written += chunk.length;
-            if (written > limit) {
-              throw const AgentSkillImportLimitException();
+            if (size != null && written > size) {
+              throw const FormatException('Skill package file size mismatch');
             }
             await handle.writeFrom(chunk);
           }
         } finally {
           await handle.close();
         }
-      });
+      }, size: size);
 
   Future<void> write(
     String path,
-    Future<void> Function(File file, int limit) copy, {
+    Future<void> Function(File file) copy, {
     int? size,
   }) async {
     if (!isAgentSkillImportFile(path) || !_paths.add(path.toLowerCase())) {
       throw FormatException('Invalid or conflicting skill package path', path);
     }
-    if (_paths.length > agentSkillMaxPackageFiles) {
-      throw const AgentSkillImportLimitException();
-    }
-    var limit = agentSkillMaxPackageBytes - _bytes;
-    if (path == agentSkillMarkdownName) {
-      limit = min(limit, agentSkillMaxMarkdownBytes);
-    }
-    final reference = isAgentSkillTextReference(path);
-    if (reference) {
-      _referenceCount++;
-      if (_referenceCount > AgentSkillReferences.maxCount) {
-        throw const AgentSkillImportLimitException();
-      }
-      limit = min(limit, AgentSkillReferences.maxContentBytes);
-      limit = min(
-        limit,
-        AgentSkillReferences.maxTotalContentBytes - _referenceBytes,
-      );
-    }
-    if (size != null && size > limit) {
-      throw const AgentSkillImportLimitException();
-    }
     final file = File(p.joinAll([directory.path, ...path.split('/')]));
     await file.parent.create(recursive: true);
     await file.create(exclusive: true);
-    await copy(file, limit);
+    await copy(file);
     final length = await file.length();
-    if (length > limit || (size != null && size != length)) {
-      throw const FormatException('Skill package file changed during import');
+    if (size != null && size != length) {
+      throw const FormatException('Skill package file size mismatch');
     }
-    _bytes += length;
-    if (reference) {
-      _referenceBytes += length;
-    }
+    _bytesWritten += length;
   }
 }

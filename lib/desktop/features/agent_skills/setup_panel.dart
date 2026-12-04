@@ -59,6 +59,7 @@ import '../../../shared/models/dictionary_fallbacks.dart';
 import '../../../shared/models/novel_agent_skill.dart';
 import '../../../shared/providers/agent_skill_catalog_providers.dart';
 import '../../../shared/providers/novel_agent_skill_providers.dart';
+import '../../../shared/services/agent_skill_import_orchestrator.dart';
 import '../../../shared/services/agent_skill_transfer.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/agent_skill_export_dialog.dart';
@@ -205,7 +206,8 @@ class SkillSetupPanel extends HookConsumerWidget {
     }, [dialog.value]);
 
     Future<List<AgentSkillImportCandidate>?> selectSkillsForImport(
-      List<NovelAgentSkillModel> existing, {
+      List<NovelAgentSkillModel> existing,
+      AgentSkillImportOrchestrator repositoryImport, {
       String initialUrl = '',
     }) async {
       const transfer = AgentSkillTransferService();
@@ -216,6 +218,7 @@ class SkillSetupPanel extends HookConsumerWidget {
               title: Text(dialogContext.t(LocaleKeys.agentSkillImport)),
               content: AgentSkillImportSourceForm(
                 initialUrl: initialUrl,
+                repositoryImport: repositoryImport,
                 existingNames: existing
                     .map((skill) => skill.name.trim())
                     .toSet(),
@@ -263,9 +266,11 @@ class SkillSetupPanel extends HookConsumerWidget {
 
     // 导入到全局技能：技能应用全局唯一,name 即工具名。
     Future<void> importInstalledSkills({String initialUrl = ''}) async {
+      final repositoryImport = AgentSkillImportOrchestrator();
       try {
         final selected = await selectSkillsForImport(
           installed,
+          repositoryImport,
           initialUrl: initialUrl,
         );
         if (selected == null || !context.mounted) {
@@ -292,6 +297,8 @@ class SkillSetupPanel extends HookConsumerWidget {
           return;
         }
         await flash(context.t(LocaleKeys.agentSkillImportFailed));
+      } finally {
+        await repositoryImport.close();
       }
     }
 

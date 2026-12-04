@@ -63,8 +63,10 @@ void main() {
             call.arguments['ignored'],
             unorderedEquals(agentSkillIgnoredDirectories),
           );
-          expect(call.arguments['packageBytes'], agentSkillMaxPackageBytes);
-          expect(call.arguments['packageFiles'], agentSkillMaxPackageFiles);
+          expect(
+            call.arguments.keys,
+            unorderedEquals(['ignored', 'scriptExtensions']),
+          );
           expect(call.arguments['scriptExtensions'], contains('py'));
           return {
             'token': 'tree-token',
@@ -83,7 +85,7 @@ void main() {
             'id': '1',
             'path': destination.path,
           });
-          throw PlatformException(code: 'skill_package_too_large');
+          throw PlatformException(code: 'skill_package_unavailable');
         case 'closeSkillDirectory':
           expect(call.arguments, {'token': 'tree-token'});
           return null;
@@ -97,7 +99,7 @@ void main() {
     expect(methods, ['scanSkillDirectory']);
     await expectLater(
       selected.copyPackage(selected.candidates.single.id, destination),
-      throwsA(isA<AgentSkillImportLimitException>()),
+      throwsA(isA<FileSystemException>()),
     );
     await selected.close();
     expect(methods, [

@@ -8,8 +8,6 @@
 // 遵循的 Rules:
 //   .agents/rules/enum-naming.md
 
-import 'dart:convert';
-
 /// 单个 references 文件（相对 skill root，如 `references/forms.md`）。
 class AgentSkillReferenceFile {
   const AgentSkillReferenceFile({required this.path, required this.content});
@@ -58,9 +56,6 @@ class AgentSkillReferenceDescriptor {
 abstract final class AgentSkillReferences {
   static const relativeDir = 'references';
   static const relativeDirPrefix = 'references/';
-  static const maxCount = 128;
-  static const maxContentBytes = 64 * 1024;
-  static const maxTotalContentBytes = 1024 * 1024;
 
   static const allowedExtensions = <String>{
     '.md',
@@ -105,69 +100,34 @@ abstract final class AgentSkillReferences {
   ) {
     final seen = <String>{};
     final out = <AgentSkillReferenceFile>[];
-    var totalBytes = 0;
     for (final file in files) {
       final path = file.path.trim().replaceAll('\\', '/');
       if (!isValidRelativePath(path)) {
         throw FormatException('Invalid agent skill reference path: $path');
       }
-      if (seen.contains(path)) {
+      if (!seen.add(path)) {
         throw FormatException('Duplicate agent skill reference path: $path');
       }
-      final content = file.content;
-      final contentBytes = _utf8ByteLength(content);
-      if (contentBytes > maxContentBytes) {
-        throw FormatException(
-          'Agent skill reference exceeds $maxContentBytes bytes: $path',
-        );
-      }
-      if (totalBytes + contentBytes > maxTotalContentBytes) {
-        throw FormatException(
-          'Agent skill references exceed total max bytes of '
-          '$maxTotalContentBytes',
-        );
-      }
-      seen.add(path);
-      out.add(AgentSkillReferenceFile(path: path, content: content));
-      totalBytes += contentBytes;
-      if (out.length > maxCount) {
-        throw FormatException(
-          'Agent skill references exceed max count of $maxCount',
-        );
-      }
+      out.add(AgentSkillReferenceFile(path: path, content: file.content));
     }
     out.sort((a, b) => a.path.compareTo(b.path));
     return List<AgentSkillReferenceFile>.unmodifiable(out);
   }
 
-  /// 宽松解析（DB / import）：丢弃非法、重复、超限项，不截断用户文件。
+  /// 宽松解析（DB / import）：丢弃非法路径和重复项。
   static List<AgentSkillReferenceFile> sanitize(
     Iterable<AgentSkillReferenceFile> files,
   ) {
     final seen = <String>{};
     final out = <AgentSkillReferenceFile>[];
-    var totalBytes = 0;
     for (final file in files) {
-      if (out.length >= maxCount) {
-        break;
-      }
       final path = file.path.trim().replaceAll('\\', '/');
-      if (!isValidRelativePath(path) || seen.contains(path)) {
+      if (!isValidRelativePath(path) || !seen.add(path)) {
         continue;
       }
-      final content = file.content;
-      final contentBytes = _utf8ByteLength(content);
-      if (contentBytes > maxContentBytes ||
-          totalBytes + contentBytes > maxTotalContentBytes) {
-        continue;
-      }
-      seen.add(path);
-      out.add(AgentSkillReferenceFile(path: path, content: content));
-      totalBytes += contentBytes;
+      out.add(AgentSkillReferenceFile(path: path, content: file.content));
     }
     out.sort((a, b) => a.path.compareTo(b.path));
     return List<AgentSkillReferenceFile>.unmodifiable(out);
   }
-
-  static int _utf8ByteLength(String value) => utf8.encode(value).length;
 }

@@ -22,6 +22,7 @@ import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_dialog.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/services/agent_skill_import_orchestrator.dart';
 import 'package:reveric/shared/services/agent_skill_import_parser.dart';
 import 'package:reveric/shared/services/agent_skill_transfer.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -44,7 +45,12 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
-  setUp(() => rootBundle.clear());
+  late AgentSkillImportOrchestrator repositoryImport;
+  setUp(() {
+    rootBundle.clear();
+    repositoryImport = AgentSkillImportOrchestrator();
+  });
+  tearDown(() => repositoryImport.close());
 
   testWidgets(
     'remote scans acquire a fresh configured client and close it on failure',
@@ -61,6 +67,7 @@ void main() {
           ],
           child: _wrap(
             AgentSkillImportSourceForm(
+              repositoryImport: repositoryImport,
               initialUrl: 'https://github.com/example/skill',
               existingNames: const {},
               pickFiles: () async => null,
@@ -106,6 +113,7 @@ void main() {
           ],
           child: _wrap(
             AgentSkillImportSourceForm(
+              repositoryImport: repositoryImport,
               initialUrl: 'https://github.com/example/skill',
               existingNames: const {},
               pickFiles: () async => null,
@@ -133,105 +141,104 @@ void main() {
     TargetPlatform.macOS,
     TargetPlatform.android,
   ]) {
-    testWidgets(
-      '$platform supports URL validation and local selection',
-      (tester) async {
-        final mobile = platform == TargetPlatform.android;
-        tester.view.physicalSize = mobile
-            ? const Size(360, 640)
-            : const Size(900, 700);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        List<AgentSkillImportCandidate>? selected;
-        await tester.pumpWidget(
-          _wrap(
-            Builder(
-              builder: (context) => TextButton(
-                onPressed: () {
-                  Widget content(BuildContext context) =>
-                      AgentSkillImportSourceForm(
-                        existingNames: const {},
-                        initialUrl: 'https://github.com/example/skill',
-                        pickDirectory: () async => [_candidate],
-                        pickFiles: () async => [_candidate],
-                        onDiscovered: (items) {
-                          selected = items;
-                          Navigator.of(context).pop();
-                        },
-                      );
-                  if (mobile) {
-                    showMobileSheet<void>(
-                      context: context,
-                      builder: (context) => MobileSheetScaffold(
-                        header: MobileSheetHeader.closable(
-                          title: 'Import',
-                          onClose: () => Navigator.of(context).pop(),
-                        ),
-                        child: content(context),
-                      ),
+    testWidgets('$platform supports URL validation and local selection', (
+      tester,
+    ) async {
+      final mobile = platform == TargetPlatform.android;
+      tester.view.physicalSize = mobile
+          ? const Size(360, 640)
+          : const Size(900, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      List<AgentSkillImportCandidate>? selected;
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () {
+                Widget content(BuildContext context) =>
+                    AgentSkillImportSourceForm(
+                      repositoryImport: repositoryImport,
+                      existingNames: const {},
+                      initialUrl: 'https://github.com/example/skill',
+                      pickDirectory: () async => [_candidate],
+                      pickFiles: () async => [_candidate],
+                      onDiscovered: (items) {
+                        selected = items;
+                        Navigator.of(context).pop();
+                      },
                     );
-                  } else {
-                    showRevericDialog<void>(
-                      context: context,
-                      builder: (context) => RevericDialog.panel(
-                        title: const Text('Import'),
-                        content: content(context),
+                if (mobile) {
+                  showMobileSheet<void>(
+                    context: context,
+                    builder: (context) => MobileSheetScaffold(
+                      header: MobileSheetHeader.closable(
+                        title: 'Import',
+                        onClose: () => Navigator.of(context).pop(),
                       ),
-                    );
-                  }
-                },
-                child: const Text('Open'),
-              ),
+                      child: content(context),
+                    ),
+                  );
+                } else {
+                  showRevericDialog<void>(
+                    context: context,
+                    builder: (context) => RevericDialog.panel(
+                      title: const Text('Import'),
+                      content: content(context),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Open'),
             ),
           ),
-        );
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'https://github.com/example/skill',
+      );
+      expect(selected, isNull);
+      await tester.enterText(
+        find.byType(TextField),
+        'https://example.com/not-supported',
+      );
+      if (mobile) {
+        tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+        addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Open'));
+      }
+      final scan = find.widgetWithText(
+        RevericButton,
+        tr(LocaleKeys.agentSkillImportScan),
+      );
+      await tester.ensureVisible(scan);
+      await tester.tap(scan);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(tr(LocaleKeys.agentSkillImportInvalidUrl)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      if (mobile) {
+        tester.view.resetViewInsets();
         await tester.pumpAndSettle();
-        expect(
-          tester.widget<TextField>(find.byType(TextField)).controller!.text,
-          'https://github.com/example/skill',
-        );
-        expect(selected, isNull);
-        await tester.enterText(
-          find.byType(TextField),
-          'https://example.com/not-supported',
-        );
-        if (mobile) {
-          tester.view.viewInsets = const FakeViewPadding(bottom: 280);
-          addTearDown(tester.view.resetViewInsets);
-          await tester.pumpAndSettle();
-        }
-        final scan = find.widgetWithText(
-          RevericButton,
-          tr(LocaleKeys.agentSkillImportScan),
-        );
-        await tester.ensureVisible(scan);
-        await tester.tap(scan);
-        await tester.pumpAndSettle();
-        expect(
-          find.text(tr(LocaleKeys.agentSkillImportInvalidUrl)),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-        if (mobile) {
-          tester.view.resetViewInsets();
-          await tester.pumpAndSettle();
-        }
-        final files = find.widgetWithText(
-          RevericButton,
-          tr(LocaleKeys.agentSkillImportSelectFile),
-        );
-        await tester.ensureVisible(files);
-        await tester.tap(files);
-        await tester.pumpAndSettle();
-        expect(selected, [_candidate]);
-        expect(find.byType(AgentSkillImportSourceForm), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant.only(platform),
-    );
+      }
+      final files = find.widgetWithText(
+        RevericButton,
+        tr(LocaleKeys.agentSkillImportSelectFile),
+      );
+      await tester.ensureVisible(files);
+      await tester.tap(files);
+      await tester.pumpAndSettle();
+      expect(selected, [_candidate]);
+      expect(find.byType(AgentSkillImportSourceForm), findsNothing);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(platform));
   }
 
   testWidgets('dismissal ignores results during the closing animation', (
@@ -252,6 +259,7 @@ void main() {
                 return RevericDialog.panel(
                   title: const Text('Import'),
                   content: AgentSkillImportSourceForm(
+                    repositoryImport: repositoryImport,
                     existingNames: const {},
                     pickFiles: () => pending.future,
                     onDiscovered: (_) {
@@ -294,6 +302,7 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         AgentSkillImportSourceForm(
+          repositoryImport: repositoryImport,
           existingNames: const {},
           pickFiles: () async {
             calls++;

@@ -13,7 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
 import 'package:reveric/shared/services/agent_skill_file_store.dart';
-import 'package:reveric/shared/services/agent_skill_package.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/novel_agent_skill.dart';
 import 'package:reveric/shared/services/agent_skill_import_parser.dart';
@@ -177,7 +176,7 @@ void main() {
   );
 
   test(
-    'a failed overwrite keeps the old package and the next skill imports',
+    'a local package over the former size limit replaces an existing skill',
     () async {
       final db = AppDatabase.forTest(NativeDatabase.memory());
       addTearDown(db.close);
@@ -209,7 +208,8 @@ void main() {
       );
       await oversized.create(recursive: true);
       final file = await oversized.open(mode: FileMode.write);
-      await file.truncate(agentSkillMaxPackageBytes + 1);
+      const resourceBytes = 128 * 1024 * 1024 + 1;
+      await file.truncate(resourceBytes);
       await file.close();
 
       final cache = await tempDir.createTemp('cache_');
@@ -226,16 +226,19 @@ void main() {
         notifier: notifier,
         existing: [old],
       );
-      expect(result.imported, 1);
-      expect(result.failures, [
-        (name: 'oversized', reason: AgentSkillImportFailureReason.too_large),
-      ]);
+      expect(result.imported, 2);
+      expect(result.failures, isEmpty);
       expect(await cache.list().toList(), isEmpty);
       final installed = await notifier.readCurrent();
       expect(installed.map((entry) => entry.name), ['oversized', 'other']);
       expect(installed.first.id, old.id);
-      expect(installed.first.skillRoot, old.skillRoot);
-      expect(installed.first.prompt, 'Old instructions');
+      expect(installed.first.prompt, 'New instructions');
+      expect(
+        await File(
+          p.join(installed.first.skillRoot!, 'assets', 'large.bin'),
+        ).length(),
+        resourceBytes,
+      );
     },
   );
 

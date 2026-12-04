@@ -9,7 +9,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../../shared/logger/app_logger.dart';
-import '../../shared/models/agent_skill_reference.dart';
 import '../../shared/services/agent_skill_package.dart';
 
 final _log = AppLogger.forModule('AndroidSafDirectoryImport');
@@ -38,9 +37,6 @@ class AndroidSafSkillDirectory {
         'path': destination.path,
       });
     } on PlatformException catch (error) {
-      if (error.code == 'skill_package_too_large') {
-        throw const AgentSkillImportLimitException();
-      }
       if (error.code == 'skill_package_unavailable') {
         throw const FileSystemException(
           'Selected Android skill is unavailable',
@@ -56,36 +52,15 @@ class AndroidSafSkillDirectory {
 }
 
 Future<AndroidSafSkillDirectory?> scanAndroidSkillDirectory() async {
-  final Map<Object?, Object?>? result;
-  try {
-    result = await _channel.invokeMethod<Map<Object?, Object?>>(
-      'scanSkillDirectory',
-      {
-        'ignored': agentSkillIgnoredDirectories.toList(growable: false),
-        'referenceExtensions': [
-          for (final ext in AgentSkillReferences.allowedExtensions)
-            ext.substring(1),
-        ],
-        'scriptExtensions': [
-          for (final ext in agentSkillScriptExtensions) ext.substring(1),
-        ],
-        'packageBytes': agentSkillMaxPackageBytes,
-        'packageFiles': agentSkillMaxPackageFiles,
-        'markdownBytes': agentSkillMaxMarkdownBytes,
-        'scanEntries': agentSkillMaxScanEntries,
-        'candidates': agentSkillMaxCandidates,
-        'scanMarkdownBytes': agentSkillMaxScanMarkdownBytes,
-        'referenceBytes': AgentSkillReferences.maxContentBytes,
-        'totalReferenceBytes': AgentSkillReferences.maxTotalContentBytes,
-        'referenceCount': AgentSkillReferences.maxCount,
-      },
-    );
-  } on PlatformException catch (error) {
-    if (error.code == 'skill_package_too_large') {
-      throw const AgentSkillImportLimitException();
-    }
-    rethrow;
-  }
+  final result = await _channel.invokeMethod<Map<Object?, Object?>>(
+    'scanSkillDirectory',
+    {
+      'ignored': agentSkillIgnoredDirectories.toList(growable: false),
+      'scriptExtensions': [
+        for (final ext in agentSkillScriptExtensions) ext.substring(1),
+      ],
+    },
+  );
   if (result == null) {
     return null;
   }

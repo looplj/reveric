@@ -71,7 +71,6 @@ String agentSkillImportFeedback(
     ),
     for (final failure in result.failures)
       '${failure.name} · ${context.t(switch (failure.reason) {
-        AgentSkillImportFailureReason.too_large => LocaleKeys.agentSkillImportPackageTooLarge,
         AgentSkillImportFailureReason.unavailable => LocaleKeys.agentSkillImportSourceUnavailable,
         AgentSkillImportFailureReason.invalid => LocaleKeys.agentSkillImportPackageInvalid,
         AgentSkillImportFailureReason.failed => LocaleKeys.agentSkillImportFailed,

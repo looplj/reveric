@@ -324,9 +324,7 @@ void main() {
       p.join(oversized.skillRoot!, 'references', 'big.md'),
     );
     await reference.create(recursive: true);
-    await reference.writeAsBytes(
-      List.filled(AgentSkillReferences.maxContentBytes + 1, 65),
-    );
+    await reference.writeAsBytes(List.filled(64 * 1024 + 1, 65));
 
     container.dispose();
     restart();
@@ -338,7 +336,11 @@ void main() {
       missing.id,
       oversized.id,
     ]);
-    expect(current.where((item) => item.isExecutable).single.id, healthy.id);
+    expect(current.where((item) => item.isExecutable).map((item) => item.id), [
+      healthy.id,
+      oversized.id,
+    ]);
+    expect(current.last.references.single.content.length, 64 * 1024 + 1);
     expect(
       current.singleWhere((item) => item.id == invalid.id).name,
       'invalid',
@@ -349,10 +351,13 @@ void main() {
       'bad',
     );
 
-    for (final broken in [duplicate, invalid, missing, oversized]) {
+    for (final broken in [duplicate, invalid, missing]) {
       await notifier().remove(broken.id);
     }
-    expect((await notifier().readCurrent()).single.name, 'healthy');
+    expect((await notifier().readCurrent()).map((item) => item.name), [
+      'healthy',
+      'oversized',
+    ]);
   });
 
   test('覆盖失败保留原安装，并发安装同名只成功一次', () async {

@@ -523,8 +523,9 @@ class AgentSkillsRunCommandHandler {
     }
 
     final client = await container.read(skillHttpClientFactoryProvider)();
+    final repositoryImport = AgentSkillImportOrchestrator();
     try {
-      final candidates = await AgentSkillImportOrchestrator().discover(
+      final candidates = await repositoryImport.discover(
         source: AgentSkillImportSource.parse(entry.url),
         existingNames: const {},
         client: client,
@@ -546,6 +547,7 @@ class AgentSkillsRunCommandHandler {
       return await useCandidate(matches.single);
     } finally {
       client.close(force: true);
+      await repositoryImport.close();
     }
   }
 
@@ -691,10 +693,6 @@ class AgentSkillsRunCommandHandler {
 
   Map<String, dynamic> _marketplacePackageFailure(Object error) {
     return switch (error) {
-      AgentSkillImportLimitException() => _failure(
-        'Skill package exceeds import limits',
-        code: ToolErrorCode.invalid_argument,
-      ),
       AgentSkillImportUnavailableException() => _failure(
         'Skill repository revision is unavailable',
         code: ToolErrorCode.unavailable,

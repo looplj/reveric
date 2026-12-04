@@ -78,10 +78,7 @@ class _AgentSkillReferenceFileTreeState
     final referenceTree = _ReferenceTreeDirectory.fromReferences(
       widget.references,
     );
-    final canAdd =
-        !widget.readOnly &&
-        widget.onAddReference != null &&
-        widget.references.length < AgentSkillReferences.maxCount;
+    final canAdd = !widget.readOnly && widget.onAddReference != null;
 
     return SizedBox(
       width: 220,

@@ -10,7 +10,6 @@
 //   .agents/rules/error-handling.md
 
 import 'dart:io';
-import 'dart:convert';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
@@ -57,7 +56,7 @@ bool agentSkillHasScripts(Iterable<String> paths) => paths.any((path) {
       );
 });
 
-enum AgentSkillImportFailureReason { too_large, unavailable, invalid, failed }
+enum AgentSkillImportFailureReason { unavailable, invalid, failed }
 
 typedef AgentSkillImportFailure = ({
   String name,
@@ -156,9 +155,7 @@ class AgentSkillTransferService {
     var entries = 0;
     Future<void> visit(Directory parent) async {
       await for (final entry in parent.list(followLinks: false)) {
-        if (++entries > agentSkillMaxScanEntries) {
-          throw const AgentSkillImportLimitException();
-        }
+        entries++;
         final name = p.basename(entry.path);
         if (entry is Directory) {
           final lowerName = name.toLowerCase();
@@ -172,9 +169,6 @@ class AgentSkillTransferService {
           }
         } else if (entry is File && isAgentSkillRootMarkdown(name)) {
           markdown.add(entry);
-          if (markdown.length > agentSkillMaxCandidates) {
-            throw const AgentSkillImportLimitException();
-          }
         } else if (entry is File &&
             isPortableSkillPathSegment(name) &&
             agentSkillScriptExtensions.contains(
@@ -192,28 +186,22 @@ class AgentSkillTransferService {
     for (final file in markdown) {
       try {
         await RevericPaths.requireNoLinks(root, file.path);
-        final size = await file.length();
-        if (size > agentSkillMaxMarkdownBytes) {
-          _log.warning(
-            'Skipping oversized SKILL.md during directory discovery',
-          );
-          continue;
-        }
-        markdownBytes += size;
-        if (markdownBytes > agentSkillMaxScanMarkdownBytes) {
-          throw const AgentSkillImportLimitException();
-        }
-        final content = utf8.decode(
-          await file.openRead(0, size).expand((chunk) => chunk).toList(),
-        );
+        final content = await file.readAsString();
+        markdownBytes += await file.length();
         candidates.add(
           parseSelectedMarkdown(
             content: content,
             fileName: file.path,
             existing: existing,
             hasScripts: directoriesWithScripts.contains(file.parent.path),
-            materialize: (dir) =>
-                AgentSkillPackageWriter(dir).copyFrom(file, sourceRoot: root),
+            materialize: (dir) async {
+              final writer = AgentSkillPackageWriter(dir);
+              await writer.copyFrom(file, sourceRoot: root);
+              _log.info(
+                'Local skill package copied files=${writer.fileCount} '
+                'bytes=${writer.bytesWritten}',
+              );
+            },
           ),
         );
       } on FormatException catch (error, stackTrace) {
@@ -230,6 +218,10 @@ class AgentSkillTransferService {
         );
       }
     }
+    _log.info(
+      'Local skill directory scanned entries=$entries candidates=${candidates.length} '
+      'markdownBytes=$markdownBytes',
+    );
     return candidates;
   }
 
@@ -255,7 +247,6 @@ class AgentSkillTransferService {
       return const [];
     }
     final files = <AgentSkillReferenceFile>[];
-    var bytes = 0;
     await for (final entry in references.list(
       recursive: true,
       followLinks: false,
@@ -268,13 +259,6 @@ class AgentSkillTransferService {
           .join('/');
       if (!isAgentSkillTextReference(path)) {
         continue;
-      }
-      final size = await entry.length();
-      bytes += size;
-      if (size > AgentSkillReferences.maxContentBytes ||
-          bytes > AgentSkillReferences.maxTotalContentBytes ||
-          files.length >= AgentSkillReferences.maxCount) {
-        throw const AgentSkillImportLimitException();
       }
       files.add(
         AgentSkillReferenceFile(
@@ -331,8 +315,6 @@ class AgentSkillTransferService {
         failures.add((
           name: name,
           reason: switch (error) {
-            AgentSkillImportLimitException() =>
-              AgentSkillImportFailureReason.too_large,
             FileSystemException() => AgentSkillImportFailureReason.unavailable,
             FormatException() => AgentSkillImportFailureReason.invalid,
             _ => AgentSkillImportFailureReason.failed,
@@ -372,9 +354,6 @@ class AgentSkillTransferService {
         final markdown = File(
           p.join(packageDirectory.path, skillMarkdownFileName),
         );
-        if (await markdown.length() > agentSkillMaxMarkdownBytes) {
-          throw const AgentSkillImportLimitException();
-        }
         final current = AgentSkillImportParser.parse(
           await markdown.readAsString(),
         );

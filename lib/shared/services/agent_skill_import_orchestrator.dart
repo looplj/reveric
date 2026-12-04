@@ -3,7 +3,7 @@
 //   lib/shared/services/agent_skill_import_source.dart
 //   lib/shared/services/agent_skill_transfer.dart
 //   lib/shared/services/agent_skill_import_parser.dart
-//   lib/shared/models/agent_skill_reference.dart
+//   lib/shared/services/agent_skill_package.dart
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 //   .agents/rules/error-handling.md
@@ -11,12 +11,12 @@
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../logger/app_logger.dart';
 import 'agent_skill_import_parser.dart';
@@ -24,18 +24,42 @@ import 'agent_skill_import_source.dart';
 import 'agent_skill_package.dart';
 import 'agent_skill_transfer.dart';
 
-export 'agent_skill_package.dart' show AgentSkillImportLimitException;
-
 final _log = AppLogger.forModule('AgentSkillImport');
 
 class AgentSkillImportUnavailableException implements Exception {
   const AgentSkillImportUnavailableException();
 }
 
+/// Retains downloaded archives until the caller finishes installing candidates.
 class AgentSkillImportOrchestrator {
-  static const maxDownloadBytes = 32 * 1024 * 1024;
-  static const maxExpandedBytes = 128 * 1024 * 1024;
-  static const maxSkillBytes = agentSkillMaxMarkdownBytes;
+  AgentSkillImportOrchestrator({
+    this._temporaryDirectory = getTemporaryDirectory,
+  });
+
+  final Future<Directory> Function() _temporaryDirectory;
+  Directory? _archiveDirectory;
+  var _closed = false;
+
+  Future<void> close() async {
+    _closed = true;
+    final directory = _archiveDirectory;
+    _archiveDirectory = null;
+    if (directory != null) {
+      await _deleteArchiveDirectory(directory);
+    }
+  }
+
+  Future<void> _deleteArchiveDirectory(Directory directory) async {
+    try {
+      await directory.delete(recursive: true);
+    } on FileSystemException catch (error, stackTrace) {
+      _log.error(
+        'Repository archive cache cleanup failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
 
   Future<List<AgentSkillImportCandidate>> discover({
     required AgentSkillImportSource source,
@@ -44,7 +68,11 @@ class AgentSkillImportOrchestrator {
     required CancelToken cancelToken,
     Future<Dio> Function()? openPackageClient,
   }) async {
+    if (_closed || _archiveDirectory != null) {
+      throw StateError('Repository import session is unavailable');
+    }
     _log.info('repository scan start host=${source.host}');
+    Directory? staging;
     try {
       String? revision;
       var subpath = '';
@@ -130,30 +158,27 @@ class AgentSkillImportOrchestrator {
           sendTimeout: const Duration(seconds: 20),
         ),
       );
-      final body = response.data!;
-      final length = int.tryParse(
-        body.headers[Headers.contentLengthHeader]?.firstOrNull ?? '',
-      );
-      if (length != null && length > maxDownloadBytes) {
-        cancelToken.cancel('Repository archive exceeds download limit');
-        throw const AgentSkillImportLimitException();
-      }
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in body.stream.timeout(
-        const Duration(seconds: 30),
-      )) {
-        if (bytes.length + chunk.length > maxDownloadBytes) {
-          cancelToken.cancel('Repository archive exceeds download limit');
-          throw const AgentSkillImportLimitException();
+      final directory = staging = await (await _temporaryDirectory())
+          .createTemp('reveric_skill_archive_');
+      final archive = File(p.join(directory.path, 'repository.zip'));
+      final output = await archive.open(mode: FileMode.writeOnly);
+      var downloaded = 0;
+      try {
+        await for (final chunk in response.data!.stream.timeout(
+          const Duration(seconds: 30),
+        )) {
+          await output.writeFrom(chunk);
+          downloaded += chunk.length;
         }
-        bytes.add(chunk);
+      } finally {
+        await output.close();
       }
       if (cancelToken.isCancelled) {
         throw cancelToken.cancelError!;
       }
-      final compressed = bytes.takeBytes();
+      final archivePath = archive.path;
       final result = await compute(_scanArchive, (
-        compressed,
+        archivePath,
         subpath,
         source.singleFile,
         existingNames,
@@ -161,7 +186,17 @@ class AgentSkillImportOrchestrator {
       if (cancelToken.isCancelled) {
         throw cancelToken.cancelError!;
       }
-      _log.info('repository scan complete candidates=${result.length}');
+      if (_closed) {
+        throw StateError('Repository import session was closed');
+      }
+      _log.info(
+        'repository archive scanned bytes=$downloaded candidates=${result.length}',
+      );
+      if (result.isEmpty) {
+        return result;
+      }
+      _archiveDirectory = directory;
+      staging = null;
       return [
         for (final skill in result)
           AgentSkillImportCandidate(
@@ -169,11 +204,16 @@ class AgentSkillImportOrchestrator {
             parsed: skill.parsed,
             nameConflict: skill.nameConflict,
             hasScripts: skill.hasScripts,
-            materialize: (destination) => compute(_copyArchivePackage, (
-              compressed,
-              skill.filePath,
-              destination.path,
-            )),
+            materialize: (destination) async {
+              final (files, bytes) = await compute(_copyArchivePackage, (
+                archivePath,
+                skill.filePath,
+                destination.path,
+              ));
+              _log.info(
+                'Repository skill package extracted files=$files bytes=$bytes',
+              );
+            },
           ),
       ];
     } on DioException catch (error, stackTrace) {
@@ -193,6 +233,10 @@ class AgentSkillImportOrchestrator {
         stackTrace: stackTrace,
       );
       rethrow;
+    } finally {
+      if (staging != null) {
+        await _deleteArchiveDirectory(staging);
+      }
     }
   }
 
@@ -216,8 +260,10 @@ class AgentSkillImportOrchestrator {
       throw const FormatException('Invalid repository tree response');
     }
     final tree = data['tree'] as List;
-    if (data['truncated'] == true || tree.length > 20000) {
-      throw const AgentSkillImportLimitException();
+    if (data['truncated'] == true) {
+      throw const FormatException(
+        'Repository returned an incomplete file tree',
+      );
     }
     final files = <String, (String, int)>{};
     for (final item in tree) {
@@ -243,14 +289,10 @@ class AgentSkillImportOrchestrator {
     final skillPaths = _skillPaths(files.keys, subpath, source.singleFile);
     Future<String> readEncoded(
       String path,
-      int limit,
       Dio client,
       CancelToken token,
     ) async {
-      final (sha, size) = files[path]!;
-      if (size > limit || size > maxDownloadBytes) {
-        throw const AgentSkillImportLimitException();
-      }
+      final (sha, _) = files[path]!;
       final blob = await getJson(source.blobUri(sha), client, token);
       if (blob is! Map ||
           blob['encoding'] != 'base64' ||
@@ -269,28 +311,20 @@ class AgentSkillImportOrchestrator {
       }
     }
 
-    var previewBytes = 0;
     final candidates = <AgentSkillImportCandidate>[];
     for (final path in skillPaths) {
-      if (files[path]!.$2 > maxSkillBytes) {
-        _log.warning('Skipping oversized SKILL.md in repository tree');
-        continue;
-      }
-      previewBytes += files[path]!.$2;
-      if (previewBytes > agentSkillMaxScanMarkdownBytes) {
-        throw const AgentSkillImportLimitException();
-      }
       final packagePaths = _packagePaths(files.keys, path).toList();
       try {
         final size = files[path]!.$2;
         final encoded = (await readEncoded(
           path,
-          maxSkillBytes,
           client,
           cancelToken,
         )).replaceAll(whitespace, '');
         if (encoded.length > ((size + 2) ~/ 3) * 4) {
-          throw const AgentSkillImportLimitException();
+          throw const FormatException(
+            'Repository file size does not match its tree entry',
+          );
         }
         final markdown = base64.decode(encoded);
         if (markdown.length != size) {
@@ -323,7 +357,6 @@ class AgentSkillImportOrchestrator {
                   Stream<List<int>> readBytes() async* {
                     final encoded = await readEncoded(
                       entry.source,
-                      expectedSize,
                       packageClient,
                       token,
                     );
@@ -338,6 +371,10 @@ class AgentSkillImportOrchestrator {
                     size: expectedSize,
                   );
                 }
+                _log.info(
+                  'Repository skill files copied files=${writer.fileCount} '
+                  'bytes=${writer.bytesWritten}',
+                );
               } finally {
                 if (openPackageClient != null) {
                   packageClient.close(force: true);
@@ -366,25 +403,27 @@ class AgentSkillImportOrchestrator {
   }
 }
 
-Map<String, ZipFile> _archiveFiles(Uint8List bytes) {
-  if (bytes.length < 22 ||
-      bytes[0] != 0x50 ||
-      bytes[1] != 0x4b ||
-      !((bytes[2] == 3 && bytes[3] == 4) || (bytes[2] == 5 && bytes[3] == 6))) {
+Map<String, ZipFile> _archiveFiles(InputFileStream input) {
+  if (input.length < ZipDirectory.eocdSize) {
     throw const FormatException('Response is not a ZIP archive');
   }
-  final directory = ZipDirectory()..read(InputMemoryStream(bytes));
-  if (directory.fileHeaders.length > agentSkillMaxScanEntries) {
-    throw const AgentSkillImportLimitException();
+  final signature = input.readUint32();
+  if (signature != ZipFile.zipSignature &&
+      signature != ZipDirectory.eocdSignature) {
+    throw const FormatException('Response is not a ZIP archive');
+  }
+  // ZipDirectory searches from the end using the remaining stream length.
+  input.reset();
+  final directory = ZipDirectory()..read(input);
+  if (directory.filePosition < 0 ||
+      directory.fileHeaders.length != directory.totalCentralDirectoryEntries) {
+    throw const FormatException('ZIP central directory is incomplete');
   }
   final files = <String, ZipFile>{};
-  var expandedBytes = 0;
   for (final header in directory.fileHeaders) {
     final file = header.file!;
-    expandedBytes += file.uncompressedSize;
-    if (file.uncompressedSize < 0 ||
-        expandedBytes > AgentSkillImportOrchestrator.maxExpandedBytes) {
-      throw const AgentSkillImportLimitException();
+    if (header.uncompressedSize < 0) {
+      throw const FormatException('Invalid ZIP file size');
     }
     final unixMode = (header.externalFileAttributes >> 16) & 0xf000;
     if (unixMode != 0 && unixMode != 0x8000) {
@@ -428,86 +467,121 @@ Iterable<({String source, String relative})> _packagePaths(
 }
 
 List<AgentSkillImportCandidate> _scanArchive(
-  (Uint8List, String, bool, Set<String>) input,
+  (String, String, bool, Set<String>) input,
 ) {
-  final (bytes, subpath, singleFile, existingNames) = input;
-  final files = _archiveFiles(bytes);
-  final candidates = <AgentSkillImportCandidate>[];
-  final skillPaths = _skillPaths(files.keys, subpath, singleFile);
-  var previewBytes = 0;
-  for (final path in skillPaths) {
-    final file = files[path]!;
-    if (file.uncompressedSize > agentSkillMaxMarkdownBytes) {
-      _log.warning('Skipping oversized SKILL.md in repository ZIP');
-      continue;
-    }
-    previewBytes += file.uncompressedSize;
-    if (previewBytes > agentSkillMaxScanMarkdownBytes) {
-      throw const AgentSkillImportLimitException();
-    }
-    try {
-      final output = OutputMemoryStream();
-      file.decompress(_LimitedZipOutput(output, file.uncompressedSize));
-      if (output.length != file.uncompressedSize) {
-        throw const FormatException('Repository ZIP Markdown size mismatch');
-      }
-      candidates.add(
-        _candidate(
-          path,
-          utf8.decode(output.getBytes()),
-          existingNames,
-          hasScripts: agentSkillHasScripts(
-            _packagePaths(files.keys, path).map((entry) => entry.relative),
-          ),
-        ),
-      );
-    } on FormatException catch (error, stackTrace) {
-      _log.error(
-        'Invalid SKILL.md in repository ZIP',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-  if (candidates.isEmpty && skillPaths.isNotEmpty) {
-    throw const FormatException('No readable SKILL.md in the repository ZIP');
-  }
-  return candidates;
-}
-
-Future<void> _copyArchivePackage((Uint8List, String, String) input) async {
-  final (bytes, markdown, destination) = input;
-  final files = _archiveFiles(bytes);
-  final writer = AgentSkillPackageWriter(Directory(destination));
-  for (final entry in [
-    (source: markdown, relative: agentSkillMarkdownName),
-    ..._packagePaths(files.keys, markdown),
-  ]) {
-    final file = files[entry.source]!;
-    await writer.write(entry.relative, (destination, limit) async {
-      final output = OutputFileStream(destination.path);
+  final (archivePath, subpath, singleFile, existingNames) = input;
+  final archive = InputFileStream(archivePath);
+  try {
+    final files = _archiveFiles(archive);
+    final candidates = <AgentSkillImportCandidate>[];
+    final skillPaths = _skillPaths(files.keys, subpath, singleFile);
+    for (final path in skillPaths) {
       try {
-        file.decompress(_LimitedZipOutput(output, file.uncompressedSize));
-      } finally {
-        output.closeSync();
+        final output = OutputMemoryStream();
+        _decompressZipFile(files[path]!, output);
+        candidates.add(
+          _candidate(
+            path,
+            utf8.decode(output.getBytes()),
+            existingNames,
+            hasScripts: agentSkillHasScripts(
+              _packagePaths(files.keys, path).map((entry) => entry.relative),
+            ),
+          ),
+        );
+      } on FormatException catch (error, stackTrace) {
+        _log.error(
+          'Invalid SKILL.md in repository ZIP',
+          error: error,
+          stackTrace: stackTrace,
+        );
       }
-    }, size: file.uncompressedSize);
+    }
+    if (candidates.isEmpty && skillPaths.isNotEmpty) {
+      throw const FormatException('No readable SKILL.md in the repository ZIP');
+    }
+    return candidates;
+  } finally {
+    archive.closeSync();
   }
 }
 
-/// ZIP entry sizes are untrusted until the decoder finishes writing.
-class _LimitedZipOutput extends OutputStream {
-  _LimitedZipOutput(this.output, this.limit)
+Future<(int, int)> _copyArchivePackage((String, String, String) input) async {
+  final (archivePath, markdown, destination) = input;
+  final archive = InputFileStream(archivePath);
+  try {
+    final files = _archiveFiles(archive);
+    final writer = AgentSkillPackageWriter(Directory(destination));
+    for (final entry in [
+      (source: markdown, relative: agentSkillMarkdownName),
+      ..._packagePaths(files.keys, markdown),
+    ]) {
+      final file = files[entry.source]!;
+      await writer.write(entry.relative, (destination) async {
+        final output = OutputFileStream(destination.path);
+        try {
+          _decompressZipFile(file, output);
+        } finally {
+          output.closeSync();
+        }
+      }, size: file.header!.uncompressedSize);
+    }
+    return (writer.fileCount, writer.bytesWritten);
+  } finally {
+    archive.closeSync();
+  }
+}
+
+void _decompressZipFile(ZipFile file, OutputStream output) {
+  final expectedSize = file.header!.uncompressedSize;
+  final checked = _ZipEntryOutput(output, expectedSize);
+  if (file.compressionMethod == CompressionType.deflate) {
+    // archive's native decoder buffers its entire output before writing it.
+    final compressed = file.getStream(decompress: false);
+    final decoder = ZLibCodec(
+      raw: true,
+    ).decoder.startChunkedConversion(_DeflateOutputSink(checked));
+    const chunkSize = 64 * 1024;
+    while (!compressed.isEOS) {
+      final size = compressed.length < chunkSize
+          ? compressed.length
+          : chunkSize;
+      decoder.add(compressed.readBytes(size).toUint8List());
+    }
+    decoder.close();
+  } else {
+    file.decompress(checked);
+  }
+  if (checked.length != expectedSize) {
+    throw const FormatException('ZIP entry size does not match its header');
+  }
+}
+
+class _DeflateOutputSink extends ByteConversionSink {
+  _DeflateOutputSink(this.output);
+
+  final OutputStream output;
+
+  @override
+  void add(List<int> chunk) => output.writeBytes(chunk);
+
+  @override
+  void close() => output.flush();
+}
+
+/// Validates the actual output against the size declared by the ZIP entry.
+class _ZipEntryOutput extends OutputStream {
+  _ZipEntryOutput(this.output, this.expectedSize)
     : super(byteOrder: output.byteOrder);
   final OutputStream output;
-  final int limit;
+  final int expectedSize;
 
   @override
   int get length => output.length;
 
   void _check(int count) {
-    if (length + count > limit) {
-      throw const AgentSkillImportLimitException();
+    if (length + count > expectedSize) {
+      throw const FormatException('ZIP entry size does not match its header');
     }
   }
 
@@ -550,21 +624,16 @@ List<String> _skillPaths(
   String subpath,
   bool singleFile,
 ) {
-  final selected =
-      paths
-          .where(
-            (path) =>
-                p.posix.basename(path).toLowerCase() == 'skill.md' &&
-                (singleFile
-                    ? path == subpath
-                    : subpath.isEmpty || path.startsWith('$subpath/')),
-          )
-          .toList()
-        ..sort();
-  if (selected.length > agentSkillMaxCandidates) {
-    throw const AgentSkillImportLimitException();
-  }
-  return selected;
+  return paths
+      .where(
+        (path) =>
+            p.posix.basename(path).toLowerCase() == 'skill.md' &&
+            (singleFile
+                ? path == subpath
+                : subpath.isEmpty || path.startsWith('$subpath/')),
+      )
+      .toList()
+    ..sort();
 }
 
 bool _safeRepositoryPath(String path) =>

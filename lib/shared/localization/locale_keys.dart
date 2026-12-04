@@ -1146,7 +1146,6 @@ abstract final class LocaleKeys {
   static const agentSkillImportRateLimited = 'agent_skill.import_rate_limited';
   static const agentSkillImportNetworkFailed =
       'agent_skill.import_network_failed';
-  static const agentSkillImportTooLarge = 'agent_skill.import_too_large';
   static const agentSkillImportAction = 'agent_skill.import_action';
   static const agentSkillImportHint = 'agent_skill.import_hint';
   static const agentSkillImportSubtitle = 'agent_skill.import_subtitle';
@@ -1163,8 +1162,6 @@ abstract final class LocaleKeys {
   static const agentSkillImportExists = 'agent_skill.import_exists';
   static const agentSkillImportEmpty = 'agent_skill.import_empty';
   static const agentSkillImportSuccess = 'agent_skill.import_success';
-  static const agentSkillImportPackageTooLarge =
-      'agent_skill.import_package_too_large';
   static const agentSkillImportSourceUnavailable =
       'agent_skill.import_source_unavailable';
   static const agentSkillImportPackageInvalid =

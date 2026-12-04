@@ -11,8 +11,6 @@ import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 
-internal class SkillImportLimit : IOException("Skill import exceeds its size or file count limit.")
-
 internal fun isPortableSkillSegment(name: String): Boolean =
     name.isNotEmpty() && !name.startsWith('.') && !name.endsWith('.') &&
         !name.endsWith(' ') && name.none { it.code < 32 || it in "\\:<>\"|?*/" } &&
@@ -25,34 +23,13 @@ private val reservedSkillName = Regex(
 
 internal data class SkillDirectoryPolicy(
     val ignored: Set<String>,
-    val referenceExtensions: Set<String>,
     val scriptExtensions: Set<String>,
-    val packageBytes: Long,
-    val packageFiles: Int,
-    val markdownBytes: Long,
-    val scanEntries: Int,
-    val candidates: Int,
-    val scanMarkdownBytes: Long,
-    val referenceBytes: Long,
-    val totalReferenceBytes: Long,
-    val referenceCount: Int,
 ) {
     companion object {
         fun from(call: MethodCall): SkillDirectoryPolicy {
-            fun number(key: String) = requireNotNull(call.argument<Number>(key))
             return SkillDirectoryPolicy(
                 ignored = requireNotNull(call.argument<List<String>>("ignored")).toSet(),
-                referenceExtensions = requireNotNull(call.argument<List<String>>("referenceExtensions")).toSet(),
                 scriptExtensions = requireNotNull(call.argument<List<String>>("scriptExtensions")).toSet(),
-                packageBytes = number("packageBytes").toLong(),
-                packageFiles = number("packageFiles").toInt(),
-                markdownBytes = number("markdownBytes").toLong(),
-                scanEntries = number("scanEntries").toInt(),
-                candidates = number("candidates").toInt(),
-                scanMarkdownBytes = number("scanMarkdownBytes").toLong(),
-                referenceBytes = number("referenceBytes").toLong(),
-                totalReferenceBytes = number("totalReferenceBytes").toLong(),
-                referenceCount = number("referenceCount").toInt(),
             )
         }
     }
@@ -81,7 +58,7 @@ internal class SkillDirectoryImport(
             if (!seen.add(id)) continue
             val children = mutableListOf<Entry>()
             forEachChild(id) {
-                if (++visited > policy.scanEntries) throw SkillImportLimit()
+                visited++
                 children.add(it)
             }
             val hasScripts = children.any {
@@ -96,16 +73,8 @@ internal class SkillDirectoryImport(
                         directories.addLast(entry.id to path)
                     }
                 } else if (entry.name.equals("SKILL.md", ignoreCase = true)) {
-                    if (results.size >= policy.candidates) throw SkillImportLimit()
                     val output = ByteArrayOutputStream()
-                    val size = try {
-                        copy(entry.id, output, policy.markdownBytes)
-                    } catch (error: SkillImportLimit) {
-                        android.util.Log.w("RevericSkillImport", "Skipping oversized SKILL.md")
-                        continue
-                    }
-                    previewBytes += size
-                    if (previewBytes > policy.scanMarkdownBytes) throw SkillImportLimit()
+                    previewBytes += copy(entry.id, output)
                     val key = skills.size.toString()
                     skills[key] = id to entry.id
                     results.add(mapOf(
@@ -117,25 +86,28 @@ internal class SkillDirectoryImport(
                 }
             }
         }
+        android.util.Log.i(
+            "RevericSkillImport",
+            "Skill directory scanned entries=$visited candidates=${results.size} markdownBytes=$previewBytes",
+        )
         return results.sortedBy { it["path"] as String }
     }
 
     fun copyPackage(key: String, destination: File) {
         val (parentId, markdownId) = skills[key] ?: throw IOException("Skill candidate is unavailable.")
-        val counts = PackageCounts()
+        val writer = PackageWriter(destination)
         var foundMarkdown = false
         val directories = ArrayDeque<Pair<String, String>>()
         forEachChild(parentId) { entry ->
-            if (++counts.scanned > policy.scanEntries) throw SkillImportLimit()
             if (entry.isDirectory) {
                 directories.addLast(entry.id to entry.name)
             } else if (entry.name.equals("SKILL.md", ignoreCase = true)) {
                 if (entry.id == markdownId) {
-                    counts.write(entry.id, "SKILL.md", destination)
+                    writer.write(entry.id, "SKILL.md")
                     foundMarkdown = true
                 }
             } else {
-                counts.write(entry.id, entry.name, destination)
+                writer.write(entry.id, entry.name)
             }
         }
         if (!foundMarkdown) throw IOException("SKILL.md is no longer available.")
@@ -145,48 +117,40 @@ internal class SkillDirectoryImport(
             val (id, prefix) = directories.removeLast()
             if (!visited.add(id)) throw IOException("Invalid skill provider directory tree.")
             forEachChild(id) { entry ->
-                if (++counts.scanned > policy.scanEntries) throw SkillImportLimit()
                 val path = "$prefix/${entry.name}"
                 if (entry.isDirectory) {
                     directories.addLast(entry.id to path)
                 } else {
-                    counts.write(entry.id, path, destination)
+                    writer.write(entry.id, path)
                 }
             }
         }
+        android.util.Log.i(
+            "RevericSkillImport",
+            "Skill package copied files=${writer.fileCount} bytes=${writer.bytesWritten}",
+        )
     }
 
-    private inner class PackageCounts {
+    private inner class PackageWriter(private val destination: File) {
         private val paths = mutableSetOf<String>()
-        private var bytes = 0L
-        private var referenceCount = 0
-        private var referenceBytes = 0L
-        var scanned = 0
+        val fileCount get() = paths.size
+        var bytesWritten = 0L
+            private set
 
-        fun write(id: String, path: String, destination: File) {
+        fun write(id: String, path: String) {
             if (!paths.add(path.lowercase(Locale.ROOT))) {
                 throw IOException("Conflicting paths in skill package.")
-            }
-            if (paths.size > policy.packageFiles) throw SkillImportLimit()
-            var limit = policy.packageBytes - bytes
-            val reference = path.startsWith("references/") && extensionOf(path) in policy.referenceExtensions
-            if (path == "SKILL.md") limit = minOf(limit, policy.markdownBytes)
-            if (reference) {
-                if (++referenceCount > policy.referenceCount) throw SkillImportLimit()
-                limit = minOf(limit, policy.referenceBytes, policy.totalReferenceBytes - referenceBytes)
             }
             val file = File(destination, path)
             if (!file.parentFile!!.isDirectory && !file.parentFile!!.mkdirs()) {
                 throw IOException("Unable to create skill package directory.")
             }
             if (!file.createNewFile()) throw IOException("Conflicting paths in skill package.")
-            val size = file.outputStream().use { copy(id, it, limit) }
-            bytes += size
-            if (reference) referenceBytes += size
+            bytesWritten += file.outputStream().use { copy(id, it) }
         }
     }
 
-    private fun copy(id: String, output: OutputStream, limit: Long): Long {
+    private fun copy(id: String, output: OutputStream): Long {
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val input = resolver.openInputStream(uri) ?: throw IOException("Unable to read selected skill file.")
         return input.use {
@@ -197,7 +161,6 @@ internal class SkillDirectoryImport(
                 val count = it.read(buffer)
                 if (count == -1) break
                 bytes += count
-                if (bytes > limit) throw SkillImportLimit()
                 output.write(buffer, 0, count)
             }
             bytes

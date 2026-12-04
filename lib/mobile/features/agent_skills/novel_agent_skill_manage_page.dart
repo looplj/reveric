@@ -776,39 +776,34 @@ class _NovelAgentSkillEditPage extends HookConsumerWidget {
         const SizedBox(height: RevericSpacing.x2l),
         AgentEditField(
           label: context.t(LocaleKeys.agentSkillReferences),
-          trailing: references.value.length < AgentSkillReferences.maxCount
-              ? InkWell(
-                  onTap: addReference,
-                  borderRadius: BorderRadius.circular(RevericRadius.pill),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: RevericSpacing.sm,
-                      vertical: RevericSpacing.xxs,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RevericIcon(
-                          RevericIcons.add,
-                          size: 14,
+          trailing: InkWell(
+            onTap: addReference,
+            borderRadius: BorderRadius.circular(RevericRadius.pill),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RevericSpacing.sm,
+                vertical: RevericSpacing.xxs,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RevericIcon(
+                    RevericIcons.add,
+                    size: 14,
+                    color: RevericTheme.colorsOf(context).accentWarm,
+                  ),
+                  const SizedBox(width: RevericSpacing.xxs),
+                  Text(
+                    context.t(LocaleKeys.agentSkillReferencesAdd),
+                    style: RevericTheme.typographyOf(context).uiSmallSemibold
+                        .copyWith(
                           color: RevericTheme.colorsOf(context).accentWarm,
                         ),
-                        const SizedBox(width: RevericSpacing.xxs),
-                        Text(
-                          context.t(LocaleKeys.agentSkillReferencesAdd),
-                          style: RevericTheme.typographyOf(context)
-                              .uiSmallSemibold
-                              .copyWith(
-                                color: RevericTheme.colorsOf(
-                                  context,
-                                ).accentWarm,
-                              ),
-                        ),
-                      ],
-                    ),
                   ),
-                )
-              : null,
+                ],
+              ),
+            ),
+          ),
           child: _MobileReferenceList(
             references: references.value,
             onOpen: openReference,

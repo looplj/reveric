@@ -410,8 +410,7 @@ class MainActivity : FlutterActivity() {
         android.util.Log.w("RevericSkillImport", "Skill directory operation failed", error)
         Handler(Looper.getMainLooper()).post {
             skillTransferRunning = false
-            val code = if (error is SkillImportLimit) "skill_package_too_large" else "skill_package_unavailable"
-            result.error(code, error.message, null)
+            result.error("skill_package_unavailable", error.message, null)
         }
     }
 

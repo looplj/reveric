@@ -16,6 +16,7 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/novel_agent_skill.dart';
 import '../../../shared/providers/novel_agent_skill_providers.dart';
+import '../../../shared/services/agent_skill_import_orchestrator.dart';
 import '../../../shared/services/agent_skill_transfer.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/agent_skill_import_dialog.dart';
@@ -33,6 +34,7 @@ Future<void> importMobileAgentSkills(
       ref.read(installedAgentSkillsProvider).value ??
       const <NovelAgentSkillModel>[];
   const transfer = AgentSkillTransferService();
+  final repositoryImport = AgentSkillImportOrchestrator();
   AndroidSafSkillDirectory? androidDirectory;
   var importClosed = false;
   try {
@@ -45,6 +47,7 @@ Future<void> importMobileAgentSkills(
         ),
         child: AgentSkillImportSourceForm(
           initialUrl: initialUrl,
+          repositoryImport: repositoryImport,
           existingNames: existing.map((skill) => skill.name.trim()).toSet(),
           pickDirectory: !agentSkillSupportsDirectoryImport()
               ? null
@@ -152,6 +155,7 @@ Future<void> importMobileAgentSkills(
     }
   } finally {
     importClosed = true;
+    await repositoryImport.close();
     try {
       await androidDirectory?.close();
     } on PlatformException catch (error, stackTrace) {

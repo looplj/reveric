@@ -724,13 +724,6 @@ class AgentSkillFileStore {
             .join('/');
         if (entity is File &&
             AgentSkillReferences.isValidRelativePath(relative)) {
-          if (await entity.length() > AgentSkillReferences.maxContentBytes ||
-              references.length == AgentSkillReferences.maxCount) {
-            throw FormatException(
-              'Installed skill references exceed file limits',
-              metadata.id,
-            );
-          }
           references.add(
             AgentSkillReferenceFile(
               path: relative,
