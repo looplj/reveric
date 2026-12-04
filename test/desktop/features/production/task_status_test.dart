@@ -1,8 +1,11 @@
-// 职责: 验证后台错误在画布和分镜表共同展示、关闭后跨挂载保留，以及重试后重新提醒。
+// 职责: 验证制作节点的生成状态和失败提醒，以及历史中的总耗时。
 // 关联文件:
 //   lib/desktop/features/production/task_status.dart
+//   lib/desktop/features/production/history.dart
 //   lib/shared/services/storyboard/service.dart
 //   lib/shared/services/production/image_service.dart
+import 'dart:io';
+
 import 'package:reveric/shared/models/generation/task.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -10,6 +13,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reveric/desktop/features/production/history.dart';
 import 'package:reveric/desktop/features/production/task_status.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -17,31 +22,37 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/audio/request.dart';
+import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/library_service.dart';
+import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
-Widget wrap(Widget child) => EasyLocalization(
-  supportedLocales: const [Locale('en')],
-  path: 'assets/translations',
-  assetLoader: const MergingAssetLoader(),
-  startLocale: const Locale('en'),
-  fallbackLocale: const Locale('en'),
-  child: Builder(
-    builder: (context) => MaterialApp(
-      localizationsDelegates: context.revericLocalizationDelegates,
-      supportedLocales: context.supportedLocales,
-      locale: context.locale,
-      theme: RevericThemeData.reveric.toThemeData(),
-      home: RevericTheme(
-        data: RevericThemeData.reveric,
-        child: Scaffold(body: child),
+Widget wrap(Widget child, {Locale locale = const Locale('en')}) =>
+    EasyLocalization(
+      key: ValueKey(locale),
+      supportedLocales: [locale],
+      path: 'assets/translations',
+      assetLoader: const MergingAssetLoader(),
+      startLocale: locale,
+      fallbackLocale: locale,
+      child: Builder(
+        builder: (context) => MaterialApp(
+          localizationsDelegates: context.revericLocalizationDelegates,
+          supportedLocales: context.supportedLocales,
+          locale: context.locale,
+          theme: RevericThemeData.reveric.toThemeData(),
+          home: RevericTheme(
+            data: RevericThemeData.reveric,
+            child: Scaffold(body: child),
+          ),
+        ),
       ),
-    ),
-  ),
-);
+    );
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -69,6 +80,7 @@ void main() {
             ),
           );
       await adopt('draft-asset');
+      final startedAt = DateTime.now().subtract(const Duration(hours: 2));
       for (final id in ['draft', 'hd']) {
         await appDb
             .into(appDb.generationTasks)
@@ -88,6 +100,7 @@ void main() {
                 draft: Value(id == 'draft'),
                 draftTaskId: Value(id == 'hd' ? 'draft' : null),
                 resultAssetId: Value(id == 'draft' ? 'draft-asset' : null),
+                createdAt: Value(startedAt),
                 requestJson: VideoGenerationRequest(
                   VideoRequest(
                     modelId: 'bytedance/seedance-2.5',
@@ -122,15 +135,19 @@ void main() {
       await (appDb.update(
         appDb.generationTasks,
       )..where((t) => t.id.equals('hd'))).write(
-        const app.GenerationTasksCompanion(
-          status: Value(GenerationTaskStatus.completed),
-          resultAssetId: Value('hd-asset'),
+        app.GenerationTasksCompanion(
+          status: const Value(GenerationTaskStatus.completed),
+          resultAssetId: const Value('hd-asset'),
+          completedAt: Value(
+            startedAt.add(const Duration(hours: 1, minutes: 2, seconds: 7)),
+          ),
         ),
       );
       await adopt('hd-asset');
       await tester.pumpAndSettle();
       expect(find.text('Sample'), findsNothing);
       expect(find.text('Final in progress'), findsNothing);
+      expect(find.textContaining('Elapsed '), findsNothing);
       await adopt('draft-asset');
       await tester.pumpAndSettle();
       expect(find.text('Sample'), findsNWidgets(2));
@@ -138,6 +155,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Sample'), findsNothing);
       expect(tester.takeException(), isNull);
+
+      final node = await shots.ensureClipNode(clip.id);
+      final service = ProductionCanvasService(
+        shots,
+        MediaLibraryService(
+          appDb,
+          MediaService(FfmpegRunner()),
+          Directory.systemTemp,
+        ),
+        'work',
+      );
+      await tester.pumpWidget(
+        wrap(
+          ProviderScope(
+            child: ProductionHistory(
+              service: service,
+              node: node,
+              onUpload: () {},
+              onPick: () {},
+              onAdopted: () {},
+            ),
+          ),
+          locale: const Locale('zh', 'CN'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ProductionResultRow), findsNWidgets(2));
+      expect(find.textContaining('耗时 '), findsOneWidget);
+      expect(find.text('耗时 1 时 2 分 7 秒'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('耗时 1 时 2 分 7 秒'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await appDb.close();
@@ -145,73 +193,137 @@ void main() {
     },
   );
 
-  testWidgets('every in-flight stage reads as generating', (tester) async {
-    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-    final appDb = app.AppDatabase.forTest(NativeDatabase.memory());
-    final shots = StoryboardService(db);
-    final episode = (await ScreenplayService(
-      db,
-    ).createInitialStructure()).episodeId;
-    final clip = await shots.createVideo(episode);
-    await appDb
-        .into(appDb.generationTasks)
-        .insert(
-          app.GenerationTasksCompanion.insert(
-            id: 'task',
-            novelId: 'work',
-            sourceType: 'production_clip',
-            sourceId: clip.id,
-            providerId: 'p',
-            providerType: 'doubao',
-            modelId: 'm',
-            kind: GenerationKind.video,
-            status: GenerationTaskStatus.uploading,
-            requestJson: VideoGenerationRequest(
-              const VideoRequest(
-                modelId: 'm',
-                prompt: 'prompt',
-                mode: VideoMode.text,
-                resolution: '720p',
-                ratio: '9:16',
-              ),
-              inputs: [],
-            ),
-          ),
-        );
-    await tester.pumpWidget(
-      wrap(
-        Column(
-          children: [
-            for (final floating in [false, true])
-              ProductionTaskStatus(
-                shots: shots,
-                database: appDb,
-                novelId: 'work',
-                clipId: clip.id,
-                floating: floating,
-              ),
-          ],
-        ),
+  for (final request in [
+    VideoGenerationRequest(
+      const VideoRequest(
+        modelId: 'm',
+        prompt: 'prompt',
+        mode: VideoMode.text,
+        resolution: '720p',
+        ratio: '9:16',
       ),
-    );
-    for (final status in [
-      GenerationTaskStatus.uploading,
-      GenerationTaskStatus.submitting,
-      GenerationTaskStatus.running,
-      GenerationTaskStatus.saving,
-    ]) {
-      await (appDb.update(appDb.generationTasks)
-            ..where((t) => t.id.equals('task')))
-          .write(app.GenerationTasksCompanion(status: Value(status)));
+    ),
+    ImageGenerationRequest(
+      ProductionImageRequest(
+        providerId: 'p',
+        modelId: 'm',
+        originalPrompt: 'prompt',
+        prompt: 'prompt',
+        ratio: '1:1',
+        resolution: '1K',
+        size: null,
+      ),
+    ),
+    AudioGenerationRequest(
+      AudioRequest(
+        providerId: 'p',
+        modelId: 'm',
+        originalPrompt: 'prompt',
+        prompt: 'prompt',
+      ),
+    ),
+  ]) {
+    final kind = request.kind;
+    testWidgets('the canvas times ${kind.name} generation through saving', (
+      tester,
+    ) async {
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final appDb = app.AppDatabase.forTest(NativeDatabase.memory());
+      final shots = StoryboardService(db);
+      final episode = (await ScreenplayService(
+        db,
+      ).createInitialStructure()).episodeId;
+      final clip = switch (kind) {
+        GenerationKind.image => await shots.createImage(episode),
+        GenerationKind.audio => await shots.createAudio(episode),
+        _ => await shots.createVideo(episode),
+      };
+      final startedAt = DateTime.now().subtract(const Duration(minutes: 2));
+      await appDb
+          .into(appDb.generationTasks)
+          .insert(
+            app.GenerationTasksCompanion.insert(
+              id: 'task',
+              novelId: 'work',
+              sourceType: 'production_clip',
+              sourceId: clip.id,
+              providerId: 'p',
+              providerType: 'doubao',
+              modelId: request.modelId,
+              kind: kind,
+              status: GenerationTaskStatus.prepared,
+              createdAt: Value(startedAt),
+              requestJson: request,
+            ),
+          );
+      await tester.pumpWidget(
+        wrap(
+          Column(
+            children: [
+              for (final floating in [false, true])
+                ProductionTaskStatus(
+                  shots: shots,
+                  database: appDb,
+                  novelId: 'work',
+                  clipId: clip.id,
+                  floating: floating,
+                ),
+            ],
+          ),
+        ),
+      );
+      final elapsed = find.textContaining(RegExp(r'^Elapsed 0 h \d+ m \d+ s$'));
+      for (final status in [
+        if (kind == GenerationKind.video) ...[
+          GenerationTaskStatus.uploading,
+          GenerationTaskStatus.submitting,
+        ],
+        GenerationTaskStatus.running,
+        GenerationTaskStatus.saving,
+      ]) {
+        await (appDb.update(appDb.generationTasks)
+              ..where((t) => t.id.equals('task')))
+            .write(app.GenerationTasksCompanion(status: Value(status)));
+        await tester.pumpAndSettle();
+        expect(find.text('Generating'), findsNWidgets(2), reason: status.name);
+        expect(elapsed, findsOneWidget, reason: status.name);
+      }
+      if (kind == GenerationKind.video) {
+        final previousElapsed = tester.widget<Text>(elapsed).data;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(seconds: 1)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.widget<Text>(elapsed).data, isNot(previousElapsed));
+      }
+      await (appDb.update(
+        appDb.generationTasks,
+      )..where((t) => t.id.equals('task'))).write(
+        app.GenerationTasksCompanion(
+          status: const Value(GenerationTaskStatus.completed),
+          completedAt: Value(
+            startedAt.add(const Duration(minutes: 2, seconds: 7)),
+          ),
+          resultAssetId: const Value('result'),
+        ),
+      );
+      await (db.update(
+        db.productionClips,
+      )..where((t) => t.id.equals(clip.id))).write(
+        const ProductionClipsCompanion(
+          adoptedAssetId: Value('result'),
+          lastAppliedGenerationTaskId: Value('task'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Generating'), findsNWidgets(2), reason: status.name);
-    }
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
-    await appDb.close();
-    await db.close();
-  });
+      expect(find.textContaining('Elapsed '), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await appDb.close();
+      await db.close();
+    });
+  }
 
   for (final kind in ['image', 'video']) {
     testWidgets(

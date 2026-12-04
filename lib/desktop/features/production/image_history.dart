@@ -77,7 +77,6 @@ class ProductionImageHistory extends HookConsumerWidget {
           Builder(
             builder: (context) {
               final run = list[i];
-              final result = run.resultAssetId;
               final inUse =
                   canAdoptProductionTask(run) &&
                   run.resultAssetIds.contains(selected);
@@ -91,7 +90,7 @@ class ProductionImageHistory extends HookConsumerWidget {
                   : null;
               final row = ProductionResultRow(
                 service: service,
-                assetId: result,
+                task: run,
                 failed: failed,
                 run: list.length - i,
                 status: refetch != null ? run.errorCode! : run.status.name,

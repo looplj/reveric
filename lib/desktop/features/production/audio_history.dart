@@ -84,7 +84,7 @@ class ProductionAudioHistory extends HookConsumerWidget {
               ].contains(run.status.name);
               return ProductionResultRow(
                 service: service,
-                assetId: result,
+                task: run,
                 failed: failed,
                 run: list.length - i,
                 status: run.status.name,

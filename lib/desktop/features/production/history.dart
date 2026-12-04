@@ -29,6 +29,7 @@ import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/services/ai/video/draft.dart';
 import '../../../shared/services/ai/video/task_service.dart';
 import '../../../shared/theme/theme.dart';
+import 'elapsed_time.dart' show productionElapsedLabel;
 import 'node_card.dart' show ProductionAssetThumb;
 import 'popover.dart';
 import 'support.dart';
@@ -163,7 +164,7 @@ class ProductionHistory extends HookConsumerWidget {
                   status == GenerationTaskStatus.reconciliation_required;
               return ProductionResultRow(
                 service: service,
-                assetId: result,
+                task: task,
                 failed: failed,
                 run: list.length - i,
                 status: status.name,
@@ -408,7 +409,7 @@ class ProductionResultRow extends StatelessWidget {
   const ProductionResultRow({
     super.key,
     required this.service,
-    required this.assetId,
+    required this.task,
     required this.failed,
     required this.run,
     required this.status,
@@ -421,7 +422,7 @@ class ProductionResultRow extends StatelessWidget {
     this.tag,
   });
   final ProductionCanvasService service;
-  final String? assetId;
+  final GenerationTask task;
   final bool failed;
   final int run;
 
@@ -440,9 +441,15 @@ class ProductionResultRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final completedAt = task.completedAt;
+    final metaStyle = typo.uiTiny.copyWith(color: colors.textMuted);
     return _RowFrame(
       inUse: inUse,
-      thumb: _ResultThumb(service: service, assetId: assetId, failed: failed),
+      thumb: _ResultThumb(
+        service: service,
+        assetId: task.resultAssetId,
+        failed: failed,
+      ),
       lines: [
         Text.rich(
           TextSpan(
@@ -487,8 +494,19 @@ class ProductionResultRow extends StatelessWidget {
           meta,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: typo.uiTiny.copyWith(color: colors.textMuted),
+          style: metaStyle,
         ),
+        if (task.status == GenerationTaskStatus.completed &&
+            completedAt != null)
+          Text(
+            productionElapsedLabel(
+              context,
+              completedAt.difference(task.createdAt),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: metaStyle,
+          ),
         if (note != null)
           Text(note!, style: typo.uiTiny.copyWith(color: colors.textMuted)),
         if (error != null && error!.isNotEmpty)

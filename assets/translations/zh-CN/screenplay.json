@@ -253,6 +253,7 @@
   "screenplay.production.videoFile": "视频文件",
   "screenplay.production.empty": "新建分镜或视频，开始制作。",
   "screenplay.production.resultPending": "结果已保存，等待应用到分镜",
+  "screenplay.production.generationElapsed": "耗时 {hours} 时 {minutes} 分 {seconds} 秒",
   "screenplay.production.middleFrameReference": "中间帧参考",
   "screenplay.production.middleFrameReferenceNumber": "中间帧参考 {n}",
   "screenplay.production.middleFrame": "中间帧",

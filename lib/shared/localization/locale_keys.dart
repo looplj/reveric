@@ -699,6 +699,8 @@ abstract final class LocaleKeys {
   static const productionVideoFile = 'screenplay.production.videoFile';
   static const productionEmpty = 'screenplay.production.empty';
   static const productionResultPending = 'screenplay.production.resultPending';
+  static const productionGenerationElapsed =
+      'screenplay.production.generationElapsed';
   static const productionMiddleFrame = 'screenplay.production.middleFrame';
   static const productionMiddleFrameReference =
       'screenplay.production.middleFrameReference';

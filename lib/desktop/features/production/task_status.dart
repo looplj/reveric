@@ -20,6 +20,7 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/services/storyboard/service.dart';
 import '../../../shared/theme/canvas_colors.dart';
 import '../../../shared/theme/theme.dart';
+import 'elapsed_time.dart';
 import 'support.dart';
 
 typedef _TaskFeedback = ({
@@ -28,6 +29,7 @@ typedef _TaskFeedback = ({
   String? errorCode,
   String? error,
   bool resultReady,
+  DateTime createdAt,
   bool pendingAudioPrediction,
   bool adoptedDraft,
   bool completingDraft,
@@ -76,7 +78,7 @@ class ProductionTaskStatus extends HookWidget {
   final bool compact;
 
   /// 画布节点用：铺满画面，不写「已采用 / 未采用」。生成中盖住整个画面，
-  /// 其余任务反馈在左下角显示成一枚浮签。
+  /// 其余任务反馈显示成画面角落的浮签。
   final bool floating;
 
   @override
@@ -113,6 +115,7 @@ class ProductionTaskStatus extends HookWidget {
                         errorCode: task.errorCode,
                         error: task.errorMessage,
                         resultReady: task.resultAssetId != null,
+                        createdAt: task.createdAt,
                         pendingAudioPrediction:
                             task.kind == app.GenerationKind.audio &&
                             task.providerTaskId != null &&
@@ -243,6 +246,15 @@ class ProductionTaskStatus extends HookWidget {
       return _GeneratingCover(
         label: label,
         note: adoptedDraft ? context.t(LocaleKeys.productionDraftLabel) : null,
+        startedAt:
+            const {
+              'uploading',
+              'submitting',
+              'running',
+              'saving',
+            }.contains(task.status)
+            ? task.createdAt
+            : null,
       );
     }
     final row = Row(
@@ -377,8 +389,9 @@ class ProductionTaskStatus extends HookWidget {
 /// 生成中盖住整个画面：比角落浮签醒目，也挡住生成期间不该点的上传入口。
 /// 画布上可能同时有很多节点在生成，用静态图标，不给每个节点挂循环动画。
 class _GeneratingCover extends StatelessWidget {
-  const _GeneratingCover({required this.label, this.note});
+  const _GeneratingCover({required this.label, this.note, this.startedAt});
   final String label;
+  final DateTime? startedAt;
 
   /// 画面当前仍是已采用的样片时，在下方注明。
   final String? note;
@@ -404,6 +417,7 @@ class _GeneratingCover extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: typo.uiSmallSemibold.copyWith(color: colors.accent),
             ),
+            if (startedAt != null) ProductionElapsedTime(startedAt: startedAt!),
             if (note != null)
               Text(
                 note!,

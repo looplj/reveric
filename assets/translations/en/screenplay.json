@@ -253,6 +253,7 @@
   "screenplay.production.videoFile": "Video file",
   "screenplay.production.empty": "Create a segment or video to begin.",
   "screenplay.production.resultPending": "Result saved; waiting to apply",
+  "screenplay.production.generationElapsed": "Elapsed {hours} h {minutes} m {seconds} s",
   "screenplay.production.middleFrameReference": "Middle-frame reference",
   "screenplay.production.middleFrameReferenceNumber": "Middle ref. {n}",
   "screenplay.production.middleFrame": "Middle frame",
