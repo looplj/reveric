@@ -66,13 +66,16 @@ void main() {
     },
   );
 
-  test('Gemini 4 shares limits and modalities while Hydrogen adds xhigh', () {
+  test('Gemini 4 shares limits and modalities while Hydrogen and Neon add xhigh', () {
     final matcher = ModelCatalogMatcher(modelsCatalog);
     final carbon = matcher.lookup('gemini-4-carbon')!;
+    final hydrogen = matcher.lookup('gemini-4-hydrogen')!;
     expect(matcher.lookup('google/gemini-4-argon-preview:free'), same(carbon));
+    expect(matcher.lookup('google/gemini-4-neon-preview:free'), same(hydrogen));
     for (final id in [
       'gemini-4-hydrogen',
       'GOOGLE/GEMINI-4-HYDROGEN-PREVIEW:free',
+      'gemini-4-neon',
     ]) {
       final hydrogen = matcher.lookup(id)!;
       expect(hydrogen.limit, same(carbon.limit));
@@ -97,7 +100,7 @@ void main() {
     expect(lookupCatalogReasoningEfforts('gemini-4-unknown'), isNull);
     expect(
       aiProviderBuiltinDefaults.firstWhere((p) => p.id == 'gemini').models,
-      contains('gemini-4-hydrogen'),
+      containsAll(['gemini-4-hydrogen', 'gemini-4-neon']),
     );
   });
 
@@ -209,6 +212,7 @@ void main() {
         'claude-opus-4-6',
         'claude-haiku-4-5-20251001',
         'gemini-4-carbon',
+        'gemini-4-neon',
         'gemini-4-argon',
         'gemini-flash-latest',
         'qwen3.8-max',
@@ -564,6 +568,7 @@ void main() {
         ['low', 'medium', 'high', 'xhigh', 'max'],
       ),
       ('gemini-4-carbon', 1000000, 64000, ['low', 'medium', 'high']),
+      ('gemini-4-neon', 1000000, 64000, ['low', 'medium', 'high', 'xhigh']),
       ('gemini-4-argon-preview', 1000000, 64000, ['low', 'medium', 'high']),
     ];
     for (final (id, context, output, efforts) in cases) {

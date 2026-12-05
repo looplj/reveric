@@ -337,8 +337,9 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
     limit: _gemini4Limit,
   ),
   // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen
+  // Neon 与 Hydrogen 思考档位相同，都包含 xhigh。
   'gemini-4-hydrogen': ModelCatalogEntry(
-    matches: ['gemini-4-hydrogen-*'],
+    matches: ['gemini-4-hydrogen-*', 'gemini-4-neon', 'gemini-4-neon-*'],
     modalities: _geminiInputModalities,
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
     useThinkingLevel: true,

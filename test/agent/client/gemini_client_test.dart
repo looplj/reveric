@@ -188,6 +188,7 @@ void main() {
     for (final streaming in [false, true]) {
       for (final (model, effort, budget, wire) in [
         ('gemini-4-hydrogen', 'xhigh', null, 'XHIGH'),
+        ('gemini-4-neon', 'xhigh', null, 'XHIGH'),
         ('google/gemini-4-hydrogen-preview', 'medium', null, 'MEDIUM'),
         ('gemini-4-carbon', 'low', null, 'LOW'),
         ('gemini-4-argon', 'high', null, 'HIGH'),
