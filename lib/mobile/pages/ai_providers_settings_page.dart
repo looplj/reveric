@@ -1,4 +1,4 @@
-// 职责: 移动端 AI Provider 设置页 — 从模型选择弹窗「添加模型」或 AI 未配置提示进入，复用 shared AiProvidersSection。
+// 职责: 移动端 AI Provider 设置页 — 从模型选择弹窗「添加模型」或未配置聊天模型的提示进入，复用 shared AiProvidersSection。
 // 关联文件:
 //   lib/shared/widgets/settings/ai_providers_section.dart
 //   lib/mobile/widgets/model_effort_sheet.dart

@@ -1077,6 +1077,10 @@ class AiModelOption {
   bool get supportsImageInput => lookupCatalogImageInput(model);
   final String providerId;
   final String providerDisplayName;
+
+  /// 渠道类型（如 `api88`、`deepseek`），品牌 logo 按它查找。
+  /// 自定义渠道的 [providerId] 是实例 id（`prv…`），和类型不是同一个值。
+  final String? providerType;
   final String model;
   final String? modelDisplayName;
   final AiModelKind kind;
@@ -1089,6 +1093,7 @@ class AiModelOption {
   const AiModelOption({
     required this.providerId,
     required this.providerDisplayName,
+    this.providerType,
     required this.model,
     required this.kind,
     this.modelDisplayName,
@@ -1363,6 +1368,7 @@ class AiSettings {
           AiModelOption(
             providerId: config.id,
             providerDisplayName: config.displayName,
+            providerType: config.type,
             model: model,
             modelDisplayName: pluginModel?.name?.resolve(
               modelNameLocale ?? const Locale('zh', 'CN'),

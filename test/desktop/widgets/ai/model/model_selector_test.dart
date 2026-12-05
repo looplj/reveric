@@ -1,4 +1,4 @@
-// 职责: 测试统一 ModelSelector 的 compact / field 两种形态：闭合态展示、菜单展开、选中与未设置回调、effort flyout 选择
+// 职责: 测试统一 ModelSelector 的 compact / field 两种形态：闭合态展示、菜单展开、选中与未设置回调、左侧服务商筛选、右侧推理强度栏选择
 // 关联文件:
 //   lib/desktop/widgets/ai/model/model_selector.dart
 //   lib/shared/models/ai_provider.dart
@@ -9,12 +9,14 @@
 //   .agents/rules/design-system.md
 
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/ai/model/model_selector.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/widgets/settings/provider_logo.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
@@ -39,6 +41,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+
+  setUp(rootBundle.clear);
 
   testWidgets(
     'compact: shows configured display name and selecting fires onSelect',
@@ -74,6 +78,301 @@ void main() {
 
       expect(picked?.id, 'deepseek::deepseek-chat');
     },
+  );
+
+  testWidgets(
+    'compact: picking a model keeps the menu open for the effort column',
+    (tester) async {
+      const reasoner = AiModelOption(
+        providerId: 'deepseek',
+        providerDisplayName: 'DeepSeek',
+        model: 'deepseek-reasoner',
+        kind: AiModelKind.chat,
+        reasoningEfforts: ['low', 'medium', 'high'],
+      );
+      AiModelOption? picked;
+      (AiModelOption, String)? pickedEffort;
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => ModelSelector.compact(
+              colors: RevericTheme.colorsOf(context),
+              typo: RevericTheme.typographyOf(context),
+              modelName: 'MiMo V2.5',
+              resolvedId: 'custom::mimo-v2.5',
+              availableModels: [_models.first, reasoner],
+              showAddModel: false,
+              onSelect: (option) => picked = option,
+              onSelectWithEffort: (option, effort) =>
+                  pickedEffort = (option, effort),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('MiMo V2.5'));
+      await tester.pumpAndSettle();
+      // 当前模型不支持推理档位：右栏只有提示，没有档位可点。
+      // 右栏标题不重复模型名：触发器和模型行各一处。
+      expect(find.text('Low'), findsNothing);
+      expect(find.text('MiMo V2.5'), findsNWidgets(2));
+
+      await tester.tap(find.text('deepseek-reasoner'));
+      await tester.pumpAndSettle();
+
+      // 选中模型立即回调，但菜单不关，右栏换成该模型的档位。
+      // 模型名只留在列表行，右栏不再重复。
+      expect(picked?.id, reasoner.id);
+      expect(find.text('deepseek-reasoner'), findsOneWidget);
+      expect(find.text('Low'), findsOneWidget);
+      expect(find.text('High'), findsOneWidget);
+
+      await tester.tap(find.text('High'));
+      await tester.pumpAndSettle();
+
+      expect(pickedEffort?.$1.id, reasoner.id);
+      expect(pickedEffort?.$2, 'high');
+      expect(find.text('deepseek-reasoner'), findsNothing);
+    },
+  );
+
+  testWidgets('compact: tapping the current model keeps its effort', (
+    tester,
+  ) async {
+    const reasoner = AiModelOption(
+      providerId: 'deepseek',
+      providerDisplayName: 'DeepSeek',
+      model: 'deepseek-reasoner',
+      kind: AiModelKind.chat,
+      reasoningEfforts: ['low', 'medium', 'high'],
+    );
+    var effort = 'high';
+    var selectCount = 0;
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => ModelSelector.compact(
+            colors: RevericTheme.colorsOf(context),
+            typo: RevericTheme.typographyOf(context),
+            modelName: reasoner.model,
+            resolvedId: reasoner.id,
+            availableModels: [reasoner],
+            showAddModel: false,
+            selectedEffort: effort,
+            onSelect: (option) {
+              selectCount++;
+              setState(() => effort = option.defaultReasoningEffort!);
+            },
+            onSelectWithEffort: (option, next) => setState(() => effort = next),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('deepseek-reasoner'));
+    await tester.pumpAndSettle();
+    // 模型名在触发器和菜单行各一处，点行而不是再点触发器。
+    await tester.tap(find.text('deepseek-reasoner').last);
+    await tester.pumpAndSettle();
+
+    expect(selectCount, 0);
+    expect(effort, 'high');
+    expect(
+      find.descendant(
+        of: find.byType(ModelSelector),
+        matching: find.text('High'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ModelSelector),
+        matching: find.text('Medium'),
+      ),
+      findsNothing,
+    );
+    expect(find.text('Low'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(InkWell, 'High'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is RevericIcon &&
+              widget.assetPath == RevericIcons.check_rounded,
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('compact: provider rail filters the model list', (tester) async {
+    await tester.pumpWidget(
+      _wrap(
+        Builder(
+          builder: (context) => ModelSelector.compact(
+            colors: RevericTheme.colorsOf(context),
+            typo: RevericTheme.typographyOf(context),
+            modelName: 'MiMo V2.5',
+            resolvedId: 'custom::mimo-v2.5',
+            availableModels: _models,
+            showAddModel: false,
+            onSelect: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MiMo V2.5'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('DeepSeek'));
+    await tester.pumpAndSettle();
+    expect(find.text('deepseek-chat'), findsOneWidget);
+    // 闭合态触发器也显示 MiMo V2.5，菜单里的那行被筛掉后只剩一处。
+    expect(find.text('MiMo V2.5'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('All'));
+    await tester.pumpAndSettle();
+    expect(find.text('MiMo V2.5'), findsNWidgets(2));
+  });
+
+  testWidgets(
+    'compact: effort column hides when the selected model is filtered out',
+    (tester) async {
+      const reasoner = AiModelOption(
+        providerId: 'deepseek',
+        providerDisplayName: 'DeepSeek',
+        model: 'deepseek-reasoner',
+        kind: AiModelKind.chat,
+        reasoningEfforts: ['low', 'medium', 'high'],
+      );
+      (AiModelOption, String)? pickedEffort;
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => ModelSelector.compact(
+              colors: RevericTheme.colorsOf(context),
+              typo: RevericTheme.typographyOf(context),
+              modelName: reasoner.model,
+              resolvedId: reasoner.id,
+              availableModels: [_models.first, reasoner],
+              showAddModel: false,
+              selectedEffort: 'high',
+              onSelect: (_) {},
+              onSelectWithEffort: (option, effort) =>
+                  pickedEffort = (option, effort),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(reasoner.model));
+      await tester.pumpAndSettle();
+      expect(find.text('Low'), findsOneWidget);
+      // 触发器药丸和右栏各一处。
+      expect(find.text('High'), findsNWidgets(2));
+
+      await tester.tap(find.byTooltip('Custom'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Low'), findsNothing);
+      expect(find.text('High'), findsOneWidget);
+      expect(
+        find.text('Select a reasoning model to adjust its effort here.'),
+        findsOneWidget,
+      );
+      expect(find.text('MiMo V2.5'), findsOneWidget);
+      expect(pickedEffort, isNull);
+
+      await tester.tap(find.byTooltip('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Low'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'mimo');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+
+      expect(find.text('Low'), findsNothing);
+      expect(
+        find.text('Select a reasoning model to adjust its effort here.'),
+        findsOneWidget,
+      );
+      expect(pickedEffort, isNull);
+      expect(find.text(reasoner.model), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'compact: provider rail shows brand logos and names on hover',
+    (tester) async {
+      const models = [
+        AiModelOption(
+          providerId: 'prv88abcd',
+          providerType: 'api88',
+          providerDisplayName: '88API',
+          model: 'gemini-3.8-flash',
+          kind: AiModelKind.chat,
+        ),
+        AiModelOption(
+          providerId: 'prv91abcd',
+          providerType: 'token91',
+          providerDisplayName: '91Token',
+          model: 'claude-opus',
+          kind: AiModelKind.chat,
+        ),
+        AiModelOption(
+          providerId: 'prvcustom1',
+          providerType: 'relay',
+          providerDisplayName: 'Arcadia',
+          model: 'custom-model',
+          kind: AiModelKind.chat,
+        ),
+      ];
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) => ModelSelector.compact(
+              colors: RevericTheme.colorsOf(context),
+              typo: RevericTheme.typographyOf(context),
+              modelName: 'gemini-3.8-flash',
+              resolvedId: models.first.id,
+              availableModels: models,
+              showAddModel: false,
+              onSelect: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('gemini-3.8-flash'));
+      await tester.pumpAndSettle();
+
+      final logos = tester
+          .widgetList<ProviderLogo>(find.byType(ProviderLogo))
+          .toList();
+      expect(logos.map((logo) => logo.type), ['api88', 'token91']);
+      expect(
+        logos.every((logo) => logo.size < RevericSizes.iconButtonSize),
+        isTrue,
+      );
+      // 有 logo 的渠道不再用名称前两个字占位。
+      expect(find.text('88'), findsNothing);
+      expect(find.text('91'), findsNothing);
+      // 未收录类型仍用名称前两个字，悬停看全名。
+      expect(find.text('Ar'), findsOneWidget);
+      expect(find.byTooltip('Arcadia'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('91Token'));
+      await tester.pumpAndSettle();
+      expect(find.text('claude-opus'), findsOneWidget);
+      expect(find.text('custom-model'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
   );
 
   // 配置提供展示名时优先使用；缺失或空白时展示模型 ID。

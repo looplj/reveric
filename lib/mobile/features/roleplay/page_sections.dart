@@ -11,42 +11,10 @@
 part of 'page.dart';
 
 extension _MobileRoleplayPageSections on MobileRoleplayPage {
-  Widget _buildConfigHint(
-    BuildContext context,
-    RevericColors colors,
-    RevericTypography typo,
-  ) {
+  Widget _buildConfigHint(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(RevericSpacing.x3l),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RevericIcon(
-              RevericIcons.psychology_outlined,
-              size: 48,
-              color: colors.textMuted,
-            ),
-            const SizedBox(height: RevericSpacing.x2l),
-            Text(
-              context.t(LocaleKeys.aiNotConfigured),
-              style: typo.uiSemibold.copyWith(color: colors.textPrimary),
-            ),
-            const SizedBox(height: RevericSpacing.sm),
-            Text(
-              context.t(LocaleKeys.aiPleaseConfigure),
-              textAlign: TextAlign.center,
-              style: typo.uiSmall.copyWith(color: colors.textMuted),
-            ),
-            const SizedBox(height: RevericSpacing.x2l),
-            RevericButton.primary(
-              label: context.t(LocaleKeys.aiConfigureProvider),
-              icon: RevericIcons.settings_outlined,
-              onPressed: () => openMobileAiProvidersSettingsPage(context),
-            ),
-          ],
-        ),
+      child: ChatModelConfigHint(
+        onConfigure: () => openMobileAiProvidersSettingsPage(context),
       ),
     );
   }

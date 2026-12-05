@@ -186,6 +186,7 @@ class ProductionImageCommands {
       model = AiModelOption(
         providerId: providerId,
         providerDisplayName: provider.name,
+        providerType: provider.type,
         model: modelId,
         kind: AiModelKind.image,
       );

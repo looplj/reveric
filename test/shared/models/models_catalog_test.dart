@@ -384,6 +384,10 @@ void main() {
           for (final option in settings.availableModelOptions)
             option.model: option,
         };
+        // 实例 id 与渠道类型不同；logo 按类型取，不能回落到 prv… / test-provider。
+        expect(options.values.map((option) => option.providerType).toSet(), {
+          'openai',
+        });
 
         for (final id in unknownIds) {
           final option = options[id]!;

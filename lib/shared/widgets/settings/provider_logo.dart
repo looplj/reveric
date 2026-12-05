@@ -9,8 +9,16 @@ import '../../models/provider_brand.dart';
 import '../../theme/theme.dart';
 
 class ProviderLogo extends StatelessWidget {
-  const ProviderLogo({super.key, required this.type});
+  const ProviderLogo({
+    super.key,
+    required this.type,
+    this.size = RevericSizes.iconButtonSize,
+  });
+
   final String type;
+
+  /// 边长。设置列表用默认的图标按钮尺寸；模型菜单的服务商栏更窄，传入更小的值。
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -18,8 +26,8 @@ class ProviderLogo extends StatelessWidget {
     final colors = RevericTheme.colorsOf(context);
     return ExcludeSemantics(
       child: Container(
-        width: RevericSizes.iconButtonSize,
-        height: RevericSizes.iconButtonSize,
+        width: size,
+        height: size,
         padding: const EdgeInsets.all(RevericSpacing.xxs),
         decoration: BoxDecoration(
           // Brand artwork retains its own colors on a stable light substrate.

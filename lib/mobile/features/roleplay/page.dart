@@ -22,7 +22,6 @@ import '../../../shared/widgets/novel_open_boundary.dart';
 import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/database/app_database.dart' show AiChatSession;
 import '../../../shared/hooks/use_roleplay_run.dart';
-import '../../../shared/components/reveric_button.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/ai_provider.dart';
@@ -33,6 +32,7 @@ import '../../../shared/providers/roleplay_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/services/ai/roleplay_session_codec.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/widgets/ai/chat_model_config_hint.dart';
 import '../../../shared/widgets/ai/agent_message_card.dart';
 import '../../../shared/widgets/ai/agent_round_detail_dialog.dart';
 import '../../../shared/widgets/ai/roleplay_message_card.dart';
@@ -217,7 +217,7 @@ class MobileRoleplayPage extends HookConsumerWidget {
       onHistory: openHistory,
       onNew: startNewSession,
       body: !isConfigured
-          ? _buildConfigHint(context, colors, typo)
+          ? _buildConfigHint(context)
           : session == null
           ? _buildSetup(context, colors, typo, run: run)
           : _buildChat(

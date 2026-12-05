@@ -26,7 +26,6 @@ import '../../../shared/agent/agent_run_state.dart';
 import '../../../shared/database/app_database.dart' show AiChatSession, Novel;
 import '../../../shared/hooks/use_ai_mode_model_selection.dart';
 import '../../../shared/hooks/use_council_run.dart';
-import '../../../shared/components/reveric_button.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
@@ -38,6 +37,7 @@ import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/agent_avatar.dart';
+import '../../../shared/widgets/ai/chat_model_config_hint.dart';
 import '../../../shared/widgets/ai/agent_message_card.dart';
 import '../../../shared/widgets/ai/agent_round_detail_dialog.dart';
 import '../../../shared/widgets/ai/council/participant.dart';
@@ -261,7 +261,7 @@ class MobileCouncilPage extends HookConsumerWidget {
       onHistory: openHistory,
       onNew: startNewDiscussion,
       body: !isConfigured
-          ? _buildConfigHint(context, colors, typo)
+          ? _buildConfigHint(context)
           : session == null
           ? _buildSetup(context, colors, typo, run: run)
           : _buildDiscussion(

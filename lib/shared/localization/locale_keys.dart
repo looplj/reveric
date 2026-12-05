@@ -1357,7 +1357,7 @@ abstract final class LocaleKeys {
   static const aiChatFloatOpen = 'ai.chat_float_open';
   static const aiClickToConfigure = 'ai.click_to_configure';
   static const aiConfigureImageModel = 'ai.configure_image_model';
-  static const aiConfigureProvider = 'ai.configure_provider';
+  static const aiConfigureChatModel = 'ai.configure_chat_model';
   static const aiChatExpand = 'ai.chat.expand';
   static const aiChatNewConversation = 'ai.chat_new_conversation';
   static const aiChatContinue = 'ai.chat_continue';
@@ -1518,6 +1518,7 @@ abstract final class LocaleKeys {
   static const aiRateLimited = 'ai.rate_limited';
   static const aiReasoningSection = 'ai.reasoning_section';
   static const aiReasoningEffort = 'ai.reasoning_effort';
+  static const aiReasoningEffortUnavailable = 'ai.reasoning_effort_unavailable';
   static const aiReasoningEffortNone = 'ai.reasoning_effort_none';
   static const aiReasoningEffortOn = 'ai.reasoning_effort_on';
   static const aiReasoningEffortMinimal = 'ai.reasoning_effort_minimal';
