@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:reveric/mobile/pages/subagent_manage_page.dart';
+import 'package:reveric/shared/components/reveric_switch.dart';
 import 'package:reveric/shared/database/app_database.dart'
     show notDeletedSentinel;
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -180,9 +181,13 @@ void main() {
 
       expect(find.text('Name'), findsNothing);
       expect(find.text('Subagent Type'), findsNothing);
+      expect(find.text('Enabled'), findsOneWidget);
       expect(find.text('Model'), findsOneWidget);
       expect(find.text('Reasoning effort'), findsOneWidget);
       expect(find.text('Prompt'), findsOneWidget);
+
+      await tester.tap(find.byType(RevericSwitch).first);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text('High').last);
       await tester.pumpAndSettle();
@@ -195,7 +200,7 @@ void main() {
       expect(_updatedAgent?.id, 'writer-1');
       expect(_updatedAgent?.reasoningEffort, 'low');
       expect(_updatedAgent?.name, _writer.name);
-      expect(_updatedAgent?.enabled, isTrue);
+      expect(_updatedAgent?.enabled, isFalse);
 
       // 内置讨论型专家同样不允许改名。
       await tester.tap(

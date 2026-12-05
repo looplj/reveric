@@ -61,6 +61,10 @@ const _builtinExecutionCopyKeys =
         titleKey: LocaleKeys.agentStudioReview,
         descriptionKey: LocaleKeys.agentStudioReviewDescription,
       ),
+      'production_review': (
+        titleKey: LocaleKeys.agentStudioProductionReview,
+        descriptionKey: LocaleKeys.agentStudioProductionReviewDescription,
+      ),
       'style_polish': (
         titleKey: LocaleKeys.agentStudioStylePolish,
         descriptionKey: LocaleKeys.agentStudioStylePolishDescription,
@@ -303,8 +307,7 @@ class _ExpertList extends StatelessWidget {
                           backgroundColor: colors.surfaceDim,
                           foregroundColor: colors.textSubtle,
                         ),
-                      if (!agent.enabled &&
-                          !builtinExecutionSubAgentSlugs.contains(agent.slug))
+                      if (!agent.enabled)
                         MobileSectionTagChip(
                           label: context.t(LocaleKeys.agentRuleDisabled),
                           backgroundColor: colors.surfaceDim,
@@ -460,9 +463,7 @@ class _SubAgentEditPage extends HookConsumerWidget {
                 .value;
       final modelId = form.getValue<String?>(_Field.modelId);
       final reasoningEffort = form.getValue<String?>(_Field.reasoningEffort);
-      final enabled = isBuiltinExecution
-          ? agent.enabled
-          : (form.getValue<bool>(_Field.enabled) ?? true);
+      final enabled = form.getValue<bool>(_Field.enabled) ?? true;
       final customPrompt = isBuiltin
           ? (form.getValue<bool>(_Field.useCustomPrompt) ?? false)
           : true;
@@ -570,14 +571,14 @@ class _SubAgentEditPage extends HookConsumerWidget {
                     ? _mobileExpertDescription(context, agent)
                     : context.t(LocaleKeys.commonEdit),
               ),
+              const SizedBox(height: RevericSpacing.x2l),
+              AgentEditEnableCard(
+                value: form.getValue<bool>(_Field.enabled) ?? true,
+                onChanged: (v) {
+                  form.updateValue(_Field.enabled, v, notify: true);
+                },
+              ),
               if (!isBuiltinExecution) ...[
-                const SizedBox(height: RevericSpacing.x2l),
-                AgentEditEnableCard(
-                  value: form.getValue<bool>(_Field.enabled) ?? true,
-                  onChanged: (v) {
-                    form.updateValue(_Field.enabled, v, notify: true);
-                  },
-                ),
                 if (!isBuiltin) ...[
                   const SizedBox(height: RevericSpacing.x2l),
                   AgentEditField(

@@ -22,12 +22,17 @@ import 'package:reveric/shared/services/ai/prompts/use_cases/agent_prompt_use_ca
 
 // 本文件只断言组装逻辑，不断言具体文案；提示词措辞调整不应让这里失败。
 
-const _contentKinds = [contentKindNovel, contentKindScreenplay];
+const _contentKinds = [
+  contentKindNovel,
+  contentKindScreenplay,
+  contentKindCanvas,
+];
 
 // 经 AgentPromptUseCase.renderPromptTemplate 渲染的 Agent 模板。
 const _agentTemplates = [
   'writer',
   'review',
+  'production_review',
   'explorer',
   'style_polish',
   'plot_architect',

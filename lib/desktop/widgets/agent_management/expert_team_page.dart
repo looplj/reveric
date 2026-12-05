@@ -53,6 +53,10 @@ const _builtinExecutionCopyKeys =
         titleKey: LocaleKeys.agentStudioReview,
         descriptionKey: LocaleKeys.agentStudioReviewDescription,
       ),
+      'production_review': (
+        titleKey: LocaleKeys.agentStudioProductionReview,
+        descriptionKey: LocaleKeys.agentStudioProductionReviewDescription,
+      ),
       'style_polish': (
         titleKey: LocaleKeys.agentStudioStylePolish,
         descriptionKey: LocaleKeys.agentStudioStylePolishDescription,
@@ -669,14 +673,12 @@ class _ExpertCard extends StatelessWidget {
                       enabled: canSelectModel,
                     ),
                   ),
-                  if (!builtinExecution) ...[
-                    const SizedBox(width: RevericSpacing.sm),
-                    RevericSwitch(
-                      value: agent.enabled,
-                      onChanged: (enabled) =>
-                          unawaited(actions.onToggleEnabled(agent, enabled)),
-                    ),
-                  ],
+                  const SizedBox(width: RevericSpacing.sm),
+                  RevericSwitch(
+                    value: agent.enabled,
+                    onChanged: (enabled) =>
+                        unawaited(actions.onToggleEnabled(agent, enabled)),
+                  ),
                 ],
               ),
             ],

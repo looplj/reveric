@@ -103,6 +103,13 @@ abstract final class PromptRegistry {
       customizable: true,
     ),
     PromptDefinition(
+      id: PromptId.agentProductionReview,
+      kind: PromptKind.agent,
+      owner: 'subagent',
+      templatePath: 'assets/prompts/agent/production_review',
+      customizable: true,
+    ),
+    PromptDefinition(
       id: PromptId.agentStylePolish,
       kind: PromptKind.agent,
       owner: 'subagent',

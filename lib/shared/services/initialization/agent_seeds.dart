@@ -10,6 +10,12 @@ Future<void> seedDefaultGlobalAgents(AppDatabase database) {
   return BuiltinAgentService(database).seedMissingGlobalAgents();
 }
 
+Future<void> seedDefaultProductionReviewSubAgent(AppDatabase database) {
+  return BuiltinAgentService(
+    database,
+  ).seedMissingGlobalSubAgent('production_review');
+}
+
 /// 用户主动恢复系统内置 Agent。
 ///
 /// [overwriteExisting] 为 false 时只补回缺失的系统 Agent，返回新增数量；

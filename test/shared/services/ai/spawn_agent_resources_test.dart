@@ -354,11 +354,11 @@ void main() {
         'path': '/works',
         'fields': {'title': '子代理新书', 'content_kind': contentKindNovel},
       };
-      final explorer = HostToolPolicyDispatcher(
+      final restricted = HostToolPolicyDispatcher(
         inner: resource.toolManager,
-        disabled: builtinExplorerDisabledToolNames,
+        disabled: const {'Create'},
       );
-      final denied = await explorer.executeTool(name: 'Create', input: input);
+      final denied = await restricted.executeTool(name: 'Create', input: input);
       expect(denied['error_code'], 'permission_denied');
       expect(await appDb.novelDao.getAll(), isEmpty);
 

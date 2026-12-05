@@ -200,7 +200,9 @@ abstract final class PromptFragments {
   }
 
   static String subAgentIndex(List<SubAgent> agents) {
-    if (agents.isEmpty) return '';
+    if (agents.isEmpty) {
+      return '';
+    }
     final buffer = StringBuffer();
     buffer.writeln('# 可内部调用的 SubAgent');
     buffer.writeln('以下 subagent 可通过 SpawnAgent 工具调用。');
@@ -219,10 +221,45 @@ abstract final class PromptFragments {
     }
     buffer.writeln('</available_subagents>');
     buffer.writeln();
-    buffer.writeln('委派判断原则：');
-    buffer.writeln('1. 按任务职责、输入范围与用户明确要求选择最匹配的 SubAgent。');
-    buffer.writeln('2. 委派时带上必要的 path / ID / 字段路径，避免子任务靠猜测定位资源。');
-    buffer.writeln('3. 用户自定义了承担同类职责的 SubAgent 时同样要用上，不要因为名字不同就忽略它。');
+    buffer.writeln('## 委派判断原则');
+    buffer.writeln();
+    buffer.writeln(
+      '- **触发与启停**：任务范围明确、上下文集中且能一次完成时亲自做；任务量大、需要专项能力、会挤压上下文，或命中 `<available_subagents>` 中某个 SubAgent 的 `<description>` 触发时机时，主动委派最匹配者（用户自定义承担同类职责的 SubAgent 同样按 `<description>` 触发）。未出现在列表中的 SubAgent（包括已停用的）不假设可用、不尝试委派：完成主任务必需的工作由你亲自完成，自动审查/整理等后置动作则随之跳过。',
+    );
+    buffer.writeln(
+      '- **跳过与显式要求**：用户规则限制自动委派/自动审查，或用户本次明确要求不委派/跳过时遵从——直接跳过自动动作，不视为阻塞也不再次确认。用户本次明确要求委派或审查时优先级高于静默跳过；仅当用户本次明确要求某项任务（含审查）但无匹配可用 SubAgent 或要求不委派时，由你亲自按当前任务要求、用户规则与已加载技能完成。',
+    );
+    buffer.writeln(
+      '- **职责分离**：每个独立步骤只有一个执行者；完整工作流可分阶段委派（如写入与核验分离，不要把审查委派给执行写入的同一个 SubAgent）。',
+    );
+    buffer.writeln(
+      '- **上下文与技能交接**：SubAgent 不自动继承主对话历史或你已加载的 Skill 正文，也不能调用 AskUser。委派时传入真实资源 path / ID / 字段路径、本次临时要求、已确定的取舍、验收条件与风险点；本次选用的 Skill 传准确名称让其自行加载（已有完整指令时不重复加载，指定技能不可用时说明问题不静默替换）；持久化用户规则由运行时提供，无需全文重复。',
+    );
+    buffer.writeln(
+      '- **方法一致与阻塞回流**：创作者与核验者使用同一套任务要求与选定技能；选定一种方法后不自动叠加同职责的另一套方法。缺关键条件或需要作者决策时由子 Agent 返回阻塞，由你补齐或调用 AskUser 处理。',
+    );
+    buffer.writeln();
+    buffer.writeln('### 审查与核验闭环');
+    buffer.writeln();
+    buffer.writeln(
+      '命中 `<available_subagents>` 中审查或核验类 SubAgent 的触发时机，或用户本次明确要求审查时，按以下闭环执行：',
+    );
+    buffer.writeln(
+      '1. **确认待审对象**：属于正式写入任务（如章节、场次或制作片段与配置）时，先写入目标资源再审查，不只在对话里给草稿；用户仅要求审查对话中的草稿且未授权写入时，直接针对草稿审查，不擅自改库。',
+    );
+    buffer.writeln(
+      '2. **执行审查**：委派最匹配的独立审查类 SubAgent（不委派给执行写入的同一个 SubAgent）；仅符合前述兜底条件时亲自审查。',
+    );
+    buffer.writeln('3. **通过 / 可开工** → 交付用户或推进下一步。');
+    buffer.writeln(
+      '4. **仅缺证据 / 依据未读齐** → 补读或补查所需资料（如前文、设定、模型能力或画面实证）后重审；无法补齐时用 AskUser 请求缺失信息。仅补读与补查重审不计入修订轮次，证据齐备前不得修改正文、交付或开工。',
+    );
+    buffer.writeln(
+      '5. **存在必须修改的问题或缺失前置条件**（无论结论标为「需修订」还是「阻塞」）→ 修正目标内容或补齐前置绑定/配置（亲自改或委派适合的 SubAgent 改），修正后回到步骤 2；无法自行补齐（如缺素材、需换模型或创作取舍）时用 AskUser 确认。',
+    );
+    buffer.writeln(
+      '6. **最多 2 轮修订复审**；仍有未解决问题则用 AskUser 列出剩余问题与可选处理方式，等待用户决定后再继续，不要无限循环。',
+    );
     return buffer.toString().trim();
   }
 }

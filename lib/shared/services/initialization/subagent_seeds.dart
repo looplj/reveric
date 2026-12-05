@@ -26,25 +26,35 @@ List<SubAgentSeed> defaultGlobalSubAgentSeeds() {
     SubAgentSeed(
       slug: 'chronicler',
       name: '编年史者',
-      description: '小说章节与剧本场次的事实提取、连续性核验和故事状态维护。',
+      description:
+          '小说章节与剧本场次的事实提取、连续性核验和故事状态维护。触发时机：剧本场次正文写入完成后，或需要跨章节/跨场次整理硬事实与维护 story_state 时默认委派（仅规划未写正文时不触发）；委派时传真实章节/场次路径、季集范围及本次改动，返回后核对实际更新。',
       prompt: '',
     ),
     SubAgentSeed(
       slug: 'writer',
       name: '正文写手',
-      description: '按任务要求完成正文创作与写入，交付实际结果和未解决问题。',
+      description:
+          '按任务要求完成小说或剧本正文创作与写入，交付实际写入结果和未解决问题。触发时机：独立章节、批量正文撰写或按审稿意见返修大段正文时委派；不要将审查任务委派给写手。',
       prompt: '',
     ),
     SubAgentSeed(
       slug: 'review',
       name: '内容核验',
-      description: '核验情节逻辑、角色一致性、世界观规则及用户自定义规则的符合度。适合在内容完成后进行全面核验。',
+      description:
+          '核验小说与剧本正文的情节逻辑、角色一致性、世界观规则及用户自定义规则符合度。触发时机：小说正文写入目标章节或作为正式章节润色完成后默认委派审查（传章节位置、临时要求与风险点）；返回阻塞则补读后重审，发现问题修正后复审，最多 2 轮。',
+      prompt: '',
+    ),
+    SubAgentSeed(
+      slug: 'production_review',
+      name: '制片审查',
+      description:
+          '核验画布与剧本视频制作的开工前置条件（参考与音色绑定、比例规格、模型能力上限、画面实证）以及图片/视频提示词逻辑，只读不改也不发起生成。触发时机：完成分镜拆分、或编写/实质修改图片与视频提示词及参考绑定后默认委派（传片段路径/ID与剧本原文位置）；返回阻塞或硬伤先修后复审，最多 2 轮；仅触发已有未改动片段的生成时不重复委派。',
       prompt: '',
     ),
     SubAgentSeed(
       slug: 'style_polish',
       name: '文风润色',
-      description: '提升文笔流畅度、节奏和画面感，不改变剧情事实。适合内容无误但需要润色的场景。',
+      description: '提升文笔流畅度、节奏和画面感，不改变剧情事实与 POV。触发时机：较大范围的正文文风打磨或润色任务时委派。',
       prompt: '',
     ),
     SubAgentSeed(
@@ -92,7 +102,8 @@ List<SubAgentSeed> defaultGlobalSubAgentSeeds() {
     SubAgentSeed(
       slug: 'explorer',
       name: '资料收集',
-      description: '搜索互联网、读取网页、浏览内部资料，收集用户所需的信息和素材。适合需要查找参考资料、背景知识或写作素材的场景。',
+      description:
+          '搜索互联网、读取网页、浏览内部资料，收集背景知识、参考与写作素材。触发时机：需要外部调研、多源资料检索或事实背景查证时委派；引用须可核对。',
       prompt: '',
     ),
   ];

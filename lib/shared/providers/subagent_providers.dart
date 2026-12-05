@@ -11,6 +11,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../services/ai/builtin_agent_tools.dart';
+import '../services/initialization/subagent_seeds.dart';
 import '../database/app_database.dart';
 import '../models/agent_profile.dart';
 import '../logger/app_logger.dart';
@@ -39,6 +40,7 @@ const _agentAvatarBySlug = {
   'writer': '✍️',
   'artist': '🎨',
   'review': '🔍',
+  'production_review': '🎬',
   'style_polish': '✨',
   'plot_architect': '🏗️',
   'character_analyst': '🎭',
@@ -79,6 +81,17 @@ String _resolveAvatar(String slug) {
   return _agentFallbackAvatars[hash.abs() % _agentFallbackAvatars.length];
 }
 
+final _builtinSubAgentDescriptions = {
+  for (final seed in defaultGlobalSubAgentSeeds()) seed.slug: seed.description,
+};
+
+String _resolveBuiltinSubAgentDescription(String slug, String stored) {
+  if (!builtinExecutionSubAgentSlugs.contains(slug)) {
+    return stored;
+  }
+  return _builtinSubAgentDescriptions[slug] ?? stored;
+}
+
 String _resolveBuiltinSubAgentPrompt(String slug) {
   if (!builtinSubAgentSlugs.contains(slug)) return '';
   try {
@@ -100,7 +113,10 @@ SubAgent _mapSubAgent(GlobalAgent agent) {
     id: agent.id,
     slug: agent.slug,
     name: agent.name,
-    description: agent.description,
+    description: _resolveBuiltinSubAgentDescription(
+      agent.slug,
+      agent.description,
+    ),
     prompt: !agent.useCustomPrompt && builtinSubAgentSlugs.contains(agent.slug)
         ? _resolveBuiltinSubAgentPrompt(agent.slug)
         : agent.prompt,
@@ -120,12 +136,22 @@ SubAgent _mapSubAgent(GlobalAgent agent) {
   );
 }
 
-/// 对已保存的 [SubAgent] 应用与 [_mapSubAgent] 一致的提示词解析：内置
+/// 对已保存的 [SubAgent] 应用与 [_mapSubAgent] 一致的提示词与内置描述解析：内置
 /// SubAgent 在 `useCustomPrompt=false` 时 DB 里 `prompt` 为空，需回填内置
 /// 默认提示词，否则内存态会比 `build()` 读出态少掉身份提示词。
 SubAgent _withResolvedPrompt(SubAgent agent) {
+  final description = _resolveBuiltinSubAgentDescription(
+    agent.slug,
+    agent.description,
+  );
   if (!agent.useCustomPrompt && builtinSubAgentSlugs.contains(agent.slug)) {
-    return agent.copyWith(prompt: _resolveBuiltinSubAgentPrompt(agent.slug));
+    return agent.copyWith(
+      description: description,
+      prompt: _resolveBuiltinSubAgentPrompt(agent.slug),
+    );
+  }
+  if (description != agent.description) {
+    return agent.copyWith(description: description);
   }
   return agent;
 }

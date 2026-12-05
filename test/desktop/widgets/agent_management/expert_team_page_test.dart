@@ -235,8 +235,14 @@ void main() {
       }
       expect(
         find.byType(RevericSwitch),
-        findsNWidgets(_officialExperts.length),
+        findsNWidgets(_officialExperts.length + 2),
       );
+
+      // 内置执行型子智能体支持关闭/开启。
+      await tester.tap(find.byType(RevericSwitch).first);
+      await tester.pumpAndSettle();
+      expect(_updatedAgent?.id, 'writer-1');
+      expect(_updatedAgent?.enabled, isFalse);
 
       // 点击内置执行型卡片触发提示词编辑回调。
       await tester.tap(find.text('正文写作'));

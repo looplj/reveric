@@ -136,7 +136,6 @@ void main() {
       expect(prompt, contains('# 画布作品'));
       expect(prompt, contains('画布作品工具'));
       expect(prompt, isNot(contains('# 剧本工作区')));
-      expect(prompt, isNot(contains('# 审查闭环')));
       expect(prompt, isNot(contains('## 正文写作')));
       expect(prompt, isNot(contains('## 初始化设置')));
       expect(prompt, isNot(contains('正文写手')));
@@ -243,7 +242,6 @@ void main() {
       expect(prompt, contains('scenes/{scene_id}'));
       expect(prompt, isNot(contains('season_2')));
       expect(prompt, isNot(contains('chapters/{chapter_id}')));
-      expect(prompt, isNot(contains('# 审查闭环')));
     });
 
     test('剧本工作区展示正文类内置与自定义 SubAgent', () {
@@ -343,8 +341,7 @@ void main() {
       expect(prompt, contains('<name>资料查询</name>'));
       expect(prompt, contains('<name>编年史者</name>'));
       expect(prompt, contains('<name>自定义剧本写手</name>'));
-      expect(prompt, contains('完成本次场次正文写入后，委派编年史者'));
-      expect(prompt, contains('真实场次路径'));
+      expect(prompt, contains('<description>事实整理</description>'));
     });
   });
 

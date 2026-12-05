@@ -15,6 +15,7 @@ abstract final class PromptId {
   static const agentRoleplayMaster = 'agent.roleplay_master';
   static const agentTheaterActor = 'agent.theater_actor';
   static const agentReview = 'agent.review';
+  static const agentProductionReview = 'agent.production_review';
   static const agentStylePolish = 'agent.style_polish';
   static const agentPlotArchitect = 'agent.plot_architect';
   static const agentCharacterAnalyst = 'agent.character_analyst';

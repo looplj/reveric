@@ -84,6 +84,10 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       run: seedDefaultGlobalAgents,
     ),
     AppInitializationTask(
+      id: 'default_production_review_subagent_v1',
+      run: seedDefaultProductionReviewSubAgent,
+    ),
+    AppInitializationTask(
       id: 'default_ai_shortcut_actions_v1',
       run: seedDefaultAiShortcutActions,
     ),

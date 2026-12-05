@@ -1,4 +1,4 @@
-// 职责: 对照迁移前的实际 Host 集合验证模式与子 Agent 禁用名单。
+// 职责: 对照迁移前的实际 Host 集合验证模式与子 Agent 统一禁用名单。
 // 关联文件:
 //   lib/shared/services/ai/builtin_agent_tools.dart
 //   lib/shared/models/ai_session_mode.dart
@@ -21,37 +21,39 @@ void main() {
       expect(mode.canUseTool('PluginSearch'), true);
     }
   });
-  test('only explorer changes actual generic subagent Host permissions', () {
-    final previous = {
-      'Run',
-      bashToolName,
-      powerShellToolName,
-      'Read',
-      'Glob',
-      'Grep',
-      'Create',
-      'Write',
-      'Remove',
-      'Edit',
-      'Replace',
-      'GraphSearch',
-      'TodoWrite',
-      'AgentSkill',
-      'Codemode',
-    };
-    for (final slug in builtinSubAgentSlugs) {
-      final actual = hostNames.difference(
-        builtinSubAgentDisabledToolNames(slug)!,
-      );
-      expect(
-        actual,
-        slug == 'explorer'
-            ? {'Read', 'Glob', 'Grep', 'GraphSearch', 'AgentSkill', 'Codemode'}
-            : previous,
-        reason: slug,
-      );
-    }
-  });
+  test(
+    'all builtin subagents share builtinDefaultSubAgentDisabledToolNames',
+    () {
+      final expected = {
+        'Run',
+        bashToolName,
+        powerShellToolName,
+        'Read',
+        'Glob',
+        'Grep',
+        'Create',
+        'Write',
+        'Remove',
+        'Edit',
+        'Replace',
+        'GraphSearch',
+        'TodoWrite',
+        'AgentSkill',
+        'Codemode',
+      };
+      for (final slug in builtinSubAgentSlugs) {
+        expect(
+          builtinSubAgentDisabledToolNames(slug),
+          builtinDefaultSubAgentDisabledToolNames,
+          reason: slug,
+        );
+        final actual = hostNames.difference(
+          builtinSubAgentDisabledToolNames(slug)!,
+        );
+        expect(actual, expected, reason: slug);
+      }
+    },
+  );
   test('retired primary names have no policy', () {
     expect(builtinPrimaryAgentDisabledToolNames('planner'), null);
     for (final slug in builtinPrimaryAgentSlugs) {

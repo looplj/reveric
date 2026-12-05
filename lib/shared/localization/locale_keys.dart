@@ -1214,6 +1214,9 @@ abstract final class LocaleKeys {
   static const agentStudioEditPrompt = 'agent_studio.edit_prompt';
   static const agentStudioImage = 'agent_studio.image';
   static const agentStudioImageDescription = 'agent_studio.image_description';
+  static const agentStudioProductionReview = 'agent_studio.production_review';
+  static const agentStudioProductionReviewDescription =
+      'agent_studio.production_review_description';
   static const agentStudioReview = 'agent_studio.review';
   static const agentStudioReviewDescription = 'agent_studio.review_description';
   static const agentStudioSearchExperts = 'agent_studio.search_experts';

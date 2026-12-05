@@ -16,6 +16,8 @@
   "agent_studio.edit_prompt": "Edit prompt",
   "agent_studio.image": "Image",
   "agent_studio.image_description": "Generates character, scene, cover, and other image assets.",
+  "agent_studio.production_review": "Production Review",
+  "agent_studio.production_review_description": "Verifies pre-generation readiness and storyboard prompt logic after shot breakdown or prompt edits, strictly read-only without generating media.",
   "agent_studio.review": "Content Review",
   "agent_studio.review_description": "Verifies plot logic, character consistency, world rules, and compliance with custom rules.",
   "agent_studio.search_experts": "Search subagents",

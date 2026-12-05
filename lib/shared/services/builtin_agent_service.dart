@@ -24,6 +24,25 @@ class BuiltinAgentService {
     await _applyGlobalDefaults(overwriteExisting: false);
   }
 
+  /// 增量补种单个内置全局子智能体，不影响其他已有或已被用户删除的内置 Agent。
+  Future<void> seedMissingGlobalSubAgent(String slug) async {
+    final seed = defaultGlobalSubAgentSeeds().firstWhere(
+      (item) => item.slug == slug,
+      orElse: () => throw ArgumentError.value(slug, 'slug', 'Unknown subagent'),
+    );
+    final existingAgents = await _database.globalAgentDao.getByScope(
+      agentScopeGlobal,
+    );
+    if (existingAgents.any((agent) => agent.slug == slug)) {
+      return;
+    }
+    await _upsertSubAgentSeed(
+      seed: seed,
+      existing: null,
+      sortOrder: existingAgents.length,
+    );
+  }
+
   /// 补回缺失的系统 Agent，或按当前版本默认值覆盖已有系统 Agent。
   ///
   /// 只处理系统 seed 中声明的 slug，不影响用户自定义 Agent。
@@ -99,32 +118,44 @@ class BuiltinAgentService {
       if (existing != null && !overwriteExisting) {
         continue;
       }
-      final now = DateTime.now();
-      await _database.globalAgentDao.upsert(
-        GlobalAgent(
-          scope: agentScopeGlobal,
-          id: existing?.id ?? buildRandomId('subagent'),
-          slug: seed.slug,
-          name: seed.name,
-          description: seed.description,
-          prompt: seed.prompt,
-          mode: seed.mode,
-          category: 'subagent',
-          enabled: true,
-          useCustomPrompt: false,
-          sortOrder: existing?.sortOrder ?? sortOrder,
-          novelId: '',
-          allowedToolNames: const <String>[],
-          ignoredSkillNames: const <String>[],
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          deletedAt: notDeletedSentinel,
-        ),
+      await _upsertSubAgentSeed(
+        seed: seed,
+        existing: existing,
+        sortOrder: sortOrder,
       );
       if (existing == null) {
         sortOrder += 1;
       }
     }
+  }
+
+  Future<void> _upsertSubAgentSeed({
+    required SubAgentSeed seed,
+    required GlobalAgent? existing,
+    required int sortOrder,
+  }) async {
+    final now = DateTime.now();
+    await _database.globalAgentDao.upsert(
+      GlobalAgent(
+        scope: agentScopeGlobal,
+        id: existing?.id ?? buildRandomId('subagent'),
+        slug: seed.slug,
+        name: seed.name,
+        description: seed.description,
+        prompt: seed.prompt,
+        mode: seed.mode,
+        category: 'subagent',
+        enabled: true,
+        useCustomPrompt: false,
+        sortOrder: existing?.sortOrder ?? sortOrder,
+        novelId: '',
+        allowedToolNames: const <String>[],
+        ignoredSkillNames: const <String>[],
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        deletedAt: notDeletedSentinel,
+      ),
+    );
   }
 }
 

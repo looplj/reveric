@@ -18,10 +18,11 @@ const builtinPrimaryAgentSlugs = {
 };
 
 /// 内置执行型子智能体（固定展示顺序）：在子智能体管理页的「内置子智能体」下展示，
-/// 支持单独指定模型、推理强度和编辑提示词，不可删除或停用。
+/// 支持单独指定模型、推理强度、启停和编辑提示词，不可删除。
 const builtinExecutionSubAgentSlugs = <String>[
   'writer',
   'review',
+  'production_review',
   'style_polish',
   'explorer',
   'chronicler',
@@ -33,6 +34,7 @@ const builtinSubAgentSlugs = {
   'writer',
   'chronicler',
   'review',
+  'production_review',
   'style_polish',
   'plot_architect',
   'character_analyst',
@@ -43,6 +45,8 @@ const builtinSubAgentSlugs = {
 };
 
 // 只列禁止的 Host 工具；插件与 MCP 按各自的运行状态提供。
+/// 所有子智能体（含 explorer、production_review 等全部内置及自定义子智能体）统一只使用本禁用名单；
+/// 以后也不再按单个子智能体拆分专用工具禁用表或 Run 白名单，只读等职责边界由提示词约束。
 const builtinDefaultSubAgentDisabledToolNames = {
   'SpawnAgent',
   'ForkAgent',
@@ -50,18 +54,6 @@ const builtinDefaultSubAgentDisabledToolNames = {
   'SuggestNextAction',
   'SendAgentMessage',
   'StopAgent',
-};
-const builtinExplorerDisabledToolNames = {
-  ...builtinDefaultSubAgentDisabledToolNames,
-  'Create',
-  'Write',
-  'Edit',
-  'Replace',
-  'Remove',
-  'Run',
-  bashToolName,
-  powerShellToolName,
-  'TodoWrite',
 };
 const builtinSpecialModeDisabledToolNames = {
   'Create',
@@ -86,9 +78,8 @@ Set<String>? builtinPrimaryAgentDisabledToolNames(String slug) =>
     builtinPrimaryAgentSlugs.contains(slug)
     ? builtinSpecialModeDisabledToolNames
     : null;
+// 全部内置子智能体统一返回 builtinDefaultSubAgentDisabledToolNames，不按 slug 分叉。
 Set<String>? builtinSubAgentDisabledToolNames(String slug) =>
-    !builtinSubAgentSlugs.contains(slug)
-    ? null
-    : slug == 'explorer'
-    ? builtinExplorerDisabledToolNames
-    : builtinDefaultSubAgentDisabledToolNames;
+    builtinSubAgentSlugs.contains(slug)
+    ? builtinDefaultSubAgentDisabledToolNames
+    : null;

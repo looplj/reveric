@@ -45,4 +45,34 @@ void main() {
     expect(await db.appStateDao.get('unrelated_state'), 'keep');
     expect(await db.select(db.featureUsages).get(), isEmpty);
   });
+
+  test(
+    'seeds production_review for existing users who already ran default_global_agents_v1',
+    () async {
+      await db.appStateDao.set(
+        key: 'app_initialization.default_global_agents_v1',
+        value: DateTime(2026).toIso8601String(),
+      );
+      final agentTasks = defaultAppInitializationTasks()
+          .where(
+            (task) =>
+                task.id == 'default_global_agents_v1' ||
+                task.id == 'default_production_review_subagent_v1',
+          )
+          .toList();
+
+      await ensureAppInitializationTasks(database: db, tasks: agentTasks);
+
+      final agents = await db.globalAgentDao.getByScope(agentScopeGlobal);
+      expect(agents.map((agent) => agent.slug), ['production_review']);
+      expect(agents.single.name, '制片审查');
+      expect(agents.single.category, 'subagent');
+      expect(agents.single.useCustomPrompt, isFalse);
+
+      // 再次运行保持幂等，不重复写入。
+      await ensureAppInitializationTasks(database: db, tasks: agentTasks);
+      final afterRerun = await db.globalAgentDao.getByScope(agentScopeGlobal);
+      expect(afterRerun, hasLength(1));
+    },
+  );
 }

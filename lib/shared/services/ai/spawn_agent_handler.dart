@@ -364,9 +364,8 @@ class SpawnAgentHandler {
     final codemodeTools = CodemodeToolDispatcher(
       inner: HostToolPolicyDispatcher(
         inner: innerTools,
-        // 外层 MCP dispatcher 统一校验 Run mcp/help mcp；普通 Run 仍由
-        // mcpOnlyRun 拒绝，避免内层再次误拦已通过校验的 MCP 命令。
-        disabled: mcpService != null ? disabled.difference({'Run'}) : disabled,
+        // 全部子智能体统一使用 builtinDefaultSubAgentDisabledToolNames。
+        disabled: disabled,
       ),
       isAllowed: codemodeAllowed,
       runCodemode: (input, callId, context) => CodemodeOrchestrator().execute(
