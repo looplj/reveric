@@ -371,7 +371,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          # AGP 9.3.1 release lint calls List.removeLast(), added in JDK 21.
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
