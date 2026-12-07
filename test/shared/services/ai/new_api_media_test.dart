@@ -128,7 +128,7 @@ void main() {
             paths.add(request.url.path);
             expect(
               request.url.host,
-              type == 'token91' ? 'api-no.91token.com' : 'api.88api.ai',
+              type == 'token91' ? 'api-no.91token.com' : 'api.88api.net',
             );
             expect(request.headers['Authorization'], 'Bearer test-key');
             if (request.url.path.endsWith('edits')) {
@@ -213,7 +213,7 @@ void main() {
               headers: {'content-type': 'image/png'},
             );
           }
-          expect(request.url.origin, 'https://api.88api.ai');
+          expect(request.url.origin, 'https://api.88api.net');
           expect(request.url.path, '/v1/images/generations');
           expect((jsonDecode(request.body) as Map)['image'], [
             'data:image/png;base64,$_png',
@@ -258,7 +258,7 @@ void main() {
                   ? 'generativelanguage.googleapis.com'
                   : type == 'token91'
                   ? 'api-no.91token.com'
-                  : 'api.88api.ai',
+                  : 'api.88api.net',
             );
             expect(
               request.url.path,
@@ -365,7 +365,7 @@ void main() {
       transport,
       'key',
       providerType: 'api88',
-      endpoint: Uri.parse('https://api.88api.ai'),
+      endpoint: Uri.parse('https://api.88api.net'),
     );
     for (final mime in [
       'audio/L16;codec=pcm;rate=24000',
@@ -614,7 +614,7 @@ void main() {
     () async {
       const model = 'vendor/seedance-2.5-flash-20261115';
       final transport = MockClient((request) async {
-        expect(request.url.toString(), 'https://api.88api.ai/v1/videos');
+        expect(request.url.toString(), 'https://api.88api.net/v1/videos');
         final body = jsonDecode(request.body) as Map;
         expect(body['model'], model);
         expect(body['metadata']['generate_audio'], true);

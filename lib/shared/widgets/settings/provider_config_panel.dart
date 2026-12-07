@@ -40,6 +40,7 @@ import 'package:http/http.dart' as http;
 
 import '../../components/dialog_feedback.dart';
 import '../../components/reveric_search_field.dart';
+import '../../components/reveric_segmented_control.dart';
 import '../../components/reveric_switch.dart';
 import '../../components/reveric_text_field.dart';
 import '../../localization/ai_provider_localization.dart';
@@ -404,7 +405,30 @@ class ProviderConfigForm extends HookWidget {
             key: guideKeys?.credentials,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (config.hasFixedBaseUrl)
+              if (config.type == AiProviderType.api88.name) ...[
+                Text(
+                  context.t(LocaleKeys.settingsAiBaseUrl),
+                  style: typo.uiSmallSemibold.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: RevericSpacing.xs),
+                RevericSegmentedControl<String>(
+                  selected: config.effectiveBaseUrl,
+                  segments: const [
+                    RevericSegment(
+                      value: api88DefaultBaseUrl,
+                      label: 'api.88api.net',
+                    ),
+                    RevericSegment(
+                      value: api88LegacyBaseUrl,
+                      label: 'api.88api.ai',
+                    ),
+                  ],
+                  onChanged: (url) =>
+                      saveChange((current) => current.copyWith(baseUrl: url)),
+                ),
+              ] else if (config.hasFixedBaseUrl)
                 _buildReadOnlyField(
                   context: context,
                   label: context.t(LocaleKeys.settingsAiBaseUrl),

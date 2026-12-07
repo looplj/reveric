@@ -105,7 +105,7 @@ void main() {
       final provider = (await database.aiProviderDao.getById('api88'))!;
       expect(provider.type, 'api88');
       expect(provider.name, '88API');
-      expect(provider.effectiveBaseUrl, 'https://api.88api.ai/v1');
+      expect(provider.effectiveBaseUrl, 'https://api.88api.net/v1');
       expect(provider.enabled, false);
       expect(provider.apiKey, isEmpty);
       expect(provider.models, isEmpty);
@@ -333,6 +333,7 @@ void main() {
           id: 'custom-api88',
           builtin: false,
           apiKey: 'existing-key',
+          baseUrl: 'https://api.88api.ai/v1',
           models: ['selected-model'],
           enabled: true,
         );
@@ -349,6 +350,7 @@ void main() {
           (provider) => provider.id == existing.id,
         );
         expect(custom.apiKey, existing.apiKey);
+        expect(custom.effectiveBaseUrl, 'https://api.88api.ai/v1');
         expect(custom.models, existing.models);
         expect(custom.enabled, true);
         expect(

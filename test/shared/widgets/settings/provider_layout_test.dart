@@ -112,6 +112,51 @@ void main() {
       AiModelKind.video,
     ]);
   });
+  testWidgets(
+    '88API switches between its domains using the existing provider config',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final original = aiProviderBuiltinById('api88')!.copyWith(
+        baseUrl: 'https://api.88api.ai/v1',
+        apiKey: 'existing-key',
+        models: ['existing-model'],
+      );
+      var config = original;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appSettingsProvider.overrideWith(_Settings.new)],
+          child: _wrap(
+            StatefulBuilder(
+              builder: (context, setState) => ProviderConfigForm(
+                config: config,
+                onChanged: (next) async => setState(() => config = next),
+                badge: const SizedBox.shrink(),
+                headerActions: const [],
+              ),
+            ),
+            false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final net = find.text('api.88api.net');
+      await tester.ensureVisible(net);
+      await tester.tap(net);
+      await tester.pumpAndSettle();
+      expect(config.effectiveBaseUrl, 'https://api.88api.net/v1');
+      expect(config.apiKey, original.apiKey);
+      expect(config.models, original.models);
+      await tester.tap(find.text('api.88api.ai'));
+      await tester.pumpAndSettle();
+      expect(config, original);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.android,
+    }),
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.macOS,

@@ -360,12 +360,15 @@ Map<String, String> get aiProviderTypeDisplayNames => {
 List<String> get customAiProviderTypes =>
     List.unmodifiable(aiProviderTypeConfigs.keys);
 
+const api88DefaultBaseUrl = 'https://api.88api.net/v1';
+const api88LegacyBaseUrl = 'https://api.88api.ai/v1';
+
 String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.qwen_token_plan =>
     'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
   AiProviderType.moss => 'https://api.mosi.cn/v1',
   AiProviderType.metaso => 'https://metaso.cn/api/minimax',
-  AiProviderType.api88 => 'https://api.88api.ai/v1',
+  AiProviderType.api88 => api88DefaultBaseUrl,
   AiProviderType.apikey => 'https://api.apikey.fan/v1',
   AiProviderType.noonoo => 'https://api.noonoo.ai/v1',
   AiProviderType.infistar => 'https://infistar.cc/v1',
@@ -953,7 +956,13 @@ extension AiProviderX on AiProvider {
   String get effectiveImageBaseUrl =>
       type == 'token91' ? 'https://api-no.91token.com/v1' : effectiveBaseUrl;
 
-  String get fixedBaseUrl => aiProviderFixedBaseUrl(typeEnum);
+  String get fixedBaseUrl {
+    if (typeEnum == AiProviderType.api88 &&
+        baseUrl.trim().replaceFirst(RegExp(r'/+$'), '') == api88LegacyBaseUrl) {
+      return api88LegacyBaseUrl;
+    }
+    return aiProviderFixedBaseUrl(typeEnum);
+  }
 
   String get effectiveApiKey => apiKey;
 

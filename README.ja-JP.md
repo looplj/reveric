@@ -32,22 +32,22 @@
 <table width="100%">
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="https://88api.ai/sign-up?aff=5q8X">
+      <a href="https://88api.net/sign-up?aff=5q8X">
         <img src=".github/images/88api-logo.png" alt="88API トークン集約プラットフォーム" height="80"/>
         <br/>
         <strong>88API トークン集約プラットフォーム</strong>
       </a>
       <p align="center">
-        <a href="https://88api.ai/sign-up?aff=5q8X">
-          <img src=".github/images/88api-banner.png" alt="88API · 88api.ai" width="600"/>
+        <a href="https://88api.net/sign-up?aff=5q8X">
+          <img src=".github/images/88api-banner.png" alt="88API · 88api.net" width="600"/>
         </a>
       </p>
       <p align="left"><strong>本プロジェクトにご協賛いただいている 88API に感謝します！</strong></p>
       <p align="left">88API は香港の企業が運営する、開発者、クリエイター、AI アプリケーションのユーザー向けの統合マルチモデル API プラットフォームです。テキスト、画像、音声、動画のモデルを単一のインターフェースで利用でき、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応しています。高品質な DeepSeek の計算資源、主要な国際決済手段、請求書の発行、エンタープライズ級の信頼性を提供しています。</p>
-      <p align="left"><a href="https://88api.ai/sign-up?aff=5q8X">紹介リンクから登録</a>すると、限定のボーナス クレジットを受け取れます！</p>
+      <p align="left"><a href="https://88api.net/sign-up?aff=5q8X">紹介リンクから登録</a>すると、限定のボーナス クレジットを受け取れます！</p>
       <p align="left">
-        ウェブサイト: <a href="https://88api.ai/">88api.ai</a><br/>
-        API ベース URL: <code>https://api.88api.ai</code>
+        ウェブサイト: <a href="https://88api.net/">88api.net</a><br/>
+        API ベース URL: <code>https://api.88api.net</code>
       </p>
     </td>
     <td width="50%" align="center" valign="top">

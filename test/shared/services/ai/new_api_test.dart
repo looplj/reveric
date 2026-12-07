@@ -57,6 +57,16 @@ void main() {
     expect(aiProviderBuiltinById('noonoo'), isNotNull);
     expect(providerShowcases, contains('noonoo'));
   });
+  test('88API uses the saved legacy endpoint for model discovery', () async {
+    final provider = _provider().copyWith(baseUrl: 'https://api.88api.ai/v1/');
+    final client = MockClient((request) async {
+      expect(request.url.toString(), 'https://api.88api.ai/v1/models');
+      expect(request.headers['Authorization'], 'Bearer test-key');
+      return _json({'data': []});
+    });
+    addTearDown(client.close);
+    expect(await NewApiClient(provider).models(httpClient: client), isEmpty);
+  });
   test(
     '91Token separates native video families from chat without an exact model whitelist',
     () async {
@@ -150,7 +160,7 @@ void main() {
     },
   );
   for (final (type, baseUrl) in [
-    ('api88', 'https://api.88api.ai/v1'),
+    ('api88', 'https://api.88api.net/v1'),
     ('ooki', 'https://api.ookiapi.com/v1'),
     ('apikey', 'https://api.apikey.fan/v1'),
     ('noonoo', 'https://api.noonoo.ai/v1'),

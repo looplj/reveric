@@ -32,22 +32,22 @@
 <table width="100%">
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="https://88api.ai/sign-up?aff=5q8X">
+      <a href="https://88api.net/sign-up?aff=5q8X">
         <img src=".github/images/88api-logo.png" alt="88API Token Aggregation Platform" height="80"/>
         <br/>
         <strong>88API Token Aggregation Platform</strong>
       </a>
       <p align="center">
-        <a href="https://88api.ai/sign-up?aff=5q8X">
-          <img src=".github/images/88api-banner.png" alt="88API · 88api.ai" width="600"/>
+        <a href="https://88api.net/sign-up?aff=5q8X">
+          <img src=".github/images/88api-banner.png" alt="88API · 88api.net" width="600"/>
         </a>
       </p>
       <p align="left"><strong>Thank you to 88API for sponsoring this project!</strong></p>
       <p align="left">Operated by a Hong Kong company, 88API is a unified multi-model API platform for developers, creators, and AI application users. It provides access to text, image, speech, and video models through a single interface, supporting AI coding, translation, content creation, voiceovers, image generation, and video generation. The platform offers high-quality DeepSeek compute, major international payment methods, invoicing, and enterprise-grade reliability.</p>
-      <p align="left"><a href="https://88api.ai/sign-up?aff=5q8X">Register through our referral link</a> to receive exclusive bonus credits!</p>
+      <p align="left"><a href="https://88api.net/sign-up?aff=5q8X">Register through our referral link</a> to receive exclusive bonus credits!</p>
       <p align="left">
-        Website: <a href="https://88api.ai/">88api.ai</a><br/>
-        API Base URL: <code>https://api.88api.ai</code>
+        Website: <a href="https://88api.net/">88api.net</a><br/>
+        API Base URL: <code>https://api.88api.net</code>
       </p>
     </td>
     <td width="50%" align="center" valign="top">

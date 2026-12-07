@@ -32,22 +32,22 @@
 <table width="100%">
   <tr>
     <td width="50%" align="center" valign="top">
-      <a href="https://88api.ai/sign-up?aff=5q8X">
+      <a href="https://88api.net/sign-up?aff=5q8X">
         <img src=".github/images/88api-logo.png" alt="88API Token 聚合平台" height="80"/>
         <br/>
         <strong>88API Token 聚合平台</strong>
       </a>
       <p align="center">
-        <a href="https://88api.ai/sign-up?aff=5q8X">
-          <img src=".github/images/88api-banner.png" alt="88API · 88api.ai" width="600"/>
+        <a href="https://88api.net/sign-up?aff=5q8X">
+          <img src=".github/images/88api-banner.png" alt="88API · 88api.net" width="600"/>
         </a>
       </p>
       <p align="left"><strong>感谢 88API Token 聚合平台赞助本项目！</strong></p>
       <p align="left">88API 是一家由香港企业运营、面向开发者、创作者与 AI 应用用户的一站式多模型 API 平台，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成和视频生成等常见工作流。平台提供高质量 DeepSeek 算力，支持国际主流付款方式，可提供发票，并提供企业级稳定服务。</p>
-      <p align="left">通过<a href="https://88api.ai/sign-up?aff=5q8X">专属链接注册</a>，可以获取专属赠送额度！</p>
+      <p align="left">通过<a href="https://88api.net/sign-up?aff=5q8X">专属链接注册</a>，可以获取专属赠送额度！</p>
       <p align="left">
-        官网：<a href="https://88api.ai/">88api.ai</a><br/>
-        请求地址：<code>https://api.88api.ai</code>
+        官网：<a href="https://88api.net/">88api.net</a><br/>
+        请求地址：<code>https://api.88api.net</code>
       </p>
     </td>
     <td width="50%" align="center" valign="top">

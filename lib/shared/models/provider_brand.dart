@@ -8,7 +8,7 @@ const providerChannelUrls = {
   'metaso': 'https://metaso.cn/minimax-h3/?s=Reveric',
   'purefox': 'https://purefox.org/keys',
   'purefox_media': 'https://img.purefox.org/',
-  'api88': 'https://88api.ai/sign-up?aff=5q8X',
+  'api88': 'https://88api.net/sign-up?aff=5q8X',
   'apikey': 'https://apikey.fun/register?aff=axonhub',
   'noonoo': 'https://noonoo.ai/login?aff=Y3u6',
   'infistar': 'https://infistar.cc/register?aff=FQHYXMMS&ref_source=link',
