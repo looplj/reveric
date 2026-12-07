@@ -96,15 +96,29 @@ void main() {
     );
   }
 
-  for (final (type, baseUrl, model) in [
-    ('atlascloud', 'https://api.atlascloud.ai/v1', 'deepseek-ai/deepseek-v3.2'),
+  for (final (type, configuredUrl, baseUrl, model) in [
+    (
+      'atlascloud',
+      '',
+      'https://api.atlascloud.ai/v1',
+      'deepseek-ai/deepseek-v3.2',
+    ),
     for (final model in agnesPresetChatModels)
-      ('agnes', 'https://apihub.agnes-ai.com/v1', model),
+      ('agnes', '', 'https://apihub.agnes-ai.com/v1', model),
+    (
+      'agnes',
+      ' $agnesChinaBaseUrl/ ',
+      'https://api.agnes-ai.cn/v1',
+      agnesPresetChatModels.first,
+    ),
   ]) {
-    test('$type sends $model through Chat Completions', () async {
-      final provider = aiProviderBuiltinById(
-        'openai',
-      )!.copyWith(type: type, apiKey: 'account-key', models: [model]);
+    test('$type sends $model through Chat Completions at $baseUrl', () async {
+      final provider = aiProviderBuiltinById('openai')!.copyWith(
+        type: type,
+        baseUrl: configuredUrl,
+        apiKey: 'account-key',
+        models: [model],
+      );
       final initializer = AiProviderInitializer(
         config: provider,
         chatModel: model,

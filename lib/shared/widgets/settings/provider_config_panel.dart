@@ -379,6 +379,9 @@ class ProviderConfigForm extends HookWidget {
     String? builtinBaseUrl,
     _SaveProviderChange saveChange,
   ) {
+    final alternateBaseUrl = config.hasFixedBaseUrl
+        ? aiProviderAlternateBaseUrl(config.typeEnum)
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -410,7 +413,7 @@ class ProviderConfigForm extends HookWidget {
             key: guideKeys?.credentials,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (config.type == AiProviderType.api88.name) ...[
+              if (alternateBaseUrl != null) ...[
                 Text(
                   context.t(LocaleKeys.settingsAiBaseUrl),
                   style: typo.uiSmallSemibold.copyWith(
@@ -418,8 +421,10 @@ class ProviderConfigForm extends HookWidget {
                   ),
                 ),
                 const SizedBox(height: RevericSpacing.xs),
-                _Api88BaseUrlSelector(
+                _ProviderBaseUrlSelector(
                   savedUrl: config.effectiveBaseUrl,
+                  defaultUrl: aiProviderFixedBaseUrl(config.typeEnum),
+                  alternateUrl: alternateBaseUrl,
                   onSelect: (url) =>
                       saveChange((current) => current.copyWith(baseUrl: url)),
                 ),
@@ -776,11 +781,18 @@ class ProviderConfigForm extends HookWidget {
   }
 }
 
-/// 88API 域名切换：先更新局部选中态立即启动滑块动效，再异步持久化并在失败时回滚。
-class _Api88BaseUrlSelector extends HookWidget {
-  const _Api88BaseUrlSelector({required this.savedUrl, required this.onSelect});
+/// 切换域名时立即更新选中态，保存失败时恢复到已保存的域名。
+class _ProviderBaseUrlSelector extends HookWidget {
+  const _ProviderBaseUrlSelector({
+    required this.savedUrl,
+    required this.defaultUrl,
+    required this.alternateUrl,
+    required this.onSelect,
+  });
 
   final String savedUrl;
+  final String defaultUrl;
+  final String alternateUrl;
   final Future<bool> Function(String url) onSelect;
 
   @override
@@ -804,9 +816,9 @@ class _Api88BaseUrlSelector extends HookWidget {
 
     return RevericSegmentedControl<String>(
       selected: selected,
-      segments: const [
-        RevericSegment(value: api88DefaultBaseUrl, label: 'api.88api.net'),
-        RevericSegment(value: api88LegacyBaseUrl, label: 'api.88api.ai'),
+      segments: [
+        for (final url in [defaultUrl, alternateUrl])
+          RevericSegment(value: url, label: Uri.parse(url).host),
       ],
       onChanged: (url) {
         if (url == selected) {

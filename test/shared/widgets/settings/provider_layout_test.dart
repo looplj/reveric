@@ -115,51 +115,69 @@ void main() {
       AiModelKind.video,
     ]);
   });
-  testWidgets(
-    '88API switches between its domains using the existing provider config',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(360, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final original = aiProviderBuiltinById('api88')!.copyWith(
-        baseUrl: 'https://api.88api.ai/v1',
-        apiKey: 'existing-key',
-        models: ['existing-model'],
-      );
-      var config = original;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [appSettingsProvider.overrideWith(_Settings.new)],
-          child: _wrap(
-            StatefulBuilder(
-              builder: (context, setState) => ProviderConfigForm(
-                config: config,
-                onChanged: (next) async => setState(() => config = next),
-                badge: const SizedBox.shrink(),
-                headerActions: const [],
+  for (final (type, originalUrl, otherUrl) in [
+    ('api88', api88LegacyBaseUrl, api88DefaultBaseUrl),
+    ('agnes', agnesDefaultBaseUrl, agnesChinaBaseUrl),
+  ]) {
+    testWidgets(
+      '$type switches between its domains using the existing provider config',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final original =
+            aiProviderBuiltinById(type == 'api88' ? type : 'openai')!.copyWith(
+              type: type,
+              builtin: type == 'api88',
+              baseUrl: originalUrl,
+              apiKey: 'existing-key',
+              models: ['existing-model'],
+            );
+        var config = original;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [appSettingsProvider.overrideWith(_Settings.new)],
+            child: _wrap(
+              StatefulBuilder(
+                builder: (context, setState) => ProviderConfigForm(
+                  config: config,
+                  onChanged: (next) async => setState(() => config = next),
+                  badge: const SizedBox.shrink(),
+                  headerActions: const [],
+                ),
               ),
+              false,
             ),
-            false,
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final net = find.text('api.88api.net');
-      await tester.ensureVisible(net);
-      await tester.tap(net);
-      await tester.pumpAndSettle();
-      expect(config.effectiveBaseUrl, 'https://api.88api.net/v1');
-      expect(config.apiKey, original.apiKey);
-      expect(config.models, original.models);
-      await tester.tap(find.text('api.88api.ai'));
-      await tester.pumpAndSettle();
-      expect(config, original);
-    },
-    variant: const TargetPlatformVariant({
-      TargetPlatform.macOS,
-      TargetPlatform.android,
-    }),
-    timeout: const Timeout(Duration(minutes: 1)),
-  );
+        );
+        await tester.pumpAndSettle();
+        final control = find.byType(RevericSegmentedControl<String>);
+        expect(
+          tester.widget<RevericSegmentedControl<String>>(control).selected,
+          originalUrl,
+        );
+        final otherSite = find.text(Uri.parse(otherUrl).host);
+        await tester.ensureVisible(otherSite);
+        await tester.tap(otherSite);
+        await tester.pumpAndSettle();
+        expect(config, original.copyWith(baseUrl: otherUrl));
+        expect(config.effectiveBaseUrl, otherUrl);
+        expect(
+          tester.widget<RevericSegmentedControl<String>>(control).selected,
+          otherUrl,
+        );
+        await tester.tap(find.text(Uri.parse(originalUrl).host));
+        await tester.pumpAndSettle();
+        expect(config, original);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+        TargetPlatform.linux,
+        TargetPlatform.android,
+      }),
+      timeout: const Timeout(Duration(minutes: 1)),
+    );
+  }
   testWidgets(
     '88API domain tab updates immediately before save completes and rolls back on failure',
     (tester) async {

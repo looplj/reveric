@@ -386,6 +386,12 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   _ => '',
 };
 
+String? aiProviderAlternateBaseUrl(AiProviderType type) => switch (type) {
+  AiProviderType.api88 => api88LegacyBaseUrl,
+  AiProviderType.agnes => agnesChinaBaseUrl,
+  _ => null,
+};
+
 /// Codex 新配置的预设目录。
 const codexPresetModels = <String>['gpt-6-astra', 'gpt-6-luna', 'gpt-6.1-sol'];
 
@@ -421,6 +427,7 @@ String minimaxAnthropicBaseUrl(String baseUrl) {
 }
 
 const agnesDefaultBaseUrl = 'https://apihub.agnes-ai.com/v1';
+const agnesChinaBaseUrl = 'https://api.agnes-ai.cn/v1';
 
 const agnesPresetChatModels = <String>['agnes-3.0-flash', 'agnes-3.0-pro'];
 
@@ -957,11 +964,13 @@ extension AiProviderX on AiProvider {
       type == 'token91' ? 'https://api-no.91token.com/v1' : effectiveBaseUrl;
 
   String get fixedBaseUrl {
-    if (typeEnum == AiProviderType.api88 &&
-        baseUrl.trim().replaceFirst(RegExp(r'/+$'), '') == api88LegacyBaseUrl) {
-      return api88LegacyBaseUrl;
+    final type = typeEnum;
+    final alternateUrl = aiProviderAlternateBaseUrl(type);
+    if (alternateUrl != null &&
+        baseUrl.trim().replaceFirst(RegExp(r'/+$'), '') == alternateUrl) {
+      return alternateUrl;
     }
-    return aiProviderFixedBaseUrl(typeEnum);
+    return aiProviderFixedBaseUrl(type);
   }
 
   String get effectiveApiKey => apiKey;

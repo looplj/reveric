@@ -1429,7 +1429,7 @@ void main() {
     },
   );
 
-  test('Agnes restores video ID and model polling query after restart', () async {
+  test('Agnes China restores video polling after restart', () async {
     const agnesRequest = VideoRequest(
       modelId: 'agnes-video-2.5-flash',
       prompt: 'bird',
@@ -1439,14 +1439,14 @@ void main() {
     );
     provider = provider.copyWith(
       type: 'agnes',
-      baseUrl: agnesDefaultBaseUrl,
+      baseUrl: agnesChinaBaseUrl,
       videoModels: [agnesRequest.modelId],
     );
     await db.aiProviderDao.upsert(provider);
     final service = make(
       respond: (r) async {
         expect(r.method, 'POST');
-        expect(r.url.toString(), '$agnesDefaultBaseUrl/videos');
+        expect(r.url.toString(), 'https://api.agnes-ai.cn/v1/videos');
         expect((jsonDecode(r.body) as Map)['model'], agnesRequest.modelId);
         return http.Response('{"id":"task-id","video_id":"video-id"}', 200);
       },
@@ -1463,6 +1463,7 @@ void main() {
     final restarted = make(
       respond: (r) async {
         expect(r.method, 'GET');
+        expect(r.url.host, 'api.agnes-ai.cn');
         expect(r.url.path, '/agnesapi');
         expect(r.url.queryParameters, {
           'video_id': 'video-id',
