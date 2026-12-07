@@ -80,7 +80,7 @@ import '../../components/reveric_button.dart';
 final _log = AppLogger.forModule('ProviderModels');
 
 typedef _SaveProviderChange =
-    Future<void> Function(AiProvider Function(AiProvider));
+    Future<bool> Function(AiProvider Function(AiProvider));
 
 /// 供应商配置面板引导锚点：凭证区（Base URL / API Key）、多模态模型区与启用开关。
 class ProviderConfigGuideKeys {
@@ -231,27 +231,32 @@ class ProviderConfigForm extends HookWidget {
       return null;
     }, [config]);
 
-    Future<void> saveChange(AiProvider Function(AiProvider) change) =>
-        pendingSave.value = pendingSave.value.then((_) async {
-          final previous = latestConfig.value;
-          try {
-            final next = change(previous);
-            await onChanged(next);
-            if (identical(latestConfig.value, previous)) {
-              latestConfig.value = next;
-            }
-          } catch (error) {
-            _log.warning(
-              'Provider configuration save failed id=${previous.id} '
-              'type=${error.runtimeType}',
-            );
-            if (context.mounted) {
-              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
-              );
-            }
+    Future<bool> saveChange(AiProvider Function(AiProvider) change) {
+      final result = pendingSave.value.then((_) async {
+        final previous = latestConfig.value;
+        try {
+          final next = change(previous);
+          await onChanged(next);
+          if (identical(latestConfig.value, previous)) {
+            latestConfig.value = next;
           }
-        });
+          return true;
+        } catch (error) {
+          _log.warning(
+            'Provider configuration save failed id=${previous.id} '
+            'type=${error.runtimeType}',
+          );
+          if (context.mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+            );
+          }
+          return false;
+        }
+      });
+      pendingSave.value = result.then<void>((_) {});
+      return result;
+    }
 
     final apiKeyController = _useProviderText(
       config.apiKey,
@@ -413,19 +418,9 @@ class ProviderConfigForm extends HookWidget {
                   ),
                 ),
                 const SizedBox(height: RevericSpacing.xs),
-                RevericSegmentedControl<String>(
-                  selected: config.effectiveBaseUrl,
-                  segments: const [
-                    RevericSegment(
-                      value: api88DefaultBaseUrl,
-                      label: 'api.88api.net',
-                    ),
-                    RevericSegment(
-                      value: api88LegacyBaseUrl,
-                      label: 'api.88api.ai',
-                    ),
-                  ],
-                  onChanged: (url) =>
+                _Api88BaseUrlSelector(
+                  savedUrl: config.effectiveBaseUrl,
+                  onSelect: (url) =>
                       saveChange((current) => current.copyWith(baseUrl: url)),
                 ),
               ] else if (config.hasFixedBaseUrl)
@@ -777,6 +772,62 @@ class ProviderConfigForm extends HookWidget {
           onChanged: onChanged,
         ),
       ],
+    );
+  }
+}
+
+/// 88API 域名切换：先更新局部选中态立即启动滑块动效，再异步持久化并在失败时回滚。
+class _Api88BaseUrlSelector extends HookWidget {
+  const _Api88BaseUrlSelector({required this.savedUrl, required this.onSelect});
+
+  final String savedUrl;
+  final Future<bool> Function(String url) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final optimisticUrl = useState<String?>(null);
+    final savedRef = useRef(savedUrl)..value = savedUrl;
+    final pending = useRef(0);
+
+    useEffect(() {
+      if (pending.value == 0 && optimisticUrl.value != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (pending.value == 0 && context.mounted) {
+            optimisticUrl.value = null;
+          }
+        });
+      }
+      return null;
+    }, [savedUrl]);
+
+    final selected = optimisticUrl.value ?? savedUrl;
+
+    return RevericSegmentedControl<String>(
+      selected: selected,
+      segments: const [
+        RevericSegment(value: api88DefaultBaseUrl, label: 'api.88api.net'),
+        RevericSegment(value: api88LegacyBaseUrl, label: 'api.88api.ai'),
+      ],
+      onChanged: (url) {
+        if (url == selected) {
+          return;
+        }
+        optimisticUrl.value = url;
+        pending.value++;
+        unawaited(() async {
+          var saved = false;
+          try {
+            saved = await onSelect(url);
+          } finally {
+            pending.value--;
+            if (pending.value == 0 &&
+                context.mounted &&
+                (!saved || optimisticUrl.value == savedRef.value)) {
+              optimisticUrl.value = null;
+            }
+          }
+        }());
+      },
     );
   }
 }

@@ -73,4 +73,42 @@ void main() {
     expect(themeData.typography.bodySmall.fontSize, 12);
     expect(themeData.typography.ui.fontSize, 13);
   });
+
+  test(
+    'ThemeData and RevericThemeData preserve value equality across rebuilds',
+    () {
+      for (final preset in presets.entries) {
+        expect(
+          preset.value.toThemeData(),
+          equals(preset.value.toThemeData()),
+          reason:
+              '${preset.key} toThemeData() must stay equal to avoid AnimatedTheme rebuilds',
+        );
+      }
+
+      final mobileA = RevericThemeData.reveric.copyWith(
+        typography: RevericTypography.mobile,
+      );
+      final mobileB = RevericThemeData.reveric.copyWith(
+        typography: RevericTypography.mobile,
+      );
+      expect(mobileA, equals(mobileB));
+      expect(mobileA.hashCode, equals(mobileB.hashCode));
+      expect(mobileA.toThemeData(), equals(mobileB.toThemeData()));
+
+      final customA = resolveThemePalette(
+        baseTheme: 'reveric',
+        brightness: Brightness.light,
+        overrides: const {'accent': '#112233'},
+      );
+      final customB = resolveThemePalette(
+        baseTheme: 'reveric',
+        brightness: Brightness.light,
+        overrides: const {'accent': '#112233'},
+      );
+      expect(customA, equals(customB));
+      expect(customA.hashCode, equals(customB.hashCode));
+      expect(customA.toThemeData(), equals(customB.toThemeData()));
+    },
+  );
 }

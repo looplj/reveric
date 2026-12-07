@@ -67,6 +67,20 @@ class RevericThemeData {
     );
   }
 
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is RevericThemeData &&
+        other.brightness == brightness &&
+        other.colors == colors &&
+        other.typography == typography;
+  }
+
+  @override
+  int get hashCode => Object.hash(brightness, colors, typography);
+
   /// System UI overlay for mobile status/navigation bars — matches canvas/surface.
   SystemUiOverlayStyle get systemUiOverlayStyle {
     final isDark = brightness == Brightness.dark;
@@ -218,40 +232,34 @@ class RevericThemeData {
         ),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return colors.onAccent;
-          }
-          return colors.textSecondary;
+        thumbColor: WidgetStateProperty<Color>.fromMap({
+          WidgetState.selected: colors.onAccent,
+          WidgetState.any: colors.textSecondary,
         }),
-        trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return colors.accent;
-          }
-          return colors.borderSubtle;
+        trackColor: WidgetStateProperty<Color>.fromMap({
+          WidgetState.selected: colors.accent,
+          WidgetState.any: colors.borderSubtle,
         }),
-        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
-          return Colors.transparent;
-        }),
+        trackOutlineColor: const WidgetStatePropertyAll<Color>(
+          Colors.transparent,
+        ),
         splashRadius: 0,
       ),
       // 选中段使用主题 accent，避免默认走 colorScheme.secondary（accentAmber）导致与主题不符。
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return colors.accent;
-            }
-            return Colors.transparent;
+          backgroundColor: WidgetStateProperty<Color>.fromMap({
+            WidgetState.selected: colors.accent,
+            WidgetState.any: Colors.transparent,
           }),
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return colors.onAccent;
-            }
-            return colors.textSecondary;
+          foregroundColor: WidgetStateProperty<Color>.fromMap({
+            WidgetState.selected: colors.onAccent,
+            WidgetState.any: colors.textSecondary,
           }),
-          side: WidgetStateProperty.all(BorderSide(color: colors.borderInput)),
-          textStyle: WidgetStateProperty.all(typography.uiSemibold),
+          side: WidgetStatePropertyAll<BorderSide>(
+            BorderSide(color: colors.borderInput),
+          ),
+          textStyle: WidgetStatePropertyAll<TextStyle>(typography.uiSemibold),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

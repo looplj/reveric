@@ -5,6 +5,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/components/reveric_search_field.dart';
+import 'package:reveric/shared/components/reveric_segmented_control.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -155,6 +158,57 @@ void main() {
       TargetPlatform.macOS,
       TargetPlatform.android,
     }),
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+  testWidgets(
+    '88API domain tab updates immediately before save completes and rolls back on failure',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final original = aiProviderBuiltinById(
+        'api88',
+      )!.copyWith(baseUrl: api88LegacyBaseUrl, apiKey: 'existing-key');
+      final pendingSave = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appSettingsProvider.overrideWith(_Settings.new)],
+          child: _wrap(
+            ProviderConfigForm(
+              config: original,
+              onChanged: (_) => pendingSave.future,
+              badge: const SizedBox.shrink(),
+              headerActions: const [],
+            ),
+            false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final controlFinder = find.byType(RevericSegmentedControl<String>);
+      expect(
+        tester.widget<RevericSegmentedControl<String>>(controlFinder).selected,
+        api88LegacyBaseUrl,
+      );
+
+      final net = find.text('api.88api.net');
+      await tester.ensureVisible(net);
+      await tester.tap(net);
+      await tester.pump();
+
+      expect(
+        tester.widget<RevericSegmentedControl<String>>(controlFinder).selected,
+        api88DefaultBaseUrl,
+      );
+
+      pendingSave.completeError(StateError('save failed'));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<RevericSegmentedControl<String>>(controlFinder).selected,
+        api88LegacyBaseUrl,
+      );
+    },
     timeout: const Timeout(Duration(minutes: 1)),
   );
   for (final platform in [

@@ -460,6 +460,12 @@ Future<bool> onboardingCompleted(Ref ref) async {
   return result;
 }
 
+typedef _MyAppAppearance = ({
+  RevericThemeData lightTheme,
+  RevericThemeData darkTheme,
+  double uiTextScale,
+});
+
 class MyApp extends ConsumerWidget {
   const MyApp({super.key});
 
@@ -467,9 +473,19 @@ class MyApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     _log.info('MyApp build START');
     final themeMode = ref.watch(currentThemeModeProvider);
-    final settingsAsync = ref.watch(appSettingsNotifierProvider);
+    final appearanceAsync = ref.watch(
+      appSettingsNotifierProvider.select(
+        (async) => async.whenData(
+          (settings) => (
+            lightTheme: settings.themeDataForBrightness(Brightness.light),
+            darkTheme: settings.themeDataForBrightness(Brightness.dark),
+            uiTextScale: settings.uiTextScale,
+          ),
+        ),
+      ),
+    );
     final onboardingAsync = ref.watch(onboardingCompletedProvider);
-    final uiTextScale = settingsAsync.value?.uiTextScale ?? 1.0;
+    final uiTextScale = appearanceAsync.value?.uiTextScale ?? 1.0;
 
     // Keep cleanup scheduler alive for the app lifetime.
     ref.watch(storageCleanupSchedulerProvider);
@@ -489,7 +505,7 @@ class MyApp extends ConsumerWidget {
 
     _log.info(
       'MyApp providers loaded '
-      'settingsState=${settingsAsync.runtimeType} '
+      'settingsState=${appearanceAsync.runtimeType} '
       'onboardingState=${onboardingAsync.runtimeType}',
     );
 
@@ -497,7 +513,7 @@ class MyApp extends ConsumerWidget {
       context: context,
       ref: ref,
       themeMode: themeMode,
-      settingsAsync: settingsAsync,
+      appearanceAsync: appearanceAsync,
       onboardingAsync: onboardingAsync,
       uiTextScale: uiTextScale,
     );
@@ -507,11 +523,11 @@ class MyApp extends ConsumerWidget {
     required BuildContext context,
     required WidgetRef ref,
     required AppThemeMode themeMode,
-    required AsyncValue<AppSettings> settingsAsync,
+    required AsyncValue<_MyAppAppearance> appearanceAsync,
     required AsyncValue<bool> onboardingAsync,
     required double uiTextScale,
   }) {
-    return settingsAsync.when(
+    return appearanceAsync.when(
       loading: () {
         _log.info('MyApp: settings loading');
         return _buildApp(
@@ -547,10 +563,10 @@ class MyApp extends ConsumerWidget {
           uiTextScale: uiTextScale,
         );
       },
-      data: (settings) {
+      data: (appearance) {
         _log.info('MyApp: settings loaded');
-        final lightTheme = settings.themeDataForBrightness(Brightness.light);
-        final darkTheme = settings.themeDataForBrightness(Brightness.dark);
+        final lightTheme = appearance.lightTheme;
+        final darkTheme = appearance.darkTheme;
 
         final Widget home;
         if (_isMobilePlatform) {

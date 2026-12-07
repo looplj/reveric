@@ -84,6 +84,9 @@
 ## 生成与验证
 
 - 本地 Flutter 构建、运行、测试、静态分析、依赖与代码生成命令必须使用 `fvm flutter ...`，通过 `.fvmrc` 锁定 SDK；本地禁止使用 PATH 中未确认版本的 `flutter`。仓库 `Makefile` 中的 Flutter targets 保持走 FVM。
+- **未改动 `pubspec.yaml` 时，本地 `fvm flutter analyze`、`fvm flutter test` 等命令必须带 `--no-pub`，禁止隐式触发 `pub get`**。
+  - 子 shell 可能未设置 `pubspec.lock` 所用的 `PUB_HOSTED_URL`（如镜像源）；隐式 `pub get` 会切源重解并改写 `pubspec.lock` 与 `.dart_tool/package_config.json`。即使随后 `git checkout -- pubspec.lock`，残留的新版 `.dart_tool/package_config.json` 仍会与正在运行的 `flutter run` 加载的旧原生动态库（如 `objective_c.dylib`）符号不匹配，导致 Hot Restart 崩溃。
+  - 确实需要重同步或误改后恢复时，先按 `pubspec.lock` 中的 `url` 显式设置 `PUB_HOSTED_URL`，再执行 `fvm flutter pub get --offline --enforce-lockfile`（缓存缺失时再去掉 `--offline`），确保 `.dart_tool/package_config.json` 与 `pubspec.lock` 一致，且不产生多余的 `pubspec.lock` diff。
 - CI 不安装或调用 FVM。GitHub Actions 使用 `subosito/flutter-action` 安装工作流固定的 Flutter SDK，直接调用 `flutter`、`dart` 和 `fastforge`；固定版本必须与 `.fvmrc` 一致。被 CI 调用的共用脚本必须支持该 SDK，不能强制依赖 FVM 或 `.fvm/flutter_sdk`。以下 FVM 代码生成示例适用于本地，CI 使用对应的 `flutter` 命令。
 - 修改 `@riverpod`、`@DriftAccessor`、Drift schema、JSON 序列化等生成源后，使用 `make codegen` 或 `fvm flutter pub run build_runner build`，并检查生成 diff；禁止使用 `dart run build_runner ...`。
 - **移动或重命名带 `part '*.g.dart'` 的生成源文件时，先删掉旧的 `.g.dart`**。`.g.dart` 顶部的 `part of '<旧文件名>.dart'` 指向一个已经不存在的文件，build_runner 不会报错，而是静默卡死：进程活着但 CPU 归零、无任何输出，看起来像「编译很慢」。用 `git mv` 一起搬 `.g.dart` 也一样会卡，因为文件内容里的 `part of` 不会自动跟着改。

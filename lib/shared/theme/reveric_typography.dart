@@ -135,4 +135,42 @@ class RevericTypography {
       height: 1.75,
     ),
   );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    return other is RevericTypography &&
+        other.display == display &&
+        other.heading2 == heading2 &&
+        other.body == body &&
+        other.bodySmall == bodySmall &&
+        other.bodyItalic == bodyItalic &&
+        other.ui == ui &&
+        other.uiMedium == uiMedium &&
+        other.uiSemibold == uiSemibold &&
+        other.uiSmall == uiSmall &&
+        other.uiSmallSemibold == uiSmallSemibold &&
+        other.uiTiny == uiTiny &&
+        other.uiTinySemibold == uiTinySemibold &&
+        other.mono == mono;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    display,
+    heading2,
+    body,
+    bodySmall,
+    bodyItalic,
+    ui,
+    uiMedium,
+    uiSemibold,
+    uiSmall,
+    uiSmallSemibold,
+    uiTiny,
+    uiTinySemibold,
+    mono,
+  );
 }
