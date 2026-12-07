@@ -1005,16 +1005,12 @@ class ProductionCanvasRegion extends HookConsumerWidget {
               shot.providerId!,
             )
           : null;
+      final videoModel = videoProvider == null
+          ? null
+          : resolveVideoModel(videoProvider, shot.modelId);
       final supportsMiddleFrames =
           !productionUsesFrames(request.mode) ||
-          (videoProvider == null
-                  ? 0
-                  : resolveVideoModel(
-                          videoProvider,
-                          shot.modelId,
-                        )?.capabilities.maxMiddleFrames ??
-                        0) >
-              0;
+          (videoModel?.capabilities.maxMiddleFrames ?? 0) > 0;
       final roles =
           (target.type == canvasNodeTypeImage
                   ? const [VideoInputRole.reference_image]
@@ -1030,7 +1026,14 @@ class ProductionCanvasRegion extends HookConsumerWidget {
                             true)
                           role,
                     ]
-                  : productionRoles(request.mode))
+                  : productionRoles(
+                      request.mode,
+                      supportsExtensionReferences:
+                          videoModel
+                              ?.capabilities
+                              .supportsExtensionReferences ==
+                          true,
+                    ))
               .where(
                 (r) =>
                     r.kind.name == (asset?.type ?? source.type) &&

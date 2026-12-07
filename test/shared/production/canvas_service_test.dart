@@ -1938,6 +1938,119 @@ void main() {
     },
   );
 
+  test('video edit presets the configured HappyWan Prime model', () async {
+    await appDb.aiProviderDao.upsert(
+      aiProviderBuiltinById('openai')!.copyWith(
+        id: 'qwen-test',
+        type: 'qwen',
+        enabled: true,
+        apiKey: 'qwen-test-key',
+        videoModels: ['wan3.0-video', 'happywan-prime'],
+      ),
+    );
+    await asset('original-video', type: 'video');
+    final source = await service.ensureShotNode(shot.id);
+    await service.adopt(source.id, 'original-video');
+
+    final edit = await service.addVideoEdit(source.id);
+    final configured = (await service.shots.getShot(edit.clipId!))!;
+    expect(configured.referenceMode, VideoMode.video_edit.name);
+    expect(configured.providerId, 'qwen-test');
+    expect(configured.modelId, 'happywan-prime');
+    expect(configured.resolution, '1080P');
+  });
+
+  for (final (type, model, resolution) in [
+    ('qwen', 'happywan-prime', '1080P'),
+    ('api88', 'happywan', '1080P'),
+    ('atlascloud', 'alibaba/happywan', '1080p'),
+  ]) {
+    test(
+      '$type video extension keeps its source and settings through preview',
+      () async {
+        service = ProductionCanvasService(
+          service.shots,
+          MediaLibraryService(appDb, _VideoMedia(), root),
+          'work',
+        );
+        await appDb.aiProviderDao.upsert(
+          aiProviderBuiltinById('openai')!.copyWith(
+            id: 'bach-test',
+            type: 'bach',
+            enabled: true,
+            apiKey: 'bach-test-key',
+            videoModels: ['Bach-1.0-Pro'],
+          ),
+        );
+        await appDb.aiProviderDao.upsert(
+          aiProviderBuiltinById('openai')!.copyWith(
+            id: '$type-test',
+            type: type,
+            enabled: true,
+            apiKey: 'happywan-test-key',
+            videoModels: [model],
+          ),
+        );
+        await asset('source-video', type: 'video');
+        final original = await service.ensureShotNode(shot.id);
+        final source = await service.addMedia(
+          original.canvasId,
+          'source-video',
+        );
+        final extended = await service.addVideoExtension(source.id);
+        final draft = (await service.shots.getShot(extended.clipId!))!;
+        expect(draft.providerId, '$type-test');
+        expect(draft.modelId, model);
+        expect(draft.referenceMode, VideoMode.video_extend.name);
+        expect(draft.resolution, resolution);
+        expect(draft.ratio, 'adaptive');
+        final inputs = await service.draftInputs(extended.id);
+        expect(inputs.single.sourceNodeId, source.id);
+        expect(inputs.single.role, VideoInputRole.reference_video);
+        final reference = type == 'atlascloud'
+            ? ProductionInput.asset('image', VideoInputRole.reference_image)
+            : null;
+        if (reference != null) {
+          await asset('image');
+        }
+
+        await service.save(
+          nodeId: extended.id,
+          providerId: draft.providerId,
+          overlay: overlay,
+          inputs: [...inputs, ?reference],
+          request: VideoRequest(
+            modelId: draft.modelId!,
+            prompt: reference == null
+                ? 'Continue as the bird lands'
+                : 'Continue using ${StoryboardPrompt.reference(reference.id, 'reference')}',
+            mode: VideoMode.video_extend,
+            resolution: draft.resolution,
+            ratio: draft.ratio,
+            durationSeconds: 12,
+          ),
+        );
+        final preview = await ProductionGenerateOrchestrator().preview(
+          service,
+          extended.id,
+        );
+        expect(preview.request.mode, VideoMode.video_extend);
+        expect(preview.request.durationSeconds, 12);
+        expect(
+          preview.request.prompt,
+          reference == null
+              ? 'Continue as the bird lands'
+              : 'Continue using 图1',
+        );
+        expect(preview.inputs.map((input) => input.assetId), [
+          'source-video',
+          if (reference != null) 'image',
+        ]);
+        expect(await appDb.select(appDb.generationTasks).get(), isEmpty);
+      },
+    );
+  }
+
   test(
     'video tools read the adopted or media video and hang outputs to its right',
     () async {
@@ -4143,5 +4256,23 @@ class _ImageMedia extends MediaService {
     width: size,
     height: size,
     videoCodec: 'png',
+  );
+}
+
+class _VideoMedia extends MediaService {
+  _VideoMedia() : super(FfmpegRunner());
+
+  @override
+  Future<MediaInfo> probe(
+    String path, {
+    MediaCancellation? cancellation,
+  }) async => const MediaInfo(
+    duration: Duration(seconds: 4),
+    hasAudio: false,
+    hasVideo: true,
+    width: 1280,
+    height: 720,
+    frameRate: 24,
+    videoCodec: 'h264',
   );
 }

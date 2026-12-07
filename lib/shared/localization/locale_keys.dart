@@ -756,8 +756,13 @@ abstract final class LocaleKeys {
   static const storyboardFirstLastFrame =
       'screenplay.storyboard.first_last_frame';
   static const productionVideoEdit = 'production.video_edit';
+  static const productionVideoExtend = 'production.video_extend';
+  static const productionVideoExtendOneVideo =
+      'production.video_extend_one_video';
   static const productionVideoEditSourceSpec =
       'production.video_edit_source_spec';
+  static const productionVideoEditFollowSource =
+      'production.video_edit_follow_source';
   static const productionVideoEditDuration = 'production.video_edit_duration';
   static const productionVideoEditOneVideo = 'production.video_edit_one_video';
   static const providerDescriptionBach = 'provider.description_bach';

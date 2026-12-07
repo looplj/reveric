@@ -42,6 +42,7 @@ void main() {
           'kwaivgi/kling-v3.0-pro',
           'alibaba/wan-3.0',
           'alibaba/wan-3.0-prime',
+          'alibaba/happywan',
           'minimax/h3',
           'kwaivgi/kling-v4.0',
           'minimax/h3-developer',
@@ -121,7 +122,7 @@ void testAtlasRoutes() {
     if (options is! AtlasCloudVideoOptions) {
       continue; // Existing Seedance routes are covered by client_test.dart.
     }
-    for (final mode in VideoMode.generationModes) {
+    for (final mode in VideoMode.values) {
       final route = options.routeFor(mode);
       if (route == null) {
         continue;
@@ -145,9 +146,14 @@ void testAtlasRoutes() {
                 if ((route.referenceCounts[role.kind] ?? 0) > 0)
                   reference(role),
             ],
-            VideoMode.video_edit => throw StateError(
-              'Unsupported AtlasCloud mode',
-            ),
+            VideoMode.video_edit || VideoMode.video_extend => [
+              reference(VideoInputRole.reference_video),
+              for (final role in [
+                VideoInputRole.reference_image,
+                VideoInputRole.reference_audio,
+              ])
+                if (route.mediaFields.containsKey(role)) reference(role),
+            ],
           };
           final methods = <String>[];
           final api = client(
@@ -166,6 +172,26 @@ void testAtlasRoutes() {
                   body,
                   officialSchemas[body['model']] as Map<String, dynamic>,
                 );
+                if (model == 'alibaba/happywan' && mode.usesSourceVideo) {
+                  expect(
+                    body['video'],
+                    'https://media.example/reference_video',
+                  );
+                  expect(body['reference_images'], [
+                    'https://media.example/reference_image',
+                  ]);
+                  expect(body['reference_audios'], [
+                    'https://media.example/reference_audio',
+                  ]);
+                  expect(
+                    body['aspect_ratio'],
+                    mode == VideoMode.video_extend ? 'auto' : isNull,
+                  );
+                  expect(
+                    body['duration'],
+                    mode == VideoMode.video_extend ? 2 : isNull,
+                  );
+                }
                 return http.Response(
                   '{"code":200,"data":{"id":"task-1","status":"processing"}}',
                   200,
@@ -534,6 +560,11 @@ void validateSchema(Object? value, Map<String, dynamic> schema) {
 // https://static.atlascloud.ai/model/schema/<model-id-with-slashes-replaced-by-hyphens>.json
 final officialSchemas = jsonDecode(_officialSchemaJson) as Map<String, dynamic>;
 const _officialSchemaJson = r'''{
+"alibaba/happywan/text-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/text-to-video"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"aspect_ratio":{"type":"string","enum":["auto","21:9","16:9","4:3","1:1","3:4","9:16"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},
+"alibaba/happywan/image-to-video":{"type":"object","required":["model"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/image-to-video"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"image":{"type":"string"},"last_image":{"type":"string"},"aspect_ratio":{"type":"string","enum":["auto","21:9","16:9","4:3","1:1","3:4","9:16"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},
+"alibaba/happywan/reference-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/reference-to-video"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"reference_images":{"type":"array","items":{"type":"string"},"maxItems":50},"reference_audios":{"type":"array","items":{"type":"string"},"maxItems":10},"reference_videos":{"type":"array","items":{"type":"string"},"maxItems":10},"aspect_ratio":{"type":"string","enum":["auto","21:9","16:9","4:3","1:1","3:4","9:16"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},
+"alibaba/happywan/video-edit":{"type":"object","required":["model","prompt","video"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/video-edit"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"video":{"type":"string"},"reference_images":{"type":"array","items":{"type":"string"},"maxItems":50},"reference_audios":{"type":"array","items":{"type":"string"},"maxItems":10},"aspect_ratio":{"type":"string","enum":["auto"]},"duration":{"type":"integer","enum":[-1]}}},
+"alibaba/happywan/video-extend":{"type":"object","required":["model","prompt","video"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/video-extend"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"video":{"type":"string"},"reference_images":{"type":"array","items":{"type":"string"},"maxItems":50},"reference_audios":{"type":"array","items":{"type":"string"},"maxItems":10},"aspect_ratio":{"type":"string","enum":["auto"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},
 "kwaivgi/kling-v4.0/image-to-video":{"type":"object","required":["model","image"],"properties":{"model":{"type":"string","enum":["kwaivgi/kling-v4.0/image-to-video"]},"prompt":{"type":"string"},"image":{"type":"string"},"middle_images":{"type":"array","items":{"type":"string"},"maxItems":8},"last_image":{"type":"string"},"duration":{"type":"integer","minimum":3,"maximum":30},"resolution":{"type":"string","enum":["720p","1080p","1080p-esr","2k-esr","4k-esr"]}}},
 "kwaivgi/kling-v4.0/reference-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string","enum":["kwaivgi/kling-v4.0/reference-to-video"]},"prompt":{"type":"string"},"reference_images":{"type":"array","items":{"type":"string"},"maxItems":10},"reference_videos":{"type":"array","items":{"type":"string"},"maxItems":5},"elements":{"type":"array","maxItems":7,"items":{"type":"object","properties":{"element_id":{"type":"integer"},"element_name":{"type":"string"},"element_description":{"type":"string"},"reference_type":{"type":"string","enum":["image_refer","video_refer"]},"frontal_image":{"type":"string"},"refer_images":{"type":"array","items":{"type":"string"},"maxItems":3},"refer_videos":{"type":"array","items":{"type":"string"},"maxItems":1}}}},"voice_ids":{"type":"array","items":{"type":"string"},"maxItems":3},"image":{"type":"string"},"middle_images":{"type":"array","items":{"type":"string"},"maxItems":8},"last_image":{"type":"string"},"duration":{"type":"integer","minimum":3,"maximum":30},"aspect_ratio":{"type":"string","enum":["auto","16:9","9:16","1:1","21:9"]},"resolution":{"type":"string","enum":["720p","1080p","1080p-esr","2k-esr","4k-esr"]}}},
 "kwaivgi/kling-v4.0/text-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string","enum":["kwaivgi/kling-v4.0/text-to-video"]},"prompt":{"type":"string"},"duration":{"type":"integer","minimum":3,"maximum":30},"aspect_ratio":{"type":"string","enum":["16:9","9:16","1:1","21:9"]},"resolution":{"type":"string","enum":["720p","1080p","1080p-esr","2k-esr","4k-esr"]}}},

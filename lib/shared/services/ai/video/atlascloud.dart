@@ -91,7 +91,8 @@ class AtlasCloudVideoClient extends VideoClient {
       VideoMode.text => 'text-to-video',
       VideoMode.first_frame || VideoMode.first_last_frame => 'image-to-video',
       VideoMode.reference => 'reference-to-video',
-      VideoMode.video_edit => throw const VideoException(
+      VideoMode.video_edit ||
+      VideoMode.video_extend => throw const VideoException(
         VideoErrorCode.invalid_request,
         field: 'references',
       ),
@@ -143,13 +144,15 @@ class AtlasCloudVideoClient extends VideoClient {
       );
     }
     require(route.resolutions.contains(request.resolution), 'resolution');
-    require(route.ratios.contains(request.ratio), 'ratio');
-    require(route.durations.contains(request.durationSeconds), 'duration');
-    require(
-      !route.eightSecondResolutions.contains(request.resolution) ||
-          request.durationSeconds == 8,
-      'duration',
-    );
+    if (request.mode != VideoMode.video_edit) {
+      require(route.ratios.contains(request.ratio), 'ratio');
+      require(route.durations.contains(request.durationSeconds), 'duration');
+      require(
+        !route.eightSecondResolutions.contains(request.resolution) ||
+            request.durationSeconds == 8,
+        'duration',
+      );
+    }
     for (final kind in VideoMediaKind.values) {
       final count = references.where((ref) => ref.role.kind == kind).length;
       if (request.mode == VideoMode.reference) {
@@ -162,7 +165,9 @@ class AtlasCloudVideoClient extends VideoClient {
     final values = <String, Object?>{
       'duration': request.durationSeconds,
       'resolution': request.resolution,
-      'ratio': request.ratio,
+      'ratio': request.ratio == 'adaptive'
+          ? route.adaptiveRatio
+          : request.ratio,
       'audio': request.audio,
       'prompt_extend': request.promptExtend,
     };
@@ -193,6 +198,8 @@ class AtlasCloudVideoClient extends VideoClient {
         }
         if (entry.key == VideoInputRole.first_frame ||
             entry.key == VideoInputRole.last_frame ||
+            (entry.key == VideoInputRole.reference_video &&
+                entry.value == 'video') ||
             (entry.key == VideoInputRole.reference_audio &&
                 entry.value == 'audio')) {
           require(refs.length == 1, 'references');

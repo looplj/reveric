@@ -1,6 +1,9 @@
 {
   "production.video_edit": "AI 视频编辑",
+  "production.video_extend": "延长视频",
+  "production.video_extend_one_video": "请添加一段要延长的源视频。",
   "production.video_edit_source_spec": "5–15 秒，时长和比例跟随原视频",
+  "production.video_edit_follow_source": "时长和比例跟随原视频",
   "production.video_edit_duration": "源视频需要在 5 到 15 秒之间。",
   "production.video_edit_one_video": "请添加一段要编辑的视频。",
   "production.addToChat": "添加到对话",

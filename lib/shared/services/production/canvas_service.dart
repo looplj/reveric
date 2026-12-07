@@ -19,7 +19,7 @@ import '../../database/app_database.dart'
 import '../../models/generation/task.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/video/request.dart';
-import '../../models/ai_provider.dart' show AiProviderType, AiProviderX;
+import '../../models/ai_provider.dart' show AiProviderX;
 import '../../models/provider_model.dart';
 import '../../models/director/document.dart';
 import '../../models/production/settings.dart';
@@ -808,25 +808,40 @@ class ProductionCanvasService {
         }),
       );
 
-  /// 派生草稿、输入与节点一次写入；后续任务提交失败仍保留可编辑草稿。
   Future<CanvasNode> addVideoEdit(
     String sourceNodeId, {
     ProductionNodePlacement? placement,
-  }) async {
+  }) => _addVideoDerivative(sourceNodeId, VideoMode.video_edit, placement);
+
+  Future<CanvasNode> addVideoExtension(
+    String sourceNodeId, {
+    ProductionNodePlacement? placement,
+  }) => _addVideoDerivative(sourceNodeId, VideoMode.video_extend, placement);
+
+  /// 派生草稿、输入与节点一次写入；后续任务提交失败仍保留可编辑草稿。
+  Future<CanvasNode> _addVideoDerivative(
+    String sourceNodeId,
+    VideoMode mode,
+    ProductionNodePlacement? placement,
+  ) async {
     final asset = await videoSource(sourceNodeId);
     final providers = await library.database.aiProviderDao.getAll();
     final models = [
       for (final provider in providers)
-        if (provider.type == AiProviderType.bach.name &&
+        if (!provider.isPluginProvider &&
             provider.enabled &&
             provider.hasCredentialConfiguration)
           for (final model in provider.videoModels)
-            if (resolveVideoModel(
-                  provider,
-                  model,
-                )?.capabilities.modes.contains(VideoMode.video_edit) ==
-                true)
-              (provider.id, model),
+            if (resolveVideoModel(provider, model) case final spec?
+                when spec.capabilities.modes.contains(mode))
+              (
+                providerId: provider.id,
+                modelId: model,
+                resolution: spec.resolutions.firstWhere(
+                  (resolution) => resolution.toLowerCase() == '1080p',
+                  orElse: () => spec.resolutions.first,
+                ),
+              ),
     ];
     return write(sourceNodeId, () async {
       final source = await requireNode(sourceNodeId);
@@ -838,18 +853,23 @@ class ProductionCanvasService {
       }
       final preferred = (sourceClip?.providerId, sourceClip?.modelId);
       final selected =
-          models.where((model) => model == preferred).firstOrNull ??
+          models
+              .where((model) => (model.providerId, model.modelId) == preferred)
+              .firstOrNull ??
           models.firstOrNull;
       final episodeId = await episodeForCanvas(source.canvasId);
       final clip = await shots.createVideo(
         episodeId,
         values: {
-          'reference_mode': VideoMode.video_edit.name,
+          'reference_mode': mode.name,
           'duration_ms': defaultDurationMs,
-          'resolution': '1080p',
+          'resolution':
+              selected?.resolution ??
+              (mode == VideoMode.video_extend ? '1080P' : '1080p'),
+          if (mode == VideoMode.video_extend) 'ratio': 'adaptive',
           if (selected != null) ...{
-            'provider_id': selected.$1,
-            'model_id': selected.$2,
+            'provider_id': selected.providerId,
+            'model_id': selected.modelId,
           },
         },
       );

@@ -853,6 +853,29 @@ final Map<String, VideoModelCatalogEntry> videoModelsCatalog = {
   ),
   'wan3.0-video': _wan,
   'wan3.0-video-prime': _wanPrime,
+  // https://platform.qianwenai.com/docs/models/happywan
+  'happywan': VideoModelCatalogEntry(
+    aliases: const {'happywan-prime'},
+    capabilities: VideoModelCapabilities(
+      modes: const [
+        ...VideoMode.generationModes,
+        VideoMode.video_edit,
+        VideoMode.video_extend,
+      ],
+      resolutions: const {'480P', '720P', '1080P'},
+      durations: {for (var seconds = 2; seconds <= 45; seconds++) seconds},
+      supportsAdaptiveTextRatio: true,
+      editUsesReferenceVideoLimits: true,
+      supportsLastFrameOnly: true,
+      maxReferences: 70,
+      references: const {
+        VideoMediaKind.image: VideoReferenceLimits(maxCount: 50),
+        VideoMediaKind.video: VideoReferenceLimits(maxCount: 10),
+        VideoMediaKind.audio: VideoReferenceLimits(maxCount: 10),
+      },
+    ),
+    requestDefaults: const VideoRequestDefaults(audio: ConfigValue(true)),
+  ),
 };
 
 // Only first/last-frame inputs are described here; no undocumented size limit.

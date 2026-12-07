@@ -43,7 +43,7 @@ void main() {
         platform,
         ['bytedance/seedance-2.5', 'bytedance/seedance-2.0'],
       ),
-    ('qwen', TargetPlatform.macOS, ['wan3.0-video', 'wan3.0-video-prime']),
+    ('qwen', TargetPlatform.macOS, ['wan3.0-video', 'happywan-prime']),
     (
       'volcengine',
       TargetPlatform.windows,
@@ -183,14 +183,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Up to 30s'), findsNWidgets(2));
       expect(find.text('Priority'), findsOneWidget);
+      Finder tooltipWithMessage(String message) => find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message == message,
+      );
       // 说明图标与「优先通道」徽标共用同一条计费提示。
       expect(
-        find.byTooltip(
+        tooltipWithMessage(
           'Generation is scheduled first; video is billed at 2× the current price.',
         ),
         findsNWidgets(2),
       );
-      expect(find.byTooltip('Up to 30s'), findsNWidgets(2));
+      expect(tooltipWithMessage('Up to 30s'), findsNWidgets(2));
       expect(tester.takeException(), isNull);
     });
   }

@@ -678,6 +678,7 @@ class GalleryReadOnlyComposer extends HookWidget {
               VideoMode.first_last_frame => LocaleKeys.storyboardFirstLastFrame,
               VideoMode.reference => LocaleKeys.storyboardReference,
               VideoMode.video_edit => LocaleKeys.productionVideoEdit,
+              VideoMode.video_extend => LocaleKeys.productionVideoExtend,
             }),
             style: typo.uiSmall.copyWith(color: colors.textPrimary),
           ),

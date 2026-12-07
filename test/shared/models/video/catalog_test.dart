@@ -30,6 +30,8 @@ void main() {
     'minimax/minimax-h3/image-to-video': 'MiniMax-H3',
     'alibaba/wan3.0-video': 'wan3.0-video',
     'alibaba/wan3.0-video-prime/image-to-video': 'wan3.0-video-prime',
+    'happywan-prime': 'happywan',
+    'alibaba/happywan/video-extend': 'happywan',
   }.entries) {
     test('matches ${entry.key}', () {
       expect(

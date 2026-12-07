@@ -94,16 +94,104 @@ void main() {
   });
 
   test(
+    'all HappyWan channels share one model without adding unsupported IDs',
+    () {
+      const model = 'happywan-prime';
+      expect(videoModelsForProvider('qwen'), [
+        'wan3.0-video',
+        'wan3.0-video-prime',
+        'happywan',
+        model,
+      ]);
+      final channel = lookupVideoChannelModel('qwen', model)!;
+      final catalog = videoModelsCatalog['happywan'];
+      expect(channel.model, same(catalog));
+      expect(lookupVideoChannelModel('qwen', 'happywan')?.model, same(catalog));
+      expect(
+        lookupVideoChannelModel('api88', 'happywan')?.model,
+        same(catalog),
+      );
+      expect(
+        lookupVideoChannelModel('atlascloud', 'alibaba/happywan')?.model,
+        same(catalog),
+      );
+      expect(lookupVideoChannelModel('api88', model), isNull);
+      expect(lookupVideoChannelModel('token91', 'happywan'), isNull);
+      expect(lookupVideoChannelModel('openrouter', 'alibaba/happywan'), isNull);
+      expect(channel.minDurationSeconds, 2);
+      expect(channel.maxDurationSeconds, 45);
+
+      const request = VideoRequest(
+        modelId: model,
+        prompt: 'A scene with mixed references',
+        mode: VideoMode.reference,
+        resolution: '1080P',
+        ratio: '21:9',
+        durationSeconds: 45,
+        audio: true,
+      );
+      final roles = [
+        ...List.filled(50, VideoInputRole.reference_image),
+        ...List.filled(10, VideoInputRole.reference_video),
+        ...List.filled(10, VideoInputRole.reference_audio),
+      ];
+      const capabilities = VideoCapabilities('qwen');
+      capabilities.validateParameters(request, roles);
+      for (final role in roles.toSet()) {
+        expect(
+          () => capabilities.validateParameters(request, [...roles, role]),
+          throwsA(
+            isA<VideoException>().having(
+              (error) => error.field,
+              'field',
+              '${role.kind.name}_count',
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test('HappyWan Prime extends one source video at an adaptive ratio', () {
+    const caps = VideoCapabilities('qwen');
+    const video = VideoInputRole.reference_video;
+    VideoRequest request(String ratio) => VideoRequest(
+      modelId: 'happywan-prime',
+      prompt: 'Continue the shot as the bird lands',
+      mode: VideoMode.video_extend,
+      resolution: '720P',
+      ratio: ratio,
+      durationSeconds: 10,
+      audio: true,
+    );
+
+    caps.validateParameters(request('adaptive'), [video]);
+    for (final roles in const [
+      <VideoInputRole>[],
+      [video, video],
+      [video, VideoInputRole.reference_image],
+      [video, VideoInputRole.reference_audio],
+    ]) {
+      expect(
+        () => caps.validateParameters(request('adaptive'), roles),
+        throwsA(
+          isA<VideoException>().having((e) => e.field, 'field', 'references'),
+        ),
+      );
+    }
+    expect(
+      () => caps.validateParameters(request('16:9'), [video]),
+      throwsA(isA<VideoException>().having((e) => e.field, 'field', 'ratio')),
+    );
+  });
+
+  test(
     'Token Plan lists split HappyHorse models with mode-specific limits',
     () {
       expect(videoModelsForProvider('qwen_token_plan'), [
         'happyhorse-1.1-t2v',
         'happyhorse-1.1-i2v',
         'happyhorse-1.1-r2v',
-      ]);
-      expect(videoModelsForProvider('qwen'), [
-        'wan3.0-video',
-        'wan3.0-video-prime',
       ]);
       for (final (suffix, mode, role, count) in [
         ('t2v', VideoMode.text, null, 0),

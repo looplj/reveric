@@ -27,6 +27,99 @@ http.Response jsonResponse(Object data) => http.Response(
 );
 
 void main() {
+  for (final (mode, taskType, roles, resultField) in const [
+    (VideoMode.text, 'auto', <VideoInputRole>[], 'url'),
+    (VideoMode.first_frame, 'auto', [VideoInputRole.first_frame], 'url'),
+    (VideoMode.first_last_frame, 'auto', [VideoInputRole.last_frame], 'url'),
+    (
+      VideoMode.reference,
+      'reference',
+      [VideoInputRole.reference_image],
+      'video_url',
+    ),
+    (VideoMode.video_edit, 'edit', [VideoInputRole.reference_video], 'url'),
+    (
+      VideoMode.video_extend,
+      'extend',
+      [VideoInputRole.reference_video],
+      'result_url',
+    ),
+  ]) {
+    test('88API HappyWan ${mode.name} uses the public result URL', () async {
+      final config = provider('api88');
+      final base = config.effectiveBaseUrl;
+      final refs = [
+        for (final role in roles)
+          VideoReference(
+            role: role,
+            url: 'https://reference.test/${role.name}',
+            mimeType: role.kind == VideoMediaKind.video
+                ? 'video/mp4'
+                : 'image/png',
+            fileSize: 100,
+            mediaInfo: const VideoMediaInfo(durationMs: 4000),
+          ),
+      ];
+      final ratio = mode.usesSourceVideo ? 'adaptive' : '21:9';
+      final duration = mode == VideoMode.video_edit ? -1 : 12;
+      const mediaUrl = 'https://result.test/video.mp4?signature=sample';
+      final methods = <String>[];
+      final transport = MockClient((request) async {
+        methods.add(request.method);
+        if (request.method == 'POST') {
+          expect(request.url.toString(), '$base/videos');
+          expect(request.headers['Authorization'], 'Bearer test-key');
+          expect(jsonDecode(request.body), {
+            'model': 'happywan',
+            'prompt': 'Continue the scene',
+            'resolution': '720P',
+            'ratio': ratio,
+            'duration': duration,
+            'audio': false,
+            'reference_task_type': taskType,
+            if (refs.isNotEmpty)
+              'media': [
+                for (final ref in refs) {'type': ref.role.name, 'url': ref.url},
+              ],
+          });
+          return jsonResponse({'id': 'task-1', 'status': 'queued'});
+        }
+        if (request.url.toString() == '$base/videos/task-1') {
+          expect(request.headers['Authorization'], 'Bearer test-key');
+          return jsonResponse({
+            'id': 'task-1',
+            'status': 'completed',
+            resultField: mediaUrl,
+          });
+        }
+        expect(request.url.toString(), mediaUrl);
+        expect(request.headers.containsKey('Authorization'), isFalse);
+        return http.Response.bytes([1, 2, 3], 200);
+      });
+      addTearDown(transport.close);
+      final client = NewApiClient(config).video(transport);
+      final task = await client.submitNative(
+        VideoRequest(
+          modelId: 'happywan',
+          prompt: 'Continue the scene',
+          mode: mode,
+          resolution: '720P',
+          ratio: mode == VideoMode.video_edit ? '16:9' : ratio,
+          durationSeconds: 12,
+          audio: false,
+        ),
+        refs,
+      );
+      final result = await client.queryNative(task);
+      expect(result.status, VideoRemoteStatus.succeeded);
+      expect(result.videoUrl.toString(), mediaUrl);
+      expect(client.outputHeaders(result.videoUrl!, task), isEmpty);
+      final download = await client.download(transport, result.videoUrl!, task);
+      expect(await download.stream.toBytes(), [1, 2, 3]);
+      expect(methods, ['POST', 'GET', 'GET']);
+    });
+  }
+
   test(
     'submission accepts a delayed receipt while queries retain a 30 second deadline',
     () {

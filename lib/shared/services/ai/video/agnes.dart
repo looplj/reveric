@@ -51,7 +51,8 @@ class AgnesVideoClient extends VideoClient {
         VideoMode.text => 'text',
         VideoMode.first_frame || VideoMode.first_last_frame => 'keyframe',
         VideoMode.reference => 'reference',
-        VideoMode.video_edit => throw const VideoException(
+        VideoMode.video_edit ||
+        VideoMode.video_extend => throw const VideoException(
           VideoErrorCode.invalid_request,
           field: 'references',
         ),

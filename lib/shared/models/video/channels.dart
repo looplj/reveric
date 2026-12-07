@@ -13,9 +13,13 @@ import 'catalog.dart';
 import 'request.dart';
 
 class VideoProtocolOptions {
-  const VideoProtocolOptions({this.supportsOmniReferenceTaskType = false});
+  const VideoProtocolOptions({
+    this.supportsOmniReferenceTaskType = false,
+    this.supportsReferenceTaskType = false,
+  });
 
   final bool supportsOmniReferenceTaskType;
+  final bool supportsReferenceTaskType;
 }
 
 /// AtlasCloud 的不同生成端点使用不同字段，不能统一套用 Seedance 请求。
@@ -25,11 +29,15 @@ class AtlasCloudVideoOptions extends VideoProtocolOptions {
     this.frames,
     this.firstLastFrames,
     this.reference,
+    this.edit,
+    this.extend,
   });
   final AtlasCloudVideoRoute text;
   final AtlasCloudVideoRoute? frames;
   final AtlasCloudVideoRoute? firstLastFrames;
   final AtlasCloudVideoRoute? reference;
+  final AtlasCloudVideoRoute? edit;
+  final AtlasCloudVideoRoute? extend;
 
   AtlasCloudVideoRoute? routeFor(VideoMode mode) => switch (mode) {
     VideoMode.text => text,
@@ -40,7 +48,8 @@ class AtlasCloudVideoOptions extends VideoProtocolOptions {
               ? frames
               : null),
     VideoMode.reference => reference,
-    VideoMode.video_edit => null,
+    VideoMode.video_edit => edit,
+    VideoMode.video_extend => extend,
   };
 }
 
@@ -55,6 +64,7 @@ class AtlasCloudVideoRoute {
     this.referenceCounts = const {},
     this.objectImages = false,
     this.mixedReferences = false,
+    this.adaptiveRatio = 'adaptive',
     this.sizes = const {},
     this.eightSecondResolutions = const {},
   });
@@ -69,10 +79,48 @@ class AtlasCloudVideoRoute {
   final Map<VideoMediaKind, int> referenceCounts;
   final bool objectImages;
   final bool mixedReferences;
+  final String adaptiveRatio;
 
   /// 使用 size 的端点按 resolution/ratio 查找官方尺寸枚举。
   final Map<String, String> sizes;
   final Set<String> eightSecondResolutions;
+}
+
+const _atlasHappyWanResolutions = {'480p', '720p', '1080p'};
+const _atlasHappyWanReferenceFields = {
+  VideoInputRole.reference_image: 'reference_images',
+  VideoInputRole.reference_audio: 'reference_audios',
+};
+const _atlasHappyWanSourceFields = {
+  ..._atlasHappyWanReferenceFields,
+  VideoInputRole.reference_video: 'video',
+};
+
+// https://www.atlascloud.ai/models/alibaba/happywan/video-extend
+AtlasCloudVideoRoute _atlasHappyWanRoute(
+  String suffix, {
+  Map<VideoInputRole, String> mediaFields = const {},
+  Map<VideoMediaKind, int> referenceCounts = const {},
+  bool followsSourceDuration = false,
+}) {
+  final singleVideo = mediaFields[VideoInputRole.reference_video] == 'video';
+  return AtlasCloudVideoRoute(
+    modelId: 'alibaba/happywan/$suffix',
+    resolutions: _atlasHappyWanResolutions,
+    ratios: singleVideo ? const {'adaptive'} : videoRatios,
+    durations: videoModelsCatalog['happywan']!.capabilities.durations,
+    fields: {
+      'resolution': 'resolution',
+      'audio': 'generate_audio',
+      if (!followsSourceDuration) ...{
+        'duration': 'duration',
+        'ratio': 'aspect_ratio',
+      },
+    },
+    mediaFields: mediaFields,
+    referenceCounts: referenceCounts,
+    adaptiveRatio: 'auto',
+  );
 }
 
 /// 模型选择处展示的卖点标签；文案由 UI 层按枚举本地化。
@@ -274,6 +322,73 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
     'Bach-1.0-Pro-Ads': VideoChannelModel(catalogId: 'Bach-1.0-Pro-Ads'),
   },
   VideoProtocol.atlascloud_video: {
+    'alibaba/happywan': VideoChannelModel(
+      catalogId: 'happywan',
+      capabilities: const VideoModelCapabilities(
+        resolutions: _atlasHappyWanResolutions,
+        maxPromptCharacters: ConfigValue(20000),
+        supportsExtensionReferences: true,
+        references: {
+          VideoMediaKind.image: VideoReferenceLimits(
+            maxSizeMb: ConfigValue(30),
+            minDimension: ConfigValue(240),
+            maxDimension: ConfigValue(8000),
+            minRatio: ConfigValue(0.125),
+            maxRatio: ConfigValue(8),
+          ),
+          VideoMediaKind.video: VideoReferenceLimits(
+            mimeTypes: ConfigValue({'video/mp4', 'video/quicktime'}),
+            minDimension: ConfigValue(240),
+            maxDimension: ConfigValue(4096),
+            minRatio: ConfigValue(0.125),
+            maxRatio: ConfigValue(8),
+            minDurationMs: ConfigValue(2000),
+            maxDurationMs: ConfigValue(45000),
+            maxTotalDurationMs: ConfigValue(45000),
+            minFrameRate: ConfigValue(24),
+            maxFrameRate: ConfigValue(60),
+          ),
+          VideoMediaKind.audio: VideoReferenceLimits(
+            mimeTypes: ConfigValue({'audio/mpeg', 'audio/wav', 'audio/x-wav'}),
+            maxSizeMb: ConfigValue(15),
+            minDurationMs: ConfigValue(2000),
+            maxDurationMs: ConfigValue(45000),
+            maxTotalDurationMs: ConfigValue(45000),
+          ),
+        },
+      ),
+      protocolOptions: AtlasCloudVideoOptions(
+        text: _atlasHappyWanRoute('text-to-video'),
+        frames: _atlasHappyWanRoute(
+          'image-to-video',
+          mediaFields: const {
+            VideoInputRole.first_frame: 'image',
+            VideoInputRole.last_frame: 'last_image',
+          },
+        ),
+        reference: _atlasHappyWanRoute(
+          'reference-to-video',
+          mediaFields: const {
+            ..._atlasHappyWanReferenceFields,
+            VideoInputRole.reference_video: 'reference_videos',
+          },
+          referenceCounts: const {
+            VideoMediaKind.image: 50,
+            VideoMediaKind.video: 10,
+            VideoMediaKind.audio: 10,
+          },
+        ),
+        edit: _atlasHappyWanRoute(
+          'video-edit',
+          followsSourceDuration: true,
+          mediaFields: _atlasHappyWanSourceFields,
+        ),
+        extend: _atlasHappyWanRoute(
+          'video-extend',
+          mediaFields: _atlasHappyWanSourceFields,
+        ),
+      ),
+    ),
     'bytedance/seedance-2.5': VideoChannelModel(
       catalogId: 'doubao-seedance-2-5-260628',
       capabilities: VideoModelCapabilities(
@@ -2275,6 +2390,11 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         promptExtend: ConfigValue(true),
       ),
     ),
+    for (final id in ['happywan', 'happywan-prime'])
+      id: const VideoChannelModel(
+        catalogId: 'happywan',
+        protocolOptions: VideoProtocolOptions(supportsReferenceTaskType: true),
+      ),
   },
   VideoProtocol.agnes_video: {
     'agnes-video-2.5': VideoChannelModel(catalogId: 'agnes-video-2.5'),
@@ -2569,6 +2689,24 @@ const _metasoH3Capabilities = VideoModelCapabilities(
 
 // Public model catalog and API examples: https://metaso.cn/minimax-h3
 final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
+  'api88': {
+    ...videoChannelModels[VideoProtocol.new_api_video]!,
+    // https://88api.net/zh/docs/api/video/wan-video/
+    'happywan': const VideoChannelModel(
+      catalogId: 'happywan',
+      capabilities: VideoModelCapabilities(
+        references: {
+          VideoMediaKind.video: VideoReferenceLimits(
+            maxTotalDurationMs: ConfigValue(45000),
+          ),
+          VideoMediaKind.audio: VideoReferenceLimits(
+            maxTotalDurationMs: ConfigValue(45000),
+          ),
+        },
+      ),
+      protocolOptions: VideoProtocolOptions(supportsReferenceTaskType: true),
+    ),
+  },
   // https://platform.qianwenai.com/docs/api-reference/video-generation/happyhorse-text-to-video/create-task
   // https://platform.qianwenai.com/docs/api-reference/video-generation/happyhorse-image-to-video/create-task
   // https://platform.qianwenai.com/docs/api-reference/video-generation/happyhorse-reference-to-video/create-task
@@ -2751,6 +2889,9 @@ VideoChannelModel? lookupVideoChannelModel(
     return exact;
   }
   final catalogId = recognizeVideoModel(modelId);
+  if (providerType == 'api88' && catalogId == 'happywan') {
+    return null;
+  }
   final channel = models.values
       .where((channel) => channel.catalogId == catalogId)
       .firstOrNull;

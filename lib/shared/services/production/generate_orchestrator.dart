@@ -59,6 +59,7 @@ List<VideoMode> productionEditingModes(
     else if (modes.contains(VideoMode.first_frame))
       VideoMode.first_frame,
     if (modes.contains(VideoMode.video_edit)) VideoMode.video_edit,
+    if (modes.contains(VideoMode.video_extend)) VideoMode.video_extend,
   ];
 }
 
@@ -67,30 +68,33 @@ bool productionUsesFrames(VideoMode mode) =>
     mode == VideoMode.first_frame || mode == VideoMode.first_last_frame;
 
 /// 当前组别参与提交校验的用途；全参考模式保留各类帧的编辑用途。
-List<VideoInputRole> productionRoles(VideoMode mode) => mode == VideoMode.text
-    ? const []
-    : mode == VideoMode.first_frame
-    ? const [VideoInputRole.first_frame]
-    : mode == VideoMode.video_edit
-    ? const [
-        VideoInputRole.reference_video,
-        VideoInputRole.reference_image,
-        VideoInputRole.reference_audio,
-      ]
-    : productionUsesFrames(mode)
-    ? const [
-        VideoInputRole.first_frame,
-        VideoInputRole.middle_frame,
-        VideoInputRole.last_frame,
-      ]
-    : const [
-        VideoInputRole.reference_image,
-        VideoInputRole.reference_video,
-        VideoInputRole.reference_audio,
-        VideoInputRole.first_frame,
-        VideoInputRole.last_frame,
-        VideoInputRole.middle_frame,
-      ];
+List<VideoInputRole> productionRoles(
+  VideoMode mode, {
+  bool supportsExtensionReferences = false,
+}) => switch (mode) {
+  VideoMode.text => const [],
+  VideoMode.first_frame => const [VideoInputRole.first_frame],
+  VideoMode.video_edit || VideoMode.video_extend => [
+    VideoInputRole.reference_video,
+    if (mode == VideoMode.video_edit || supportsExtensionReferences) ...[
+      VideoInputRole.reference_image,
+      VideoInputRole.reference_audio,
+    ],
+  ],
+  VideoMode.first_last_frame => const [
+    VideoInputRole.first_frame,
+    VideoInputRole.middle_frame,
+    VideoInputRole.last_frame,
+  ],
+  VideoMode.reference => const [
+    VideoInputRole.reference_image,
+    VideoInputRole.reference_video,
+    VideoInputRole.reference_audio,
+    VideoInputRole.first_frame,
+    VideoInputRole.last_frame,
+    VideoInputRole.middle_frame,
+  ],
+};
 
 /// 全参考模式保留编辑用途，发送时把首帧、中间帧和尾帧作为普通参考图。
 VideoInputRole productionSubmitRole(VideoMode mode, VideoInputRole role) =>
@@ -110,7 +114,7 @@ VideoMode productionSubmitMode(
     explicit ||
         mode == VideoMode.text ||
         mode == VideoMode.first_frame ||
-        mode == VideoMode.video_edit
+        mode.usesSourceVideo
     ? mode
     : productionUsesFrames(mode)
     ? (roles.contains(VideoInputRole.last_frame) ||
@@ -148,6 +152,7 @@ List<VideoReferenceSlot> productionSlots(
   List<ResolvedProductionInput> inputs, {
   required VideoMode mode,
   bool indexedKeyframes = false,
+  bool numberedChineseReferences = false,
 }) {
   final imageOrder = [
     if (mode == VideoMode.first_frame || mode == VideoMode.first_last_frame)
@@ -175,6 +180,12 @@ List<VideoReferenceSlot> productionSlots(
       VideoInputRole.first_frame => 'first frame',
       VideoInputRole.last_frame => 'last frame',
       VideoInputRole.middle_frame => 'middle frame $index',
+      _ when numberedChineseReferences =>
+        '${switch (kind) {
+          VideoMediaKind.image => '图',
+          VideoMediaKind.video => '视频',
+          VideoMediaKind.audio => '音频',
+        }}$index',
       _
           when protocol == VideoProtocol.atlascloud_video ||
               protocol == VideoProtocol.bach_video =>
@@ -209,17 +220,15 @@ VideoRequest compileProductionPrompt(
   Map<String, String> textInputs = const {},
 }) {
   final parsed = StoryboardPrompt.parse(raw.prompt);
+  final model = resolveVideoModel(provider, raw.modelId);
   final slots = productionSlots(
     provider.isPluginProvider ? null : productionProtocol(provider.type),
     inputs,
     mode: raw.mode,
-    indexedKeyframes:
-        (resolveVideoModel(
-              provider,
-              raw.modelId,
-            )?.capabilities.maxMiddleFrames ??
-            0) >
-        0,
+    indexedKeyframes: (model?.capabilities.maxMiddleFrames ?? 0) > 0,
+    numberedChineseReferences:
+        provider.type == AiProviderType.atlascloud.name &&
+        raw.modelId == 'alibaba/happywan',
   );
   if (inputs.map((s) => s.id).toSet().length != slots.length) {
     throw const StoryboardException('invalid_reference');
@@ -267,7 +276,7 @@ VideoRequest compileProductionPrompt(
       '${imageSlot.slot} 中的角色使用 ${audioSlot.slot} 的音色。参考音频仅提供声线，台词与情绪以本次提示词为准。',
     );
   }
-  final defaults = resolveVideoModel(provider, raw.modelId)?.requestDefaults;
+  final defaults = model?.requestDefaults;
   return VideoRequest(
     modelId: raw.modelId,
     prompt: [
@@ -392,7 +401,15 @@ class ProductionGenerateOrchestrator {
     final ordered = <ResolvedProductionInput>[];
     final inputs = <VideoSourceInput>[];
     final references = <VideoReference>[];
-    final allowed = productionRoles(raw.mode);
+    final allowed = productionRoles(
+      raw.mode,
+      supportsExtensionReferences:
+          resolveVideoModel(
+            provider,
+            raw.modelId,
+          )?.capabilities.supportsExtensionReferences ==
+          true,
+    );
     for (final input in productionInputsWithVoices(savedInputs)) {
       if (!allowed.contains(input.role)) {
         continue;

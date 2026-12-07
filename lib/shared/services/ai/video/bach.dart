@@ -44,6 +44,10 @@ class BachVideoClient extends VideoClient {
       VideoMode.text => 't2v',
       VideoMode.first_frame || VideoMode.first_last_frame => 'i2v',
       VideoMode.reference || VideoMode.video_edit => 'r2v',
+      VideoMode.video_extend => throw const VideoException(
+        VideoErrorCode.invalid_request,
+        field: 'mode',
+      ),
     };
     final edit = request.mode == VideoMode.video_edit;
     return {

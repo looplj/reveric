@@ -64,6 +64,11 @@ abstract class VideoClient {
   String submissionId(Map<String, dynamic> json);
   VideoTaskResult decodeResult(Map<String, dynamic> json);
 
+  VideoTaskResult decodeTaskResult(
+    Map<String, dynamic> json,
+    VideoSubmission task,
+  ) => decodeResult(json);
+
   Uri url(String path) {
     if (!{'http', 'https'}.contains(endpoint.scheme) ||
         endpoint.host.isEmpty ||
@@ -313,7 +318,7 @@ abstract class VideoClient {
     }
     final json = await sendRequest('GET', task.pollingUrl, submitting: false);
     try {
-      final result = decodeResult(json);
+      final result = decodeTaskResult(json, task);
       if (result.status != VideoRemoteStatus.failed) {
         return result;
       }

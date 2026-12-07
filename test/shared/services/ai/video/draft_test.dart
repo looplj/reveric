@@ -25,7 +25,7 @@ void main() {
             VideoInputRole.last_frame,
           ],
           VideoMode.reference => [VideoInputRole.reference_image],
-          VideoMode.video_edit => throw StateError(
+          VideoMode.video_edit || VideoMode.video_extend => throw StateError(
             'Editing is not a draft mode',
           ),
         };
@@ -42,7 +42,7 @@ void main() {
               VideoMode.text => 'text-to-video',
               VideoMode.first_frame || VideoMode.first_last_frame => 'image-to-video',
               VideoMode.reference => 'reference-to-video',
-              VideoMode.video_edit => throw StateError('Editing is not a draft mode'),
+              VideoMode.video_edit || VideoMode.video_extend => throw StateError('Editing is not a draft mode'),
             }}',
           );
           if (roles.contains(VideoInputRole.first_frame)) {

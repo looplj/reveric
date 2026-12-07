@@ -1,6 +1,9 @@
 {
   "production.video_edit": "AI Video Editing",
+  "production.video_extend": "Extend Video",
+  "production.video_extend_one_video": "Add exactly one source video to extend.",
   "production.video_edit_source_spec": "5–15 seconds; duration and ratio follow the source",
+  "production.video_edit_follow_source": "Duration and ratio follow the source",
   "production.video_edit_duration": "The source video must be between 5 and 15 seconds.",
   "production.video_edit_one_video": "Add exactly one video to edit.",
   "production.addToChat": "Add to chat",

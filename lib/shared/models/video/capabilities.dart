@@ -85,7 +85,7 @@ class VideoCapabilities {
       }
       _check(request.prompt.trim().isNotEmpty, 'prompt');
       _check(!roles.contains(VideoInputRole.middle_frame), 'references');
-      _check(request.mode != VideoMode.video_edit, 'references');
+      _check(!request.mode.usesSourceVideo, 'references');
       return;
     }
     _validateParameters(channel, request, roles);
@@ -175,21 +175,27 @@ class VideoCapabilities {
               request.ratio == 'adaptive',
           'ratio',
         );
-      case VideoMode.video_edit:
+      case VideoMode.video_edit || VideoMode.video_extend:
+        final extending = request.mode == VideoMode.video_extend;
+        final allowOtherReferences =
+            !extending || model.supportsExtensionReferences;
         _check(
           roles
                       .where((role) => role == VideoInputRole.reference_video)
                       .length ==
                   1 &&
               roles.every(
-                (role) => const {
-                  VideoInputRole.reference_video,
-                  VideoInputRole.reference_image,
-                  VideoInputRole.reference_audio,
-                }.contains(role),
+                (role) =>
+                    role == VideoInputRole.reference_video ||
+                    (allowOtherReferences &&
+                        (role == VideoInputRole.reference_image ||
+                            role == VideoInputRole.reference_audio)),
               ),
           'references',
         );
+        if (extending) {
+          _check(request.ratio == 'adaptive', 'ratio');
+        }
       case VideoMode.reference:
         _check(
           channel.capabilities.modes.contains(VideoMode.reference),
@@ -271,6 +277,9 @@ class VideoCapabilities {
       return;
     }
     final model = channel.capabilities;
+    final fixedEditWindow =
+        request.mode == VideoMode.video_edit &&
+        !model.editUsesReferenceVideoLimits;
     final roles = references.map((r) => r.role).toList();
     _validateParameters(channel, request, roles);
     final durations = <VideoMediaKind, int>{};
@@ -314,8 +323,7 @@ class VideoCapabilities {
       }
       if (kind != VideoMediaKind.image) {
         final duration = info.durationMs ?? 0;
-        if (request.mode == VideoMode.video_edit &&
-            kind == VideoMediaKind.video) {
+        if (fixedEditWindow && kind == VideoMediaKind.video) {
           if (!videoEditSourceDurationAllowed(duration)) {
             throw const VideoException(
               VideoErrorCode.invalid_request,
@@ -360,9 +368,7 @@ class VideoCapabilities {
         _within(
           durations[kind] ?? 0,
           durations.containsKey(kind) ? limits.minTotalDurationMs : null,
-          request.mode == VideoMode.video_edit &&
-                  kind == VideoMediaKind.video &&
-                  totalMax != null
+          fixedEditWindow && kind == VideoMediaKind.video && totalMax != null
               ? totalMax + videoEditDurationSlackMs
               : totalMax,
         ),

@@ -1,4 +1,4 @@
-// 职责: 将 Wan 与 HappyHorse 请求及回执转换为千问异步视频协议。
+// 职责: 在千问异步视频协议和应用视频任务之间转换请求与回执。
 // 关联文件:
 //   lib/shared/services/ai/video/client.dart
 //   lib/shared/models/video/channels.dart
@@ -18,6 +18,13 @@ Uri wanVideoEndpoint(String configuredBaseUrl) {
       .replaceFirst(RegExp(r'/compatible-mode/v1$'), '');
   return uri.replace(path: path);
 }
+
+String wanReferenceTaskType(VideoMode mode) => switch (mode) {
+  VideoMode.reference => 'reference',
+  VideoMode.video_edit => 'edit',
+  VideoMode.video_extend => 'extend',
+  _ => 'auto',
+};
 
 class WanVideoClient extends VideoClient {
   WanVideoClient({
@@ -43,14 +50,16 @@ class WanVideoClient extends VideoClient {
     VideoRequest request,
     List<VideoReference> references,
   ) {
-    final modes = lookupVideoChannelModel(
-      providerType,
-      request.modelId,
-    )?.capabilities.modes;
+    final channel = lookupVideoChannelModel(providerType, request.modelId);
+    final modes = channel?.capabilities.modes;
     final firstFrameOnly =
         modes != null &&
         modes.length == 1 &&
         modes.single == VideoMode.first_frame;
+    final supportsReferenceTaskType =
+        channel?.protocolOptions.supportsReferenceTaskType == true;
+    final edit =
+        supportsReferenceTaskType && request.mode == VideoMode.video_edit;
     return {
       'model': request.modelId,
       'input': {
@@ -62,9 +71,11 @@ class WanVideoClient extends VideoClient {
           ],
       },
       'parameters': {
+        if (supportsReferenceTaskType)
+          'reference_task_type': wanReferenceTaskType(request.mode),
         'resolution': request.resolution,
-        'duration': request.durationSeconds,
-        if (!firstFrameOnly) 'ratio': request.ratio,
+        'duration': edit ? -1 : request.durationSeconds,
+        if (!firstFrameOnly) 'ratio': edit ? 'adaptive' : request.ratio,
         'audio': ?request.audio,
         'prompt_extend': ?request.promptExtend,
       },

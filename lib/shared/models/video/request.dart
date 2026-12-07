@@ -20,7 +20,10 @@ enum VideoMode {
   first_frame,
   first_last_frame,
   reference,
-  video_edit;
+  video_edit,
+  video_extend;
+
+  bool get usesSourceVideo => this == video_edit || this == video_extend;
 
   static const generationModes = [
     text,

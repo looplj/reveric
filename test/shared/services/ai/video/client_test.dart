@@ -81,7 +81,12 @@ VideoRequest request(
             protocol == VideoProtocol.agnes_video
       ? null
       : true,
-  promptExtend: protocol == VideoProtocol.wan_video ? true : null,
+  promptExtend: protocol == VideoProtocol.wan_video
+      ? lookupVideoChannelModel(
+          videoProviderType(protocol),
+          model,
+        )?.requestDefaults.promptExtend
+      : null,
 );
 
 VideoReference reference(VideoInputRole role, {int duration = 2000}) =>
@@ -424,6 +429,99 @@ void main() {
         expect(calls, 2);
       },
     );
+  }
+
+  for (final (mode, roles, taskType) in const [
+    (VideoMode.text, <VideoInputRole>[], 'auto'),
+    (VideoMode.first_frame, [VideoInputRole.first_frame], 'auto'),
+    (VideoMode.first_last_frame, [VideoInputRole.last_frame], 'auto'),
+    (
+      VideoMode.first_last_frame,
+      [VideoInputRole.first_frame, VideoInputRole.last_frame],
+      'auto',
+    ),
+    (
+      VideoMode.reference,
+      [
+        VideoInputRole.reference_image,
+        VideoInputRole.reference_video,
+        VideoInputRole.reference_audio,
+      ],
+      'reference',
+    ),
+    (
+      VideoMode.video_edit,
+      [VideoInputRole.reference_video, VideoInputRole.reference_audio],
+      'edit',
+    ),
+    (VideoMode.video_extend, [VideoInputRole.reference_video], 'extend'),
+  ]) {
+    test('HappyWan Prime submits and polls ${mode.name} $roles', () async {
+      const origin = 'https://maas.qianwenaiapi.com';
+      final ratio = mode == VideoMode.video_extend ? 'adaptive' : '4:3';
+      final refs = [for (final role in roles) reference(role, duration: 6000)];
+      final api = WanVideoClient(
+        providerType: 'qwen',
+        endpoint: wanVideoEndpoint('$origin/compatible-mode/v1'),
+        apiKey: 'secret',
+        httpClient: MockClient((r) async {
+          expect(r.headers['Authorization'], 'Bearer secret');
+          if (r.method == 'POST') {
+            expect(
+              r.url.toString(),
+              '$origin/api/v1/services/aigc/video-generation/video-synthesis',
+            );
+            expect(r.headers['X-DashScope-Async'], 'enable');
+            expect(jsonDecode(r.body), {
+              'model': 'happywan-prime',
+              'input': {
+                'prompt': 'A bird flying',
+                if (refs.isNotEmpty)
+                  'media': [
+                    for (final ref in refs)
+                      {'type': ref.role.name, 'url': ref.url},
+                  ],
+              },
+              'parameters': {
+                'reference_task_type': taskType,
+                'resolution': '720P',
+                'duration': mode == VideoMode.video_edit ? -1 : 45,
+                'ratio': mode == VideoMode.video_edit ? 'adaptive' : ratio,
+                'audio': false,
+              },
+            });
+            return http.Response(
+              '{"output":{"task_id":"task-1","task_status":"PENDING"}}',
+              200,
+            );
+          }
+          expect(r.method, 'GET');
+          expect(r.url.toString(), '$origin/api/v1/tasks/task-1');
+          expect(r.headers.containsKey('X-DashScope-Async'), false);
+          return http.Response(
+            '{"output":{"task_status":"SUCCEEDED",'
+            '"video_url":"https://result.example/video.mp4"}}',
+            200,
+          );
+        }),
+      );
+      addTearDown(api.httpClient.close);
+      final task = await api.submitNative(
+        VideoRequest(
+          modelId: 'happywan-prime',
+          prompt: 'A bird flying',
+          mode: mode,
+          resolution: '720P',
+          ratio: ratio,
+          durationSeconds: 45,
+          audio: false,
+        ),
+        refs,
+      );
+      final result = await api.queryNative(task);
+      expect(result.status, VideoRemoteStatus.succeeded);
+      expect(result.videoUrl.toString(), 'https://result.example/video.mp4');
+    });
   }
 
   test(
@@ -1096,7 +1194,10 @@ void main() {
             'duration': 5,
             'ratio': '16:9',
             'audio': true,
-            'prompt_extend': true,
+            if (model == 'happywan' || model == 'happywan-prime')
+              'reference_task_type': 'reference'
+            else
+              'prompt_extend': true,
           });
         } else {
           expect(body['content'], [
@@ -1134,6 +1235,10 @@ void main() {
           protocol,
           MockClient((_) => throw StateError('must not send')),
         );
+        final maxDuration = lookupVideoChannelModel(
+          videoProviderType(protocol),
+          model,
+        )!.maxDurationSeconds;
         await expectLater(
           api.submitNative(request(protocol, model), [
             reference(VideoInputRole.reference_image),
@@ -1141,7 +1246,10 @@ void main() {
           throwsA(isA<VideoException>()),
         );
         await expectLater(
-          api.submitNative(request(protocol, model, duration: 31), []),
+          api.submitNative(
+            request(protocol, model, duration: maxDuration + 1),
+            [],
+          ),
           throwsA(isA<VideoException>()),
         );
         await expectLater(

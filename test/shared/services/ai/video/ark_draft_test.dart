@@ -68,7 +68,7 @@ void main() {
               VideoInputRole.last_frame,
             ],
             VideoMode.reference => [VideoInputRole.reference_image],
-            VideoMode.video_edit => throw StateError(
+            VideoMode.video_edit || VideoMode.video_extend => throw StateError(
               'Editing is not a draft mode',
             ),
           };

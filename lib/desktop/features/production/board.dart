@@ -40,6 +40,7 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/video/request.dart';
 import '../../../shared/models/audio/request.dart';
 import '../../../shared/models/audio/channels.dart';
+import '../../../shared/models/provider_model.dart';
 import '../../../shared/models/production/panorama.dart';
 import '../../../shared/providers/production_panorama.dart';
 import '../../../shared/services/production/canvas_service.dart';
@@ -336,9 +337,9 @@ class ProductionBoard extends HookConsumerWidget {
       ),
     ).data;
     final modes = clipInfo;
-    final audioProviders = useAiProviders(service.library.database).data;
-    final audioProviderTypes = {
-      for (final p in audioProviders ?? []) p.id: p.type,
+    final providers = useAiProviders(service.library.database).data;
+    final providersById = {
+      for (final provider in providers ?? []) provider.id: provider,
     };
     // 素材卡片按入库宽高布局，与 Agent 落点、分组转换共用同一尺寸来源。
     final assets =
@@ -501,8 +502,7 @@ class ProductionBoard extends HookConsumerWidget {
     final latestEdges = useRef(edges)..value = edges;
     final assetTypes = {for (final asset in assets) asset.id: asset.type};
     final latestModes = useRef(modes)..value = modes;
-    final latestAudioProviderTypes = useRef(audioProviderTypes)
-      ..value = audioProviderTypes;
+    final latestProviders = useRef(providersById)..value = providersById;
     final latestAssetTypes = useRef(assetTypes)..value = assetTypes;
     final previewing = useRef(false);
     // 点节点选中时不移动镜头；只有从外部（列表、第二栏）选中才定位。
@@ -931,6 +931,7 @@ class ProductionBoard extends HookConsumerWidget {
             final target = latest.value[context.targetNode.id];
             final targetInfo = latestModes.value?[target?.clipId];
             final mode = targetInfo?.mode;
+            final provider = latestProviders.value[targetInfo?.providerId];
             // 视频节点的输出按视频素材算。
             final kind = source?.mediaAssetId == null
                 ? source?.type
@@ -949,16 +950,14 @@ class ProductionBoard extends HookConsumerWidget {
                 target?.type == canvasNodeTypeAudio &&
                 kind != null &&
                 lookupAudioChannelModel(
-                      latestAudioProviderTypes.value[targetInfo?.providerId] ??
-                          '',
+                      provider?.type ?? '',
                       targetInfo?.modelId,
                       providerId: targetInfo?.providerId,
                     ) !=
                     null &&
                 AudioCapabilities(
                   targetInfo?.modelId ?? '',
-                  providerType:
-                      latestAudioProviderTypes.value[targetInfo?.providerId],
+                  providerType: provider?.type,
                   providerId: targetInfo?.providerId,
                 ).accepts([...existingKinds, kind]);
             final allowed =
@@ -974,7 +973,19 @@ class ProductionBoard extends HookConsumerWidget {
                             ? const [VideoInputRole.reference_image]
                             : target?.type == canvasNodeTypeAudio
                             ? const <VideoInputRole>[]
-                            : productionRoles(mode))
+                            : productionRoles(
+                                mode,
+                                supportsExtensionReferences:
+                                    mode == VideoMode.video_extend &&
+                                    provider != null &&
+                                    resolveVideoModel(
+                                              provider,
+                                              targetInfo?.modelId,
+                                            )
+                                            ?.capabilities
+                                            .supportsExtensionReferences ==
+                                        true,
+                              ))
                         .any((r) => r.kind.name == kind));
             return allowed
                 ? const flow.ConnectionValidationResult.allow()

@@ -21,7 +21,6 @@ import 'transcription_action.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../../shared/database/app_database.dart' show AssetMediaSummary;
 import '../../../shared/components/reveric_popover.dart';
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_context_menu.dart';
@@ -29,7 +28,6 @@ import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
-import '../../../shared/models/video/capabilities.dart';
 import '../../../shared/models/video/request.dart' show VideoInputRole;
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/providers/video_tasks.dart';
@@ -375,11 +373,11 @@ class ProductionNodeBar extends HookConsumerWidget {
         }
       }
     });
-    void editVideo() => process((_, place) async {
-      final created = await service.addVideoEdit(
-        node.id,
-        placement: place?.call(),
-      );
+    void deriveVideo(
+      Future<CanvasNode> Function(String, {ProductionNodePlacement? placement})
+      derive,
+    ) => process((_, place) async {
+      final created = await derive(node.id, placement: place?.call());
       if (context.mounted) {
         onSelectNode(created);
       }
@@ -708,32 +706,24 @@ class ProductionNodeBar extends HookConsumerWidget {
                         hasAudio: sourceVideo == null || hasAudio,
                       ),
                     if (sourceVideo != null) ...[
-                      Tooltip(
-                        message:
-                            sourceVideo.durationMs != null &&
-                                !videoEditSourceDurationAllowed(
-                                  sourceVideo.durationMs!,
-                                )
-                            ? context.t(LocaleKeys.productionVideoEditDuration)
-                            : '',
-                        child: _BarButton(
-                          icon: RevericIcons.edit_outlined,
-                          label: context.t(LocaleKeys.commonEdit),
-                          onTap:
-                              processing.value ||
-                                  sourceVideo.path == null ||
-                                  (sourceVideo.durationMs != null &&
-                                      !videoEditSourceDurationAllowed(
-                                        sourceVideo.durationMs!,
-                                      ))
-                              ? null
-                              : editVideo,
-                        ),
+                      _BarButton(
+                        icon: RevericIcons.edit_outlined,
+                        label: context.t(LocaleKeys.commonEdit),
+                        onTap: processing.value || sourceVideo.path == null
+                            ? null
+                            : () => deriveVideo(service.addVideoEdit),
                       ),
                       menuButton(
                         RevericIcons.tune,
                         context.t(LocaleKeys.productionVideoTools),
                         () => [
+                          RevericMenuItem(
+                            icon: RevericIcons.arrow_forward,
+                            label: context.t(LocaleKeys.productionVideoExtend),
+                            enabled:
+                                !processing.value && sourceVideo.path != null,
+                            onTap: () => deriveVideo(service.addVideoExtension),
+                          ),
                           RevericMenuItem(
                             icon: RevericIcons.speaker_slash,
                             label: context.t(LocaleKeys.productionMute),

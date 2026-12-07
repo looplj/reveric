@@ -166,6 +166,8 @@ class VideoModelCapabilities {
     this._supportsAudioOnlyReference,
     this._supportsAdaptiveTextRatio,
     this._supportsLastFrameOnly,
+    this._supportsExtensionReferences,
+    this._editUsesReferenceVideoLimits,
     this._maxInputOutputDurationMs,
     this._modes,
     this._draft,
@@ -203,6 +205,11 @@ class VideoModelCapabilities {
   bool get supportsAdaptiveTextRatio => _supportsAdaptiveTextRatio ?? false;
   final bool? _supportsLastFrameOnly;
   bool get supportsLastFrameOnly => _supportsLastFrameOnly ?? false;
+  final bool? _supportsExtensionReferences;
+  bool get supportsExtensionReferences => _supportsExtensionReferences ?? false;
+  final bool? _editUsesReferenceVideoLimits;
+  bool get editUsesReferenceVideoLimits =>
+      _editUsesReferenceVideoLimits ?? false;
   final ConfigValue<int>? _maxInputOutputDurationMs;
   int? get maxInputOutputDurationMs => _maxInputOutputDurationMs?.value;
   final ConfigValue<VideoDraftCapabilities>? _draft;
@@ -238,6 +245,11 @@ class VideoModelCapabilities {
         overrides._supportsAdaptiveTextRatio ?? _supportsAdaptiveTextRatio,
     supportsLastFrameOnly:
         overrides._supportsLastFrameOnly ?? _supportsLastFrameOnly,
+    supportsExtensionReferences:
+        overrides._supportsExtensionReferences ?? _supportsExtensionReferences,
+    editUsesReferenceVideoLimits:
+        overrides._editUsesReferenceVideoLimits ??
+        _editUsesReferenceVideoLimits,
     maxInputOutputDurationMs:
         overrides._maxInputOutputDurationMs ?? _maxInputOutputDurationMs,
     modes: overrides._modes ?? _modes,
@@ -263,6 +275,8 @@ class VideoModelCapabilities {
     'supportsAudioOnlyReference': supportsAudioOnlyReference,
     'supportsAdaptiveTextRatio': supportsAdaptiveTextRatio,
     'supportsLastFrameOnly': supportsLastFrameOnly,
+    if (supportsExtensionReferences) 'supportsExtensionReferences': true,
+    if (editUsesReferenceVideoLimits) 'editUsesReferenceVideoLimits': true,
     'maxInputOutputDurationMs': maxInputOutputDurationMs,
     'draft': draft?.toJson(),
     'modes': modes.map((value) => value.name).toList(),
@@ -270,45 +284,48 @@ class VideoModelCapabilities {
     'framesRequireAdaptiveRatio': framesRequireAdaptiveRatio,
     'supportsCertifiedAssets': supportsCertifiedAssets,
   };
-  factory VideoModelCapabilities.fromJson(Map<String, dynamic> json) =>
-      VideoModelCapabilities(
-        resolutions: (json['resolutions'] as List?)?.cast<String>().toSet(),
-        ratios: (json['ratios'] as List?)?.cast<String>().toSet(),
-        durations: (json['durations'] as List?)?.cast<int>().toSet(),
-        frameRoles: (json['frameRoles'] as List?)
-            ?.map((value) => VideoInputRole.values.byName(value as String))
-            .toSet(),
-        maxMiddleFrames: json['maxMiddleFrames'] as int?,
-        maxPromptCharacters: ConfigValue(json['maxPromptCharacters'] as int?),
-        maxReferences: json['maxReferences'] as int?,
-        references: (json['references'] as Map<String, dynamic>?)?.map(
-          (key, value) => MapEntry(
-            VideoMediaKind.values.byName(key),
-            VideoReferenceLimits.fromJson(value as Map<String, dynamic>),
-          ),
-        ),
-        supportsAudioOnlyReference: json['supportsAudioOnlyReference'] as bool?,
-        supportsAdaptiveTextRatio: json['supportsAdaptiveTextRatio'] as bool?,
-        supportsLastFrameOnly: json['supportsLastFrameOnly'] as bool?,
-        maxInputOutputDurationMs: ConfigValue(
-          json['maxInputOutputDurationMs'] as int?,
-        ),
-        draft: ConfigValue(
-          json['draft'] == null
-              ? null
-              : VideoDraftCapabilities.fromJson(
-                  json['draft'] as Map<String, dynamic>,
-                ),
-        ),
-        modes: (json['modes'] as List?)
-            ?.map((value) => VideoMode.values.byName(value as String))
-            .toList(),
-        maxDurationByResolution:
-            (json['maxDurationByResolution'] as Map<String, dynamic>?)
-                ?.cast<String, int>(),
-        framesRequireAdaptiveRatio: json['framesRequireAdaptiveRatio'] as bool?,
-        supportsCertifiedAssets: json['supportsCertifiedAssets'] as bool?,
-      );
+  factory VideoModelCapabilities.fromJson(
+    Map<String, dynamic> json,
+  ) => VideoModelCapabilities(
+    resolutions: (json['resolutions'] as List?)?.cast<String>().toSet(),
+    ratios: (json['ratios'] as List?)?.cast<String>().toSet(),
+    durations: (json['durations'] as List?)?.cast<int>().toSet(),
+    frameRoles: (json['frameRoles'] as List?)
+        ?.map((value) => VideoInputRole.values.byName(value as String))
+        .toSet(),
+    maxMiddleFrames: json['maxMiddleFrames'] as int?,
+    maxPromptCharacters: ConfigValue(json['maxPromptCharacters'] as int?),
+    maxReferences: json['maxReferences'] as int?,
+    references: (json['references'] as Map<String, dynamic>?)?.map(
+      (key, value) => MapEntry(
+        VideoMediaKind.values.byName(key),
+        VideoReferenceLimits.fromJson(value as Map<String, dynamic>),
+      ),
+    ),
+    supportsAudioOnlyReference: json['supportsAudioOnlyReference'] as bool?,
+    supportsAdaptiveTextRatio: json['supportsAdaptiveTextRatio'] as bool?,
+    supportsLastFrameOnly: json['supportsLastFrameOnly'] as bool?,
+    supportsExtensionReferences: json['supportsExtensionReferences'] as bool?,
+    editUsesReferenceVideoLimits: json['editUsesReferenceVideoLimits'] as bool?,
+    maxInputOutputDurationMs: ConfigValue(
+      json['maxInputOutputDurationMs'] as int?,
+    ),
+    draft: ConfigValue(
+      json['draft'] == null
+          ? null
+          : VideoDraftCapabilities.fromJson(
+              json['draft'] as Map<String, dynamic>,
+            ),
+    ),
+    modes: (json['modes'] as List?)
+        ?.map((value) => VideoMode.values.byName(value as String))
+        .toList(),
+    maxDurationByResolution:
+        (json['maxDurationByResolution'] as Map<String, dynamic>?)
+            ?.cast<String, int>(),
+    framesRequireAdaptiveRatio: json['framesRequireAdaptiveRatio'] as bool?,
+    supportsCertifiedAssets: json['supportsCertifiedAssets'] as bool?,
+  );
 }
 
 class VideoRequestDefaults {
