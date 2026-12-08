@@ -129,6 +129,10 @@ class AiProviderInitializer {
         throw UnsupportedError('Sand AI supports video generation only');
       case AiProviderType.metaso:
         throw UnsupportedError('METASO supports video generation only');
+      case AiProviderType.compshare:
+        throw UnsupportedError(
+          'UCloud CompShare is configured for media generation only',
+        );
       case AiProviderType.codex:
         return CodexClient(
           model: _chatModel,

@@ -259,6 +259,40 @@ void main() {
       },
     );
   }
+  test(
+    'CompShare prepares local video references without object storage',
+    () async {
+      final provider = aiProviderBuiltinById(
+        'compshare',
+      )!.copyWith(apiKey: 'key');
+      await db.aiProviderDao.upsert(provider);
+      final storage = service(null);
+      final scope = PluginFileScope(
+        pluginId: 'builtin',
+        providerId: provider.id,
+        taskId: 'compshare',
+      );
+      const video = VideoInput(
+        role: VideoInputRole.reference_video,
+        assetId: 'video',
+        mimeType: 'video/mp4',
+      );
+      expect(
+        await storage.preflight(providerId: provider.id, inputs: [video]),
+        isTrue,
+      );
+      final refs = await storage.prepareVideos(
+        [(video, file, const VideoMediaInfo(durationMs: 2000))],
+        provider: provider,
+        supportsCertifiedAssets: false,
+        files: scope,
+        taskId: scope.taskId,
+      );
+      expect(refs.single['source']['kind'], 'file');
+      expect(refs.single['mimeType'], 'video/mp4');
+    },
+  );
+
   final provider = aiProviderBuiltinById(
     'openai',
   )!.copyWith(type: 'volcengine', apiKey: 'key');

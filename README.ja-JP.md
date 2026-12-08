@@ -29,44 +29,47 @@
 
 ## スポンサー
 
+Revericを支援してくださるスポンサーの皆さまに感謝します。
+
 <table width="100%">
   <tr>
-    <td width="50%" align="center" valign="top">
+    <td width="33.3%" align="center" valign="top">
       <a href="https://88api.net/sign-up?aff=5q8X">
-        <img src=".github/images/88api-logo.png" alt="88API トークン集約プラットフォーム" height="80"/>
+        <img src=".github/images/88api-banner.png" alt="88APIトークン集約プラットフォーム" height="60"/>
         <br/>
-        <strong>88API トークン集約プラットフォーム</strong>
+        <strong>88APIトークン集約プラットフォーム</strong>
       </a>
-      <p align="center">
-        <a href="https://88api.net/sign-up?aff=5q8X">
-          <img src=".github/images/88api-banner.png" alt="88API · 88api.net" width="600"/>
-        </a>
-      </p>
-      <p align="left"><strong>本プロジェクトにご協賛いただいている 88API に感謝します！</strong></p>
-      <p align="left">88API は香港の企業が運営する、開発者、クリエイター、AI アプリケーションのユーザー向けの統合マルチモデル API プラットフォームです。テキスト、画像、音声、動画のモデルを単一のインターフェースで利用でき、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応しています。高品質な DeepSeek の計算資源、主要な国際決済手段、請求書の発行、エンタープライズ級の信頼性を提供しています。</p>
-      <p align="left"><a href="https://88api.net/sign-up?aff=5q8X">紹介リンクから登録</a>すると、限定のボーナス クレジットを受け取れます！</p>
+      <p align="left">香港の企業が運営するマルチモデルAPIプラットフォームです。テキスト、画像、音声、動画のモデルを一つのAPIで利用できます。高品質な <strong>DeepSeek向け計算資源</strong>を提供し、主要な国際決済手段と請求書の発行に対応しています。企業向けにも安定したサービスを提供します。</p>
+      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">専用リンクから登録</a>すると、限定のボーナスクレジットを受け取れます。</p>
       <p align="left">
-        ウェブサイト: <a href="https://88api.net/">88api.net</a><br/>
-        API ベース URL: <code>https://api.88api.net</code>
+        公式サイト：<a href="https://88api.net/">88api.net</a><br/>
+        ドキュメント：<a href="https://88api.net/ja/docs/api/">88APIリファレンス</a>
       </p>
     </td>
-    <td width="50%" align="center" valign="top">
+    <td width="33.3%" align="center" valign="top">
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
-        <img src=".github/images/metaso-logo.png" alt="METASO" height="80"/>
+        <img src=".github/images/metaso-banner.png" alt="METASO" height="60"/>
         <br/>
-        <strong>MiniMax H3 動画生成 API | METASO</strong>
+        <strong>METASO · MiniMax H3 API</strong>
       </a>
-      <p align="center">
-        <a href="https://metaso.cn/minimax-h3/?s=Reveric">
-          <img src=".github/images/metaso-banner.png" alt="METASO · metaso.cn" width="600"/>
-        </a>
-      </p>
-      <p align="left"><strong>本プロジェクトにご協賛いただいている METASO に感謝します！</strong></p>
-      <p align="left">METASO は、コストパフォーマンスに優れた MiniMax H3 の動画生成を提供しています: <strong>768P は 1 秒あたり ¥0.09 から、2K は 1 秒あたり ¥0.15 から</strong>。最長 30 秒のクリップ、ネイティブ 2K、同期した音声に対応しています。API は <strong>OpenAI 互換</strong>で、<strong>ComfyUI</strong> でも利用できるため、自分で GPU をデプロイする必要はありません。</p>
-      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Reveric の紹介リンクから登録</a>すると、ボーナス クレジットと限定特典を受け取れます。</p>
+      <p align="left">MiniMax H3 の動画生成料金は、<strong>768Pが 1 秒あたり 0.09 元、2Kが 0.15 元</strong>です。最長 30 秒の動画、ネイティブ 2K、映像と音声の同期に対応します。GPUを用意せずに、<strong>OpenAI互換API</strong>や <strong>ComfyUI</strong> から利用できます。</p>
+      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Revericの専用リンクから登録</a>すると、ボーナスクレジットと限定特典を受け取れます。</p>
       <p align="left">
-        ウェブサイト: <a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
-        API ベース URL: <code>https://metaso.cn/api/minimax</code>
+        公式サイト：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
+        ドキュメント：<a href="https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create">H3 動画APIドキュメント</a>
+      </p>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">
+        <img src=".github/images/compshare-logo.png" alt="UCloud CompShare" height="60"/>
+        <br/>
+        <strong>UCloud CompShare · MiniMax H3</strong>
+      </a>
+      <p align="left">MiniMax H3 で動画を生成でき、<strong>768Pは 1 秒あたり 0.08 元から</strong>です。テキスト、開始・終了フレーム、マルチモーダル参照に対応し、最長 30 秒の動画を最大 4Kにアップスケールできます。API経由での利用、企業向けの高い同時処理能力、セルフサービスでの請求書発行に対応しています。</p>
+      <p align="left">🎁 <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">Revericの専用リンクから登録</a>すると、無料クレジットを受け取れます。</p>
+      <p align="left">
+        公式サイト：<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">compshare.cn</a><br/>
+        ドキュメント：<a href="https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api">H3 動画APIドキュメント</a>
       </p>
     </td>
   </tr>

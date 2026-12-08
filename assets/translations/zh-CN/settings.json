@@ -5,6 +5,7 @@
   "settings.object_storage_clear_failed": "清空对象存储配置失败，请重试。",
 
   "settings.builtin_provider_metaso": "秘塔科技",
+  "settings.builtin_provider_compshare": "优云智算",
   "settings.codex_check_login": "检测登录态",
   "settings.codex_checking": "正在检测本机 Codex 登录态…",
   "settings.codex_auth_ready": "已读取本机 Codex 登录凭据",

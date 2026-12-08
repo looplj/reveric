@@ -16,6 +16,63 @@ void main() {
   tearDown(() => database.close());
 
   test(
+    'CompShare is seeded on upgrade and preserves edits and deletion',
+    () async {
+      await database.appStateDao.set(
+        key: 'app_initialization.default_bach_provider_v1',
+        value: 'done',
+      );
+      final task = defaultAppInitializationTasks().singleWhere(
+        (task) => task.id == 'default_compshare_provider_v1',
+      );
+      await ensureAppInitializationTasks(database: database, tasks: [task]);
+      final provider = (await database.aiProviderDao.getById('compshare'))!;
+      expect(provider.builtin, isTrue);
+      expect(provider.enabled, isFalse);
+      expect(provider.apiKey, isEmpty);
+      expect(provider.supportedModelKinds, {
+        AiModelKind.image,
+        AiModelKind.video,
+        AiModelKind.audio,
+      });
+      expect(provider.videoModels, ['MiniMax-H3']);
+      expect(provider.imageModels, ['Qwen-Image-2.1', 'MiniMax-H3-Image']);
+      expect(provider.audioModels, ['indextts2', 'indextts2.5']);
+      expect(provider.effectiveBaseUrl, 'https://cp.compshare.cn/minimax');
+
+      await database.aiProviderDao.upsert(
+        provider.copyWith(
+          apiKey: 'configured-key',
+          enabled: true,
+          imageModels: const [],
+          audioModels: const [],
+        ),
+      );
+      await seedDefaultCompshareProvider(database);
+      await ensureAppInitializationTasks(
+        database: database,
+        tasks: defaultAppInitializationTasks()
+            .where((task) => task.id.contains('compshare'))
+            .toList(),
+      );
+      final edited = (await database.aiProviderDao.getById(provider.id))!;
+      expect(edited.enabled, isTrue);
+      expect(edited.apiKey, 'configured-key');
+      expect(edited.imageModels, isEmpty);
+      expect(edited.audioModels, isEmpty);
+
+      await database.aiProviderDao.softDelete(provider.id);
+      await ensureAppInitializationTasks(database: database, tasks: [task]);
+      await seedDefaultCompshareProvider(database);
+      expect(await database.aiProviderDao.getById(provider.id), isNull);
+      expect(
+        await database.aiProviderDao.getAllIncludingDeleted(),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
     'Bach initializes on upgrade and preserves its settings and deletion',
     () async {
       await database.appStateDao.set(
@@ -121,7 +178,7 @@ void main() {
     },
   );
 
-  test('91Token seed preserves edits and deletion and follows 88API', () async {
+  test('91Token seed preserves edits and deletion and follows Bach', () async {
     final tasks = defaultAppInitializationTasks()
         .where((task) => task.id == 'default_token91_provider_v1')
         .toList();
@@ -145,13 +202,17 @@ void main() {
       aiProviderBuiltinById('apikey')!,
       aiProviderBuiltinById('deepseek')!,
       provider,
+      aiProviderBuiltinById('bach')!,
+      aiProviderBuiltinById('compshare')!,
       aiProviderBuiltinById('metaso')!,
       aiProviderBuiltinById('api88')!,
     ]);
     expect(ordered.map((p) => p.id), [
       'api88',
-      'token91',
       'metaso',
+      'compshare',
+      'bach',
+      'token91',
       'apikey',
       'deepseek',
     ]);
@@ -256,9 +317,9 @@ void main() {
       ]);
       expect(ordered.map((p) => p.id), [
         'api88',
-        'token91',
         'metaso',
         'bach',
+        'token91',
         'apikey',
         'noonoo',
         'custom',

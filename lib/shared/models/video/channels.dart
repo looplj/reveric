@@ -2883,6 +2883,41 @@ final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
       ),
     ),
   },
+  // https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api
+  'compshare': {
+    'MiniMax-H3': const VideoChannelModel(
+      catalogId: 'MiniMax-H3',
+      capabilities: VideoModelCapabilities(
+        resolutions: {'768P', '480P', '1080P', '2K', '4K'},
+        // dart format off
+        durations: {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30},
+        // dart format on
+        maxPromptCharacters: ConfigValue(10000),
+        supportsLastFrameOnly: true,
+        references: {
+          VideoMediaKind.video: VideoReferenceLimits(
+            minDimension: ConfigValue(null),
+            maxDimension: ConfigValue(null),
+            minRatio: ConfigValue(null),
+            maxRatio: ConfigValue(null),
+            minFrameRate: ConfigValue(null),
+            maxFrameRate: ConfigValue(null),
+            maxDurationMs: ConfigValue(15080),
+            maxTotalDurationMs: ConfigValue(15080),
+          ),
+          VideoMediaKind.audio: VideoReferenceLimits(
+            maxDurationMs: ConfigValue(15080),
+            maxTotalDurationMs: ConfigValue(15080),
+          ),
+        },
+      ),
+      requestDefaults: VideoRequestDefaults(
+        audio: ConfigValue(true),
+        promptExtend: ConfigValue(false),
+      ),
+      highlights: [VideoModelHighlight.max_duration],
+    ),
+  },
   'metaso': {
     'MiniMax-H3': VideoChannelModel(
       catalogId: 'MiniMax-H3',

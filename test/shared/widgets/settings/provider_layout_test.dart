@@ -1134,6 +1134,113 @@ void _draftFlowTests() {
       );
     }
   }
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
+    for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
+      testWidgets(
+        'CompShare showcase card and list tagline on $platform in $locale',
+        (tester) async {
+          final mobile = platform == TargetPlatform.android;
+          await tester.binding.setSurfaceSize(Size(mobile ? 360 : 900, 900));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          final launched = <String>[];
+          const channel = MethodChannel('plugins.flutter.io/url_launcher');
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (call) async {
+              if (call.method == 'launch') {
+                launched.add((call.arguments as Map)['url'] as String);
+              }
+              return true;
+            },
+          );
+          addTearDown(
+            () => tester.binding.defaultBinaryMessenger
+                .setMockMethodCallHandler(channel, null),
+          );
+          final compshare = aiProviderBuiltinById('compshare')!;
+          final zh = locale.languageCode == 'zh';
+          final outbox = _ClickOutbox();
+          final overrides = [
+            appSettingsProvider.overrideWith(() => _Settings()),
+            anonymousReportingConsentProvider.overrideWith(
+              _EnabledReportingConsent.new,
+            ),
+            anonymousOutboxServiceProvider.overrideWithValue(outbox),
+          ];
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: overrides,
+              child: _wrap(
+                SizedBox(
+                  width: mobile ? 360 : 320,
+                  child: ProviderListItem(
+                    config: compshare,
+                    isSelected: false,
+                    onTap: () {},
+                  ),
+                ),
+                false,
+                locale: locale,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              zh
+                  ? 'MiniMax H3 4K · 生图 · 配音'
+                  : 'MiniMax H3 4K · Image · Speech',
+            ),
+            findsOneWidget,
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: overrides,
+              child: _wrap(
+                SingleChildScrollView(
+                  child: ProviderOverview(config: compshare),
+                ),
+                false,
+                locale: locale,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final mediaTitle = find.text(
+            zh ? '图像与语音同密钥' : 'Images & speech included',
+          );
+          final upscale = find.text('4K');
+          final price = find.text('0.08');
+          expect(mediaTitle, findsOneWidget);
+          expect(upscale, findsOneWidget);
+          expect(price, findsOneWidget);
+          // 亮点（同密钥多模态与 4K 规格）排在价格之前。
+          expect(
+            tester.getTopLeft(mediaTitle).dy,
+            lessThan(tester.getTopLeft(upscale).dy),
+          );
+          expect(
+            tester.getTopLeft(upscale).dy,
+            lessThan(tester.getTopLeft(price).dy),
+          );
+          final cta = find.text(
+            zh ? '前往优云智算 · 获取密钥' : 'Go to CompShare · Get API key',
+          );
+          expect(cta, findsOneWidget);
+          await tester.ensureVisible(cta);
+          await tester.tap(cta);
+          await tester.pumpAndSettle();
+          expect(launched, [providerChannelUrls['compshare']]);
+          expect(outbox.events, [('provider_link_click', 'compshare')]);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+        variant: TargetPlatformVariant.only(platform),
+        timeout: const Timeout(Duration(minutes: 1)),
+      );
+    }
+  }
 }
 
 Widget _wrap(Widget child, bool dark, {Locale locale = const Locale('en')}) {

@@ -58,8 +58,15 @@ AiProvider _applyType(AiProvider draft, String type) => draft.copyWith(
   baseUrl: aiProviderTypeConfigs[type]?.fixedBaseUrl == true
       ? aiProviderFixedBaseUrl(AiProviderType.values.byName(type))
       : '',
-  videoModels: type == 'metaso'
-      ? aiProviderBuiltinById('metaso')!.videoModels
+  videoModels: switch (type) {
+    'metaso' || 'compshare' => aiProviderBuiltinById(type)!.videoModels,
+    _ => const [],
+  },
+  imageModels: type == 'compshare'
+      ? aiProviderBuiltinById(type)!.imageModels
+      : const [],
+  audioModels: type == 'compshare'
+      ? aiProviderBuiltinById(type)!.audioModels
       : const [],
 );
 

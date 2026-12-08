@@ -14,6 +14,7 @@ import '../services/ai/audio/client.dart';
 import '../services/ai/audio/doubao_tts.dart';
 import '../services/ai/audio/seed.dart';
 import '../services/ai/audio/moss.dart';
+import '../services/ai/audio/compshare.dart';
 import '../services/ai/audio/minimax.dart';
 import '../services/ai/audio/openrouter.dart';
 import '../services/ai/new_api.dart';
@@ -36,6 +37,11 @@ final productionAudioInvokeProvider = Provider<ProductionAudioInvoke>(
         type,
       )?.audioProtocol) {
         AudioProtocol.moss_audio => MossAudioClient(httpClient, apiKey),
+        AudioProtocol.compshare_tts => CompShareAudioClient(
+          httpClient,
+          apiKey,
+          endpoint: Uri.parse(provider.effectiveBaseUrl),
+        ),
         AudioProtocol.new_api_speech => NewApiClient(
           provider,
         ).audio(httpClient, request.modelId),
@@ -90,15 +96,21 @@ final productionAudioInvokeProvider = Provider<ProductionAudioInvoke>(
 
 final productionAudioQueryProvider = Provider<ProductionAudioQuery>(
   (ref) => (provider, predictionId, abortTrigger) async {
-    if (provider.type != 'atlascloud') {
-      throw const AudioException('invalid_config');
-    }
     final transport = provider.createProxyClient() ?? http.Client();
     try {
-      return await AtlasCloudAudioClient(
-        transport,
-        provider.effectiveApiKey,
-      ).query(predictionId, abortTrigger: abortTrigger);
+      final apiKey = provider.effectiveApiKey;
+      return await switch (provider.type) {
+        'atlascloud' => AtlasCloudAudioClient(
+          transport,
+          apiKey,
+        ).query(predictionId, abortTrigger: abortTrigger),
+        'compshare' => CompShareAudioClient(
+          transport,
+          apiKey,
+          endpoint: Uri.parse(provider.effectiveBaseUrl),
+        ).query(predictionId, abortTrigger: abortTrigger),
+        _ => throw const AudioException('invalid_config'),
+      };
     } finally {
       transport.close();
     }

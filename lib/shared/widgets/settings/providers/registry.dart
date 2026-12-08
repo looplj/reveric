@@ -14,6 +14,7 @@ import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import 'api88.dart';
 import 'apikey.dart';
+import 'compshare.dart';
 import 'infistar.dart';
 import 'metaso.dart';
 import 'noonoo.dart';
@@ -32,6 +33,7 @@ class ProviderShowcase {
 
 const providerShowcases = <String, ProviderShowcase>{
   'metaso': metasoShowcase,
+  'compshare': compshareShowcase,
   'api88': api88Showcase,
   'token91': token91Showcase,
   'apikey': apikeyShowcase,

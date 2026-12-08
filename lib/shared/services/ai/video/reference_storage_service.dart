@@ -31,6 +31,7 @@ import '../../../models/provider_asset.dart';
 import '../../../models/object_storage_config.dart';
 import '../../object_storage/service.dart';
 import '../uploads/api88.dart';
+import '../uploads/compshare.dart';
 import '../uploads/atlascloud.dart';
 import '../uploads/bach.dart';
 import '../uploads/minimax.dart';
@@ -153,8 +154,10 @@ class ReferenceStorageService {
     if (provider.typeConfig.uploadProtocol == UploadProtocol.minimax_files &&
         row.remoteId != null) {
       url = 'mm_file://${row.remoteId}';
-    } else if (provider.typeConfig.uploadProtocol ==
-            UploadProtocol.purefox_uploads &&
+    } else if ({
+          UploadProtocol.purefox_uploads,
+          UploadProtocol.compshare_image_assets,
+        }.contains(provider.typeConfig.uploadProtocol) &&
         row.remoteId != null) {
       url = row.remoteId!;
     } else if (row.remoteUrl != null) {
@@ -165,7 +168,10 @@ class ReferenceStorageService {
     final result = (url: url, expiresAt: row.expiresAt);
     _validateResult(
       result,
-      allowOpaque: provider.pluginId != null,
+      allowOpaque:
+          provider.pluginId != null ||
+          provider.typeConfig.uploadProtocol ==
+              UploadProtocol.compshare_image_assets,
       allowPurefoxKey:
           provider.typeConfig.uploadProtocol == UploadProtocol.purefox_uploads,
       allowSandAiAsset:
@@ -246,7 +252,9 @@ class ReferenceStorageService {
 
   Future<bool> _hasUpload(AiProvider provider) async {
     if (provider.pluginId == null) {
-      return provider.typeConfig.uploadProtocol != null;
+      final protocol = provider.typeConfig.uploadProtocol;
+      return protocol != null &&
+          protocol != UploadProtocol.compshare_image_assets;
     }
     final host = pluginHost;
     if (host == null) {
@@ -305,12 +313,13 @@ class ReferenceStorageService {
         field: 'reference_upload',
       );
     }
-    return provider.typeConfig.uploadProtocol != null ||
-        (inputs.isNotEmpty && inputs.every(_canInline));
+    return inputs.isNotEmpty &&
+        inputs.every((input) => _canInline(input, provider));
   }
 
-  bool _canInline(VideoInput input) =>
-      input.role.kind != VideoMediaKind.video &&
+  bool _canInline(VideoInput input, AiProvider provider) =>
+      (provider.type == 'compshare' ||
+          input.role.kind != VideoMediaKind.video) &&
       input.mimeType.startsWith('${input.role.kind.name}/');
 
   /// 固定整组参考的 OSS 配置，并在发送任何文件前检查每个输入的路径。
@@ -327,12 +336,12 @@ class ReferenceStorageService {
     if (target == null && !channel) {
       var encodedSize = 0;
       for (final (input, file, _) in inputs) {
-        if (!_canInline(input)) {
+        if (!_canInline(input, provider)) {
           throw _storageRequired();
         }
         encodedSize += ((await file.length() + 2) ~/ 3) * 4;
       }
-      if (encodedSize > videoInlineRequestMaxBytes) {
+      if (encodedSize > videoInlineRequestLimit(provider.type)) {
         throw const VideoException(
           VideoErrorCode.invalid_request,
           field: 'file_size',
@@ -412,13 +421,13 @@ class ReferenceStorageService {
       if (channel) {
         _validateUpload(provider, input.mimeType, size);
       } else if (target == null) {
-        if (!_canInline(input)) {
+        if (!_canInline(input, provider)) {
           throw _storageRequired();
         }
         encodedSize += ((size + 2) ~/ 3) * 4;
       }
     }
-    if (encodedSize > videoInlineRequestMaxBytes) {
+    if (encodedSize > videoInlineRequestLimit(provider.type)) {
       throw const VideoException(
         VideoErrorCode.invalid_request,
         field: 'file_size',
@@ -684,6 +693,8 @@ class ReferenceStorageService {
       return;
     }
     switch (provider.typeConfig.uploadProtocol) {
+      case UploadProtocol.compshare_image_assets:
+        CompShareImageUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.bach_media:
         BachUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.atlascloud_media:
@@ -742,7 +753,9 @@ class ReferenceStorageService {
       }
       _validateResult(
         result,
-        allowOpaque: provider.pluginId != null,
+        allowOpaque:
+            provider.pluginId != null ||
+            protocol == UploadProtocol.compshare_image_assets,
         allowPurefoxKey:
             provider.typeConfig.uploadProtocol ==
             UploadProtocol.purefox_uploads,
@@ -754,7 +767,8 @@ class ReferenceStorageService {
           remoteId: Value(
             provider.pluginId != null
                 ? null
-                : protocol == UploadProtocol.purefox_uploads
+                : protocol == UploadProtocol.purefox_uploads ||
+                      protocol == UploadProtocol.compshare_image_assets
                 ? result.url
                 : result.url.startsWith('mm_file://')
                 ? result.url.substring('mm_file://'.length)
@@ -764,6 +778,7 @@ class ReferenceStorageService {
             provider.pluginId != null
                 ? result.url
                 : protocol == UploadProtocol.purefox_uploads ||
+                      protocol == UploadProtocol.compshare_image_assets ||
                       result.url.startsWith('mm_file://')
                 ? null
                 : result.url,
@@ -893,6 +908,8 @@ class ReferenceStorageService {
             );
           }
           final run = switch (provider.typeConfig.uploadProtocol) {
+            UploadProtocol.compshare_image_assets =>
+              CompShareImageUploadOrchestrator().run,
             UploadProtocol.atlascloud_media =>
               AtlasCloudUploadOrchestrator().run,
             UploadProtocol.purefox_uploads => PurefoxUploadOrchestrator().run,
@@ -948,14 +965,18 @@ class ReferenceStorageService {
   }) async {
     final channel = provider != null && await _hasUpload(provider);
     final inline =
-        target == null && !channel && provider != null && _canInline(input);
+        target == null &&
+        !channel &&
+        provider != null &&
+        _canInline(input, provider);
     if (target == null && !channel && !inline) {
       throw _storageRequired();
     }
     final info = mediaInfo ?? await _probeInfo(file);
     final size = await file.length();
     if (inline &&
-        (size < 1 || ((size + 2) ~/ 3) * 4 > videoInlineRequestMaxBytes)) {
+        (size < 1 ||
+            ((size + 2) ~/ 3) * 4 > videoInlineRequestLimit(provider.type))) {
       throw const VideoException(
         VideoErrorCode.invalid_request,
         field: 'file_size',

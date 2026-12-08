@@ -12,6 +12,7 @@ import 'speech.dart';
 import 'atlascloud.dart';
 
 enum AudioProtocol {
+  compshare_tts,
   moss_audio,
   seed_audio,
   minimax_music,
@@ -71,6 +72,10 @@ class AudioChannelModel {
 }
 
 final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
+  AudioProtocol.compshare_tts: {
+    for (final id in ['indextts2', 'indextts2.5'])
+      id: AudioChannelModel(catalogId: id),
+  },
   AudioProtocol.moss_audio: {
     for (final id in [
       'moss-tts-1.5-flash',

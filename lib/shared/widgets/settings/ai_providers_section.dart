@@ -841,6 +841,9 @@ String localizedProviderTypeName(BuildContext context, String type) {
   if (type == 'metaso') {
     return context.t(LocaleKeys.settingsBuiltinProviderMetaso);
   }
+  if (type == 'compshare') {
+    return context.t(LocaleKeys.settingsBuiltinProviderCompshare);
+  }
   if (type == 'volcengine') {
     return context.t(LocaleKeys.providerTypeVolcengine);
   }

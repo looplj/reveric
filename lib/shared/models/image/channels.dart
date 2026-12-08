@@ -17,6 +17,7 @@ import 'catalog.dart';
 export 'catalog.dart';
 
 enum ImageProtocol {
+  compshare_image,
   moss_image,
   agnes_image,
   qwen_image,
@@ -118,6 +119,99 @@ const _openrouterDefaults = ImageRequestDefaults(
 
 final imageChannelModels = <ImageProtocol, Map<String, ImageChannelModel>>{
   ..._listedImageChannels,
+  ImageProtocol.compshare_image: {
+    'Qwen-Image-2.1': const ImageChannelModel(
+      catalogId: 'Qwen-Image-2.1',
+      capabilities: ImageModelCapabilities(
+        referenceTransport: ImageReferenceTransport.uploaded,
+        ratios: {'1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'},
+        resolutions: {'1K', '2K'},
+        maxReferences: 10,
+        unlimitedReferences: false,
+        sizes: {
+          '1K': {
+            '1:1': '1024x1024',
+            '16:9': '1376x768',
+            '9:16': '768x1376',
+            '4:3': '1200x896',
+            '3:4': '896x1200',
+            '3:2': '1264x848',
+            '2:3': '848x1264',
+          },
+          '2K': {
+            '1:1': '2048x2048',
+            '16:9': '2752x1536',
+            '9:16': '1536x2752',
+            '4:3': '2400x1792',
+            '3:4': '1792x2400',
+            '3:2': '2528x1696',
+            '2:3': '1696x2528',
+          },
+        },
+      ),
+      requestDefaults: ImageRequestDefaults(outputFormat: ConfigValue('png')),
+    ),
+    // https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-image-api
+    'MiniMax-H3-Image': const ImageChannelModel(
+      catalogId: 'MiniMax-H3-Image',
+      capabilities: ImageModelCapabilities(
+        referenceTransport: ImageReferenceTransport.uploaded,
+        ratios: {
+          '1:1',
+          '16:9',
+          '9:16',
+          '21:9',
+          '5:4',
+          '4:3',
+          '3:2',
+          '2:3',
+          '3:4',
+          '4:5',
+        },
+        maxReferences: 10,
+        maxPixels: ConfigValue(null),
+        sizes: {
+          '1K': {
+            '1:1': '1024x1024',
+            '16:9': '1376x768',
+            '9:16': '768x1376',
+            '21:9': '1568x672',
+            '5:4': '1152x928',
+            '4:3': '1184x896',
+            '3:2': '1248x832',
+            '2:3': '832x1248',
+            '3:4': '896x1184',
+            '4:5': '928x1152',
+          },
+          '2K': {
+            '1:1': '2048x2048',
+            '16:9': '2720x1536',
+            '9:16': '1536x2720',
+            '21:9': '3136x1344',
+            '5:4': '2304x1824',
+            '4:3': '2368x1760',
+            '3:2': '2496x1664',
+            '2:3': '1664x2496',
+            '3:4': '1760x2368',
+            '4:5': '1824x2304',
+          },
+          '4K': {
+            '1:1': '4096x4096',
+            '16:9': '5472x3072',
+            '9:16': '3072x5472',
+            '21:9': '6272x2688',
+            '5:4': '4576x3648',
+            '4:3': '4736x3552',
+            '3:2': '5024x3360',
+            '2:3': '3360x5024',
+            '3:4': '3552x4736',
+            '4:5': '3648x4576',
+          },
+        },
+      ),
+      requestDefaults: ImageRequestDefaults(responseFormat: ConfigValue(null)),
+    ),
+  },
   ImageProtocol.moss_image: {
     for (final id in ['moss-image-base-1.0', 'moss-image-sft-1.0'])
       id: ImageChannelModel(catalogId: id),

@@ -153,6 +153,7 @@ List<VideoReferenceSlot> productionSlots(
   required VideoMode mode,
   bool indexedKeyframes = false,
   bool numberedChineseReferences = false,
+  bool angleBracketReferences = false,
 }) {
   final imageOrder = [
     if (mode == VideoMode.first_frame || mode == VideoMode.first_last_frame)
@@ -194,7 +195,7 @@ List<VideoReferenceSlot> productionSlots(
           VideoMediaKind.video => 'Video',
           VideoMediaKind.audio => 'Audio',
         }}$index',
-      _ when protocol == VideoProtocol.agnes_video =>
+      _ when protocol == VideoProtocol.agnes_video || angleBracketReferences =>
         '<${switch (kind) {
           VideoMediaKind.image => 'Picture',
           VideoMediaKind.video => 'Video',
@@ -226,6 +227,7 @@ VideoRequest compileProductionPrompt(
     inputs,
     mode: raw.mode,
     indexedKeyframes: (model?.capabilities.maxMiddleFrames ?? 0) > 0,
+    angleBracketReferences: provider.type == AiProviderType.compshare.name,
     numberedChineseReferences:
         provider.type == AiProviderType.atlascloud.name &&
         raw.modelId == 'alibaba/happywan',

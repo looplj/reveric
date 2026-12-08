@@ -30,6 +30,7 @@ String localizedBuiltinAiProviderName(
 }) {
   final key = switch (providerId) {
     'metaso' => LocaleKeys.settingsBuiltinProviderMetaso,
+    'compshare' => LocaleKeys.settingsBuiltinProviderCompshare,
     'purefox' => LocaleKeys.settingsBuiltinProviderPurefox,
     'purefox_media' => LocaleKeys.settingsBuiltinProviderPurefoxMedia,
     'deepseek' => LocaleKeys.settingsBuiltinProviderDeepseek,
@@ -85,6 +86,7 @@ String localizedProviderTypeDescription(
     AiProviderType.doubao_audio => LocaleKeys.providerDescriptionDoubaoAudio,
     AiProviderType.bach => LocaleKeys.providerDescriptionBach,
     AiProviderType.metaso => LocaleKeys.providerDescriptionMetaso,
+    AiProviderType.compshare => LocaleKeys.providerDescriptionCompshare,
     AiProviderType.minimax => LocaleKeys.providerDescriptionMinimax,
     AiProviderType.moss => LocaleKeys.providerDescriptionMoss,
     AiProviderType.agnes => LocaleKeys.providerDescriptionAgnes,

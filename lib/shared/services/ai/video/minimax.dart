@@ -1,4 +1,4 @@
-// 职责: 将 MiniMax V2 视频请求与回执转换为渠道协议，并映射秘塔 H3 优先通道别名。
+// 职责: 将 MiniMax V2 视频请求与回执转换为各渠道的协议格式。
 // 关联文件:
 //   lib/shared/services/ai/video/client.dart
 //   lib/shared/models/video/request.dart
@@ -6,6 +6,8 @@
 
 import '../../../models/video/request.dart';
 import '../../../models/video/task_result.dart';
+import '../../../utils/ai_error.dart';
+import '../media_diagnostics.dart';
 import 'client.dart';
 
 class MinimaxVideoClient extends VideoClient {
@@ -20,6 +22,53 @@ class MinimaxVideoClient extends VideoClient {
   String get createPath => 'v2/video_generation';
   @override
   String queryPath(String id) => 'v2/query/video_generation/$id';
+
+  @override
+  Future<Map<String, dynamic>> sendRequest(
+    String method,
+    Uri uri, {
+    required bool submitting,
+    Map<String, dynamic>? body,
+  }) async {
+    final json = await super.sendRequest(
+      method,
+      uri,
+      submitting: submitting,
+      body: body,
+    );
+    if (providerType == 'compshare') {
+      final retCode = json['RetCode'];
+      final error = json['error'];
+      if ((retCode is int && retCode != 0) ||
+          (json['type'] == 'error' && error is Map)) {
+        final message = tryReadProviderMessage(json);
+        final errorType = error is Map ? error['type'] : null;
+        final status = error is Map
+            ? int.tryParse('${error['http_code']}')
+            : null;
+        throw VideoException(
+          switch (status) {
+            401 || 403 => VideoErrorCode.authentication,
+            429 => VideoErrorCode.rate_limited,
+            404 when !submitting => VideoErrorCode.not_found,
+            int code when code >= 500 => VideoErrorCode.unavailable,
+            _ when !submitting && retCode == 8039 => VideoErrorCode.not_found,
+            _ when submitting => VideoErrorCode.rejected,
+            _ => VideoErrorCode.invalid_response,
+          },
+          statusCode: status,
+          providerMessage: message,
+          detail: providerErrorDetail(
+            retCode?.toString() ?? (errorType is String ? errorType : null),
+            message,
+            apiKey,
+          ),
+        );
+      }
+    }
+    return json;
+  }
+
   @override
   Map<String, dynamic> encode(
     VideoRequest request,
@@ -34,6 +83,10 @@ class MinimaxVideoClient extends VideoClient {
       'resolution': request.resolution,
       'duration': request.durationSeconds,
       'ratio': request.ratio,
+      if (providerType == 'compshare') ...{
+        if (request.audio case final audio?) 'mute_audio': !audio,
+        'use_context_ir': ?request.promptExtend,
+      },
     };
   }
 
@@ -47,7 +100,13 @@ class MinimaxVideoClient extends VideoClient {
   VideoTaskResult decodeResult(Map<String, dynamic> json) {
     final task = json['task'] as Map;
     return videoResult(
-      task['status'] as String,
+      providerType == 'compshare'
+          ? switch (task['status'] as String) {
+              'scheduled' || 'moderating' => 'queued',
+              'blocked' => 'failed',
+              final status => status,
+            }
+          : task['status'] as String,
       (task['content'] as Map?)?['url'],
     );
   }

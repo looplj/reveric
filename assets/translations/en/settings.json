@@ -5,6 +5,7 @@
   "settings.object_storage_clear_failed": "Could not clear object storage settings. Please try again.",
 
   "settings.builtin_provider_metaso": "METASO",
+  "settings.builtin_provider_compshare": "UCloud CompShare",
   "settings.codex_check_login": "Check login",
   "settings.codex_checking": "Checking local Codex login…",
   "settings.codex_auth_ready": "Local Codex credentials are available",

@@ -14,6 +14,7 @@ import 'locale_keys.dart';
 // 名称来源为各供应商的音色文档与音色列表。
 // 同一音色在渠道中使用的名称或 ID 共用翻译，原始 ID 始终用于保存与请求。
 const _audioVoiceNameKeys = <String, String>{
+  'auto': LocaleKeys.audioVoiceAuto,
   'zh_female_vv_uranus_bigtts': LocaleKeys.audioVoiceDoubaoVivi,
   'zh_female_xiaohe_uranus_bigtts': LocaleKeys.audioVoiceDoubaoXiaohe,
   'zh_male_m191_uranus_bigtts': LocaleKeys.audioVoiceDoubaoYunzhou,

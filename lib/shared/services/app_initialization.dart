@@ -80,6 +80,10 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       run: seedDefaultBachProvider,
     ),
     AppInitializationTask(
+      id: 'default_compshare_provider_v1',
+      run: seedDefaultCompshareProvider,
+    ),
+    AppInitializationTask(
       id: 'default_global_agents_v1',
       run: seedDefaultGlobalAgents,
     ),

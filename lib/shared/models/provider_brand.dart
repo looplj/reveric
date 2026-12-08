@@ -6,6 +6,8 @@
 
 const providerChannelUrls = {
   'metaso': 'https://metaso.cn/minimax-h3/?s=Reveric',
+  'compshare':
+      'https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric',
   'purefox': 'https://purefox.org/keys',
   'purefox_media': 'https://img.purefox.org/',
   'api88': 'https://88api.net/sign-up?aff=5q8X',
@@ -63,6 +65,7 @@ const providerLogoAssets = <String, String>{
   'ooki': 'assets/icons/providers/ooki.png',
   'token91': 'assets/icons/providers/token91.png',
   'metaso': 'assets/icons/providers/metaso.png',
+  'compshare': 'assets/icons/providers/compshare.png',
   'purefox': 'assets/icons/providers/purefox.png',
   'purefox_media': 'assets/icons/providers/purefox_media.png',
 };

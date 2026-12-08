@@ -24,6 +24,7 @@ abstract final class LocaleKeys {
       'history.commit_message.plugin_update';
 
   // ── audio ──
+  static const audioVoiceAuto = 'audio.voice.auto';
   static const audioVoiceMinimaxKindheartedgirl =
       'audio.voice.minimaxKindheartedgirl';
   static const audioVoiceUnnamedPreset = 'audio.voice.unnamedPreset';
@@ -4047,7 +4048,29 @@ abstract final class LocaleKeys {
   static const providerMetasoNoGpu = 'provider.metaso_no_gpu';
   static const providerMetasoPricingNote = 'provider.metaso_pricing_note';
   static const providerMetasoListTagline = 'provider.metaso_list_tagline';
+  static const providerCompshareCategory = 'provider.compshare_category';
+  static const providerCompshareTagline = 'provider.compshare_tagline';
+  static const providerCompshareSummary = 'provider.compshare_summary';
+  static const providerCompshareMaxDuration = 'provider.compshare_max_duration';
+  static const providerCompshareSeconds = 'provider.compshare_seconds';
+  static const providerCompsharePriceUnit = 'provider.compshare_price_unit';
+  static const providerCompshareHd = 'provider.compshare_hd';
+  static const providerCompshareUpscaleLabel =
+      'provider.compshare_upscale_label';
+  static const providerCompshareUpscaleUnit = 'provider.compshare_upscale_unit';
+  static const providerCompshareVideoTitle = 'provider.compshare_video_title';
+  static const providerCompshareVideoDescription =
+      'provider.compshare_video_description';
+  static const providerCompshareMediaTitle = 'provider.compshare_media_title';
+  static const providerCompshareApi = 'provider.compshare_api';
+  static const providerCompshareConcurrency = 'provider.compshare_concurrency';
+  static const providerCompshareInvoicing = 'provider.compshare_invoicing';
+  static const providerCompsharePromo = 'provider.compshare_promo';
+  static const providerCompshareLink = 'provider.compshare_link';
+  static const providerCompsharePricingNote = 'provider.compshare_pricing_note';
+  static const providerCompshareListTagline = 'provider.compshare_list_tagline';
   static const providerDescriptionMetaso = 'provider.description_metaso';
+  static const providerDescriptionCompshare = 'provider.description_compshare';
   static const providerBachListTagline = 'provider.bach_list_tagline';
   static const providerSearchHint = 'provider.search_hint';
   static const providerTypeVolcengine = 'provider.type_volcengine';
@@ -4428,6 +4451,8 @@ abstract final class LocaleKeys {
   static const settingsAiApiKey = 'settings.ai_api_key';
   static const settingsBuiltinProviderMetaso =
       'settings.builtin_provider_metaso';
+  static const settingsBuiltinProviderCompshare =
+      'settings.builtin_provider_compshare';
   static const settingsBuiltinProviderPurefox =
       'settings.builtin_provider_purefox';
   static const settingsBuiltinProviderPurefoxMedia =

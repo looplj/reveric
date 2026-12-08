@@ -91,6 +91,11 @@
     "source": "User-supplied META SOTA brand artwork",
     "file": "metaso.png"
   },
+  "compshare": {
+    "source": "User-supplied UCloud CompShare brand artwork",
+    "file": "compshare.png",
+    "processing": "Crop the brand symbol and resize to 128 × 128."
+  },
   "purefox": {
     "page": "https://purefox.org",
     "source": "https://purefox.org favicon (inline base64 PNG in <link rel=\"icon\">)",

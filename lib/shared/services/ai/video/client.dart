@@ -295,7 +295,8 @@ abstract class VideoClient {
     List<VideoReference> references,
   ) {
     if (references.any((ref) => ref.url.startsWith('data:')) &&
-        utf8.encode(jsonEncode(body)).length > videoInlineRequestMaxBytes) {
+        utf8.encode(jsonEncode(body)).length >
+            videoInlineRequestLimit(providerType)) {
       throw const VideoException(
         VideoErrorCode.invalid_request,
         field: 'file_size',

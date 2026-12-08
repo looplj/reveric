@@ -3436,6 +3436,37 @@ void main() {
         ).prompt,
         'reference image 1 moves past reference image 2. reference image 1',
       );
+      final compshare = compileForTest(
+        'compshare',
+        VideoRequest(
+          modelId: 'MiniMax-H3',
+          prompt: prompt,
+          mode: VideoMode.reference,
+          resolution: '4K',
+          ratio: '16:9',
+          durationSeconds: 30,
+        ),
+        [
+          ProductionInput(
+            id: 'file_workspaces/work/b.png',
+            refType: ProductionInputType.asset,
+            refId: 'b',
+            role: VideoInputRole.reference_image,
+          ),
+          ProductionInput(
+            id: 'file_workspaces/work/a.png',
+            refType: ProductionInputType.asset,
+            refId: 'a',
+            role: VideoInputRole.reference_image,
+          ),
+        ],
+      );
+      expect(
+        compshare.prompt,
+        '<Picture 1> moves past <Picture 2>. <Picture 1>',
+      );
+      expect(compshare.audio, isTrue);
+      expect(compshare.promptExtend, isFalse);
     },
   );
   test(

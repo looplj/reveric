@@ -34,6 +34,7 @@ import 'image/plugin.dart';
 import '../plugins/host.dart';
 import '../plugins/runtime.dart' show PluginExecutionError, PluginHostError;
 import 'image/minimax.dart';
+import 'image/compshare.dart';
 import 'image/moss.dart';
 import 'image/ark.dart';
 import 'image/atlascloud.dart';
@@ -444,6 +445,7 @@ class AiImageGenerationService {
       );
     }
     return switch (_config.typeConfig.imageProtocol) {
+      ImageProtocol.compshare_image => CompShareImageClient(_config),
       ImageProtocol.moss_image => MossImageClient(_config),
       ImageProtocol.agnes_image => AgnesImageClient(_config),
       ImageProtocol.qwen_image => QwenImageClient(_config),

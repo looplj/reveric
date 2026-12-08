@@ -32,6 +32,36 @@ const _minimaxMusicModel = AudioModelCatalogEntry(
 // https://docs.byteplus.com/en/docs/byteplusvoice/seedaudio-01
 // https://platform.minimax.io/docs/api-reference/music-generation
 final audioModelsCatalog = <String, AudioModelCatalogEntry>{
+  // https://www.compshare.cn/docs/minimax-h3/api/indextts2-api
+  for (final id in ['indextts2', 'indextts2.5'])
+    id: const AudioModelCatalogEntry(
+      capabilities: AudioModelCapabilities(
+        speech: true,
+        maxPromptCharacters: 2000,
+        voices: ['auto'],
+        references: {
+          'audio': AudioReferenceLimits(
+            maxCount: 1,
+            maxBytes: 15 * 1024 * 1024,
+            maxDurationMs: ConfigValue(30000),
+            mimeTypes: {
+              'audio/wav',
+              'audio/x-wav',
+              'audio/wave',
+              'audio/vnd.wave',
+              'audio/mpeg',
+              'audio/x-mp3',
+              'audio/flac',
+              'audio/x-flac',
+              'audio/ogg',
+              'audio/mp4',
+              'audio/x-m4a',
+            },
+          ),
+        },
+      ),
+      requestDefaults: AudioRequestDefaults(responseFormat: ConfigValue('wav')),
+    ),
   // https://platform.moss.cn/docs/reference/speech/
   for (final id in ['moss-tts-1.5-flash', 'moss-tts-1.0-pro'])
     id: AudioModelCatalogEntry(

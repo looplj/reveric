@@ -29,44 +29,47 @@
 
 ## Sponsors
 
+Thanks to the teams below for supporting Reveric.
+
 <table width="100%">
   <tr>
-    <td width="50%" align="center" valign="top">
+    <td width="33.3%" align="center" valign="top">
       <a href="https://88api.net/sign-up?aff=5q8X">
-        <img src=".github/images/88api-logo.png" alt="88API Token Aggregation Platform" height="80"/>
+        <img src=".github/images/88api-banner.png" alt="88API Token Aggregation Platform" height="60"/>
         <br/>
         <strong>88API Token Aggregation Platform</strong>
       </a>
-      <p align="center">
-        <a href="https://88api.net/sign-up?aff=5q8X">
-          <img src=".github/images/88api-banner.png" alt="88API · 88api.net" width="600"/>
-        </a>
-      </p>
-      <p align="left"><strong>Thank you to 88API for sponsoring this project!</strong></p>
-      <p align="left">Operated by a Hong Kong company, 88API is a unified multi-model API platform for developers, creators, and AI application users. It provides access to text, image, speech, and video models through a single interface, supporting AI coding, translation, content creation, voiceovers, image generation, and video generation. The platform offers high-quality DeepSeek compute, major international payment methods, invoicing, and enterprise-grade reliability.</p>
-      <p align="left"><a href="https://88api.net/sign-up?aff=5q8X">Register through our referral link</a> to receive exclusive bonus credits!</p>
+      <p align="left">Run by a Hong Kong company, 88API provides access to text, image, speech, and video models through one API. It offers high-quality <strong>DeepSeek compute</strong>, major international payment methods, invoicing, and enterprise-grade reliability.</p>
+      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">Sign up through our referral link</a> to receive exclusive bonus credits.</p>
       <p align="left">
         Website: <a href="https://88api.net/">88api.net</a><br/>
-        API Base URL: <code>https://api.88api.net</code>
+        Docs: <a href="https://88api.net/en/docs/api/">88API API Reference</a>
       </p>
     </td>
-    <td width="50%" align="center" valign="top">
+    <td width="33.3%" align="center" valign="top">
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
-        <img src=".github/images/metaso-logo.png" alt="METASO" height="80"/>
+        <img src=".github/images/metaso-banner.png" alt="METASO" height="60"/>
         <br/>
-        <strong>MiniMax H3 Video Generation API | METASO</strong>
+        <strong>METASO · MiniMax H3 API</strong>
       </a>
-      <p align="center">
-        <a href="https://metaso.cn/minimax-h3/?s=Reveric">
-          <img src=".github/images/metaso-banner.png" alt="METASO · metaso.cn" width="600"/>
-        </a>
-      </p>
-      <p align="left"><strong>Thank you to METASO for sponsoring this project!</strong></p>
-      <p align="left">METASO offers cost-effective MiniMax H3 video generation: <strong>768P from just ¥0.09/s and 2K from just ¥0.15/s</strong>. It supports clips up to 30 seconds, native 2K, and synced audio. The API is <strong>OpenAI-compatible</strong> and also works with <strong>ComfyUI</strong>, so there is no GPU to deploy yourself.</p>
-      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Register through the Reveric referral link</a> to receive bonus credits and exclusive offers.</p>
+      <p align="left">Generate video with MiniMax H3 for <strong>CNY 0.09/s at 768P or CNY 0.15/s at 2K</strong>. METASO supports clips up to 30 seconds, native 2K, and synced audio. Use the <strong>OpenAI-compatible API</strong> or <strong>ComfyUI</strong> without deploying a GPU.</p>
+      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Sign up through the Reveric referral link</a> for bonus credits and exclusive offers.</p>
       <p align="left">
         Website: <a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
-        API Base URL: <code>https://metaso.cn/api/minimax</code>
+        Docs: <a href="https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create">H3 Video API Documentation</a>
+      </p>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">
+        <img src=".github/images/compshare-logo.png" alt="UCloud CompShare" height="60"/>
+        <br/>
+        <strong>UCloud CompShare · MiniMax H3</strong>
+      </a>
+      <p align="left">CompShare offers MiniMax H3 video generation, with <strong>768P starting at CNY 0.08/s</strong>. Use text prompts, first and last frames, or multimodal references to generate clips up to 30 seconds and upscale them to 4K. The service supports API access, high concurrency for businesses, and self-service invoicing.</p>
+      <p align="left">🎁 <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">Sign up through the Reveric referral link</a> to receive free credits.</p>
+      <p align="left">
+        Website: <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">compshare.cn</a><br/>
+        Docs: <a href="https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api">H3 Video API Documentation</a>
       </p>
     </td>
   </tr>

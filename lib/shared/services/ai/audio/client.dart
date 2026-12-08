@@ -48,6 +48,7 @@ abstract class AudioClient {
   Uri get requestUrl;
   Uri submissionUrl(AudioRequest request) => requestUrl;
   Map<String, String> get headers;
+  bool isSuccessfulStatus(int status) => status == 200;
   Map<String, dynamic> encode(
     AudioRequest request, {
     List<Uint8List> references = const [],
@@ -96,6 +97,7 @@ abstract class AudioClient {
     Map<String, dynamic>? body,
     AudioRequest? audioRequest,
     Future<void>? abortTrigger,
+    Map<String, String> extraHeaders = const {},
   }) async {
     Future<AudioGenerationResult> attempt(int number) => _executeOnce(
       method,
@@ -103,6 +105,7 @@ abstract class AudioClient {
       body: body,
       audioRequest: audioRequest,
       abortTrigger: abortTrigger,
+      extraHeaders: extraHeaders,
       attempt: number,
     );
     if (method != 'GET') {
@@ -134,6 +137,7 @@ abstract class AudioClient {
     Map<String, dynamic>? body,
     AudioRequest? audioRequest,
     Future<void>? abortTrigger,
+    required Map<String, String> extraHeaders,
     required int attempt,
   }) async {
     if (apiKey.trim().isEmpty) {
@@ -186,12 +190,14 @@ abstract class AudioClient {
               ..headers.addAll({
                 ...headers,
                 'Content-Type': 'application/json',
+                ...extraHeaders,
               });
         if (body != null) {
           post.body = jsonEncode(body);
         }
         final response = await client.send(post);
-        status = response.statusCode;
+        final responseStatus = response.statusCode;
+        status = responseStatus;
         final bytes = await response.stream.toBytes();
         if (_log.isDebugEnabled) {
           final binary =
@@ -200,8 +206,8 @@ abstract class AudioClient {
             '$method $endpoint status=$status body=${binary ? bytes : utf8.decode(bytes, allowMalformed: true)}',
           );
         }
-        if (status != 200) {
-          httpFailure = _httpFailure(status!);
+        if (!isSuccessfulStatus(responseStatus)) {
+          httpFailure = _httpFailure(responseStatus);
         }
         final limit = httpFailure == null ? 32 * 1024 * 1024 : 64 * 1024;
         if (bytes.length > limit) {
@@ -246,7 +252,9 @@ abstract class AudioClient {
       if (cancelled || error is AudioException && error.code == 'cancelled') {
         throw const AudioException('cancelled');
       }
-      if (httpFailure == null && status != null && status != 200) {
+      if (httpFailure == null &&
+          status != null &&
+          !isSuccessfulStatus(status!)) {
         httpFailure = _httpFailure(status!);
       }
       _log.warning(

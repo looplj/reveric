@@ -29,48 +29,52 @@
 
 ## 赞助
 
+感谢以下团队对 Reveric 项目的支持：
+
 <table width="100%">
   <tr>
-    <td width="50%" align="center" valign="top">
+    <td width="33.3%" align="center" valign="top">
       <a href="https://88api.net/sign-up?aff=5q8X">
-        <img src=".github/images/88api-logo.png" alt="88API Token 聚合平台" height="80"/>
+        <img src=".github/images/88api-banner.png" alt="88API Token 聚合平台" height="60"/>
         <br/>
         <strong>88API Token 聚合平台</strong>
       </a>
-      <p align="center">
-        <a href="https://88api.net/sign-up?aff=5q8X">
-          <img src=".github/images/88api-banner.png" alt="88API · 88api.net" width="600"/>
-        </a>
-      </p>
-      <p align="left"><strong>感谢 88API Token 聚合平台赞助本项目！</strong></p>
-      <p align="left">88API 是一家由香港企业运营、面向开发者、创作者与 AI 应用用户的一站式多模型 API 平台，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成和视频生成等常见工作流。平台提供高质量 DeepSeek 算力，支持国际主流付款方式，可提供发票，并提供企业级稳定服务。</p>
-      <p align="left">通过<a href="https://88api.net/sign-up?aff=5q8X">专属链接注册</a>，可以获取专属赠送额度！</p>
+      <p align="left">香港企业运营的一站式多模型 API 平台，统一接入文本、图片、语音与视频模型。提供高质量 <strong>DeepSeek 算力</strong>，支持国际主流付款、开票及企业级稳定服务。</p>
+      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">通过专属链接注册</a>，领取专属赠送额度。</p>
       <p align="left">
         官网：<a href="https://88api.net/">88api.net</a><br/>
-        请求地址：<code>https://api.88api.net</code>
+        文档：<a href="https://88api.net/zh/docs/api/">88API 接口文档</a>
       </p>
     </td>
-    <td width="50%" align="center" valign="top">
+    <td width="33.3%" align="center" valign="top">
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
-        <img src=".github/images/metaso-logo.png" alt="秘塔科技" height="80"/>
+        <img src=".github/images/metaso-banner.png" alt="秘塔科技" height="60"/>
         <br/>
-        <strong>MiniMax H3 视频生成 API｜秘塔科技</strong>
+        <strong>秘塔科技 · MiniMax H3 API</strong>
       </a>
-      <p align="center">
-        <a href="https://metaso.cn/minimax-h3/?s=Reveric">
-          <img src=".github/images/metaso-banner.png" alt="秘塔科技 · metaso.cn" width="600"/>
-        </a>
-      </p>
-      <p align="left"><strong>感谢秘塔科技赞助本项目！</strong></p>
-      <p align="left">秘塔科技提供高性价比的 MiniMax H3 视频生成服务：<strong>768P 仅 0.09 元/秒，2K 仅 0.15 元/秒</strong>。支持 30 秒、支持原生 2K、音画同步，API 兼容 <strong>OpenAI 协议</strong>，同时支持 <strong>ComfyUI</strong>，无需自行部署 GPU。</p>
-      <p align="left">🎁 通过 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Reveric 专属链接注册</a>，即可领取赠送额度及专属优惠。</p>
+      <p align="left">高性价比 MiniMax H3 视频生成：<strong>768P 仅 0.09 元/秒，2K 仅 0.15 元/秒</strong>。支持 30 秒、原生 2K 与音画同步，兼容 <strong>OpenAI 协议</strong>与 <strong>ComfyUI</strong>，免部署 GPU。</p>
+      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">通过 Reveric 专属链接注册</a>，领取赠送额度及专属优惠。</p>
       <p align="left">
         官网：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
-        请求地址：<code>https://metaso.cn/api/minimax</code>
+        文档：<a href="https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create">H3 视频 API 文档</a>
+      </p>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">
+        <img src=".github/images/compshare-logo.png" alt="优云智算" height="60"/>
+        <br/>
+        <strong>优云智算 · MiniMax H3</strong>
+      </a>
+      <p align="left">提供 MiniMax H3 视频生成，<strong>768P 低至 0.08 元/秒</strong>。支持文生视频、首尾帧和全能参考，最长 30 秒、最高超分至 4K，支持 API 调用、企业高并发与自助开票。</p>
+      <p align="left">🎁 <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">通过 Reveric 专属链接注册</a>，领取免费额度。</p>
+      <p align="left">
+        官网：<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">compshare.cn</a><br/>
+        文档：<a href="https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api">H3 视频 API 文档</a>
       </p>
     </td>
   </tr>
 </table>
+
 
 ---
 

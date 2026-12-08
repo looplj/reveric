@@ -230,7 +230,10 @@ class VideoCapabilities {
         continue;
       }
       if (ref.url.startsWith('data:')) {
-        _check(isVideoInlineReference(ref), 'reference_url');
+        _check(
+          isVideoInlineReference(ref, allowVideo: providerType == 'compshare'),
+          'reference_url',
+        );
       } else if (ref.url.startsWith('mm_file://')) {
         _check(
           providerType == 'metaso' && ref.url.length > 'mm_file://'.length,
@@ -240,7 +243,9 @@ class VideoCapabilities {
         final uri = Uri.tryParse(ref.url);
         _check(
           uri != null &&
-              {'http', 'https', 'asset'}.contains(uri.scheme) &&
+              (uri.scheme == 'http' ||
+                  uri.scheme == 'https' ||
+                  (uri.scheme == 'asset' && providerType != 'compshare')) &&
               uri.host.isNotEmpty &&
               uri.userInfo.isEmpty,
           'reference_url',
