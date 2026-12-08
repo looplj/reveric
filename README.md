@@ -85,7 +85,7 @@
 - **按需读取整部作品**：智能体自己检索需要的章节和设定，不用把人物小传复制进对话框。
 - **智能体操作所有模块**：小说、剧本、画布、3D 导演台、剪辑台，智能体都能直接上手操作。
 - **素材自动生成**：角色定妆、分镜参考图、视频片段与音频，由智能体调用模型直接生成到画布上。
-- **本地优先，模型自选（BYOK）**：作品数据保存在本地 SQLite，模型直连 OpenAI、Anthropic、Gemini、DeepSeek、Seedance、H3 或自建网关。
+- **本地优先，模型自选（BYOK）**：作品数据保存在本地 SQLite，模型直连 OpenAI、Anthropic、Gemini、DeepSeek、Seedance、HappyWan、H3、MAGI-2、Bach 或自建网关。
 
 ![Reveric 主界面](.github/images/home.png)
 
@@ -243,23 +243,27 @@ Reveric 在无限画布与故事图鉴中深度支持主流图像生成模型，
 
 | 图像模型 / 厂商 | 代表型号 | 核心控制能力 | 接入方式 |
 | :--- | :--- | :--- | :--- |
-| **字节豆包 / 即梦 (Seedream)** | Seedream 5.0 (Pro/Flash/Lite), 4.5, 4.0 | 2K-4K 高清分辨率、最高 14+ 图参考、多种画幅比例自适应 | 火山引擎 Ark 官方渠道 / API |
-| **阿里通义万相 & 通义千问** | Wan 2.7 Image Pro, Qwen Image 3.0 / 2.1 | 最高 4K 输出、多图参考融合、高精度图像重绘与局部编辑 | 阿里云百炼 / DashScope / 兼容接口 |
-| **OpenAI** | GPT Image (gpt-image-2 / 1.5), DALL-E 3 | 2K-4K 渲染、概念插画设计、角色一致性参考 | 官方 API 协议 |
-| **Google Gemini** | Gemini 3.1 Flash Image, Gemini Nano Banana 2.1 | 极速生图、多模态参考解析、丰富构图比例 | 官方 API 协议 |
-| **聚合网关与自建服务** | 支持以上各类图像模型调度 | 统一请求封装、动态负载分发与故障转移 | OpenRouter, AtlasCloud, AxonHub, OneAPI |
+| **字节豆包 / 即梦 (Seedream)** | Seedream 5.5, 5.0 (Pro/Flash/Lite), 4.5, 4.0 | 2K-4K 高清分辨率、最高 14+ 图参考、多种画幅比例自适应 | 火山引擎 Ark 官方渠道 / API |
+| **阿里通义万相 & 通义千问** | Wan 2.7 Image Pro, Qwen Image 3.0 (Pro) / 2.1 | 最高 4K 输出、多图参考融合、高精度图像重绘与局部编辑 | 阿里云百炼 / DashScope / 优云智算 / 兼容接口 |
+| **OpenAI** | GPT Image (gpt-image-2.6 / 2.5 / 2 / 1.5), DALL-E 3 | 2K-4K 渲染、概念插画设计、角色一致性参考 | 官方 API 协议 |
+| **Google Gemini** | Gemini 3.1 Flash Image, Gemini 3 Pro Image, Gemini Nano Banana 2.1 | 极速生图、多模态参考解析、丰富构图比例 | 官方 API 协议 |
+| **MiniMax / Agnes / 其他图像模型** | MiniMax-H3-Image, Agnes Image 2.5 / 2.1 Flash, FLUX 3 / FLUX.2, Midjourney v8.2 | 1K-4K 输出、多图参考融合与风格化插画 | MiniMax / 优云智算 / Agnes AI / OpenRouter / AtlasCloud |
+| **聚合网关与自建服务** | 支持以上各类图像模型调度 | 统一请求封装、动态负载分发与故障转移 | OpenRouter, AtlasCloud, 88API, PureFox, AxonHub, OneAPI |
 
 ### 3. 视频生成模型 (Video Generation)
 
-Reveric 为短剧制片与无限画布深度集成了主流视频生成大模型，支持首尾帧锁定、多图参考、多画幅比例与运镜调度：
+Reveric 为短剧制片与无限画布深度集成了主流视频生成大模型，支持首尾帧锁定、多模态参考、视频编辑与续写、多画幅比例与运镜调度：
 
 | 视频模型 / 厂商 | 代表型号 | 核心控制能力 | 接入方式 |
 | :--- | :--- | :--- | :--- |
-| **字节豆包 / 即梦 (Seedance)** | Doubao Seedance 2.5 / 2.0 | 首尾帧驱动、多图参考（最高 30+ 参考图）、自适应宽高比 | 火山引擎 Ark 官方渠道 / API |
-| **阿里通义万相 (Wan)** | Wan 2.7, Wan 2.6, Wan 2.5 | 电影级质感、首尾帧关键帧控制、高动态稳定性 | 阿里云百炼 / DashScope / 兼容接口 |
-| **MiniMax 海螺 (Hailuo)** | Hailuo 3 Max, Hailuo 2.3, Hailuo 02 | 细腻人像动态、多画幅比例（16:9, 9:16, 21:9 等）、首尾帧 | MiniMax 官方 API / 聚合渠道 |
-| **快手可灵 (Kling)** | Kling v3.0 (Pro/Std/4K/Turbo), Kling O1 | 4K 超清分辨率、首尾帧控制、运镜参数调节、多种画幅比例 | OpenRouter / AtlasCloud / 兼容网关 |
-| **聚合网关与自建服务** | 支持以上各类视频模型调度 | 一套协议统一调度多种视频模型，自动故障切换 | OpenRouter, AtlasCloud, AxonHub, OneAPI |
+| **字节豆包 / 即梦 (Seedance)** | Doubao Seedance 2.5 / 2.5 Flash / 2.0 (Fast/Mini) | 首尾帧驱动、多模态参考（最高 50 个素材，含最多 30 图）、最长 30 秒、音画同步 | 火山引擎 Ark 官方渠道 / AtlasCloud / OpenRouter / 88API / 秘塔科技 |
+| **阿里通义万相 (HappyWan / Wan)** | HappyWan / HappyWan Prime, Wan 3.0 / 3.0 Prime, Wan 2.7 / 2.6, HappyHorse 1.1 | 最长 45 秒（HappyWan）、视频编辑与视频续写、多模态参考（最高 70 个素材）、音画同步 | 千问 / 阿里云百炼 (DashScope) / AtlasCloud / 88API |
+| **Bach** | Bach-1.0-Pro, Bach-1.0-Pro-Ads | 1080P / 4K 超清、5–16 秒、首尾帧、多模态参考（最多 12 个）、视频编辑与原生音画同步 | Bach 官方 API |
+| **Sand AI (MAGI-2)** | MAGI-2 | 1080P、4–30 秒、首尾帧、多模态参考（最多 20 个图/视频/音频）、原生音画同步 | Sand AI 官方 API / AtlasCloud / 88API |
+| **MiniMax 海螺 (H3 / Hailuo)** | MiniMax H3 (Max/Fast), Hailuo 2.3 | 原生 2K 与 4K 超分、最长 30 秒、音画同步、首尾帧与多模态参考（最多 12 个） | MiniMax 官方 API / 秘塔科技 / 优云智算 / AtlasCloud / OpenRouter |
+| **快手可灵 (Kling)** | Kling v4.0, Kling v3.0 (Pro/Std/4K/Turbo), Kling O3 / O1 | 4K 超清、最长 30 秒（v4.0）、首尾帧与中间帧控制、多图/视频参考、多种画幅比例 | AtlasCloud / OpenRouter / 兼容网关 |
+| **其他主流视频模型** | Google Veo 3.1, Vidu Q4 Preview / Q3, Agnes Video 2.5, Grok Imagine Video 1.5, Runway Gen-4.5, PixVerse V6 / C1 | 覆盖 2K-4K 生成、首尾帧锁定、多图参考与多种风格化视频生成 | Agnes AI / OpenRouter / AtlasCloud / 88API / 兼容网关 |
+| **聚合网关与自建服务** | 支持以上各类视频模型调度 | 一套协议统一调度多种视频模型，自动故障切换 | OpenRouter, AtlasCloud, 88API, 91Token, PureFox, AxonHub, OneAPI |
 
 ---
 

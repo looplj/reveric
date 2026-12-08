@@ -84,7 +84,7 @@ Revericを支援してくださるスポンサーの皆さまに感謝します�
 - **必要に応じて作品全体を読む**: エージェントが必要な章や設定を自分で探すので、キャラクター設定をチャットに貼り付ける必要はありません。
 - **エージェントがすべてのモジュールを操作**: 小説、脚本、キャンバス、3D Director Stage、Editing Suite のすべてで、エージェントが直接作業します。
 - **アセットを自動生成**: キャラクターのビジュアル、絵コンテの参考画像、動画クリップ、音声をエージェントが生成し、そのままキャンバスに配置します。
-- **ローカルファースト、自分の API キーを使用**: 作品はローカルの SQLite データベースに保存されます。OpenAI、Anthropic、Gemini、DeepSeek、Seedance、H3、またはセルフホストのゲートウェイに直接接続できます。
+- **ローカルファースト、自分の API キーを使用**: 作品はローカルの SQLite データベースに保存されます。OpenAI、Anthropic、Gemini、DeepSeek、Seedance、HappyWan、H3、MAGI-2、Bach、またはセルフホストのゲートウェイに直接接続できます。
 
 ![Reveric のホーム画面](.github/images/home.png)
 
@@ -242,23 +242,27 @@ Reveric は無限キャンバスと設定資料集で主要な画像生成モデ
 
 | モデル / ファミリー | 主なモデル | 主な機能 | 連携チャネル |
 | :--- | :--- | :--- | :--- |
-| **ByteDance Seedream** | Seedream 5.0 (Pro/Flash/Lite)、4.5、4.0 | 2K-4K 解像度、複数画像による条件付け (14 枚以上の参照)、アスペクト比の自動調整 | Volcengine Ark 公式 API |
-| **Alibaba Wan & Qwen Image** | Wan 2.7 Image Pro、Qwen Image 3.0 / 2.1 | 最大 4K 出力、参考画像のブレンド、高精度なインペインティングと画像編集 | Alibaba DashScope / 互換エンドポイント |
-| **OpenAI** | GPT Image (gpt-image-2 / 1.5)、DALL-E 3 | 2K-4K のレンダリング、コンセプト デザインのイラスト、キャラクターのビジュアル参考 | 公式 API |
-| **Google Gemini** | Gemini 3.1 Flash Image、Gemini Nano Banana 2.1 | 高速な生成、マルチモーダルな参照の解析、動的なアスペクト比 | 公式 API |
-| **ゲートウェイとカスタム リレー** | 上記すべてのモデルを統合して振り分け | 統一されたリクエスト スキーマ、負荷分散、自動フェイルオーバー | OpenRouter、AtlasCloud、AxonHub、OneAPI |
+| **ByteDance Seedream** | Seedream 5.5、5.0 (Pro/Flash/Lite)、4.5、4.0 | 2K-4K 解像度、複数画像による条件付け (14 枚以上の参照)、アスペクト比の自動調整 | Volcengine Ark 公式 API |
+| **Alibaba Wan & Qwen Image** | Wan 2.7 Image Pro、Qwen Image 3.0 (Pro) / 2.1 | 最大 4K 出力、参考画像のブレンド、高精度なインペインティングと画像編集 | Alibaba DashScope / UCloud CompShare / 互換エンドポイント |
+| **OpenAI** | GPT Image (gpt-image-2.6 / 2.5 / 2 / 1.5)、DALL-E 3 | 2K-4K のレンダリング、コンセプト デザインのイラスト、キャラクターのビジュアル参考 | 公式 API |
+| **Google Gemini** | Gemini 3.1 Flash Image、Gemini 3 Pro Image、Gemini Nano Banana 2.1 | 高速な生成、マルチモーダルな参照の解析、動的なアスペクト比 | 公式 API |
+| **MiniMax / Agnes / その他の画像モデル** | MiniMax-H3-Image、Agnes Image 2.5 / 2.1 Flash、FLUX 3 / FLUX.2、Midjourney v8.2 | 1K-4K 出力、複数参考画像のブレンド、多彩なスタイルのイラスト生成 | MiniMax / UCloud CompShare / Agnes AI / OpenRouter / AtlasCloud |
+| **ゲートウェイとカスタム リレー** | 上記すべてのモデルを統合して振り分け | 統一されたリクエスト スキーマ、負荷分散、自動フェイルオーバー | OpenRouter、AtlasCloud、88API、PureFox、AxonHub、OneAPI |
 
 ### 3. 動画生成モデル
 
-Reveric は主要な動画生成モデルをショートドラマの制作と無限キャンバスに統合しており、最初 / 最後のフレームの制御、複数の参考画像、柔軟なアスペクト比、カメラワークの制御に対応しています:
+Reveric は主要な動画生成モデルをショートドラマの制作と無限キャンバスに統合しており、最初 / 最後のフレームの制御、マルチモーダル参照、動画の編集・延長、柔軟なアスペクト比、カメラワークの制御に対応しています:
 
 | モデル / ファミリー | 主なモデル | 主な機能 | 連携チャネル |
 | :--- | :--- | :--- | :--- |
-| **ByteDance Seedance** | Doubao Seedance 2.5 / 2.0 | 最初 / 最後のフレームの制御、複数の参考画像 (最大 30 枚以上)、アスペクト比の自動調整 | Volcengine Ark 公式 API |
-| **Alibaba Wan** | Wan 2.7、Wan 2.6、Wan 2.5 | 映画のような質感、最初 / 最後のキーフレームの制御、動きの激しいシーンでの安定した動き | Alibaba DashScope / 互換エンドポイント |
-| **MiniMax Hailuo** | Hailuo 3 Max、Hailuo 2.3、Hailuo 02 | 繊細な人物の動き、柔軟なアスペクト比 (16:9、9:16、21:9)、最初 / 最後のフレームの制御 | MiniMax 公式 API / アグリゲーター |
-| **Kuaishou Kling** | Kling v3.0 (Pro/Std/4K/Turbo)、Kling O1 | 4K 解像度、最初 / 最後のフレームの固定、映画的なカメラワーク、複数のアスペクト比 | OpenRouter / AtlasCloud / 互換ゲートウェイ |
-| **ゲートウェイとカスタム リレー** | 上記すべてのモデルを統合して振り分け | 1 つのプロトコルで複数の動画モデルを利用でき、自動フェイルオーバーに対応 | OpenRouter、AtlasCloud、AxonHub、OneAPI |
+| **ByteDance Seedance** | Doubao Seedance 2.5 / 2.5 Flash / 2.0 (Fast/Mini) | 最初 / 最後のフレーム制御、マルチモーダル参照 (最大 50 素材・画像最大 30 枚)、最長 30 秒、音声同期 | Volcengine Ark / AtlasCloud / OpenRouter / 88API / METASO |
+| **Alibaba Wan (HappyWan / Wan)** | HappyWan / HappyWan Prime、Wan 3.0 / 3.0 Prime、Wan 2.7 / 2.6、HappyHorse 1.1 | 最長 45 秒 (HappyWan)、動画編集・延長、マルチモーダル参照 (最大 70 素材)、音声同期 | Qwen / Alibaba DashScope / AtlasCloud / 88API |
+| **Bach** | Bach-1.0-Pro、Bach-1.0-Pro-Ads | 1080P / 4K 出力、5–16 秒、最初 / 最後のフレーム、マルチモーダル参照 (最大 12 素材)、動画編集・ネイティブ音声同期 | Bach 公式 API |
+| **Sand AI (MAGI-2)** | MAGI-2 | 1080P、4–30 秒、最初 / 最後のフレーム、マルチモーダル参照 (画像 / 動画 / 音声 最大 20 素材)、ネイティブ音声同期 | Sand AI 公式 API / AtlasCloud / 88API |
+| **MiniMax Hailuo (H3 / Hailuo)** | MiniMax H3 (Max/Fast)、Hailuo 2.3 | ネイティブ 2K・4K アップスケーリング、最長 30 秒、音声同期、最初 / 最後のフレーム、マルチモーダル参照 (最大 12 素材) | MiniMax 公式 API / METASO / UCloud CompShare / AtlasCloud / OpenRouter |
+| **Kuaishou Kling** | Kling v4.0、Kling v3.0 (Pro/Std/4K/Turbo)、Kling O3 / O1 | 4K 解像度、最長 30 秒 (v4.0)、最初 / 中間 / 最後のフレーム制御、画像・動画参照、複数のアスペクト比 | AtlasCloud / OpenRouter / 互換ゲートウェイ |
+| **その他の主要動画モデル** | Google Veo 3.1、Vidu Q4 Preview / Q3、Agnes Video 2.5、Grok Imagine Video 1.5、Runway Gen-4.5、PixVerse V6 / C1 | 2K-4K 生成、最初 / 最後のフレーム固定、複数画像参照、多彩なスタイルの動画生成 | Agnes AI / OpenRouter / AtlasCloud / 88API / 互換ゲートウェイ |
+| **ゲートウェイとカスタム リレー** | 上記すべてのモデルを統合して振り分け | 1 つのプロトコルで複数の動画モデルを利用でき、自動フェイルオーバーに対応 | OpenRouter、AtlasCloud、88API、91Token、PureFox、AxonHub、OneAPI |
 
 ---
 
