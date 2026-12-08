@@ -59,20 +59,28 @@ List<String> providerTypePickerTypes() {
     for (final type in customAiProviderTypes)
       if (!mobile || type != 'codex') type,
   ];
-  const trailingPlatforms = ['moss', 'atlascloud', 'agnes', 'openrouter'];
+  const trailingPlatforms = [
+    'moss',
+    'atlascloud',
+    'sand_ai',
+    'agnes',
+    'openrouter',
+  ];
+  const firstTrailingRank = 2;
+  final compatibleRank = firstTrailingRank + trailingPlatforms.length;
   bool fixed(String type) => aiProviderTypeConfigs[type]?.fixedBaseUrl ?? false;
   int rank(String type) {
     final trailingIndex = trailingPlatforms.indexOf(type);
     if (trailingIndex >= 0) {
-      return 2 + trailingIndex;
+      return firstTrailingRank + trailingIndex;
     }
     return fixed(type)
         ? (type == 'codex' ? 1 : 0)
-        : (type == 'openai_compatible' ? 6 : 7);
+        : (type == 'openai_compatible' ? compatibleRank : compatibleRank + 1);
   }
 
   return [
-    for (var r = 0; r < 8; r++)
+    for (var r = 0; r <= compatibleRank + 1; r++)
       for (final type in types)
         if (rank(type) == r) type,
   ];

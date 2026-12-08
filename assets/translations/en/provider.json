@@ -118,6 +118,7 @@
   "provider.description_moss": "Generate images and speech with MOSS.",
   "provider.description_agnes": "Access Agnes AI for text, image, and video generation.",
   "provider.description_atlascloud": "Access models from multiple providers through AtlasCloud for chat, image, video, and audio generation.",
+  "provider.description_sand_ai": "Generate video with MAGI-2 directly through Sand AI.",
   "provider.unsupported_badge": "Unsupported in this version",
   "provider.type_unsupported": "This version does not support provider type {type}.",
   "provider.chat_models_label": "Chat Models",

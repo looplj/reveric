@@ -62,6 +62,7 @@ enum AiProviderType {
   metaso,
   agnes,
   atlascloud,
+  sand_ai,
   bach,
   purefox,
   purefox_media,
@@ -88,6 +89,7 @@ enum UploadProtocol {
   minimax_files,
   purefox_uploads,
   atlascloud_media,
+  sand_ai_assets,
   bach_media,
 }
 
@@ -156,6 +158,13 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     imageProtocol: ImageProtocol.atlascloud_image,
     videoProtocol: VideoProtocol.atlascloud_video,
     audioProtocol: AudioProtocol.atlascloud_audio,
+    fixedBaseUrl: true,
+  ),
+  'sand_ai': AiProviderTypeConfig(
+    displayName: 'Sand AI',
+    modelIdSource: ModelIdSource.registered,
+    videoProtocol: VideoProtocol.ark_video,
+    uploadProtocol: UploadProtocol.sand_ai_assets,
     fixedBaseUrl: true,
   ),
   'openai': AiProviderTypeConfig(
@@ -376,6 +385,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.token91 => 'https://api.91token.com/v1',
   AiProviderType.bach => 'https://api-gen-na.bach.art/api/vdr',
   AiProviderType.atlascloud => 'https://api.atlascloud.ai/v1',
+  AiProviderType.sand_ai => 'https://api.sand.ai/compatible/ark/api/v3',
   AiProviderType.agnes => agnesDefaultBaseUrl,
   AiProviderType.codex => 'https://chatgpt.com/backend-api/codex',
   AiProviderType.openrouter => 'https://openrouter.ai/api/v1',

@@ -86,6 +86,36 @@ class AtlasCloudVideoRoute {
   final Set<String> eightSecondResolutions;
 }
 
+final _atlasMagi2Durations = {
+  for (var seconds = 5; seconds <= 30; seconds++) seconds,
+};
+const _magi2ClipLimits = VideoReferenceLimits(
+  minDurationMs: ConfigValue(2000),
+  maxDurationMs: ConfigValue(30000),
+  maxTotalDurationMs: ConfigValue(30000),
+);
+
+// https://www.atlascloud.ai/models/sand-ai/magi-2/text-to-video
+AtlasCloudVideoRoute _atlasMagi2Route(
+  String suffix, {
+  bool followsFirstFrame = false,
+  Map<VideoInputRole, String> mediaFields = const {},
+  Map<VideoMediaKind, int> referenceCounts = const {},
+}) => AtlasCloudVideoRoute(
+  modelId: 'sand-ai/magi-2/$suffix',
+  resolutions: const {'1080p'},
+  ratios: followsFirstFrame
+      ? const {'adaptive'}
+      : videoModelsCatalog['magi-2']!.capabilities.ratios,
+  durations: _atlasMagi2Durations,
+  fields: {
+    'duration': 'duration',
+    if (!followsFirstFrame) 'ratio': 'aspect_ratio',
+  },
+  mediaFields: mediaFields,
+  referenceCounts: referenceCounts,
+);
+
 const _atlasHappyWanResolutions = {'480p', '720p', '1080p'};
 const _atlasHappyWanReferenceFields = {
   VideoInputRole.reference_image: 'reference_images',
@@ -2332,6 +2362,45 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         ),
       ),
     ),
+    'sand-ai/magi-2': VideoChannelModel(
+      catalogId: 'magi-2',
+      capabilities: VideoModelCapabilities(
+        ratios: {
+          ...videoModelsCatalog['magi-2']!.capabilities.ratios,
+          'adaptive',
+        },
+        durations: _atlasMagi2Durations,
+        framesRequireAdaptiveRatio: true,
+        references: const {
+          VideoMediaKind.video: _magi2ClipLimits,
+          VideoMediaKind.audio: _magi2ClipLimits,
+        },
+      ),
+      protocolOptions: AtlasCloudVideoOptions(
+        text: _atlasMagi2Route('text-to-video'),
+        frames: _atlasMagi2Route(
+          'image-to-video',
+          followsFirstFrame: true,
+          mediaFields: const {
+            VideoInputRole.first_frame: 'image',
+            VideoInputRole.last_frame: 'last_image',
+          },
+        ),
+        reference: _atlasMagi2Route(
+          'reference-to-video',
+          mediaFields: const {
+            VideoInputRole.reference_image: 'reference_images',
+            VideoInputRole.reference_video: 'reference_videos',
+            VideoInputRole.reference_audio: 'reference_audios',
+          },
+          referenceCounts: const {
+            VideoMediaKind.image: 10,
+            VideoMediaKind.video: 5,
+            VideoMediaKind.audio: 5,
+          },
+        ),
+      ),
+    ),
   },
   VideoProtocol.ark_video: {
     'doubao-seedance-2-5-260628': VideoChannelModel(
@@ -2689,8 +2758,34 @@ const _metasoH3Capabilities = VideoModelCapabilities(
 
 // Public model catalog and API examples: https://metaso.cn/minimax-h3
 final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
+  'sand_ai': {
+    'magi-2': VideoChannelModel(
+      catalogId: 'magi-2',
+      requestDefaults: const VideoRequestDefaults(audio: ConfigValue(true)),
+      capabilities: VideoModelCapabilities(
+        references: {
+          VideoMediaKind.image: const VideoReferenceLimits(
+            minDimension: ConfigValue(16),
+            maxDimension: ConfigValue(10000),
+            maxPixels: ConfigValue(16000000),
+          ),
+          VideoMediaKind.video: _magi2ClipLimits,
+          VideoMediaKind.audio: _magi2ClipLimits,
+        },
+      ),
+    ),
+  },
   'api88': {
     ...videoChannelModels[VideoProtocol.new_api_video]!,
+    // https://88api.ai/en/docs/api/video/magi-video/
+    'magi-2': const VideoChannelModel(
+      catalogId: 'magi-2',
+      capabilities: VideoModelCapabilities(
+        modes: [VideoMode.text, VideoMode.reference],
+        frameRoles: {},
+      ),
+      requestDefaults: VideoRequestDefaults(audio: ConfigValue(true)),
+    ),
     // https://88api.net/zh/docs/api/video/wan-video/
     'happywan': const VideoChannelModel(
       catalogId: 'happywan',
@@ -2889,7 +2984,8 @@ VideoChannelModel? lookupVideoChannelModel(
     return exact;
   }
   final catalogId = recognizeVideoModel(modelId);
-  if (providerType == 'api88' && catalogId == 'happywan') {
+  if (providerType == 'api88' &&
+      (catalogId == 'happywan' || catalogId == 'magi-2')) {
     return null;
   }
   final channel = models.values

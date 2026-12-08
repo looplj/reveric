@@ -76,6 +76,12 @@
     "source": "https://www.atlascloud.ai/favicon.ico?favicon.3tuhsz7wre5om.ico",
     "file": "atlascloud.png"
   },
+  "sand_ai": {
+    "page": "https://huggingface.co/sand-ai",
+    "source": "https://cdn-avatars.huggingface.co/v1/production/uploads/62b166097b0035122b87cabb/wMBnuvXKzhZscyUZdHW1_.jpeg",
+    "file": "sand_ai.png",
+    "processing": "Resize the official organization avatar to 128 × 128 and convert to PNG."
+  },
   "api88": {
     "page": "https://88api.ai",
     "source": "https://88api.ai/assets/logo.png",

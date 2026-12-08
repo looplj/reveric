@@ -125,6 +125,8 @@ class AiProviderInitializer {
         throw UnsupportedError('MOSS supports image and audio generation only');
       case AiProviderType.bach:
         throw UnsupportedError('Bach supports video generation only');
+      case AiProviderType.sand_ai:
+        throw UnsupportedError('Sand AI supports video generation only');
       case AiProviderType.metaso:
         throw UnsupportedError('METASO supports video generation only');
       case AiProviderType.codex:

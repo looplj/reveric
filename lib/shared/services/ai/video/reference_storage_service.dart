@@ -35,6 +35,7 @@ import '../uploads/atlascloud.dart';
 import '../uploads/bach.dart';
 import '../uploads/minimax.dart';
 import '../uploads/purefox.dart';
+import '../uploads/sand_ai.dart';
 import 'package:crypto/crypto.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../models/production/media.dart';
@@ -167,6 +168,8 @@ class ReferenceStorageService {
       allowOpaque: provider.pluginId != null,
       allowPurefoxKey:
           provider.typeConfig.uploadProtocol == UploadProtocol.purefox_uploads,
+      allowSandAiAsset:
+          provider.typeConfig.uploadProtocol == UploadProtocol.sand_ai_assets,
     );
     if (provider.typeConfig.uploadProtocol == UploadProtocol.atlascloud_media) {
       if (_disposed) {
@@ -691,6 +694,8 @@ class ReferenceStorageService {
         MinimaxUploadOrchestrator.validate(provider, mimeType, size);
       case UploadProtocol.purefox_uploads:
         PurefoxUploadOrchestrator.validate(provider, mimeType, size);
+      case UploadProtocol.sand_ai_assets:
+        SandAiUploadOrchestrator.validate(provider, mimeType, size);
       case null:
         throw const VideoException(VideoErrorCode.configuration_required);
     }
@@ -741,6 +746,7 @@ class ReferenceStorageService {
         allowPurefoxKey:
             provider.typeConfig.uploadProtocol ==
             UploadProtocol.purefox_uploads,
+        allowSandAiAsset: protocol == UploadProtocol.sand_ai_assets,
       );
       await dao.write(
         row.id,
@@ -892,6 +898,7 @@ class ReferenceStorageService {
             UploadProtocol.purefox_uploads => PurefoxUploadOrchestrator().run,
             UploadProtocol.api88_media => Api88UploadOrchestrator().run,
             UploadProtocol.minimax_files => MinimaxUploadOrchestrator().run,
+            UploadProtocol.sand_ai_assets => SandAiUploadOrchestrator().run,
             UploadProtocol.bach_media || null => throw const VideoException(
               VideoErrorCode.configuration_required,
             ),
@@ -996,6 +1003,9 @@ class ReferenceStorageService {
         allowPurefoxKey:
             provider?.typeConfig.uploadProtocol ==
             UploadProtocol.purefox_uploads,
+        allowSandAiAsset:
+            provider?.typeConfig.uploadProtocol ==
+            UploadProtocol.sand_ai_assets,
       );
     }
     return VideoReference(
@@ -1056,11 +1066,13 @@ class ReferenceStorageService {
   static void _validateResult(
     ReferenceUploadResult result, {
     bool allowPurefoxKey = false,
+    bool allowSandAiAsset = false,
     bool allowOpaque = false,
   }) {
     final fileReference =
         (allowOpaque && result.url.trim().isNotEmpty) ||
         (allowPurefoxKey && isPurefoxUploadKey(result.url)) ||
+        (allowSandAiAsset && SandAiUploadOrchestrator.isAssetUrl(result.url)) ||
         (result.url.startsWith('mm_file://') &&
             result.url.length > 'mm_file://'.length);
     final url = fileReference ? null : Uri.tryParse(result.url);

@@ -103,6 +103,16 @@ void main() {
     expect(ordered.map((provider) => provider.id), ['metaso', 'bach']);
     expect(providerTypePickerKinds('bach'), [AiModelKind.video]);
   });
+  test('Sand AI appears between AtlasCloud and Agnes in the picker', () {
+    final types = providerTypePickerTypes();
+    expect(types.skipWhile((type) => type != 'atlascloud').take(5), [
+      'atlascloud',
+      'sand_ai',
+      'agnes',
+      'openrouter',
+      'openai_compatible',
+    ]);
+  });
   test('the picker offers Doubao Audio under audio and transcription', () {
     expect(providerTypePickerTypes(), contains('doubao_audio'));
     expect(providerTypePickerKinds('doubao_audio'), [
@@ -667,11 +677,12 @@ void main() {
         _wrap(
           Wrap(
             children: [
-              for (final type in [
+              for (final type in {
                 ...providerLogoAssets.keys,
+                'sand_ai',
                 'codex',
                 'custom',
-              ])
+              })
                 ProviderLogo(type: type),
             ],
           ),
@@ -680,6 +691,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      final sandAiLogo = find.byWidgetPredicate(
+        (widget) => widget is ProviderLogo && widget.type == 'sand_ai',
+      );
+      expect(
+        find.descendant(of: sandAiLogo, matching: find.byType(Image)),
+        findsOneWidget,
+      );
       expect(find.text('C'), findsOneWidget);
     },
     timeout: const Timeout(Duration(minutes: 1)),

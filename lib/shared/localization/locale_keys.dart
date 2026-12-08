@@ -4104,6 +4104,7 @@ abstract final class LocaleKeys {
   static const providerDescriptionAgnes = 'provider.description_agnes';
   static const providerDescriptionAtlascloud =
       'provider.description_atlascloud';
+  static const providerDescriptionSandAi = 'provider.description_sand_ai';
   static const providerUnsupportedBadge = 'provider.unsupported_badge';
   static const providerTypeUnsupported = 'provider.type_unsupported';
   static const providerChatModelsLabel = 'provider.chat_models_label';

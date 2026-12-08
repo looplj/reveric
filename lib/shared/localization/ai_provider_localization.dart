@@ -89,6 +89,7 @@ String localizedProviderTypeDescription(
     AiProviderType.moss => LocaleKeys.providerDescriptionMoss,
     AiProviderType.agnes => LocaleKeys.providerDescriptionAgnes,
     AiProviderType.atlascloud => LocaleKeys.providerDescriptionAtlascloud,
+    AiProviderType.sand_ai => LocaleKeys.providerDescriptionSandAi,
     AiProviderType.purefox => LocaleKeys.providerDescriptionPurefox,
     AiProviderType.purefox_media => LocaleKeys.providerDescriptionPurefoxMedia,
   };

@@ -43,6 +43,7 @@ void main() {
           'alibaba/wan-3.0',
           'alibaba/wan-3.0-prime',
           'alibaba/happywan',
+          'sand-ai/magi-2',
           'minimax/h3',
           'kwaivgi/kling-v4.0',
           'minimax/h3-developer',
@@ -172,6 +173,16 @@ void testAtlasRoutes() {
                   body,
                   officialSchemas[body['model']] as Map<String, dynamic>,
                 );
+                if (model == 'sand-ai/magi-2') {
+                  if (mode == VideoMode.first_last_frame) {
+                    expect(body['last_image'], refs.last.url);
+                  }
+                  if (mode == VideoMode.reference) {
+                    expect(body['reference_images'], [refs[0].url]);
+                    expect(body['reference_videos'], [refs[1].url]);
+                    expect(body['reference_audios'], [refs[2].url]);
+                  }
+                }
                 if (model == 'alibaba/happywan' && mode.usesSourceVideo) {
                   expect(
                     body['video'],
@@ -560,6 +571,9 @@ void validateSchema(Object? value, Map<String, dynamic> schema) {
 // https://static.atlascloud.ai/model/schema/<model-id-with-slashes-replaced-by-hyphens>.json
 final officialSchemas = jsonDecode(_officialSchemaJson) as Map<String, dynamic>;
 const _officialSchemaJson = r'''{
+"sand-ai/magi-2/text-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string"},"prompt":{"type":"string"},"aspect_ratio":{"type":"string","enum":["16:9","9:16","21:9","4:3","3:4","1:1"]},"duration":{"type":"integer","minimum":5,"maximum":30}}},
+"sand-ai/magi-2/image-to-video":{"type":"object","required":["model","prompt","image"],"properties":{"model":{"type":"string"},"prompt":{"type":"string"},"image":{"type":"string"},"last_image":{"type":"string"},"duration":{"type":"integer","minimum":5,"maximum":30}}},
+"sand-ai/magi-2/reference-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string"},"prompt":{"type":"string"},"reference_images":{"type":"array","items":{"type":"string"},"maxItems":10},"reference_videos":{"type":"array","items":{"type":"string"},"maxItems":5},"reference_audios":{"type":"array","items":{"type":"string"},"maxItems":5},"aspect_ratio":{"type":"string","enum":["16:9","9:16","21:9","4:3","3:4","1:1"]},"duration":{"type":"integer","minimum":5,"maximum":30}}},
 "alibaba/happywan/text-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/text-to-video"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"aspect_ratio":{"type":"string","enum":["auto","21:9","16:9","4:3","1:1","3:4","9:16"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},
 "alibaba/happywan/image-to-video":{"type":"object","required":["model"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/image-to-video"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"image":{"type":"string"},"last_image":{"type":"string"},"aspect_ratio":{"type":"string","enum":["auto","21:9","16:9","4:3","1:1","3:4","9:16"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},
 "alibaba/happywan/reference-to-video":{"type":"object","required":["model","prompt"],"properties":{"model":{"type":"string","enum":["alibaba/happywan/reference-to-video"]},"prompt":{"type":"string"},"resolution":{"type":"string","enum":["1080p","720p","480p"]},"generate_audio":{"type":"boolean"},"reference_images":{"type":"array","items":{"type":"string"},"maxItems":50},"reference_audios":{"type":"array","items":{"type":"string"},"maxItems":10},"reference_videos":{"type":"array","items":{"type":"string"},"maxItems":10},"aspect_ratio":{"type":"string","enum":["auto","21:9","16:9","4:3","1:1","3:4","9:16"]},"duration":{"type":"integer","minimum":2,"maximum":45}}},

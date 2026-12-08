@@ -33,6 +33,7 @@ const providerChannelUrls = {
   'agnes': 'https://platform.agnes-ai.com/',
   'bach': 'https://www.bach.art/api/keys',
   'atlascloud': 'https://www.atlascloud.ai?ref=6MQKFA',
+  'sand_ai': 'https://platform.sand.ai/',
 };
 
 const providerLogoAssets = <String, String>{
@@ -54,6 +55,7 @@ const providerLogoAssets = <String, String>{
   'agnes': 'assets/icons/providers/agnes.png',
   'bach': 'assets/icons/providers/bach.png',
   'atlascloud': 'assets/icons/providers/atlascloud.png',
+  'sand_ai': 'assets/icons/providers/sand_ai.png',
   'api88': 'assets/icons/providers/api88.png',
   'apikey': 'assets/icons/providers/apikey.png',
   'noonoo': 'assets/icons/providers/noonoo.svg',

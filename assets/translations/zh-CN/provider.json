@@ -118,6 +118,7 @@
   "provider.description_moss": "接入 MOSS，生成图像和语音。",
   "provider.description_agnes": "接入 Agnes AI，用于文本、图像和视频生成。",
   "provider.description_atlascloud": "通过 AtlasCloud 接入多家模型，支持对话、图像、视频和音频生成。",
+  "provider.description_sand_ai": "通过 Sand AI 官方接口使用 MAGI-2 生成视频。",
   "provider.unsupported_badge": "当前版本不支持",
   "provider.type_unsupported": "当前版本不支持提供商类型 {type}。",
   "provider.chat_models_label": "聊天模型",

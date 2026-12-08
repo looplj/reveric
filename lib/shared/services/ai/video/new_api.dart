@@ -118,6 +118,38 @@ class NewApiVideoClient extends VideoClient {
         field: 'prompt',
       );
     }
+    if (providerType == 'api88' && request.modelId == 'magi-2') {
+      for (final ref in references) {
+        final uri = Uri.tryParse(ref.url);
+        if (uri == null ||
+            uri.scheme != 'https' ||
+            uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty ||
+            ref.url.length > 8192) {
+          throw const VideoException(
+            VideoErrorCode.invalid_request,
+            field: 'reference_url',
+          );
+        }
+      }
+      return {
+        'model': request.modelId,
+        'prompt': request.prompt,
+        'seconds': request.durationSeconds,
+        'aspect_ratio': request.ratio,
+        'generate_audio': ?request.audio,
+        for (final (role, field) in const [
+          (VideoInputRole.reference_image, 'images'),
+          (VideoInputRole.reference_video, 'videos'),
+          (VideoInputRole.reference_audio, 'audios'),
+        ])
+          if (references.any((ref) => ref.role == role))
+            field: [
+              for (final ref in references)
+                if (ref.role == role) ref.url,
+            ],
+      };
+    }
     if (supportsReferenceTaskType) {
       return {
         'model': request.modelId,
@@ -390,7 +422,8 @@ class NewApiVideoClient extends VideoClient {
   }
 
   bool _usesPublicVideoUrl(VideoSubmission task) =>
-      providerType == 'api88' && task.modelId == 'happywan';
+      providerType == 'api88' &&
+      (task.modelId == 'happywan' || task.modelId == 'magi-2');
 
   @override
   VideoTaskResult decodeTaskResult(

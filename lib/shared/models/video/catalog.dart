@@ -853,6 +853,20 @@ final Map<String, VideoModelCatalogEntry> videoModelsCatalog = {
   ),
   'wan3.0-video': _wan,
   'wan3.0-video-prime': _wanPrime,
+  'magi-2': VideoModelCatalogEntry(
+    capabilities: VideoModelCapabilities(
+      resolutions: const {'1080p'},
+      ratios: const {'16:9', '9:16', '21:9', '4:3', '3:4', '1:1'},
+      durations: {for (var seconds = 4; seconds <= 30; seconds++) seconds},
+      maxPromptCharacters: const ConfigValue(15000),
+      maxReferences: 20,
+      references: const {
+        VideoMediaKind.image: VideoReferenceLimits(maxCount: 10),
+        VideoMediaKind.video: VideoReferenceLimits(maxCount: 5),
+        VideoMediaKind.audio: VideoReferenceLimits(maxCount: 5),
+      },
+    ),
+  ),
   // https://platform.qianwenai.com/docs/models/happywan
   'happywan': VideoModelCatalogEntry(
     aliases: const {'happywan-prime'},
