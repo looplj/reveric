@@ -1,4 +1,30 @@
 {
+  "0.11.1": {
+    "summary": {
+      "zh": "可用 MAGI-2 生成视频，并用 HappyWan 生成、编辑和延长视频",
+      "en": "Generate video with MAGI-2, and generate, edit, or extend video with HappyWan"
+    },
+    "added": [
+      {
+        "zh": "可使用 MAGI-2 生成视频，Sand AI、AtlasCloud 和 88API 均提供该模型。",
+        "en": "Generate video with MAGI-2 on Sand AI, AtlasCloud, and 88API."
+      },
+      {
+        "zh": "可使用 HappyWan 生成、编辑和延长视频，Qwen、Qwen Token Plan、AtlasCloud 和 88API 均提供该模型。",
+        "en": "Generate, edit, or extend video with HappyWan on Qwen, Qwen Token Plan, AtlasCloud, and 88API."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "Agnes 的基础 URL 可在国际站 apihub.agnes-ai.com 和中国站 api.agnes-ai.cn 之间切换。",
+        "en": "The Agnes Base URL can switch between the international site apihub.agnes-ai.com and the China site api.agnes-ai.cn."
+      },
+      {
+        "zh": "88API 的默认基础 URL 改为 api.88api.net，已保存的 api.88api.ai 可继续使用，也可在基础 URL 中切换。",
+        "en": "88API's default Base URL is now api.88api.net, a saved api.88api.ai address keeps working, and Base URL can switch between them."
+      }
+    ]
+  },
   "0.11.0": {
     "summary": {
       "zh": "桌面端新增本地 MCP 服务，支持用 Bach 生成和编辑视频",
