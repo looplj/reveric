@@ -146,7 +146,7 @@ void main() {
         );
 
     test(
-      'desktop shell waits for approval before reading or writing files',
+      'desktop shell waits for approval and stops commands on timeout or cancellation',
       () async {
         final root = await Directory.systemTemp.createTemp('shell-permission-');
         await initializeFileRoot(root);
@@ -348,35 +348,140 @@ void main() {
           expect(result, isNot(contains('error_code')));
         }
 
+        Future<bool> workerIsRunning(int pid) async {
+          if (Platform.isWindows) {
+            final tasks = await Process.run('tasklist.exe', [
+              '/FI',
+              'PID eq $pid',
+              '/FO',
+              'CSV',
+              '/NH',
+            ]);
+            expect(tasks.exitCode, 0, reason: '${tasks.stderr}');
+            return (tasks.stdout as String).contains(',"$pid",');
+          }
+          final status = await Process.run('ps', ['-o', 'stat=', '-p', '$pid']);
+          return status.exitCode == 0 &&
+              !(status.stdout as String).trimLeft().startsWith('Z');
+        }
+
+        Future<void> expectWorkerStopped(File pidFile) async {
+          final pid = int.parse((await pidFile.readAsString()).trim());
+          final deadline = DateTime.now().add(const Duration(seconds: 2));
+          var alive = await workerIsRunning(pid);
+          while (alive && DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            alive = await workerIsRunning(pid);
+          }
+          if (alive) {
+            Process.killPid(pid, ProcessSignal.sigkill);
+          }
+          expect(alive, false, reason: 'Shell worker $pid is still running');
+        }
+
+        const windowsWorker = r'''
+$worker = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 30' -NoNewWindow -PassThru
+''';
+        if (Platform.isWindows) {
+          final dollarInput = await execute(
+            r"$input = 'from-dollar-input'; Write-Output $input",
+            'dollar-input',
+          );
+          expect(dollarInput['status'], 'completed', reason: '$dollarInput');
+          expect((dollarInput['result'] as Map)['exit_code'], 0);
+          expect(
+            ((dollarInput['result'] as Map)['stdout'] as String).trim(),
+            'from-dollar-input',
+          );
+
+          final parseError = await execute(
+            r'Write-Output "unterminated',
+            'parse-error',
+          );
+          expect(parseError['status'], 'completed', reason: '$parseError');
+          expect(
+            (parseError['result'] as Map)['exit_code'],
+            isNot(anyOf(isNull, 0)),
+          );
+          expect((parseError['result'] as Map)['stderr'], isNotEmpty);
+
+          final nativeFailure = await execute(
+            r'& "$env:SystemRoot\System32\cmd.exe" /d /c exit 37',
+            'nonzero-native-exit',
+          );
+          expect((nativeFailure['result'] as Map)['exit_code'], 1);
+
+          final parentExited = await execute(
+            "$windowsWorker\nSet-Content -LiteralPath 'parent-exited.pid' -Value \$worker.Id\nexit 0",
+            'parent-exited',
+            timeout: 5000,
+          );
+          await expectWorkerStopped(File('${workdir.path}/parent-exited.pid'));
+          expect(parentExited['status'], 'completed', reason: '$parentExited');
+          expect((parentExited['result'] as Map)['exit_code'], 0);
+        }
+
         final timedOut = await execute(
-          Platform.isWindows ? 'Start-Sleep -Seconds 10' : 'sleep 10',
+          Platform.isWindows
+              ? "$windowsWorker\nSet-Content -LiteralPath 'timed-out.pid' -Value \$worker.Id\nStart-Sleep -Seconds 30"
+              : r'''
+# Suspend the launcher so it cannot run a signal trap.
+kill -STOP "$PPID"
+bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
+''',
           'timed-out',
-          timeout: 500,
+          timeout: Platform.isWindows ? 4000 : 1000,
         );
         expect(timedOut['ok'], false, reason: '$timedOut');
         expect(timedOut['status'], 'failed');
         expect(timedOut['error_code'], 'deadline_exceeded');
         expect((timedOut['result'] as Map)['timed_out'], true);
+        await expectWorkerStopped(File('${workdir.path}/timed-out.pid'));
+        expect(
+          (timedOut['result'] as Map)['exit_code'],
+          isNot(anyOf(isNull, 0)),
+        );
+
+        final immediateTimeout = await execute(
+          Platform.isWindows ? 'Start-Sleep -Seconds 20' : 'sleep 20',
+          'immediate-timeout',
+          timeout: 1,
+        );
+        expect(immediateTimeout['ok'], false, reason: '$immediateTimeout');
+        expect(immediateTimeout['status'], 'failed');
+        expect(immediateTimeout['error_code'], 'deadline_exceeded');
+        expect((immediateTimeout['result'] as Map)['timed_out'], true);
+        expect(
+          (immediateTimeout['result'] as Map)['exit_code'],
+          isNot(anyOf(isNull, 0)),
+        );
 
         final cancellation = AgentCancellationController();
         final running = execute(
           Platform.isWindows
-              ? "Set-Content -LiteralPath 'started.txt' -Value 'started'; Start-Sleep -Seconds 20"
-              : 'printf started > started.txt; sleep 20; :',
+              ? "$windowsWorker\nSet-Content -LiteralPath 'started.txt' -Value \$worker.Id\nStart-Sleep -Seconds 30"
+              : r'''bash -c 'printf "%s\n" "$$" > started.txt; exec sleep 20' | cat''',
           'cancelled',
           cancellation: cancellation.token,
         );
         final started = File('${workdir.path}/started.txt');
         final deadline = DateTime.now().add(const Duration(seconds: 8));
-        while (!await started.exists() && DateTime.now().isBefore(deadline)) {
+        Future<bool> hasStarted() async =>
+            await started.exists() && await started.length() > 0;
+        while (!await hasStarted() && DateTime.now().isBefore(deadline)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
         cancellation.cancel();
-        expect(await started.exists(), true);
+        expect(await hasStarted(), true);
         final cancelled = await running.timeout(const Duration(seconds: 5));
         expect(cancelled['ok'], false);
         expect(cancelled['status'], 'cancelled');
         expect(cancelled['error_code'], 'cancelled');
+        expect(
+          (cancelled['result'] as Map)['exit_code'],
+          isNot(anyOf(isNull, 0)),
+        );
+        await expectWorkerStopped(started);
       },
       skip: !(Platform.isMacOS || Platform.isLinux || Platform.isWindows),
     );
@@ -1406,7 +1511,7 @@ void main() {
         expect(first['ok'], true, reason: '$first');
         await container.pump();
         expect(
-          container.exists(imageGenerationCallbackProvider('work')),
+          container.read(imageGenerationCallbackProvider('work').exists),
           isFalse,
         );
         // 模拟桌面切到另一作品，已有会话的照片仍归属发起作品。
@@ -1437,7 +1542,10 @@ void main() {
         });
         expect(second['ok'], true, reason: '$second');
         await container.pump();
-        expect(container.exists(imageEditCallbackProvider('work')), isFalse);
+        expect(
+          container.read(imageEditCallbackProvider('work').exists),
+          isFalse,
+        );
         final subscription = container.listen(
           aiChatSessionProvider('image-result'),
           (_, _) {},

@@ -206,17 +206,35 @@ Future<String> _resolveShellWorkdir(Directory directory) async {
   );
 }
 
-// Job control gives the command its own process group, including any workers
-// it starts. The outer Bash can then stop the group when the tool is cancelled.
+// Job control puts the command and its workers in a separate process group.
+// The wrapper waits for one newline byte on fd 3 before starting the command,
+// then keeps a watcher in that group to kill the group on pipe EOF even when
+// the outer Bash cannot handle signals. The command sees EOF on stdin as usual
+// and never inherits the control pipe.
+// The wrapper uses -p to avoid running BASH_ENV an extra time.
+const _bashStartByte = 0x0a;
 const _bashLauncher = r'''
 set -m
 stop() { if [[ -n "$!" ]]; then kill -KILL -- "-$!" 2>/dev/null || :; fi; }
 trap 'stop; exit 143' TERM
-"$BASH" --noprofile --norc -c "$1" &
+"$BASH" --noprofile --norc -p -c '
+  IFS= read -r _ <&3 || exit 125
+  (IFS= read -r _; kill -KILL -- "-$$" 2>/dev/null) <&3 &
+  exec "$BASH" --noprofile --norc -c "$1" </dev/null 3<&-
+' bash "$1" 3<&0 &
 wait "$!" 2>/dev/null
 status=$?
 stop
 exit "$status"
+''';
+
+// The approved script waits for this byte before running. Dart sends it after
+// assigning PowerShell to its job, then closes stdin.
+const _powerShellStartByte = 1;
+const _powerShellPrelude =
+    '''
+if ([Console]::Read() -ne $_powerShellStartByte) { exit 125 }
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new(\$false)
 ''';
 
 @visibleForTesting
@@ -276,16 +294,16 @@ Future<Map<String, dynamic>> _executeShell(
       : Platform.isMacOS
       ? '/bin/bash'
       : 'bash';
-  const powerShellUtf8 =
-      r'[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)';
   final arguments = windows
       ? [
           '-NoLogo',
           '-NoProfile',
           '-NonInteractive',
+          '-InputFormat',
+          'None',
           '-EncodedCommand',
           base64Encode([
-            for (final unit in '$powerShellUtf8\n$command'.codeUnits) ...[
+            for (final unit in '$_powerShellPrelude$command'.codeUnits) ...[
               unit & 0xff,
               unit >> 8,
             ],
@@ -317,15 +335,29 @@ Future<Map<String, dynamic>> _executeShell(
   final stderr = _ShellOutput();
   final stdoutSub = process.stdout.listen(stdout.add);
   final stderrSub = process.stderr.listen(stderr.add);
+  // Early exit or job termination can close the read end before the start byte
+  // finishes flushing; let exitCode/stdout/stderr report the actual outcome.
+  unawaited(
+    process.stdin.done.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        if (error is! IOException) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+      },
+    ),
+  );
+  Future<void>? stdinClosed;
+  Future<void> closeStdin() => stdinClosed ??= process.stdin
+      .close()
+      .then<void>((_) {})
+      .onError<IOException>((_, _) {});
+  _WindowsShellJob? job;
   int? exitCode;
-  final completed = Future.wait<void>([
-    process.stdin.close().then<void>((_) {}),
-    process.exitCode.then((code) {
-      exitCode = code;
-    }),
-    stdoutSub.asFuture<void>(),
-    stderrSub.asFuture<void>(),
-  ]);
+  final exited = process.exitCode.then((code) {
+    exitCode = code;
+    job?.close();
+  });
   final stopped = Completer<String?>();
   final unlink = operation.cancellation.onCancel(() {
     if (!stopped.isCompleted) {
@@ -338,19 +370,46 @@ Future<Map<String, dynamic>> _executeShell(
     }
   });
   try {
+    if (windows) {
+      job = _WindowsShellJob.attach(process.pid);
+      if (!stopped.isCompleted) {
+        process.stdin.add(const [_powerShellStartByte]);
+      }
+    } else if (!stopped.isCompleted) {
+      process.stdin.add(const [_bashStartByte]);
+    }
+    final completed = Future.wait<void>([
+      if (windows) closeStdin(),
+      exited,
+      stdoutSub.asFuture<void>(),
+      stderrSub.asFuture<void>(),
+    ]);
     final reason = await Future.any<String?>([
       completed.then((_) => null),
       stopped.future,
     ]);
     if (reason != null) {
-      if (exitCode == null) {
-        await _stopShell(process, windowsSystem);
+      if (job != null) {
+        job.terminateAndClose();
+      } else {
+        final closing = closeStdin();
+        if (exitCode == null) {
+          process.kill();
+        }
+        await closing;
       }
       try {
         await completed.timeout(_shellStopTimeout);
       } on TimeoutException {
-        if (exitCode == null) {
-          process.kill(ProcessSignal.sigkill);
+        if (!windows &&
+            exitCode == null &&
+            process.kill(ProcessSignal.sigkill)) {
+          await exited.timeout(
+            _shellStopTimeout,
+            onTimeout: () {
+              _log.warning('The local shell did not exit after being killed.');
+            },
+          );
         }
       }
     }
@@ -374,32 +433,142 @@ Future<Map<String, dynamic>> _executeShell(
   } finally {
     unlink();
     timer.cancel();
-    await Future.wait<void>([stdoutSub.cancel(), stderrSub.cancel()]);
+    try {
+      if (windows && job == null && exitCode == null) {
+        // Attachment failed while PowerShell was still waiting for input.
+        process.kill();
+      }
+      job?.close();
+    } finally {
+      await Future.wait<void>([
+        closeStdin(),
+        stdoutSub.cancel(),
+        stderrSub.cancel(),
+      ]);
+    }
   }
 }
 
-Future<void> _stopShell(Process process, String windowsSystem) async {
-  if (!Platform.isWindows) {
-    process.kill();
-    return;
-  }
-  try {
-    final result = await Process.run(
-      p.join(windowsSystem, 'System32', 'taskkill.exe'),
-      ['/PID', '${process.pid}', '/T', '/F'],
-    ).timeout(_shellStopTimeout);
-    if (result.exitCode != 0 && !process.kill()) {
-      _log.warning('Could not stop the Windows shell process tree.');
+class _WindowsShellJob {
+  _WindowsShellJob._(this._handle);
+
+  win32.HANDLE? _handle;
+  static const _killOnJobClose = 0x00002000;
+  static const _terminatedExitCode = 1;
+
+  factory _WindowsShellJob.attach(int pid) {
+    final created = win32.CreateJobObject(null, null);
+    final job = created.value;
+    if (!job.isValid) {
+      throw _jobError('CreateJobObject', created.error);
     }
-  } on Exception catch (error, stackTrace) {
-    if (!process.kill()) {
-      _log.error(
-        'Could not stop the Windows shell process tree.',
-        error: error,
-        stackTrace: stackTrace,
+    final limits = calloc<_JobExtendedLimitInformation>();
+    try {
+      limits.ref.basicLimits.limitFlags = _killOnJobClose;
+      final configured = win32.SetInformationJobObject(
+        job,
+        win32.JobObjectExtendedLimitInformation,
+        limits,
+        ffi.sizeOf<_JobExtendedLimitInformation>(),
       );
+      if (!configured.value) {
+        throw _jobError('SetInformationJobObject', configured.error);
+      }
+      final opened = win32.OpenProcess(
+        win32.PROCESS_SET_QUOTA | win32.PROCESS_TERMINATE,
+        false,
+        pid,
+      );
+      final process = opened.value;
+      if (!process.isValid) {
+        throw _jobError('OpenProcess', opened.error);
+      }
+      try {
+        final assigned = win32.AssignProcessToJobObject(job, process);
+        if (!assigned.value) {
+          throw _jobError('AssignProcessToJobObject', assigned.error);
+        }
+      } finally {
+        process.close();
+      }
+      return _WindowsShellJob._(job);
+    } catch (_) {
+      job.close();
+      rethrow;
+    } finally {
+      calloc.free(limits);
     }
   }
+
+  void terminateAndClose() {
+    if (_handle case final handle?) {
+      try {
+        final terminated = win32.TerminateJobObject(
+          handle,
+          _terminatedExitCode,
+        );
+        if (!terminated.value) {
+          throw _jobError('TerminateJobObject', terminated.error);
+        }
+      } finally {
+        close();
+      }
+    }
+  }
+
+  void close() {
+    if (_handle case final handle?) {
+      _handle = null;
+      final closed = handle.close();
+      if (!closed.value) {
+        throw _jobError('CloseHandle', closed.error);
+      }
+    }
+  }
+
+  static ToolOperationException _jobError(
+    String api,
+    int error,
+  ) => ToolOperationException(
+    'unavailable',
+    'Could not manage the PowerShell process tree ($api, Windows error $error).',
+  );
+}
+
+// These layouts match JOBOBJECT_*_LIMIT_INFORMATION in the Windows SDK.
+final class _JobBasicLimitInformation extends ffi.Struct {
+  @ffi.Int64()
+  external int perProcessUserTimeLimit;
+  @ffi.Int64()
+  external int perJobUserTimeLimit;
+  @ffi.Uint32()
+  external int limitFlags;
+  @ffi.UintPtr()
+  external int minimumWorkingSetSize;
+  @ffi.UintPtr()
+  external int maximumWorkingSetSize;
+  @ffi.Uint32()
+  external int activeProcessLimit;
+  @ffi.UintPtr()
+  external int affinity;
+  @ffi.Uint32()
+  external int priorityClass;
+  @ffi.Uint32()
+  external int schedulingClass;
+}
+
+final class _JobExtendedLimitInformation extends ffi.Struct {
+  external _JobBasicLimitInformation basicLimits;
+  @ffi.Array(6)
+  external ffi.Array<ffi.Uint64> ioCounters;
+  @ffi.UintPtr()
+  external int processMemoryLimit;
+  @ffi.UintPtr()
+  external int jobMemoryLimit;
+  @ffi.UintPtr()
+  external int peakProcessMemoryUsed;
+  @ffi.UintPtr()
+  external int peakJobMemoryUsed;
 }
 
 class _ShellOutput {

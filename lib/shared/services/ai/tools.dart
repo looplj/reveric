@@ -43,6 +43,7 @@ import 'providers_run_command_handler.dart';
 import '../../models/tool_permission.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 // 画布摆位算的是矩形几何，直接用 dart:ui 的 Offset/Rect/Size，避免为几个值类型
@@ -52,7 +53,9 @@ import 'dart:ui' show Offset, Rect, Size;
 import 'package:flutter/foundation.dart';
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
+import 'package:ffi/ffi.dart' show calloc;
 import 'package:path/path.dart' as p;
+import 'package:win32/win32.dart' as win32;
 import '../../database/app_database.dart';
 import '../../utils/entity_relation_types.dart';
 import '../../utils/ai_path_name_check.dart';
