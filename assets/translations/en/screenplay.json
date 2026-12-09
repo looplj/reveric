@@ -675,6 +675,7 @@
   "screenplay.production.voicesEmpty": "Add reference audio for this character to use their voice in video generation.",
   "screenplay.production.voiceMode": "Character voices require reference mode. Switch modes or clear the voice selection.",
   "screenplay.production.speechVoiceRequired": "Choose a voice or enter a voice ID. Models with voice cloning also accept reference audio.",
+  "screenplay.production.speechReferenceRequired": "Add a WAV or MP3 reference to clone a voice.",
   "screenplay.production.speechText": "Enter the text to speak.",
   "screenplay.production.speechCustomVoice": "Custom voice ID…",
   "screenplay.production.speechVoiceId": "Voice ID",

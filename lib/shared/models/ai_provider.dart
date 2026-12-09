@@ -68,6 +68,7 @@ enum AiProviderType {
   purefox,
   purefox_media,
   moss,
+  mimo,
 }
 
 enum ReasoningEffort { none, low, medium, high }
@@ -144,6 +145,13 @@ class AiProviderTypeConfig {
 const Set<AiModelKind> _chatOnlyKinds = {AiModelKind.chat};
 
 final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
+  'mimo': AiProviderTypeConfig(
+    displayName: 'Xiaomi MiMo',
+    modelIdSource: ModelIdSource.registered,
+    textModelKinds: _chatOnlyKinds,
+    audioProtocol: AudioProtocol.mimo_tts,
+    fixedBaseUrl: true,
+  ),
   'moss': AiProviderTypeConfig(
     displayName: 'MOSS',
     modelIdSource: ModelIdSource.registered,
@@ -383,7 +391,15 @@ List<String> get customAiProviderTypes =>
 const api88DefaultBaseUrl = 'https://api.88api.net/v1';
 const api88LegacyBaseUrl = 'https://api.88api.ai/v1';
 
+const mimoDefaultBaseUrl = 'https://api.xiaomimimo.com/v1';
+const mimoTokenPlanBaseUrls = <String>[
+  'https://token-plan-cn.xiaomimimo.com/v1',
+  'https://token-plan-sgp.xiaomimimo.com/v1',
+  'https://token-plan-ams.xiaomimimo.com/v1',
+];
+
 String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
+  AiProviderType.mimo => mimoDefaultBaseUrl,
   AiProviderType.qwen_token_plan =>
     'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
   AiProviderType.moss => 'https://api.mosi.cn/v1',
@@ -408,10 +424,11 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   _ => '',
 };
 
-String? aiProviderAlternateBaseUrl(AiProviderType type) => switch (type) {
-  AiProviderType.api88 => api88LegacyBaseUrl,
-  AiProviderType.agnes => agnesChinaBaseUrl,
-  _ => null,
+List<String> aiProviderAlternateBaseUrls(AiProviderType type) => switch (type) {
+  AiProviderType.api88 => const [api88LegacyBaseUrl],
+  AiProviderType.agnes => const [agnesChinaBaseUrl],
+  AiProviderType.mimo => mimoTokenPlanBaseUrls,
+  _ => const [],
 };
 
 /// Codex 新配置的预设目录。
@@ -452,6 +469,8 @@ const agnesDefaultBaseUrl = 'https://apihub.agnes-ai.com/v1';
 const agnesChinaBaseUrl = 'https://api.agnes-ai.cn/v1';
 
 const agnesPresetChatModels = <String>['agnes-3.0-flash', 'agnes-3.0-pro'];
+
+const mimoPresetChatModels = <String>['mimo-v2.6-flash', 'mimo-v2.6-pro'];
 
 const qwenDefaultBaseUrl = 'https://maas.qianwenaiapi.com/compatible-mode/v1';
 
@@ -1013,10 +1032,9 @@ extension AiProviderX on AiProvider {
 
   String get fixedBaseUrl {
     final type = typeEnum;
-    final alternateUrl = aiProviderAlternateBaseUrl(type);
-    if (alternateUrl != null &&
-        baseUrl.trim().replaceFirst(RegExp(r'/+$'), '') == alternateUrl) {
-      return alternateUrl;
+    final normalizedUrl = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (aiProviderAlternateBaseUrls(type).contains(normalizedUrl)) {
+      return normalizedUrl;
     }
     return aiProviderFixedBaseUrl(type);
   }

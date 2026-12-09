@@ -675,6 +675,7 @@
   "screenplay.production.voicesEmpty": "添加一段角色参考音频，生成视频时可选用其音色。",
   "screenplay.production.voiceMode": "角色音色需要全参考模式，请切换模式或取消音色选择。",
   "screenplay.production.speechVoiceRequired": "请选择音色或填写音色 ID；支持克隆的模型也可添加参考音频。",
+  "screenplay.production.speechReferenceRequired": "添加一段 WAV 或 MP3 参考音频以克隆音色。",
   "screenplay.production.speechText": "输入需要朗读的台词。",
   "screenplay.production.speechCustomVoice": "自定义音色 ID…",
   "screenplay.production.speechVoiceId": "音色 ID",

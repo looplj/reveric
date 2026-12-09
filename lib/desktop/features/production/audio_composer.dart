@@ -202,6 +202,11 @@ class _AudioForm extends HookConsumerWidget {
       blockedReason = context.t(LocaleKeys.productionAudioReferenceInvalid);
     }
     if (blockedReason == null &&
+        capability!.model.requiresAudioReference &&
+        !inputKinds.contains('audio')) {
+      blockedReason = context.t(LocaleKeys.productionSpeechReferenceRequired);
+    }
+    if (blockedReason == null &&
         capability!.model.requiresVoice &&
         inputs.value.every((input) => input.isPrompt) &&
         voice.trim().isEmpty) {

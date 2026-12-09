@@ -41,6 +41,7 @@ import 'package:http/http.dart' as http;
 import '../../components/dialog_feedback.dart';
 import '../../components/reveric_search_field.dart';
 import '../../components/reveric_segmented_control.dart';
+import '../../components/reveric_select.dart';
 import '../../components/reveric_switch.dart';
 import '../../components/reveric_text_field.dart';
 import '../../localization/ai_provider_localization.dart';
@@ -379,9 +380,9 @@ class ProviderConfigForm extends HookWidget {
     String? builtinBaseUrl,
     _SaveProviderChange saveChange,
   ) {
-    final alternateBaseUrl = config.hasFixedBaseUrl
-        ? aiProviderAlternateBaseUrl(config.typeEnum)
-        : null;
+    final alternateBaseUrls = config.hasFixedBaseUrl
+        ? aiProviderAlternateBaseUrls(config.typeEnum)
+        : const <String>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -413,7 +414,7 @@ class ProviderConfigForm extends HookWidget {
             key: guideKeys?.credentials,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (alternateBaseUrl != null) ...[
+              if (alternateBaseUrls.isNotEmpty) ...[
                 Text(
                   context.t(LocaleKeys.settingsAiBaseUrl),
                   style: typo.uiSmallSemibold.copyWith(
@@ -423,8 +424,10 @@ class ProviderConfigForm extends HookWidget {
                 const SizedBox(height: RevericSpacing.xs),
                 _ProviderBaseUrlSelector(
                   savedUrl: config.effectiveBaseUrl,
-                  defaultUrl: aiProviderFixedBaseUrl(config.typeEnum),
-                  alternateUrl: alternateBaseUrl,
+                  urls: [
+                    aiProviderFixedBaseUrl(config.typeEnum),
+                    ...alternateBaseUrls,
+                  ],
                   onSelect: (url) =>
                       saveChange((current) => current.copyWith(baseUrl: url)),
                 ),
@@ -785,14 +788,12 @@ class ProviderConfigForm extends HookWidget {
 class _ProviderBaseUrlSelector extends HookWidget {
   const _ProviderBaseUrlSelector({
     required this.savedUrl,
-    required this.defaultUrl,
-    required this.alternateUrl,
+    required this.urls,
     required this.onSelect,
   });
 
   final String savedUrl;
-  final String defaultUrl;
-  final String alternateUrl;
+  final List<String> urls;
   final Future<bool> Function(String url) onSelect;
 
   @override
@@ -814,32 +815,44 @@ class _ProviderBaseUrlSelector extends HookWidget {
 
     final selected = optimisticUrl.value ?? savedUrl;
 
+    void changeUrl(String url) {
+      if (url == selected) {
+        return;
+      }
+      optimisticUrl.value = url;
+      pending.value++;
+      unawaited(() async {
+        var saved = false;
+        try {
+          saved = await onSelect(url);
+        } finally {
+          pending.value--;
+          if (pending.value == 0 &&
+              context.mounted &&
+              (!saved || optimisticUrl.value == savedRef.value)) {
+            optimisticUrl.value = null;
+          }
+        }
+      }());
+    }
+
+    if (urls.length > 2) {
+      return RevericSelect<String>(
+        value: selected,
+        items: [
+          for (final url in urls)
+            RevericSelectItem(value: url, label: Uri.parse(url).host),
+        ],
+        onChanged: changeUrl,
+      );
+    }
     return RevericSegmentedControl<String>(
       selected: selected,
       segments: [
-        for (final url in [defaultUrl, alternateUrl])
+        for (final url in urls)
           RevericSegment(value: url, label: Uri.parse(url).host),
       ],
-      onChanged: (url) {
-        if (url == selected) {
-          return;
-        }
-        optimisticUrl.value = url;
-        pending.value++;
-        unawaited(() async {
-          var saved = false;
-          try {
-            saved = await onSelect(url);
-          } finally {
-            pending.value--;
-            if (pending.value == 0 &&
-                context.mounted &&
-                (!saved || optimisticUrl.value == savedRef.value)) {
-              optimisticUrl.value = null;
-            }
-          }
-        }());
-      },
+      onChanged: changeUrl,
     );
   }
 }
@@ -1151,6 +1164,12 @@ Future<List<String>> fetchProviderModels(
           kind == AiModelKind.image) {
         return {...supported, ...config.modelsForKind(kind)}.toList()..sort();
       }
+    }
+    if (config.typeEnum == AiProviderType.mimo && kind == AiModelKind.chat) {
+      final speechModels = audioModelsForProvider(config.type).toSet();
+      models.removeWhere(
+        (id) => id == 'mimo-v2.5-asr' || speechModels.contains(id),
+      );
     }
     models.sort();
     return models;

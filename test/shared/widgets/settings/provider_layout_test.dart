@@ -15,9 +15,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/components/reveric_search_field.dart';
 import 'package:reveric/shared/components/reveric_segmented_control.dart';
+import 'package:reveric/shared/components/reveric_select.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/audio/channels.dart';
 import 'package:reveric/shared/models/provider_brand.dart';
 import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -125,6 +127,103 @@ void main() {
       AiModelKind.video,
     ]);
   });
+  for (final platform in [
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+    TargetPlatform.linux,
+    TargetPlatform.android,
+  ]) {
+    testWidgets(
+      'MiMo presets both chat and speech on $platform',
+      (tester) async {
+        expect(providerTypePickerKinds('mimo'), [
+          AiModelKind.chat,
+          AiModelKind.audio,
+        ]);
+        late AiProvider draft;
+        await tester.pumpWidget(
+          _wrap(
+            Builder(
+              builder: (context) {
+                draft = newProviderDraft(context, 'mimo');
+                return const SizedBox.shrink();
+              },
+            ),
+            true,
+            locale: const Locale('zh', 'CN'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(draft.name, '小米 MiMo');
+        expect(draft.effectiveBaseUrl, 'https://api.xiaomimimo.com/v1');
+        expect(draft.availableModels, mimoPresetChatModels);
+        expect(draft.availableAudioModels, audioModelsForProvider('mimo'));
+        expect(
+          draft.copyWith(apiKey: 'test-key').enableValidationMessage,
+          isNull,
+        );
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+  testWidgets(
+    'MiMo saves the selected cluster using the provider Base URL',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final original = aiProviderBuiltinById('openai')!.copyWith(
+        type: 'mimo',
+        builtin: false,
+        baseUrl: mimoDefaultBaseUrl,
+        apiKey: 'tp-test-key',
+        models: mimoPresetChatModels,
+        audioModels: audioModelsForProvider('mimo'),
+      );
+      var config = original;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appSettingsProvider.overrideWith(_Settings.new)],
+          child: _wrap(
+            StatefulBuilder(
+              builder: (context, setState) => ProviderConfigForm(
+                config: config,
+                onChanged: (next) async => setState(() => config = next),
+                badge: const SizedBox.shrink(),
+                headerActions: const [],
+              ),
+            ),
+            false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final selector = find.byType(RevericSelect<String>);
+      expect(
+        tester
+            .widget<RevericSelect<String>>(selector)
+            .items
+            .map((item) => item.value),
+        [mimoDefaultBaseUrl, ...mimoTokenPlanBaseUrls],
+      );
+      await tester.ensureVisible(selector);
+      for (final url in [...mimoTokenPlanBaseUrls, mimoDefaultBaseUrl]) {
+        await tester.tap(selector);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(Uri.parse(url).host).last);
+        await tester.pumpAndSettle();
+        expect(config, original.copyWith(baseUrl: url));
+        expect(config.effectiveBaseUrl, url);
+        expect(tester.widget<RevericSelect<String>>(selector).value, url);
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
   for (final (type, originalUrl, otherUrl) in [
     ('api88', api88LegacyBaseUrl, api88DefaultBaseUrl),
     ('agnes', agnesDefaultBaseUrl, agnesChinaBaseUrl),
@@ -1191,9 +1290,7 @@ void _draftFlowTests() {
           await tester.pumpAndSettle();
           expect(
             find.text(
-              zh
-                  ? 'MiniMax H3 4K · 生图 · 配音'
-                  : 'MiniMax H3 4K · Image · Speech',
+              zh ? 'MiniMax H3 4K · 生图 · 配音' : 'MiniMax H3 4K · Image · Speech',
             ),
             findsOneWidget,
           );

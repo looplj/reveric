@@ -20,6 +20,7 @@ import '../../components/reveric_badge.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/ai_provider.dart';
+import '../../models/audio/channels.dart';
 import '../../providers/settings_providers.dart';
 import '../../theme/theme.dart';
 import '../../utils/random_id.dart';
@@ -58,6 +59,7 @@ AiProvider _applyType(AiProvider draft, String type) => draft.copyWith(
   baseUrl: aiProviderTypeConfigs[type]?.fixedBaseUrl == true
       ? aiProviderFixedBaseUrl(AiProviderType.values.byName(type))
       : '',
+  models: type == 'mimo' ? mimoPresetChatModels : const [],
   videoModels: switch (type) {
     'metaso' || 'compshare' => aiProviderBuiltinById(type)!.videoModels,
     _ => const [],
@@ -65,9 +67,11 @@ AiProvider _applyType(AiProvider draft, String type) => draft.copyWith(
   imageModels: type == 'compshare'
       ? aiProviderBuiltinById(type)!.imageModels
       : const [],
-  audioModels: type == 'compshare'
-      ? aiProviderBuiltinById(type)!.audioModels
-      : const [],
+  audioModels: switch (type) {
+    'compshare' => aiProviderBuiltinById(type)!.audioModels,
+    'mimo' => audioModelsForProvider(type),
+    _ => const [],
+  },
 );
 
 /// 草稿保存条件；名称为空时不能创建。

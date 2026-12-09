@@ -94,6 +94,7 @@ class OpenAiClient implements ProviderClient {
     TraceHeadersProvider? traceHeadersProvider,
     this.useThinkingField = false,
     this.useEnableThinkingField = false,
+    this.useMaxCompletionTokens = false,
     this.useOpenRouter = false,
     Map<String, String>? defaultHeaders,
   }) : _client = openai.OpenAIClient.withApiKey(
@@ -118,6 +119,7 @@ class OpenAiClient implements ProviderClient {
   final String? model;
   final bool useThinkingField;
   final bool useEnableThinkingField;
+  final bool useMaxCompletionTokens;
   final bool useOpenRouter;
   Completer<void>? _abortCompleter;
   int _streamSequence = 0;
@@ -183,7 +185,8 @@ class OpenAiClient implements ProviderClient {
         tools: tools?.map(_toOpenAiTool).toList(),
         parallelToolCalls: true,
         temperature: temperature,
-        maxTokens: opts.maxTokens,
+        maxTokens: useMaxCompletionTokens ? null : opts.maxTokens,
+        maxCompletionTokens: useMaxCompletionTokens ? opts.maxTokens : null,
         reasoningEffort: parsedEffort,
         streamOptions: streamOptions,
       );
@@ -195,7 +198,8 @@ class OpenAiClient implements ProviderClient {
       tools: tools?.map(_toOpenAiTool).toList(),
       parallelToolCalls: true,
       temperature: temperature,
-      maxTokens: opts.maxTokens,
+      maxTokens: useMaxCompletionTokens ? null : opts.maxTokens,
+      maxCompletionTokens: useMaxCompletionTokens ? opts.maxTokens : null,
       streamOptions: streamOptions,
       reasoningEffortWire: levelEffort,
       thinkingType: needsThinking
@@ -761,6 +765,7 @@ class _ExtraFieldsChatRequest extends openai.ChatCompletionCreateRequest {
     super.parallelToolCalls,
     super.temperature,
     super.maxTokens,
+    super.maxCompletionTokens,
     super.streamOptions,
     this.reasoningEffortWire,
     this.thinkingType,

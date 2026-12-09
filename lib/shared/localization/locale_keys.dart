@@ -454,6 +454,8 @@ abstract final class LocaleKeys {
       'screenplay.production.addLocationHint';
   static const productionSpeechVoiceRequired =
       'screenplay.production.speechVoiceRequired';
+  static const productionSpeechReferenceRequired =
+      'screenplay.production.speechReferenceRequired';
   static const productionSpeechText = 'screenplay.production.speechText';
   static const productionSpeechCustomVoice =
       'screenplay.production.speechCustomVoice';
@@ -4075,6 +4077,7 @@ abstract final class LocaleKeys {
   static const providerBachListTagline = 'provider.bach_list_tagline';
   static const providerSearchHint = 'provider.search_hint';
   static const providerTypeVolcengine = 'provider.type_volcengine';
+  static const providerTypeMimo = 'provider.type_mimo';
   static const providerTypeDoubaoAudio = 'provider.type_doubao_audio';
   static const providerModelIdHint = 'provider.model_id_hint';
   static const providerVideoModelsLabel = 'provider.video_models_label';
@@ -4125,6 +4128,7 @@ abstract final class LocaleKeys {
       'provider.description_doubao_audio';
   static const providerDescriptionMinimax = 'provider.description_minimax';
   static const providerDescriptionMoss = 'provider.description_moss';
+  static const providerDescriptionMimo = 'provider.description_mimo';
   static const providerDescriptionAgnes = 'provider.description_agnes';
   static const providerDescriptionAtlascloud =
       'provider.description_atlascloud';

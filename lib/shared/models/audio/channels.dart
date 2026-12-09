@@ -20,6 +20,7 @@ enum AudioProtocol {
   new_api_speech,
   qwen_tts,
   atlascloud_audio,
+  mimo_tts,
 }
 
 class AudioProtocolOptions {
@@ -72,6 +73,10 @@ class AudioChannelModel {
 }
 
 final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
+  AudioProtocol.mimo_tts: {
+    for (final id in mimoSpeechModels.keys)
+      id: AudioChannelModel(catalogId: id),
+  },
   AudioProtocol.compshare_tts: {
     for (final id in ['indextts2', 'indextts2.5'])
       id: AudioChannelModel(catalogId: id),

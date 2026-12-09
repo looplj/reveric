@@ -5,6 +5,7 @@
 //   lib/shared/widgets/settings/provider_logo.dart
 
 const providerChannelUrls = {
+  'mimo': 'https://mimo.mi.com/platform/console',
   'metaso': 'https://metaso.cn/minimax-h3/?s=Reveric',
   'compshare':
       'https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric',
@@ -52,6 +53,7 @@ const providerLogoAssets = <String, String>{
   'volcengine': 'assets/icons/providers/volcengine.png',
   'doubao_audio': 'assets/icons/providers/doubao.png',
   'minimax': 'assets/icons/providers/minimax.png',
+  'mimo': 'assets/icons/providers/mimo.png',
   'openrouter': 'assets/icons/providers/openrouter.png',
   'xai': 'assets/icons/providers/xai.png',
   'agnes': 'assets/icons/providers/agnes.png',

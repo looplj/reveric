@@ -32,6 +32,16 @@ const _minimaxMusicModel = AudioModelCatalogEntry(
 // https://docs.byteplus.com/en/docs/byteplusvoice/seedaudio-01
 // https://platform.minimax.io/docs/api-reference/music-generation
 final audioModelsCatalog = <String, AudioModelCatalogEntry>{
+  for (final entry in mimoSpeechModels.entries)
+    entry.key: AudioModelCatalogEntry(
+      capabilities: entry.value,
+      requestDefaults: AudioRequestDefaults(
+        voice: entry.key == mimoSpeechModel
+            ? const ConfigValue('mimo_default')
+            : null,
+        responseFormat: const ConfigValue('wav'),
+      ),
+    ),
   // https://www.compshare.cn/docs/minimax-h3/api/indextts2-api
   for (final id in ['indextts2', 'indextts2.5'])
     id: const AudioModelCatalogEntry(

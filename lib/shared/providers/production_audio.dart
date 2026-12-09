@@ -14,6 +14,7 @@ import '../services/ai/audio/client.dart';
 import '../services/ai/audio/doubao_tts.dart';
 import '../services/ai/audio/seed.dart';
 import '../services/ai/audio/moss.dart';
+import '../services/ai/audio/mimo.dart';
 import '../services/ai/audio/compshare.dart';
 import '../services/ai/audio/minimax.dart';
 import '../services/ai/audio/openrouter.dart';
@@ -37,6 +38,11 @@ final productionAudioInvokeProvider = Provider<ProductionAudioInvoke>(
         type,
       )?.audioProtocol) {
         AudioProtocol.moss_audio => MossAudioClient(httpClient, apiKey),
+        AudioProtocol.mimo_tts => MimoAudioClient(
+          httpClient,
+          apiKey,
+          baseUrl: provider.effectiveBaseUrl,
+        ),
         AudioProtocol.compshare_tts => CompShareAudioClient(
           httpClient,
           apiKey,

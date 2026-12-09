@@ -847,6 +847,9 @@ String localizedProviderTypeName(BuildContext context, String type) {
   if (type == 'volcengine') {
     return context.t(LocaleKeys.providerTypeVolcengine);
   }
+  if (type == 'mimo') {
+    return context.t(LocaleKeys.providerTypeMimo);
+  }
   if (type == 'doubao_audio') {
     return context.t(LocaleKeys.providerTypeDoubaoAudio);
   }

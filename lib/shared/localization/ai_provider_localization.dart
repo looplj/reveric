@@ -89,6 +89,7 @@ String localizedProviderTypeDescription(
     AiProviderType.compshare => LocaleKeys.providerDescriptionCompshare,
     AiProviderType.minimax => LocaleKeys.providerDescriptionMinimax,
     AiProviderType.moss => LocaleKeys.providerDescriptionMoss,
+    AiProviderType.mimo => LocaleKeys.providerDescriptionMimo,
     AiProviderType.agnes => LocaleKeys.providerDescriptionAgnes,
     AiProviderType.atlascloud => LocaleKeys.providerDescriptionAtlascloud,
     AiProviderType.sand_ai => LocaleKeys.providerDescriptionSandAi,

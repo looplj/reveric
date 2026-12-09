@@ -4,6 +4,10 @@
 //   lib/shared/models/audio/exception.dart
 //   lib/shared/models/audio/channels.dart
 //   lib/shared/services/production/audio_generate_orchestrator.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/screenplay.json
+//   assets/translations/zh-CN/screenplay.json
+import '../../localization/locale_keys.dart';
 import '../ai_provider.dart';
 import 'exception.dart';
 import 'catalog.dart';
@@ -179,6 +183,13 @@ class AudioCapabilities {
         request.references.isEmpty &&
         (request.parameters.voice?.trim().isEmpty ?? true)) {
       throw const AudioException('audio_voice_required');
+    }
+    if (model.requiresAudioReference &&
+        !request.references.any((reference) => reference.kind == 'audio')) {
+      throw const AudioException(
+        'invalid_reference',
+        messageKey: LocaleKeys.productionSpeechReferenceRequired,
+      );
     }
     if (model.requiresInstructions &&
         (request.parameters.instructions?.trim().isEmpty ?? true)) {

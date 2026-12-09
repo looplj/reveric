@@ -10,9 +10,12 @@
 //   lib/shared/agent/client/trace_headers_http_client.dart
 //   lib/shared/models/ai_provider.dart
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:http/http.dart' as http;
 
+import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/models_catalog.dart' show useThinkingField;
 import '../../agent/client.dart';
@@ -26,6 +29,8 @@ import '../../agent/client/trace_headers_http_client.dart'
 import 'new_api.dart';
 import '../debug/debug_ai_provider.dart';
 import '../debug/debug_provider_client.dart';
+
+final _log = AppLogger.forModule('AiProviderInitializer');
 
 class AiProviderInitializer {
   AiProviderInitializer({
@@ -63,6 +68,9 @@ class AiProviderInitializer {
     try {
       if (_ownsHttpClient) {
         _httpClient = _config.createProxyClient();
+        if (_config.type == AiProviderType.mimo.name) {
+          _httpClient ??= http.Client();
+        }
       }
       var client = await _createClient();
       if (generation != _generation) {
@@ -103,8 +111,12 @@ class AiProviderInitializer {
   /// 复刻 [_config] 的代理配置：流式取消需要单独关闭本次请求的 client，不能复用
   /// 共享 client（会误杀其他在飞请求），但必须与共享 client 走同一代理，否则配了
   /// 代理的用户流式请求会绕过代理直连。
-  http.Client _createStreamHttpClient() =>
-      _config.createProxyClient() ?? http.Client();
+  http.Client _createStreamHttpClient() {
+    final client = _config.createProxyClient() ?? http.Client();
+    return _config.type == AiProviderType.mimo.name
+        ? _MimoChatHttpClient(client)
+        : client;
+  }
 
   Future<ProviderClient> _createClient() async {
     if (_config.typeConfig.usesNewApi) {
@@ -151,6 +163,7 @@ class AiProviderInitializer {
           traceHeadersProvider: _traceHeadersProvider,
         );
       case AiProviderType.openrouter:
+      case AiProviderType.mimo:
       case AiProviderType.atlascloud:
       case AiProviderType.agnes:
       case AiProviderType.purefox:
@@ -167,10 +180,13 @@ class AiProviderInitializer {
           apiKey: _config.effectiveApiKey,
           baseUrl: _config.effectiveBaseUrl,
           model: _chatModel,
-          httpClient: _httpClient,
+          httpClient: _config.typeEnum == AiProviderType.mimo
+              ? _MimoChatHttpClient(_httpClient!)
+              : _httpClient,
           streamClientFactory: _createStreamHttpClient,
           traceHeadersProvider: _traceHeadersProvider,
           useOpenRouter: _config.typeEnum == AiProviderType.openrouter,
+          useMaxCompletionTokens: _config.typeEnum == AiProviderType.mimo,
           useThinkingField: useThinkingField(_chatModel),
           useEnableThinkingField:
               _config.typeEnum == AiProviderType.qwen ||
@@ -208,6 +224,44 @@ class AiProviderInitializer {
         throw UnsupportedError('Unsupported provider type: ${_config.type}');
     }
   }
+}
+
+class _MimoChatHttpClient extends http.BaseClient {
+  _MimoChatHttpClient(this.inner);
+
+  final http.Client inner;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final response = await inner.send(request);
+    if (!_log.isDebugEnabled) {
+      return response;
+    }
+    final stream = response.stream
+        .transform(utf8.decoder)
+        .map((body) {
+          if (_log.isDebugEnabled) {
+            _log.debug(
+              '${request.method} ${request.url} status=${response.statusCode} body=$body',
+            );
+          }
+          return body;
+        })
+        .transform(utf8.encoder);
+    return http.StreamedResponse(
+      stream,
+      response.statusCode,
+      contentLength: response.contentLength,
+      request: response.request,
+      headers: response.headers,
+      isRedirect: response.isRedirect,
+      persistentConnection: response.persistentConnection,
+      reasonPhrase: response.reasonPhrase,
+    );
+  }
+
+  @override
+  void close() => inner.close();
 }
 
 String geminiGatewayBaseUrl(String baseUrl) {

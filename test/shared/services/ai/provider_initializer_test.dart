@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:reveric/shared/agent/agent_config.dart';
+import 'package:reveric/shared/agent/client.dart';
 import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/services/ai/provider_initializer.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -105,6 +106,10 @@ void main() {
     ),
     for (final model in agnesPresetChatModels)
       ('agnes', '', 'https://apihub.agnes-ai.com/v1', model),
+    for (final model in mimoPresetChatModels)
+      ('mimo', '', mimoDefaultBaseUrl, model),
+    for (final baseUrl in mimoTokenPlanBaseUrls)
+      ('mimo', ' $baseUrl/ ', baseUrl, mimoPresetChatModels.first),
     (
       'agnes',
       ' $agnesChinaBaseUrl/ ',
@@ -113,10 +118,13 @@ void main() {
     ),
   ]) {
     test('$type sends $model through Chat Completions at $baseUrl', () async {
+      final apiKey = mimoTokenPlanBaseUrls.contains(baseUrl)
+          ? 'tp-test-key'
+          : 'account-key';
       final provider = aiProviderBuiltinById('openai')!.copyWith(
         type: type,
         baseUrl: configuredUrl,
-        apiKey: 'account-key',
+        apiKey: apiKey,
         models: [model],
       );
       final initializer = AiProviderInitializer(
@@ -125,8 +133,14 @@ void main() {
         httpClient: MockClient((r) async {
           expect(r.method, 'POST');
           expect(r.url.toString(), '$baseUrl/chat/completions');
-          expect(r.headers['Authorization'], 'Bearer account-key');
-          expect((jsonDecode(r.body) as Map)['model'], model);
+          expect(r.headers['Authorization'], 'Bearer $apiKey');
+          final body = jsonDecode(r.body) as Map;
+          expect(body['model'], model);
+          if (type == 'mimo') {
+            expect(body['max_completion_tokens'], 1024);
+            expect(body.containsKey('max_tokens'), isFalse);
+            expect(body['thinking'], {'type': 'disabled'});
+          }
           return http.Response(
             jsonEncode({
               'choices': [
@@ -146,9 +160,71 @@ void main() {
       final api = await initializer.initialize();
       await api.chat(
         messages: [AgentMessage.user(id: 'user', content: 'hello')],
+        options: const AgentConfig(maxTokens: 1024, reasoningEffort: 'none'),
       );
     });
   }
+
+  test('MiMo streams reasoning and text through Chat Completions', () async {
+    final initializer = AiProviderInitializer(
+      config: aiProviderBuiltinById(
+        'openai',
+      )!.copyWith(type: 'mimo', apiKey: 'test-key'),
+      chatModel: 'mimo-v2.6-pro',
+    );
+    addTearDown(initializer.dispose);
+    final events = await http.runWithClient(
+      () async {
+        final api = await initializer.initialize();
+        return api
+            .chatStream(
+              messages: [AgentMessage.user(id: 'user', content: '你好')],
+              options: const AgentConfig(
+                maxTokens: 1024,
+                reasoningEffort: 'on',
+              ),
+            )
+            .toList();
+      },
+      () => MockClient((request) async {
+        expect(
+          request.url.toString(),
+          'https://api.xiaomimimo.com/v1/chat/completions',
+        );
+        final body = jsonDecode(request.body) as Map;
+        expect(body['stream'], isTrue);
+        expect(body['thinking'], {'type': 'enabled'});
+        expect(body['max_completion_tokens'], 1024);
+        expect(body.containsKey('reasoning_effort'), isFalse);
+        final chunks = [
+          for (final (delta, finish) in [
+            ({'reasoning_content': '分析'}, null),
+            ({'content': '你好'}, null),
+            (<String, String>{}, 'stop'),
+          ])
+            'data: ${jsonEncode({
+              'id': 'chat-1',
+              'object': 'chat.completion.chunk',
+              'created': 1,
+              'model': 'mimo-v2.6-pro',
+              'choices': [
+                {'index': 0, 'delta': delta, 'finish_reason': finish},
+              ],
+            })}',
+          'data: [DONE]',
+        ];
+        return http.Response.bytes(
+          utf8.encode('${chunks.join('\n\n')}\n\n'),
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }),
+    );
+    expect(events.whereType<ThinkingDelta>().map((event) => event.text), [
+      '分析',
+    ]);
+    expect(events.whereType<TextDelta>().map((event) => event.text), ['你好']);
+  });
   test(
     'Volcengine chat uses the fixed domestic Ark route and shared API key',
     () async {

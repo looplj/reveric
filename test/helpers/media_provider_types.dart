@@ -22,6 +22,7 @@ String videoProviderType(VideoProtocol protocol) => switch (protocol) {
 
 String audioProviderType(AudioProtocol protocol) => switch (protocol) {
   AudioProtocol.moss_audio => 'moss',
+  AudioProtocol.mimo_tts => 'mimo',
   AudioProtocol.compshare_tts => 'compshare',
   AudioProtocol.new_api_speech => 'api88',
   AudioProtocol.seed_audio => 'doubao_audio',

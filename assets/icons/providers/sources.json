@@ -50,6 +50,11 @@
     "source": "https://www.minimax.io/favicon.ico",
     "file": "minimax.png"
   },
+  "mimo": {
+    "page": "https://mimo.mi.com/platform/console",
+    "source": "https://mimo.mi.com/platform/favicon.png",
+    "file": "mimo.png"
+  },
   "openrouter": {
     "page": "https://openrouter.ai",
     "source": "https://openrouter.ai/apple-touch-icon.png",

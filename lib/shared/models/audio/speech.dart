@@ -5,6 +5,49 @@
 //   lib/shared/models/audio/config.dart
 import 'config.dart';
 
+const mimoSpeechModel = 'mimo-v2.5-tts';
+const mimoVoiceDesignModel = 'mimo-v2.5-tts-voicedesign';
+const mimoVoiceCloneModel = 'mimo-v2.5-tts-voiceclone';
+
+// The encoded reference must fit in 10 MB of Base64.
+const mimoVoiceSampleMaxBytes = 7500000;
+const mimoSpeechModels = <String, AudioModelCapabilities>{
+  mimoSpeechModel: AudioModelCapabilities(
+    speech: true,
+    supportsInstructions: true,
+    voices: [
+      'mimo_default',
+      '冰糖',
+      '茉莉',
+      '苏打',
+      '白桦',
+      'Mia',
+      'Chloe',
+      'Milo',
+      'Dean',
+    ],
+  ),
+  mimoVoiceDesignModel: AudioModelCapabilities(
+    speech: true,
+    requiresVoice: false,
+    requiresInstructions: true,
+    supportsInstructions: true,
+  ),
+  mimoVoiceCloneModel: AudioModelCapabilities(
+    speech: true,
+    requiresVoice: false,
+    requiresAudioReference: true,
+    supportsInstructions: true,
+    references: {
+      'audio': AudioReferenceLimits(
+        maxCount: 1,
+        maxBytes: mimoVoiceSampleMaxBytes,
+        mimeTypes: {'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3'},
+      ),
+    },
+  ),
+};
+
 // https://www.volcengine.com/docs/6561/1257544
 const doubaoTtsVoices = {
   'seed-tts-2.0': [

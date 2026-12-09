@@ -23,6 +23,43 @@ import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/widgets/settings/provider_config_panel.dart';
 
 void main() {
+  test('MiMo separates chat discovery from speech models', () async {
+    final provider = aiProviderBuiltinById(
+      'openai',
+    )!.copyWith(type: 'mimo', apiKey: 'test-key');
+    final audioModels = await fetchProviderModels(
+      provider,
+      kind: AiModelKind.audio,
+    );
+    expect(audioModels, [
+      'mimo-v2.5-tts',
+      'mimo-v2.5-tts-voicedesign',
+      'mimo-v2.5-tts-voiceclone',
+    ]);
+    final chatModels = await http.runWithClient(
+      () => fetchProviderModels(provider),
+      () => MockClient((request) async {
+        expect(request.url.toString(), 'https://api.xiaomimimo.com/v1/models');
+        expect(request.headers['authorization'], 'Bearer test-key');
+        return http.Response(
+          jsonEncode({
+            'data': [
+              for (final id in [
+                ...mimoPresetChatModels,
+                'mimo-v2.6-pro-ultraspeed',
+                ...audioModels,
+                'mimo-v2.5-asr',
+              ])
+                {'id': id},
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+    expect(chatModels, [...mimoPresetChatModels, 'mimo-v2.6-pro-ultraspeed']);
+  });
+
   test(
     'ASR model picker uses the timestamped channel catalog without credentials',
     () async {

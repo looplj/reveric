@@ -239,6 +239,7 @@ Map<String, dynamic>? _audio(AiProvider provider, String model) {
     'capabilities': {
       'speech': caps.speech,
       'requires_voice': caps.requiresVoice,
+      if (caps.requiresAudioReference) 'requires_audio_reference': true,
       'supports_instructions': caps.supportsInstructions,
       'requires_instructions': caps.requiresInstructions,
       'voices': caps.voices,
@@ -257,7 +258,7 @@ Map<String, dynamic>? _audio(AiProvider provider, String model) {
         AudioProtocol.atlascloud_audio => [
           channel.requestDefaults.responseFormat!,
         ],
-        AudioProtocol.moss_audio => ['mp3', 'wav'],
+        AudioProtocol.moss_audio || AudioProtocol.mimo_tts => ['mp3', 'wav'],
         AudioProtocol.minimax_music => ['mp3'],
         AudioProtocol.openrouter_speech => ['pcm', 'mp3'],
         AudioProtocol.new_api_speech =>
