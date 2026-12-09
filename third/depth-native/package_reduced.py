@@ -37,6 +37,9 @@ def main():
     original = work / reference_name
     if not original.is_dir():
         raise FileNotFoundError(f"Missing ONNX reference SDK: {original}")
+    reference_library = original / "lib" / name
+    if built_archs == ["arm64"] and not reference_library.is_file():
+        raise FileNotFoundError(f"Missing ONNX reference library: {reference_library}")
     dist = reduced / "dist"
     (dist / "lib").mkdir(parents=True, exist_ok=True)
     shutil.copytree(original / "include", dist / "include", dirs_exist_ok=True)
@@ -57,9 +60,6 @@ def main():
         if path != "@rpath/" + name and not path.startswith(("/usr/lib/", "/System/Library/")):
             raise RuntimeError(f"Unexpected non-system dependency: {path}")
     (reduced / "dependencies.txt").write_text(dependencies)
-    stripped = reduced / "reference-stripped.dylib"
-    shutil.copyfile(original / "lib" / name, stripped)
-    subprocess.run(["/usr/bin/strip", "-x", str(stripped)], check=True)
     architectures = subprocess.check_output(["/usr/bin/lipo", "-archs", str(library)], text=True).split()
     if architectures == ["arm64"]:
         platform_name = "macOS arm64"
@@ -69,14 +69,18 @@ def main():
         raise RuntimeError(f"Reduced runtime must be a single macOS architecture, found {architectures}")
     report = {
         "platform": platform_name, "onnxruntime": "1.31.0",
-        "full": measure(original / "lib" / name, reduced / "full.dylib.gz"),
-        "full_stripped": measure(stripped, reduced / "full-stripped.dylib.gz"),
         "reduced_unstripped_bytes": built.stat().st_size,
         "reduced": measure(library, reduced / "reduced.dylib.gz"),
         "preserved": ["ONNX model loading", "CPU", "C/C++ API", "exceptions"],
         "inference_verified": False,
     }
-    report["reduction_percent"] = 100 * (1 - report["reduced"]["bytes"] / report["full"]["bytes"])
+    if reference_library.is_file():
+        stripped = reduced / "reference-stripped.dylib"
+        shutil.copyfile(reference_library, stripped)
+        subprocess.run(["/usr/bin/strip", "-x", str(stripped)], check=True)
+        report["full"] = measure(reference_library, reduced / "full.dylib.gz")
+        report["full_stripped"] = measure(stripped, reduced / "full-stripped.dylib.gz")
+        report["reduction_percent"] = 100 * (1 - report["reduced"]["bytes"] / report["full"]["bytes"])
     (reduced / "size-report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

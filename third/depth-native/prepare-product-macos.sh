@@ -24,9 +24,15 @@ case "$(uname -m)" in
     ;;
 esac
 depth_reference="$depth_work/onnxruntime-${depth_rid}-1.31.0"
-mkdir -p "$depth_reference/include" "$depth_reference/lib"
+mkdir -p "$depth_reference/include"
 unzip -qjo "$depth_archive" 'build/native/include/*' -d "$depth_reference/include"
 unzip -qo "$depth_archive" LICENSE ThirdPartyNotices.txt -d "$depth_reference"
-unzip -p "$depth_archive" "runtimes/${depth_rid}/native/libonnxruntime.dylib" > "$depth_reference/lib/libonnxruntime.1.31.0.dylib"
+# The published package has an osx-arm64 binary and no osx-x64 binary. The
+# binary is only a size reference; the shipped library is built from source.
+depth_member="runtimes/${depth_rid}/native/libonnxruntime.dylib"
+if unzip -l "$depth_archive" | grep -F -q "$depth_member"; then
+  mkdir -p "$depth_reference/lib"
+  unzip -p "$depth_archive" "$depth_member" > "$depth_reference/lib/libonnxruntime.1.31.0.dylib"
+fi
 bash "$depth_root/third/depth-native/build-reduced-macos.sh"
 python3 "$depth_root/third/depth-native/package_reduced.py" "$depth_work"
