@@ -201,9 +201,16 @@ class RustBuilder {
     if (target.android == null) {
       if (target.darwinPlatform == 'macosx') {
         final deploymentTarget = environment.macosDeploymentTarget;
-        return deploymentTarget == null
-            ? {}
-            : {'MACOSX_DEPLOYMENT_TARGET': deploymentTarget};
+        final sdkRoot = runCommand('xcrun', [
+          '--sdk',
+          'macosx',
+          '--show-sdk-path',
+        ]).stdout.toString().trim();
+        return {
+          'SDKROOT': sdkRoot,
+          if (deploymentTarget != null)
+            'MACOSX_DEPLOYMENT_TARGET': deploymentTarget,
+        };
       }
       if (target.darwinPlatform == 'iphonesimulator' ||
           target.darwinPlatform == 'iphoneos') {

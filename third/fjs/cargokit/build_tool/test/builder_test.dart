@@ -57,6 +57,41 @@ void main() {
     expect(cargoEnvironment?['RUSTC'], '/rustup/stable/bin/rustc');
   });
 
+  test('macOS builds pin the macOS SDK instead of an inherited iPhone SDK',
+      () async {
+    Map<String, String>? cargoEnvironment;
+    testRunCommandOverride = (args) {
+      if (args.executable == 'xcrun') {
+        return TestRunCommandResult(stdout: '/sdk/macosx\n');
+      }
+      if (args.executable == 'rustup' && args.arguments.first == 'which') {
+        return TestRunCommandResult(stdout: '/rustup/stable/bin/rustc\n');
+      }
+      if (args.executable == 'rustup' && args.arguments.first == 'run') {
+        cargoEnvironment = args.environment;
+        return TestRunCommandResult();
+      }
+      throw StateError(
+          'Unexpected command: ${args.executable} ${args.arguments}');
+    };
+
+    await RustBuilder(
+      target: Target.forRustTriple('x86_64-apple-darwin')!,
+      environment: BuildEnvironment(
+        configuration: BuildConfiguration.release,
+        crateOptions: CargokitCrateOptions(),
+        targetTempDir: '/tmp/fjs-cargokit-test',
+        manifestDir: '/tmp/fjs-cargokit-manifest',
+        crateInfo: CrateInfo(packageName: 'fjs'),
+        isAndroid: false,
+        macosDeploymentTarget: '11.0',
+      ),
+    ).build();
+
+    expect(cargoEnvironment?['SDKROOT'], '/sdk/macosx');
+    expect(cargoEnvironment?['MACOSX_DEPLOYMENT_TARGET'], '11.0');
+  });
+
   test('ordinary local builds honor the pinned generation recipe', () async {
     final commands = <List<String>>[];
     testRunCommandOverride = (args) {

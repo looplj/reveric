@@ -34,6 +34,8 @@ void main() {
     ).buildEnvironment();
 
     expect(env['SDKROOT'], '/sdk/iphonesimulator');
+    expect(env['CFLAGS_x86_64-apple-darwin'], '-isysroot /sdk/macosx');
+    expect(env['CFLAGS_aarch64-apple-darwin'], '-isysroot /sdk/macosx');
     expect(env['CC_aarch64-apple-ios-sim'], '/toolchain/iphonesimulator/clang');
     expect(
       env['CFLAGS_aarch64-apple-ios-sim'],
@@ -65,6 +67,7 @@ void main() {
     ).buildEnvironment();
 
     expect(env['SDKROOT'], '/sdk/iphoneos');
+    expect(env['CXXFLAGS_x86_64-apple-darwin'], '-isysroot /sdk/macosx');
     expect(
       env['CFLAGS_aarch64-apple-ios'],
       '--target=arm64-apple-ios -isysroot /sdk/iphoneos -miphoneos-version-min=12.0',

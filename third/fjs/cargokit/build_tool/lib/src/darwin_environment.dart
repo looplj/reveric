@@ -22,6 +22,11 @@ class DarwinEnvironment {
     final sdkPath = _resolveSdkPath(platform);
     final flags = _clangFlags(sdkPath);
     final rustTarget = target.rust;
+    // SDKROOT applies to every cc invocation in this cargo process, including
+    // host build scripts. An iPhone SDK rejects x86_64, so pin the host
+    // compiler to the macOS SDK.
+    final hostSdk = _resolveSdkPath('macosx');
+    final hostFlags = '-isysroot $hostSdk';
 
     return {
       'SDKROOT': sdkPath,
@@ -30,6 +35,10 @@ class DarwinEnvironment {
       'CFLAGS_$rustTarget': flags,
       'CXX_$rustTarget': _findTool(platform, 'clang++'),
       'CXXFLAGS_$rustTarget': flags,
+      'CFLAGS_aarch64-apple-darwin': hostFlags,
+      'CXXFLAGS_aarch64-apple-darwin': hostFlags,
+      'CFLAGS_x86_64-apple-darwin': hostFlags,
+      'CXXFLAGS_x86_64-apple-darwin': hostFlags,
       'AR_$rustTarget': _findTool(platform, 'ar'),
       'RANLIB_$rustTarget': _findTool(platform, 'ranlib'),
       'BINDGEN_EXTRA_CLANG_ARGS_$rustTarget': flags,
