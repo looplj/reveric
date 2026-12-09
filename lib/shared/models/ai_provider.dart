@@ -550,7 +550,11 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     models: const [],
     imageModels: const [],
     audioModels: const [],
-    videoModels: const ['Bach-1.0-Pro', 'Bach-1.0-Pro-Ads'],
+    videoModels: const [
+      'Bach-1.0-Pro',
+      'Bach-1.0-Pro-Ads',
+      'Bach-1.0-Pro-Film',
+    ],
     embeddingModels: const [],
     temperature: 0.7,
     maxTurns: 512,

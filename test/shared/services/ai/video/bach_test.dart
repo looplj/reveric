@@ -67,11 +67,12 @@ http.Response _response(Map<String, Object?> data) => http.Response(
 );
 
 void main() {
-  test('the Bach preset exposes both video models', () async {
+  test('the Bach model picker includes Film alongside Pro and Ads', () async {
     expect(_provider.typeConfig.supportedModelKinds, {AiModelKind.video});
     expect(await fetchProviderModels(_provider, kind: AiModelKind.video), [
       'Bach-1.0-Pro',
       'Bach-1.0-Pro-Ads',
+      'Bach-1.0-Pro-Film',
     ]);
   });
 

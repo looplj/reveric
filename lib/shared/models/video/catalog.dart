@@ -31,10 +31,11 @@ const _seedanceImageFormats = {
 const _videoFormats = {'video/mp4', 'video/quicktime'};
 const _audioFormats = {'audio/mpeg', 'audio/wav', 'audio/x-wav'};
 
+// https://www.bach.art/api/docs/bach_1_0_pro
 const _bach = VideoModelCatalogEntry(
   capabilities: VideoModelCapabilities(
     modes: [...VideoMode.generationModes, VideoMode.video_edit],
-    resolutions: {'1080p', '4k'},
+    resolutions: {'1080p', '4k', '480p'},
     ratios: {'16:9', '9:16', '4:3', '3:4', '21:9', '1:1', 'adaptive'},
     durations: {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
     frameRoles: {VideoInputRole.first_frame, VideoInputRole.last_frame},
@@ -84,6 +85,7 @@ const _bach = VideoModelCatalogEntry(
 final Map<String, VideoModelCatalogEntry> videoModelsCatalog = {
   'Bach-1.0-Pro': _bach,
   'Bach-1.0-Pro-Ads': _bach,
+  'Bach-1.0-Pro-Film': _bach,
   // AtlasCloud endpoint specifications: https://www.atlascloud.ai/docs/openapi-index
   'kwaivgi-kling-v4.0': VideoModelCatalogEntry(
     capabilities: VideoModelCapabilities(

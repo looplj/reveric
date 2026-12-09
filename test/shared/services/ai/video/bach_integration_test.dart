@@ -26,7 +26,7 @@ import '../../../../fixtures/video_media.dart';
 
 void main() {
   test(
-    'Bach reference and edit tasks reuse an upload and recover once',
+    'Bach Film reference and edit tasks reuse an upload and recover once',
     () async {
       final root = await Directory.systemTemp.createTemp('bach-task-');
       addTearDown(() => root.delete(recursive: true));
@@ -35,13 +35,9 @@ void main() {
       ).writeAsBytes(base64Decode(videoResultMp4Base64));
       final databaseFile = File('${root.path}/app.sqlite');
       var database = AppDatabase.forTest(NativeDatabase(databaseFile));
-      final provider = aiProviderBuiltinById('openai')!.copyWith(
-        id: 'bach-fixture',
-        type: 'bach',
-        apiKey: 'fixture-key',
-        enabled: true,
-        videoModels: ['Bach-1.0-Pro'],
-      );
+      final provider = aiProviderBuiltinById(
+        'bach',
+      )!.copyWith(id: 'bach-fixture', apiKey: 'fixture-key', enabled: true);
       await database.aiProviderDao.upsert(provider);
       await database.assetDao.insertAsset(
         AssetsCompanion.insert(
@@ -138,10 +134,10 @@ void main() {
           sourceType: 'production_clip',
           sourceId: mode.name,
           request: VideoRequest(
-            modelId: 'Bach-1.0-Pro',
+            modelId: 'Bach-1.0-Pro-Film',
             prompt: 'Recolor the sky in @Video1',
             mode: mode,
-            resolution: '1080p',
+            resolution: '480p',
             ratio: '16:9',
             audio: false,
           ),
@@ -162,6 +158,11 @@ void main() {
         );
       }
       expect(uploads, 1);
+      expect(requests, hasLength(2));
+      for (final request in requests) {
+        expect(request['model_name'], 'Bach-1.0-Pro-Film');
+        expect(request['input'], containsPair('resolution', '480p'));
+      }
       expect(requests.first['input'], containsPair('duration', 5));
       expect(requests.last['input'], containsPair('task_mode', 'edit'));
       expect((requests.last['input'] as Map).keys, isNot(contains('duration')));

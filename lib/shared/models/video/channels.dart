@@ -346,11 +346,12 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
       catalogId: 'doubao-seedance-2-0-mini-260615',
     ),
   },
-  // https://www.atlascloud.ai/docs/more-models/bytedance/seedance-2.5-reference-to-video/generateVideo
   VideoProtocol.bach_video: {
     'Bach-1.0-Pro': VideoChannelModel(catalogId: 'Bach-1.0-Pro'),
     'Bach-1.0-Pro-Ads': VideoChannelModel(catalogId: 'Bach-1.0-Pro-Ads'),
+    'Bach-1.0-Pro-Film': VideoChannelModel(catalogId: 'Bach-1.0-Pro-Film'),
   },
+  // https://www.atlascloud.ai/docs/more-models/bytedance/seedance-2.5-reference-to-video/generateVideo
   VideoProtocol.atlascloud_video: {
     'alibaba/happywan': VideoChannelModel(
       catalogId: 'happywan',

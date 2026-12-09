@@ -90,7 +90,11 @@ void main() {
       expect(provider.apiKey, isEmpty);
       expect(provider.effectiveBaseUrl, 'https://api-gen-na.bach.art/api/vdr');
       expect(provider.supportedModelKinds, {AiModelKind.video});
-      expect(provider.videoModels, ['Bach-1.0-Pro', 'Bach-1.0-Pro-Ads']);
+      expect(provider.videoModels, [
+        'Bach-1.0-Pro',
+        'Bach-1.0-Pro-Ads',
+        'Bach-1.0-Pro-Film',
+      ]);
       final configured = provider.copyWith(
         apiKey: 'configured-key',
         enabled: true,
