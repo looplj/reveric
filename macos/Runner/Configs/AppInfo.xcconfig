@@ -13,6 +13,6 @@ PRODUCT_BUNDLE_IDENTIFIER = ai.reveric
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
 
-// Build and distribute the macOS app for Apple Silicon.
+// Package CI rewrites these two lines for the runner. This checkout builds Apple Silicon.
 ARCHS = arm64
 EXCLUDED_ARCHS = x86_64

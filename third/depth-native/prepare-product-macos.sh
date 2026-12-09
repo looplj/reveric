@@ -15,10 +15,18 @@ if [ ! -f "$depth_archive" ]; then
   mv "$depth_archive.part" "$depth_archive"
 fi
 printf '%s  %s\n' "$depth_hash" "$depth_archive" | shasum -a 256 -c -
-depth_reference="$depth_work/onnxruntime-osx-arm64-1.31.0"
+case "$(uname -m)" in
+  arm64) depth_rid=osx-arm64 ;;
+  x86_64) depth_rid=osx-x64 ;;
+  *)
+    echo "Unsupported macOS architecture: $(uname -m)" >&2
+    exit 2
+    ;;
+esac
+depth_reference="$depth_work/onnxruntime-${depth_rid}-1.31.0"
 mkdir -p "$depth_reference/include" "$depth_reference/lib"
 unzip -qjo "$depth_archive" 'build/native/include/*' -d "$depth_reference/include"
 unzip -qo "$depth_archive" LICENSE ThirdPartyNotices.txt -d "$depth_reference"
-unzip -p "$depth_archive" runtimes/osx-arm64/native/libonnxruntime.dylib > "$depth_reference/lib/libonnxruntime.1.31.0.dylib"
+unzip -p "$depth_archive" "runtimes/${depth_rid}/native/libonnxruntime.dylib" > "$depth_reference/lib/libonnxruntime.1.31.0.dylib"
 bash "$depth_root/third/depth-native/build-reduced-macos.sh"
 python3 "$depth_root/third/depth-native/package_reduced.py" "$depth_work"

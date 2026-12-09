@@ -16,7 +16,7 @@ ARCHIVE = BINARIES / 'fjs.xcframework.zip'
 RECORD = BINARIES / 'reveric-build.json'
 RUST = '1.99.1'
 TARGETS = ['aarch64-apple-ios', 'aarch64-apple-ios-sim',
-           'aarch64-apple-darwin']
+           'aarch64-apple-darwin', 'x86_64-apple-darwin']
 
 
 def run(*args):
@@ -57,12 +57,37 @@ def binary_uuids(binary):
     return {tuple(line.split()[1:3]) for line in run('dwarfdump', '--uuid', str(binary)).splitlines()}
 
 
+def macos_framework_binaries(root):
+    return sorted(
+        path for path in Path(root).glob('**/macos-*/fjs.framework/Versions/A/fjs')
+        if path.is_file() and not path.is_symlink()
+    )
+
+
+def macos_framework_binary(root):
+    matches = macos_framework_binaries(root)
+    if len(matches) != 1:
+        raise SystemExit(f'Expected one macOS FJS binary, found {matches}')
+    return matches[0]
+
+
+def macos_archive_member(archive):
+    members = [
+        name for name in archive.namelist()
+        if '/macos-' in name and name.endswith('fjs.framework/Versions/A/fjs')
+    ]
+    if len(members) != 1:
+        raise SystemExit(f'Expected one macOS FJS archive member, found {members}')
+    return members[0]
+
+
 def prepare_swiftpm(reference):
     """Invalidate only stale FJS generated outputs, never copy binaries into apps."""
     artifact = ROOT / 'build/macos/SourcePackages/artifacts/fjs'
-    cached = artifact / 'FjsBinary/fjs.xcframework/macos-arm64/fjs.framework/Versions/A/fjs'
+    matches = macos_framework_binaries(artifact) if artifact.exists() else []
+    cached = matches[0] if len(matches) == 1 else None
     products = ROOT / 'build/macos/Build/Products'
-    if artifact.exists() and (not cached.is_file() or binary_uuids(cached) != reference):
+    if artifact.exists() and (cached is None or binary_uuids(cached) != reference):
         if artifact.is_symlink():
             raise SystemExit('Refusing to remove symlinked SwiftPM artifact')
         shutil.rmtree(artifact)
@@ -88,7 +113,7 @@ def prepare_swiftpm(reference):
 def archive_uuids():
     with tempfile.TemporaryDirectory(prefix='fjs-artifact-reference-') as temporary:
         with zipfile.ZipFile(ARCHIVE) as archive:
-            member = next(n for n in archive.namelist() if n.endswith('macos-arm64/fjs.framework/Versions/A/fjs'))
+            member = macos_archive_member(archive)
             reference = archive.extract(member, temporary)
         result = binary_uuids(reference)
         if not result:
@@ -137,7 +162,7 @@ def main():
         binary = app / 'Contents/Frameworks/fjs.framework/fjs'
         with tempfile.TemporaryDirectory(prefix='codemode-artifact-') as temporary:
             with zipfile.ZipFile(ARCHIVE) as archive:
-                member = next(n for n in archive.namelist() if n.endswith('macos-arm64/fjs.framework/Versions/A/fjs'))
+                member = macos_archive_member(archive)
                 reference = archive.extract(member, temporary)
             def uuids(path):
                 return {tuple(line.split()[1:3]) for line in run('dwarfdump', '--uuid', str(path)).splitlines()}

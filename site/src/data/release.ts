@@ -14,6 +14,7 @@ export interface ReleaseInfo {
   releaseNotesUrl: string;
   downloads: {
     mac: string;
+    macIntel: string;
     win: string;
     android: string;
   };
@@ -51,6 +52,7 @@ export function getReleaseInfo(): ReleaseInfo {
     releaseNotesUrl: `${REPO_URL}/releases/tag/v${version}`,
     downloads: {
       mac: `${base}/reveric-${version}-macos-arm64.dmg`,
+      macIntel: `${base}/reveric-${version}-macos-x86_64.dmg`,
       win: `${base}/reveric-${version}-windows-setup.exe`,
       android: `${base}/reveric-android-arm64-v8a-v${version}.apk`,
     },

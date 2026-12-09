@@ -26,6 +26,7 @@ retained_dylib() {
 IOS_DEVICE_DYLIB="$(retained_dylib aarch64-apple-ios)"
 IOS_SIM_ARM_DYLIB="$(retained_dylib aarch64-apple-ios-sim)"
 MACOS_ARM_DYLIB="$(retained_dylib aarch64-apple-darwin)"
+MACOS_X64_DYLIB="$(retained_dylib x86_64-apple-darwin)"
 
 PACKAGE_VERSION="$(sed -n 's/^version:[[:space:]]*//p' "$WORKSPACE_ROOT/pubspec.yaml" | head -n 1)"
 [ -n "$PACKAGE_VERSION" ] || fail "unable to read package version from pubspec.yaml"
@@ -121,6 +122,12 @@ EOF
 create_framework ios "$IOS_MINIMUM" shallow "$IOS_DEVICE_DYLIB"
 create_framework ios-simulator "$IOS_MINIMUM" shallow "$IOS_SIM_ARM_DYLIB"
 create_framework macos "$MACOS_MINIMUM" versioned "$MACOS_ARM_DYLIB"
+macos_binary="$FRAMEWORK_ROOT/macos/fjs.framework/Versions/A/fjs"
+macos_x64="$BUILD_DIR/macos-x86_64-fjs"
+cp "$MACOS_X64_DYLIB" "$macos_x64"
+install_name_tool -id "@rpath/fjs.framework/fjs" "$macos_x64"
+lipo -create "$macos_binary" "$macos_x64" -output "$macos_binary.universal"
+mv -f "$macos_binary.universal" "$macos_binary"
 
 xcodebuild -create-xcframework \
   -framework "$FRAMEWORK_ROOT/ios/fjs.framework" \

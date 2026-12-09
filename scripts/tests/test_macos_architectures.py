@@ -67,6 +67,20 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(self.run_check(prepare=True).returncode, 0)
         self.assertEqual(self.library.read_bytes(), before)
 
+    def test_preparation_thins_universal_library_to_x86_64_executable(self):
+        subprocess.run([
+            "xcrun", "clang", "-arch", "x86_64", str(self.root / "probe.c"),
+            "-o", str(self.app / "Contents/MacOS/Runner"),
+        ], check=True, capture_output=True)
+        result = self.run_check(prepare=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        architectures = subprocess.check_output(
+            ["lipo", "-archs", str(self.library)], text=True,
+        ).split()
+        self.assertEqual(architectures, ["x86_64"])
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_preparation_rejects_library_without_arm64(self):
         subprocess.run([
             "lipo", str(self.root / "libprobe.dylib"), "-thin", "x86_64",

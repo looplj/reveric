@@ -24,6 +24,8 @@ jobs:
             sdk: build/depth-native/ort-sdk-windows-x64
           - runner: macos-latest
             sdk: build/depth-native/ort-reduced-1.31.0/dist
+          - runner: macos-26-intel
+            sdk: build/depth-native/ort-reduced-1.31.0/dist
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4

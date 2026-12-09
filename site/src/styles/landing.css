@@ -763,7 +763,7 @@ img { display: block; max-width: 100%; }
 .ending { min-height: 100svh; }
 .ending-body { padding: calc(var(--bar-h) + 140 * var(--u)) var(--m) calc(var(--bar-h) + 120 * var(--u)); }
 .ending-title { font: 900 calc(96 * var(--u)) / 1.15 var(--font-display); letter-spacing: .04em; }
-.dl-cards { margin-top: calc(72 * var(--u)); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(28 * var(--u)); }
+.dl-cards { margin-top: calc(72 * var(--u)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(28 * var(--u)); }
 .dl {
   display: grid; grid-template-rows: auto auto 1fr; gap: calc(10 * var(--u));
   min-height: calc(220 * var(--u));

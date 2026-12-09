@@ -36,6 +36,7 @@ precompiled_binaries:
       - aarch64-apple-ios
       - aarch64-apple-ios-sim
       - aarch64-apple-darwin
+      - x86_64-apple-darwin
   composite_groups:
     - name: swiftpm
       host: macos
@@ -43,6 +44,7 @@ precompiled_binaries:
         - aarch64-apple-ios
         - aarch64-apple-ios-sim
         - aarch64-apple-darwin
+        - x86_64-apple-darwin
       argv:
         - tool/assemble_fjs_xcframework.sh
       environment:

@@ -20,6 +20,7 @@ def _write_release(work_dir: Path, version: str) -> None:
     tag = f"v{version}"
     names = [
         f"reveric-{version}-macos-arm64.zip",
+        f"reveric-{version}-macos-x86_64.zip",
         f"reveric-{version}-windows-setup.exe",
         f"reveric-{version}-linux.zip",
         f"reveric-android-arm64-v8a-v{version}.apk",

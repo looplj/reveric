@@ -23,11 +23,20 @@ def main():
     args = parser.parse_args()
     work = args.work.resolve()
     reduced = work / "ort-reduced-1.31.0"
-    original = work / "onnxruntime-osx-arm64-1.31.0"
     name = "libonnxruntime.1.31.0.dylib"
     built = reduced / "build/MinSizeRel" / name
     if not built.is_file():
         raise FileNotFoundError("The reduced runtime must finish building before packaging")
+    built_archs = subprocess.check_output(["/usr/bin/lipo", "-archs", str(built)], text=True).split()
+    if built_archs == ["arm64"]:
+        reference_name = "onnxruntime-osx-arm64-1.31.0"
+    elif built_archs == ["x86_64"]:
+        reference_name = "onnxruntime-osx-x64-1.31.0"
+    else:
+        raise RuntimeError(f"Reduced runtime must be a single macOS architecture, found {built_archs}")
+    original = work / reference_name
+    if not original.is_dir():
+        raise FileNotFoundError(f"Missing ONNX reference SDK: {original}")
     dist = reduced / "dist"
     (dist / "lib").mkdir(parents=True, exist_ok=True)
     shutil.copytree(original / "include", dist / "include", dirs_exist_ok=True)
@@ -51,8 +60,15 @@ def main():
     stripped = reduced / "reference-stripped.dylib"
     shutil.copyfile(original / "lib" / name, stripped)
     subprocess.run(["/usr/bin/strip", "-x", str(stripped)], check=True)
+    architectures = subprocess.check_output(["/usr/bin/lipo", "-archs", str(library)], text=True).split()
+    if architectures == ["arm64"]:
+        platform_name = "macOS arm64"
+    elif architectures == ["x86_64"]:
+        platform_name = "macOS x86_64"
+    else:
+        raise RuntimeError(f"Reduced runtime must be a single macOS architecture, found {architectures}")
     report = {
-        "platform": "macOS arm64", "onnxruntime": "1.31.0",
+        "platform": platform_name, "onnxruntime": "1.31.0",
         "full": measure(original / "lib" / name, reduced / "full.dylib.gz"),
         "full_stripped": measure(stripped, reduced / "full-stripped.dylib.gz"),
         "reduced_unstripped_bytes": built.stat().st_size,

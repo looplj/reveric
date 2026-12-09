@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare embedded frameworks for arm64 and verify macOS package architectures."""
+"""Thin embedded frameworks to the app executable's architecture and verify the package."""
 
 from pathlib import Path
 import os
@@ -7,6 +7,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+
+def lipo_archs(binary: Path):
+    return subprocess.check_output(["lipo", "-archs", str(binary)], text=True).split()
 
 
 def verify(app: Path, prepare=False):
@@ -17,6 +21,18 @@ def verify(app: Path, prepare=False):
         "feedface", "cefaedfe", "feedfacf", "cffaedfe",
         "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
     )}
+    executables = [
+        binary for binary in sorted((app / "Contents/MacOS").iterdir())
+        if binary.is_file() and not binary.is_symlink() and _is_macho(binary, magic)
+    ]
+    if len(executables) != 1:
+        raise SystemExit(f"Expected one app executable, found {executables}: {app}")
+    expected_archs = lipo_archs(executables[0])
+    if len(expected_archs) != 1:
+        raise SystemExit(
+            f"App executable must contain one architecture, found {expected_archs}: {executables[0]}"
+        )
+    expected = expected_archs[0]
     count = 0
     frameworks = app / "Contents/Frameworks"
     changed_frameworks = set()
@@ -31,19 +47,16 @@ def verify(app: Path, prepare=False):
     for binary in app.rglob("*"):
         if binary.is_symlink() or not binary.is_file():
             continue
-        with binary.open("rb") as source:
-            if source.read(4) not in magic:
-                continue
-        architectures = subprocess.check_output(
-            ["lipo", "-archs", str(binary)], text=True,
-        ).split()
-        if prepare and architectures != ["arm64"] and binary.is_relative_to(frameworks):
-            if "arm64" not in architectures:
-                raise SystemExit(f"Framework has no arm64 slice: {binary}")
-            with tempfile.TemporaryDirectory(prefix=".arm64-", dir=binary.parent) as temp:
+        if not _is_macho(binary, magic):
+            continue
+        architectures = lipo_archs(binary)
+        if prepare and architectures != [expected] and binary.is_relative_to(frameworks):
+            if expected not in architectures:
+                raise SystemExit(f"Framework has no {expected} slice: {binary}")
+            with tempfile.TemporaryDirectory(prefix=f".{expected}-", dir=binary.parent) as temp:
                 thin = Path(temp) / binary.name
                 subprocess.run([
-                    "lipo", str(binary), "-thin", "arm64", "-output", str(thin),
+                    "lipo", str(binary), "-thin", expected, "-output", str(thin),
                 ], check=True)
                 shutil.copystat(binary, thin)
                 thin.replace(binary)
@@ -52,11 +65,9 @@ def verify(app: Path, prepare=False):
                 parent for parent in binary.parents
                 if parent.suffix == ".framework" and parent.is_relative_to(frameworks)
             )
-            architectures = subprocess.check_output(
-                ["lipo", "-archs", str(binary)], text=True,
-            ).split()
-        if architectures != ["arm64"]:
-            raise SystemExit(f"Expected arm64, found {architectures}: {binary}")
+            architectures = lipo_archs(binary)
+        if architectures != [expected]:
+            raise SystemExit(f"Expected {expected}, found {architectures}: {binary}")
         count += 1
     if not count:
         raise SystemExit(f"No native binaries found: {app}")
@@ -64,7 +75,12 @@ def verify(app: Path, prepare=False):
     # Xcode signs the enclosing app after its embed build phase completes.
     for framework in sorted(changed_frameworks, key=lambda p: len(p.parts), reverse=True):
         sign(framework)
-    print(f"Verified {count} arm64 native binaries: {app}")
+    print(f"Verified {count} {expected} native binaries: {app}")
+
+
+def _is_macho(binary: Path, magic):
+    with binary.open("rb") as source:
+        return source.read(4) in magic
 
 
 if __name__ == "__main__":

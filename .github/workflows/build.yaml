@@ -40,22 +40,62 @@ env:
 
 jobs:
   package-macos:
+    name: package-macos (${{ matrix.arch }})
     if: |
       github.event_name != 'workflow_dispatch' ||
       inputs.platform == 'all' ||
       inputs.platform == 'macos'
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-26-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || github.ref }}
+      - name: Select macOS package architecture
+        shell: bash
+        env:
+          MACOS_ARCH: ${{ matrix.arch }}
+        run: |
+          python3 << 'PY'
+          import os
+          from pathlib import Path
+          arch = os.environ["MACOS_ARCH"]
+          if arch not in {"arm64", "x86_64"}:
+              raise SystemExit(f"Unsupported macOS architecture: {arch}")
+          excluded = "x86_64" if arch == "arm64" else "arm64"
+          config = Path("macos/Runner/Configs/AppInfo.xcconfig")
+          text = config.read_text()
+          arch_line = "ARCHS = arm64\n"
+          excluded_line = "EXCLUDED_ARCHS = x86_64\n"
+          if text.count(arch_line) != 1 or text.count(excluded_line) != 1:
+              raise SystemExit("AppInfo.xcconfig no longer has the expected architecture settings")
+          config.write_text(
+              text.replace(arch_line, f"ARCHS = {arch}\n", 1)
+              .replace(excluded_line, f"EXCLUDED_ARCHS = {excluded}\n", 1)
+          )
+          options = Path("distribute_options.yaml")
+          options_text = options.read_text()
+          channel_line = "channel: arm64\n"
+          if options_text.count(channel_line) != 2:
+              raise SystemExit("distribute_options.yaml no longer has two macOS arm64 channels")
+          options.write_text(options_text.replace(channel_line, f"channel: {arch}\n"))
+          PY
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -144,7 +184,7 @@ jobs:
           test -f "$sdk/include/onnxruntime_cxx_api.h"
           test -f "$sdk/LICENSE"
           test -f "$sdk/ThirdPartyNotices.txt"
-          test "$(lipo -archs "$sdk/lib/libonnxruntime.dylib")" = arm64
+          test "$(lipo -archs "$sdk/lib/libonnxruntime.dylib")" = "${{ matrix.arch }}"
           codesign --verify --strict "$sdk/lib/libonnxruntime.dylib"
       - name: Save macOS ONNX Runtime SDK
         if: steps.macos-ort-cache.outputs.cache-hit != 'true'
@@ -172,8 +212,8 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           files: |
-            dist/**/*-macos-arm64.dmg
-            dist/**/*-macos-arm64.zip
+            dist/**/*-macos-${{ matrix.arch }}.dmg
+            dist/**/*-macos-${{ matrix.arch }}.zip
       - name: Upload artifacts to R2
         shell: bash
         env:
@@ -190,7 +230,7 @@ jobs:
           files=()
           while IFS= read -r -d '' file; do
             files+=("$file")
-          done < <(find dist -type f \( -name '*-macos-arm64.dmg' -o -name '*-macos-arm64.zip' \) -print0)
+          done < <(find dist -type f \( -name '*-macos-${{ matrix.arch }}.dmg' -o -name '*-macos-${{ matrix.arch }}.zip' \) -print0)
           if [[ ${#files[@]} -eq 0 ]]; then
             echo "No release artifacts found in dist/"
             exit 1

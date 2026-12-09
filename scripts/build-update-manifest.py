@@ -31,6 +31,7 @@ def main(tag, work_dir, changelog_source=CHANGELOG_SOURCE):
 
     packages = {
         "macos-arm64": f"reveric-{version}-macos-arm64.zip",
+        "macos-x86_64": f"reveric-{version}-macos-x86_64.zip",
         "windows": f"reveric-{version}-windows-setup.exe",
         "linux": f"reveric-{version}-linux.zip",
         "android": f"reveric-android-arm64-v8a-v{version}.apk",
