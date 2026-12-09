@@ -111,4 +111,149 @@ void main() {
       expect(customA.toThemeData(), equals(customB.toThemeData()));
     },
   );
+
+  test(
+    'Windows ThemeData pins Segoe UI and Microsoft YaHei fallback on text and all button themes',
+    () {
+      for (final preset in presets.entries) {
+        final theme = preset.value.toThemeData(
+          platform: TargetPlatform.windows,
+        );
+
+        expect(
+          theme.textTheme.bodyMedium?.fontFamily,
+          RevericTypography.windowsUiFontFamily,
+          reason: '${preset.key} bodyMedium should pin Segoe UI on Windows',
+        );
+        expect(
+          theme.textTheme.bodyMedium?.fontFamilyFallback,
+          RevericTypography.windowsUiCjkFallback,
+        );
+        expect(
+          theme.textTheme.labelLarge?.fontFamily,
+          RevericTypography.windowsUiFontFamily,
+        );
+        expect(
+          theme.textTheme.labelLarge?.fontFamilyFallback,
+          RevericTypography.windowsUiCjkFallback,
+        );
+
+        final buttonStyles = <String, ButtonStyle?>{
+          'filled': theme.filledButtonTheme.style,
+          'elevated': theme.elevatedButtonTheme.style,
+          'outlined': theme.outlinedButtonTheme.style,
+          'text': theme.textButtonTheme.style,
+          'segmented': theme.segmentedButtonTheme.style,
+        };
+        for (final entry in buttonStyles.entries) {
+          final textStyle = entry.value?.textStyle?.resolve(const {});
+          expect(
+            textStyle?.fontFamily,
+            RevericTypography.windowsUiFontFamily,
+            reason:
+                '${preset.key} ${entry.key} button must not drop fontFamily on Windows',
+          );
+          expect(
+            textStyle?.fontFamilyFallback,
+            RevericTypography.windowsUiCjkFallback,
+            reason:
+                '${preset.key} ${entry.key} button must pin Microsoft YaHei fallback on Windows',
+          );
+          expect(textStyle?.fontWeight, FontWeight.w600);
+        }
+      }
+    },
+  );
+
+  test('explicit fontFamily propagates into all button themes', () {
+    final theme = RevericThemeData.reveric.toThemeData(
+      fontFamily: 'CustomTestFont',
+      platform: TargetPlatform.windows,
+    );
+
+    expect(theme.textTheme.bodyMedium?.fontFamily, 'CustomTestFont');
+    expect(
+      theme.filledButtonTheme.style?.textStyle?.resolve(const {})?.fontFamily,
+      'CustomTestFont',
+    );
+    expect(
+      theme.outlinedButtonTheme.style?.textStyle?.resolve(const {})?.fontFamily,
+      'CustomTestFont',
+    );
+    expect(
+      theme.textButtonTheme.style?.textStyle?.resolve(const {})?.fontFamily,
+      'CustomTestFont',
+    );
+  });
+
+  testWidgets(
+    'Windows OutlinedButton, FilledButton, and typographyOf keep Segoe UI and YaHei fallback',
+    (tester) async {
+      late RevericTypography resolvedTypo;
+      TextStyle? outlinedTextStyle;
+      TextStyle? filledTextStyle;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: RevericThemeData.reveric.toThemeData(
+            platform: TargetPlatform.windows,
+          ),
+          home: RevericTheme(
+            data: RevericThemeData.reveric,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  resolvedTypo = RevericTheme.typographyOf(context);
+                  return Column(
+                    children: [
+                      OutlinedButton(
+                        onPressed: () {},
+                        child: Builder(
+                          builder: (buttonContext) {
+                            outlinedTextStyle = DefaultTextStyle.of(
+                              buttonContext,
+                            ).style;
+                            return const Text('导入 TXT');
+                          },
+                        ),
+                      ),
+                      FilledButton(
+                        onPressed: () {},
+                        child: Builder(
+                          builder: (buttonContext) {
+                            filledTextStyle = DefaultTextStyle.of(
+                              buttonContext,
+                            ).style;
+                            return const Text('快速开书');
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(resolvedTypo, equals(RevericTypography.desktopWindows));
+      expect(resolvedTypo.uiSmall.fontFamily, 'Segoe UI');
+      expect(
+        resolvedTypo.uiSmall.fontFamilyFallback,
+        RevericTypography.windowsUiCjkFallback,
+      );
+      expect(resolvedTypo.body.fontFamily, 'Georgia');
+      expect(outlinedTextStyle?.fontFamily, 'Segoe UI');
+      expect(
+        outlinedTextStyle?.fontFamilyFallback,
+        RevericTypography.windowsUiCjkFallback,
+      );
+      expect(filledTextStyle?.fontFamily, 'Segoe UI');
+      expect(
+        filledTextStyle?.fontFamilyFallback,
+        RevericTypography.windowsUiCjkFallback,
+      );
+    },
+  );
 }

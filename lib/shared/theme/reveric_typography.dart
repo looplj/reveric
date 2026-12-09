@@ -91,6 +91,112 @@ class RevericTypography {
     ),
   );
 
+  /// Windows 界面默认无衬线字体与 CJK 回退链。
+  ///
+  /// 微软雅黑缺少 w500 / w600 字重；按钮或局部 `DefaultTextStyle` 若丢失
+  /// `fontFamily`，Skia/DirectWrite 会在用户全部本机字体中自由回退（含第三方
+  /// 简转繁字体或日文字体），导致中文变繁体或字形错乱。显式锁定 Segoe UI 与
+  /// 微软雅黑回退链可避免字形漂移。
+  /// 规避上游问题：
+  /// - https://github.com/flutter/flutter/issues/103811
+  /// - https://github.com/flutter/flutter/issues/105014
+  /// 详见 `.agents/rules/flutter-workarounds.md`。
+  static const windowsUiFontFamily = 'Segoe UI';
+  static const windowsUiCjkFallback = ['Microsoft YaHei UI', 'Microsoft YaHei'];
+
+  /// Windows 桌面端界面排版：保留正文宋体与等宽字体不变，为标题与所有 UI token
+  /// 固定 Segoe UI + 微软雅黑回退链，避免在 `ButtonStyle` / `DefaultTextStyle`
+  /// 覆盖链中退化为无 `fontFamily` 的裸样式。
+  static const desktopWindows = RevericTypography(
+    display: TextStyle(
+      fontSize: 28,
+      fontWeight: FontWeight.w700,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+      height: 1.3,
+      letterSpacing: -0.5,
+    ),
+    heading2: TextStyle(
+      fontSize: 22,
+      fontWeight: FontWeight.w700,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+      height: 1.3,
+      letterSpacing: -0.3,
+    ),
+    body: TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w400,
+      fontFamily: 'Georgia',
+      fontFamilyFallback: _manuscriptCjkFallback,
+      height: 1.75,
+    ),
+    bodySmall: TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w400,
+      fontFamily: 'Georgia',
+      fontFamilyFallback: _manuscriptCjkFallback,
+      height: 1.5,
+    ),
+    bodyItalic: TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w400,
+      fontFamily: 'Georgia',
+      fontFamilyFallback: _manuscriptCjkFallback,
+      height: 1.75,
+      fontStyle: FontStyle.italic,
+    ),
+    ui: TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w400,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    uiMedium: TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    uiSemibold: TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    uiSmall: TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w400,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    uiSmallSemibold: TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    uiTiny: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w400,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    uiTinySemibold: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      fontFamily: windowsUiFontFamily,
+      fontFamilyFallback: windowsUiCjkFallback,
+    ),
+    mono: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w400,
+      fontFamily: 'Menlo',
+      fontFamilyFallback: ['Consolas', 'DejaVu Sans Mono', 'monospace'],
+      height: 1.75,
+    ),
+  );
+
   /// Georgia 没有中文字形；按设计稿 `--font-serif` 让中文落到宋体，
   /// 依次覆盖 macOS（Songti SC / STSong）与 Windows（SimSun）。
   static const _manuscriptCjkFallback = ['Songti SC', 'STSong', 'SimSun'];

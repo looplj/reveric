@@ -19,3 +19,11 @@
 - **规避。** 流式内容增长期间通过 `StableSelectionArea(selectable: false)` 禁止注册选区，内容稳定后恢复选择。
 - **位置。** [StableSelectionArea](../../lib/shared/widgets/stable_selection_area.dart)
 - **复核。** 在流式回复中执行选区相关操作，检查内容增长期间及结束后的选择行为。[选区回归测试](../../test/shared/widgets/stable_selection_area_test.dart)
+
+## Flutter #103811 / #105014：Windows 下 CJK 回退字体飘移与 `w600` 按钮命中第三方字体
+
+- **问题。** Windows 默认 `Segoe UI` 无中文字形，微软雅黑仅提供 `w300` / `w400` / `w700` 字重；当按钮主题（`FilledButton`、`OutlinedButton` 等）或局部 `DefaultTextStyle` 传入 `fontFamily == null` 且字重为 `w500` / `w600` 的 `TextStyle` 时，会覆盖外层 `DefaultTextStyle`，使 Skia/DirectWrite 在用户本机全部字体中自由回退，出现异体字、字重不均，甚至命中第三方「简转繁」字体把简体文案渲染成繁体。
+- **上游。** [问题 #103811](https://github.com/flutter/flutter/issues/103811) · [问题 #105014](https://github.com/flutter/flutter/issues/105014)
+- **规避。** Windows 桌面端在 `RevericTypography.desktopWindows`、`RevericThemeData.toThemeData()` 及 `RevericTheme.typographyOf()` 中统一为标题与 UI 文本（含 5 个按钮主题）固定 `fontFamily: 'Segoe UI'` 和 `fontFamilyFallback: ['Microsoft YaHei UI', 'Microsoft YaHei']`；同时所有平台的按钮主题都从平台默认字体或显式 `fontFamily` 继承字体族，不再传入裸 `fontFamily: null`。
+- **位置。** [RevericTypography](../../lib/shared/theme/reveric_typography.dart)、[RevericThemeData](../../lib/shared/theme/reveric_theme.dart)
+- **复核。** 在安装第三方繁化字体（如经典繁系列）的 Windows 环境下检查首页按钮（导入 TXT、蒸馏小说、新建小说、快速开书、继续写作）及分段控件、弹窗按钮是否全部按微软雅黑简体渲染。[主题回归测试](../../test/shared/theme/reveric_theme_test.dart)覆盖 Windows 字体回退链与按钮主题解析。
