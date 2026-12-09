@@ -77,6 +77,7 @@ void main() {
           expect(await client.modelIds(AiModelKind.chat), ['claude-opus-5-5']);
           expect(await client.modelIds(AiModelKind.image), [
             'gemini-nano-banana-2.1',
+            'gemini-nano-banana-3',
             'gpt-image-2.5-flare',
           ]);
           expect(await client.modelIds(AiModelKind.video), [
@@ -101,6 +102,7 @@ void main() {
               _model('claude-opus-5-5', ['anthropic', 'openai']),
               _model('gpt-image-2.5-flare', ['image-generation', 'openai']),
               _model('gemini-nano-banana-2.1', ['gemini', 'openai']),
+              _model('gemini-nano-banana-3', ['gemini', 'openai']),
               for (final id in [
                 'doubao-seedance-2-0',
                 'doubao-seedance-2-0-fast',

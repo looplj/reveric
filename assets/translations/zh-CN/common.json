@@ -62,6 +62,7 @@
   "common.expand_sidebar": "展开侧边栏",
   "common.collapse_sidebar": "折叠侧边栏",
   "common.complexity": "复杂度",
+  "common.complexity_minimal": "最低",
   "common.complexity_low": "低",
   "common.complexity_medium": "中",
   "common.complexity_high": "高",

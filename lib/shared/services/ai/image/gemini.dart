@@ -7,7 +7,6 @@
 //   assets/translations/zh-CN/ai.json
 import 'dart:convert';
 
-
 import '../../../agent/client/gemini_client.dart' show geminiModelEndpoint;
 import '../../../models/ai_provider.dart';
 import '../image.dart';
@@ -49,6 +48,9 @@ class GeminiImageClient extends ImageClient {
       ],
       'generationConfig': {
         'responseModalities': ['IMAGE', 'TEXT'],
+        if (request.complexity case final String complexity
+            when complexity.trim().isNotEmpty)
+          'thinkingConfig': {'thinkingLevel': complexity.trim().toUpperCase()},
         if (request.aspectRatio != null || request.resolution != null)
           'imageConfig': {
             if (request.aspectRatio != null && request.aspectRatio != 'auto')
@@ -68,9 +70,22 @@ class GeminiImageClient extends ImageClient {
 
     String? base64Data;
     for (final part in parts) {
-      if (part is Map && part['inlineData'] is Map) {
-        final inlineData = part['inlineData'] as Map;
-        base64Data = inlineData['data'] as String?;
+      if (part is! Map || part['thought'] == true) {
+        continue;
+      }
+      final inlineData = part['inlineData'];
+      if (inlineData is! Map) {
+        continue;
+      }
+      final mimeType = inlineData['mimeType'];
+      if (mimeType is String &&
+          mimeType.isNotEmpty &&
+          !mimeType.startsWith('image/')) {
+        continue;
+      }
+      final encoded = inlineData['data'];
+      if (encoded is String && encoded.isNotEmpty) {
+        base64Data = encoded;
         break;
       }
     }

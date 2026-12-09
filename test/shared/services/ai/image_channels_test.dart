@@ -512,6 +512,7 @@ void main() {
         ),
         () => _ReferenceClient((r) async {
           final body = jsonDecode(r.body) as Map;
+          expect(body['generationConfig']['thinkingConfig'], isNull);
           expect(body['generationConfig']['imageConfig'], {
             'aspectRatio': '16:9',
             'imageSize': '2K',
@@ -535,6 +536,99 @@ void main() {
           );
         }),
       );
+    },
+  );
+
+  test(
+    'gemini-nano-banana-3 sends thinkingLevel and skips thought draft images',
+    () async {
+      const model = 'gemini-nano-banana-3';
+      const thoughtDraftPng =
+          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP8z8DwnwEJMDIAAK4DAf95o1+fAAAAAElFTkSuQmCC';
+      for (final (type, requested, expectedLevel) in [
+        ('gemini', null, 'MEDIUM'),
+        ('gemini', 'minimal', 'MINIMAL'),
+        ('api88', 'high', 'HIGH'),
+      ]) {
+        final provider = _provider(type).copyWith(imageModels: [model]);
+        late Map capturedBody;
+        final result = await http.runWithClient(
+          () => AiImageGenerationService(provider, model: model).generateImage(
+            'studio portrait',
+            aspectRatio: '3:4',
+            resolution: '2K',
+            complexity: requested,
+          ),
+          () => _ReferenceClient((r) async {
+            capturedBody = jsonDecode(r.body) as Map;
+            return http.Response(
+              jsonEncode({
+                'candidates': [
+                  {
+                    'content': {
+                      'parts': [
+                        {'text': 'planning layout', 'thought': true},
+                        {
+                          'thought': true,
+                          'inlineData': {
+                            'mimeType': 'image/png',
+                            'data': thoughtDraftPng,
+                          },
+                        },
+                        {
+                          'inlineData': {'mimeType': 'image/png', 'data': _png},
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }),
+        );
+        expect(capturedBody['generationConfig']['thinkingConfig'], {
+          'thinkingLevel': expectedLevel,
+        });
+        expect(capturedBody['generationConfig']['imageConfig'], {
+          'aspectRatio': '3:4',
+          'imageSize': '2K',
+        });
+        expect(
+          File(result.localFilePath!).readAsBytesSync(),
+          base64Decode(_png),
+        );
+      }
+    },
+  );
+
+  test(
+    'OpenRouter google/gemini-nano-banana-3 omits complexity provider options',
+    () async {
+      const model = 'google/gemini-nano-banana-3';
+      final provider = _provider('openrouter').copyWith(imageModels: [model]);
+      late Map capturedBody;
+      await http.runWithClient(
+        () => AiImageGenerationService(
+          provider,
+          model: model,
+        ).generateImage('poster', aspectRatio: '16:9', resolution: '2K'),
+        () => _ReferenceClient((r) async {
+          capturedBody = jsonDecode(r.body) as Map;
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {'b64_json': _png},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      expect(capturedBody['model'], model);
+      expect(capturedBody['aspect_ratio'], '16:9');
+      expect(capturedBody['resolution'], '2K');
+      expect(capturedBody.containsKey('provider'), isFalse);
     },
   );
 

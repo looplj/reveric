@@ -268,6 +268,15 @@ final imageChannelModels = <ImageProtocol, Map<String, ImageChannelModel>>{
           size: ConfigValue(null),
         ),
       ),
+    'gemini-nano-banana-3': const ImageChannelModel(
+      catalogId: 'gemini-nano-banana-3',
+      includedInPresets: false,
+      capabilities: _purefoxImageCapabilities,
+      requestDefaults: ImageRequestDefaults(
+        complexity: ConfigValue(null),
+        size: ConfigValue(null),
+      ),
+    ),
   },
   // https://platform.minimax.io/docs/api-reference/image-generation-h3-generations
   ImageProtocol.minimax_image: {
@@ -534,6 +543,17 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
       catalogId: 'k3-edit',
       includedInPresets: false,
       requestDefaults: _openrouterDefaults,
+    ),
+    // OpenRouter 的 Google 生图端点不支持透传 thinkingLevel，空集盖掉目录里的思考强度档位。
+    'google/gemini-nano-banana-3': ImageChannelModel(
+      catalogId: 'gemini-nano-banana-3',
+      capabilities: ImageModelCapabilities(complexityLevels: {}),
+      requestDefaults: ImageRequestDefaults(
+        size: ConfigValue(null),
+        responseFormat: ConfigValue(null),
+        outputFormat: ConfigValue(null),
+        complexity: ConfigValue(null),
+      ),
     ),
     'google/gemini-nano-banana-2.1': ImageChannelModel(
       catalogId: 'gemini-nano-banana-2.1',
@@ -1083,6 +1103,7 @@ String? imageComplexityFor(
 
 /// 目录外的档位返回 null，由界面直接显示原值。
 String? imageComplexityLabelKey(String level) => switch (level) {
+  'minimal' => LocaleKeys.commonComplexityMinimal,
   'low' => LocaleKeys.commonComplexityLow,
   'medium' => LocaleKeys.commonComplexityMedium,
   'high' => LocaleKeys.commonComplexityHigh,

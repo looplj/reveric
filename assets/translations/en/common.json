@@ -62,6 +62,7 @@
   "common.expand_sidebar": "Expand sidebar",
   "common.collapse_sidebar": "Collapse sidebar",
   "common.complexity": "Complexity",
+  "common.complexity_minimal": "Minimal",
   "common.complexity_low": "Low",
   "common.complexity_medium": "Medium",
   "common.complexity_high": "High",

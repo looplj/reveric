@@ -781,7 +781,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
       'gemini-2.5-pro',
       'gemini-2.5-flash',
     ],
-    imageModels: ['gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'],
+    imageModels: ['gemini-nano-banana-3', 'gemini-nano-banana-2.1'],
     embeddingModels: const [],
     temperature: 0.7,
     maxTurns: 512,

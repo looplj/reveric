@@ -281,25 +281,22 @@ final imageModelsCatalog = <String, ImageModelCatalogEntry>{
       },
     ),
   ),
+  // https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-3
+  // https://openrouter.ai/api/v1/images/models
+  'gemini-nano-banana-3': ImageModelCatalogEntry(
+    capabilities: ImageModelCapabilities(
+      ratios: _geminiNanoBananaRatios,
+      resolutions: {'1K', '2K', '4K'},
+      minReferences: 0,
+      maxReferences: 14,
+      complexityLevels: {'minimal', 'medium', 'high'},
+    ),
+    requestDefaults: ImageRequestDefaults(complexity: ConfigValue('medium')),
+  ),
   // Published capabilities: https://openrouter.ai/api/v1/images/models
   'gemini-nano-banana-2.1': ImageModelCatalogEntry(
     capabilities: ImageModelCapabilities(
-      ratios: {
-        '1:1',
-        '1:4',
-        '1:8',
-        '2:3',
-        '3:2',
-        '3:4',
-        '4:1',
-        '4:3',
-        '4:5',
-        '5:4',
-        '8:1',
-        '9:16',
-        '16:9',
-        '21:9',
-      },
+      ratios: _geminiNanoBananaRatios,
       resolutions: {'1K', '2K', '4K'},
       minReferences: 0,
       maxReferences: 14,
@@ -877,23 +874,25 @@ const _krea2LargeCapabilities = ImageModelCapabilities(
   maxReferences: 1,
 );
 
+const _geminiNanoBananaRatios = {
+  '1:1',
+  '1:4',
+  '1:8',
+  '2:3',
+  '3:2',
+  '3:4',
+  '4:1',
+  '4:3',
+  '4:5',
+  '5:4',
+  '8:1',
+  '9:16',
+  '16:9',
+  '21:9',
+};
+
 const _gemini31FlashImageCapabilities = ImageModelCapabilities(
-  ratios: {
-    '1:1',
-    '1:4',
-    '1:8',
-    '2:3',
-    '3:2',
-    '3:4',
-    '4:1',
-    '4:3',
-    '4:5',
-    '5:4',
-    '8:1',
-    '9:16',
-    '16:9',
-    '21:9',
-  },
+  ratios: _geminiNanoBananaRatios,
   resolutions: {'512', '1K', '2K', '4K'},
   minReferences: 0,
   maxReferences: 14,

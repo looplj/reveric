@@ -2039,6 +2039,7 @@ abstract final class LocaleKeys {
   static const commonCollapse = 'common.collapse';
   static const commonCollapseSidebar = 'common.collapse_sidebar';
   static const commonComplexity = 'common.complexity';
+  static const commonComplexityMinimal = 'common.complexity_minimal';
   static const commonComplexityLow = 'common.complexity_low';
   static const commonComplexityMedium = 'common.complexity_medium';
   static const commonComplexityHigh = 'common.complexity_high';

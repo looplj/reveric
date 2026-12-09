@@ -5,6 +5,7 @@
 //   lib/shared/models/ai_provider.dart
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/image/channels.dart';
 import 'package:reveric/shared/models/image/choices.dart';
@@ -344,6 +345,7 @@ void main() {
     }
     final routed = imageModelsForProvider('openrouter');
     expect(routed, [
+      'google/gemini-nano-banana-3',
       'google/gemini-nano-banana-2.1',
       'black-forest-labs/flux-3-image',
       'openai/gpt-image-2.6-sunburst',
@@ -591,4 +593,59 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'gemini nano banana 3 capabilities, thinking levels, and channel overrides',
+    () {
+      const model = 'gemini-nano-banana-3';
+      final entry = lookupImageModel(model)!;
+      expect(entry.capabilities.resolutions, {'1K', '2K', '4K'});
+      expect(entry.capabilities.resolutions, isNot(contains('8K')));
+      expect(entry.capabilities.minReferences, 0);
+      expect(entry.capabilities.maxReferences, 14);
+      expect(entry.capabilities.complexityLevels, {
+        'minimal',
+        'medium',
+        'high',
+      });
+      expect(entry.requestDefaults.complexity, 'medium');
+      expect(
+        imageComplexityLabelKey('minimal'),
+        LocaleKeys.commonComplexityMinimal,
+      );
+      expect(aiProviderBuiltinById('gemini')!.imageModels, [
+        'gemini-nano-banana-3',
+        'gemini-nano-banana-2.1',
+      ]);
+
+      for (final type in ['gemini', 'api88', 'token91']) {
+        final provider = _provider(type);
+        expect(imageComplexityLevels(provider, model), {
+          'minimal',
+          'medium',
+          'high',
+        });
+        expect(imageComplexityFor(provider, model, null), 'medium');
+        expect(imageComplexityFor(provider, model, 'minimal'), 'minimal');
+        expect(imageComplexityFor(provider, model, 'high'), 'high');
+        expect(imageComplexityFor(provider, model, 'low'), 'medium');
+      }
+
+      final openrouter = _provider('openrouter');
+      const openrouterModel = 'google/gemini-nano-banana-3';
+      expect(
+        lookupImageChannelModel(
+          'openrouter',
+          openrouterModel,
+        )!.capabilities.resolutions,
+        {'1K', '2K', '4K'},
+      );
+      expect(imageComplexityLevels(openrouter, openrouterModel), isEmpty);
+      expect(imageComplexityFor(openrouter, openrouterModel, 'high'), isNull);
+
+      final purefox = _provider('purefox_media');
+      expect(imageComplexityLevels(purefox, model), isEmpty);
+      expect(imageComplexityFor(purefox, model, 'high'), isNull);
+    },
+  );
 }
