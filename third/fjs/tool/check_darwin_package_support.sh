@@ -171,7 +171,7 @@ check_structure() {
   ' libfjs/src/api/value.rs ||
     fail "private ConversionState must be annotated with #[frb(ignore)]"
   require_contains "darwin/fjs.podspec" "s.ios.deployment_target = '12.0'"
-  require_contains "darwin/fjs.podspec" "s.osx.deployment_target = '10.14'"
+  require_contains "darwin/fjs.podspec" "s.osx.deployment_target = '11.0'"
   require_contains "darwin/fjs.podspec" "s.ios.dependency 'Flutter'"
   require_contains "darwin/fjs.podspec" "s.osx.dependency 'FlutterMacOS'"
   require_contains "darwin/fjs.podspec" "cargokit/build_pod.sh"
@@ -239,7 +239,7 @@ check_structure() {
   require_exact_line "libfjs/cargokit.yaml" "      iphoneos: '18.5'"
   require_exact_line "libfjs/cargokit.yaml" "      macosx: '15.5'"
   require_exact_line "libfjs/cargokit.yaml" "      ios: '12.0'"
-  require_exact_line "libfjs/cargokit.yaml" "      macos: '10.14'"
+  require_exact_line "libfjs/cargokit.yaml" "      macos: '11.0'"
 
   expected_targets='aarch64-apple-ios
 aarch64-apple-ios-sim
