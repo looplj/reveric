@@ -1,4 +1,4 @@
-// 职责: 展示应用内置音色，就地试听，选定后导入并返回当前作品的音频资产。
+// 职责: 展示应用内置音色，就地试听，选定后直接返回全局共享内置音频资产。
 // 关联文件:
 //   lib/shared/models/production/builtin_voices.dart
 //   lib/shared/services/production/builtin_voice_orchestrator.dart
@@ -53,11 +53,10 @@ class ProductionBuiltinVoicesPicker extends HookWidget {
       busy.value = true;
       try {
         await productionRun(context, () async {
-          final asset = await BuiltinVoiceOrchestrator().run(
-            library: service.library,
-            novelId: service.novelId,
+          final asset = await BuiltinVoiceOrchestrator().ensureVoice(
+            database: service.library.database,
+            root: service.library.root,
             voice: voice,
-            name: context.t(voice.nameKey),
           );
           if (context.mounted) {
             Navigator.of(context).pop(asset);

@@ -4,10 +4,12 @@
 //   lib/shared/database/daos/image_asset_dao.dart
 //   lib/shared/services/ai/video/task_service.dart
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 
 import '../../logger/app_logger.dart';
 import '../../models/production/asset_content.dart';
+import '../../models/production/builtin_voices.dart';
 import '../app_database.dart';
 
 part 'asset_dao.drift.dart';
@@ -24,6 +26,7 @@ class AssetQueryFilter {
     this.inLibraryOnly = false,
     this.favoriteOnly = false,
     this.searchQuery = '',
+    this.searchMatchIds = const [],
   });
 
   /// 非空时限定该作品资产；与 [includeShared] 配合可同时含共享资产。
@@ -42,6 +45,9 @@ class AssetQueryFilter {
   final bool favoriteOnly;
   final String searchQuery;
 
+  /// 在界面上按译名匹配的资产 ID，仍需满足其他筛选条件。
+  final List<String> searchMatchIds;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -52,7 +58,11 @@ class AssetQueryFilter {
           type == other.type &&
           inLibraryOnly == other.inLibraryOnly &&
           favoriteOnly == other.favoriteOnly &&
-          searchQuery == other.searchQuery;
+          searchQuery == other.searchQuery &&
+          const ListEquality<String>().equals(
+            searchMatchIds,
+            other.searchMatchIds,
+          );
 
   @override
   int get hashCode => Object.hash(
@@ -63,6 +73,7 @@ class AssetQueryFilter {
     inLibraryOnly,
     favoriteOnly,
     searchQuery,
+    Object.hashAll(searchMatchIds),
   );
 }
 
@@ -125,8 +136,15 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
           .replaceAll('%', r'\%')
           .replaceAll('_', r'\_');
       final pattern = '%$escaped%';
-      predicate =
-          predicate & _AssetSearchExpression(t.name, t.content, pattern);
+      Expression<bool> matches = _AssetSearchExpression(
+        t.name,
+        t.content,
+        pattern,
+      );
+      if (filter.searchMatchIds.isNotEmpty) {
+        matches = matches | t.id.isIn(filter.searchMatchIds);
+      }
+      predicate = predicate & matches;
     }
     return predicate;
   }
@@ -290,6 +308,9 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
   }
 
   Future<void> softDeleteAsset(String id) async {
+    if (builtinVoiceByAssetId(id) != null) {
+      throw StateError('Protected built-in asset cannot be deleted: $id');
+    }
     try {
       await (update(assets)..where((t) => t.id.equals(id))).write(
         AssetsCompanion(
@@ -329,6 +350,11 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
   }
 
   Future<void> setInLibrary(String id, bool inLibrary) async {
+    if (!inLibrary && builtinVoiceByAssetId(id) != null) {
+      throw StateError(
+        'Protected built-in asset cannot be removed from library: $id',
+      );
+    }
     try {
       await (update(assets)..where(
             (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),

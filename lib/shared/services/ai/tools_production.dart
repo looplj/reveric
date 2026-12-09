@@ -639,7 +639,9 @@ const _assetsHelp =
     'assets separate-audio: id required; video with an audio track. Returns a run_id '
     'and delivers an independent M4A asset. '
     'list accepts an optional work_id from Read /works and lists assets from '
-    'that work plus shared assets. The default is the current work. '
+    'that work plus shared assets (including built-in voices with '
+    'source="bundled" and shared=true, ready to reference directly by id). '
+    'The default is the current work. '
     'Queries include assets whether or not they are in the asset library. '
     'in_library is true only for assets the user added to the asset library; '
     'pickers in the app list only those, while references by asset id work either way.';
@@ -812,6 +814,8 @@ extension _AssetCommands on _AiToolManagerBase {
             'id': asset.id,
             'name': asset.name,
             'type': asset.type,
+            'source': asset.source,
+            'shared': asset.novelId == null,
             'in_library': asset.inLibrary,
             'file_path': commandFileResult({
               'file_path': asset.path,

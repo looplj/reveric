@@ -57,6 +57,7 @@ import '../models/production/image_request.dart';
 import '../models/audio/request.dart';
 export '../models/generation/task.dart';
 import '../models/production/asset_content.dart';
+import '../models/production/builtin_voices.dart';
 import 'app_database_indexes.dart';
 import 'app_database_migrations.dart';
 
@@ -1594,6 +1595,9 @@ extension AssetMediaSummary on AssetRow {
     MediaAssetContent(:final generation) => generation?.model,
     _ => null,
   };
+
+  /// 应用保留固定 ID 的内置音色，禁止删除或移出素材库。
+  bool get isProtectedBuiltin => builtinVoiceByAssetId(id) != null;
 }
 
 extension GenerationTaskRequest on GenerationTask {

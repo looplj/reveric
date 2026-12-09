@@ -8,12 +8,14 @@
 //   lib/shared/logger/app_logger.dart
 //   lib/shared/logger/startup_failure_reporter.dart
 import 'dart:async';
+import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
 import '../logger/app_logger.dart';
 import '../logger/startup_failure_reporter.dart';
 import '../database/app_database.dart';
+import '../utils/storage_paths.dart';
 import '../widgets/guide/tour.dart';
 import 'agent_skill_file_store.dart';
 import 'demo_novel.dart';
@@ -23,6 +25,7 @@ import 'initialization/demo_screenplay.dart';
 import 'initialization/shortcut_action_seeds.dart';
 import 'initialization/task.dart';
 import 'initialization/provider_seeds.dart';
+import 'production/builtin_voice_orchestrator.dart';
 
 final _log = AppLogger.forModule('AppInit');
 
@@ -95,6 +98,11 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       id: 'default_ai_shortcut_actions_v1',
       run: seedDefaultAiShortcutActions,
     ),
+    AppInitializationTask(
+      id: 'default_builtin_voices_v1',
+      run: _ensureDefaultBuiltinVoices,
+      runEveryStartup: true,
+    ),
     AppInitializationTask(id: 'demo_works_v1', run: _seedDemoWorks),
   ];
 }
@@ -103,6 +111,12 @@ Future<void> _migrateInstalledAgentSkills(AppDatabase database) =>
     const AgentSkillFileStore(
       getApplicationSupportDirectory,
     ).migrateLegacy(database);
+
+Future<void> _ensureDefaultBuiltinVoices(AppDatabase database) =>
+    BuiltinVoiceOrchestrator().ensureAll(
+      database: database,
+      root: Directory(RevericPaths.fileWorkspaceParent),
+    );
 
 /// 示例小说与示例剧本作为一项初始化任务写入；两者各自按标题去重。
 Future<void> _seedDemoWorks(AppDatabase database) async {
@@ -127,7 +141,9 @@ Future<void> ensureAppInitializationTasks({
     for (final task in tasks) {
       final settingKey = '$_appInitializationKeyPrefix${task.id}';
       final completedAt = completedKeys[settingKey];
-      if (completedAt != null && completedAt.isNotEmpty) {
+      if (!task.runEveryStartup &&
+          completedAt != null &&
+          completedAt.isNotEmpty) {
         if (_log.isDebugEnabled) {
           _log.debug('skip task=${task.id} completedAt=$completedAt');
         }
@@ -136,10 +152,12 @@ Future<void> ensureAppInitializationTasks({
       _log.info('run task=${task.id}');
       try {
         await task.run(database);
-        await database.appStateDao.set(
-          key: settingKey,
-          value: DateTime.now().toIso8601String(),
-        );
+        if (!task.runEveryStartup) {
+          await database.appStateDao.set(
+            key: settingKey,
+            value: DateTime.now().toIso8601String(),
+          );
+        }
       } catch (error, stackTrace) {
         _log.error(
           'failed task=${task.id} error=$error',

@@ -27,6 +27,7 @@ import 'package:reveric/desktop/features/production/node_card.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
+import 'package:reveric/shared/models/production/builtin_voices.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/providers/production_media.dart';
@@ -116,8 +117,13 @@ void main() {
           () => Directory.systemTemp.createTemp('production-transcription-'),
         ))!;
         try {
-          final path =
-              'file_workspaces/work/source.${type == 'audio' ? 'm4a' : 'mp4'}';
+          final builtin = type == 'audio'
+              ? productionBuiltinVoices.first
+              : null;
+          final assetId = builtin?.assetId ?? 'standalone-asset';
+          final path = builtin != null
+              ? 'file_workspaces/shared/audio/builtin_voice_${builtin.id}.wav'
+              : 'file_workspaces/work/source.mp4';
           await tester.runAsync(() async {
             final file = File('${root.path}/$path');
             await file.parent.create(recursive: true);
@@ -130,14 +136,16 @@ void main() {
           );
           await assets.assetDao.insertAsset(
             AssetsCompanion.insert(
-              id: 'standalone-asset',
+              id: assetId,
               type: type,
-              novelId: const Value('work'),
+              novelId: Value(builtin == null ? 'work' : null),
+              source: Value(builtin == null ? 'uploaded' : 'bundled'),
               path: Value(path),
               purpose: 'upload',
+              inLibrary: const Value(true),
               content: Value(
                 type == 'audio'
-                    ? const AudioAssetContent(mimeType: 'audio/mp4')
+                    ? const AudioAssetContent(mimeType: 'audio/wav')
                     : const VideoAssetContent(mimeType: 'video/mp4'),
               ),
             ),
@@ -147,7 +155,7 @@ void main() {
           ).createInitialStructure()).episodeId;
           final canvas = await service.ensureCanvas(episode);
           final node = (await tester.runAsync(
-            () => service.addMedia(canvas.id, 'standalone-asset'),
+            () => service.addMedia(canvas.id, assetId),
           ))!;
           expect(node.clipId, isNull);
           final opened = <String>[];
@@ -198,6 +206,14 @@ void main() {
           expect(opened, ['providers']);
           expect(find.byType(SnackBar), findsNothing);
           await mouse.removePointer();
+
+          await tester.tap(find.byTooltip('More actions'));
+          await tester.pumpAndSettle();
+          expect(find.text('Delete'), findsOneWidget);
+          expect(
+            find.text('Remove from library'),
+            builtin != null ? findsNothing : findsOneWidget,
+          );
           expect(tester.takeException(), isNull);
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());

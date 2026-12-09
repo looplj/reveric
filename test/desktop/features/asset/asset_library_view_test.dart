@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/desktop/features/asset/asset_library_view.dart';
 import 'package:reveric/shared/components/reveric_filter_chip.dart';
+import 'package:reveric/shared/components/reveric_search_field.dart';
 import 'package:reveric/shared/database/app_database.dart'
     show AppDatabase, AssetRow, AssetsCompanion;
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -26,6 +27,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
+import 'package:reveric/shared/models/production/builtin_voices.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -340,6 +342,74 @@ void main() {
       expect(find.text('own.mp3'), findsOneWidget);
       expect(find.text('pub.mp3'), findsOneWidget);
       expect(find.text('other.mp3'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'search finds protected bundled voices by their translated names',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final voice = productionBuiltinVoices.first;
+      final path = writeDummyAssetFile(
+        'file_workspaces/shared/audio/builtin_voice_${voice.id}.wav',
+      );
+      await tester.runAsync(() async {
+        await db.assetDao.insertAsset(
+          AssetsCompanion.insert(
+            id: voice.assetId,
+            type: 'audio',
+            name: Value(voice.defaultName),
+            novelId: const Value(null),
+            purpose: 'production.upload',
+            source: const Value('bundled'),
+            path: Value(path),
+            inLibrary: const Value(true),
+            content: Value(
+              AudioAssetContent(
+                mimeType: 'audio/wav',
+                durationMs: voice.durationMs,
+              ),
+            ),
+          ),
+        );
+      });
+
+      await tester.pumpWidget(wrap(const AssetLibraryView()));
+      await tester.pumpAndSettle();
+
+      // 卡片展示本地化名称与 Built-in voices 来源标签。
+      expect(find.text('Warm female'), findsOneWidget);
+      expect(find.text('Built-in voices'), findsOneWidget);
+
+      final search = find.descendant(
+        of: find.byType(RevericSearchField),
+        matching: find.byType(EditableText),
+      );
+      final card = find.byKey(ValueKey('asset_library_card_${voice.assetId}'));
+      await tester.enterText(search, 'cool female');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(card, findsNothing);
+
+      await tester.enterText(search, 'Warm female');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(card, findsOneWidget);
+
+      // 选中后右侧详情栏不展示 Delete 和 Remove from library 按钮。
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Remove from library'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

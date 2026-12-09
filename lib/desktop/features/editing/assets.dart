@@ -23,6 +23,7 @@ import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_more_menu_button.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
+import '../../../shared/database/app_database.dart' show AssetMediaSummary;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/providers/production_media.dart';
@@ -176,7 +177,7 @@ class EditingAssets extends HookConsumerWidget {
               namedArgs: {'count': '$count'},
             ),
         ].join(' · '),
-        action: asset == null
+        action: asset == null || asset.isProtectedBuiltin
             ? primary
             : Row(
                 mainAxisSize: MainAxisSize.min,

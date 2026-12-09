@@ -24,6 +24,7 @@ import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/production/asset_content.dart';
+import '../../../shared/models/production/builtin_voices.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/app_background.dart';
@@ -38,10 +39,10 @@ class AssetDetailPanel extends ConsumerWidget {
     required this.busy,
     required this.onClose,
     required this.onPreview,
-    required this.onToggleLibrary,
+    this.onToggleLibrary,
     required this.onToggleFavorite,
     required this.onExport,
-    required this.onDelete,
+    this.onDelete,
     this.onShareGlobal,
     this.onOpenWork,
     this.onAddToCanvas,
@@ -53,10 +54,10 @@ class AssetDetailPanel extends ConsumerWidget {
   final bool busy;
   final VoidCallback onClose;
   final VoidCallback onPreview;
-  final VoidCallback onToggleLibrary;
+  final VoidCallback? onToggleLibrary;
   final VoidCallback onToggleFavorite;
   final VoidCallback onExport;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
   final VoidCallback? onShareGlobal;
   final VoidCallback? onOpenWork;
   final VoidCallback? onAddToCanvas;
@@ -111,9 +112,13 @@ class AssetDetailPanel extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    asset.name.isEmpty
-                        ? context.t(LocaleKeys.commonUntitled)
-                        : asset.name,
+                    switch (builtinVoiceByAssetId(asset.id)) {
+                      final voice? => context.t(voice.nameKey),
+                      null =>
+                        asset.name.isEmpty
+                            ? context.t(LocaleKeys.commonUntitled)
+                            : asset.name,
+                    },
                     style: typo.uiSemibold.copyWith(color: colors.textPrimary),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -240,19 +245,21 @@ class AssetDetailPanel extends ConsumerWidget {
                   const SizedBox(height: RevericSpacing.sm),
                   Row(
                     children: [
-                      Expanded(
-                        child: RevericButton.secondary(
-                          label: context.t(
-                            asset.inLibrary
-                                ? LocaleKeys.productionRemoveFromLibrary
-                                : LocaleKeys.productionAddToLibrary,
+                      if (onToggleLibrary != null) ...[
+                        Expanded(
+                          child: RevericButton.secondary(
+                            label: context.t(
+                              asset.inLibrary
+                                  ? LocaleKeys.productionRemoveFromLibrary
+                                  : LocaleKeys.productionAddToLibrary,
+                            ),
+                            icon: RevericIcons.bookmark_outline,
+                            size: RevericButtonSize.compact,
+                            onPressed: onToggleLibrary,
                           ),
-                          icon: RevericIcons.bookmark_outline,
-                          size: RevericButtonSize.compact,
-                          onPressed: onToggleLibrary,
                         ),
-                      ),
-                      const SizedBox(width: RevericSpacing.sm),
+                        const SizedBox(width: RevericSpacing.sm),
+                      ],
                       Expanded(
                         child: RevericButton.secondary(
                           label: context.t(
@@ -347,13 +354,15 @@ class AssetDetailPanel extends ConsumerWidget {
                       ),
                     ),
                   ],
-                  const SizedBox(height: RevericSpacing.xl),
-                  RevericButton.danger(
-                    label: context.t(LocaleKeys.commonDelete),
-                    icon: RevericIcons.delete_outline,
-                    size: RevericButtonSize.compact,
-                    onPressed: busy ? null : onDelete,
-                  ),
+                  if (onDelete != null) ...[
+                    const SizedBox(height: RevericSpacing.xl),
+                    RevericButton.danger(
+                      label: context.t(LocaleKeys.commonDelete),
+                      icon: RevericIcons.delete_outline,
+                      size: RevericButtonSize.compact,
+                      onPressed: busy ? null : onDelete,
+                    ),
+                  ],
                 ],
               ),
             ),

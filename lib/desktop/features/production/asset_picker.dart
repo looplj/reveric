@@ -30,6 +30,7 @@ import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
+import '../../../shared/models/production/builtin_voices.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart'
     show MediaCancellation;
@@ -38,7 +39,6 @@ import '../../../shared/theme/theme.dart';
 import '../asset/library_menu_item.dart';
 import 'node_card.dart' show ProductionAssetThumb;
 import 'support.dart' show productionRun;
-import 'builtin_voices.dart';
 
 final _log = AppLogger.forModule('Production');
 
@@ -312,7 +312,7 @@ class ProductionAssetPicker extends HookWidget {
                     : isSelected
                     ? () => confirm(asset)
                     : () => chooseAsset(asset),
-                canManage: !busy && !foreign,
+                canManage: !busy && !foreign && !asset.isProtectedBuiltin,
               );
             },
           );
@@ -351,32 +351,6 @@ class ProductionAssetPicker extends HookWidget {
                   )
                 else
                   const Spacer(),
-                if (types.contains('audio')) ...[
-                  RevericButton.secondary(
-                    label: context.t(LocaleKeys.productionBuiltinVoices),
-                    icon: RevericIcons.music_notes,
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            importing.value = true;
-                            try {
-                              final asset = await pickProductionBuiltinVoice(
-                                context,
-                                service,
-                              );
-                              if (asset != null && context.mounted) {
-                                chooseAsset(asset);
-                                await confirm(asset);
-                              }
-                            } finally {
-                              if (context.mounted) {
-                                importing.value = false;
-                              }
-                            }
-                          },
-                  ),
-                  const SizedBox(width: RevericSpacing.sm),
-                ],
                 if (extensions.isNotEmpty)
                   RevericButton.secondary(
                     label: context.t(LocaleKeys.commonImport),
@@ -645,7 +619,10 @@ class _Card extends HookWidget {
               ),
               const SizedBox(height: RevericSpacing.xs),
               Text(
-                asset.name,
+                switch (builtinVoiceByAssetId(asset.id)) {
+                  final voice? => context.t(voice.nameKey),
+                  null => asset.name,
+                },
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: typo.uiSmallSemibold.copyWith(color: colors.textPrimary),

@@ -17,7 +17,7 @@
   "agent_studio.image": "图像",
   "agent_studio.image_description": "生成角色、场景、封面等图片素材。",
   "agent_studio.production_review": "制片审查",
-  "agent_studio.production_review_description": "在分镜拆分或提示词改写后，核验开工前置条件与分镜提示词逻辑，只读不改也不发起生成。",
+  "agent_studio.production_review_description": "图像或视频提示词写完或实质改写完成后，核验提示词逻辑和开工条件。审查全程只读。",
   "agent_studio.review": "内容审查",
   "agent_studio.review_description": "核验情节逻辑、角色一致性、世界观规则及用户自定义规则的符合度。",
   "agent_studio.search_experts": "搜索子智能体",

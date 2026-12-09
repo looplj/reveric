@@ -27,7 +27,7 @@
 
 ## 素材与输入关系
 
-`Run assets list` 查询当前作品可用的素材（含全局共享素材），options 可按 `type`、`search` 筛选；`Run assets read` 传 `id` 读取真实 ID、文件路径与规格。完整参数通过 `Run help assets` 查询。名称不是内容证据；需要观察图片时用 `Run assets view-image` 传 `id` 直接查看内容，仅接受图片素材，需在 Codemode 外调用。音视频规格通过 `assets read` 查询。素材引用使用返回的 `id`，文件处理直接使用返回的 `file_path`，不要根据 ID 拼接文件名。外部文件先读取到会话副本，或按制作画布附件导入素材节点。
+`Run assets list` 查询当前作品可用的素材（含全局共享素材；传 `type="audio"` 可列出已初始化的内置音色，标志为 `source="bundled"` 且 `shared=true`，可直接取 `id` 写入角色 `voices` 或作为参考音频绑定），options 可按 `type`、`search` 筛选；`Run assets read` 传 `id` 读取真实 ID、文件路径与规格。完整参数通过 `Run help assets` 查询。名称不是内容证据；需要观察图片时用 `Run assets view-image` 传 `id` 直接查看内容，仅接受图片素材，需在 Codemode 外调用。音视频规格通过 `assets read` 查询。素材引用使用返回的 `id`，文件处理直接使用返回的 `file_path`，不要根据 ID 拼接文件名。外部文件先读取到会话副本，或按制作画布附件导入素材节点。
 
 `inputs` 是完整有序数组。修改前先读齐旧数组，只改获准调整的输入，保留其他项的 ID、顺序和用途。输入结构以片段的 schema 为准：`ref_type=asset` 指向素材 ID，`ref_type=node` 指向当前制作画布的来源节点 ID，不能用片段 ID 代替节点 ID。节点输入取来源当前采用的文件，来源换结果会影响后续生成。
 

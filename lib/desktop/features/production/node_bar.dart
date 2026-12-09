@@ -25,6 +25,7 @@ import '../../../shared/components/reveric_popover.dart';
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_icon_button.dart';
+import '../../../shared/database/app_database.dart' show AssetMediaSummary;
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -282,7 +283,7 @@ class ProductionNodeBar extends HookConsumerWidget {
             label: context.t(LocaleKeys.commonExport),
             onTap: exportAsset,
           ),
-        if (libraryAsset != null)
+        if (libraryAsset != null && !libraryAsset.isProtectedBuiltin)
           assetLibraryMenuItem(
             context,
             asset: libraryAsset,

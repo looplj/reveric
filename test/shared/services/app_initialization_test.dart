@@ -4,12 +4,19 @@
 //   lib/shared/database/app_database.dart
 // 遵循的 Rules:
 //   .agents/rules/db-migration.md
+import 'dart:io';
+
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/production/builtin_voices.dart';
 import 'package:reveric/shared/services/app_initialization.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase db;
 
   setUp(() {
@@ -19,6 +26,60 @@ void main() {
   tearDown(() async {
     await db.close();
   });
+
+  test(
+    'restores bundled voice files when startup uses a different workspace',
+    () async {
+      final support = await Directory.systemTemp.createTemp('reveric-support-');
+      final external = await Directory.systemTemp.createTemp(
+        'reveric-workspace-',
+      );
+      addTearDown(() async {
+        await support.delete(recursive: true);
+        await external.delete(recursive: true);
+      });
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        pathProvider,
+        (_) async => support.path,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(pathProvider, null));
+
+      const taskId = 'default_builtin_voices_v1';
+      final task = defaultAppInitializationTasks().singleWhere(
+        (task) => task.id == taskId,
+      );
+      await RevericPaths.initialize(fileWorkspaceParent: external.path);
+      await ensureAppInitializationTasks(database: db, tasks: [task]);
+
+      final voice = productionBuiltinVoices.first;
+      final asset = (await db.assetDao.getAsset(voice.assetId))!;
+      final path = asset.path!;
+      final original = File(p.join(external.path, path));
+      final restored = File(p.join(support.path, path));
+      expect(await original.exists(), isTrue);
+      expect(await restored.exists(), isFalse);
+      await db.appStateDao.set(
+        key: 'app_initialization.$taskId',
+        value: DateTime(2026).toIso8601String(),
+      );
+
+      await RevericPaths.initialize();
+      await ensureAppInitializationTasks(database: db, tasks: [task]);
+
+      expect(await restored.exists(), isTrue);
+      expect(await restored.readAsBytes(), await original.readAsBytes());
+      final restoredAsset = (await db.assetDao.getAsset(voice.assetId))!;
+      expect(restoredAsset.path, path);
+      expect(restoredAsset.createdAt, asset.createdAt);
+      expect(
+        await db.select(db.assets).get(),
+        hasLength(productionBuiltinVoices.length),
+      );
+    },
+  );
 
   test('clears onboarding app states and all feature usage rows', () async {
     await markOnboardingCompleted(db);

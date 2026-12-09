@@ -24,7 +24,7 @@ metadata:
 
 | 用户任务 | 首先读取 | 条件追加与后续路线 |
 |---|---|---|
-| 从剧本或创意制作短片，或接手已有作品完成整片 | [制片流程](references/production.md) 的风格与共用素材两节 | 先定风格，再准备角色与共用素材。后续按阶段读取下方附件。全流程参考见 [整场制作案例](references/examples/scene-example.md) |
+| 从剧本或创意制作短片，或接手已有作品完成整片 | [制片流程](references/production.md) 的风格与共用素材两节 | 先定风格，再准备角色与共用素材（新建人物定妆按 [人物定妆、转面与状态变体](references/image-character-sheets.md) 做四宫格，并为跨镜说话角色登记音色）；后续按阶段读取下方附件。全流程参考见 [整场制作案例](references/examples/scene-example.md) |
 | 设计或调整人物外貌、服装与气质 | [人物选角与造型](references/character-design.md) | 写图像成稿时进入下方人物场景图或定妆图路线 |
 | 已有造型，制作人物与环境同框的图片 | [人物场景图、复杂姿态与镜面构图](references/image-scene-portrait.md) | 用已有素材时追加 [图片资产与参考](references/image-references.md)；成稿按 [图像模型提示词适配](references/image-prompts.md) 选模型附件 |
 | 制作或修改人物定妆板（含四宫格）、转面图或状态变体 | [图片资产与参考](references/image-references.md) → [人物定妆、转面与状态变体](references/image-character-sheets.md) | 需重新定造型先走人物设计路线；成稿按 [图像模型提示词适配](references/image-prompts.md) |

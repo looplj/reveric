@@ -1,4 +1,4 @@
-// 职责: 验证桌面内置音色的完整列表、取消和选择入库路径。
+// 职责: 验证桌面内置音色的完整列表、取消和选择返回全局共享内置资产路径。
 // 关联文件:
 //   lib/desktop/features/production/builtin_voices.dart
 //   lib/desktop/features/production/asset_picker.dart
@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/production/builtin_voices.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/models/production/builtin_voices.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -19,26 +19,11 @@ import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import '../../director/harness.dart';
 
-class _Media extends MediaService {
-  _Media() : super(FfmpegRunner());
-  @override
-  Future<MediaInfo> probe(
-    String path, {
-    MediaCancellation? cancellation,
-  }) async => const MediaInfo(
-    duration: Duration(milliseconds: 6400),
-    hasAudio: true,
-    hasVideo: false,
-    audioCodec: 'pcm_s16le',
-    formatName: 'wav',
-  );
-}
-
 void main() {
   setUp(() => rootBundle.clear());
   setUpAll(initializeDirectorTest);
   testWidgets(
-    'built-in voice selection imports a reusable reference while cancel stays empty',
+    'built-in voice selection returns the shared bundled asset while cancel stays empty',
     (tester) async {
       final root = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('builtin-picker-'),
@@ -47,13 +32,11 @@ void main() {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final service = ProductionCanvasService(
         StoryboardService(db),
-        MediaLibraryService(appDb, _Media(), root),
+        MediaLibraryService(appDb, MediaService(FfmpegRunner()), root),
         'work',
       );
       app.AssetRow? selected;
       try {
-        // DB 打开和原生文件导入均在真实 Zone 启动，避免缓存的开库 Future
-        // 或 IOSink 回调归属 FakeAsync，只有推进真实时钟却无法完成导入。
         await tester.runAsync(() => appDb.customSelect('SELECT 1').get());
         await tester.pumpWidget(
           directorTestApp(
@@ -86,7 +69,6 @@ void main() {
         );
         await tester.tap(find.text('Open'));
         await tester.pumpAndSettle();
-        // 选中只改行状态，确认前不导入。
         await tester.tap(find.text('Warm female'));
         await tester.pump();
         expect(
@@ -94,24 +76,20 @@ void main() {
           isEmpty,
         );
         await tester.runAsync(() => tester.tap(find.text('Confirm')));
-        // 导入的文件 IO 在真实 Zone 推进；弹窗返回 Future 在打开它的
-        // FakeAsync Zone 继续执行，所以每一轮也要 pump 才能收到选择结果。
         for (var i = 0; i < 30 && selected == null; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 30)),
           );
           await tester.pump();
         }
-        expect(
-          selected,
-          isNotNull,
-          reason:
-              'Import and dialog completion must both finish before settling the loading animation.',
-        );
+        expect(selected, isNotNull);
         await tester.pumpAndSettle();
+        expect(selected!.id, productionBuiltinVoices.first.assetId);
         expect(selected!.source, 'bundled');
         expect(selected!.type, 'audio');
-        expect(selected!.novelId, 'work');
+        expect(selected!.novelId, isNull);
+        expect(selected!.inLibrary, isTrue);
+        expect(selected!.isProtectedBuiltin, isTrue);
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());

@@ -37,7 +37,8 @@ import '../../../shared/components/reveric_placeholder.dart';
 import '../../../shared/components/reveric_search_field.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
 import '../../../shared/components/reveric_select.dart';
-import '../../../shared/database/app_database.dart' show AssetRow;
+import '../../../shared/database/app_database.dart'
+    show AssetMediaSummary, AssetRow;
 import '../../../shared/database/daos/asset_dao.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -45,6 +46,7 @@ import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/asset_purpose.dart';
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel.dart';
+import '../../../shared/models/production/builtin_voices.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
@@ -171,6 +173,13 @@ class AssetLibraryView extends HookConsumerWidget {
 
     final filter = useMemoized(
       () {
+        final query = search.query;
+        final searchMatchIds = [
+          if (query.isNotEmpty)
+            for (final voice in productionBuiltinVoices)
+              if (context.t(voice.nameKey).toLowerCase().contains(query))
+                voice.assetId,
+        ];
         if (isGlobal) {
           final scope = globalScope.value;
           return AssetQueryFilter(
@@ -181,7 +190,8 @@ class AssetLibraryView extends HookConsumerWidget {
             type: typeFilter.value,
             inLibraryOnly: statusFilter.value == _StatusFilter.inLibrary,
             favoriteOnly: statusFilter.value == _StatusFilter.favorites,
-            searchQuery: search.query,
+            searchQuery: query,
+            searchMatchIds: searchMatchIds,
           );
         }
         return AssetQueryFilter(
@@ -193,7 +203,8 @@ class AssetLibraryView extends HookConsumerWidget {
           type: typeFilter.value,
           inLibraryOnly: statusFilter.value == _StatusFilter.inLibrary,
           favoriteOnly: statusFilter.value == _StatusFilter.favorites,
-          searchQuery: search.query,
+          searchQuery: query,
+          searchMatchIds: searchMatchIds,
         );
       },
       [
@@ -204,6 +215,7 @@ class AssetLibraryView extends HookConsumerWidget {
         typeFilter.value,
         statusFilter.value,
         search.query,
+        Localizations.localeOf(context),
       ],
     );
 
@@ -252,6 +264,9 @@ class AssetLibraryView extends HookConsumerWidget {
     }
 
     String sourceLabelFor(AssetRow asset) {
+      if (asset.isProtectedBuiltin) {
+        return context.t(LocaleKeys.productionBuiltinVoices);
+      }
       final nid = asset.novelId;
       if (nid == null) {
         return context.t(LocaleKeys.assetLibraryScopeShared);
@@ -807,6 +822,7 @@ class AssetLibraryView extends HookConsumerWidget {
                 ),
                 delegate: SliverChildBuilderDelegate((context, index) {
                   final asset = items[index];
+                  final protectedBuiltin = asset.isProtectedBuiltin;
                   final canShare = asset.novelId != null;
                   final canOpenWork =
                       onOpenWork != null &&
@@ -826,9 +842,11 @@ class AssetLibraryView extends HookConsumerWidget {
                     onPreview: () {
                       unawaited(openPreview(asset));
                     },
-                    onToggleLibrary: () {
-                      unawaited(toggleLibrary(asset));
-                    },
+                    onToggleLibrary: protectedBuiltin
+                        ? null
+                        : () {
+                            unawaited(toggleLibrary(asset));
+                          },
                     onToggleFavorite: () {
                       unawaited(toggleFavorite(asset));
                     },
@@ -850,9 +868,11 @@ class AssetLibraryView extends HookConsumerWidget {
                             unawaited(placeOnCanvas(asset));
                           }
                         : null,
-                    onDelete: () {
-                      unawaited(deleteAsset(asset));
-                    },
+                    onDelete: protectedBuiltin
+                        ? null
+                        : () {
+                            unawaited(deleteAsset(asset));
+                          },
                   );
                 }, childCount: items.length),
               ),
@@ -899,9 +919,11 @@ class AssetLibraryView extends HookConsumerWidget {
                   onPreview: () {
                     unawaited(openPreview(selectedAsset));
                   },
-                  onToggleLibrary: () {
-                    unawaited(toggleLibrary(selectedAsset));
-                  },
+                  onToggleLibrary: selectedAsset.isProtectedBuiltin
+                      ? null
+                      : () {
+                          unawaited(toggleLibrary(selectedAsset));
+                        },
                   onToggleFavorite: () {
                     unawaited(toggleFavorite(selectedAsset));
                   },
@@ -926,9 +948,11 @@ class AssetLibraryView extends HookConsumerWidget {
                           unawaited(placeOnCanvas(selectedAsset));
                         }
                       : null,
-                  onDelete: () {
-                    unawaited(deleteAsset(selectedAsset));
-                  },
+                  onDelete: selectedAsset.isProtectedBuiltin
+                      ? null
+                      : () {
+                          unawaited(deleteAsset(selectedAsset));
+                        },
                 ),
             ],
           ),

@@ -7,8 +7,13 @@ import '../../database/app_database.dart';
 typedef AppInitializationRunner = Future<void> Function(AppDatabase database);
 
 class AppInitializationTask {
-  const AppInitializationTask({required this.id, required this.run});
+  const AppInitializationTask({
+    required this.id,
+    required this.run,
+    this.runEveryStartup = false,
+  });
 
   final String id;
   final AppInitializationRunner run;
+  final bool runEveryStartup;
 }

@@ -29,6 +29,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/production/asset_content.dart';
+import '../../../shared/models/production/builtin_voices.dart';
 import '../../../shared/models/production/media.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
 import '../../../shared/services/production/library_service.dart';
@@ -245,10 +246,10 @@ class AssetLibraryCard extends HookWidget {
     required this.selected,
     required this.onSelect,
     required this.onPreview,
-    required this.onToggleLibrary,
+    this.onToggleLibrary,
     required this.onToggleFavorite,
     required this.onExport,
-    required this.onDelete,
+    this.onDelete,
     this.showInLibraryBadge = true,
     this.onShareGlobal,
     this.onOpenWork,
@@ -264,10 +265,10 @@ class AssetLibraryCard extends HookWidget {
   final bool showInLibraryBadge;
   final VoidCallback onSelect;
   final VoidCallback onPreview;
-  final VoidCallback onToggleLibrary;
+  final VoidCallback? onToggleLibrary;
   final VoidCallback onToggleFavorite;
   final VoidCallback onExport;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
   final VoidCallback? onShareGlobal;
   final VoidCallback? onOpenWork;
   final VoidCallback? onAddToCanvas;
@@ -293,7 +294,12 @@ class AssetLibraryCard extends HookWidget {
           label: context.t(LocaleKeys.commonPreview),
           onTap: onPreview,
         ),
-        assetLibraryMenuItem(context, asset: asset, onToggle: onToggleLibrary),
+        if (onToggleLibrary != null)
+          assetLibraryMenuItem(
+            context,
+            asset: asset,
+            onToggle: onToggleLibrary!,
+          ),
         RevericMenuItem(
           icon: RevericIcons.star,
           iconColor: asset.favorite ? colors.accent : colors.textSecondary,
@@ -324,14 +330,16 @@ class AssetLibraryCard extends HookWidget {
             label: context.t(LocaleKeys.assetLibraryOpenWork),
             onTap: onOpenWork!,
           ),
-        const RevericMenuDivider(),
-        RevericMenuItem(
-          icon: RevericIcons.delete_outline,
-          iconColor: colors.warningText,
-          labelColor: colors.warningText,
-          label: context.t(LocaleKeys.commonDelete),
-          onTap: onDelete,
-        ),
+        if (onDelete != null) ...[
+          const RevericMenuDivider(),
+          RevericMenuItem(
+            icon: RevericIcons.delete_outline,
+            iconColor: colors.warningText,
+            labelColor: colors.warningText,
+            label: context.t(LocaleKeys.commonDelete),
+            onTap: onDelete!,
+          ),
+        ],
       ],
     );
   }
@@ -477,9 +485,13 @@ class AssetLibraryCard extends HookWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              asset.name.isEmpty
-                                  ? context.t(LocaleKeys.commonUntitled)
-                                  : asset.name,
+                              switch (builtinVoiceByAssetId(asset.id)) {
+                                final voice? => context.t(voice.nameKey),
+                                null =>
+                                  asset.name.isEmpty
+                                      ? context.t(LocaleKeys.commonUntitled)
+                                      : asset.name,
+                              },
                               style: typo.uiSmall.copyWith(
                                 color: colors.textPrimary,
                               ),
