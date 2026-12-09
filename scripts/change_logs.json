@@ -1,4 +1,48 @@
 {
+  "0.11.2": {
+    "summary": {
+      "zh": "新增优云智算和小米 MiMo，并可用 Nano Banana 3 生图",
+      "en": "Add UCloud CompShare and Xiaomi MiMo, and generate images with Nano Banana 3"
+    },
+    "added": [
+      {
+        "zh": "新增优云智算，可使用 MiniMax H3 生成视频，并用 Qwen、MiniMax 生图和 IndexTTS 合成语音。",
+        "en": "Added UCloud CompShare for MiniMax H3 video, Qwen and MiniMax images, and IndexTTS speech."
+      },
+      {
+        "zh": "新增小米 MiMo，可聊天，也可用预设音色、描述或参考音频合成语音。",
+        "en": "Added Xiaomi MiMo for chat and for speech from preset voices, a description, or reference audio."
+      },
+      {
+        "zh": "可使用 Nano Banana 3 生图，Gemini 和 OpenRouter 均提供该模型。",
+        "en": "Generate images with Nano Banana 3 on Gemini and OpenRouter."
+      },
+      {
+        "zh": "Bach 新增视频模型 Bach-1.0-Pro-Film，可生成或编辑视频。",
+        "en": "Bach adds Bach-1.0-Pro-Film for generating or editing video."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面端素材库的内置音色可供所有作品使用，也可按名称搜索。",
+        "en": "Built-in voices in the desktop asset library can be used by every work and searched by name."
+      },
+      {
+        "zh": "提示词写完或改写后，制片审查会检查能否开工，并标出可以一起生成的分镜。",
+        "en": "After prompts are written or revised, Production Review checks whether production can start and which shots can generate together."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 Windows 界面文字可能被第三方繁体字体替换的问题。",
+        "en": "Fixed Windows interface text sometimes being replaced by a third-party Traditional Chinese font."
+      },
+      {
+        "zh": "修复取消 AI 的终端命令或命令超时后，其子进程仍继续运行的问题。",
+        "en": "Fixed child processes that kept running after an AI terminal command was canceled or timed out."
+      }
+    ]
+  },
   "0.11.1": {
     "summary": {
       "zh": "可用 MAGI-2 生成视频，并用 HappyWan 生成、编辑和延长视频",
