@@ -52,11 +52,10 @@
         <br/>
         <strong>秘塔科技 · MiniMax H3 API</strong>
       </a>
-      <p align="left">高性价比 MiniMax H3 视频生成：<strong>768P 仅 0.09 元/秒，2K 仅 0.15 元/秒</strong>。支持 30 秒、原生 2K 与音画同步，兼容 <strong>OpenAI 协议</strong>与 <strong>ComfyUI</strong>，免部署 GPU。</p>
-      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">通过 Reveric 专属链接注册</a>，领取赠送额度及专属优惠。</p>
+      <p align="left">高性价比 MiniMax H3 视频生成，8000 张 GPU 支撑：<strong>768P 低至 0.01 元/秒，1080P 低至 0.016 元/秒</strong>。支持直出 30 秒视频，API 兼容 <strong>OpenAI 协议</strong>与 <strong>ComfyUI</strong>，比本地部署还便宜。</p>
+      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">通过 Reveric 专属链接注册</a>，即可领取赠送额度及专属优惠。</p>
       <p align="left">
-        官网：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
-        文档：<a href="https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create">H3 视频 API 文档</a>
+        官网：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a>
       </p>
     </td>
     <td width="33.3%" align="center" valign="top">

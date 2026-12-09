@@ -52,11 +52,10 @@ Revericを支援してくださるスポンサーの皆さまに感謝します�
         <br/>
         <strong>METASO · MiniMax H3 API</strong>
       </a>
-      <p align="left">MiniMax H3 の動画生成料金は、<strong>768Pが 1 秒あたり 0.09 元、2Kが 0.15 元</strong>です。最長 30 秒の動画、ネイティブ 2K、映像と音声の同期に対応します。GPUを用意せずに、<strong>OpenAI互換API</strong>や <strong>ComfyUI</strong> から利用できます。</p>
+      <p align="left">8,000 基の GPU で支える高コスパな MiniMax H3 動画生成：<strong>768P は 1 秒あたり 0.01 元から、1080P は 0.016 元から</strong>。最長 30 秒の動画出力、<strong>OpenAI互換API</strong>、<strong>ComfyUI</strong> に対応し、ローカル構築より低コストで利用できます。</p>
       <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Revericの専用リンクから登録</a>すると、ボーナスクレジットと限定特典を受け取れます。</p>
       <p align="left">
-        公式サイト：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
-        ドキュメント：<a href="https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create">H3 動画APIドキュメント</a>
+        公式サイト：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a>
       </p>
     </td>
     <td width="33.3%" align="center" valign="top">

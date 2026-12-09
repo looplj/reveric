@@ -93,8 +93,8 @@ void main() {
     expect((await rootBundle.load(asset!)).lengthInBytes, greaterThan(0));
     expect(providerChannelUrls['bach'], 'https://www.bach.art/api/keys');
     expect(
-      providerTypePickerTypes().skipWhile((type) => type != 'metaso').take(2),
-      ['metaso', 'bach'],
+      providerTypePickerTypes().skipWhile((type) => type != 'metaso').take(3),
+      ['metaso', 'compshare', 'bach'],
     );
     final ordered = AiSettings.mergeWithRequiredProviders([
       aiProviderBuiltinById('bach')!,
@@ -763,11 +763,15 @@ void main() {
           await tester.enterText(search, '');
           await tester.pump();
           expect(find.text('DeepSeek'), findsOneWidget);
+          expect(find.text('MiniMax H3 from ¥0.01/s'), findsOneWidget);
           if (mobile) {
             await tester.tap(find.text('METASO'));
             await tester.pumpAndSettle();
           }
           expect(find.byType(ProviderConfigPanel), findsOneWidget);
+          expect(find.text('0.01'), findsOneWidget);
+          expect(find.text('0.016'), findsOneWidget);
+          expect(find.text('1080P'), findsOneWidget);
           expect(find.byType(ProviderLogo), findsWidgets);
           expect(
             find.descendant(

@@ -52,11 +52,10 @@ Thanks to the teams below for supporting Reveric.
         <br/>
         <strong>METASO · MiniMax H3 API</strong>
       </a>
-      <p align="left">Generate video with MiniMax H3 for <strong>CNY 0.09/s at 768P or CNY 0.15/s at 2K</strong>. METASO supports clips up to 30 seconds, native 2K, and synced audio. Use the <strong>OpenAI-compatible API</strong> or <strong>ComfyUI</strong> without deploying a GPU.</p>
+      <p align="left">Cost-effective MiniMax H3 video generation backed by 8,000 GPUs: <strong>768P from CNY 0.01/s and 1080P from CNY 0.016/s</strong>. Supports direct 30-second video generation, an <strong>OpenAI-compatible API</strong>, and <strong>ComfyUI</strong> at a lower cost than self-hosting.</p>
       <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Sign up through the Reveric referral link</a> for bonus credits and exclusive offers.</p>
       <p align="left">
-        Website: <a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
-        Docs: <a href="https://platform.minimaxi.com/docs/api-reference/video-generation-v2-create">H3 Video API Documentation</a>
+        Website: <a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a>
       </p>
     </td>
     <td width="33.3%" align="center" valign="top">

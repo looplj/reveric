@@ -22,9 +22,9 @@ import '../../../theme/theme.dart';
 import '../provider_overview.dart';
 import 'registry.dart';
 
-// 标准通道 15 秒及以内的单价（元/秒），以秘塔官网为准。
-const _hdPrice = '0.09';
-const _twoKPrice = '0.15';
+// 最低参考单价（元/秒），以秘塔官网为准。
+const _hdPrice = '0.01';
+const _fhdPrice = '0.016';
 
 const metasoShowcase = ProviderShowcase(
   card: _buildCard,
@@ -127,7 +127,7 @@ class _MetasoCard extends StatelessWidget {
                     ),
                     const SizedBox(height: RevericSpacing.xxs),
                     Text(
-                      '480P / 768P',
+                      '480P / 768P / 1080P',
                       style: typo.uiTiny.copyWith(color: colors.textMuted),
                     ),
                   ],
@@ -142,9 +142,9 @@ class _MetasoCard extends StatelessWidget {
                   price: _hdPrice,
                 ),
                 second: _Price(
-                  resolution: '2K',
-                  label: context.t(LocaleKeys.providerMetasoNative2k),
-                  price: _twoKPrice,
+                  resolution: '1080P',
+                  label: context.t(LocaleKeys.providerMetasoFullHd),
+                  price: _fhdPrice,
                 ),
               ),
               divider,

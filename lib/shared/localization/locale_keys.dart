@@ -4035,7 +4035,7 @@ abstract final class LocaleKeys {
   static const providerMetasoSeconds = 'provider.metaso_seconds';
   static const providerMetasoPriceUnit = 'provider.metaso_price_unit';
   static const providerMetasoHd = 'provider.metaso_hd';
-  static const providerMetasoNative2k = 'provider.metaso_native_2k';
+  static const providerMetasoFullHd = 'provider.metaso_full_hd';
   static const providerMetasoResolutionTitle =
       'provider.metaso_resolution_title';
   static const providerMetasoResolutionDescription =
