@@ -45,6 +45,7 @@ import '../features/library/resume.dart';
 import '../features/library/shelf_options_sheet.dart';
 import '../features/screenplay/library_meta.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/widgets/novel/screenplay_kind_mark.dart';
@@ -122,7 +123,7 @@ class MobileLibraryPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final novelsAsync = ref.watch(novelsProvider);
+    final novelsAsync = ref.watch(novelsProvider(localSource));
 
     final searchController = useTextEditingController();
     final searchValue = useValueListenable(searchController);
@@ -194,6 +195,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       final filePath = file.path;
 
       final actions = ref.read(novelActionsProvider);
+      final queries = ref.read(novelQueriesProvider(localSource));
       final importService = NovelImportService(actions: actions);
       final messenger = ScaffoldMessenger.of(context);
       final NovelImportResult? importResult;
@@ -267,7 +269,7 @@ class MobileLibraryPage extends HookConsumerWidget {
         ),
       );
 
-      final novel = await actions.getNovel(importResult.novelId);
+      final novel = await queries.getWork(localWorkRef(importResult.novelId));
       if (!context.mounted || novel == null) {
         return;
       }
@@ -296,13 +298,14 @@ class MobileLibraryPage extends HookConsumerWidget {
       }
       final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
       final actions = ref.read(novelActionsProvider);
+      final queries = ref.read(novelQueriesProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
       try {
         final id = await actions.createQuickStartNovel(
           untitledTitle: context.t(LocaleKeys.libraryUntitledNovel),
         );
-        final created = await actions.getNovel(id);
+        final created = await queries.getWork(localWorkRef(id));
         if (!context.mounted) {
           return;
         }
@@ -341,6 +344,7 @@ class MobileLibraryPage extends HookConsumerWidget {
         return;
       }
       final actions = ref.read(novelActionsProvider);
+      final queries = ref.read(novelQueriesProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
       final kickoffTitle = context.t(LocaleKeys.libraryImportScreenplay);
@@ -353,7 +357,7 @@ class MobileLibraryPage extends HookConsumerWidget {
           title: title,
           sourceContent: request.source.content,
         );
-        final created = await actions.getNovel(id);
+        final created = await queries.getWork(localWorkRef(id));
         if (!context.mounted) {
           return;
         }

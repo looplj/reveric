@@ -335,8 +335,94 @@ final class ImageBatchSlotsFamily extends $Family
   String toString() => r'imageBatchSlotsProvider';
 }
 
+/// 作品读取的唯一装配点；测试和其他来源替换这一处。
+
+@ProviderFor(novelQueries)
+final novelQueriesProvider = NovelQueriesFamily._();
+
+/// 作品读取的唯一装配点；测试和其他来源替换这一处。
+
+final class NovelQueriesProvider
+    extends $FunctionalProvider<NovelQueries, NovelQueries, NovelQueries>
+    with $Provider<NovelQueries> {
+  /// 作品读取的唯一装配点；测试和其他来源替换这一处。
+  NovelQueriesProvider._({
+    required NovelQueriesFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'novelQueriesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$novelQueriesHash();
+
+  @override
+  String toString() {
+    return r'novelQueriesProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<NovelQueries> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  NovelQueries create(Ref ref) {
+    final argument = this.argument as SourceRef;
+    return novelQueries(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(NovelQueries value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<NovelQueries>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelQueriesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$novelQueriesHash() => r'459077eaef4030bf1238c5a7b2548c879de04df8';
+
+/// 作品读取的唯一装配点；测试和其他来源替换这一处。
+
+final class NovelQueriesFamily extends $Family
+    with $FunctionalFamilyOverride<NovelQueries, SourceRef> {
+  NovelQueriesFamily._()
+    : super(
+        retry: null,
+        name: r'novelQueriesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// 作品读取的唯一装配点；测试和其他来源替换这一处。
+
+  NovelQueriesProvider call(SourceRef source) =>
+      NovelQueriesProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'novelQueriesProvider';
+}
+
 @ProviderFor(novels)
-final novelsProvider = NovelsProvider._();
+final novelsProvider = NovelsFamily._();
 
 final class NovelsProvider
     extends
@@ -346,19 +432,26 @@ final class NovelsProvider
           Stream<List<Novel>>
         >
     with $FutureModifier<List<Novel>>, $StreamProvider<List<Novel>> {
-  NovelsProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'novelsProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
+  NovelsProvider._({
+    required NovelsFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'novelsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
 
   @override
   String debugGetCreateSourceHash() => _$novelsHash();
+
+  @override
+  String toString() {
+    return r'novelsProvider'
+        ''
+        '($argument)';
+  }
 
   @$internal
   @override
@@ -368,11 +461,40 @@ final class NovelsProvider
 
   @override
   Stream<List<Novel>> create(Ref ref) {
-    return novels(ref);
+    final argument = this.argument as SourceRef;
+    return novels(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
   }
 }
 
-String _$novelsHash() => r'836d37d1c2e466f470badb39df794e810ddd8b9b';
+String _$novelsHash() => r'efedfcacbca567679d246c129a78f9afa5bd96a5';
+
+final class NovelsFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<List<Novel>>, SourceRef> {
+  NovelsFamily._()
+    : super(
+        retry: null,
+        name: r'novelsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  NovelsProvider call(SourceRef source) =>
+      NovelsProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'novelsProvider';
+}
 
 /// 回收站中的作品。
 
@@ -426,7 +548,7 @@ final class NovelProvider
     with $FutureModifier<Novel?>, $StreamProvider<Novel?> {
   NovelProvider._({
     required NovelFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'novelProvider',
@@ -452,7 +574,7 @@ final class NovelProvider
 
   @override
   Stream<Novel?> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return novel(ref, argument);
   }
 
@@ -467,10 +589,10 @@ final class NovelProvider
   }
 }
 
-String _$novelHash() => r'56507444887f4dabb1ba39d6e90f14dff8680c5b';
+String _$novelHash() => r'c3b8297e8b3188948b92c9156ad5610d42464a90';
 
 final class NovelFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<Novel?>, String> {
+    with $FunctionalFamilyOverride<Stream<Novel?>, WorkRef> {
   NovelFamily._()
     : super(
         retry: null,
@@ -480,8 +602,8 @@ final class NovelFamily extends $Family
         isAutoDispose: true,
       );
 
-  NovelProvider call(String novelId) =>
-      NovelProvider._(argument: novelId, from: this);
+  NovelProvider call(WorkRef work) =>
+      NovelProvider._(argument: work, from: this);
 
   @override
   String toString() => r'novelProvider';
@@ -1875,7 +1997,7 @@ final class WorkingFieldReviewsProvider
 }
 
 String _$workingFieldReviewsHash() =>
-    r'3b138ad3a16aaa1ccc398bed0765abe94823c98b';
+    r'aa6b3fea64fb03965a5c1abd66edadae1bf8b9af';
 
 /// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
 

@@ -20,6 +20,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../features/council/page.dart';
@@ -315,7 +316,8 @@ class _ModeCard extends ConsumerWidget {
 
 /// 当前可用于聊天的作品（有内容库），按最近更新排序。
 List<Novel> assistantActiveNovels(WidgetRef ref) {
-  final novels = ref.read(novelsProvider).asData?.value ?? const <Novel>[];
+  final novels =
+      ref.read(novelsProvider(localSource)).asData?.value ?? const <Novel>[];
   final usable = novels.shelfVisible.where((n) => n.hasContentDatabase).toList()
     ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   return usable;

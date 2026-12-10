@@ -44,6 +44,7 @@ import '../../shared/logger/app_logger.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/models/content_status.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/agent_rule_providers.dart';
 import '../../shared/providers/cover_studio_providers.dart';
 import '../../shared/providers/novel_providers.dart';
@@ -137,7 +138,8 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
   Widget build(BuildContext context) {
     // 监听 novelProvider 取最新作品信息，编辑页保存后概览即时刷新；流未就绪时回退到传入值。
     final novel =
-        ref.watch(novelProvider(widget.novel.id)).asData?.value ?? widget.novel;
+        ref.watch(novelProvider(localWorkRef(widget.novel.id))).asData?.value ??
+        widget.novel;
     final chapters =
         ref.watch(chapterTreeProvider(widget.databasePath)).asData?.value ??
         const <Chapter>[];

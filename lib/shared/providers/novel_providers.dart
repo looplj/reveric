@@ -17,9 +17,11 @@ import '../database/app_database.dart';
 import '../database/novel_content_database.dart';
 import '../models/ai_session_mode.dart';
 import '../models/outline.dart';
+import '../models/work_ref.dart';
 import '../services/ai/session_persistence.dart';
 import '../services/novel_content.dart';
 import '../services/novel_actions.dart';
+import '../services/novel_queries.dart';
 import '../services/novel_export.dart';
 import '../services/image_library_service.dart';
 import '../services/working_overlay.dart';
@@ -74,10 +76,18 @@ Stream<List<ImageBatchSlotRow>> imageBatchSlots(Ref ref, String batchId) {
   return ref.watch(appDatabaseProvider).imageAssetDao.watchSlots(batchId);
 }
 
+/// 作品读取的唯一装配点；测试和其他来源替换这一处。
 @riverpod
-Stream<List<Novel>> novels(Ref ref) {
-  final database = ref.watch(appDatabaseProvider);
-  return database.novelDao.watchAll();
+NovelQueries novelQueries(Ref ref, SourceRef source) {
+  if (source != localSource) {
+    throw StateError('workspace.source_unavailable');
+  }
+  return LocalNovelQueries(ref.watch(appDatabaseProvider));
+}
+
+@riverpod
+Stream<List<Novel>> novels(Ref ref, SourceRef source) {
+  return ref.watch(novelQueriesProvider(source)).watchWorks(source);
 }
 
 /// 回收站中的作品。
@@ -88,9 +98,8 @@ Stream<List<Novel>> deletedNovels(Ref ref) {
 }
 
 @riverpod
-Stream<Novel?> novel(Ref ref, String novelId) {
-  final database = ref.watch(appDatabaseProvider);
-  return database.novelDao.watch(novelId);
+Stream<Novel?> novel(Ref ref, WorkRef work) {
+  return ref.watch(novelQueriesProvider(work.source)).watchWork(work);
 }
 
 @riverpod
@@ -308,7 +317,7 @@ Stream<List<WorkingFieldReview>> workingFieldReviews(
           .map((row) => row.resourceId)
           .nonNulls
           .toSet()) {
-    ref.watch(novelProvider(novelId));
+    ref.watch(novelProvider(localWorkRef(novelId)));
   }
   return db
       .customSelect('SELECT 1', readsFrom: tables)

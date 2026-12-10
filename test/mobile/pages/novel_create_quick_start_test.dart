@@ -17,6 +17,7 @@ import 'package:reveric/mobile/pages/novel_create_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/dictionary_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -38,7 +39,9 @@ void main() {
       overrides: [
         novelCategoriesProvider.overrideWith((ref) async => const <String>[]),
         novelTagsProvider.overrideWith((ref) async => const <String>[]),
-        novelsProvider.overrideWith((ref) => Stream.value(const <Novel>[])),
+        novelsProvider(
+          localSource,
+        ).overrideWith((ref) => Stream.value(const <Novel>[])),
       ],
       child: EasyLocalization(
         supportedLocales: const [Locale('en')],

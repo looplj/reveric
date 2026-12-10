@@ -16,6 +16,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/queued_chat_message.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../widgets/desktop_window_frame.dart';
@@ -44,7 +45,7 @@ class WorkspaceEditorPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return ref
-        .watch(novelProvider(novelId))
+        .watch(novelProvider(localWorkRef(novelId)))
         .when(
           data: (novel) {
             if (novel == null) {

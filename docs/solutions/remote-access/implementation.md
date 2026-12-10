@@ -4,7 +4,7 @@
 
 本方案跨访问端、被访问端、两种 Relay 和多个业务视图，涉及 8 个以上文件和多个独立服务。下面列出新增路径；现有文件保持原路径，不为移植功能顺手重组目录。
 
-实施前先完成 [P0 业务切片 PoC](application-decoupling.md#p0业务切片-poc) 与独立的[应用架构解耦](application-decoupling.md)。P0 的保留与丢弃范围，以及 T0 的目标结构、分批方式、画布示例和完成标准都在该文档。本篇只记录远程实现的具体落点：下文涉及从本机代码抽取契约的工作归 T0，后续远程任务直接在这些契约上接入，不另建一套接口或运行态。
+远程实施以[应用架构解耦](application-decoupling.md)的迁移进度为前提：某个模块达到 T0 完成标准后，依赖它的远程任务才开始；[P0 业务切片 PoC](application-decoupling.md#p0业务切片-poc) 在作品和会话迁移后进行。P0 的保留与丢弃范围，以及 T0 的目标结构、身份与作品、会话模型、分批方式、画布示例和完成标准都在该文档。本篇只记录远程实现的具体落点：下文涉及从本机代码抽取契约的工作归 T0，后续远程任务直接在这些契约上接入，不另建一套接口或运行态。
 
 ## 新增 `lib/shared/services/remote_access/`
 
@@ -14,8 +14,8 @@
 - `lan.dart`、`relay.dart`、`secure_channel.dart`：局域网监听、发现与 PeerOpen 建链，Relay 注册与加入，Noise 握手与加密分片。
 - `host.dart`、`client.dart`：Host 方法分发与 Client 请求关联；只做协议到业务契约的转接，不放业务逻辑。
 - `descriptors.dart`、`codecs/`：查询、命令和事件的类型化描述注册，以及按业务模块划分的编解码器（如 `codecs/canvas.dart`），负责业务快照与 Protobuf 的双向转换和字段白名单；P0 期间提供 JSON 实现，正式实现换为 Protobuf，接口不变。
-- `subscriptions.dart`：Client 订阅表与 Host 订阅分发，按描述通用处理替换快照订阅；会话增量的水位逻辑放在 `session_commands.dart` 侧。业务快照由业务模块维护，远程模块不另造模型。
-- `session_commands.dart`：命令回执、租约及共享会话接收编排，调用既有执行链。
+- `subscriptions.dart`：Client 订阅表与 Host 订阅分发，按描述通用处理替换快照订阅；会话增量的水位逻辑随会话的远程订阅单独实现，不放进通用订阅表。业务快照由业务模块维护，远程模块不另造模型。
+- `command_receipts.dart`：远程命令回执、去重与租约，调用 T0 的 `SessionCommands`，不另建执行链。
 - `resources.dart`、`media_proxy.dart`：资源与视频的版本化范围读取、loopback 标准 HTTP 播放适配与缓存释放。
 - `input_upload.dart`：输入附件的暂存、块校验、提交与会话归属，复用正常会话文件落盘流程。
 
@@ -29,7 +29,7 @@
 
 ## `lib/shared/services/ai/chat_session_controller.dart` 与 `lib/shared/providers/ai_providers.dart`
 
-T0 提取原子接收结果，统一单槽队列权威状态，增加服务生命周期的 host/store 适配。T05 接入远程命令身份、租约与回执；本机与远程入口共用 T0 的会话命令入口，保持既有的停止、上下文和模型规则。`ChatTurnRunner` 的正常 AskUser 继续生效。
+T0 新增 `lib/shared/models/work_ref.dart`（身份类型）、`lib/shared/services/ai/session_commands.dart`（`SessionCommands` 与本机实现）和 `session_input.dart`（输入冻结），提取原子接收结果，把单槽队列的权威状态收进 `AiChatRuntime`，增加服务生命周期的 `ChatHost` 适配。T05 在 `remote_access/command_receipts.dart` 接入远程命令身份、租约与回执；本机与远程入口共用 T0 的会话命令入口，保持既有的停止、上下文和模型规则。`ChatTurnRunner` 的正常 AskUser 继续生效。
 
 ## `lib/shared/agent/tool_approval.dart` 与 `lib/shared/services/ai/pending_ask_user.dart`
 

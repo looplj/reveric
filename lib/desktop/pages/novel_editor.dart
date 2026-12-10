@@ -174,6 +174,7 @@ import '../../shared/providers/map_agent_providers.dart';
 import '../../shared/models/map_agent.dart';
 import '../../shared/providers/maps_providers.dart'
     show mapsProvider, locationsProvider;
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_workspace_state_provider.dart';
 import '../../shared/providers/settings_providers.dart';
@@ -299,7 +300,7 @@ class NovelEditorPage extends HookConsumerWidget {
         ref.watch(novelEditorPaneLayoutProvider).asData?.value ??
         NovelEditorPaneLayout.defaults;
     final draggingPaneLayout = useState<NovelEditorPaneLayout?>(null);
-    final novelAsync = ref.watch(novelProvider(novelId));
+    final novelAsync = ref.watch(novelProvider(localWorkRef(novelId)));
     final workspaceStateProvider = novelWorkspaceStateControllerProvider(
       novelId,
     );

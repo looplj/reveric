@@ -2,13 +2,13 @@
 
 本文设计整个应用的业务访问方式：保留 Riverpod，逐步拆开界面、业务执行和本机存储之间的直接依赖，让同一个业务界面可以接不同的数据来源。远程访问是第一个用上它的场景，但本机功能、无界面任务和测试同样受益。
 
-远程访问把这项工程记为 T0，任务状态统一在[远程访问实施任务](README.md#实施任务)维护。T0 之前先做 [P0 业务切片 PoC](#p0业务切片-poc)，用最小的传输验证这套设计。T0 分批交付，每批本机功能都可用，全部验收后才开始依赖业务契约的远程任务；连接、加密和 Relay 不依赖业务模型，可以与 T0 并行开发。本文不逐个列举全仓入口，也不要求一次重写全部代码。
+远程访问把这项工程记为 T0，任务状态统一在[远程访问实施任务](README.md#实施任务)维护。T0 先定下[身份模型](#身份来源与能力)和[会话模型](#会话模型)，再按[迁移顺序](#分批方式)逐个模块渐进改造，不做一次性改造：每一步单独合入，合入后本机功能照常可用；某个模块达到[完成标准](#t0-完成标准)后，依赖它的远程任务就可以开始。[P0 业务切片 PoC](#p0业务切片-poc) 在作品和会话迁移完成后，用最小的传输验证这套设计。连接、加密和 Relay 不依赖业务模型，可以与 T0 并行开发，当前阶段暂不实施。本文不逐个列举全仓入口，也不要求一次重写全部代码。
 
 ## 目标与范围
 
 成功标准有三条：业务界面只依赖业务身份、数据和动作契约，换数据来源时不用重写界面和业务规则；业务执行不需要打开对应页面；每份已提交内容和运行状态只有一个权威持有者。
 
-改造范围是远程 MVP 会展示或控制的全部业务模块，即[平台展示差距](views-and-media.md#平台展示差距)和[业务协议](protocol.md)涉及的作品、内容、画布、会话、制片、剪辑、导演、插件与资源，包括这些模块在桌面、移动端、Agent、后台任务和 IM 中的读写路径。远程 MVP 一次性交付，范围内的模块不拆成部分交付。
+改造范围是远程 MVP 会展示或控制的全部业务模块，即[平台展示差距](views-and-media.md#平台展示差距)和[业务协议](protocol.md)涉及的作品、内容、画布、会话、制片、剪辑、导演、插件与资源，包括这些模块在桌面、移动端、Agent、后台任务和 IM 中的读写路径。范围内的模块逐个迁移，不要求一次改完；远程 MVP 对用户仍然整体开放，入口在整体验收前保持关闭，见[实施任务](README.md#实施任务)。
 
 不在范围内的：
 
@@ -23,14 +23,15 @@
 ## 目标结构
 
 ```text
-桌面 / 移动 Page 与 shell
-          |
-业务 region：展示 Provider、局部编辑态、用户动作
-          |
-按业务模块定义的访问契约
-  查询与订阅 | 命令 | 运行状态 | 资源
-          |
-按来源装配实现
+桌面 / 移动 Page 与 shell          Agent / MCP / RemoteBridge / 后台任务
+          |                                         |
+业务 region：展示 Provider、局部编辑态、用户动作       |
+          └────────────────────┬────────────────────┘
+                               ▼
+                   按业务模块定义的访问契约
+             查询与订阅 | 命令 | 运行状态 | 资源
+                               |
+                         按来源装配实现
   ├─ 本机实现 ─→ 业务 Service / Orchestrator / Runtime
   |                         |
   |                      DAO / 文件 / 模型与工具
@@ -59,6 +60,36 @@ Page/shell 继续只组合区域、管理页面生命周期。Region 可以用 R
 
 已有 Service 能直接实现契约的就直接实现；只有确实要做存储或传输映射时才加适配器。不给每个 Service 配一层纯转发的类，也不用 `ServiceImpl` 命名。
 
+### 本机实现的依赖约束
+
+展开总图中的「本机实现」分支，从消费方到底层存储是四层单向结构，读写两条通道平行向下、互不横穿（Riverpod Provider 负责装配各层实例与窄回调，本身不构成独立业务层）：
+
+```text
+消费方（UI Region / Agent / MCP / RemoteBridge / 跨模块 Orchestrator）
+            │                                 │
+            ▼                                 ▼
+应用契约：*Queries（读）                    *Commands（写）       ← 同层并列，互不依赖
+            │                                 │
+            ▼                                 ▼
+本机实现：Local*Queries                    Local*Commands
+            │                                 │
+            │                                 ▼
+            │                      *WriteService / 领域 Service ◄─ 只读窄回调（由装配层绑定）
+            │                                 │
+            ▼                                 ▼
+存储层：  DAO / AppDatabase / NovelContentDatabase / 文件
+```
+
+> 已有 Service 能直接满足契约时，可省去薄的 `Local*` 适配层，直接 `implements` 对应契约。
+
+后续所有模块重构统一遵守五条约束：
+
+1. **可实现契约，但内部不消费契约。** 沿用上文约定，已有 Service 可以直接 `implements` 对应契约，也可由薄适配器包装；但**本机写服务与底层领域服务内部不得去调用 `*Queries` / `*Commands`**，也不把 `SourceRef` 校验或只读门控下沉到底层服务。
+2. **写契约不依赖读契约。** `Local*Commands` 不得注入 `*Queries` 做“先查整行对象、再传给写服务”。写服务按对象 ID 收参，在写服务内部（必要时于同一数据库事务内）直接读 DAO，避免同层横向耦合和事务外读快照（TOCTOU）。业务校验以事务内的读取为准；事务外可以先查一次以便尽早报错，但不作为正确性依据。事务外已产生、无法随事务回滚的副作用（如已导入的图片资产），在后续校验或写入失败时不要求回收：只要没有业务记录引用它、不改变业务结果，就作为游离数据留给统一的数据清理。
+3. **写服务只做写，不对外暴露读接口。** 写服务内部直接调 DAO 做查重、状态校验或 read-modify-write 属于持久化实现细节；但不得为了方便其他服务向外暴露 `getXxx` / `findXxx` 充当 DAO 代理。
+4. **跨模块协作不直接读其他模块的 DAO。** 跨模块消费与编排（如页面、Agent、跨模块 Orchestrator）通过稳定 ID、公开查询或资源引用协作；单个本机领域服务需要读取另一库的只读元数据时（如 `WorkingOverlayService` 读作品字段、`StoryboardService` 读 `contentKind`），不反向调用 `*Queries`，也不直接注入另一模块的写权限 DAO 或整个主库，而是通过窄只读函数参数声明需求（如 `Future<Novel?> Function(String novelId) readNovel`、`Future<String> Function() resolveContentKind`），由装配层绑定只读实现。注入的依赖（服务与只读回调）一律必填、非空，不用 `null` 表示“不需要”或“不可用”：漏绑在编译期暴露，而不是运行时静默返回空结果。派生实例的方法（如 `forNovel`）原样传递全部依赖；确实用不到某项依赖的调用方也要显式传入实现。
+5. **更新按字段部分更新。** 更新类命令和写服务只收对象 ID 加要改的字段，字段参数统一用 `Optional<T>`（`lib/shared/models/optional.dart`），默认 `const Optional.absent()`：`absent` 表示未提供、不写这一列，`present(value)` 表示写入新值；可空列用 `Optional<T?>`，`present(null)` 表示置空；不可空列用非空的 `T`，编译期就无法传入 `null`。不再用 `null` 兼表“未提供”。依赖当前行的业务规则（如查重、字段联动）由写服务在事务内读当前行判断，调用方不先读整行补齐再整体覆盖，否则会把并发修改写回旧值。`Optional` 只出现在契约和写服务参数里，到 DAO 再转成 Drift 的 `Value`，契约不暴露 `Value` 或 companion。
+
 ### 模型不为分层而分层
 
 要解耦的是数据的访问方式，不是数据类型。Drift 生成的数据类是不可变值对象，不持有数据库引用，构造函数公开，手机端不打开数据库也能创建。所以它们可以直接作为契约的读模型，比如画布快照直接包含 `CanvasNode`、`CanvasEdge`。
@@ -72,7 +103,7 @@ Page/shell 继续只组合区域、管理页面生命周期。Region 可以用 R
 
 要不要另建模型看字段，不看层级：行里有非空的本机绝对路径、秘密，或其他在访问端无法合法赋值的字段时，才为该实体建展示模型，路径改成资源引用。可空的持久化字段（如 `deletedAt`）不算理由，活动查询不返回软删除数据就行。命令参数仍由业务模块定义为强类型记录，不直接接收 companion。
 
-查询按用例返回需要的数据。关系图可以直接读聚合投影，不必让手机模拟多次本机表查询。
+查询按用例返回需要的数据。关系图可以直接读聚合投影，不必让手机模拟多次本机表查询。只有必须同时一致的数据才放进同一个快照；用 `combineLatest` 拼起来的两路流不算同一事务读取。
 
 ### 远程在哪里转换
 
@@ -97,8 +128,6 @@ final class QueryDescriptor<Req, Snapshot> {
 
 编解码器同时负责字段白名单：Host encode 时只写入允许出网的字段，Client decode 时用协议里的值构造回原类型。每对编解码器都用往返夹具验证，Protobuf 生成的类型不出远程模块。注册了描述不等于进入远程白名单，Host 授权另外判断。
 
-模块之间通过稳定 ID、公开查询或资源引用协作，不直接读其他模块的 DAO。只有必须同时一致的数据才放进同一个快照；用 `combineLatest` 拼起来的两路流不算同一事务读取。
-
 ## 身份、来源与能力
 
 业务对象用“来源 + 作品 + 对象”定位。来源是稳定的逻辑身份，不是连接、URL 或数据库路径，重连不会产生新的来源。T0 只用一个明确的本机来源身份，远端来源以后由设备配对层映射，现在不提前引入密钥或设备注册表。
@@ -106,17 +135,165 @@ final class QueryDescriptor<Req, Snapshot> {
 身份分两级，分别对应全局应用库和每部作品的内容库：
 
 ```dart
-typedef SourceRef = ({String sourceId});               // 设备级：作品列表、可选模型、技能、Agent 配置
-typedef WorkRef = ({SourceRef source, String workId}); // 作品级：作品内容库中的对象
+typedef SourceRef = ({String sourceId});                 // 设备级：作品列表、可选模型、技能、Agent 配置
+const SourceRef localSource = (sourceId: 'local');       // T0 期间唯一的来源
+typedef WorkRef = ({SourceRef source, String workId});   // 作品级：作品内容库中的对象
+typedef SessionRef = ({WorkRef work, String sessionId});  // 第 2 批会话迁移时加入
+typedef ChapterRef = ({WorkRef work, String chapterId});  // 第 3 批章节读取迁移时加入
+// 其他对象在所属模块迁移时按同一形状补充，例如 CanvasRef = ({WorkRef work, String canvasId})
 ```
 
-设备级查询按 `SourceRef` 装配，作品级查询按 `WorkRef` 装配。本机装配把 `WorkRef` 解析成现有的作品内容库路径。现在以 `databasePath` 作为 family key（Riverpod provider family 的参数）的 Provider，迁移时改用完整业务身份作 key，路径只留在装配处。
+这组类型集中定义在 `lib/shared/models/work_ref.dart`，后续模块的对象引用也加在这里，不散落到各模块的查询文件中。对象引用一律由 `WorkRef` 加该对象自己的 ID 组成，不用无类型的通用 ID。Ref 是可比较的值，不携带路径、数据库实例、连接或 URL。
+
+设备级查询按 `SourceRef` 装配，作品级查询按 `WorkRef` 装配。本机装配把 `WorkRef` 解析成现有的作品内容库路径：页面内沿用已有的内容库 Provider，不打开页面的执行复用 `CrossWorkResolver`（`lib/shared/services/ai/tools_cross_work.dart`）的作品解析与租约，本地 MCP 服务的 `McpWorkAccess` 已按这种方式访问作品，不另写一套解析。现在以 `databasePath` 作为 family key（Riverpod provider family 的参数）的 Provider，迁移时改用完整业务身份作 key，路径只留在装配处。
+
+迁移期间两种入口会同时存在，按以下规则处理：
+
+- 新增的契约和 Provider 一律以 Ref 为参数；未迁移模块的 `databasePath` 入口保持原样。
+- 迁移某个模块时，在同一步把它的 family key 改为 Ref 并删除旧入口，不让新旧两套入口长期并存。
+- 新代码用到未迁移的模块时，直接调用其现有入口，不顺带迁移该模块。
 
 Provider family、页面状态、草稿和资源缓存都按完整业务身份隔离。只用 `canvasId` 或 `sessionId` 作缓存键会在不同来源之间串数据；请求执行中也不能靠全局的“当前设备”重新解析目标。动作在提交时固定来源和上下文，切页之后返回的结果仍归原目标。
 
 来源只在装配处选择。业务 Provider 里不写 `if (remote)`，Widget 不判断电脑路径存不存在。可选能力用类型化的能力集合表达，比如内容编辑、会话控制、资源读取；“暂时断线”和“永久没有这个能力”分开表达。
 
 界面按能力关闭不支持的动作，执行时仍重新校验。远程只读来源不提供内容编辑命令，但提供发送指令、停止、审批等控制命令；Agent 在被访问端按原有权限完成业务写入。抽出了本机命令接口，不代表要把全部方法开放到网络上。
+
+## 作品模块
+
+作品模块第一个迁移。它的读取是设备级的单表查询，用户写操作也已集中在一个 Service 里，不涉及运行态和编辑屏障，改动面小；`WorkRef` 也从这里产生，后续模块都以它为起点。
+
+### 现状
+
+以下核对于 2026-12-11，代码基线 `c8facfe2`：
+
+- 已完成：`SourceRef` / `WorkRef`、`NovelQueries`、`NovelCommands`、`novelsProvider(SourceRef)`、`novelProvider(WorkRef)` 已落地，写服务已改名为 `NovelWriteService`，页面与 AI 工具的作品读取已切到 `NovelQueries`。
+- 尚待收口（按本节契约与规则完成第 1 批收尾）：`LocalNovelCommands` 仍注入 `NovelQueries` 做 `_resolve`；`NovelWriteService` 的 `deleteNovel` / `updateNovel` 仍接收整行 `Novel` 并对外保留 `getNovel`；`createCanvas` 与 `RemoteBridge` 的 `createNovel` / `editNovel` 尚未并入 `NovelCommands`。
+- 留待后续批次：`Novel` 行里的 `contentDatabasePath` 仍有约 40 处调用方读取路径再打开内容模块 Provider，随各自内容模块迁移时收口；回收站继续读 `deletedNovelsProvider`。
+
+### 契约
+
+```dart
+abstract interface class NovelQueries {
+  /// 活动作品，含草稿；书架与草稿箱的筛选和排序仍由调用方完成。
+  Stream<List<Novel>> watchWorks(SourceRef source);
+  Stream<Novel?> watchWork(WorkRef work);
+  Future<Novel?> getWork(WorkRef work);
+  Future<Novel?> findWorkByTitle(SourceRef source, String title);
+}
+
+/// 只收用户或外部入口发起的作品级写命令。
+abstract interface class NovelCommands {
+  Future<String> createNovel(...);
+  Future<String> createQuickStartNovel({required String untitledTitle});
+  Future<String> createCanvas({required String defaultTitle});
+  Future<void> clearNovelDraft(WorkRef work);
+  Future<void> deleteNovel(WorkRef work);
+  Future<void> updateNovelStatus({required WorkRef work, required String status});
+  Future<void> updateNovel({
+    required WorkRef work,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
+    Optional<String> authorName = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<List<String>> tags = const Optional.absent(),
+    Optional<String> type = const Optional.absent(),
+    Optional<String?> sourceNovelId = const Optional.absent(),
+    Optional<NovelCoverInput?> cover = const Optional.absent(),
+  });
+}
+
+/// 封面替换来源；`cover` 为 `present(null)` 时移除封面。
+sealed class NovelCoverInput {}
+final class NovelCoverFile extends NovelCoverInput { NovelCoverFile(this.sourcePath); final String sourcePath; }
+final class NovelCoverAsset extends NovelCoverInput { NovelCoverAsset(this.assetId); final String assetId; }
+```
+
+`novelsProvider` 改为以 `SourceRef` 为 key 的 family，`novelProvider` 改为以 `WorkRef` 为 key 的 family，调用处在同一步全部改完，不留旧入口。本机查询直接包装 `NovelDao` 现有的查询；本机命令 `LocalNovelCommands` 只依赖 `NovelWriteService`（不依赖 `NovelQueries`），校验 `WorkRef.source` 为本机后将 `work.workId` 转发给 `NovelWriteService`。`novelCommandsProvider(source)` 对非本机来源直接报只读错误，远程来源没有作品写入实现。
+
+`NovelWriteService` 的写方法统一按 `novelId` 收参并在内部读 DAO：`deleteNovel(String novelId)` 返回 `Future<bool>`（存在则关库软删返回 `true`，不存在返回 `false`；`LocalNovelCommands` 拿到 `false` 时抛 `StateError('workspace.work_unavailable')`，导入失败回滚直接调用即可幂等收尾）；`updateNovel({required String novelId, ...})` 按[约束 5](#本机实现的依赖约束) 部分更新，字段参数与 `NovelCommands.updateNovel` 相同，取代现在的 `removeCover`、`coverSourcePath`、`coverAssetId` 和 `updateSourceNovel` 标志。封面文件导入在事务外完成；之后在 `_database.transaction` 内读当前行，记录不存在时抛 `StateError('workspace.work_unavailable')`，书架作品的标题查重以这次读取为准。事务内校验失败时，已导入的封面资产不回收，按约束 2 留给统一清理。`NovelDao.updateDetails` 同步改为只写传入的列。`updateNovelMetadata` 本来就是部分更新，参数同步改为 `Optional`。
+
+### 规则
+
+- **同一批，分步提交。** 先合入读取（`NovelQueries` 与两个 Provider，以及页面按 ID、按标题查作品的调用方），再合入 `NovelCommands`，再收口写服务参数与残留入口；每步单独可运行。
+- **写入接口防的是写错来源。** 远程 MVP 中人对作品只读，`NovelCommands` 不提供远程写入；它的作用是让复用到远程来源的页面在入口处被拒绝，而不是悄悄写进本机数据库。所以必须在 T08 复用页面之前完成。
+- **明确 `NovelCommands` 与 `NovelWriteService` 的边界。** 所有用户或外部入口发起的作品级命令走 `NovelCommands`，包括上表方法（含 `createCanvas`）以及 `RemoteBridge` 的 `createNovel` / `editNovel`。内部自动记账（`updateNovelWordCount`、`markContentEdited`、`updateNovelMetadata`）和纯本机文件/库生命周期（`ensureNovelContentDatabasePath`、回收站 `restoreNovel`、本地文件导入 `createImportedScreenplay` / TXT 导入 / 画布包导入）留在 `NovelWriteService`。回收站属于设置，不在改造范围内，`deletedNovelsProvider` 保持原样。书架集合（`novel_collection_providers.dart`）之后在本模块内单独迁移。
+- **写服务不对外暴露读接口，跨库只读走窄回调。** 页面、AI 工具和 `RemoteBridge` 读作品记录统一走 `NovelQueries`；`NovelWriteService` 不对外保留 `getNovel`：
+  - `LocalNovelCommands` 和导入回滚（`novel_import.dart`、`canvas_package.dart`）改为传 `novelId`，不再先读整行 `Novel` 再删改；
+  - `RemoteBridge.editNovel` 只把请求里出现的字段包成 `Optional.present` 传给 `NovelCommands.updateNovel`，没出现的保持 `absent`，不再先读整行补齐后整体覆盖；
+  - `WorkingOverlayService` 单字段回滚改走 `NovelWriteService.updateNovelMetadata`，审阅 diff 与 `contentKind` 读取改为注入必填的只读回调 `required Future<Novel?> Function(String novelId) readNovel`（`novel_providers.dart` 与 `McpWorkAccess` 绑定 `database.novelDao.get`；`canvas_package.dart` 的 `_writeCanvas` 同样由调用方显式绑定；`forNovel` 把回调传给新实例）；
+  - `ProductionCanvasPackageOrchestrator`（`canvas_package.dart`）是跨模块导入编排器，由调用方（`package_actions.dart`）传入 `NovelQueries` 读取新建作品的 `contentDatabasePath`，不借道 `NovelWriteService.getNovel`，也不直接跨模块调 `novelDao`。
+- **本机路径不出被访问端。** `Novel` 继续作为读模型：`contentDatabasePath` 是可空列，访问端可以合法地赋 null，所以不另建作品展示模型。这个字段不进远程白名单，编解码器不写入，Client 解码后为 null。现在从这个字段取路径的调用方，到各自内容模块迁移时改为由装配解析 `WorkRef`，第 1 批不顺带修改。
+- **文件位置。** 新增 `lib/shared/services/novel_queries.dart`、`novel_commands.dart`，各自包含契约和本机实现；Provider 留在 `novel_providers.dart` 原处。
+
+## 会话模型
+
+会话在作品模块之后迁移（第 2 批）。它只用到作品模块的 `WorkRef`，不依赖内容模块的改造；本机马上就能受益，远程会话控制（T05）也只依赖这两个模块。
+
+### 现状
+
+以下核对于 2026-12-11，代码基线 `5e4ee8a6`：
+
+- `ChatSessionController.send()` 返回 `Future<void>`。队列已被占用时，它只记一条 `queue occupied, ignoring send while in-flight` 日志就返回，调用方分不清“已排队”和“被忽略”，输入可能被静默丢掉。
+- 待发送输入同时存在于 `AiChatRuntime.queuedMessage` 和 `ChatComposerStore.queuedMessage`，接收判定两处都看；停止回复时由页面的 store 决定是否把原文恢复到输入框。
+- `ChatSessionController` 通过 `ChatHost` 依赖页面回调（`clearComposer`、`restoreComposerText`、`isMounted` 等），没有页面就无法发送。
+- `runHeadlessSessionTurn` 把 AskUser 直接按超时处理，不能作为交互式的无页面入口。
+- 工具审批由 `AiToolApprovalController` 按 `(ownerSessionId, approvalId)` 持有；Agent 提问由 `PendingAskUser` 按 `runId`、`instanceId`、`callId` 定位。这两处的身份已经够用，不需要改数据结构。
+
+### 契约
+
+```dart
+sealed class SubmitOutcome {}
+final class SubmitStarted extends SubmitOutcome { final String turnId; }  // 执行链已接收，不代表模型或工具已成功
+final class SubmitQueued extends SubmitOutcome { final String inputId; }
+final class SubmitQueueFull extends SubmitOutcome {}                       // 单槽已占用，输入留在提交方
+final class SubmitRejected extends SubmitOutcome { final String code; }    // 模型无效、上下文失效、附件准备失败等
+
+/// 共享待发送位置里的一条输入。originId 标识提交方：
+/// 本机阶段是聊天面板实例，远程阶段是访问端设备。
+final class SessionQueuedInput {
+  final String inputId;
+  final String originId;
+  final String text;
+  final List<AiMessageBlock> blocks;
+}
+
+typedef SessionApprovalRef = ({SessionRef session, String approvalId});
+typedef SessionQuestionRef = ({SessionRef session, int runId, String instanceId, String callId});
+
+/// applied、alreadyResolved、expired、notFound 四种结果。
+sealed class DecisionOutcome {}
+
+abstract interface class SessionCommands {
+  Future<SubmitOutcome> submit(SessionRef target, SessionInput input);
+  /// 停止当前回合，同时清空并返回待发送输入。
+  Future<SessionQueuedInput?> stop(SessionRef target);
+  Future<SessionQueuedInput?> clearQueue(SessionRef target);
+  Future<DecisionOutcome> approve(
+    SessionApprovalRef approval, {
+    required bool allow,
+    ToolPermissionScope? scope,
+  });
+  Future<DecisionOutcome> answer(SessionQuestionRef question, List<AskUserAnswer> answers);
+}
+
+abstract interface class SessionQueries {
+  Stream<SessionRuntimeSnapshot> watchRuntime(SessionRef target);
+}
+```
+
+`SessionInput` 在提交时冻结文本、附件、引用、handoff 和模型选择；附件在平台文件授权仍有效时读成字节，之后不再通过路径打开。`SessionRuntimeSnapshot` 包含阶段（`idle`、`running`、`cancelling`）、`queued`，以及待处理的审批和提问。消息历史仍由现有会话 Provider 和持久化读取，不放进运行态快照。
+
+### 规则
+
+- **队列只有一个真源。** 待发送位置的唯一真源是 `AiChatRuntime` 的单槽队列，接收判定在会话内串行完成。`ChatComposerStore` 的队列字段先降为镜像，迁移完成后删除。
+- **只有提交方恢复原文。** 停止或清空后，只有 `originId` 对应的提交方把原文恢复到自己的输入框，其他面板只刷新状态。
+- **无页面也能执行。** 无页面执行使用服务生命周期的 `ChatHost` 适配，页面回调只作可选反馈，业务判断不能依赖 `isMounted`。AskUser 走正常的 `PendingAskUser`：没人打开聊天页时，问题照样挂起等待回答，原有的提醒和超时规则不变。
+- **接口刻意保持小。** fork、rollback、retry、删除会话、保存权限规则等操作继续走现有路径。远程确实需要时，再按同样的命令语义收进来。
+- **本机没有“结果未知”。** `SubmitOutcome` 不含“结果未知”，这种结果只在远程链路上出现，由业务协议的[命令回执](protocol.md#命令确认去重与单槽队列)处理。
+- **文件位置。** 契约和本机实现 `LocalSessionCommands` 放在 `lib/shared/services/ai/session_commands.dart`，输入冻结放在 `lib/shared/services/ai/session_input.dart`。远程侧的命令回执与租约另放在 `lib/shared/services/remote_access/command_receipts.dart`，两者职责不同。
+
+这一步最脆弱的假设是：`ChatSessionController` 可以用不含页面行为的 `ChatHost` 驱动。如果某个页面回调实际承担了业务语义，就先把这部分移进 runtime，再做无页面入口，不另写一条平行的执行链。
 
 ## 状态与生命周期
 
@@ -139,7 +316,7 @@ Riverpod 继续负责装配、共享查询缓存和展示状态，但缓存不�
 - 查询要区分五种状态：未加载、最新数据、刷新中（保留旧数据）、不可用、失败。旧数据可以看，但不能当作最新状态继续提交编辑；收到外部变更时也不覆盖未保存的草稿。
 - 每次观察先给初始状态，再给后续变化，两者之间不丢更新。跨表的一致性由本机的同一事务读取保证；顺序和重连校准交给后续的远程实现，界面只拿校准后的业务状态。
 - 命令要区分拒收、已接收和完成。短保存“完成”指已持久化；长任务接收成功后返回任务身份，结果通过运行状态观察。排队失败必须有明确结果，不能用正常返回的 `Future<void>` 表示。
-- 超时或断线可能意味着结果未知，不能一律当失败去重试。T0 的契约保留“结果未知”这一状态，具体的远程命令租约和去重由后续业务协议实现。
+- 超时或断线可能意味着结果未知，不能一律当失败去重试。本机契约不含这种状态，它只出现在远程链路上，命令租约和去重由后续业务协议实现，见[会话模型](#会话模型)。
 - 错误带稳定的业务码和诊断，UI 负责本地化展示，Agent 工具拿到实际诊断。调用失败时不退回空列表、默认对象或本机来源来假装成功。
 - 订阅按对象或可见范围建立，大列表分页，变化合并和缓存都有上限。不做覆盖整部作品全部数据的常驻广播。
 
@@ -151,7 +328,7 @@ Riverpod 继续负责装配、共享查询缓存和展示状态，但缓存不�
 
 ## 具体示例：画布订阅与节点位置保存
 
-下面以当前画布为例，演示一条读写链怎么迁移。代码块是设计中的接口和调用摘录，不是已提交的实现，也不代表完整画布只需要这些字段或方法。
+下面以当前画布为例，演示一条读写链怎么迁移。画布在第 4 批才迁移，选它作示例是因为它同时涉及查询、命令、编辑屏障和 AI 活动，覆盖面最全。代码块是设计中的接口和调用摘录，不是已提交的实现，也不代表完整画布只需要这些字段或方法。
 
 ### 当前代码的耦合
 
@@ -341,13 +518,21 @@ Client 检查每个订阅的 `generation` 和 `sequence`：旧代次或已关闭
 
 | 批次 | 交付内容 | 独立合入条件 |
 | --- | --- | --- |
-| 1：首个完整业务切片 | 画布的业务身份、查询、命令、编辑协调和资源访问，提供本机装配和测试装配；由 [P0](#p0业务切片-poc) 先行完成并保留 | 本机完整读写照常可用，测试可以替换来源；不依赖正式的网络代码 |
-| 2：其余内容模块 | 作品、正文、人物、设定、剧本、地图、关系图等按模块迁移 | 每个模块的桌面、移动入口和 Agent 写路径一起迁移，读写保持同一权威来源 |
-| 3：会话与后台执行 | 会话接收结果、队列、任务状态、审批、提问和后台资源租约脱离页面 | 不打开页面也能执行，原有本机交互和 IM 行为保留，不新建远程助手 |
-| 4：复杂工作区与资源收口 | 制片、剪辑、导演、插件、导入导出和剩余的资源访问按同样方式收口 | 实际支持的本机入口保持可用，调用方不绕过所属模块直接访问技术实现 |
-| 5：全局验收 | 对[改造范围](#目标与范围)内全部业务模块核对残留依赖、来源隔离、任务生命周期和三平台回归 | 范围内模块全部满足下表，T0 才算完成，依赖业务契约的远程任务才能开始 |
+| 1：作品 | `SourceRef`、`WorkRef`、`NovelQueries` 和 `NovelCommands`，作品的读取和用户写操作改为按来源和作品身份装配，按读、写与收口分步提交，见[作品模块](#作品模块) | 本机行为不变；测试装配可以替换来源；非本机来源的写入在入口处被拒绝；不改其他模块 |
+| 2：会话 | 按下文步骤迁移接收结果、单槽队列、不依赖页面的命令入口和运行态订阅，见[会话模型](#会话模型) | 桌面、移动聊天和 IM 的现有行为不变；不打开聊天页也能提交、停止、审批和回答提问 |
+| 3：章节读取 | `ChapterQueries` 覆盖目录和正文读取，在现有文件中原位抽取，桌面和移动的读取入口一起切换 | 读取的 family key 改为 `ChapterRef`，测试装配可以替换来源；写入继续走现有 Service，落到同一权威存储后由查询流回流 |
+| 4：其余内容模块 | 画布、人物、设定、剧本、地图、关系图和章节写入等，按远程任务的实际需要逐个迁移 | 每个模块的桌面、移动入口和 Agent 写路径一起迁移，读写保持同一权威来源 |
+| 5：复杂工作区与资源收口 | 制片、剪辑、导演、插件、导入导出和剩余的资源访问按同样方式收口 | 实际支持的本机入口保持可用，调用方不绕过所属模块直接访问技术实现 |
+| 6：全局验收 | 对[改造范围](#目标与范围)内全部业务模块核对残留依赖、来源隔离、任务生命周期和三平台回归 | 范围内模块全部满足下表，T0 才算完成；这是远程整体验收（T11）的前提 |
 
-这不是五次全量重写。每批还可以按完整业务模块拆成更小的提交，每次合入都能独立运行和发布本机功能。没迁移的模块保持原样；一个模块切换时，它的读、写和刷新路径一起切，不长期并存两套权威状态。平台专属功能不用为 T0 新建另一个平台的入口，但已经在两端都有的入口要一起核对。
+会话按以下步骤迁移，每一步单独合入：
+
+1. 新增 `SessionRef`；`send()` 改为返回 `SubmitOutcome`，桌面和移动的调用方在 `SubmitQueueFull`、`SubmitRejected` 时保留输入框内容。
+2. 单槽队列的权威状态收进 `AiChatRuntime`，待发送输入带上 `inputId` 和 `originId`；`ChatComposerStore` 的队列字段先改为镜像，再删除。
+3. 增加 `LocalSessionCommands`，用服务生命周期的 `ChatHost` 适配驱动执行，不打开聊天页也能提交、停止、审批和回答提问。
+4. 增加 `SessionQueries.watchRuntime`，聊天面板的运行态显示改从这里读取。
+
+这不是六次全量重写。每批还可以按完整业务模块拆成更小的提交，每次合入都能独立运行和发布本机功能。没迁移的模块保持原样。一个模块切换时不能形成“新查询流读、旧缓存写”两套权威状态：读写一起迁移的模块，读、写和刷新路径一起切；只迁移读取的模块，写入仍落到同一权威存储，由查询流回流。如果某个读取依赖同时承担写入的 Notifier 缓存，这部分读写一起迁移。平台专属功能不用为 T0 新建另一个平台的入口，但已经在两端都有的入口要一起核对。
 
 迁移保持现有文件路径，优先原位抽取职责。确实要移动或重命名时，按项目规则单独说明并确认，本文不授权批量调整目录。T0 不预设 schema 变更，确有必要时按发布状态和 migration 规则另行处理。
 
@@ -355,10 +540,10 @@ Client 检查每个订阅的 `generation` 和 `sequence`：旧代次或已关闭
 
 | 维度 | 通过条件 |
 | --- | --- |
-| 依赖 | 范围内的业务 region、展示 Provider 和展示组件不直接读 DAO、数据库 Provider、companion、被访问端的本机路径或远程 DTO。Drift 数据类作为读模型不算残留。技术访问集中在实现和装配处 |
+| 依赖 | 范围内的业务 region、展示 Provider 和展示组件不直接读 DAO、数据库 Provider、companion、被访问端的本机路径或远程 DTO；本机侧满足[本机实现的依赖约束](#本机实现的依赖约束)（`Local*Commands` 不依赖 `*Queries`、写服务不暴露读接口、领域服务不反向调用契约且不跨模块直读 DAO、注入依赖均为必填）。Drift 数据类作为读模型不算残留 |
 | 可替换 | 每个模块都用本机装配和测试装配验证过同一份契约。换来源不改业务 UI，也不需要一长串底层 Provider override |
 | 可远程 | 每个要远程的查询、命令和事件都有类型化描述和编解码器，往返夹具通过。含本机路径或秘密的字段已改为资源引用或排除 |
-| 写入 | UI、Agent、后台任务用同一套业务校验和提交语义，没有平行的缓存写入口，也没有因为抽接口而扩大权限 |
+| 写入 | UI、Agent、后台任务用同一套业务校验和提交语义；写服务按 ID 收参并在内部（必要时同一事务内）读取校验，更新命令用 `Optional` 按字段部分更新，不依赖外部预读的整行快照，也没有平行的缓存写入口或因抽接口而扩大的权限 |
 | 生命周期 | 无页面、只用 read 发起命令、关闭观察、切换作品、进程退出，这几种情况都有明确的结果和资源释放规则 |
 | 状态 | 来源隔离、外部更新、未保存草稿、失败、不可用和结果未知都有可验证的行为，不用假的默认值覆盖真实状态 |
 | 资源 | 资源引用、版本、读取和释放都走资源契约；展示组件不拿远端路径调用 File；本机导入导出仍按平台文件访问规则 |
@@ -366,10 +551,12 @@ Client 检查每个订阅的 `generation` 和 `sequence`：旧代次或已关闭
 
 静态残留检查看调用链：`ref.watch` 本身不算违规，本机适配器导入数据库也是合法的。检查覆盖 `lib/desktop`、`lib/mobile` 和 `lib/shared` 的业务入口，排除生成代码后人工核对命中的位置。
 
-实施时用 `fvm flutter analyze` 检查受影响的目录，按模块串行跑最窄的测试；Widget 测试加外部超时，生成源有变化时执行 `make codegen` 并检查生成差异。画布首批可以从下面这些现有回归入口开始，再加入新契约的用例：
+完成标准按模块逐个核对。一个模块满足上表中适用于它的维度，就算迁移完成，依赖它的远程任务可以开始，例如第 1、2 批通过后即可开始 T05；资源、平台等维度只在该模块涉及时核对。T0 整体完成要求改造范围内的全部模块通过，这是远程整体验收（T11）的前提。
+
+实施时用 `fvm flutter analyze --no-pub` 检查受影响的目录，按模块串行跑最窄的测试；Widget 测试加外部超时，生成源有变化时执行 `make codegen` 并检查生成差异。作品模块补 `NovelQueries` 在本机装配和测试装配下的用例。会话迁移可以从下面这些现有回归入口开始，再加入新契约的用例；画布的回归入口见[画布示例的验收](#这条迁移怎么验收)：
 
 ```bash
-timeout 180s fvm flutter test test/shared/services/canvas_service_test.dart test/shared/services/ai/tools_canvas_test.dart test/shared/providers/canvas_ai_activity_notifier_test.dart test/desktop/features/canvas/canvas_board_signature_test.dart --concurrency=1
+timeout 180s fvm flutter test --no-pub test/shared/services/ai/headless_session_turn_test.dart test/shared/services/ai/pending_ask_user_test.dart test/shared/services/ai/chat_session_controller_handoff_test.dart test/shared/services/ai/chat_session_controller_workspace_context_test.dart test/shared/services/ai/chat_session_controller_rollback_test.dart --concurrency=1
 ```
 
 T0 不需要 Relay、S3 账号、真实模型调用或部署凭据。测试装配用内存数据库跑真实的本机实现，再用装饰器模拟延迟、重复状态和失败，不为每个模块手写内存版的契约实现。真实的远程传输和网络故障由后续任务验证，测试里替换来源证明不了网络协议可用。
@@ -378,18 +565,18 @@ T0 不需要 Relay、S3 账号、真实模型调用或部署凭据。测试装�
 
 ## P0：业务切片 PoC
 
-P0 在 T0 之前用最小的传输验证这套设计是否成立，回答两个问题：
+P0 在作品（第 1 批）和会话（第 2 批）迁移完成后，用最小的传输验证这套设计是否成立，回答两个问题：
 
 1. Drift watch 转发成远程订阅后，实时更新是否正确，性能是否可以接受？
 2. 会话发送和审批能否不依赖页面，经现有 runtime 远程执行？
 
 配对、加密、Relay 和 Protobuf 不影响这两个答案，P0 不实现它们。
 
-P0 也不移植 Android 画布。“换来源后不改 UI”由第 1 批的测试装配验收证明（同一个 Region 分别接本机装配和测试装配）。Android 只做一个 Debug 诊断页，显示订阅到的快照摘要，并提供发送指令和处理审批的最小操作。
+P0 也不移植任何移动端视图。“换来源后不改 UI”由各批的测试装配验收证明（同一个 Region 分别接本机装配和测试装配）。Android 只做一个 Debug 诊断页，显示订阅到的作品列表摘要，并提供发送指令和处理审批的最小操作。
 
 ```text
 macOS（Host）                                   Android（Client）
-本机 CanvasQueries / 会话命令                     远程 CanvasQueries / 会话命令 + Debug 诊断页
+本机 NovelQueries / 会话命令                      远程 NovelQueries / 会话命令 + Debug 诊断页
         ↑                                                 ↓
    Host 分发 ←  局域网 ws:// 明文 + JSON 编解码器  → Client 订阅表
                 （手工地址与共享开发密钥，无配对与加密）
@@ -397,8 +584,7 @@ macOS（Host）                                   Android（Client）
 
 | 产出 | 去向 |
 | --- | --- |
-| 画布按本文第 1 批改造：`SourceRef`/`WorkRef`、契约、同一事务读取、编辑屏障与 AI 节拍迁移、测试装配 | 保留，即 T0 第 1 批 |
-| 会话 `send()` 返回类型化的接收结果，审批与提问走不依赖页面的会话命令入口 | 保留，归入 T0 第 3 批 |
+| T0 第 1、2 批的作品契约与会话命令入口 | 已在 T0 中完成，P0 直接使用 |
 | 类型化描述、编解码器接口、Transport 接口、Client 订阅表与 Host 分发骨架 | 保留，后续 T05/T06 在其上实现 |
 | 明文 WebSocket Transport、JSON 编解码器实现、手工连接配置 | 丢弃，换成 Noise 安全通道、Protobuf 编解码器和正式配对 |
 
@@ -406,22 +592,22 @@ macOS（Host）                                   Android（Client）
 
 完成标准：
 
-1. Android 诊断页订阅 macOS 上的画布，显示节点与边数量、最近 sequence 和刷新耗时；macOS 上人工或 Agent 修改后，手机在局域网内 1 秒内收到新快照。
-2. 节点与边并发修改时手机不出现半新半旧快照；离开画布后 Host 释放对应监听。
+1. Android 诊断页订阅 macOS 上的作品列表，显示作品数量、最近 sequence 和刷新耗时；macOS 上新建或修改作品后，手机在局域网内 1 秒内收到新快照。快照里不含 `contentDatabasePath`。
+2. 离开诊断页后 Host 释放对应监听；断开重连后用新的首帧校准。
 3. 手机向 macOS 既有会话发送指令，被访问端返回已启动、已排队或拒收；关闭 macOS 聊天页后任务继续。
 4. 手机处理一次工具审批，桌面同时可见并只生效一次。
-5. 记录一个大画布在替换快照模式下的单帧字节数与刷新耗时，作为是否需要增量的依据。
+5. 记录作品较多时替换快照的单帧字节数与刷新耗时。第 3 批已完成时，再订阅一个长章节的正文并记录同样的数据，作为是否需要增量的依据。
 
-网络风险可以和 P0 并行单独验证：两端经 Noise IK 互发加密 echo，分别走局域网和最小 Relay，在大陆和海外网络各测一次。这是 T01～T04 的前期验证，不依赖业务契约。
+网络风险可以和 P0 并行单独验证，当前阶段暂不实施：两端经 Noise IK 互发加密 echo，分别走局域网和最小 Relay，在大陆和海外网络各测一次。这是 T01～T04 的前期验证，不依赖业务契约。
 
 ## 与远程访问的关系
 
-T0 完成后，远程访问要增加的是：业务契约的网络实现、Host 授权与方法白名单、连接和媒体传输。具体分工如下：
+各模块迁移完成后，远程访问要增加的是：业务契约的网络实现、Host 授权与方法白名单、连接和媒体传输。具体分工如下：
 
 - T01 建立 relay 与 peer 层的线协议和工具链，可以与 T0 并行。
 - 各业务模块的 `app/v1` schema 与编解码器随 T05、T06 落地。
-- T05 在 T0 的会话命令入口上增加远程命令身份、去重和租约。
-- T06 增加远程订阅同步。
+- T05 在第 2 批的会话命令入口上增加远程命令身份、去重和租约。
+- T06 增加远程订阅同步，从第 1 批的作品列表开始，按模块迁移进度接入。
 - T08、T09 接入远程来源，补齐移动端的展示差距。
 
 这样 T06 不用再负责第一次把全部 UI 从数据库里拆出来，T08、T09 也不用各自发明数据源接口。具体协议由[业务协议](protocol.md)和[线协议](wire-protocol.md)维护；应用契约不直接等同于网络上开放的权限。

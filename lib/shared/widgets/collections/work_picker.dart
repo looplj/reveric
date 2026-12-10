@@ -19,6 +19,7 @@ import '../../components/reveric_search_field.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/novel.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/novel_collection_providers.dart';
 import '../../theme/theme.dart';
@@ -58,7 +59,7 @@ class _WorkPicker extends HookConsumerWidget {
     final busy = useState(false);
     final error = useState(false);
     final collections = ref.watch(novelCollectionsProvider);
-    final novels = ref.watch(novelsProvider);
+    final novels = ref.watch(novelsProvider(localSource));
     final collection = collections.value
         ?.where((c) => c.id == collectionId)
         .firstOrNull;

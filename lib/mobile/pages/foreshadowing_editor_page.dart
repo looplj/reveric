@@ -28,6 +28,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/components/reveric_select.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/widgets/foreshadowing/position_links.dart';
 import '../features/screenplay/scene_editor.dart';
 import 'chapter_editor_page.dart';
@@ -115,7 +116,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
     // 位置跳转要用它构造目标页。这里必须 watch：只在回调里 read(...future) 时
     // 没有监听者，autoDispose provider 会在 loading 中被释放，future 抛异常，
     // 点击表现为毫无反应。
-    final work = ref.watch(novelProvider(novelId)).value;
+    final work = ref.watch(novelProvider(localWorkRef(novelId))).value;
 
     Future<void> write() async {
       await service.updateForeshadowing(

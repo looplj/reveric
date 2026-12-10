@@ -29,6 +29,7 @@ import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,7 +58,7 @@ void main() {
       ProviderScope(
         overrides: [
           novelProvider(
-            'work_1',
+            localWorkRef('work_1'),
           ).overrideWith((ref) => const Stream<Novel?>.empty()),
         ],
         child: EasyLocalization(
@@ -133,7 +134,9 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              novelProvider('work_1').overrideWith((ref) => work.stream),
+              novelProvider(
+                localWorkRef('work_1'),
+              ).overrideWith((ref) => work.stream),
             ],
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],

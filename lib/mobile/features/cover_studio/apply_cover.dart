@@ -19,6 +19,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 
 /// 写入封面并弹一条结果。
@@ -39,7 +40,7 @@ Future<void> applyMobileNovelCover(
 }) async {
   try {
     final currentNovel =
-        ref.read(novelProvider(novel.id)).asData?.value ?? novel;
+        ref.read(novelProvider(localWorkRef(novel.id))).asData?.value ?? novel;
     await ref
         .read(novelActionsProvider)
         .updateNovel(

@@ -16,6 +16,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -160,7 +161,7 @@ void main() {
           novelContentServiceProvider(
             _sourcePath,
           ).overrideWithValue(sourceService),
-          novelsProvider.overrideWith(
+          novelsProvider(localSource).overrideWith(
             (ref) => Stream.value([
               _novel('novel-target', '当前作品', _targetPath),
               _novel('novel-source', '参考作品', _sourcePath),

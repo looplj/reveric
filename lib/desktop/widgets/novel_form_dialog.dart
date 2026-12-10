@@ -40,6 +40,7 @@ import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel_form_fields.dart';
 import '../../shared/models/novel_form_prefill.dart';
 import '../../shared/models/novel_type.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/dictionary_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
@@ -164,7 +165,8 @@ class NovelFormDialog extends HookConsumerWidget {
     // 标签建议：loading 中传 null（纯自由文本），加载完成后自动补全。
     final tagSuggestions = ref.watch(novelTagsProvider).value;
     // 草稿可重名；仅书架作品用于标题重名的实时校验。
-    final existingNovels = ref.watch(novelsProvider).value ?? const <Novel>[];
+    final existingNovels =
+        ref.watch(novelsProvider(localSource)).value ?? const <Novel>[];
     final sourceNovels = existingNovels
         .where(
           (item) =>
@@ -173,7 +175,7 @@ class NovelFormDialog extends HookConsumerWidget {
               item.id != novel?.id,
         )
         .toList();
-    final novelActions = ref.read(novelActionsProvider);
+    final novelQueries = ref.read(novelQueriesProvider(localSource));
 
     bool isTitleTaken(String title) {
       final trimmed = title.trim();
@@ -274,8 +276,8 @@ class NovelFormDialog extends HookConsumerWidget {
       // 提前提交中标记：创建成功后 novelsProvider 会先推送新作品，对话框
       // 关闭动画期间若清掉 isBusy，实时重名校验会把刚创建的作品误判为同名。
       isBusy.value = true;
-      // 与 TXT 导入一致：写入前用 findNovelByTitle 提前拦截重名。
-      final existing = await novelActions.findNovelByTitle(title);
+      // 与 TXT 导入一致：写入前用 findWorkByTitle 提前拦截重名。
+      final existing = await novelQueries.findWorkByTitle(localSource, title);
       if (existing != null && existing.id != novel?.id) {
         if (context.mounted) {
           form.setError(

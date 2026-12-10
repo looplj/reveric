@@ -22,6 +22,7 @@ import 'package:reveric/shared/database/app_database.dart'
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -197,7 +198,7 @@ Widget _wrapSidebar({
         return ProviderScope(
           overrides: [
             if (novelStream != null)
-              novelsProvider.overrideWith((ref) => novelStream()),
+              novelsProvider(localSource).overrideWith((ref) => novelStream()),
             appSettingsNotifierProvider.overrideWith(
               _TestAppSettingsNotifier.new,
             ),

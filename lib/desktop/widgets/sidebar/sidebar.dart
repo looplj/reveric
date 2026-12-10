@@ -34,6 +34,7 @@ import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/models/outline.dart';
 import '../../../shared/models/subagent.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/novel_workspace_state_provider.dart';
 import '../../../shared/providers/production_view.dart';

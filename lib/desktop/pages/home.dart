@@ -53,6 +53,7 @@ import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel_agent_skill.dart';
 import '../../shared/models/subagent.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
 import '../../shared/services/novel_import.dart';
@@ -259,7 +260,7 @@ class NovelHomePage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final novelsAsync = ref.watch(novelsProvider);
+    final novelsAsync = ref.watch(novelsProvider(localSource));
     final selection = useState<_HomeContentSelection>(
       const _HomeLibrarySelection(contentKindNovel),
     );

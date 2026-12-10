@@ -47,6 +47,7 @@ import '../../../shared/models/asset_purpose.dart';
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel.dart';
 import '../../../shared/models/production/builtin_voices.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
@@ -120,7 +121,7 @@ class AssetLibraryView extends HookConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
     final database = ref.watch(appDatabaseProvider);
     final library = ref.watch(mediaLibraryServiceProvider);
-    final novelsAsync = ref.watch(novelsProvider);
+    final novelsAsync = ref.watch(novelsProvider(localSource));
     final backgroundActive = ref.watch(appBackgroundActiveProvider);
 
     final isGlobal = fixedNovelId == null;

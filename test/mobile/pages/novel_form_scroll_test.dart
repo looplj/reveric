@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/form/form.dart';
 import 'package:reveric/mobile/pages/novel_import_page.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/novel_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -50,9 +51,9 @@ void main() {
                 (ref) async => const <String>[],
               ),
               novelTagsProvider.overrideWith((ref) async => const <String>[]),
-              novelsProvider.overrideWith(
-                (ref) => Stream.value(const <Novel>[]),
-              ),
+              novelsProvider(
+                localSource,
+              ).overrideWith((ref) => Stream.value(const <Novel>[])),
             ],
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],

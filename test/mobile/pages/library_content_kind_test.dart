@@ -15,6 +15,7 @@ import 'package:flutter/rendering.dart';
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
     show NovelContentDatabase;
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/features/screenplay/library_meta.dart';
@@ -120,9 +121,9 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(appDb),
           novelContentDatabaseProvider(path).overrideWithValue(contentDb),
-          novelsProvider.overrideWith(
-            (ref) => Stream.value([novel, script, canvas]),
-          ),
+          novelsProvider(
+            localSource,
+          ).overrideWith((ref) => Stream.value([novel, script, canvas])),
         ],
         child: _wrap(const MobileLibraryPage(contentKind: contentKindNovel)),
       ),
@@ -138,9 +139,9 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(appDb),
           novelContentDatabaseProvider(path).overrideWithValue(contentDb),
-          novelsProvider.overrideWith(
-            (ref) => Stream.value([novel, script, canvas]),
-          ),
+          novelsProvider(
+            localSource,
+          ).overrideWith((ref) => Stream.value([novel, script, canvas])),
         ],
         child: _wrap(
           const MobileLibraryPage(contentKind: contentKindScreenplay),
@@ -219,7 +220,9 @@ void main() {
           ProviderScope(
             overrides: [
               appDatabaseProvider.overrideWithValue(db),
-              novelsProvider.overrideWith((ref) => Stream.value(works)),
+              novelsProvider(
+                localSource,
+              ).overrideWith((ref) => Stream.value(works)),
             ],
             child: _wrap(
               MobileLibraryPage(

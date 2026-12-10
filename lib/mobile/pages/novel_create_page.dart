@@ -43,6 +43,7 @@ import '../../shared/models/novel_form_fields.dart';
 import '../../shared/models/novel_form_prefill.dart';
 import '../../shared/models/novel_type.dart';
 import '../../shared/providers/dictionary_providers.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/novel_actions.dart'
     show NovelTitleConflictException;
@@ -143,7 +144,8 @@ class MobileNovelCreatePage extends HookConsumerWidget {
     // 标签建议：loading 中传 null（纯自由文本），加载完成后自动补全。
     final tagSuggestions = ref.watch(novelTagsProvider).value;
     // 草稿可重名；仅书架作品用于标题重名的实时校验。
-    final existingNovels = ref.watch(novelsProvider).value ?? const <Novel>[];
+    final existingNovels =
+        ref.watch(novelsProvider(localSource)).value ?? const <Novel>[];
     final sourceNovels = existingNovels
         .where(
           (item) =>
@@ -257,9 +259,10 @@ class MobileNovelCreatePage extends HookConsumerWidget {
       isBusy.value = true;
       var succeeded = false;
       try {
-        // 与 TXT 导入一致：写入前用 findNovelByTitle 提前拦截重名。
+        // 与 TXT 导入一致：写入前用 findWorkByTitle 提前拦截重名。
         final novelActions = ref.read(novelActionsProvider);
-        final existing = await novelActions.findNovelByTitle(title);
+        final novelQueries = ref.read(novelQueriesProvider(localSource));
+        final existing = await novelQueries.findWorkByTitle(localSource, title);
         if (existing != null && existing.id != novel?.id) {
           if (context.mounted) {
             form.setError(
@@ -308,7 +311,7 @@ class MobileNovelCreatePage extends HookConsumerWidget {
             sourceNovelId: sourceNovelId,
             plannedEpisodeCount: plannedEpisodeCount,
           );
-          final created = await novelActions.getNovel(id);
+          final created = await novelQueries.getWork(localWorkRef(id));
           if (!context.mounted) {
             return;
           }
@@ -362,10 +365,11 @@ class MobileNovelCreatePage extends HookConsumerWidget {
       isBusy.value = true;
       try {
         final novelActions = ref.read(novelActionsProvider);
+        final novelQueries = ref.read(novelQueriesProvider(localSource));
         final id = await novelActions.createQuickStartNovel(
           untitledTitle: context.t(LocaleKeys.libraryUntitledNovel),
         );
-        final created = await novelActions.getNovel(id);
+        final created = await novelQueries.getWork(localWorkRef(id));
         if (!context.mounted) {
           return;
         }

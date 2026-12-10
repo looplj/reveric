@@ -94,6 +94,7 @@ import '../../shared/providers/agent_skill_providers.dart';
 import '../../shared/providers/ai_mode_processing.dart';
 import '../../shared/providers/ai_providers.dart' hide AiChatSession;
 import '../../shared/providers/chat_continue_offer_provider.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/providers/subagent_providers.dart';
@@ -258,7 +259,7 @@ class MobileNovelChatPage extends HookConsumerWidget {
       novelId: novelId,
       child: Consumer(
         builder: (context, ref, _) {
-          final work = ref.watch(novelProvider(novelId));
+          final work = ref.watch(novelProvider(localWorkRef(novelId)));
           if (work.hasError) {
             _log.error(
               'Failed to load chat work id=$novelId',
@@ -998,7 +999,9 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         null => null,
         AiChatSession(novelId: final id) when id == novelId => databasePath,
         AiChatSession(novelId: final id, mode: 'chat') =>
-          (await ref.read(novelActionsProvider).getNovel(id))
+          (await ref
+                  .read(novelQueriesProvider(localSource))
+                  .getWork(localWorkRef(id)))
               ?.contentDatabasePath,
         _ => null,
       };
@@ -2601,7 +2604,9 @@ Future<void> _openNextActionWork(
 ) async {
   Novel? novel;
   try {
-    novel = await ref.read(novelActionsProvider).getNovel(target.workId);
+    novel = await ref
+        .read(novelQueriesProvider(localSource))
+        .getWork(localWorkRef(target.workId));
   } catch (error, stackTrace) {
     _log.error(
       'Failed to open work id=${target.workId}',

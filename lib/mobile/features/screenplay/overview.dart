@@ -26,6 +26,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
 import '../../../shared/models/novel_type.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
@@ -50,7 +51,7 @@ class MobileScreenplayOverview extends ConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
     final source = novel.sourceNovelId == null
         ? null
-        : ref.watch(novelProvider(novel.sourceNovelId!)).value;
+        : ref.watch(novelProvider(localWorkRef(novel.sourceNovelId!))).value;
     final overview = ref.watch(screenplayOverviewProvider(path, screenplayId));
     final seasons =
         ref.watch(screenplaySeasonsProvider(path, screenplayId)).value ??

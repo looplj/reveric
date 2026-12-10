@@ -27,6 +27,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/models/novel_workspace.dart';
 import '../../shared/models/queued_chat_message.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/ai_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/character_image_prompt_builder.dart';
@@ -92,7 +93,9 @@ class MobileCharacterImageActions extends HookConsumerWidget {
           return;
         }
         final service = ref.read(novelContentServiceProvider(databasePath));
-        final novel = await ref.read(novelActionsProvider).getNovel(novelId);
+        final novel = await ref
+            .read(novelQueriesProvider(localSource))
+            .getWork(localWorkRef(novelId));
         final character = await service.getCharacterProfileById(characterId);
         if (!context.mounted) {
           return;

@@ -9,6 +9,7 @@ import 'package:reveric/desktop/widgets/novel_form_dialog.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -86,7 +87,9 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(database),
-            novelsProvider.overrideWith((ref) => Stream.value(<Novel>[])),
+            novelsProvider(
+              localSource,
+            ).overrideWith((ref) => Stream.value(<Novel>[])),
           ],
           child: DialogFeedback.scope(
             builder: (_) => NovelFormDialog.create(

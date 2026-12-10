@@ -32,6 +32,7 @@ import '../../shared/entity_graph/entity_graph.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/app_background.dart';
@@ -111,7 +112,10 @@ class EntityGraphPanel extends HookConsumerWidget {
       const [],
     );
     final isExporting = useState(false);
-    final novelTitle = ref.watch(novelProvider(novelId)).value?.title;
+    final novelTitle = ref
+        .watch(novelProvider(localWorkRef(novelId)))
+        .value
+        ?.title;
 
     final allRelations = relationsAsync.value ?? const [];
 

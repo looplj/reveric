@@ -23,6 +23,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/queued_chat_message.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,7 +45,7 @@ void main() {
         ProviderScope(
           overrides: [
             novelProvider(
-              screenplay.id,
+              localWorkRef(screenplay.id),
             ).overrideWith((ref) => Stream.value(screenplay)),
           ],
           child: MobileWorkspaceEditorPage(novel: screenplay),
@@ -77,7 +78,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          novelProvider(work.id).overrideWith((ref) => Stream.value(null)),
+          novelProvider(
+            localWorkRef(work.id),
+          ).overrideWith((ref) => Stream.value(null)),
         ],
         child: _wrap(
           MobileWorkspaceEditorPage(novel: work, initialChatHandoff: handoff),

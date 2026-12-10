@@ -48,6 +48,7 @@ import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/logger/app_logger.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/canvas_providers.dart';
 import '../../../shared/providers/production_view.dart';
@@ -378,7 +379,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
     final sourceNovel =
         selection.section == NovelWorkspaceSection.screenplay_script &&
             novel.sourceNovelId != null
-        ? ref.watch(novelProvider(novel.sourceNovelId!)).value
+        ? ref.watch(novelProvider(localWorkRef(novel.sourceNovelId!))).value
         : null;
     // 制片里打开剪辑或导演台时，面包屑在「分镜」/「画布」后多一级子页面名称。
     final databasePath = novel.contentDatabasePath;

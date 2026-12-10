@@ -35,6 +35,7 @@ import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/providers/screenplay_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 
 class AiToolResolvedResource {
@@ -191,7 +192,7 @@ final toolResolvedResourceProvider =
       final target = parseAiToolPath(params.path);
       if (target.workId != null && params.novelId != target.workId) {
         final targetWork = await ref.watch(
-          novelProvider(target.workId!).future,
+          novelProvider(localWorkRef(target.workId!)).future,
         );
         return _crossWorkResolvedResource(target, targetWork?.title);
       }

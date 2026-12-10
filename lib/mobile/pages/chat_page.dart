@@ -44,6 +44,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/ai_session_mode.dart';
 import '../../shared/models/novel_agent_skill.dart';
 import '../../shared/models/subagent.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/subagent_providers.dart';
@@ -243,7 +244,8 @@ class _RecentSessions extends ConsumerWidget {
     final chatAsync = ref.watch(mobileChatSessionsProvider);
     final novelsById = {
       for (final n
-          in ref.watch(novelsProvider).asData?.value ?? const <Novel>[])
+          in ref.watch(novelsProvider(localSource)).asData?.value ??
+              const <Novel>[])
         n.id: n,
     };
 

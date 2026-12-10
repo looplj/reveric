@@ -166,7 +166,10 @@ extension _LeftSidebarHeader on _LeftSidebarState {
                   builder: (context, ref, _) {
                     final novels = [
                       for (final novel
-                          in ref.watch(novelsProvider).asData?.value ??
+                          in ref
+                                  .watch(novelsProvider(localSource))
+                                  .asData
+                                  ?.value ??
                               const <Novel>[])
                         if (novel.id == widget.currentNovelId ||
                             (!novel.draft &&

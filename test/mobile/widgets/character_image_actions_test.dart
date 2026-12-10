@@ -30,10 +30,11 @@ import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/character_profile.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -42,10 +43,10 @@ import '../../helpers/novel_fixture.dart';
 
 const _path = 'character-image-actions-test';
 
-class _NovelActions extends Fake implements NovelActionsService {
+class _NovelQueries extends Fake implements NovelQueries {
   @override
-  Future<Novel?> getNovel(String novelId) async {
-    expect(novelId, buildTestNovel().id);
+  Future<Novel?> getWork(WorkRef work) async {
+    expect(work, localWorkRef(buildTestNovel().id));
     return buildTestNovel(databasePath: _path);
   }
 }
@@ -104,7 +105,7 @@ void main() {
         overrides: [
           isImageGenerationConfiguredProvider.overrideWith((ref) => configured),
           novelContentServiceProvider(_path).overrideWithValue(service),
-          novelActionsProvider.overrideWithValue(_NovelActions()),
+          novelQueriesProvider(localSource).overrideWithValue(_NovelQueries()),
         ],
         child: EasyLocalization(
           supportedLocales: const [Locale('en')],

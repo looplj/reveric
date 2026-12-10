@@ -1,0 +1,15 @@
+// 职责: 定义跨来源定位作品及其对象的身份类型。
+// 关联文件:
+//   lib/shared/services/novel_queries.dart
+//   lib/shared/providers/novel_providers.dart
+
+/// 设备级来源身份：作品列表、可选模型、技能、Agent 配置都按来源装配。
+typedef SourceRef = ({String sourceId});
+
+/// 本机来源。
+const SourceRef localSource = (sourceId: 'local');
+
+/// 作品级身份：作品内容库中的对象都以它为前缀定位。
+typedef WorkRef = ({SourceRef source, String workId});
+
+WorkRef localWorkRef(String workId) => (source: localSource, workId: workId);

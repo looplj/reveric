@@ -28,6 +28,7 @@ import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/agent_rule.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/agent_rule_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/agent_rule_copy_service.dart';
@@ -75,7 +76,7 @@ class _MobileAgentRuleCopySheet extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final novelsAsync = ref.watch(novelsProvider);
+    final novelsAsync = ref.watch(novelsProvider(localSource));
     final currentRules =
         ref.watch(agentRulesStreamProvider(databasePath)).asData?.value ??
         const <AgentRule>[];

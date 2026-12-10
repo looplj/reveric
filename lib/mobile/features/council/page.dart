@@ -32,6 +32,7 @@ import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/agent_council_models.dart';
 import '../../../shared/models/ai_provider.dart';
 import '../../../shared/models/ai_session_mode.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/agent_council_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
@@ -91,7 +92,7 @@ class MobileCouncilPage extends HookConsumerWidget {
       novelId: novelId,
       child: Consumer(
         builder: (context, ref, _) {
-          final work = ref.watch(novelProvider(novelId));
+          final work = ref.watch(novelProvider(localWorkRef(novelId)));
           if (work.hasError) {
             _log.error(
               'Failed to load Council work id=$novelId',

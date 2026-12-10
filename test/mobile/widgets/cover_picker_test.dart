@@ -21,6 +21,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/agent_rule_providers.dart';
 import 'package:reveric/shared/providers/cover_studio_providers.dart';
 import 'package:reveric/shared/providers/dictionary_providers.dart';
@@ -76,8 +77,12 @@ void main() {
         overrides: [
           novelCategoriesProvider.overrideWith((ref) => const <String>[]),
           novelTagsProvider.overrideWith((ref) => const <String>[]),
-          novelsProvider.overrideWith((ref) => Stream.value(const <Novel>[])),
-          novelProvider(novel.id).overrideWith((ref) => Stream.value(novel)),
+          novelsProvider(
+            localSource,
+          ).overrideWith((ref) => Stream.value(const <Novel>[])),
+          novelProvider(
+            localWorkRef(novel.id),
+          ).overrideWith((ref) => Stream.value(novel)),
           novelContentServiceProvider(_databasePath).overrideWithValue(service),
           agentRulesStreamProvider(
             _databasePath,

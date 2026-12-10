@@ -19,6 +19,7 @@ import 'package:reveric/desktop/widgets/novel_form_dialog.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/dictionary_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -116,7 +117,7 @@ Future<void> _pumpDialog(
       overrides: [
         novelCategoriesProvider.overrideWith((ref) async => const <String>[]),
         novelTagsProvider.overrideWith((ref) async => const <String>[]),
-        novelsProvider.overrideWith((ref) => Stream.value(novels)),
+        novelsProvider(localSource).overrideWith((ref) => Stream.value(novels)),
       ],
       child: EasyLocalization(
         supportedLocales: const [Locale('en')],

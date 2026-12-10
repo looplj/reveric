@@ -28,6 +28,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/builtin_voices.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -73,7 +74,7 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         mediaLibraryServiceProvider.overrideWithValue(library),
-        novelsProvider.overrideWith((ref) => Stream.value(works)),
+        novelsProvider(localSource).overrideWith((ref) => Stream.value(works)),
         appBackgroundActiveProvider.overrideWith((ref) => false),
       ],
       child: EasyLocalization(
