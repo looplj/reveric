@@ -609,6 +609,92 @@ final class NovelFamily extends $Family
   String toString() => r'novelProvider';
 }
 
+/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+
+@ProviderFor(novelCommands)
+final novelCommandsProvider = NovelCommandsFamily._();
+
+/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+
+final class NovelCommandsProvider
+    extends $FunctionalProvider<NovelCommands, NovelCommands, NovelCommands>
+    with $Provider<NovelCommands> {
+  /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+  NovelCommandsProvider._({
+    required NovelCommandsFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'novelCommandsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$novelCommandsHash();
+
+  @override
+  String toString() {
+    return r'novelCommandsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<NovelCommands> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  NovelCommands create(Ref ref) {
+    final argument = this.argument as SourceRef;
+    return novelCommands(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(NovelCommands value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<NovelCommands>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelCommandsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$novelCommandsHash() => r'c84b83f60f697f13145dfbdb648018065d138781';
+
+/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+
+final class NovelCommandsFamily extends $Family
+    with $FunctionalFamilyOverride<NovelCommands, SourceRef> {
+  NovelCommandsFamily._()
+    : super(
+        retry: null,
+        name: r'novelCommandsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+
+  NovelCommandsProvider call(SourceRef source) =>
+      NovelCommandsProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'novelCommandsProvider';
+}
+
 @ProviderFor(novelActions)
 final novelActionsProvider = NovelActionsProvider._();
 

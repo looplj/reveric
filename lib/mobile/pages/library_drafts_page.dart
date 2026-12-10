@@ -55,10 +55,10 @@ class MobileLibraryDraftsPage extends ConsumerWidget {
       if (!context.mounted || !shouldDelete) {
         return;
       }
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       try {
-        await actions.deleteNovel(novel);
+        await actions.deleteNovel(localWorkRef(novel.id));
         if (!context.mounted) {
           return;
         }
@@ -85,10 +85,10 @@ class MobileLibraryDraftsPage extends ConsumerWidget {
     }
 
     Future<void> addToLibrary(Novel novel) async {
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       try {
-        await actions.clearNovelDraft(novel.id);
+        await actions.clearNovelDraft(localWorkRef(novel.id));
         if (!context.mounted) {
           return;
         }

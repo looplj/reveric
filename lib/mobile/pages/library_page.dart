@@ -145,11 +145,11 @@ class MobileLibraryPage extends HookConsumerWidget {
       if (!context.mounted || !shouldDelete) {
         return;
       }
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       isDeleting.value = true;
       try {
-        await actions.deleteNovel(novel);
+        await actions.deleteNovel(localWorkRef(novel.id));
         if (!context.mounted) {
           return;
         }
@@ -297,7 +297,7 @@ class MobileLibraryPage extends HookConsumerWidget {
         return;
       }
       final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final queries = ref.read(novelQueriesProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
@@ -400,10 +400,13 @@ class MobileLibraryPage extends HookConsumerWidget {
     }
 
     Future<void> updateStatus(Novel novel, String status) async {
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       try {
-        await actions.updateNovelStatus(novelId: novel.id, status: status);
+        await actions.updateNovelStatus(
+          work: localWorkRef(novel.id),
+          status: status,
+        );
         if (!context.mounted) {
           return;
         }

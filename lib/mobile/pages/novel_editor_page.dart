@@ -61,6 +61,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/providers/maps_providers.dart'
     show locationsServiceProvider;
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/ai/chat_session_controller.dart'
     show PendingChatHandoff;
@@ -970,8 +971,8 @@ class _EditorBody extends HookConsumerWidget {
                       final messenger = ScaffoldMessenger.of(context);
                       try {
                         await ref
-                            .read(novelActionsProvider)
-                            .clearNovelDraft(novel.id);
+                            .read(novelCommandsProvider(localSource))
+                            .clearNovelDraft(localWorkRef(novel.id));
                       } on NovelTitleConflictException catch (error) {
                         if (!context.mounted) {
                           return;

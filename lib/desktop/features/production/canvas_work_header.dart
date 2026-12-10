@@ -23,6 +23,7 @@ import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_text_field.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/services/novel_actions.dart';
 import '../../../shared/theme/theme.dart';
@@ -74,9 +75,9 @@ class CanvasWorkHeader extends HookConsumerWidget {
       busy.value = true;
       try {
         await ref
-            .read(novelActionsProvider)
+            .read(novelCommandsProvider(localSource))
             .updateNovel(
-              novel: novel,
+              work: localWorkRef(novel.id),
               title: next,
               description: novel.description,
               removeCover: false,

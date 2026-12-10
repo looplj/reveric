@@ -296,7 +296,7 @@ class NovelHomePage extends HookConsumerWidget {
         return;
       }
       final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
       try {
@@ -338,12 +338,12 @@ class NovelHomePage extends HookConsumerWidget {
         return;
       }
 
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       isDeletingNovel.value = true;
 
       try {
-        await actions.deleteNovel(novel);
+        await actions.deleteNovel(localWorkRef(novel.id));
         if (!context.mounted) {
           return;
         }
@@ -391,11 +391,11 @@ class NovelHomePage extends HookConsumerWidget {
                   required removeCover,
                   required tags,
                 }) async {
-                  final actions = ref.read(novelActionsProvider);
+                  final actions = ref.read(novelCommandsProvider(localSource));
                   final messenger = ScaffoldMessenger.of(dialogContext);
                   try {
                     await actions.updateNovel(
-                      novel: novel,
+                      work: localWorkRef(novel.id),
                       title: title,
                       authorName: authorName,
                       description: description,
@@ -676,11 +676,14 @@ class NovelHomePage extends HookConsumerWidget {
     }
 
     Future<void> updateNovelStatus(Novel novel, String status) async {
-      final actions = ref.read(novelActionsProvider);
+      final actions = ref.read(novelCommandsProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
 
       try {
-        await actions.updateNovelStatus(novelId: novel.id, status: status);
+        await actions.updateNovelStatus(
+          work: localWorkRef(novel.id),
+          status: status,
+        );
         if (!context.mounted) return;
         messenger.showSnackBar(
           SnackBar(content: Text(context.t(LocaleKeys.commonSaved))),

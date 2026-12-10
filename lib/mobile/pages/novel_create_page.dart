@@ -260,7 +260,7 @@ class MobileNovelCreatePage extends HookConsumerWidget {
       var succeeded = false;
       try {
         // 与 TXT 导入一致：写入前用 findWorkByTitle 提前拦截重名。
-        final novelActions = ref.read(novelActionsProvider);
+        final novelCommands = ref.read(novelCommandsProvider(localSource));
         final novelQueries = ref.read(novelQueriesProvider(localSource));
         final existing = await novelQueries.findWorkByTitle(localSource, title);
         if (existing != null && existing.id != novel?.id) {
@@ -277,8 +277,8 @@ class MobileNovelCreatePage extends HookConsumerWidget {
         }
 
         if (_isEditMode && novel != null) {
-          await novelActions.updateNovel(
-            novel: novel,
+          await novelCommands.updateNovel(
+            work: localWorkRef(novel.id),
             title: title,
             authorName: authorName,
             description: description,
@@ -299,7 +299,7 @@ class MobileNovelCreatePage extends HookConsumerWidget {
           );
           Navigator.of(context).pop();
         } else {
-          final id = await novelActions.createNovel(
+          final id = await novelCommands.createNovel(
             title: title,
             authorName: authorName,
             description: description,
@@ -364,9 +364,9 @@ class MobileNovelCreatePage extends HookConsumerWidget {
       final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
       isBusy.value = true;
       try {
-        final novelActions = ref.read(novelActionsProvider);
+        final novelCommands = ref.read(novelCommandsProvider(localSource));
         final novelQueries = ref.read(novelQueriesProvider(localSource));
-        final id = await novelActions.createQuickStartNovel(
+        final id = await novelCommands.createQuickStartNovel(
           untitledTitle: context.t(LocaleKeys.libraryUntitledNovel),
         );
         final created = await novelQueries.getWork(localWorkRef(id));

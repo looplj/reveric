@@ -1394,9 +1394,9 @@ class NovelEditorPage extends HookConsumerWidget {
     }) async {
       try {
         await ref
-            .read(novelActionsProvider)
+            .read(novelCommandsProvider(localSource))
             .updateNovel(
-              novel: novel,
+              work: localWorkRef(novel.id),
               title: title,
               authorName: authorName,
               description: description,
@@ -2686,9 +2686,9 @@ class NovelEditorPage extends HookConsumerWidget {
       isApplyingCover.value = true;
       try {
         await ref
-            .read(novelActionsProvider)
+            .read(novelCommandsProvider(localSource))
             .updateNovel(
-              novel: novel,
+              work: localWorkRef(novel.id),
               title: novel.title,
               description: novel.description,
               coverSourcePath: sourcePath,
@@ -5860,8 +5860,8 @@ class NovelEditorPage extends HookConsumerWidget {
                                 final chatSessionId = activeAiSessionId.value;
                                 try {
                                   await ref
-                                      .read(novelActionsProvider)
-                                      .clearNovelDraft(novel.id);
+                                      .read(novelCommandsProvider(localSource))
+                                      .clearNovelDraft(localWorkRef(novel.id));
                                 } on NovelTitleConflictException catch (error) {
                                   if (!context.mounted) {
                                     return;

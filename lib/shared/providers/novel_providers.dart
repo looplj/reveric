@@ -21,6 +21,7 @@ import '../models/work_ref.dart';
 import '../services/ai/session_persistence.dart';
 import '../services/novel_content.dart';
 import '../services/novel_actions.dart';
+import '../services/novel_commands.dart';
 import '../services/novel_queries.dart';
 import '../services/novel_export.dart';
 import '../services/image_library_service.dart';
@@ -100,6 +101,15 @@ Stream<List<Novel>> deletedNovels(Ref ref) {
 @riverpod
 Stream<Novel?> novel(Ref ref, WorkRef work) {
   return ref.watch(novelQueriesProvider(work.source)).watchWork(work);
+}
+
+/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+@riverpod
+NovelCommands novelCommands(Ref ref, SourceRef source) {
+  if (source != localSource) {
+    throw StateError('workspace.read_only');
+  }
+  return LocalNovelCommands(ref.watch(novelActionsProvider));
 }
 
 @riverpod

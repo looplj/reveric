@@ -42,9 +42,9 @@ Future<void> applyMobileNovelCover(
     final currentNovel =
         ref.read(novelProvider(localWorkRef(novel.id))).asData?.value ?? novel;
     await ref
-        .read(novelActionsProvider)
+        .read(novelCommandsProvider(localSource))
         .updateNovel(
-          novel: currentNovel,
+          work: localWorkRef(currentNovel.id),
           title: currentNovel.title,
           authorName: currentNovel.authorName,
           description: currentNovel.description,

@@ -20,6 +20,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel_form_prefill.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/novel_actions.dart'
     show NovelTitleConflictException;
@@ -48,7 +49,7 @@ NovelFormSubmitter createWorkSubmitter(
     required removeCover,
     required tags,
   }) async {
-    final actions = ref.read(novelActionsProvider);
+    final actions = ref.read(novelCommandsProvider(localSource));
     final messenger = ScaffoldMessenger.of(feedbackContext);
     final navigator = Navigator.of(context);
 
