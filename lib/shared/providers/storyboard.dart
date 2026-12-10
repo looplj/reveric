@@ -6,6 +6,7 @@
 //   .agents/rules/state-management.md
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../database/novel_content_database.dart';
+import '../models/work_ref.dart';
 import '../services/storyboard/service.dart';
 import 'novel_providers.dart';
 part 'storyboard.g.dart';
@@ -16,13 +17,13 @@ StoryboardService storyboardService(
   String databasePath, {
   String? novelId,
 }) {
-  final actions = ref.watch(novelActionsProvider);
+  final queries = ref.watch(novelQueriesProvider(localSource));
   return StoryboardService(
     ref.watch(novelContentDatabaseProvider(databasePath)),
     resolveContentKind: novelId == null
         ? null
         : () async {
-            final novel = await actions.getNovel(novelId);
+            final novel = await queries.getWork(localWorkRef(novelId));
             if (novel == null) {
               throw StateError('Production work registration is unavailable');
             }

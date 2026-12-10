@@ -2,12 +2,14 @@
 // 关联文件:
 //   lib/shared/models/work_ref.dart
 //   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_queries.dart
 //   lib/shared/providers/novel_providers.dart
 
 import '../database/app_database.dart' show Novel;
 import '../models/content_kind.dart';
 import '../models/work_ref.dart';
 import 'novel_actions.dart';
+import 'novel_queries.dart';
 
 /// 只收用户发起的作品操作；字数、编辑时间等内部记账仍直接走 [NovelActionsService]。
 abstract interface class NovelCommands {
@@ -54,9 +56,14 @@ abstract interface class NovelCommands {
 }
 
 final class LocalNovelCommands implements NovelCommands {
-  const LocalNovelCommands(this._actions, {this.source = localSource});
+  const LocalNovelCommands(
+    this._actions,
+    this._queries, {
+    this.source = localSource,
+  });
 
   final NovelActionsService _actions;
+  final NovelQueries _queries;
   final SourceRef source;
 
   void _check(WorkRef work) {
@@ -68,7 +75,7 @@ final class LocalNovelCommands implements NovelCommands {
   /// 删除和编辑要基于库里的当前记录，而不是页面手里可能过期的副本。
   Future<Novel> _resolve(WorkRef work) async {
     _check(work);
-    final novel = await _actions.getNovel(work.workId);
+    final novel = await _queries.getWork(work);
     if (novel == null) {
       throw StateError('workspace.work_unavailable');
     }

@@ -64,6 +64,7 @@ import '../../models/models_catalog.dart';
 import '../../models/queued_chat_message.dart';
 import '../../utils/storage_paths.dart';
 import '../../models/subagent.dart';
+import '../../models/work_ref.dart';
 import '../../heuristic/chat_next_action.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/tool_operations.dart';
@@ -1124,7 +1125,9 @@ class ChatTurnRunner {
               );
             },
       novelReader: () async {
-        final n = await container.read(novelActionsProvider).getNovel(novel.id);
+        final n = await container
+            .read(novelQueriesProvider(localSource))
+            .getWork(localWorkRef(novel.id));
         if (n == null) {
           return null;
         }
@@ -1396,7 +1399,9 @@ class ChatTurnRunner {
               );
             },
       novelReader: () async {
-        final n = await container.read(novelActionsProvider).getNovel(novel.id);
+        final n = await container
+            .read(novelQueriesProvider(localSource))
+            .getWork(localWorkRef(novel.id));
         if (n == null) {
           return null;
         }

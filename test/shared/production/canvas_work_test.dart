@@ -240,7 +240,7 @@ void main() {
       final container = ProviderContainer.test(
         overrides: [
           novelContentDatabaseProvider(db.filePath).overrideWithValue(db),
-          novelActionsProvider.overrideWith((ref) => NovelActionsService(main)),
+          appDatabaseProvider.overrideWithValue(main),
         ],
       );
       addTearDown(container.dispose);

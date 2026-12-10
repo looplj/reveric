@@ -671,7 +671,7 @@ final class NovelCommandsProvider
   }
 }
 
-String _$novelCommandsHash() => r'c84b83f60f697f13145dfbdb648018065d138781';
+String _$novelCommandsHash() => r'036e86e0bb914d8ac8366b8371d53519c3d9ed21';
 
 /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
 

@@ -156,7 +156,7 @@ class NovelActionsService {
     while (true) {
       final title = number == 1 ? base : '$base $number';
       number++;
-      if (await findNovelByTitle(title) != null) {
+      if (await _database.novelDao.getShelfByTitle(title) != null) {
         continue;
       }
       try {
@@ -490,7 +490,7 @@ class NovelActionsService {
   /// 内容编辑只更新所属作品的时间，保留主记录的元数据与字数。
   /// 尚未绑定到作品的内容库（初始化、导入）不参与书库排序。
   Future<void> markContentEdited(String novelId) async {
-    final novel = await getNovel(novelId);
+    final novel = await _database.novelDao.get(novelId);
     if (novel == null) {
       return;
     }
@@ -511,16 +511,9 @@ class NovelActionsService {
     await _database.novelDao.updateStatus(id: novelId, status: status);
   }
 
+  /// 只供本机写流程取当前记录（补丁基线、导入回滚）；页面和 AI 读作品走 NovelQueries。
   Future<Novel?> getNovel(String novelId) {
     return _database.novelDao.get(novelId);
-  }
-
-  Future<List<Novel>> getNovels() {
-    return _database.novelDao.getAll();
-  }
-
-  Future<Novel?> findNovelByTitle(String title) {
-    return _database.novelDao.getShelfByTitle(title);
   }
 
   Future<void> _ensureShelfTitleAvailable(

@@ -72,7 +72,7 @@ final class StoryboardServiceProvider
   }
 }
 
-String _$storyboardServiceHash() => r'5ea2e24a8b994995306992aeafab4ac79ff1898f';
+String _$storyboardServiceHash() => r'03970377ca14336fd077e9d7423b679e4859aecf';
 
 final class StoryboardServiceFamily extends $Family
     with

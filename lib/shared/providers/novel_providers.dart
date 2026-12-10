@@ -109,7 +109,10 @@ NovelCommands novelCommands(Ref ref, SourceRef source) {
   if (source != localSource) {
     throw StateError('workspace.read_only');
   }
-  return LocalNovelCommands(ref.watch(novelActionsProvider));
+  return LocalNovelCommands(
+    ref.watch(novelActionsProvider),
+    ref.watch(novelQueriesProvider(source)),
+  );
 }
 
 @riverpod

@@ -15,6 +15,7 @@ import '../../models/ai_chat_models.dart';
 import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/ai_session_mode.dart';
+import '../../models/work_ref.dart';
 import '../../providers/ai_providers.dart' show aiHttpClientRegistryProvider;
 import '../../providers/novel_providers.dart';
 import '../../providers/settings_providers.dart';
@@ -160,8 +161,8 @@ final aiModeClientFactoryProvider = Provider<AiModeClientFactory>((ref) {
           ? null
           : () async {
               final novel = await container
-                  .read(novelActionsProvider)
-                  .getNovel(workId);
+                  .read(novelQueriesProvider(localSource))
+                  .getWork(localWorkRef(workId));
               if (novel == null) {
                 return null;
               }
