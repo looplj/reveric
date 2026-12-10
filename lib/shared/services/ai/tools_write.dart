@@ -1166,6 +1166,12 @@ mixin _AiToolManagerWriteMixin
         message: 'Entry $id does not belong to $collection',
       );
     }
+    if (fields['photos'] case final List photos) {
+      if (await _photoAssetError('$collection/$id/photos', photos)
+          case final error?) {
+        return error;
+      }
+    }
 
     final nextTitle = fields['title'] as String? ?? resolvedExisting.title;
     final duplicateTitleError = await _validateItemTitleAvailable(
@@ -1181,40 +1187,60 @@ mixin _AiToolManagerWriteMixin
       return duplicateTitleError;
     }
 
-    final changedFields = <String>[];
+    const photoConverter = SubjectPhotoListConverter();
+    final changes = <WorkingTextChangeRequest>[];
     for (final fieldName in parsed._resource.schema.writeFields.where(
       fields.containsKey,
     )) {
-      final nextValue = fields[fieldName] as String? ?? '';
-
+      final nextValue = fieldName == 'photos'
+          ? photoConverter.toSql(
+              _normalizeSubjectPhotos(fields['photos'] as List),
+            )
+          : fields[fieldName] as String? ?? '';
       final currentValue = switch (fieldName) {
         'title' => resolvedExisting.title,
         'content' => resolvedExisting.content,
         'category' => resolvedExisting.category,
+        'photos' => photoConverter.toSql(resolvedExisting.photos ?? const []),
         _ => throw StateError('Unsupported normalized item field: $fieldName'),
       };
       if (currentValue == nextValue) {
         continue;
       }
-      await _stageTextChange(
-        resourcePath: '$collection/$id/$fieldName',
-        resourceType: collection,
-        resourceId: resolvedExisting.id,
-        field: fieldName,
-        oldText: currentValue,
-        newText: nextValue,
+      changes.add(
+        WorkingTextChangeRequest(
+          resourcePath: '$collection/$id/$fieldName',
+          resourceType: collection,
+          resourceId: resolvedExisting.id,
+          field: fieldName,
+          oldText: currentValue,
+          newText: nextValue,
+          expectedCurrentText: fieldName == 'photos' ? currentValue : null,
+          summary: 'AI updated $collection $fieldName',
+        ),
+      );
+    }
+    try {
+      await _stageTextChangesAtomically(
+        changes: changes,
         source: workingChangeSourceAi,
         toolName: 'Write',
-        summary: 'AI updated $collection $fieldName',
       );
-      changedFields.add(fieldName);
+    } on WorkingOverlayConflictException catch (error) {
+      return AiToolManager._structuredWriteError(
+        path: error.resourcePath,
+        errorCode: ToolErrorCode.conflict,
+        message:
+            'Item photos changed before this write. Read the current photos and retry.',
+        operation: 'write',
+      );
     }
 
     return {
       'id': resolvedExisting.id,
       if (field != null) 'path': '$collection/$id/$field',
-      'updated': changedFields.isNotEmpty,
-      'fields': changedFields,
+      'updated': changes.isNotEmpty,
+      'fields': changes.map((change) => change.field!).toList(),
     };
   }
 

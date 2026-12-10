@@ -1054,6 +1054,8 @@ mixin _AiToolManagerReadMixin
       'title': entry.title,
       'content': entry.content,
       'category': entry.category,
+      if (collection == 'items')
+        'photos': entry.photos?.map((photo) => photo.toJson()).toList() ?? [],
     };
     return field == null
         ? values

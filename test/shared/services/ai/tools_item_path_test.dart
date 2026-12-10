@@ -1,4 +1,4 @@
-// 职责: 验证四类图谱资料的 ID 寻址、搜索、预览及改名后的审阅与回退。
+// 职责: 验证图谱资料的 ID 寻址、搜索、预览和回退，以及道具图集读写。
 // 关联文件:
 //   lib/shared/services/ai/tools.dart
 //   lib/shared/services/ai/tools_support.dart
@@ -9,7 +9,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
+import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/services/novel_actions.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -25,7 +27,10 @@ void main() {
   setUp(() {
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
     appDb = AppDatabase.forTest(NativeDatabase.memory());
-    content = NovelContentService(db);
+    content = NovelContentService(
+      db,
+      imageLibraryService: buildImageLibraryService(appDb),
+    );
     overlay = WorkingOverlayService(
       db,
       content,
@@ -51,6 +56,98 @@ void main() {
   Future<Map<String, dynamic>> call(String name, Map<String, dynamic> input) {
     return tools.executeTool(name: name, input: input);
   }
+
+  test(
+    'items expose the same photo Read and Write shapes as locations',
+    () async {
+      final items = await call('Read', {'path': '/_schema/items'});
+      expect(items['contract'], contains('  - photos'));
+      final photos = resourceContractForTesting(
+        '/_schema/items',
+      )['fields']['photos'];
+      final locationPhotos = resourceContractForTesting(
+        '/_schema/locations',
+      )['fields']['photos'];
+      expect(photos['read_path'], isTrue);
+      expect(photos['write_path'], isTrue);
+      expect(photos['write_value'], locationPhotos['write_value']);
+    },
+  );
+
+  test('item photo writes use existing assets and support rollback', () async {
+    const assetIds = ['front', 'back'];
+    for (final id in assetIds) {
+      await appDb.assetDao.insertAsset(
+        AssetsCompanion.insert(
+          id: id,
+          type: 'image',
+          purpose: 'upload',
+          path: Value('images/$id.png'),
+          content: const Value(ImageAssetContent(mimeType: 'image/png')),
+        ),
+      );
+    }
+    final id = await content.createItem(type: 'item', title: '道具', content: '');
+    final path = 'items/$id';
+    expect((await call('Read', {'path': '$path/photos'}))['value'], isEmpty);
+
+    const before = [
+      {'asset_id': 'front', 'name': '正面'},
+      {'asset_id': 'back', 'name': '背面'},
+    ];
+    expect(
+      (await call('Write', {
+        'path': '$path/photos',
+        'value': before,
+      }))['updated'],
+      isTrue,
+    );
+    expect((await call('Read', {'path': path}))['photos'], before);
+    final first = (await db.workingChangeDao.getByResource(
+      '$path/photos',
+    )).single;
+    await overlay.commitWorkingChanges(
+      [first.id],
+      source: workingChangeSourceAi,
+      message: 'Add item photos',
+    );
+
+    final invalid = await call('Write', {
+      'path': path,
+      'fields': {
+        'content': '不应写入',
+        'photos': [
+          {'asset_id': 'missing', 'name': ''},
+        ],
+      },
+    });
+    expect(invalid['error_code'], 'invalid_argument');
+    expect(invalid['error'], contains('missing'));
+    expect((await call('Read', {'path': path}))['content'], isEmpty);
+
+    const after = [
+      {'asset_id': 'back', 'name': '背面特写'},
+      {'asset_id': 'front', 'name': '正面'},
+    ];
+    final write = await call('Write', {
+      'path': path,
+      'fields': {'content': '道具正文', 'photos': after},
+    });
+    expect(write['fields'], unorderedEquals(['content', 'photos']));
+    expect((await call('Read', {'path': '$path/photos'}))['value'], after);
+    final active = (await db.workingChangeDao.getByResource(
+      '$path/photos',
+    )).singleWhere((change) => change.status == workingChangeStatusActive);
+    final review = (await overlay.resolveFieldReviews([active])).single;
+    expect(review.isStructuredField, isTrue);
+    expect(
+      await overlay.rejectWorkingChange(active.id),
+      RollbackChangeResult.rolledBack,
+    );
+    final restored = await call('Read', {'path': path});
+    expect(restored['photos'], before);
+    expect(restored['content'], '道具正文');
+  });
 
   test(
     'character skill references keep readable paths after renaming',

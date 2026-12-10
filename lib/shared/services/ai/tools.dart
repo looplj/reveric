@@ -2024,6 +2024,11 @@ const _resourceDefinitions = <String, _ResourceDefinition>{
     hidden: false,
     listing: _ResourceListing(),
     fields: {
+      'photos': _ResourceField(
+        value: _subjectPhotosValue,
+        read: _FieldRead(path: true),
+        write: _FieldInputUse(field: true),
+      ),
       'id': _ResourceField(
         value: _ValueSchema(_ValueType.string, referenceTarget: 'self'),
         read: _FieldRead(listing: true),

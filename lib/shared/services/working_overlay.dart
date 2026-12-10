@@ -612,6 +612,12 @@ class WorkingOverlayService {
         id != null) {
       final root = await _contentDatabase.screenplayDao.getRoot();
       currentText = root?.id == id ? jsonEncode(root?.styleId) : null;
+    } else if (patch.resourceType == 'items' && patch.field == 'photos') {
+      currentText = await _readResourceFieldText(
+        resourceType: patch.resourceType,
+        resourceId: id,
+        resourceField: patch.field,
+      );
     } else {
       throw ArgumentError(
         'expectedCurrentText does not support this resource field',
@@ -1502,6 +1508,21 @@ class WorkingOverlayService {
         }
         if (row.field == 'status') {
           await _contentService.updateItemStatus(entryId: id, status: value);
+        } else if (row.resourceType == 'items' && row.field == 'photos') {
+          if (existing.type != 'item') {
+            return false;
+          }
+          final photos = const SubjectPhotoListConverter().fromSql(value);
+          try {
+            await _contentDatabase.itemDao.updatePhotos(id, photos);
+          } catch (error, stackTrace) {
+            _log.error(
+              '[DB] table=items operation=UPDATE_PHOTOS id=$id',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            rethrow;
+          }
         } else {
           await _contentService.updateItem(
             entryId: id,
@@ -2631,6 +2652,8 @@ class WorkingOverlayService {
           'title' => entry.title,
           'content' => entry.content,
           'category' => entry.category,
+          'photos' when resourceType == 'items' && entry.type == 'item' =>
+            const SubjectPhotoListConverter().toSql(entry.photos ?? const []),
           'status' => entry.status,
           _ => null,
         };

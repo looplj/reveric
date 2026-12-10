@@ -107,7 +107,7 @@ class WorkingFieldReview {
     ) =>
       true,
     ('characters', 'aliases' || 'behavior_tags' || 'photos') => true,
-    ('locations', 'photos') => true,
+    ('locations' || 'items', 'photos') => true,
     ('outlines', 'beats') => true,
     ('production_clips', 'document') => true,
     ('screenplays', 'style_id') => true,
