@@ -1,15 +1,56 @@
-// 职责: 定义本地 MCP 服务的持久化设置与端口范围。
+// 职责: 定义本地 MCP 服务的持久化设置、端口范围与鉴权配置。
 // 关联文件:
 //   lib/shared/services/mcp_server/server_service.dart
 import 'dart:convert';
 
 import '../../logger/app_logger.dart';
 
+enum McpServerAuthorizationType { api_key }
+
+class McpServerAuthorization {
+  const McpServerAuthorization({
+    this.enabled = false,
+    this.type = McpServerAuthorizationType.api_key,
+    this.apiKey,
+  });
+
+  static const apiKeyQueryParameter = 'api_key';
+  static final _apiKeyPattern = RegExp(r'^[a-zA-Z0-9_-]+$');
+
+  final bool enabled;
+  final McpServerAuthorizationType type;
+  final String? apiKey;
+
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'type': type.name,
+    'apiKey': ?apiKey,
+  };
+
+  factory McpServerAuthorization.fromJson(Object? value) {
+    if (value is Map<String, dynamic> &&
+        value['type'] == McpServerAuthorizationType.api_key.name) {
+      final enabled = value['enabled'];
+      final apiKey = value['apiKey'];
+      if (enabled is bool &&
+          apiKey is String &&
+          _apiKeyPattern.hasMatch(apiKey)) {
+        return McpServerAuthorization(enabled: enabled, apiKey: apiKey);
+      }
+      if (enabled == false && apiKey == null) {
+        return const McpServerAuthorization();
+      }
+    }
+    throw const FormatException('Invalid local MCP authorization settings.');
+  }
+}
+
 class McpServerSettings {
   const McpServerSettings({
     this.enabled = false,
     this.port = defaultPort,
     this.allowLanAccess = false,
+    this.authorization = const McpServerAuthorization(),
   });
 
   static const key = 'mcp_server_settings';
@@ -20,6 +61,7 @@ class McpServerSettings {
   final bool enabled;
   final int port;
   final bool allowLanAccess;
+  final McpServerAuthorization authorization;
 
   static bool isValidPort(int? port) =>
       port != null && port >= minimumPort && port <= maximumPort;
@@ -28,6 +70,7 @@ class McpServerSettings {
     'enabled': enabled,
     'port': port,
     'allowLanAccess': allowLanAccess,
+    'authorization': authorization.toJson(),
   });
 
   factory McpServerSettings.decode(String? raw) {
@@ -48,6 +91,9 @@ class McpServerSettings {
             enabled: enabled,
             port: port,
             allowLanAccess: allowLanAccess,
+            authorization: json.containsKey('authorization')
+                ? McpServerAuthorization.fromJson(json['authorization'])
+                : const McpServerAuthorization(),
           );
         }
       }

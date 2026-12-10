@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_segmented_control.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -35,6 +36,8 @@ void main() {
     (tester) async {
       final semantics = tester.ensureSemantics();
       final runtime = StreamController<McpServerRuntimeState>.broadcast();
+      final settings = StreamController<McpServerSettings>.broadcast();
+      var resetCalls = 0;
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(() {
@@ -56,9 +59,21 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              mcpServerSettingsProvider.overrideWith(
-                (_) => Stream.value(const McpServerSettings(enabled: true)),
-              ),
+              mcpServerSettingsProvider.overrideWith((_) async* {
+                yield const McpServerSettings(enabled: true);
+                yield* settings.stream;
+              }),
+              mcpServerSettingsWriterProvider.overrideWithValue(({
+                enabled,
+                allowLanAccess,
+                port,
+                authorizationEnabled,
+                resetApiKey,
+              }) async {
+                if (resetApiKey == true) {
+                  resetCalls++;
+                }
+              }),
               mcpServerRuntimeStateProvider.overrideWith((_) => runtime.stream),
             ],
             child: EasyLocalization(
@@ -103,6 +118,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final copyUrl = find.byTooltip('Copy URL');
+        await tester.ensureVisible(copyUrl);
         expect(
           tester
               .getSemantics(find.text(url))
@@ -111,7 +128,7 @@ void main() {
               .isTextField,
           isFalse,
         );
-        await tester.tap(find.byTooltip('Copy URL'));
+        await tester.tap(copyUrl);
         await tester.pump();
         expect(clipboard, url);
 
@@ -124,9 +141,12 @@ void main() {
           ('Cursor', '~/.cursor/mcp.json', false),
           ('JSON', 'clients that accept mcpServers JSON', true),
         ]) {
-          await tester.tap(
-            find.descendant(of: clientSelector, matching: find.text(client)),
+          final clientTab = find.descendant(
+            of: clientSelector,
+            matching: find.text(client),
           );
+          await tester.ensureVisible(clientTab);
+          await tester.tap(clientTab);
           await tester.pumpAndSettle();
           expect(find.textContaining(guide), findsOneWidget);
           final copyConfig = find.text('Copy configuration');
@@ -170,7 +190,8 @@ void main() {
         await tester.pumpAndSettle();
         const lanUrl = 'http://192.0.2.10:8652/mcp';
         expect(find.text(lanUrl), findsOneWidget);
-        await tester.tap(find.byTooltip('Copy URL').hitTestable());
+        await tester.ensureVisible(copyUrl);
+        await tester.tap(copyUrl);
         await tester.pump();
         expect(clipboard, lanUrl);
         final copyLanConfig = find.text('Copy configuration');
@@ -183,6 +204,96 @@ void main() {
           },
         });
 
+        const apiKey = 'rv_mcp_test_secret';
+        settings.add(
+          const McpServerSettings(
+            enabled: true,
+            allowLanAccess: true,
+            authorization: McpServerAuthorization(
+              enabled: false,
+              apiKey: apiKey,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('API key authentication is off.'),
+          findsOneWidget,
+        );
+        expect(find.text('Copy API key'), findsNothing);
+        expect(find.text('Reset API key'), findsNothing);
+        expect(find.text('rv_mcp_••••cret'), findsNothing);
+
+        settings.add(
+          const McpServerSettings(
+            enabled: true,
+            allowLanAccess: true,
+            authorization: McpServerAuthorization(
+              enabled: true,
+              apiKey: apiKey,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> tapVisible(Finder finder) async {
+          await tester.ensureVisible(finder);
+          await tester.tap(finder);
+          await tester.pumpAndSettle();
+        }
+
+        expect(
+          find.textContaining('API key authentication is off.'),
+          findsNothing,
+        );
+        expect(find.text('rv_mcp_••••cret'), findsOneWidget);
+        expect(find.textContaining(apiKey), findsNothing);
+        await tapVisible(find.text('Copy API key'));
+        expect(clipboard, apiKey);
+
+        await tapVisible(find.text('Reset API key'));
+        expect(
+          find.textContaining('Clients using the current API key'),
+          findsOneWidget,
+        );
+        await tapVisible(find.text('Cancel'));
+        expect(resetCalls, 0);
+
+        await tapVisible(find.text('Reset API key'));
+        await tapVisible(
+          find.descendant(
+            of: find.byType(Dialog),
+            matching: find.widgetWithText(RevericButton, 'Reset API key'),
+          ),
+        );
+        expect(resetCalls, 1);
+        expect(find.text('API key reset'), findsOneWidget);
+
+        expect(find.text('$lanUrl?api_key=YOUR_API_KEY'), findsOneWidget);
+        expect(
+          find.textContaining('hidden in the preview'),
+          findsOneWidget,
+        );
+        await tapVisible(find.byTooltip('Copy URL with API key'));
+        expect(clipboard, '$lanUrl?api_key=$apiKey');
+        expect(find.textContaining('api_key=YOUR_API_KEY'), findsNWidgets(2));
+        await tapVisible(find.text('Copy configuration'));
+        expect(jsonDecode(clipboard!), {
+          'mcpServers': {
+            'reveric': {'type': 'http', 'url': '$lanUrl?api_key=$apiKey'},
+          },
+        });
+        for (final client in ['Codex', 'Claude Code', 'Cursor']) {
+          await tapVisible(
+            find.descendant(of: clientSelector, matching: find.text(client)),
+          );
+          expect(find.textContaining('Bearer YOUR_API_KEY'), findsOneWidget);
+          expect(find.textContaining(apiKey), findsNothing);
+          await tapVisible(find.text('Copy configuration'));
+          expect(clipboard, contains('Bearer $apiKey'));
+        }
+
         runtime.add(const McpServerRuntimeState());
         await tester.pumpAndSettle();
         expect(find.text('Server off'), findsOneWidget);
@@ -194,6 +305,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
         await runtime.close();
+        await settings.close();
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
           null,

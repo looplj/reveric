@@ -26,11 +26,24 @@ import '../../../models/mcp_server/config.dart';
 import '../../../models/mcp_server/runtime_state.dart';
 import '../../../providers/mcp_server_providers.dart';
 import '../../../theme/theme.dart';
+import '../../confirm_dialog.dart';
 import '../settings_section_widgets.dart';
 import 'client_configuration.dart';
 import 'notice.dart';
 
 final _log = AppLogger.forModule('McpServer');
+
+String _maskApiKey(String apiKey) {
+  if (apiKey.length <= 8) {
+    return '••••';
+  }
+  const prefix = 'rv_mcp_';
+  final tail = apiKey.substring(apiKey.length - 4);
+  if (apiKey.startsWith(prefix) && apiKey.length > prefix.length + 4) {
+    return '$prefix••••$tail';
+  }
+  return '••••$tail';
+}
 
 class McpServerSection extends ConsumerWidget {
   const McpServerSection({super.key});
@@ -71,13 +84,22 @@ class _ServerControls extends HookConsumerWidget {
     final saving = useState(false);
     final error = useState<String?>(null);
     final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
     final runtime =
         ref.watch(mcpServerRuntimeStateProvider).value ??
         const McpServerRuntimeState();
+    final authorization = settings.authorization;
+    final activeApiKey = authorization.enabled ? authorization.apiKey : null;
 
-    Future<void> save({bool? enabled, bool? allowLanAccess, int? port}) async {
+    Future<bool> save({
+      bool? enabled,
+      bool? allowLanAccess,
+      int? port,
+      bool? authorizationEnabled,
+      bool? resetApiKey,
+    }) async {
       if (saving.value) {
-        return;
+        return false;
       }
       saving.value = true;
       error.value = null;
@@ -86,20 +108,64 @@ class _ServerControls extends HookConsumerWidget {
           enabled: enabled,
           allowLanAccess: allowLanAccess,
           port: port,
+          authorizationEnabled: authorizationEnabled,
+          resetApiKey: resetApiKey,
         );
-      } catch (failure, stackTrace) {
-        _log.error(
-          'Local MCP settings write failed',
-          error: failure,
-          stackTrace: stackTrace,
-        );
+        return true;
+      } catch (_) {
         if (context.mounted) {
           error.value = LocaleKeys.commonSaveFailed;
         }
+        return false;
       } finally {
         if (context.mounted) {
           saving.value = false;
         }
+      }
+    }
+
+    Future<void> confirmResetApiKey() async {
+      if (saving.value) {
+        return;
+      }
+      final confirmed = await showConfirmDialog(
+        context,
+        title: context.t(LocaleKeys.settingsMcpServerResetApiKey),
+        message: context.t(LocaleKeys.settingsMcpServerResetApiKeyConfirm),
+        confirmLabel: context.t(LocaleKeys.settingsMcpServerResetApiKey),
+        variant: ConfirmDialogVariant.warning,
+      );
+      if (!confirmed || !context.mounted) {
+        return;
+      }
+      final saved = await save(resetApiKey: true);
+      if (saved && context.mounted) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(context.t(LocaleKeys.settingsMcpServerApiKeyReset)),
+            ),
+          );
+      }
+    }
+
+    Future<void> copy(String text) async {
+      var messageKey = LocaleKeys.commonCopied;
+      try {
+        await Clipboard.setData(ClipboardData(text: text));
+      } catch (error, stackTrace) {
+        messageKey = LocaleKeys.commonCopyFailed;
+        _log.error(
+          'Local MCP clipboard copy failed',
+          error: error.runtimeType,
+          stackTrace: stackTrace,
+        );
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text(context.t(messageKey))));
       }
     }
 
@@ -132,6 +198,21 @@ class _ServerControls extends HookConsumerWidget {
         ? runtime.errorMessage
         : null;
 
+    final lanNotices = <Widget>[
+      if (settings.allowLanAccess && !authorization.enabled)
+        McpNotice(
+          message: context.t(
+            LocaleKeys.settingsMcpServerLanUnauthenticatedWarning,
+          ),
+        ),
+      if (settings.allowLanAccess &&
+          runtime.status == McpServerStatus.running &&
+          runtime.lanAddresses.isEmpty)
+        McpNotice(
+          message: context.t(LocaleKeys.settingsMcpServerLanUnavailable),
+        ),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -153,21 +234,82 @@ class _ServerControls extends HookConsumerWidget {
         const SettingsRowDivider(),
         _SwitchRow(
           label: context.t(LocaleKeys.settingsMcpServerLan),
-          description: context.t(LocaleKeys.settingsMcpServerLanDescription),
-          below:
-              settings.allowLanAccess &&
-                  runtime.status == McpServerStatus.running &&
-                  runtime.lanAddresses.isEmpty
-              ? McpNotice(
-                  message: context.t(
-                    LocaleKeys.settingsMcpServerLanUnavailable,
-                  ),
-                )
-              : null,
+          description: context.t(
+            authorization.enabled || settings.allowLanAccess
+                ? LocaleKeys.settingsMcpServerAuthenticatedLanDescription
+                : LocaleKeys.settingsMcpServerLanDescription,
+          ),
+          below: switch (lanNotices) {
+            [] => null,
+            [final single] => single,
+            _ => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, notice) in lanNotices.indexed) ...[
+                  if (index > 0) const SizedBox(height: RevericSpacing.sm),
+                  notice,
+                ],
+              ],
+            ),
+          },
           value: settings.allowLanAccess,
           onChanged: saving.value
               ? null
               : (value) => save(allowLanAccess: value),
+        ),
+        const SettingsRowDivider(),
+        _SwitchRow(
+          label: context.t(LocaleKeys.settingsMcpServerRequireApiKey),
+          description: context.t(LocaleKeys.settingsMcpServerApiKeyDescription),
+          value: authorization.enabled,
+          onChanged: saving.value
+              ? null
+              : (value) => save(authorizationEnabled: value),
+          below: activeApiKey == null
+              ? null
+              : Container(
+                  padding: const EdgeInsets.all(RevericSpacing.md),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(RevericRadius.large),
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: RevericSpacing.sm,
+                    runSpacing: RevericSpacing.sm,
+                    children: [
+                      Text(
+                        _maskApiKey(activeApiKey),
+                        style: typo.mono.copyWith(color: colors.textSecondary),
+                      ),
+                      Wrap(
+                        spacing: RevericSpacing.sm,
+                        runSpacing: RevericSpacing.sm,
+                        children: [
+                          RevericButton.secondary(
+                            icon: RevericIcons.copy,
+                            label: context.t(
+                              LocaleKeys.settingsMcpServerCopyApiKey,
+                            ),
+                            size: RevericButtonSize.compact,
+                            onPressed: saving.value
+                                ? null
+                                : () => copy(activeApiKey),
+                          ),
+                          RevericButton.secondary(
+                            icon: RevericIcons.arrow_counter_clockwise,
+                            label: context.t(
+                              LocaleKeys.settingsMcpServerResetApiKey,
+                            ),
+                            size: RevericButtonSize.compact,
+                            onPressed: saving.value ? null : confirmResetApiKey,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
         ),
         const SettingsRowDivider(),
         _PortSetting(
@@ -188,6 +330,8 @@ class _ServerControls extends HookConsumerWidget {
             child: McpClientConfiguration(
               endpoint: endpoint,
               lanEndpoints: runtime.lanEndpointUrls,
+              apiKey: activeApiKey,
+              onCopy: copy,
             ),
           ),
         ],

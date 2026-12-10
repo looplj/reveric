@@ -63,7 +63,11 @@ class McpToolBridge {
     return out.toString();
   }
 
-  void register(sdk.McpServer server, String sessionId) {
+  void register(
+    sdk.McpServer server,
+    String sessionId, {
+    required String sessionLabel,
+  }) {
     for (final tool in _tools.allToolDefs()) {
       if (!toolNames.contains(tool.name)) {
         continue;
@@ -111,13 +115,14 @@ class McpToolBridge {
           if (!_accepting) {
             return _logOutcome(
               tool.name,
+              sessionLabel,
               _failure('unavailable', 'The MCP server is stopping.'),
             );
           }
           final call = _invoke(tool.name, input, sessionId, extra);
           _calls.add(call);
           try {
-            return _logOutcome(tool.name, await call);
+            return _logOutcome(tool.name, sessionLabel, await call);
           } finally {
             _calls.remove(call);
           }
@@ -126,10 +131,15 @@ class McpToolBridge {
     }
   }
 
-  sdk.CallToolResult _logOutcome(String name, sdk.CallToolResult result) {
+  sdk.CallToolResult _logOutcome(
+    String name,
+    String sessionLabel,
+    sdk.CallToolResult result,
+  ) {
     _log.info(
       'Tool call tool=$name ok=${!result.isError} '
-      'errorCode=${result.structuredContent?['error_code'] ?? 'none'}',
+      'errorCode=${result.structuredContent?['error_code'] ?? 'none'} '
+      'session=$sessionLabel',
     );
     return result;
   }

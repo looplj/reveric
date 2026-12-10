@@ -656,4 +656,7 @@ class StreamableMcpServer {
 
   /// Stops the HTTP server and closes active sessions.
   Future<void> stop() async {}
+
+  /// Closes all active sessions without stopping the HTTP listener.
+  Future<void> closeSessions() async {}
 }

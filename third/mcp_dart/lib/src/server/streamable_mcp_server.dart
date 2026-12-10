@@ -406,6 +406,15 @@ class StreamableMcpServer {
     await _httpServer?.close(force: true);
     _httpServer = null;
 
+    await closeSessions();
+    _transports.clear();
+    _servers.clear();
+    clearTaskOutputValidatorsForScope(_statelessTaskOutputValidationScope);
+  }
+
+  /// Closes all active stateful and stateless sessions without stopping the
+  /// HTTP listener.
+  Future<void> closeSessions() async {
     final statelessTransports = _activeStatelessTransports.toList();
     for (final transport in statelessTransports) {
       if (_activeStatelessTransports.remove(transport)) {
@@ -415,13 +424,19 @@ class StreamableMcpServer {
 
     // Closing a transport removes its session through the protocol callback,
     // so iterate over a snapshot rather than the mutating session map.
-    final transports = _transports.values.toList(growable: false);
-    for (final transport in transports) {
+    final sessions = _transports.entries.toList(growable: false);
+    for (final entry in sessions) {
+      final sid = entry.key;
+      final transport = entry.value;
+      final server = _servers[sid];
       await transport.close();
+      if (identical(_transports[sid], transport)) {
+        _transports.remove(sid);
+      }
+      if (server != null && identical(_servers[sid], server)) {
+        _servers.remove(sid);
+      }
     }
-    _transports.clear();
-    _servers.clear();
-    clearTaskOutputValidatorsForScope(_statelessTaskOutputValidationScope);
   }
 
   void _logSafely(LogLevel level, String message) {

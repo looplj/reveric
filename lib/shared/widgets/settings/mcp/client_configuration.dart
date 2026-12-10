@@ -4,15 +4,12 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
-//   assets/translations/en/common.json
-//   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 //   .agents/rules/flutter-workarounds.md
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,10 +19,20 @@ import '../../../components/reveric_segmented_control.dart';
 import '../../../components/reveric_select.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
-import '../../../logger/app_logger.dart';
+import '../../../models/mcp_server/config.dart';
 import '../../../theme/theme.dart';
 
-final _log = AppLogger.forModule('McpServer');
+String _withApiKey(String address, String apiKey) {
+  final uri = Uri.parse(address);
+  return uri
+      .replace(
+        queryParameters: {
+          ...uri.queryParameters,
+          McpServerAuthorization.apiKeyQueryParameter: apiKey,
+        },
+      )
+      .toString();
+}
 
 enum _Client {
   codex('Codex', 'TOML', LocaleKeys.settingsMcpServerCodexGuide),
@@ -43,14 +50,22 @@ enum _Client {
   final String format;
   final String guideKey;
 
-  String configuration(String endpoint) {
+  String configuration(String endpoint, String? apiKey) {
     if (this == codex) {
-      return '[mcp_servers.reveric]\nurl = "$endpoint"\n';
+      return '[mcp_servers.reveric]\nurl = "$endpoint"\n'
+          '${apiKey == null ? '' : 'http_headers = { Authorization = "Bearer $apiKey" }\n'}';
     }
     final includeType = this == claudeCode || this == genericJson;
+    final useHeader = apiKey != null && this != genericJson;
     return const JsonEncoder.withIndent('  ').convert({
       'mcpServers': {
-        'reveric': {if (includeType) 'type': 'http', 'url': endpoint},
+        'reveric': {
+          if (includeType) 'type': 'http',
+          'url': apiKey != null && !useHeader
+              ? _withApiKey(endpoint, apiKey)
+              : endpoint,
+          if (useHeader) 'headers': {'Authorization': 'Bearer $apiKey'},
+        },
       },
     });
   }
@@ -60,11 +75,15 @@ class McpClientConfiguration extends HookWidget {
   const McpClientConfiguration({
     super.key,
     required this.endpoint,
+    required this.onCopy,
     this.lanEndpoints = const [],
+    this.apiKey,
   });
 
   final String endpoint;
+  final ValueChanged<String> onCopy;
   final List<String> lanEndpoints;
+  final String? apiKey;
 
   @override
   Widget build(BuildContext context) {
@@ -77,29 +96,17 @@ class McpClientConfiguration extends HookWidget {
       final url when lanEndpoints.contains(url) => url,
       _ => lanEndpoints.firstOrNull ?? endpoint,
     };
-    final configuration = client.configuration(address);
+    final apiKey = this.apiKey;
+    final previewAddress = apiKey == null
+        ? address
+        : _withApiKey(address, 'YOUR_API_KEY');
+    final configuration = client.configuration(
+      address,
+      apiKey == null ? null : 'YOUR_API_KEY',
+    );
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final codeStyle = typo.mono.copyWith(color: colors.textPrimary);
-
-    Future<void> copy(String text) async {
-      var messageKey = LocaleKeys.commonCopied;
-      try {
-        await Clipboard.setData(ClipboardData(text: text));
-      } catch (error, stackTrace) {
-        messageKey = LocaleKeys.commonCopyFailed;
-        _log.error(
-          'Local MCP configuration copy failed',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-      if (context.mounted) {
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(SnackBar(content: Text(context.t(messageKey))));
-      }
-    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,16 +155,31 @@ class McpClientConfiguration extends HookWidget {
               // 地址随端口更新。见 .agents/rules/flutter-workarounds.md
               // 和 https://github.com/flutter/flutter/issues/196761。
               Expanded(
-                child: SelectionArea(child: Text(address, style: codeStyle)),
+                child: SelectionArea(
+                  child: Text(previewAddress, style: codeStyle),
+                ),
               ),
               RevericIconButton(
                 icon: RevericIcons.copy,
-                tooltip: context.t(LocaleKeys.settingsMcpServerCopyUrl),
-                onPressed: () => copy(address),
+                tooltip: context.t(
+                  apiKey == null
+                      ? LocaleKeys.settingsMcpServerCopyUrl
+                      : LocaleKeys.settingsMcpServerCopyAuthenticatedUrl,
+                ),
+                onPressed: () => onCopy(
+                  apiKey == null ? address : _withApiKey(address, apiKey),
+                ),
               ),
             ],
           ),
         ),
+        if (apiKey != null) ...[
+          const SizedBox(height: RevericSpacing.xs),
+          Text(
+            context.t(LocaleKeys.settingsMcpServerApiKeyPreviewHint),
+            style: typo.uiSmall.copyWith(color: colors.textMuted),
+          ),
+        ],
         const SizedBox(height: RevericSpacing.lg),
         RevericSegmentedControl<_Client>(
           segments: [
@@ -198,7 +220,8 @@ class McpClientConfiguration extends HookWidget {
                       LocaleKeys.settingsMcpServerCopyConfiguration,
                     ),
                     size: RevericButtonSize.compact,
-                    onPressed: () => copy(configuration),
+                    onPressed: () =>
+                        onCopy(client.configuration(address, apiKey)),
                   ),
                 ],
               ),

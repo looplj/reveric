@@ -87,13 +87,17 @@ void main() {
     addTearDown(() => http.close(force: true));
   });
 
-  Future<Uri> start({bool allowLanAccess = false}) async {
+  Future<Uri> start({
+    bool allowLanAccess = false,
+    McpServerAuthorization authorization = const McpServerAuthorization(),
+  }) async {
     final port = await _freePort();
     await server.configure(
       McpServerSettings(
         enabled: true,
         port: port,
         allowLanAccess: allowLanAccess,
+        authorization: authorization,
       ),
     );
     expect(
@@ -111,6 +115,8 @@ void main() {
       '{"enabled":true,"port":19527,"allowLanAccess":7}',
       '{"enabled":true,"port":1023}',
       '{"enabled":true,"port":65536}',
+      '{"enabled":true,"port":19527,"authorization":{"enabled":true,"type":"api_key"}}',
+      '{"enabled":true,"port":19527,"authorization":{"enabled":true,"type":"unknown","apiKey":"key"}}',
     ]) {
       final settings = McpServerSettings.decode(raw);
       expect(settings.enabled, isFalse);
@@ -121,11 +127,158 @@ void main() {
     expect(settings.enabled, isTrue);
     expect(settings.port, 19530);
     expect(settings.allowLanAccess, isFalse);
+    expect(settings.authorization.enabled, isFalse);
     expect(
       McpServerSettings.decode(settings.encode()).encode(),
       settings.encode(),
     );
   });
+
+  test(
+    'checks API keys on every request and closes sessions on revocation',
+    () async {
+      const initialKey = 'rv_mcp_first_key';
+      const nextKey = 'rv_mcp_other_key';
+      final url = await start(
+        authorization: const McpServerAuthorization(
+          enabled: true,
+          apiKey: initialKey,
+        ),
+      );
+      final anonymous = _Connection(http, url);
+      final queryUrl = url.replace(queryParameters: {'api_key': initialKey});
+      final query = _Connection(http, queryUrl);
+      final header = _Connection(
+        http,
+        url.replace(queryParameters: {'api_key': 'ignored'}),
+        requestHeaders: {'Authorization': 'Bearer $initialKey'},
+      );
+      await query.initialize();
+      await header.initialize();
+      final sseRequest = await http.getUrl(url);
+      sseRequest.headers.set('Accept', 'text/event-stream');
+      sseRequest.headers.set('Authorization', 'Bearer $initialKey');
+      sseRequest.headers.set('MCP-Protocol-Version', _Connection._protocol);
+      sseRequest.headers.set('MCP-Session-Id', header._sessionId!);
+      final sseResponseFuture = sseRequest.close();
+
+      expect(
+        (await query.call('Read', {'path': '/works'}))['entries'],
+        isEmpty,
+      );
+      expect(
+        (await header.call('Read', {'path': '/works'}))['entries'],
+        isEmpty,
+      );
+
+      expect(
+        (await anonymous.request('POST')).statusCode,
+        HttpStatus.forbidden,
+      );
+      expect(
+        (await query.request(
+          'POST',
+          headers: {'Authorization': 'Bearer $nextKey'},
+        )).statusCode,
+        HttpStatus.forbidden,
+      );
+      final duplicateQuery = _Connection(
+        http,
+        url.replace(
+          queryParameters: {
+            'api_key': [initialKey, initialKey],
+          },
+        ),
+      );
+      expect(
+        (await duplicateQuery.request('POST')).statusCode,
+        HttpStatus.forbidden,
+      );
+
+      // Re-applying unchanged settings keeps active sessions intact.
+      await server.configure(
+        McpServerSettings(
+          enabled: true,
+          port: url.port,
+          authorization: const McpServerAuthorization(
+            enabled: true,
+            apiKey: initialKey,
+          ),
+        ),
+      );
+      expect(server.state.activeSessionCount, 2);
+
+      // Rotating the API key closes active sessions and open SSE streams.
+      await server.configure(
+        McpServerSettings(
+          enabled: true,
+          port: url.port,
+          authorization: const McpServerAuthorization(
+            enabled: true,
+            apiKey: nextKey,
+          ),
+        ),
+      );
+      final sseResponse = await sseResponseFuture.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(sseResponse.statusCode, HttpStatus.ok);
+      await sseResponse.drain<void>().timeout(const Duration(seconds: 5));
+      expect(server.state.activeSessionCount, 0);
+      expect((await query.request('POST')).statusCode, HttpStatus.forbidden);
+      expect((await header.request('POST')).statusCode, HttpStatus.forbidden);
+      final rotatedClient = _Connection(
+        http,
+        url,
+        requestHeaders: {'Authorization': 'Bearer $nextKey'},
+      );
+      expect(
+        (await rotatedClient.initialize())['serverInfo'],
+        containsPair('name', 'reveric'),
+      );
+      expect(server.state.activeSessionCount, 1);
+
+      // Disabling auth preserves authenticated sessions, while revoked sessions
+      // remain closed and cannot be resumed with their old session ID.
+      await server.configure(
+        McpServerSettings(
+          enabled: true,
+          port: url.port,
+          authorization: const McpServerAuthorization(apiKey: nextKey),
+        ),
+      );
+      expect(server.state.activeSessionCount, 1);
+      final revokedResume = await query.request(
+        'POST',
+        body: {
+          'jsonrpc': '2.0',
+          'id': 99,
+          'method': 'tools/list',
+          'params': const <String, Object?>{},
+        },
+      );
+      expect(revokedResume.statusCode, HttpStatus.notFound);
+      await anonymous.initialize();
+      expect(server.state.activeSessionCount, 2);
+
+      // Enabling auth closes existing unauthenticated sessions.
+      await server.configure(
+        McpServerSettings(
+          enabled: true,
+          port: url.port,
+          authorization: const McpServerAuthorization(
+            enabled: true,
+            apiKey: nextKey,
+          ),
+        ),
+      );
+      expect(server.state.activeSessionCount, 0);
+      expect(
+        (await anonymous.request('POST')).statusCode,
+        HttpStatus.forbidden,
+      );
+    },
+  );
 
   test('initialize, list annotated tools and call tools', () async {
     final connection = _Connection(http, await start());
@@ -531,10 +684,11 @@ Future<int> _freePort() async {
 }
 
 class _Connection {
-  _Connection(this.http, this.url);
+  _Connection(this.http, this.url, {this.requestHeaders = const {}});
 
   final HttpClient http;
   final Uri url;
+  final Map<String, String> requestHeaders;
   int _requestId = 0;
   String? _sessionId;
 
@@ -600,7 +754,7 @@ class _Connection {
     if (_sessionId case final session?) {
       request.headers.set('MCP-Session-Id', session);
     }
-    for (final entry in headers.entries) {
+    for (final entry in {...requestHeaders, ...headers}.entries) {
       request.headers.set(entry.key, entry.value);
     }
     if (body != null) {

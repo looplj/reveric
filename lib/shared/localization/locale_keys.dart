@@ -4383,6 +4383,10 @@ abstract final class LocaleKeys {
   static const settingsMcpServerLan = 'settings.mcp_server_lan';
   static const settingsMcpServerLanDescription =
       'settings.mcp_server_lan_description';
+  static const settingsMcpServerAuthenticatedLanDescription =
+      'settings.mcp_server_authenticated_lan_description';
+  static const settingsMcpServerLanUnauthenticatedWarning =
+      'settings.mcp_server_lan_unauthenticated_warning';
   static const settingsMcpServerLanUnavailable =
       'settings.mcp_server_lan_unavailable';
   static const settingsMcpServerLocalTarget =
@@ -4397,6 +4401,21 @@ abstract final class LocaleKeys {
       'settings.mcp_server_start_failed';
   static const settingsMcpServerConnections = 'settings.mcp_server_connections';
   static const settingsMcpServerCopyUrl = 'settings.mcp_server_copy_url';
+  static const settingsMcpServerRequireApiKey =
+      'settings.mcp_server_require_api_key';
+  static const settingsMcpServerApiKeyDescription =
+      'settings.mcp_server_api_key_description';
+  static const settingsMcpServerCopyApiKey = 'settings.mcp_server_copy_api_key';
+  static const settingsMcpServerResetApiKey =
+      'settings.mcp_server_reset_api_key';
+  static const settingsMcpServerResetApiKeyConfirm =
+      'settings.mcp_server_reset_api_key_confirm';
+  static const settingsMcpServerApiKeyReset =
+      'settings.mcp_server_api_key_reset';
+  static const settingsMcpServerApiKeyPreviewHint =
+      'settings.mcp_server_api_key_preview_hint';
+  static const settingsMcpServerCopyAuthenticatedUrl =
+      'settings.mcp_server_copy_authenticated_url';
   static const settingsMcpServerClientConfiguration =
       'settings.mcp_server_client_configuration';
   static const settingsMcpServerCopyConfiguration =

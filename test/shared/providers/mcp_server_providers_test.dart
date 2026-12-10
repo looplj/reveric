@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/providers/mcp_server_providers.dart
 //   lib/shared/providers/novel_providers.dart
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/mcp_server/config.dart';
 import 'package:reveric/shared/models/mcp_server/runtime_state.dart';
 import 'package:reveric/shared/models/novel_agent_skill.dart';
 import 'package:reveric/shared/providers/mcp_server_providers.dart';
@@ -23,6 +25,58 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'persists nested authorization and retains the key across toggles',
+    () async {
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [appSettingsDatabaseProvider.overrideWithValue(database)],
+      );
+      addTearDown(container.dispose);
+      final dao = database.appSettingsDao;
+      await dao.set(
+        key: McpServerSettings.key,
+        value: '{"enabled":true,"port":19530,"allowLanAccess":true}',
+      );
+
+      final write = container.read(mcpServerSettingsWriterProvider);
+      await write(authorizationEnabled: true);
+      final raw = (await dao.get(McpServerSettings.key))!;
+      final initial = McpServerSettings.decode(raw);
+      final apiKey = initial.authorization.apiKey!;
+      expect(apiKey, matches(r'^rv_mcp_[A-Za-z0-9]{32}$'));
+      expect(jsonDecode(raw), {
+        'enabled': true,
+        'port': 19530,
+        'allowLanAccess': true,
+        'authorization': {'enabled': true, 'type': 'api_key', 'apiKey': apiKey},
+      });
+
+      await write(authorizationEnabled: false);
+      final disabled = McpServerSettings.decode(
+        await dao.get(McpServerSettings.key),
+      );
+      expect(disabled.authorization.enabled, isFalse);
+      expect(disabled.authorization.apiKey, apiKey);
+      await write(authorizationEnabled: true);
+      final reenabled = McpServerSettings.decode(
+        await dao.get(McpServerSettings.key),
+      );
+      expect(reenabled.authorization.enabled, isTrue);
+      expect(reenabled.authorization.apiKey, apiKey);
+
+      await Future.wait([write(resetApiKey: true), write(port: 19531)]);
+      final rotated = McpServerSettings.decode(
+        await dao.get(McpServerSettings.key),
+      );
+      expect(rotated.authorization.enabled, isTrue);
+      expect(rotated.authorization.apiKey, isNot(apiKey));
+      expect(rotated.port, 19531);
+      expect(rotated.allowLanAccess, isTrue);
+    },
+  );
 
   test('persisted settings start and stop the desktop listener', () async {
     final database = AppDatabase.forTest(NativeDatabase.memory());
