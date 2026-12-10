@@ -26,7 +26,7 @@ import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/editing/sessions.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
@@ -141,7 +141,7 @@ Future<_Harness> _createHarness({required String contentKind}) async {
   final overlay = WorkingOverlayService(
     db,
     content,
-    novelActionsService: NovelActionsService(app),
+    novelWriteService: NovelWriteService(app),
   );
   final sessions = EditingSessions();
   final operations = ToolOperationManager(

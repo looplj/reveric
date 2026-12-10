@@ -14,7 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/chapter_format_all.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 
 void main() {
@@ -203,7 +203,7 @@ void main() {
     () async {
       final formattingService = NovelContentService(
         database,
-        novelActionsService: _UnusedNovelActions(),
+        novelWriteService: _UnusedNovelWrite(),
       );
       final chapterIds = await formattingService.getChapterIdsWithContent();
       expect(
@@ -305,7 +305,7 @@ void main() {
   });
 }
 
-class _UnusedNovelActions implements NovelActionsService {
+class _UnusedNovelWrite implements NovelWriteService {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('Formatting must not access novel metadata');

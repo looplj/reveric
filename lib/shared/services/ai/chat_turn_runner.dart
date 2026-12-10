@@ -666,7 +666,7 @@ class ChatTurnRunner {
   }
 
   void _configureChatToolCallbacks({required AiToolManager toolManager}) {
-    toolManager.workCreationService = container.read(novelActionsProvider);
+    toolManager.workCreationService = container.read(novelWriteServiceProvider);
     final operationRuntime = container.read(
       aiChatRuntimeProvider(
         toolManager.sourceSessionId ?? toolManager.sessionId,
@@ -1134,8 +1134,8 @@ class ChatTurnRunner {
         return _novelToolSnapshot(n);
       },
       novelWriter: (fields) async {
-        final actions = container.read(novelActionsProvider);
-        await actions.updateNovelMetadata(
+        final novelWriteService = container.read(novelWriteServiceProvider);
+        await novelWriteService.updateNovelMetadata(
           novelId: novel.id,
           title: fields['title'] as String?,
           authorName: fields['author_name'] as String?,
@@ -1408,8 +1408,8 @@ class ChatTurnRunner {
         return _novelToolSnapshot(n);
       },
       novelWriter: (fields) async {
-        final actions = container.read(novelActionsProvider);
-        await actions.updateNovelMetadata(
+        final novelWriteService = container.read(novelWriteServiceProvider);
+        await novelWriteService.updateNovelMetadata(
           novelId: novel.id,
           title: fields['title'] as String?,
           authorName: fields['author_name'] as String?,

@@ -72,7 +72,7 @@ final class ScreenplayServiceProvider
   }
 }
 
-String _$screenplayServiceHash() => r'db08b91303ea1632d53bca288efda34374848aa7';
+String _$screenplayServiceHash() => r'ffcc3949b1cdead1ab9fc3a4b34f009ca40537fb';
 
 final class ScreenplayServiceFamily extends $Family
     with

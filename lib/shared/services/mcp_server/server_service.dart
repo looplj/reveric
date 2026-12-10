@@ -14,14 +14,14 @@ import '../../models/agent_skill.dart';
 import '../../models/mcp_server/config.dart';
 import '../../models/mcp_server/runtime_state.dart';
 import '../ai/tools.dart';
-import '../novel_actions.dart';
+import '../novel_write.dart';
 import 'tool_bridge.dart';
 import 'work_access.dart';
 
 class McpServerService {
   McpServerService({
     required this.workAccess,
-    required NovelActionsService novelActions,
+    required NovelWriteService novelWriteService,
     required SkillLoaderCallback skillLoader,
     required List<AgentSkillSummary> Function() availableSkills,
     Future<List<String>> Function()? readLanAddresses,
@@ -36,7 +36,7 @@ class McpServerService {
             skillNamesProvider: () =>
                 availableSkills().map((skill) => skill.name).toList(),
           )
-          ..workCreationService = novelActions
+          ..workCreationService = novelWriteService
           ..registerAllTools();
     _availableSkills = availableSkills;
   }

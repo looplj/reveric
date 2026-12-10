@@ -57,7 +57,7 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
 import '../../shared/services/novel_import.dart';
-import '../../shared/services/novel_actions.dart'
+import '../../shared/services/novel_write.dart'
     show NovelTitleConflictException;
 import '../../shared/theme/theme.dart';
 import '../../shared/logger/app_logger.dart';
@@ -453,7 +453,7 @@ class NovelHomePage extends HookConsumerWidget {
     Future<void> createCanvas() async {
       try {
         final id = await ref
-            .read(novelActionsProvider)
+            .read(novelWriteServiceProvider)
             .createCanvas(
               defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
             );
@@ -525,7 +525,7 @@ class NovelHomePage extends HookConsumerWidget {
       if (!context.mounted || request == null) {
         return;
       }
-      final actions = ref.read(novelActionsProvider);
+      final novelWriteService = ref.read(novelWriteServiceProvider);
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
       final kickoffTitle = context.t(LocaleKeys.libraryImportScreenplay);
@@ -533,7 +533,7 @@ class NovelHomePage extends HookConsumerWidget {
         final title = request.source.title.isEmpty
             ? context.t(LocaleKeys.libraryUntitledNovel)
             : request.source.title;
-        final screenplayId = await actions.createImportedScreenplay(
+        final screenplayId = await novelWriteService.createImportedScreenplay(
           title: title,
           sourceContent: request.source.content,
         );
@@ -583,8 +583,10 @@ class NovelHomePage extends HookConsumerWidget {
       }
       final filePath = file.path;
 
-      final actions = ref.read(novelActionsProvider);
-      final importService = NovelImportService(actions: actions);
+      final novelWriteService = ref.read(novelWriteServiceProvider);
+      final importService = NovelImportService(
+        novelWriteService: novelWriteService,
+      );
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
       final NovelImportResult? importResult;

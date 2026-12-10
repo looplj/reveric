@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/ai/tools_cross_work.dart
 //   lib/shared/database/novel_content_database.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/working_overlay.dart
 import 'dart:async';
 
@@ -11,7 +11,7 @@ import '../../database/novel_content_database.dart';
 import '../../localization/locale_keys.dart';
 import '../ai/tools.dart';
 import '../image_library_service.dart';
-import '../novel_actions.dart';
+import '../novel_write.dart';
 import '../novel_content.dart';
 import '../production/canvas_service.dart';
 import '../production/library_service.dart';
@@ -21,7 +21,7 @@ import '../working_overlay.dart';
 class McpWorkAccess implements CrossWorkAccess {
   McpWorkAccess({
     required AppDatabase database,
-    required this._novelActions,
+    required this._novelWriteService,
     required this._mediaLibrary,
     this._imageLibrary,
   }) {
@@ -31,7 +31,7 @@ class McpWorkAccess implements CrossWorkAccess {
     );
   }
 
-  final NovelActionsService _novelActions;
+  final NovelWriteService _novelWriteService;
   final MediaLibraryService Function() _mediaLibrary;
   final ImageLibraryService? _imageLibrary;
   late final CrossWorkResolver _resolver;
@@ -114,19 +114,19 @@ class McpWorkAccess implements CrossWorkAccess {
   ) {
     final service = NovelContentService(
       database,
-      novelActionsService: _novelActions,
+      novelWriteService: _novelWriteService,
       imageLibraryService: _imageLibrary,
     ).forNovel(work.workId);
     final overlay = WorkingOverlayService(
       database,
       service,
-      novelActionsService: _novelActions,
+      novelWriteService: _novelWriteService,
     ).forNovel(work.workId);
     return CrossWorkLease(
       work: work,
       service: service,
       workingOverlay: overlay,
-      novelWriter: (fields) => _novelActions.updateNovelMetadata(
+      novelWriter: (fields) => _novelWriteService.updateNovelMetadata(
         novelId: work.workId,
         title: fields['title'] as String?,
         authorName: fields['author_name'] as String?,

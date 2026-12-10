@@ -29,7 +29,7 @@ import 'package:reveric/shared/providers/ai_providers.dart'
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/ai/ai_http_client_lease.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -39,12 +39,12 @@ void main() {
     (tester) async {
       final appDb = AppDatabase.forTest(NativeDatabase.memory());
       final contentDb = NovelContentDatabase.forTest(NativeDatabase.memory());
-      final actions = NovelActionsService(appDb);
+      final novelWriteService = NovelWriteService(appDb);
       final content = NovelContentService(contentDb);
       final overlay = WorkingOverlayService(
         contentDb,
         content,
-        novelActionsService: actions,
+        novelWriteService: novelWriteService,
       );
       final config = AiProvider(
         asrModels: const [],
@@ -102,7 +102,7 @@ void main() {
 
           aiHttpClientRegistryProvider.overrideWithValue(registry),
           appDatabaseProvider.overrideWithValue(appDb),
-          novelActionsProvider.overrideWithValue(actions),
+          novelWriteServiceProvider.overrideWithValue(novelWriteService),
           novelContentServiceProvider('work-db').overrideWithValue(content),
           novelContentDatabaseProvider('work-db').overrideWithValue(contentDb),
           workingOverlayServiceProvider('work-db').overrideWithValue(overlay),
@@ -172,7 +172,10 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await tester.runAsync(
-        () => actions.updateNovelMetadata(novelId: 'work', title: 'Updated'),
+        () => novelWriteService.updateNovelMetadata(
+          novelId: 'work',
+          title: 'Updated',
+        ),
       );
       round.resume.complete();
       final result = await tester.runAsync(() => pending);

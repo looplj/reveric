@@ -23,7 +23,7 @@ import '../utils/random_id.dart';
 import '../utils/short_entity_id.dart';
 import '../utils/short_entity_id_allocator.dart';
 import 'entity_relations_service.dart';
-import 'novel_actions.dart';
+import 'novel_write.dart';
 import 'screenplay_metrics.dart';
 import 'production/editing_orchestrator.dart';
 
@@ -44,7 +44,7 @@ class ScreenplayElementWriteResult {
 class ScreenplayService {
   ScreenplayService(
     this._database, {
-    this.novelActionsService,
+    this.novelWriteService,
     this.novelId,
     this._idBuilder = buildShortEntityId,
   });
@@ -53,7 +53,7 @@ class ScreenplayService {
   late final EntityRelationsService _relations = EntityRelationsService(
     _database,
   );
-  final NovelActionsService? novelActionsService;
+  final NovelWriteService? novelWriteService;
   final String? novelId;
   final ShortEntityIdBuilder _idBuilder;
 
@@ -2188,9 +2188,9 @@ class ScreenplayService {
   }
 
   Future<void> syncNovelWordCount() async {
-    final actions = novelActionsService;
+    final novelWriteService = this.novelWriteService;
     final workId = novelId;
-    if (actions == null || workId == null) {
+    if (novelWriteService == null || workId == null) {
       return;
     }
     final row = await _database
@@ -2200,7 +2200,7 @@ class ScreenplayService {
           readsFrom: {_database.screenplayScenes},
         )
         .getSingle();
-    await actions.updateNovelWordCount(
+    await novelWriteService.updateNovelWordCount(
       novelId: workId,
       wordCount: row.read<int>('total'),
     );
@@ -2216,7 +2216,7 @@ class ScreenplayService {
       final result = await action();
       final workId = novelId;
       if (workId != null) {
-        await novelActionsService?.markContentEdited(workId);
+        await novelWriteService?.markContentEdited(workId);
       }
       return result;
     } catch (error, stackTrace) {

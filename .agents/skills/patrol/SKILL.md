@@ -100,7 +100,7 @@ When testing project widgets directly, wrap enough app context for the widget to
 - `RevericTheme` around widgets that call `RevericTheme.of/colorsOf/typographyOf`.
 - `HookFormScope` for widgets using `lib/third/form`.
 - `SharedPreferences.setMockInitialValues({})` before localization/settings code needs it.
-- **Mock `path_provider` + `RevericPaths.initialize()` whenever the test drives real provider/service code** (chat turn runner, AI session turns, anything reaching past a pure widget). Several production paths construct `AppDatabase()` directly (`chat_turn_runner.dart`, `novel_providers.dart`, `agent_council_providers.dart`, etc.), bypassing any overridden `appDatabaseProvider`, so `_openConnection` still runs and calls `getTemporaryDirectory`/`getApplicationSupportDirectory`. In the test host those plugin channels are unbound. Pattern (matches `test/shared/services/novel_actions_test.dart` and `test/shared/utils/storage_paths_test.dart`):
+- **Mock `path_provider` + `RevericPaths.initialize()` whenever the test drives real provider/service code** (chat turn runner, AI session turns, anything reaching past a pure widget). Several production paths construct `AppDatabase()` directly (`chat_turn_runner.dart`, `novel_providers.dart`, `agent_council_providers.dart`, etc.), bypassing any overridden `appDatabaseProvider`, so `_openConnection` still runs and calls `getTemporaryDirectory`/`getApplicationSupportDirectory`. In the test host those plugin channels are unbound. Pattern (matches `test/shared/services/novel_write_test.dart` and `test/shared/utils/storage_paths_test.dart`):
   ```dart
   late Directory tempSupport;
 

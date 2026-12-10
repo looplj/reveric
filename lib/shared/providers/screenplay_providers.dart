@@ -25,9 +25,9 @@ ScreenplayService screenplayService(
 }) {
   return ScreenplayService(
     ref.watch(novelContentDatabaseProvider(databasePath)),
-    novelActionsService: novelId == null
+    novelWriteService: novelId == null
         ? null
-        : ref.watch(novelActionsProvider),
+        : ref.watch(novelWriteServiceProvider),
     novelId: novelId,
   );
 }

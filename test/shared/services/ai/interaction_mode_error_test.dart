@@ -29,7 +29,7 @@ import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/roleplay_orchestrator.dart';
 import 'package:reveric/shared/services/ai/theater_orchestrator.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -78,7 +78,7 @@ void main() {
     final overlay = WorkingOverlayService(
       contentDb,
       contentService,
-      novelActionsService: NovelActionsService(appDb),
+      novelWriteService: NovelWriteService(appDb),
     );
     toolManager = AiToolManager(contentService, workingOverlayService: overlay)
       ..registerAllTools();

@@ -12,7 +12,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -34,7 +34,7 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       content,
-      novelActionsService: NovelActionsService(appDb),
+      novelWriteService: NovelWriteService(appDb),
     );
     previews = [];
     tools = AiToolManager(

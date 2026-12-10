@@ -15,7 +15,7 @@ import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/services/ai/prompts/prompt_fragments.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/maps_service.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import '../../../helpers/working_change_test_helper.dart';
@@ -106,7 +106,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       );
       toolManager = AiToolManager(
         contentService,
@@ -768,7 +768,7 @@ void main() {
       overlay = WorkingOverlayService(
         db,
         contentService,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       );
       toolManager = AiToolManager(
         contentService,
@@ -1348,7 +1348,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       );
       toolManager = AiToolManager(
         contentService,
@@ -1491,7 +1491,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       );
       toolManager = AiToolManager(
         contentService,

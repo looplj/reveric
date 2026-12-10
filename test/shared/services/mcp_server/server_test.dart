@@ -20,7 +20,7 @@ import 'package:reveric/shared/services/mcp_server/server_service.dart';
 import "package:reveric/shared/services/ai/tools.dart"
     show CrossWorkAccessException, SkillLoaderCallback;
 import 'package:reveric/shared/services/mcp_server/work_access.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -32,7 +32,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory temporary;
   late AppDatabase app;
-  late NovelActionsService actions;
+  late NovelWriteService novelWriteService;
   late McpWorkAccess workAccess;
   late McpServerService server;
   late HttpClient http;
@@ -53,10 +53,10 @@ void main() {
 
     app = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(app.close);
-    actions = NovelActionsService(app);
+    novelWriteService = NovelWriteService(app);
     workAccess = McpWorkAccess(
       database: app,
-      novelActions: actions,
+      novelWriteService: novelWriteService,
       mediaLibrary: () =>
           MediaLibraryService(app, MediaService(FfmpegRunner()), temporary),
     );
@@ -73,7 +73,7 @@ void main() {
         : null;
     server = McpServerService(
       workAccess: workAccess,
-      novelActions: actions,
+      novelWriteService: novelWriteService,
       skillLoader: (name) => loadSkill(name),
       availableSkills: () => const [
         AgentSkillSummary(
@@ -360,7 +360,7 @@ void main() {
       final overlay = WorkingOverlayService(
         openDatabase,
         content,
-        novelActionsService: actions,
+        novelWriteService: novelWriteService,
       ).forNovel(workId);
 
       final borrowed = await workAccess.acquire(workId);
@@ -610,7 +610,7 @@ void main() {
     var addresses = ['192.0.2.10'];
     final lanServer = McpServerService(
       workAccess: workAccess,
-      novelActions: actions,
+      novelWriteService: novelWriteService,
       skillLoader: (name) => loadSkill(name),
       availableSkills: () => const [],
       readLanAddresses: () async => addresses,
@@ -647,7 +647,7 @@ void main() {
   test(
     'work closure waits for borrows and rejects new ones until complete',
     () async {
-      final id = await actions.createNovel(
+      final id = await novelWriteService.createNovel(
         title: 'Closing work',
         description: '',
       );

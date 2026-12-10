@@ -26,7 +26,7 @@ import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -66,7 +66,7 @@ void main() {
           final overlay = WorkingOverlayService(
             database,
             NovelContentService(database),
-            novelActionsService: NovelActionsService(appDb),
+            novelWriteService: NovelWriteService(appDb),
           );
           final service = ScreenplayService(database);
           final initial = await service.createInitialStructure();

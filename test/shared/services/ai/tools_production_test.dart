@@ -30,7 +30,7 @@ import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/director/preview.dart';
 import 'package:reveric/shared/services/director/storage.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/screenplay/staging.dart';
@@ -128,7 +128,7 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       content,
-      novelActionsService: NovelActionsService(app),
+      novelWriteService: NovelWriteService(app),
     );
     final operations = ToolOperationManager(
       ownerSessionId: 'session',

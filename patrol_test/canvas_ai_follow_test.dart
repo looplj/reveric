@@ -30,7 +30,7 @@ import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/shared/providers/canvas_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -84,7 +84,7 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       contentService,
-      novelActionsService: NovelActionsService(appDb),
+      novelWriteService: NovelWriteService(appDb),
     );
 
     final canvasId = await canvasService.createCanvas(name: _canvasName);

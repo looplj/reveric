@@ -214,14 +214,14 @@ void main() {
       await RevericPaths.initialize();
 
       final access = container.read(mcpServerServiceProvider)!.workAccess;
-      final actions = container.read(novelActionsProvider);
-      final workId = await actions.createNovel(
+      final novelWriteService = container.read(novelWriteServiceProvider);
+      final workId = await novelWriteService.createNovel(
         title: 'A temporary work',
         description: '',
       );
       final novel = (await database.novelDao.get(workId))!;
       final borrow = await access.acquire(workId);
-      final pending = actions.deleteNovel(novel);
+      final pending = novelWriteService.deleteNovel(novel);
       try {
         await expectLater(
           access.acquire(workId),

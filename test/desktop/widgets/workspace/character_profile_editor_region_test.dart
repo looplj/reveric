@@ -27,7 +27,7 @@ import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -59,7 +59,7 @@ void main() {
     overlayService = WorkingOverlayService(
       contentDatabase,
       contentService,
-      novelActionsService: NovelActionsService(appDatabase),
+      novelWriteService: NovelWriteService(appDatabase),
     );
     characterAId = await contentService.createCharacterProfile(name: '人物甲');
     characterBId = await contentService.createCharacterProfile(name: '人物乙');

@@ -12,7 +12,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -57,7 +57,7 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       content,
-      novelActionsService: NovelActionsService(app),
+      novelWriteService: NovelWriteService(app),
     );
     tools = AiToolManager(
       content,

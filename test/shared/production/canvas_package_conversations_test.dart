@@ -21,7 +21,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/user_message_presentation.dart';
 import 'package:reveric/shared/services/ai/files/session_files.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/production/canvas_package.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -505,18 +505,18 @@ Continue writing.
       }
       expect(await cacheDir.exists(), isTrue);
 
-      final actions = NovelActionsService(app);
+      final novelWriteService = NovelWriteService(app);
       final result = await const ProductionCanvasPackageOrchestrator()
           .importFromCacheDirectory(
             cacheDirectory: cacheDir,
-            actions: actions,
+            novelWriteService: novelWriteService,
             library: canvas.library,
             fallbackTitle: 'Fallback',
             openContent: NovelContentDatabase.new,
             releaseContent: (database) => database.close(),
           );
       expect(result.novelId, isNotEmpty);
-      final createdNovel = await actions.getNovel(result.novelId);
+      final createdNovel = await novelWriteService.getNovel(result.novelId);
       expect(createdNovel?.contentDatabasePath, isNotNull);
       final openedDb = NovelContentDatabase(createdNovel!.contentDatabasePath!);
       addTearDown(openedDb.close);

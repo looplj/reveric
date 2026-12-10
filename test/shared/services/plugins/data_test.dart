@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/plugins/data.dart';
 import 'package:reveric/shared/services/plugins/runtime.dart';
@@ -50,7 +50,7 @@ void main() {
     overlay = WorkingOverlayService(
       contentDb,
       content,
-      novelActionsService: NovelActionsService(app),
+      novelWriteService: NovelWriteService(app),
     );
     await app.novelDao.create(
       id: 'work',

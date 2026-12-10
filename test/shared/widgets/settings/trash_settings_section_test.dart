@@ -1,7 +1,7 @@
 // 职责: 验证回收站设置区列出已删除作品、显示剩余保留天数，并能恢复到书架。
 // 关联文件:
 //   lib/shared/widgets/settings/trash_settings_section.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/database/daos/novel_dao.dart
 // 遵循的 Rules:
 //   .agents/rules/testing.md

@@ -13,7 +13,7 @@ import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/production/canvas_history.dart';
@@ -102,7 +102,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         NovelContentService(db),
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       );
       final file = File('${root.path}/file_workspaces/work/image.png');
       await file.parent.create(recursive: true);

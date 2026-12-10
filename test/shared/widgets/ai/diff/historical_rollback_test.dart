@@ -25,7 +25,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/working_change_summary.dart';
@@ -58,7 +58,7 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       content,
-      novelActionsService: NovelActionsService(appDb),
+      novelWriteService: NovelWriteService(appDb),
     );
   });
   tearDown(() async {

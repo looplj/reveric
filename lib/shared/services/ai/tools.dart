@@ -12,7 +12,7 @@
 //   lib/shared/services/ai/tools_subagent.dart
 //   lib/shared/services/working_overlay.dart
 //   lib/shared/services/novel_content.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/utils/text_unit_count.dart
 // ignore_for_file: use_null_aware_elements, unused_element
 
@@ -82,7 +82,7 @@ import '../../models/agent_skill.dart';
 import '../../models/agent_skill_reference.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/type_converters.dart' show SubjectPhotoListConverter;
-import '../novel_actions.dart';
+import '../novel_write.dart';
 import '../novel_content.dart';
 import '../maps_service.dart' show DuplicateLocationNameException;
 import '../screenplay_service.dart';
@@ -3544,7 +3544,7 @@ abstract class _AiToolManagerBase {
   NovelContentService get _contentService;
   CrossWorkAccess? get crossWorkAccess;
   bool get allowCrossWorkMutation;
-  NovelActionsService? get workCreationService;
+  NovelWriteService? get workCreationService;
   Future<List<AiProvider>> Function()? get providerReader;
   WorkingOverlayService get workingOverlayService;
   String? get sessionId;
@@ -3970,7 +3970,7 @@ class AiToolManager extends _AiToolManagerBase
   }
 
   @override
-  NovelActionsService? workCreationService;
+  NovelWriteService? workCreationService;
 
   final AiToolCallRequestedCallback? onToolCallRequested;
 

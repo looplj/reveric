@@ -4,7 +4,7 @@
 //   lib/desktop/pages/home.dart
 //   lib/desktop/pages/workspace_editor_page.dart
 //   lib/desktop/widgets/workspace/novel_overview.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -22,7 +22,7 @@ import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel_form_prefill.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
-import '../../shared/services/novel_actions.dart'
+import '../../shared/services/novel_write.dart'
     show NovelTitleConflictException;
 import '../pages/workspace_editor_page.dart';
 import 'novel_form_dialog.dart';

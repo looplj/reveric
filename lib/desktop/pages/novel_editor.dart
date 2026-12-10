@@ -14,7 +14,7 @@
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/providers/anonymous_reporting_providers.dart
 //   lib/shared/services/ai/chat_session_controller.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/providers/ai_shortcut_action_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
@@ -187,7 +187,7 @@ import '../../shared/services/ai/session_persistence.dart'
 import '../../shared/services/ai/chat_session_controller.dart';
 import '../../shared/services/app_initialization.dart'
     show appStateKeyChatOnboardingShown;
-import '../../shared/services/novel_actions.dart';
+import '../../shared/services/novel_write.dart';
 import '../../shared/services/novel_content.dart' show NovelContentService;
 import '../../shared/services/chapter_save.dart';
 import '../../shared/services/working_overlay.dart';
@@ -643,7 +643,7 @@ class NovelEditorPage extends HookConsumerWidget {
         }
         Future<void>(() async {
           final databasePath = await ref
-              .read(novelActionsProvider)
+              .read(novelWriteServiceProvider)
               .ensureNovelContentDatabasePath(currentNovel);
           if (!context.mounted) {
             return;

@@ -1,6 +1,6 @@
-// 职责: 测试 NovelActionsService — 作品创建、标题冲突、移入回收站与恢复、封面文件保留行为。
+// 职责: 测试 NovelWriteService — 作品创建、标题冲突、移入回收站与恢复、封面文件保留行为。
 // 关联文件:
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/providers/anonymous_reporting_providers.dart
 //   lib/shared/database/app_database.dart
@@ -34,7 +34,7 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:path/path.dart' as p;
 
@@ -52,12 +52,12 @@ void main() {
     await appDb.close();
   });
 
-  group('NovelActionsService', () {
+  group('NovelWriteService', () {
     test(
       'canvas creation has one root and board, no story hierarchy or onboarding',
       () async {
         await _configureTemporaryStorage('canvas_create');
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         await appDb.novelDao.create(
           id: 'existing',
           title: '未命名画布',
@@ -129,7 +129,7 @@ void main() {
       () async {
         final temporary = await _configureTemporaryStorage('canvas_failed');
         await expectLater(
-          NovelActionsService(appDb).createNovel(
+          NovelWriteService(appDb).createNovel(
             title: 'Failed canvas',
             description: '',
             contentKind: contentKindCanvas,
@@ -146,7 +146,7 @@ void main() {
       'creates and deletes works without enqueuing conversion events',
       () async {
         await _configureTemporaryStorage('novel_content_kind');
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
 
           seedNovelWorkspace: (_) async {},
@@ -184,7 +184,7 @@ void main() {
           title: '原著',
           description: '',
         );
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
           seedScreenplayWorkspace: (_, _) async {},
         );
@@ -224,7 +224,7 @@ void main() {
           description: '',
           draft: true,
         );
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
 
         await expectLater(
           service.clearNovelDraft('draft_novel'),
@@ -338,7 +338,7 @@ void main() {
         );
 
         final sourceA = (await appDb.novelDao.get('source_a'))!;
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         await expectLater(
           service.updateNovel(
             novel: sourceA,
@@ -390,7 +390,7 @@ void main() {
         // 生产环境由 main() 初始化，测试里在 mock path_provider 后手动初始化。
         await RevericPaths.initialize();
 
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         final novelId = await service.createNovel(
           title: 'Create Test',
           authorName: 'Test Author',
@@ -452,7 +452,7 @@ void main() {
           title: 'Source Novel',
           description: '',
         );
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
 
         final id = await service.createNovel(
           title: 'Screenplay Create',
@@ -503,7 +503,7 @@ void main() {
       'screenplay creation leaves production style unset and metadata edits keep that choice',
       () async {
         await _configureTemporaryStorage('screenplay_style');
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         final id = await service.createNovel(
           title: 'Style unset',
           description: '',
@@ -545,7 +545,7 @@ void main() {
       'createNovel registers the work only after its content database exists',
       () async {
         final tempDir = await _configureTemporaryStorage('create_order');
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
 
         final novelId = await service.createNovel(
           title: 'Ordered Screenplay',
@@ -578,7 +578,7 @@ BEGIN
   SELECT RAISE(ABORT, 'forced screenplay insert failure');
 END;
 ''');
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
 
         await expectLater(
           service.createNovel(
@@ -600,7 +600,7 @@ END;
           'screenplay_open_failure',
         );
         final original = StateError('forced content database open failure');
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
 
           contentDatabaseFactory: (_) => throw original,
@@ -625,7 +625,7 @@ END;
         final tempDir = await _configureTemporaryStorage('novel_seed_failure');
         final original = StateError('forced novel seed failure');
         var closeCount = 0;
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
 
           seedNovelWorkspace: (_) => throw original,
@@ -650,7 +650,7 @@ END;
       () async {
         final tempDir = await _configureTemporaryStorage('populate_failure');
         final original = StateError('forced populate failure');
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
 
         await expectLater(
           service.createNovel(
@@ -673,7 +673,7 @@ END;
         );
         final original = StateError('forced screenplay root failure');
         var closeCount = 0;
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
 
           seedScreenplayWorkspace: (_, _) => throw original,
@@ -705,7 +705,7 @@ END;
         );
         final original = StateError('forced content database close failure');
         var closeCount = 0;
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
 
           closeContentDatabase: (_) {
@@ -738,7 +738,7 @@ END;
           category: '游戏',
           tags: const ['旧标签'],
         );
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
 
         await Future.wait([
           service.updateNovelMetadata(
@@ -789,7 +789,7 @@ END;
         final novel = await appDb.novelDao.get('novel_delete_test');
         expect(novel, isNotNull);
 
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         await service.deleteNovel(novel!);
 
         expect(NovelContentDatabase.isCachedForTesting(databasePath), isFalse);
@@ -845,7 +845,7 @@ END;
         addTearDown(subscription.close);
         var deleted = false;
         final deletion = container
-            .read(novelActionsProvider)
+            .read(novelWriteServiceProvider)
             .deleteNovel(
               (await appDb.novelDao.get(
                 'work',
@@ -918,7 +918,7 @@ END;
             container.read(workingOverlayServiceProvider(databasePath));
           }
           expect(NovelContentDatabase.isCachedForTesting(databasePath), isTrue);
-          await container.read(novelActionsProvider).deleteNovel(novel);
+          await container.read(novelWriteServiceProvider).deleteNovel(novel);
 
           expect(await appDb.novelDao.get(novel.id), isNull);
           expect(
@@ -1004,7 +1004,7 @@ BEGIN
 END;
 ''');
         final novel = await appDb.novelDao.get('novel_cover_failure');
-        final service = NovelActionsService(
+        final service = NovelWriteService(
           appDb,
           imageLibraryService: buildImageLibraryService(appDb),
         );
@@ -1190,7 +1190,7 @@ END;
         final novel = await appDb.novelDao.get('novel_delete_resources');
         expect(novel, isNotNull);
 
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         await service.deleteNovel(novel!);
 
         expect(await appDb.novelDao.get('novel_delete_resources'), isNull);
@@ -1234,7 +1234,7 @@ END;
       'restoreNovel rejects a shelf title already taken and keeps the work in the trash',
       () async {
         await appDb.novelDao.create(id: 'old', title: '同名', description: '');
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         await service.deleteNovel((await appDb.novelDao.get('old'))!);
         await appDb.novelDao.create(id: 'new', title: '同名', description: '');
 
@@ -1282,7 +1282,7 @@ END;
             );
         await RevericPaths.initialize();
 
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         final novelId = await service.createNovel(
           title: 'Onboarding Default',
           description: '',
@@ -1330,7 +1330,7 @@ END;
             );
         await RevericPaths.initialize();
 
-        final service = NovelActionsService(appDb);
+        final service = NovelWriteService(appDb);
         final novelId = await service.createNovel(
           title: 'Onboarding Import Skip',
           description: '',

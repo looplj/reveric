@@ -1,6 +1,6 @@
 // 职责: 解析并导入 TXT 小说。
 // 关联文件:
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/novel_content.dart
 //   lib/shared/models/novel_type.dart
 
@@ -14,7 +14,7 @@ import '../logger/app_logger.dart';
 import '../models/novel_type.dart';
 import '../utils/text_file_decoder.dart';
 import '../utils/text_unit_count.dart';
-import 'novel_actions.dart';
+import 'novel_write.dart';
 import 'novel_content.dart';
 
 final _log = AppLogger.forModule('Import');
@@ -59,7 +59,7 @@ class NovelImportResult {
 
 class NovelImportService {
   NovelImportService({
-    required this.actions,
+    required this.novelWriteService,
     Future<void> Function(
       NovelContentService service,
       List<ImportedChapterNode> chapters,
@@ -69,7 +69,7 @@ class NovelImportService {
            chapterImporter ??
            ((service, chapters) => service.replaceChaptersForImport(chapters));
 
-  final NovelActionsService actions;
+  final NovelWriteService novelWriteService;
   final Future<void> Function(
     NovelContentService service,
     List<ImportedChapterNode> chapters,
@@ -241,7 +241,7 @@ class NovelImportService {
             ? preferredTitle
             : '$preferredTitle ($number)';
         try {
-          novelId = await actions.createNovel(
+          novelId = await novelWriteService.createNovel(
             title: candidate,
             description: description,
             category: category,
@@ -251,7 +251,7 @@ class NovelImportService {
             populateContent: (contentDatabase) async {
               final contentService = NovelContentService(
                 contentDatabase,
-                novelActionsService: actions,
+                novelWriteService: novelWriteService,
               );
               await _chapterImporter(contentService, parsed.chapters);
               final importedChapters = await contentService.getChapters();
@@ -268,7 +268,7 @@ class NovelImportService {
           }
         }
       }
-      await actions.updateNovelWordCount(
+      await novelWriteService.updateNovelWordCount(
         novelId: novelId,
         wordCount: totalWordCount,
       );
@@ -281,9 +281,9 @@ class NovelImportService {
       // 作品登记后的后续步骤失败时整次导入作废：已登记的作品移入回收站，可恢复。
       if (novelId != null) {
         try {
-          final createdNovel = await actions.getNovel(novelId);
+          final createdNovel = await novelWriteService.getNovel(novelId);
           if (createdNovel != null) {
-            await actions.deleteNovel(createdNovel);
+            await novelWriteService.deleteNovel(createdNovel);
           }
         } catch (cleanupError, cleanupStackTrace) {
           _log.error(

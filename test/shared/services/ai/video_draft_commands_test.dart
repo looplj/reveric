@@ -26,7 +26,7 @@ import 'package:reveric/shared/services/ai/video/draft.dart';
 import 'package:reveric/shared/models/video/config.dart';
 import 'package:reveric/shared/services/ai/video/reference_storage_service.dart';
 import 'package:reveric/shared/services/object_storage/service.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
@@ -206,7 +206,7 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         db,
         content,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       ),
       contentKind: 'screenplay',
       sessionId: 'owner',

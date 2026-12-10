@@ -111,16 +111,16 @@ final mcpServerServiceProvider = Provider<McpServerService?>((ref) {
     return null;
   }
   final dao = ref.watch(appSettingsDatabaseProvider).appSettingsDao;
-  final actions = ref.watch(novelActionsProvider);
+  final novelWriteService = ref.watch(novelWriteServiceProvider);
   final container = ref.container;
   final service = McpServerService(
     workAccess: McpWorkAccess(
       database: ref.watch(appDatabaseProvider),
-      novelActions: actions,
+      novelWriteService: novelWriteService,
       imageLibrary: ref.watch(imageLibraryServiceProvider),
       mediaLibrary: () => container.read(mediaLibraryServiceProvider),
     ),
-    novelActions: actions,
+    novelWriteService: novelWriteService,
     skillLoader: (name) async {
       final installed = await container
           .read(installedAgentSkillsProvider.notifier)

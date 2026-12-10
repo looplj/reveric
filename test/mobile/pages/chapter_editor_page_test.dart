@@ -30,7 +30,7 @@ import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -62,7 +62,7 @@ void main() {
     overlayService = WorkingOverlayService(
       contentDatabase,
       contentService,
-      novelActionsService: NovelActionsService(appDatabase),
+      novelWriteService: NovelWriteService(appDatabase),
     );
     chapterId = await contentService.createChapter(
       siblingOrder: 1,

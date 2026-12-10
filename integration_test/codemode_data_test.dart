@@ -17,7 +17,7 @@ import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/codemode/orchestrator.dart';
 import 'package:reveric/shared/services/ai/codemode/scheduler.dart';
 import 'package:reveric/shared/services/ai/codemode/tool.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -33,7 +33,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         content,
-        novelActionsService: NovelActionsService(app),
+        novelWriteService: NovelWriteService(app),
       );
       final tools = AiToolManager(content, workingOverlayService: overlay)
         ..registerAllTools();

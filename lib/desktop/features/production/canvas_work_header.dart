@@ -25,7 +25,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
-import '../../../shared/services/novel_actions.dart';
+import '../../../shared/services/novel_write.dart';
 import '../../../shared/theme/theme.dart';
 import '../../widgets/desktop_window_frame.dart';
 import 'history_region.dart';

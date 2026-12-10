@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/database/app_database.dart
 //   lib/shared/database/novel_content_database.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/working_overlay.dart
 //   lib/shared/providers/ai_providers.dart
 import 'dart:async';
@@ -20,7 +20,7 @@ import '../models/outline.dart';
 import '../models/work_ref.dart';
 import '../services/ai/session_persistence.dart';
 import '../services/novel_content.dart';
-import '../services/novel_actions.dart';
+import '../services/novel_write.dart';
 import '../services/novel_commands.dart';
 import '../services/novel_queries.dart';
 import '../services/novel_export.dart';
@@ -110,16 +110,16 @@ NovelCommands novelCommands(Ref ref, SourceRef source) {
     throw StateError('workspace.read_only');
   }
   return LocalNovelCommands(
-    ref.watch(novelActionsProvider),
+    ref.watch(novelWriteServiceProvider),
     ref.watch(novelQueriesProvider(source)),
   );
 }
 
 @riverpod
-NovelActionsService novelActions(Ref ref) {
+NovelWriteService novelWriteService(Ref ref) {
   final database = ref.watch(appDatabaseProvider);
   final container = ref.container;
-  return NovelActionsService(
+  return NovelWriteService(
     database,
     imageLibraryService: ref.watch(imageLibraryServiceProvider),
     aroundDeleteNovel: (novelId, delete) {
@@ -149,7 +149,7 @@ NovelActionsService novelActions(Ref ref) {
       for (final (sessionId, _) in runtimes) {
         container.invalidate(aiChatRuntimeProvider(sessionId));
       }
-      // 内容服务依赖 novelActions，删除时由容器统一清理，避免 Ref 反向访问依赖者。
+      // 内容服务依赖 novelWriteService，删除时由容器统一清理，避免 Ref 反向访问依赖者。
       container.invalidate(workingOverlayServiceProvider(databasePath));
       container.invalidate(novelContentServiceProvider(databasePath));
       container.invalidate(novelContentDatabaseProvider(databasePath));
@@ -168,10 +168,10 @@ NovelContentDatabase novelContentDatabase(Ref ref, String databasePath) {
 @riverpod
 NovelContentService novelContentService(Ref ref, String databasePath) {
   final database = ref.watch(novelContentDatabaseProvider(databasePath));
-  final novelActions = ref.watch(novelActionsProvider);
+  final novelWriteService = ref.watch(novelWriteServiceProvider);
   return NovelContentService(
     database,
-    novelActionsService: novelActions,
+    novelWriteService: novelWriteService,
     imageLibraryService: ref.watch(imageLibraryServiceProvider),
   );
 }
@@ -186,11 +186,11 @@ NovelExportService novelExport(Ref ref, String databasePath) {
 WorkingOverlayService workingOverlayService(Ref ref, String databasePath) {
   final contentDatabase = ref.watch(novelContentDatabaseProvider(databasePath));
   final contentService = ref.watch(novelContentServiceProvider(databasePath));
-  final novelActions = ref.watch(novelActionsProvider);
+  final novelWriteService = ref.watch(novelWriteServiceProvider);
   return WorkingOverlayService(
     contentDatabase,
     contentService,
-    novelActionsService: novelActions,
+    novelWriteService: novelWriteService,
   );
 }
 

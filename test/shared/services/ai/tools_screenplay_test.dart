@@ -18,7 +18,7 @@ import 'package:reveric/shared/models/screenplay.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -38,7 +38,7 @@ void main() {
     overlay = WorkingOverlayService(
       database,
       contentService,
-      novelActionsService: NovelActionsService(appDatabase),
+      novelWriteService: NovelWriteService(appDatabase),
     );
   });
 
@@ -89,7 +89,7 @@ void main() {
       contentService = NovelContentService(
         database,
         novelId: 'current',
-        novelActionsService: NovelActionsService(appDatabase),
+        novelWriteService: NovelWriteService(appDatabase),
       );
       overlay = overlay.forNovel('current');
       final tools = manager();

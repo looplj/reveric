@@ -18,7 +18,7 @@ import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/editing/sessions.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
@@ -47,7 +47,7 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           contentService,
-          novelActionsService: NovelActionsService(appDb),
+          novelWriteService: NovelWriteService(appDb),
         ),
       )..registerAllTools();
     });
@@ -196,7 +196,7 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           content,
-          novelActionsService: NovelActionsService(app),
+          novelWriteService: NovelWriteService(app),
         ).forNovel('work'),
         novelReader: () async => {
           'title': 'Canvas',

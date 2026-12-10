@@ -1,6 +1,6 @@
 // 职责: 移动端把一张本地图落成作品封面 — 上传与 AI 出图共用的写入与结果提示。
 // 关联文件:
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/mobile/pages/novel_chat_page.dart
 //   lib/mobile/features/cover_studio/studio_page.dart

@@ -24,7 +24,7 @@
 
 ## Provider 粒度
 
-- Provider 按功能拆分，保持小而专注，例如 `userProvider`、`novelsProvider`、`novelActionsProvider`。
+- Provider 按功能拆分，保持小而专注，例如 `userProvider`、`novelsProvider`、`novelWriteServiceProvider`。
 - 不要创建一个巨大的 `AppProvider` 承载所有状态。
 - 共享状态、查询状态、动作入口应分开建模，避免无关组件跟着一起重建。
 - 对话框 / 设置页 / 表单页里会被多个 widget 反复 watch 的核心状态，必须明确评估是否需要 `keepAlive`；如果需要跨 rebuild / 页面切换保留加载结果，不要使用默认 `autoDispose`。

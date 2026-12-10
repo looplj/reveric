@@ -15,7 +15,7 @@ import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/provider_resources.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -63,7 +63,7 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         contentDb,
         content,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       ),
       providerReader: () async {
         if (failRead) {

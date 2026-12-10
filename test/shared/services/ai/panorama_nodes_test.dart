@@ -19,7 +19,7 @@ import 'package:reveric/shared/models/production/panorama.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
@@ -161,7 +161,7 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         db,
         content,
-        novelActionsService: NovelActionsService(appDb),
+        novelWriteService: NovelWriteService(appDb),
       ),
       contentKind: 'screenplay',
       sessionId: 'owner',

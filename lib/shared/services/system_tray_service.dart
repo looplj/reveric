@@ -282,9 +282,9 @@ class SystemTrayService {
                 required List<String> tags,
               }) async {
                 final container = ProviderScope.containerOf(ctx);
-                final actions = container.read(novelActionsProvider);
+                final novelWriteService = container.read(novelWriteServiceProvider);
                 try {
-                  final novelId = await actions.createNovel(
+                  final novelId = await novelWriteService.createNovel(
                     title: title,
                     authorName: authorName,
                     description: description,

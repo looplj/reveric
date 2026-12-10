@@ -1,17 +1,17 @@
 // 职责: 定义按来源与作品身份发起的作品用户操作契约，并提供只接受本机来源的实现。
 // 关联文件:
 //   lib/shared/models/work_ref.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/novel_queries.dart
 //   lib/shared/providers/novel_providers.dart
 
 import '../database/app_database.dart' show Novel;
 import '../models/content_kind.dart';
 import '../models/work_ref.dart';
-import 'novel_actions.dart';
+import 'novel_write.dart';
 import 'novel_queries.dart';
 
-/// 只收用户发起的作品操作；字数、编辑时间等内部记账仍直接走 [NovelActionsService]。
+/// 只收用户发起的作品操作；字数、编辑时间等内部记账仍直接走 [NovelWriteService]。
 abstract interface class NovelCommands {
   Future<String> createNovel({
     required String title,
@@ -57,12 +57,12 @@ abstract interface class NovelCommands {
 
 final class LocalNovelCommands implements NovelCommands {
   const LocalNovelCommands(
-    this._actions,
+    this._novelWriteService,
     this._queries, {
     this.source = localSource,
   });
 
-  final NovelActionsService _actions;
+  final NovelWriteService _novelWriteService;
   final NovelQueries _queries;
   final SourceRef source;
 
@@ -97,7 +97,7 @@ final class LocalNovelCommands implements NovelCommands {
     bool setNovelOnboardingEligible = true,
     bool draft = false,
   }) {
-    return _actions.createNovel(
+    return _novelWriteService.createNovel(
       title: title,
       description: description,
       authorName: authorName,
@@ -115,18 +115,20 @@ final class LocalNovelCommands implements NovelCommands {
 
   @override
   Future<String> createQuickStartNovel({required String untitledTitle}) {
-    return _actions.createQuickStartNovel(untitledTitle: untitledTitle);
+    return _novelWriteService.createQuickStartNovel(
+      untitledTitle: untitledTitle,
+    );
   }
 
   @override
   Future<void> clearNovelDraft(WorkRef work) {
     _check(work);
-    return _actions.clearNovelDraft(work.workId);
+    return _novelWriteService.clearNovelDraft(work.workId);
   }
 
   @override
   Future<void> deleteNovel(WorkRef work) async {
-    await _actions.deleteNovel(await _resolve(work));
+    await _novelWriteService.deleteNovel(await _resolve(work));
   }
 
   @override
@@ -135,7 +137,10 @@ final class LocalNovelCommands implements NovelCommands {
     required String status,
   }) {
     _check(work);
-    return _actions.updateNovelStatus(novelId: work.workId, status: status);
+    return _novelWriteService.updateNovelStatus(
+      novelId: work.workId,
+      status: status,
+    );
   }
 
   @override
@@ -153,7 +158,7 @@ final class LocalNovelCommands implements NovelCommands {
     bool updateSourceNovel = false,
     String? sourceNovelId,
   }) async {
-    await _actions.updateNovel(
+    await _novelWriteService.updateNovel(
       novel: await _resolve(work),
       title: title,
       description: description,

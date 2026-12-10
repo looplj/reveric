@@ -51,7 +51,7 @@ Future<void> importObtainedCanvasZip(BuildContext context, File zip) =>
       run: (container, fallbackTitle, report) =>
           const ProductionCanvasPackageOrchestrator().importFile(
             zip: zip,
-            actions: container.read(novelActionsProvider),
+            novelWriteService: container.read(novelWriteServiceProvider),
             library: container.read(mediaLibraryServiceProvider),
             fallbackTitle: fallbackTitle,
             openContent: NovelContentDatabase.new,
@@ -68,7 +68,7 @@ Future<void> importObtainedCanvasCache(
   run: (container, fallbackTitle, report) =>
       const ProductionCanvasPackageOrchestrator().importFromCacheDirectory(
         cacheDirectory: cacheDirectory,
-        actions: container.read(novelActionsProvider),
+        novelWriteService: container.read(novelWriteServiceProvider),
         library: container.read(mediaLibraryServiceProvider),
         fallbackTitle: fallbackTitle,
         openContent: NovelContentDatabase.new,

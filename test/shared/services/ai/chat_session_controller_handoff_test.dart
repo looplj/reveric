@@ -37,7 +37,7 @@ import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 
 import '../../../helpers/novel_fixture.dart';
 
@@ -113,7 +113,7 @@ void main() {
         appDatabaseProvider.overrideWithValue(appDb),
         agentSkillAppDatabaseProvider.overrideWithValue(appDb),
         agentSkillFileStoreProvider.overrideWithValue(skillStore),
-        novelActionsProvider.overrideWithValue(NovelActionsService(appDb)),
+        novelWriteServiceProvider.overrideWithValue(NovelWriteService(appDb)),
 
         // fake provider 是自定义 provider，Pro 门禁会在 AiClient.initialize 兜底拦下。
         aiSettingsProvider.overrideWithValue(

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/providers/settings_providers.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/storage_cleanup/deleted_works.dart
 //   lib/shared/widgets/settings/settings_section_widgets.dart
 //   lib/shared/localization/locale_keys.dart
@@ -29,7 +29,7 @@ import '../../localization/locale_keys.dart';
 import '../../models/content_kind.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/settings_providers.dart';
-import '../../services/novel_actions.dart' show NovelTitleConflictException;
+import '../../services/novel_write.dart' show NovelTitleConflictException;
 import '../../theme/theme.dart';
 import '../novel/screenplay_kind_mark.dart';
 import 'settings_section_widgets.dart';
@@ -60,7 +60,7 @@ class TrashSettingsSection extends ConsumerWidget {
       String messageKey;
       Map<String, String> args;
       try {
-        await ref.read(novelActionsProvider).restoreNovel(work.id);
+        await ref.read(novelWriteServiceProvider).restoreNovel(work.id);
         messageKey = LocaleKeys.settingsTrashRestoreSuccess;
         args = {'title': work.title};
       } on NovelTitleConflictException catch (error) {

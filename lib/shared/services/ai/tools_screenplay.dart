@@ -14,7 +14,7 @@ part of 'tools.dart';
 mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   ScreenplayService get _screenplayService => ScreenplayService(
     _contentService.database,
-    novelActionsService: _contentService.novelActionsService,
+    novelWriteService: _contentService.novelWriteService,
     novelId: _contentService.novelId,
   );
 

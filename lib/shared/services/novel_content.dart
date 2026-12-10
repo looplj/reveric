@@ -1,7 +1,7 @@
 // 职责: 小说内容库读写服务，负责章节/条目持久化、字数同步。
 // 关联文件:
 //   lib/shared/database/novel_content_database.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/novel_import.dart
 //   lib/shared/services/ai/chat.dart
 //   lib/shared/utils/storage_paths.dart
@@ -27,7 +27,7 @@ import '../utils/short_entity_id_allocator.dart';
 import '../utils/unique_display_name.dart';
 import '../logger/app_logger.dart';
 import '../utils/text_unit_count.dart';
-import 'novel_actions.dart';
+import 'novel_write.dart';
 import 'image_library_service.dart';
 import 'canvas_service.dart';
 import 'documents_service.dart';
@@ -117,14 +117,14 @@ class NovelContentService {
   NovelContentService(
     this._database, {
     this.novelId,
-    this.novelActionsService,
+    this.novelWriteService,
     this.imageLibraryService,
     ShortEntityIdBuilder idBuilder = buildShortEntityId,
   }) : _buildEntityId = idBuilder;
 
   final NovelContentDatabase _database;
   final String? novelId;
-  final NovelActionsService? novelActionsService;
+  final NovelWriteService? novelWriteService;
   final ImageLibraryService? imageLibraryService;
   final ShortEntityIdBuilder _buildEntityId;
 
@@ -133,7 +133,7 @@ class NovelContentService {
       : NovelContentService(
           _database,
           novelId: novelId,
-          novelActionsService: novelActionsService,
+          novelWriteService: novelWriteService,
           imageLibraryService: imageLibraryService,
           idBuilder: _buildEntityId,
         );
@@ -1578,13 +1578,13 @@ class NovelContentService {
   }
 
   Future<void> _syncNovelWordCount() async {
-    final actions = novelActionsService;
+    final novelWriteService = this.novelWriteService;
     final workId = novelId;
-    if (actions == null || workId == null) {
+    if (novelWriteService == null || workId == null) {
       return;
     }
     final stats = await _database.chapterDao.getListStats();
-    await actions.updateNovelWordCount(
+    await novelWriteService.updateNovelWordCount(
       novelId: workId,
       wordCount: stats.totalWordCount,
     );

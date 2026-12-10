@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/production/group_service.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/desktop/features/production/canvas_package_file.dart
 //   lib/desktop/features/production/package_actions.dart
 // 遵循的 Rules:
@@ -46,7 +46,7 @@ import '../ai/files/session_files.dart';
 import '../ai/session_persistence.dart';
 import '../ai/xml_utils.dart';
 import '../backup_zip.dart';
-import '../novel_actions.dart';
+import '../novel_write.dart';
 import '../novel_content.dart';
 import '../screenplay_service.dart';
 import '../storyboard/service.dart';
@@ -172,7 +172,7 @@ class ProductionCanvasPackageOrchestrator {
 
   Future<ProductionCanvasPackageImport> importFile({
     required File zip,
-    required NovelActionsService actions,
+    required NovelWriteService novelWriteService,
     required MediaLibraryService library,
     required String fallbackTitle,
     required NovelContentDatabase Function(String path) openContent,
@@ -201,7 +201,7 @@ class ProductionCanvasPackageOrchestrator {
       return await _install(
         package,
         extracted,
-        actions: actions,
+        novelWriteService: novelWriteService,
         library: library,
         fallbackTitle: fallbackTitle,
         openContent: openContent,
@@ -220,7 +220,7 @@ class ProductionCanvasPackageOrchestrator {
   /// 直接从画廊已解包缓存目录安装新画布作品，无需重新下载或保留压缩包。
   Future<ProductionCanvasPackageImport> importFromCacheDirectory({
     required Directory cacheDirectory,
-    required NovelActionsService actions,
+    required NovelWriteService novelWriteService,
     required MediaLibraryService library,
     required String fallbackTitle,
     required NovelContentDatabase Function(String path) openContent,
@@ -258,7 +258,7 @@ class ProductionCanvasPackageOrchestrator {
       package,
       cacheDirectory,
       resolveAssetFile: resolveAssetFile,
-      actions: actions,
+      novelWriteService: novelWriteService,
       library: library,
       fallbackTitle: fallbackTitle,
       openContent: openContent,
@@ -1087,7 +1087,7 @@ Future<ProductionCanvasPackageImport> _install(
   _Package package,
   Directory root, {
   File Function(_Asset asset)? resolveAssetFile,
-  required NovelActionsService actions,
+  required NovelWriteService novelWriteService,
   required MediaLibraryService library,
   required String fallbackTitle,
   required NovelContentDatabase Function(String path) openContent,
@@ -1099,12 +1099,12 @@ Future<ProductionCanvasPackageImport> _install(
   final createdStyles = <String>[];
   try {
     novelId = await _createWork(
-      actions,
+      novelWriteService,
       package.title.trim().isEmpty
           ? fallbackTitle.trim()
           : package.title.trim(),
     );
-    final novel = await actions.getNovel(novelId);
+    final novel = await novelWriteService.getNovel(novelId);
     final path = novel?.contentDatabasePath;
     if (path == null || path.isEmpty) {
       throw const ProductionCanvasPackageException('invalid_package');
@@ -1146,7 +1146,7 @@ Future<ProductionCanvasPackageImport> _install(
         canvasId,
         assetIds,
         styleIds,
-        actions,
+        novelWriteService,
         content,
       );
       final dropped = written.dropped;
@@ -1172,7 +1172,7 @@ Future<ProductionCanvasPackageImport> _install(
       for (final id in createdStyles) {
         await styles.delete(id);
       }
-      await _discard(actions, library, novelId, createdAssets);
+      await _discard(novelWriteService, library, novelId, createdAssets);
     } catch (cleanup, cleanupStack) {
       _log.error(
         'import stage=cleanup result=failed',
@@ -1184,14 +1184,17 @@ Future<ProductionCanvasPackageImport> _install(
   }
 }
 
-Future<String> _createWork(NovelActionsService actions, String title) async {
+Future<String> _createWork(
+  NovelWriteService novelWriteService,
+  String title,
+) async {
   if (title.isEmpty) {
     throw const ProductionCanvasPackageException('invalid_package');
   }
   for (var attempt = 1; attempt <= 99; attempt++) {
     final candidate = attempt == 1 ? title : '$title ($attempt)';
     try {
-      return await actions.createNovel(
+      return await novelWriteService.createNovel(
         title: candidate,
         description: '',
         contentKind: contentKindCanvas,
@@ -1275,17 +1278,17 @@ Future<({int dropped, Map<String, String> nodeIds})> _writeCanvas(
   String canvasId,
   Map<String, String> assetIds,
   Map<String, String> styleIds,
-  NovelActionsService? actions,
+  NovelWriteService? novelWriteService,
   NovelContentDatabase content, {
   bool previewMode = false,
 }) async {
   var dropped = 0;
-  final overlay = actions == null
+  final overlay = novelWriteService == null
       ? null
       : WorkingOverlayService(
           content,
           NovelContentService(content),
-          novelActionsService: actions,
+          novelWriteService: novelWriteService,
         );
   final nodeIds = <String, String>{};
   final created = <String, CanvasNode>{};
@@ -1657,7 +1660,7 @@ Map<String, dynamic> _remapAssets(
 }
 
 Future<void> _discard(
-  NovelActionsService actions,
+  NovelWriteService novelWriteService,
   MediaLibraryService library,
   String? novelId,
   List<String> assetIds,
@@ -1676,9 +1679,9 @@ Future<void> _discard(
   if (novelId == null) {
     return;
   }
-  final novel = await actions.getNovel(novelId);
+  final novel = await novelWriteService.getNovel(novelId);
   if (novel != null) {
-    await actions.deleteNovel(novel);
+    await novelWriteService.deleteNovel(novel);
   }
 }
 

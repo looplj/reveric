@@ -18,7 +18,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -95,7 +95,7 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       service,
-      novelActionsService: NovelActionsService(app),
+      novelWriteService: NovelWriteService(app),
     );
 
     for (final (code, expectedCode) in [
@@ -179,7 +179,7 @@ void main() {
       final overlay = WorkingOverlayService(
         currentDatabase,
         currentService,
-        novelActionsService: NovelActionsService(appDatabase),
+        novelWriteService: NovelWriteService(appDatabase),
       );
       manager = AiToolManager(
         currentService,
@@ -838,7 +838,7 @@ void main() {
         final overlay = WorkingOverlayService(
           currentDatabase,
           currentService,
-          novelActionsService: NovelActionsService(appDatabase),
+          novelWriteService: NovelWriteService(appDatabase),
         );
         final tools = AiToolManager(
           currentService,
@@ -1167,7 +1167,7 @@ void main() {
     test(
       'global tools require work scope and borrow the target for each call',
       () async {
-        final actions = NovelActionsService(appDatabase);
+        final novelWriteService = NovelWriteService(appDatabase);
         Map<String, dynamic>? writtenMetadata;
         final globalAccess = _FakeCrossWorkAccess(
           targetService,
@@ -1175,7 +1175,7 @@ void main() {
           overlay: WorkingOverlayService(
             targetDatabase,
             targetService,
-            novelActionsService: actions,
+            novelWriteService: novelWriteService,
           ),
           writer: (fields) async {
             writtenMetadata = fields;
@@ -1374,7 +1374,7 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           currentDatabase,
           currentService,
-          novelActionsService: NovelActionsService(appDatabase),
+          novelWriteService: NovelWriteService(appDatabase),
         ),
         crossWorkAccess: access,
       )..registerAllTools();
@@ -1504,7 +1504,7 @@ void main() {
         addTearDown(app.close);
         final current = NovelContentDatabase.forTest(NativeDatabase.memory());
         addTearDown(current.close);
-        final actions = NovelActionsService(app);
+        final novelWriteService = NovelWriteService(app);
         final service = NovelContentService(current);
         final sourcePath = '${temp.path}/source.sqlite';
         await File(sourcePath).writeAsBytes([]);
@@ -1528,7 +1528,7 @@ void main() {
                 workingOverlayService: WorkingOverlayService(
                   current,
                   service,
-                  novelActionsService: actions,
+                  novelWriteService: novelWriteService,
                 ),
                 crossWorkAccess: CrossWorkResolver(
                   appDatabase: app,
@@ -1538,7 +1538,7 @@ void main() {
                 suggestNextActionCallback: (_, actions) =>
                     suggestions.addAll(actions),
               )
-              ..workCreationService = actions
+              ..workCreationService = novelWriteService
               ..registerAllTools();
         addTearDown(manager.dispose);
 
@@ -1569,7 +1569,7 @@ void main() {
         final created = await manager.executeTool(name: 'Create', input: input);
         expect(created['ok'], isTrue, reason: '$created');
         final id = created['id'] as String;
-        final work = (await actions.getNovel(id))!;
+        final work = (await novelWriteService.getNovel(id))!;
         expect(work.type, novelTypeAdaptation);
         expect(work.sourceNovelId, 'work_source');
         expect(work.draft, isFalse);
@@ -1657,7 +1657,7 @@ void main() {
         final overlay = WorkingOverlayService(
           db,
           service,
-          novelActionsService: NovelActionsService(app),
+          novelWriteService: NovelWriteService(app),
         );
         final present = File('${temp.path}/present.sqlite');
         await present.writeAsBytes([]);

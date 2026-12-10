@@ -50,7 +50,7 @@ import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -239,12 +239,12 @@ void main() {
       await appDb.close();
     });
 
-    final actionsService = NovelActionsService(appDb);
+    final novelWriteService = NovelWriteService(appDb);
     final contentService = NovelContentService(contentDb);
     final workingOverlay = WorkingOverlayService(
       contentDb,
       contentService,
-      novelActionsService: actionsService,
+      novelWriteService: novelWriteService,
     );
     return AiToolManager(
       contentService,

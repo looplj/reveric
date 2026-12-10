@@ -24,7 +24,7 @@ import 'documents_service.dart';
 import 'novel_content.dart';
 import 'screenplay_service.dart';
 
-final _log = AppLogger.forModule('NovelActions');
+final _log = AppLogger.forModule('NovelWrite');
 
 class NovelTitleConflictException implements Exception {
   const NovelTitleConflictException(this.title);
@@ -42,8 +42,8 @@ class NovelDraftReversionException implements Exception {
   String toString() => 'A work on the bookshelf cannot be moved back to draft.';
 }
 
-class NovelActionsService {
-  NovelActionsService(
+class NovelWriteService {
+  NovelWriteService(
     this._database, {
     this._onBeforeDeleteContentDatabase,
     this._aroundDeleteNovel,

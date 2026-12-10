@@ -22,7 +22,7 @@
 //   lib/shared/providers/anonymous_reporting_providers.dart
 //   lib/shared/providers/maps_providers.dart
 //   lib/shared/services/novel_content.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/models/novel.dart
 //   lib/shared/theme/theme.dart
@@ -65,7 +65,7 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/ai/chat_session_controller.dart'
     show PendingChatHandoff;
-import '../../shared/services/novel_actions.dart';
+import '../../shared/services/novel_write.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/text_file_decoder.dart';
 import '../../shared/widgets/relation_edit_dialog.dart';
@@ -198,7 +198,7 @@ class MobileNovelEditorPage extends HookConsumerWidget {
       }
       Future<void>(() async {
         final path = await ref
-            .read(novelActionsProvider)
+            .read(novelWriteServiceProvider)
             .ensureNovelContentDatabasePath(novel);
         if (context.mounted) {
           databasePath.value = path;

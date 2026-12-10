@@ -1,7 +1,7 @@
 // 职责: 剧本导入源文件 — 选择、解码并校验 txt/md 原文，生成指向资料原文的开场提示词。
 // 关联文件:
 //   lib/shared/utils/text_file_decoder.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/widgets/screenplay/import_dialog.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json

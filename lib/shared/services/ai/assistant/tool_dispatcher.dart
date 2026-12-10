@@ -30,7 +30,7 @@ typedef AiSendToJobCallback =
 /// Assistant 创建小说的回调。
 ///
 /// `novel` 为扁平化字段映射（title/description/author_name/category/tags/type），
-/// 由调用方（coordinator 注入的 NovelActionsService）落地；返回结果含 `novel_id`。
+/// 由调用方（coordinator 注入的 NovelWriteService）落地；返回结果含 `novel_id`。
 typedef AiCreateNovelCallback =
     Future<Map<String, dynamic>> Function(Map<String, dynamic> novel);
 

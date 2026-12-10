@@ -4,7 +4,7 @@
 //   lib/mobile/pages/workspace_editor_page.dart
 //   lib/mobile/widgets/novel_cover.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -23,7 +23,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
-import '../../shared/services/novel_actions.dart';
+import '../../shared/services/novel_write.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../widgets/novel_cover.dart';

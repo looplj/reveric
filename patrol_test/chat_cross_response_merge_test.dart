@@ -57,7 +57,7 @@ void main() {
 
     // chat_turn_runner 内有 `AppDatabase()` 直构（绕过 override 的 appDatabaseProvider），
     // 触发 _openConnection → path_provider。mock 该 channel 指向临时目录，并初始化
-    // RevericPaths，与 novel_actions_test / storage_paths_test 一致。
+    // RevericPaths，与 novel_write_test / storage_paths_test 一致。
     tempSupport = await Directory.systemTemp.createTemp(
       'reveric_chat_merge_support_',
     );

@@ -1,7 +1,7 @@
 // 职责: 应用级数据库定义与小说、设置、AI Provider、AI 聊天 的持久化读写。
 // 关联文件:
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/models/novel_type.dart
 //   lib/shared/services/ai/session_persistence.dart
 //   lib/shared/logger/startup_failure_reporter.dart

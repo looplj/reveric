@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/canvas_package.dart
 //   lib/shared/services/production/canvas_service.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 
 import 'dart:convert';
 import 'dart:io';
@@ -23,7 +23,7 @@ import 'package:reveric/shared/models/production/style.dart';
 import 'package:reveric/shared/models/production/view_presets.dart';
 import 'package:reveric/shared/models/storyboard/prompt.dart';
 import 'package:reveric/shared/models/video/request.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/production/canvas_package.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -43,7 +43,7 @@ void main() {
   late Directory support;
   late app.AppDatabase appDb;
   late NovelContentDatabase sourceDb;
-  late NovelActionsService actions;
+  late NovelWriteService novelWriteService;
   late MediaLibraryService library;
   late ProductionCanvasService source;
   late String canvasId;
@@ -69,7 +69,7 @@ void main() {
       contentKind: contentKindCanvas,
       contentDatabasePath: 'source.sqlite',
     );
-    actions = NovelActionsService(appDb);
+    novelWriteService = NovelWriteService(appDb);
     library = MediaLibraryService(appDb, _ImageMedia(), support);
     source = ProductionCanvasService(
       StoryboardService(sourceDb, contentKind: contentKindCanvas),
@@ -181,8 +181,8 @@ void main() {
         expect(jsonEncode(manifest).contains('character_id'), isFalse);
         expect(jsonEncode(manifest).contains('scene_id'), isFalse);
 
-        final first = await _import(packaged.file, actions, library);
-        final second = await _import(packaged.file, actions, library);
+        final first = await _import(packaged.file, novelWriteService, library);
+        final second = await _import(packaged.file, novelWriteService, library);
         final firstNovel = (await appDb.novelDao.get(first.novelId))!;
         final secondNovel = (await appDb.novelDao.get(second.novelId))!;
         expect(firstNovel.contentKind, contentKindCanvas);
@@ -289,7 +289,7 @@ void main() {
       expect(listed['name'], 'gen_EGKM0Q.png');
       expect(listed['file'], 'media/0001.png');
 
-      final imported = await _import(packaged.file, actions, library);
+      final imported = await _import(packaged.file, novelWriteService, library);
       final copied = await (appDb.select(
         appDb.assets,
       )..where((row) => row.novelId.equals(imported.novelId))).getSingle();
@@ -323,7 +323,7 @@ void main() {
       }
       final previous = File(p.join(support.path, 'bare-name.zip'));
       await previous.writeAsBytes(ZipEncoder().encode(rebuilt));
-      final again = await _import(previous, actions, library);
+      final again = await _import(previous, novelWriteService, library);
       final restored = await (appDb.select(
         appDb.assets,
       )..where((row) => row.novelId.equals(again.novelId))).getSingle();
@@ -351,7 +351,7 @@ void main() {
       expect(node['title'], 'Renamed');
       expect(node['clip']['title'], 'Renamed');
 
-      final imported = await _import(packaged.file, actions, library);
+      final imported = await _import(packaged.file, novelWriteService, library);
       final novel = (await appDb.novelDao.get(imported.novelId))!;
       final content = NovelContentDatabase(novel.contentDatabasePath!);
       opened.add(content);
@@ -391,7 +391,7 @@ void main() {
       rebuilt.add(ArchiveFile.bytes('extra/notes.json', const [123, 125]));
       final zip = File(p.join(support.path, 'extended.zip'));
       await zip.writeAsBytes(ZipEncoder().encode(rebuilt));
-      final imported = await _import(zip, actions, library);
+      final imported = await _import(zip, novelWriteService, library);
       final work = (await appDb.novelDao.get(imported.novelId))!;
       expect(work.sourceNovelId, isNull);
 
@@ -405,7 +405,7 @@ void main() {
         ),
       );
       await _expectCode(
-        () => _import(futureZip, actions, library),
+        () => _import(futureZip, novelWriteService, library),
         'unsupported',
       );
       expect(await appDb.novelDao.getAll(), hasLength(2));
@@ -497,7 +497,7 @@ void main() {
       addTearDown(preview.close);
       await expectRestoredReferences(preview.canvas!);
 
-      final imported = await _import(packaged.file, actions, library);
+      final imported = await _import(packaged.file, novelWriteService, library);
       final work = (await appDb.novelDao.get(imported.novelId))!;
       final importedDb = NovelContentDatabase(work.contentDatabasePath!);
       opened.add(importedDb);
@@ -553,7 +553,7 @@ void main() {
     expect(preview.generations.single.model, 'model-for-preview');
     expect(preview.generations.single.parameters['resolution'], '2K');
 
-    final imported = await _import(packaged.file, actions, library);
+    final imported = await _import(packaged.file, novelWriteService, library);
     final work = (await appDb.novelDao.get(imported.novelId))!;
     final importedDb = NovelContentDatabase(work.contentDatabasePath!);
     opened.add(importedDb);
@@ -598,7 +598,7 @@ void main() {
     final packaged = await const ProductionCanvasPackageOrchestrator()
         .exportToFile(canvas: source, canvasId: canvasId, title: 'Views');
     addTearDown(packaged.delete);
-    final imported = await _import(packaged.file, actions, library);
+    final imported = await _import(packaged.file, novelWriteService, library);
     final work = (await appDb.novelDao.get(imported.novelId))!;
     final importedDb = NovelContentDatabase(work.contentDatabasePath!);
     opened.add(importedDb);
@@ -663,7 +663,10 @@ void main() {
       ..add(ArchiveFile.bytes('../evil.json', const [1]));
     final zip = File(p.join(support.path, 'slip.zip'));
     await zip.writeAsBytes(ZipEncoder().encode(archive));
-    await _expectCode(() => _import(zip, actions, library), 'invalid_package');
+    await _expectCode(
+      () => _import(zip, novelWriteService, library),
+      'invalid_package',
+    );
     expect(await appDb.novelDao.getAll(), hasLength(1));
     expect(await File(p.join(support.path, 'evil.json')).exists(), isFalse);
   });
@@ -742,11 +745,11 @@ void main() {
 
 Future<ProductionCanvasPackageImport> _import(
   File zip,
-  NovelActionsService actions,
+  NovelWriteService novelWriteService,
   MediaLibraryService library,
 ) => const ProductionCanvasPackageOrchestrator().importFile(
   zip: zip,
-  actions: actions,
+  novelWriteService: novelWriteService,
   library: library,
   fallbackTitle: 'Canvas',
   openContent: NovelContentDatabase.new,

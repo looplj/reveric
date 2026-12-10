@@ -8,7 +8,7 @@ import 'package:reveric/shared/app_config.dart';
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/canvas_layout.dart'
@@ -993,7 +993,7 @@ AiToolManager _manager(
     workingOverlayService: WorkingOverlayService(
       db,
       service,
-      novelActionsService: NovelActionsService(app),
+      novelWriteService: NovelWriteService(app),
     ),
   )..registerAllTools();
 }

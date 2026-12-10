@@ -524,11 +524,11 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
     ref.invalidate(thisMonthUsageProvider);
   }
 
-  // create_novel / edit_novel 走 NovelActionsService 落地，与小说库其他入口一致。
+  // create_novel / edit_novel 走 NovelWriteService 落地，与小说库其他入口一致。
   Future<Map<String, dynamic>> createNovel(Map<String, dynamic> novel) async {
     try {
-      final actions = ref.read(novelActionsProvider);
-      final novelId = await actions.createNovel(
+      final novelWriteService = ref.read(novelWriteServiceProvider);
+      final novelId = await novelWriteService.createNovel(
         title: novel['title'] as String? ?? '',
         description: novel['description'] as String? ?? '',
         authorName:
@@ -558,8 +558,8 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
       if (novel == null) {
         return {'ok': false, 'error': 'novel not found: $novelId'};
       }
-      final actions = ref.read(novelActionsProvider);
-      await actions.updateNovel(
+      final novelWriteService = ref.read(novelWriteServiceProvider);
+      await novelWriteService.updateNovel(
         novel: novel,
         title: fields['title'] as String? ?? novel.title,
         description: fields['description'] as String? ?? novel.description,

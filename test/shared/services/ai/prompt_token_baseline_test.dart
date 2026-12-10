@@ -20,7 +20,7 @@ import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/prompts/use_cases/chat_prompt_use_case.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -108,7 +108,7 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       contentService,
-      novelActionsService: NovelActionsService(appDb),
+      novelWriteService: NovelWriteService(appDb),
     );
     // skillLoader / suggestNextActionCallback 决定 AgentSkill 与 SuggestNextAction
     // 是否下发 ToolDef，桌面正常会话两者都挂着，基准必须包含它们。

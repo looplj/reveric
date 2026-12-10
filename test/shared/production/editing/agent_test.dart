@@ -30,7 +30,7 @@ import 'package:reveric/shared/services/ai/media/editing.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/editing/agent_commands.dart';
@@ -432,7 +432,7 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           content,
-          novelActionsService: NovelActionsService(app),
+          novelWriteService: NovelWriteService(app),
         ),
         contentKind: contentKindCanvas,
         workId: 'work',
@@ -756,7 +756,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         content,
-        novelActionsService: NovelActionsService(app),
+        novelWriteService: NovelWriteService(app),
       );
       final tools = AiToolManager(
         content,

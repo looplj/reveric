@@ -3,7 +3,7 @@
 //   lib/shared/services/novel_commands.dart
 //   lib/shared/models/work_ref.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 
 const SourceRef _remote = (sourceId: 'remote_pc');
 
@@ -31,7 +31,7 @@ void main() {
     container = ProviderContainer.test(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
-        novelActionsProvider.overrideWithValue(NovelActionsService(db)),
+        novelWriteServiceProvider.overrideWithValue(NovelWriteService(db)),
       ],
     );
   });

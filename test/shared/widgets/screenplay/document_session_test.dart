@@ -14,7 +14,7 @@ import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/widgets/screenplay/document_session.dart';
 import 'package:reveric/shared/utils/short_entity_id.dart';
 
@@ -80,7 +80,7 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelActionsService: NovelActionsService(app),
+      novelWriteService: NovelWriteService(app),
     );
     final baseline = await regular.readDocument(initial.episodeId);
     final session = ScreenplayDocumentSession(
@@ -206,7 +206,7 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         NovelContentService(db),
-        novelActionsService: NovelActionsService(app),
+        novelWriteService: NovelWriteService(app),
       );
       final session = ScreenplayDocumentSession(
         await service.readDocument(initial.episodeId),

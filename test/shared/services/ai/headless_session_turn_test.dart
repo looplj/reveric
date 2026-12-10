@@ -33,7 +33,7 @@ import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
 import 'package:reveric/shared/services/ai/headless_session_turn.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 
 class _EmptyGlobalSubAgents extends GlobalSubAgents {
   @override
@@ -70,7 +70,7 @@ void main() {
     appDb = AppDatabase.forTest(NativeDatabase.memory());
     baseOverrides = [
       appDatabaseProvider.overrideWithValue(appDb),
-      novelActionsProvider.overrideWithValue(NovelActionsService(appDb)),
+      novelWriteServiceProvider.overrideWithValue(NovelWriteService(appDb)),
 
       // fake provider 是自定义 provider，Pro 门禁会在 AiClient.initialize 兜底拦下。
       aiPromptServiceProvider.overrideWithValue(AiPromptService()),

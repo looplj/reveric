@@ -1,7 +1,7 @@
 // 职责: 彻底删除在回收站停留超过保留期的作品，连同其会话、内容库与作品文件。
 // 关联文件:
 //   lib/shared/services/storage_cleanup_service.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/database/daos/novel_dao.dart
 //   lib/shared/utils/storage_paths.dart
 // 遵循的 Rules:

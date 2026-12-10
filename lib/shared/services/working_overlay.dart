@@ -22,7 +22,7 @@ import 'working_change_summary.dart';
 import 'rollback_repair_orchestrator.dart';
 import '../utils/random_id.dart';
 import '../utils/resource_path.dart';
-import 'novel_actions.dart';
+import 'novel_write.dart';
 import 'novel_content.dart';
 import 'screenplay_service.dart';
 import 'storyboard/service.dart';
@@ -172,13 +172,13 @@ class WorkingOverlayService {
   WorkingOverlayService(
     this._contentDatabase,
     this._contentService, {
-    required this._novelActionsService,
+    required this._novelWriteService,
     this._novelId,
   });
 
   final NovelContentDatabase _contentDatabase;
   final NovelContentService _contentService;
-  final NovelActionsService _novelActionsService;
+  final NovelWriteService _novelWriteService;
   final String? _novelId;
 
   WorkingOverlayService forNovel(String novelId) => _novelId == novelId
@@ -186,7 +186,7 @@ class WorkingOverlayService {
       : WorkingOverlayService(
           _contentDatabase,
           _contentService.forNovel(novelId),
-          novelActionsService: _novelActionsService,
+          novelWriteService: _novelWriteService,
           novelId: novelId,
         );
 
@@ -195,13 +195,13 @@ class WorkingOverlayService {
     if (novelId == null || (resourceId != null && resourceId != novelId)) {
       return null;
     }
-    return _novelActionsService.getNovel(novelId);
+    return _novelWriteService.getNovel(novelId);
   }
 
   Future<void> _markContentEdited() async {
     final novelId = _novelId;
     if (novelId != null) {
-      await _novelActionsService.markContentEdited(novelId);
+      await _novelWriteService.markContentEdited(novelId);
     }
   }
 
@@ -1050,7 +1050,7 @@ class WorkingOverlayService {
         }
         final novel = await _registeredNovel(id);
         if (novel == null) return false;
-        await _novelActionsService.updateNovel(
+        await _novelWriteService.updateNovel(
           novel: novel,
           title: row.field == 'title' ? value : novel.title,
           description: row.field == 'description' ? value : novel.description,
@@ -1124,7 +1124,7 @@ class WorkingOverlayService {
         if (id == null || row.field == null) return false;
         final service = ScreenplayService(
           _contentDatabase,
-          novelActionsService: _novelActionsService,
+          novelWriteService: _novelWriteService,
           novelId: _novelId,
         );
         switch (row.field) {
@@ -1194,7 +1194,7 @@ class WorkingOverlayService {
         if (id == null || row.field != 'outline') return false;
         await ScreenplayService(
           _contentDatabase,
-          novelActionsService: _novelActionsService,
+          novelWriteService: _novelWriteService,
           novelId: _novelId,
         ).updateEpisodeOutline(episodeId: id, outline: value);
         return true;
@@ -2759,7 +2759,7 @@ class WorkingOverlayService {
       case workingChangeResourceTypeScreenplayScenes:
         await ScreenplayService(
           _contentDatabase,
-          novelActionsService: _novelActionsService,
+          novelWriteService: _novelWriteService,
           novelId: _novelId,
         ).deleteScene(id);
         return;

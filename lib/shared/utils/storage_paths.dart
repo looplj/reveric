@@ -1,7 +1,7 @@
 // 职责: 应用本地资源（封面、头像、内容库等）路径的相对/绝对解析与归一化。
 // 关联文件:
 //   lib/main.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/services/demo_novel.dart
 //   lib/mobile/widgets/novel_cover.dart
 import 'dart:io';

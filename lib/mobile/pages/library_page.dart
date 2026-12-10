@@ -194,9 +194,11 @@ class MobileLibraryPage extends HookConsumerWidget {
       }
       final filePath = file.path;
 
-      final actions = ref.read(novelActionsProvider);
+      final novelWriteService = ref.read(novelWriteServiceProvider);
       final queries = ref.read(novelQueriesProvider(localSource));
-      final importService = NovelImportService(actions: actions);
+      final importService = NovelImportService(
+        novelWriteService: novelWriteService,
+      );
       final messenger = ScaffoldMessenger.of(context);
       final NovelImportResult? importResult;
       try {
@@ -343,7 +345,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       if (!context.mounted || request == null) {
         return;
       }
-      final actions = ref.read(novelActionsProvider);
+      final novelWriteService = ref.read(novelWriteServiceProvider);
       final queries = ref.read(novelQueriesProvider(localSource));
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
@@ -353,7 +355,7 @@ class MobileLibraryPage extends HookConsumerWidget {
         final title = request.source.title.isEmpty
             ? untitled
             : request.source.title;
-        final id = await actions.createImportedScreenplay(
+        final id = await novelWriteService.createImportedScreenplay(
           title: title,
           sourceContent: request.source.content,
         );

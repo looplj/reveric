@@ -40,7 +40,7 @@
 //   lib/shared/providers/agent_skill_providers.dart
 //   lib/shared/models/slash_entry.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/providers/anonymous_reporting_providers.dart
 //   lib/shared/logger/app_logger.dart
 //   lib/shared/widgets/ai/chat/composer_notice.dart

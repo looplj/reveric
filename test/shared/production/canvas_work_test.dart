@@ -17,7 +17,7 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
@@ -64,7 +64,7 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelActionsService: NovelActionsService(main),
+      novelWriteService: NovelWriteService(main),
     );
     board = await canvas.ensureCanvas('');
   });
@@ -201,7 +201,7 @@ void main() {
       final history = WorkingOverlayService(
         content,
         NovelContentService(content),
-        novelActionsService: NovelActionsService(main),
+        novelWriteService: NovelWriteService(main),
       );
       final node = await service.addImage((await service.ensureCanvas('')).id);
       final clipId = node.clipId!;

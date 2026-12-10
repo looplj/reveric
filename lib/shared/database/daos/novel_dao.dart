@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/database/app_database.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/novel_actions.dart
+//   lib/shared/services/novel_write.dart
 //   lib/shared/models/novel_type.dart
 //   lib/shared/utils/storage_paths.dart
 

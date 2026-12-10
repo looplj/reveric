@@ -671,7 +671,7 @@ final class NovelCommandsProvider
   }
 }
 
-String _$novelCommandsHash() => r'036e86e0bb914d8ac8366b8371d53519c3d9ed21';
+String _$novelCommandsHash() => r'a07ff060aa5cc52a9bcb09fc1483b288863b0986';
 
 /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
 
@@ -695,52 +695,52 @@ final class NovelCommandsFamily extends $Family
   String toString() => r'novelCommandsProvider';
 }
 
-@ProviderFor(novelActions)
-final novelActionsProvider = NovelActionsProvider._();
+@ProviderFor(novelWriteService)
+final novelWriteServiceProvider = NovelWriteServiceProvider._();
 
-final class NovelActionsProvider
+final class NovelWriteServiceProvider
     extends
         $FunctionalProvider<
-          NovelActionsService,
-          NovelActionsService,
-          NovelActionsService
+          NovelWriteService,
+          NovelWriteService,
+          NovelWriteService
         >
-    with $Provider<NovelActionsService> {
-  NovelActionsProvider._()
+    with $Provider<NovelWriteService> {
+  NovelWriteServiceProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'novelActionsProvider',
+        name: r'novelWriteServiceProvider',
         isAutoDispose: true,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$novelActionsHash();
+  String debugGetCreateSourceHash() => _$novelWriteServiceHash();
 
   @$internal
   @override
-  $ProviderElement<NovelActionsService> $createElement(
+  $ProviderElement<NovelWriteService> $createElement(
     $ProviderPointer pointer,
   ) => $ProviderElement(pointer);
 
   @override
-  NovelActionsService create(Ref ref) {
-    return novelActions(ref);
+  NovelWriteService create(Ref ref) {
+    return novelWriteService(ref);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(NovelActionsService value) {
+  Override overrideWithValue(NovelWriteService value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<NovelActionsService>(value),
+      providerOverride: $SyncValueProvider<NovelWriteService>(value),
     );
   }
 }
 
-String _$novelActionsHash() => r'92bc12b7e86c1baf80754a2277820f1d486358ab';
+String _$novelWriteServiceHash() => r'59dd09fbf353707b9b73bbdbc4d9d383aba3b7ae';
 
 @ProviderFor(novelContentDatabase)
 final novelContentDatabaseProvider = NovelContentDatabaseFamily._();
@@ -890,7 +890,7 @@ final class NovelContentServiceProvider
 }
 
 String _$novelContentServiceHash() =>
-    r'5f9f4baa8d1a4358596c594b58a0383f2676cb06';
+    r'e7571b4a9f9c7c9bbd635fa7574dcda0ce54be48';
 
 final class NovelContentServiceFamily extends $Family
     with $FunctionalFamilyOverride<NovelContentService, String> {
@@ -1057,7 +1057,7 @@ final class WorkingOverlayServiceProvider
 }
 
 String _$workingOverlayServiceHash() =>
-    r'387e22f806d0df064e7bddd001e0b86c73c691ab';
+    r'2ce2cd427edc9bc077d60477be96968f616ea14d';
 
 final class WorkingOverlayServiceFamily extends $Family
     with $FunctionalFamilyOverride<WorkingOverlayService, String> {

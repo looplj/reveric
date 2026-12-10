@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
@@ -27,20 +27,20 @@ void main() {
     late Map<String, dynamic> store;
 
     AiToolManager managerForStoredWork(String workId) {
-      final actions = NovelActionsService(appDb);
+      final novelWriteService = NovelWriteService(appDb);
       final manager = AiToolManager(
         contentService,
         workId: workId,
         workingOverlayService: WorkingOverlayService(
           db,
           contentService,
-          novelActionsService: actions,
+          novelWriteService: novelWriteService,
         ),
         novelReader: () async {
-          final novel = (await actions.getNovel(workId))!;
+          final novel = (await novelWriteService.getNovel(workId))!;
           return {'title': novel.title, 'draft': novel.draft};
         },
-        novelWriter: (fields) => actions.updateNovelMetadata(
+        novelWriter: (fields) => novelWriteService.updateNovelMetadata(
           novelId: workId,
           title: fields['title'] as String?,
           draft: fields['draft'] as bool?,
@@ -87,7 +87,7 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           contentService,
-          novelActionsService: NovelActionsService(appDb),
+          novelWriteService: NovelWriteService(appDb),
         ),
         novelReader: () async =>
             Map<String, dynamic>.from(store)

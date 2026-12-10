@@ -41,7 +41,7 @@ import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/maps_service.dart';
 import 'package:reveric/shared/models/screenplay.dart';
-import 'package:reveric/shared/services/novel_actions.dart';
+import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -162,7 +162,7 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelActionsService: NovelActionsService(appDb),
+      novelWriteService: NovelWriteService(appDb),
     );
     results = ProductionResultService(
       appDb,
