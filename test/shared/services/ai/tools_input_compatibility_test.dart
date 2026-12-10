@@ -1356,7 +1356,7 @@ void main() {
             'path': 'items/$itemId',
             'fields': {
               'content': '新内容',
-              'photos': ['/tmp/item.png'],
+              'word_count': 3,
             },
           },
           callId: 'call_write_item_bulk_ignored_fields_test',

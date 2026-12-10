@@ -44,12 +44,12 @@ void main() {
     final content = NovelContentService(
       db,
       novelWriteService: NovelWriteService(app),
-    );
+    ).forNovel('work');
     overlay = WorkingOverlayService(
       db,
       content,
       novelWriteService: NovelWriteService(app),
-    );
+    ).forNovel('work');
     service = StoryboardService(db);
     tools = AiToolManager(
       content,
