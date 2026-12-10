@@ -39,6 +39,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "dbghelp.lib")
 # 读取 exe 版本资源 ProductName（crash_handler.cpp）。
 target_link_libraries(${BINARY_NAME} PRIVATE "version.lib")
+# ShellExecuteExW 启动 Windows 安装器（flutter_window.cpp）。
+target_link_libraries(${BINARY_NAME} PRIVATE "shell32.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.

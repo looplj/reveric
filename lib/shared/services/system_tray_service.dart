@@ -44,6 +44,12 @@ class SystemTrayService {
   Future<void>? _activation;
   Future<void>? _exiting;
 
+  /// 是否已进入进程退出流程（供关窗拦截等逻辑避免在退出中重复隐藏窗口）。
+  bool get isExiting => _exiting != null;
+
+  @visibleForTesting
+  void Function(int)? defaultTerminateForTesting;
+
   final List<Future<bool> Function()> _exitGuards = [];
 
   /// 尽力保存和停止任务；点击托盘“退出”即发出最终指令，false 或异常不否决退出。
@@ -75,8 +81,29 @@ class SystemTrayService {
   GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
   bool _initialized = false;
+  bool _systemExitHandlerRegistered = false;
+
+  /// 绑定原生退出通知通道（Windows WM_ENDSESSION / Restart Manager）。
+  /// 独立于托盘图标创建，避免托盘初始化失败时丢失系统关闭响应。
+  void registerSystemExitHandler() {
+    if (_systemExitHandlerRegistered) {
+      return;
+    }
+    _exitChannel.setMethodCallHandler(_handleProcessExitCall);
+    _systemExitHandlerRegistered = true;
+  }
+
+  Future<dynamic> _handleProcessExitCall(MethodCall call) async {
+    if (call.method == 'systemExitRequested') {
+      _log.info('[EXIT] native system exit requested args=${call.arguments}');
+      unawaited(exitForSystemShutdown());
+      return true;
+    }
+    throw MissingPluginException('Unhandled method ${call.method}');
+  }
 
   Future<void> init() async {
+    registerSystemExitHandler();
     if (_initialized) {
       return;
     }
@@ -314,7 +341,14 @@ class SystemTrayService {
     );
   }
 
+  /// 响应操作系统关机或 Windows 重启管理器（如 Inno Setup 升级）请求退出。
+  Future<void> exitForSystemShutdown() => _quit(exitSource: 'system');
+
+  /// 应用内更新触发的完整清理退出（保存、停 MCP、关库、清托盘、清哨兵、释放锁）。
+  Future<void> exitForUpdate() => _quit(exitSource: 'update');
+
   Future<void> _quit({
+    String exitSource = 'tray',
     void Function(int)? terminate,
     FutureOr<void> Function()? unlock,
     Future<void> Function()? cleanExit,
@@ -323,6 +357,7 @@ class SystemTrayService {
     StartupFailureReporter? failureReporter,
     Duration timeout = _exitTimeout,
   }) => _exiting ??= _exitApplication(
+    exitSource: exitSource,
     terminate: terminate,
     unlock: unlock,
     cleanExit: cleanExit,
@@ -333,6 +368,7 @@ class SystemTrayService {
   );
 
   Future<void> _exitApplication({
+    required String exitSource,
     void Function(int)? terminate,
     FutureOr<void> Function()? unlock,
     Future<void> Function()? cleanExit,
@@ -375,10 +411,10 @@ class SystemTrayService {
         () => _exitChannel.invokeMethod<void>('arm'),
       );
       _log.info(
-        '[EXIT] requested nativeDeadlineAcknowledged=${armError == null}',
+        '[EXIT] requested source=$exitSource nativeDeadlineAcknowledged=${armError == null}',
       );
       CrashSentinel.markActiveExitProgressSync(
-        source: 'tray',
+        source: exitSource,
         phase: 'requested',
       );
 
@@ -390,7 +426,7 @@ class SystemTrayService {
           return;
         }
         final container = ProviderScope.containerOf(context, listen: false);
-        final service = container.exists(mcpServerServiceProvider)
+        final service = container.read(mcpServerServiceProvider.exists)
             ? container.read(mcpServerServiceProvider)
             : null;
         if (service == null) {
@@ -432,7 +468,7 @@ class SystemTrayService {
       // process exit deadline take over without force-closing its connection.
       final canCloseDatabases = mcpStopped;
       CrashSentinel.markActiveExitProgressSync(
-        source: 'tray',
+        source: exitSource,
         phase: 'closing_content_databases',
       );
       final contentError = canCloseDatabases
@@ -446,7 +482,7 @@ class SystemTrayService {
             )
           : null;
       CrashSentinel.markActiveExitProgressSync(
-        source: 'tray',
+        source: exitSource,
         phase: 'closing_app_database',
       );
       final appError = canCloseDatabases
@@ -480,7 +516,7 @@ class SystemTrayService {
     } finally {
       try {
         CrashSentinel.markActiveExitProgressSync(
-          source: 'tray',
+          source: exitSource,
           phase: 'disposing_tray',
         );
         _disposeTray();
@@ -510,7 +546,7 @@ class SystemTrayService {
           300,
           () => (failureReporter ?? StartupFailureReporter())
               .reportLifecycleFailure(
-                phase: 'tray_exit',
+                phase: '${exitSource}_exit',
                 reason: error is TimeoutException
                     ? 'release_instance_timeout'
                     : 'release_instance_failed',
@@ -525,15 +561,16 @@ class SystemTrayService {
         }),
       );
       _log.info(
-        '[EXIT] terminating elapsedMs=${stopwatch.elapsedMilliseconds} failed=$failed',
+        '[EXIT] terminating source=$exitSource elapsedMs=${stopwatch.elapsedMilliseconds} failed=$failed',
       );
-      (terminate ?? exit)(failed ? 1 : 0);
+      (terminate ?? defaultTerminateForTesting ?? exit)(failed ? 1 : 0);
     }
   }
 
   @visibleForTesting
   Future<void> exitApplicationForTesting(
     void Function(int) terminate, {
+    String exitSource = 'tray',
     FutureOr<void> Function()? unlock,
     Future<void> Function()? cleanExit,
     Future<void> Function()? closeContentDatabases,
@@ -542,6 +579,7 @@ class SystemTrayService {
     Duration timeout = _exitTimeout,
   }) {
     return _quit(
+      exitSource: exitSource,
       terminate: terminate,
       unlock: unlock,
       cleanExit: cleanExit,
@@ -552,6 +590,14 @@ class SystemTrayService {
     ).whenComplete(() {
       _exiting = null;
     });
+  }
+
+  @visibleForTesting
+  void resetExitStateForTesting() {
+    _exiting = null;
+    _systemExitHandlerRegistered = false;
+    defaultTerminateForTesting = null;
+    _exitChannel.setMethodCallHandler(null);
   }
 
   void _runTrayAction(Future<void> Function() action) {
@@ -566,6 +612,12 @@ class SystemTrayService {
 class _WindowCloseListener extends WindowListener {
   @override
   void onWindowClose() {
+    if (SystemTrayService().isExiting) {
+      _log.checkpoint(
+        'main window close ignored while application is exiting',
+      );
+      return;
+    }
     // 区分"关窗最小化到托盘"与真正退出：关窗不退出进程，不应清除崩溃哨兵。
     _log.checkpoint('main window close intercepted; hiding to tray');
     Future.microtask(() async {

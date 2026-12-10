@@ -3,8 +3,7 @@
 //   lib/shared/services/update/models.dart
 //   lib/shared/services/update/update_source.dart
 //   lib/shared/services/update/macos_restart_script.dart
-//   lib/shared/services/crash_reporting/crash_sentinel.dart
-//   lib/shared/services/single_instance_service.dart
+//   lib/shared/services/system_tray_service.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
@@ -14,6 +13,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -21,11 +21,9 @@ import 'package:path_provider/path_provider.dart';
 import '../../logger/app_logger.dart';
 import '../../logger/startup_failure_reporter.dart';
 import '../../localization/locale_keys.dart';
-import '../crash_reporting/crash_sentinel.dart';
-import '../single_instance_service.dart';
+import '../system_tray_service.dart';
 import 'macos_restart_script.dart';
 import 'models.dart';
-import 'restart_exit.dart';
 import 'update_source.dart';
 
 final _log = AppLogger.forModule('UpdateService');
@@ -35,10 +33,26 @@ enum _DownloadOutcome { downloaded, cancelled, failed }
 
 /// 自动升级核心服务
 class UpdateService {
+  /// Windows 应用内升级传给 Inno Setup 的参数：
+  /// 静默进度条安装、自动关闭并强杀无响应旧进程、装完以原用户重启应用。
+  @visibleForTesting
+  static const windowsInstallerArguments =
+      '/SILENT /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS '
+      '/LOGCLOSEAPPLICATIONS /LAUNCHAFTERINSTALL';
+
   final UpdateSource source;
   final FutureOr<Dio> Function() createClient;
+  final Future<void> Function()? _exitForRestartOverride;
+  final StartupFailureReporter Function() _createFailureReporter;
 
-  UpdateService({required this.source, this.createClient = Dio.new});
+  UpdateService({
+    required this.source,
+    this.createClient = Dio.new,
+    Future<void> Function()? exitForRestart,
+    StartupFailureReporter Function()? createFailureReporter,
+  }) : _exitForRestartOverride = exitForRestart,
+       _createFailureReporter =
+           createFailureReporter ?? StartupFailureReporter.new;
 
   String? _currentVersion;
   UpdateInfo? _pendingUpdate;
@@ -415,34 +429,36 @@ class UpdateService {
     }
 
     try {
-      final installerPath = _powerShellSingleQuotedString(installerFile.path);
-      final arguments = _powerShellSingleQuotedString(
-        '/CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /LOGCLOSEAPPLICATIONS',
-      );
-      final command =
-          'Start-Process -FilePath $installerPath -ArgumentList $arguments -Verb RunAs';
       _log.checkpoint('windows update pid=$pid stage=launch_installer');
-      final result = await Process.run('powershell', [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-Command',
-        command,
-      ]);
+      final outcome = await _updateChannel.invokeMethod<String>(
+        'launchWindowsInstaller',
+        <String, Object>{
+          'path': installerFile.path,
+          'arguments': windowsInstallerArguments,
+        },
+      );
 
-      if (result.exitCode != 0) {
+      if (outcome == 'cancelled') {
+        _log.info(
+          'Windows update installer launch cancelled by user installerPath=${installerFile.path}',
+        );
+        _setProgress(const UpdateProgress.downloaded());
+        return false;
+      }
+
+      if (outcome != 'started') {
         _log.warning(
-          'Windows update installer start failed exitCode=${result.exitCode} stderr=${result.stderr} installerPath=${installerFile.path}',
+          'Windows update installer returned unexpected outcome=$outcome installerPath=${installerFile.path}',
         );
         _setProgress(
           const UpdateProgress.error(
             LocaleKeys.settingsAboutUpdatePrepareFailed,
           ),
         );
-        await StartupFailureReporter().reportLifecycleFailure(
+        await _createFailureReporter().reportLifecycleFailure(
           phase: 'update_installer_launch',
-          reason: 'launcher_nonzero_exit',
-          error: ProcessException('powershell', const [], '', result.exitCode),
+          reason: 'launcher_unexpected_result',
+          error: StateError('Unexpected installer outcome: $outcome'),
           stackTrace: StackTrace.current,
         );
         return false;
@@ -451,6 +467,20 @@ class UpdateService {
       _log.info(
         'Windows update installer started installerPath=${installerFile.path} target=$exePath',
       );
+    } on PlatformException catch (e, stack) {
+      _log.warning(
+        'Windows update installer start failed code=${e.code} message=${e.message} details=${e.details} installerPath=${installerFile.path}',
+      );
+      _setProgress(
+        const UpdateProgress.error(LocaleKeys.settingsAboutUpdatePrepareFailed),
+      );
+      await _createFailureReporter().reportLifecycleFailure(
+        phase: 'update_installer_launch',
+        reason: e.code.isEmpty ? 'launcher_failed' : e.code,
+        error: e,
+        stackTrace: stack,
+      );
+      return false;
     } catch (e, stack) {
       _log.warning(
         'Windows update installer start failed error=$e installerPath=${installerFile.path}',
@@ -458,7 +488,7 @@ class UpdateService {
       _setProgress(
         const UpdateProgress.error(LocaleKeys.settingsAboutUpdatePrepareFailed),
       );
-      await StartupFailureReporter().reportLifecycleFailure(
+      await _createFailureReporter().reportLifecycleFailure(
         phase: 'update_installer_launch',
         reason: 'launcher_failed',
         error: e,
@@ -471,8 +501,12 @@ class UpdateService {
     return true;
   }
 
-  String _powerShellSingleQuotedString(String value) {
-    return "'${value.replaceAll("'", "''")}'";
+  @visibleForTesting
+  Future<bool> applyWindowsInstallerForTesting(
+    File installerFile, {
+    String exePath = r'C:\Program Files\Reveric\reveric.exe',
+  }) {
+    return _applyWindows(installerFile, exePath);
   }
 
   Future<bool> _applyLinux(File zipFile, String binaryPath) async {
@@ -613,7 +647,7 @@ class UpdateService {
       _setProgress(
         const UpdateProgress.error(LocaleKeys.settingsAboutUpdatePrepareFailed),
       );
-      await StartupFailureReporter().reportLifecycleFailure(
+      await _createFailureReporter().reportLifecycleFailure(
         phase: 'update_restart',
         reason: 'restart_failed',
         error: e,
@@ -623,11 +657,7 @@ class UpdateService {
   }
 
   Future<void> _exitForRestart() async {
-    await exitForUpdate(
-      releaseInstance: SingleInstanceService.unlock,
-      markCleanExit: CrashSentinel.markActiveSessionCleanExitSync,
-      terminate: exit,
-    );
+    await (_exitForRestartOverride ?? SystemTrayService().exitForUpdate)();
   }
 
   Future<void> _restartLinuxAfterExit() async {

@@ -15,6 +15,8 @@ WizardStyle=modern
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 {% for locale in LOCALES %}
@@ -77,7 +79,8 @@ Name: "{autodesktop}\\Reveric"; Filename: "{app}\\{{EXECUTABLE_NAME}}"; Tasks: d
 Name: "{userstartup}\\Reveric"; Filename: "{app}\\{{EXECUTABLE_NAME}}"; WorkingDir: "{app}"; Tasks: launchAtStartup
 
 [Run]
-Filename: "{app}\\{{EXECUTABLE_NAME}}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\\{{EXECUTABLE_NAME}}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\\{{EXECUTABLE_NAME}}"; Flags: nowait skipifnotsilent runasoriginaluser; Check: ShouldLaunchAfterSilentInstall
 
 [Code]
 const
@@ -198,5 +201,20 @@ begin
   if (CurPageID = wpSelectTasks) and not DesktopTaskDefaultApplied then begin
     WizardSelectTasks('desktopicon');
     DesktopTaskDefaultApplied := True;
+  end;
+end;
+
+function ShouldLaunchAfterSilentInstall: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if not WizardSilent then
+    Exit;
+  for I := 1 to ParamCount do begin
+    if CompareText(ParamStr(I), '/LAUNCHAFTERINSTALL') = 0 then begin
+      Result := True;
+      Exit;
+    end;
   end;
 end;

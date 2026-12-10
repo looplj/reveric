@@ -36,10 +36,13 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       process_exit_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      update_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_position_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       crash_reporting_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> director_storage_channel_;
+  bool system_exit_requested_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

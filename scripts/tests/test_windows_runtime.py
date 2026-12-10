@@ -29,7 +29,10 @@ var
   InstalledFlag: Cardinal;
   VersionText, MissingDll, LastParams: String;
   ExitCode, ExecCount: Integer;
-  DesktopIconSelected: Boolean;
+  DesktopIconSelected, SilentMode: Boolean;
+
+function WizardSilent: Boolean;
+begin Result := SilentMode; end;
 
 procedure Check(Condition: Boolean; const Message: String);
 begin
@@ -161,6 +164,22 @@ begin
     WriteLn('PASS ', Scenario);
     Halt(0);
   end;
+  if Scenario = 'silent_launch_without_flag' then begin
+    SilentMode := True;
+    Check(not ShouldLaunchAfterSilentInstall, 'Plain silent install must not launch app');
+    SilentMode := False;
+    Check(not ShouldLaunchAfterSilentInstall, 'Interactive install must not use silent launch');
+    WriteLn('PASS ', Scenario);
+    Halt(0);
+  end;
+  if Scenario = 'silent_launch_with_flag' then begin
+    SilentMode := True;
+    Check(ShouldLaunchAfterSilentInstall, 'In-app silent update must launch app');
+    SilentMode := False;
+    Check(not ShouldLaunchAfterSilentInstall, 'Interactive install must ignore silent launch');
+    WriteLn('PASS ', Scenario);
+    Halt(0);
+  end;
   Registered := True; InstalledFlag := 1; FilesReady := True;
   LaunchOK := True; InstallWorks := True; BundleValid := True;
   ExtractOK := True; DirectoryOK := True;
@@ -249,6 +268,35 @@ class WindowsRuntimeTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS desktop_task_navigation", result.stdout)
+
+    def test_silent_launch_requires_explicit_flag(self):
+        for args, expected in [
+            (["silent_launch_without_flag"], "PASS silent_launch_without_flag"),
+            (
+                ["silent_launch_with_flag", "/launchafterinstall"],
+                "PASS silent_launch_with_flag",
+            ),
+        ]:
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [str(self.binary), *args],
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout)
+
+    def test_installer_enforces_close_and_original_user_launch(self):
+        content = (ROOT / "windows/packaging/exe/inno_setup.iss").read_text()
+        self.assertIn("CloseApplications=force", content)
+        self.assertIn("RestartApplications=no", content)
+        self.assertIn(
+            'Flags: nowait postinstall skipifsilent runasoriginaluser',
+            content,
+        )
+        self.assertIn(
+            'Flags: nowait skipifnotsilent runasoriginaluser; Check: ShouldLaunchAfterSilentInstall',
+            content,
+        )
 
     def test_prerequisite_scenarios(self):
         scenarios = [

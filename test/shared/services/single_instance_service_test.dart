@@ -449,6 +449,97 @@ void main() {
       );
       expect(delivered, InstanceActivationResult.failed);
     });
+
+    test(
+      'acquireOrNotifyRunningInstance acquires lock after exiting owner finishes',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final sockets = <Socket>[];
+        var lockHeld = true;
+        var requests = 0;
+        final subscription = server.listen((socket) async {
+          sockets.add(socket);
+          await utf8.decoder.bind(socket).transform(const LineSplitter()).first;
+          requests++;
+          socket.writeln('exiting');
+          await socket.flush();
+          await socket.close();
+          lockHeld = false;
+        });
+        try {
+          await File(
+            SingleInstanceService.portFilePath,
+          ).writeAsString('${server.port}');
+          final result =
+              await SingleInstanceService.acquireOrNotifyRunningInstance(
+                timeout: const Duration(seconds: 1),
+                failureReporter: reporter,
+                tryAcquireLock: () => !lockHeld,
+              );
+          expect(result, SingleInstanceStartupResult.acquired);
+          expect(requests, 1);
+          expect(reporter.failures, isEmpty);
+        } finally {
+          for (final socket in sockets) {
+            socket.destroy();
+          }
+          await subscription.cancel();
+          await server.close();
+        }
+      },
+    );
+
+    test(
+      'acquireOrNotifyRunningInstance acquires lock when port file is already gone',
+      () async {
+        var attempts = 0;
+        final result =
+            await SingleInstanceService.acquireOrNotifyRunningInstance(
+              timeout: const Duration(seconds: 1),
+              failureReporter: reporter,
+              tryAcquireLock: () {
+                attempts++;
+                return attempts >= 3;
+              },
+            );
+        expect(result, SingleInstanceStartupResult.acquired);
+        expect(reporter.failures, isEmpty);
+      },
+    );
+
+    test(
+      'acquireOrNotifyRunningInstance reports owner_exiting if lock stays stuck',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final sockets = <Socket>[];
+        final subscription = server.listen((socket) async {
+          sockets.add(socket);
+          await utf8.decoder.bind(socket).transform(const LineSplitter()).first;
+          socket.writeln('exiting');
+          await socket.flush();
+          await socket.close();
+        });
+        try {
+          await File(
+            SingleInstanceService.portFilePath,
+          ).writeAsString('${server.port}');
+          final result =
+              await SingleInstanceService.acquireOrNotifyRunningInstance(
+                timeout: const Duration(milliseconds: 250),
+                failureReporter: reporter,
+                tryAcquireLock: () => false,
+              );
+          expect(result, SingleInstanceStartupResult.failed);
+          expect(reporter.failures, ['single_instance_activation:owner_exiting']);
+        } finally {
+          for (final socket in sockets) {
+            socket.destroy();
+          }
+          await subscription.cancel();
+          await server.close();
+        }
+      },
+    );
   });
 }
 

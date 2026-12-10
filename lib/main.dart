@@ -171,23 +171,20 @@ Future<void> _startApplication() async {
   if (kDebugMode || _isMobilePlatform) {
     _log.debug('Debug mode or mobile platform: single instance lock skipped.');
   } else {
-    if (!SingleInstanceService.tryLock()) {
-      _log.info(
-        'Another instance is already running. Activating it and exiting.',
-      );
-      // 关窗到托盘后用户只能通过应用图标再入：通知已运行实例唤起窗口再退出，
-      // 否则第二实例静默退出，用户看到的就是"点了没反应"。
-      final activation = await SingleInstanceService.notifyRunningInstance();
-      switch (activation) {
-        case InstanceActivationResult.activated:
-        case InstanceActivationResult.starting:
-          // 第一实例冷启动时会自行显示窗口，第二实例不弹错误也不初始化业务状态。
-          exit(0);
-        case InstanceActivationResult.failed:
-          // 只显示独立故障窗口，不挂载 ProviderScope、不打开数据库，也不释放旧实例的锁。
-          await showActivationFailureApp();
-          return;
-      }
+    // 关窗到托盘后用户只能通过应用图标再入；若旧实例正在更新或退出，则短暂等待重抢锁。
+    final startup =
+        await SingleInstanceService.acquireOrNotifyRunningInstance();
+    switch (startup) {
+      case SingleInstanceStartupResult.acquired:
+        break;
+      case SingleInstanceStartupResult.activated:
+      case SingleInstanceStartupResult.starting:
+        // 第一实例冷启动时会自行显示窗口，第二实例不弹错误也不初始化业务状态。
+        exit(0);
+      case SingleInstanceStartupResult.failed:
+        // 只显示独立故障窗口，不挂载 ProviderScope、不打开数据库，也不释放旧实例的锁。
+        await showActivationFailureApp();
+        return;
     }
     await SingleInstanceService.startActivationServer();
   }

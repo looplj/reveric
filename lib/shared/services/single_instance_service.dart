@@ -16,6 +16,8 @@ final _log = AppLogger.forModule('SingleInstance');
 
 enum InstanceActivationResult { activated, starting, failed }
 
+enum SingleInstanceStartupResult { acquired, activated, starting, failed }
+
 class SingleInstanceService {
   static RandomAccessFile? _lockFile;
   static ServerSocket? _activationServer;
@@ -214,11 +216,50 @@ class SingleInstanceService {
     }
   }
 
+  /// 启动入口使用：先抢锁；若已有实例正在退出或刚释放锁，在超时窗口内重试抢锁，
+  /// 避免更新重启或刚退出后立即再启动时误弹故障窗口。
+  static Future<SingleInstanceStartupResult> acquireOrNotifyRunningInstance({
+    Duration timeout = const Duration(seconds: 5),
+    StartupFailureReporter? failureReporter,
+    @visibleForTesting bool Function()? tryAcquireLock,
+  }) async {
+    final acquire = tryAcquireLock ?? tryLock;
+    if (acquire()) {
+      return SingleInstanceStartupResult.acquired;
+    }
+    _log.info(
+      'Another instance is already running. Activating it or waiting for exit.',
+    );
+    return _notifyOrAcquire(
+      timeout: timeout,
+      failureReporter: failureReporter,
+      tryAcquireLock: acquire,
+    );
+  }
+
   /// 后启动实例：区分窗口已显示、第一实例仍在启动和唤起失败。
   /// 启动中由第一实例继续显示窗口，不当作错误；TCP 写入成功本身不是显示确认。
   static Future<InstanceActivationResult> notifyRunningInstance({
     Duration timeout = const Duration(seconds: 5),
     StartupFailureReporter? failureReporter,
+  }) async {
+    final result = await _notifyOrAcquire(
+      timeout: timeout,
+      failureReporter: failureReporter,
+    );
+    return switch (result) {
+      SingleInstanceStartupResult.activated =>
+        InstanceActivationResult.activated,
+      SingleInstanceStartupResult.starting => InstanceActivationResult.starting,
+      SingleInstanceStartupResult.acquired ||
+      SingleInstanceStartupResult.failed => InstanceActivationResult.failed,
+    };
+  }
+
+  static Future<SingleInstanceStartupResult> _notifyOrAcquire({
+    required Duration timeout,
+    StartupFailureReporter? failureReporter,
+    bool Function()? tryAcquireLock,
   }) async {
     final deadline = DateTime.now().add(timeout);
     int? unreachablePort;
@@ -228,6 +269,12 @@ class SingleInstanceService {
     final stopwatch = Stopwatch()..start();
     _log.checkpoint('activation requested pid=$pid stage=connect');
     while (true) {
+      if (tryAcquireLock != null && tryAcquireLock()) {
+        _log.checkpoint(
+          'instance lock acquired after owner exit pid=$pid elapsed_ms=${stopwatch.elapsedMilliseconds}',
+        );
+        return SingleInstanceStartupResult.acquired;
+      }
       if (DateTime.now().isAfter(deadline)) {
         break;
       }
@@ -260,16 +307,20 @@ class SingleInstanceService {
           socket.writeln(activateCommand);
           await socket.flush();
           reason = 'ack_timeout';
+          final remaining = deadline.difference(DateTime.now());
+          if (remaining <= Duration.zero) {
+            throw TimeoutException('Activation deadline expired');
+          }
           final response = await utf8.decoder
               .bind(socket)
               .transform(const LineSplitter())
               .first
-              .timeout(deadline.difference(DateTime.now()));
+              .timeout(remaining);
           if (response == 'shown') {
             _log.checkpoint(
               'activation acknowledged pid=$pid elapsed_ms=${stopwatch.elapsedMilliseconds}',
             );
-            return InstanceActivationResult.activated;
+            return SingleInstanceStartupResult.activated;
           }
           reason = switch (response) {
             'not_ready' => 'window_not_ready',
@@ -279,7 +330,10 @@ class SingleInstanceService {
           };
           lastError = StateError(reason);
           lastStack = StackTrace.current;
-          if (response != 'not_ready') {
+          final shouldRetry =
+              response == 'not_ready' ||
+              (response == 'exiting' && tryAcquireLock != null);
+          if (!shouldRetry) {
             break;
           }
         } catch (e, stack) {
@@ -287,14 +341,18 @@ class SingleInstanceService {
           lastStack = stack;
           if (socket != null) {
             reason = e is TimeoutException ? 'ack_timeout' : 'ack_missing';
-            break;
-          }
-          reason = 'port_unreachable';
-          // 半写的数字也可能是合法端口；和读文件失败共用总 deadline，
-          // 不另设更短的期限而抢先判错。同一端口只记录一次连接失败。
-          if (unreachablePort != port) {
-            unreachablePort = port;
-            _log.warning('Activation port $port unreachable; retrying: $e');
+            // 旧实例退出期间直接关闭监听 socket 时，允许继续等待并重抢锁。
+            if (tryAcquireLock == null || e is TimeoutException) {
+              break;
+            }
+          } else {
+            reason = 'port_unreachable';
+            // 半写的数字也可能是合法端口；和读文件失败共用总 deadline，
+            // 不另设更短的期限而抢先判错。同一端口只记录一次连接失败。
+            if (unreachablePort != port) {
+              unreachablePort = port;
+              _log.warning('Activation port $port unreachable; retrying: $e');
+            }
           }
         } finally {
           socket?.destroy();
@@ -305,11 +363,17 @@ class SingleInstanceService {
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
+    if (tryAcquireLock != null && tryAcquireLock()) {
+      _log.checkpoint(
+        'instance lock acquired at deadline pid=$pid elapsed_ms=${stopwatch.elapsedMilliseconds}',
+      );
+      return SingleInstanceStartupResult.acquired;
+    }
     if (reason == 'window_not_ready') {
       _log.checkpoint(
         'activation deferred pid=$pid reason=$reason elapsed_ms=${stopwatch.elapsedMilliseconds}',
       );
-      return InstanceActivationResult.starting;
+      return SingleInstanceStartupResult.starting;
     }
     _log.checkpoint(
       'activation failed pid=$pid reason=$reason elapsed_ms=${stopwatch.elapsedMilliseconds}',
@@ -320,7 +384,7 @@ class SingleInstanceService {
       error: lastError,
       stackTrace: lastStack,
     );
-    return InstanceActivationResult.failed;
+    return SingleInstanceStartupResult.failed;
   }
 
   static int? _readActivationPort() {

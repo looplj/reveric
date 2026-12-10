@@ -1,6 +1,7 @@
 #include "flutter_window.h"
 
 #include <windows.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <flutter/method_result_functions.h>
 #include "flutter/generated_plugin_registrant.h"
 #include "crash_handler.h"
 #include "utils.h"
@@ -21,6 +23,23 @@ DWORD WINAPI ForceTrayExitAfterDeadline(LPVOID) {
   // Do not run destructors or wait for the Flutter/UI thread during forced exit.
   TerminateProcess(GetCurrentProcess(), 1);
   return 0;
+}
+
+bool ArmProcessExitDeadline() {
+  // Called on the platform thread. Repeated requests never reset the deadline;
+  // the worker outlives the window and Flutter engine.
+  static bool armed = false;
+  if (armed) {
+    return true;
+  }
+  HANDLE worker = CreateThread(nullptr, 0, ForceTrayExitAfterDeadline,
+                               nullptr, 0, nullptr);
+  if (!worker) {
+    return false;
+  }
+  CloseHandle(worker);
+  armed = true;
+  return true;
 }
 
 int CALLBACK CollectFontFamily(
@@ -192,20 +211,74 @@ bool FlutterWindow::OnCreate() {
           result->NotImplemented();
           return;
         }
-        // Handlers run on the platform thread. Repeated requests never reset
-        // the deadline; the worker outlives the window and Flutter engine.
-        static bool armed = false;
-        if (!armed) {
-          HANDLE worker = CreateThread(nullptr, 0, ForceTrayExitAfterDeadline,
-                                       nullptr, 0, nullptr);
-          if (!worker) {
-            result->Error("exit_watchdog_failed", "Unable to arm exit deadline");
-            return;
-          }
-          CloseHandle(worker);
-          armed = true;
+        if (!ArmProcessExitDeadline()) {
+          result->Error("exit_watchdog_failed", "Unable to arm exit deadline");
+          return;
         }
         result->Success();
+      });
+  update_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "reveric/update",
+          &flutter::StandardMethodCodec::GetInstance());
+  update_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() != "launchWindowsInstaller") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+        if (!args) {
+          result->Error("bad_args", "Missing installer launch arguments.");
+          return;
+        }
+        const auto* path_value = FindArgument(*args, "path");
+        if (!path_value || !std::holds_alternative<std::string>(*path_value)) {
+          result->Error("bad_args", "Missing installer path.");
+          return;
+        }
+        const std::string& path = std::get<std::string>(*path_value);
+        if (path.empty()) {
+          result->Error("bad_args", "Installer path is empty.");
+          return;
+        }
+        std::string arguments;
+        if (const auto* arg_value = FindArgument(*args, "arguments")) {
+          if (const auto* arg_string = std::get_if<std::string>(arg_value)) {
+            arguments = *arg_string;
+          }
+        }
+        const std::wstring wide_path = Utf16FromUtf8(path);
+        const std::wstring wide_args = Utf16FromUtf8(arguments);
+        HWND owner = GetHandle();
+        if (owner && !IsWindowVisible(owner)) {
+          owner = nullptr;
+        }
+        // 使用默认 "open" 动词而非 "runas"：Inno Setup 安装器本身配置了
+        // PrivilegesRequired=admin，会由其非提权引导进程触发 UAC，从而在安装
+        // 结束后通过 runasoriginaluser 以普通用户身份重启应用。
+        SHELLEXECUTEINFOW sei = {};
+        sei.cbSize = sizeof(sei);
+        sei.fMask = SEE_MASK_FLAG_NO_UI;
+        sei.hwnd = owner;
+        sei.lpVerb = L"open";
+        sei.lpFile = wide_path.c_str();
+        sei.lpParameters = wide_args.empty() ? nullptr : wide_args.c_str();
+        sei.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&sei)) {
+          const DWORD error = GetLastError();
+          if (error == ERROR_CANCELLED) {
+            result->Success(flutter::EncodableValue("cancelled"));
+            return;
+          }
+          result->Error("launch_failed",
+                        "Failed to start Windows installer.",
+                        flutter::EncodableValue(static_cast<int64_t>(error)));
+          return;
+        }
+        result->Success(flutter::EncodableValue("started"));
       });
   director_storage_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(flutter_controller_->engine()->messenger(), "ai.reveric.director/storage", &flutter::StandardMethodCodec::GetInstance());
   director_storage_channel_->SetMethodCallHandler([](const flutter::MethodCall<flutter::EncodableValue>& call, std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
@@ -375,6 +448,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   process_exit_channel_.reset();
+  update_channel_.reset();
   director_storage_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -394,6 +468,43 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     if (wparam) {
       crash_handler::RecordExitRequested("system");
       crash_handler::DeleteSessionMarker();
+      if (!system_exit_requested_) {
+        system_exit_requested_ = true;
+        const bool armed = ArmProcessExitDeadline();
+        const bool close_app = (lparam & ENDSESSION_CLOSEAPP) != 0;
+        if (process_exit_channel_) {
+          const HWND target_hwnd = hwnd;
+          auto fallback_destroy = [target_hwnd]() {
+            if (IsWindow(target_hwnd)) {
+              DestroyWindow(target_hwnd);
+            } else {
+              PostQuitMessage(0);
+            }
+          };
+          // 响应重启管理器（Inno Setup）与系统关机：通知 Dart 走完整清理退出；
+          // 若 Dart 尚未注册处理器（如启动早期或故障窗）则直接销毁窗口退出。
+          process_exit_channel_->InvokeMethod(
+              "systemExitRequested",
+              std::make_unique<flutter::EncodableValue>(
+                  flutter::EncodableMap{
+                      {flutter::EncodableValue("closeApp"),
+                       flutter::EncodableValue(close_app)},
+                      {flutter::EncodableValue("nativeDeadlineArmed"),
+                       flutter::EncodableValue(armed)},
+                  }),
+              std::make_unique<
+                  flutter::MethodResultFunctions<flutter::EncodableValue>>(
+                  nullptr,
+                  [fallback_destroy](const std::string&, const std::string&,
+                                     const flutter::EncodableValue*) {
+                    fallback_destroy();
+                  },
+                  [fallback_destroy]() { fallback_destroy(); }));
+        } else {
+          DestroyWindow(hwnd);
+        }
+      }
+      return 0;
     } else {
       crash_handler::CancelSystemExit();
     }

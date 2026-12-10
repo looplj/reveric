@@ -66,6 +66,7 @@ void main() {
   });
 
   tearDown(() {
+    SystemTrayService().resetExitStateForTesting();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(exitChannel, null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -472,6 +473,80 @@ void main() {
       expect(
         calls.indexOf('marker.clean'),
         lessThan(calls.indexOf('instance.unlock')),
+      );
+    },
+  );
+
+  test(
+    'native systemExitRequested triggers full graceful exit via process_exit channel',
+    () async {
+      final service = SystemTrayService();
+      final exited = Completer<int>();
+      service.defaultTerminateForTesting = (code) {
+        calls.add('exit.$code');
+        if (!exited.isCompleted) {
+          exited.complete(code);
+        }
+      };
+      final unregister = service.registerExitGuard(() async {
+        calls.add('guard.saved');
+        return true;
+      });
+      try {
+        service.registerSystemExitHandler();
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const codec = StandardMethodCodec();
+        final completer = Completer<ByteData?>();
+        await messenger.handlePlatformMessage(
+          'reveric/process_exit',
+          codec.encodeMethodCall(
+            const MethodCall('systemExitRequested', <String, Object>{
+              'closeApp': true,
+              'nativeDeadlineArmed': true,
+            }),
+          ),
+          completer.complete,
+        );
+        final reply = await completer.future;
+        expect(codec.decodeEnvelope(reply!), isTrue);
+
+        final exitCode = await exited.future.timeout(
+          const Duration(seconds: 2),
+        );
+        expect(exitCode, 0);
+        expect(
+          calls,
+          containsAllInOrder([
+            'process.arm',
+            'guard.saved',
+            'window.setPreventClose',
+            'window.close',
+            'exit.0',
+          ]),
+        );
+      } finally {
+        unregister();
+      }
+    },
+  );
+
+  test(
+    'update exit reports update_exit phase on instance unlock failure',
+    () async {
+      await SystemTrayService().exitApplicationForTesting(
+        (code) => calls.add('exit.$code'),
+        exitSource: 'update',
+        unlock: () => throw StateError('cleanup failed'),
+        failureReporter: _Reporter(calls),
+      );
+      expect(
+        calls,
+        containsAllInOrder([
+          'report:update_exit:release_instance_failed',
+          'report.completed',
+          'exit.1',
+        ]),
       );
     },
   );
