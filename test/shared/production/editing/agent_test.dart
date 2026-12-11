@@ -30,7 +30,6 @@ import 'package:reveric/shared/services/ai/media/editing.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/editing/agent_commands.dart';
@@ -45,6 +44,7 @@ import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 class _FrameRunner extends FfmpegRunner {
   bool unsupported = false;
@@ -432,7 +432,8 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           content,
-          novelWriteService: NovelWriteService(app),
+          novelWriteService: buildNovelWriteService(app),
+          readNovel: app.novelDao.get,
         ),
         contentKind: contentKindCanvas,
         workId: 'work',
@@ -756,7 +757,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         content,
-        novelWriteService: NovelWriteService(app),
+        novelWriteService: buildNovelWriteService(app),
+        readNovel: app.novelDao.get,
       );
       final tools = AiToolManager(
         content,

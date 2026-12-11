@@ -109,10 +109,7 @@ NovelCommands novelCommands(Ref ref, SourceRef source) {
   if (source != localSource) {
     throw StateError('workspace.read_only');
   }
-  return LocalNovelCommands(
-    ref.watch(novelWriteServiceProvider),
-    ref.watch(novelQueriesProvider(source)),
-  );
+  return LocalNovelCommands(ref.watch(novelWriteServiceProvider));
 }
 
 @riverpod
@@ -191,6 +188,7 @@ WorkingOverlayService workingOverlayService(Ref ref, String databasePath) {
     contentDatabase,
     contentService,
     novelWriteService: novelWriteService,
+    readNovel: ref.watch(appDatabaseProvider).novelDao.get,
   );
 }
 

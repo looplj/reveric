@@ -27,6 +27,7 @@ import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -53,7 +54,7 @@ void main() {
 
     app = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(app.close);
-    novelWriteService = NovelWriteService(app);
+    novelWriteService = buildNovelWriteService(app);
     workAccess = McpWorkAccess(
       database: app,
       novelWriteService: novelWriteService,
@@ -361,6 +362,7 @@ void main() {
         openDatabase,
         content,
         novelWriteService: novelWriteService,
+        readNovel: app.novelDao.get,
       ).forNovel(workId);
 
       final borrowed = await workAccess.acquire(workId);

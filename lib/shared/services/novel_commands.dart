@@ -1,17 +1,18 @@
 // 职责: 定义按来源与作品身份发起的作品用户操作契约，并提供只接受本机来源的实现。
 // 关联文件:
 //   lib/shared/models/work_ref.dart
+//   lib/shared/models/optional.dart
+//   lib/shared/models/novel_cover_input.dart
 //   lib/shared/services/novel_write.dart
-//   lib/shared/services/novel_queries.dart
 //   lib/shared/providers/novel_providers.dart
 
-import '../database/app_database.dart' show Novel;
 import '../models/content_kind.dart';
+import '../models/novel_cover_input.dart';
+import '../models/optional.dart';
 import '../models/work_ref.dart';
 import 'novel_write.dart';
-import 'novel_queries.dart';
 
-/// 只收用户发起的作品操作；字数、编辑时间等内部记账仍直接走 [NovelWriteService]。
+/// 只收用户或外部入口发起的作品操作；字数、编辑时间等内部记账仍直接走 [NovelWriteService]。
 abstract interface class NovelCommands {
   Future<String> createNovel({
     required String title,
@@ -30,6 +31,9 @@ abstract interface class NovelCommands {
 
   Future<String> createQuickStartNovel({required String untitledTitle});
 
+  /// [defaultTitle] 由界面本地化；书架上已有同名作品时自动追加序号。
+  Future<String> createCanvas({required String defaultTitle});
+
   Future<void> clearNovelDraft(WorkRef work);
 
   Future<void> deleteNovel(WorkRef work);
@@ -39,47 +43,33 @@ abstract interface class NovelCommands {
     required String status,
   });
 
+  /// 按字段部分更新；未提供的字段保持当前值，`cover` 为 `present(null)` 时移除封面。
   Future<void> updateNovel({
     required WorkRef work,
-    required String title,
-    required String description,
-    String? authorName,
-    String? coverSourcePath,
-    String? coverAssetId,
-    required bool removeCover,
-    List<String>? tags,
-    String? category,
-    String? type,
-    bool updateSourceNovel = false,
-    String? sourceNovelId,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
+    Optional<String> authorName = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<List<String>> tags = const Optional.absent(),
+    Optional<String> type = const Optional.absent(),
+    Optional<String?> sourceNovelId = const Optional.absent(),
+    Optional<NovelCoverInput?> cover = const Optional.absent(),
   });
 }
 
 final class LocalNovelCommands implements NovelCommands {
   const LocalNovelCommands(
-    this._novelWriteService,
-    this._queries, {
+    this._novelWriteService, {
     this.source = localSource,
   });
 
   final NovelWriteService _novelWriteService;
-  final NovelQueries _queries;
   final SourceRef source;
 
   void _check(WorkRef work) {
     if (work.source != source) {
       throw StateError('novel.source_mismatch');
     }
-  }
-
-  /// 删除和编辑要基于库里的当前记录，而不是页面手里可能过期的副本。
-  Future<Novel> _resolve(WorkRef work) async {
-    _check(work);
-    final novel = await _queries.getWork(work);
-    if (novel == null) {
-      throw StateError('workspace.work_unavailable');
-    }
-    return novel;
   }
 
   @override
@@ -121,6 +111,11 @@ final class LocalNovelCommands implements NovelCommands {
   }
 
   @override
+  Future<String> createCanvas({required String defaultTitle}) {
+    return _novelWriteService.createCanvas(defaultTitle: defaultTitle);
+  }
+
+  @override
   Future<void> clearNovelDraft(WorkRef work) {
     _check(work);
     return _novelWriteService.clearNovelDraft(work.workId);
@@ -128,7 +123,10 @@ final class LocalNovelCommands implements NovelCommands {
 
   @override
   Future<void> deleteNovel(WorkRef work) async {
-    await _novelWriteService.deleteNovel(await _resolve(work));
+    _check(work);
+    if (!await _novelWriteService.deleteNovel(work.workId)) {
+      throw StateError('workspace.work_unavailable');
+    }
   }
 
   @override
@@ -146,31 +144,26 @@ final class LocalNovelCommands implements NovelCommands {
   @override
   Future<void> updateNovel({
     required WorkRef work,
-    required String title,
-    required String description,
-    String? authorName,
-    String? coverSourcePath,
-    String? coverAssetId,
-    required bool removeCover,
-    List<String>? tags,
-    String? category,
-    String? type,
-    bool updateSourceNovel = false,
-    String? sourceNovelId,
-  }) async {
-    await _novelWriteService.updateNovel(
-      novel: await _resolve(work),
+    Optional<String> title = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
+    Optional<String> authorName = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<List<String>> tags = const Optional.absent(),
+    Optional<String> type = const Optional.absent(),
+    Optional<String?> sourceNovelId = const Optional.absent(),
+    Optional<NovelCoverInput?> cover = const Optional.absent(),
+  }) {
+    _check(work);
+    return _novelWriteService.updateNovel(
+      novelId: work.workId,
       title: title,
       description: description,
       authorName: authorName,
-      coverSourcePath: coverSourcePath,
-      coverAssetId: coverAssetId,
-      removeCover: removeCover,
-      tags: tags,
       category: category,
+      tags: tags,
       type: type,
-      updateSourceNovel: updateSourceNovel,
       sourceNovelId: sourceNovelId,
+      cover: cover,
     );
   }
 }

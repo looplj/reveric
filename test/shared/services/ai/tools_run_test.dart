@@ -49,9 +49,9 @@ import 'package:reveric/shared/services/ai/image.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/filters.dart';
 import 'package:reveric/shared/services/bundled_control_skills.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -962,7 +962,8 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
               workingOverlayService: WorkingOverlayService(
                 db,
                 contentService,
-                novelWriteService: NovelWriteService(appDb),
+                novelWriteService: buildNovelWriteService(appDb),
+                readNovel: appDb.novelDao.get,
               ),
               imageGenerationCallback:
                   (prompt, {model, size, quality, complexity, options}) async {
@@ -3159,7 +3160,8 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
         workingOverlayService: WorkingOverlayService(
           db,
           service,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         ),
         sessionId: 'parent',
         sourceSessionId: 'old-source',

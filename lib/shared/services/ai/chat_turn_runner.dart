@@ -61,6 +61,7 @@ import '../../models/novel_agent_skill.dart';
 import '../../models/ai_provider.dart';
 import '../../models/ai_session_mode.dart';
 import '../../models/models_catalog.dart';
+import '../../models/optional.dart';
 import '../../models/queued_chat_message.dart';
 import '../../utils/storage_paths.dart';
 import '../../models/subagent.dart';
@@ -1137,13 +1138,13 @@ class ChatTurnRunner {
         final novelWriteService = container.read(novelWriteServiceProvider);
         await novelWriteService.updateNovelMetadata(
           novelId: novel.id,
-          title: fields['title'] as String?,
-          authorName: fields['author_name'] as String?,
-          description: fields['description'] as String?,
-          category: fields['category'] as String?,
-          tags: _coerceNovelTagsField(fields['tags']),
-          status: fields['status'] as String?,
-          draft: fields['draft'] as bool?,
+          title: Optional.ofNullable(fields['title'] as String?),
+          authorName: Optional.ofNullable(fields['author_name'] as String?),
+          description: Optional.ofNullable(fields['description'] as String?),
+          category: Optional.ofNullable(fields['category'] as String?),
+          tags: Optional.ofNullable(_coerceNovelTagsField(fields['tags'])),
+          status: Optional.ofNullable(fields['status'] as String?),
+          draft: Optional.ofNullable(fields['draft'] as bool?),
         );
       },
 
@@ -1411,13 +1412,13 @@ class ChatTurnRunner {
         final novelWriteService = container.read(novelWriteServiceProvider);
         await novelWriteService.updateNovelMetadata(
           novelId: novel.id,
-          title: fields['title'] as String?,
-          authorName: fields['author_name'] as String?,
-          description: fields['description'] as String?,
-          category: fields['category'] as String?,
-          tags: _coerceNovelTagsField(fields['tags']),
-          status: fields['status'] as String?,
-          draft: fields['draft'] as bool?,
+          title: Optional.ofNullable(fields['title'] as String?),
+          authorName: Optional.ofNullable(fields['author_name'] as String?),
+          description: Optional.ofNullable(fields['description'] as String?),
+          category: Optional.ofNullable(fields['category'] as String?),
+          tags: Optional.ofNullable(_coerceNovelTagsField(fields['tags'])),
+          status: Optional.ofNullable(fields['status'] as String?),
+          draft: Optional.ofNullable(fields['draft'] as bool?),
         );
       },
       onToolCallRequested: (callId, toolName, args) {

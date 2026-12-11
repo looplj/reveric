@@ -27,13 +27,13 @@ import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/character/character_profile_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 const _databasePath = 'desktop_character_editor_region_test';
 const _pastAutoSaveDebounce = Duration(milliseconds: 900);
@@ -59,7 +59,8 @@ void main() {
     overlayService = WorkingOverlayService(
       contentDatabase,
       contentService,
-      novelWriteService: NovelWriteService(appDatabase),
+      novelWriteService: buildNovelWriteService(appDatabase),
+      readNovel: appDatabase.novelDao.get,
     );
     characterAId = await contentService.createCharacterProfile(name: '人物甲');
     characterBId = await contentService.createCharacterProfile(name: '人物乙');

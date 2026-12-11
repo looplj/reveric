@@ -30,13 +30,13 @@ import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/text_input_formatters.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 const _databasePath = 'mobile_chapter_editor_test';
 // 编辑器防抖 800ms，用例统一多等一点覆盖它。
@@ -62,7 +62,8 @@ void main() {
     overlayService = WorkingOverlayService(
       contentDatabase,
       contentService,
-      novelWriteService: NovelWriteService(appDatabase),
+      novelWriteService: buildNovelWriteService(appDatabase),
+      readNovel: appDatabase.novelDao.get,
     );
     chapterId = await contentService.createChapter(
       siblingOrder: 1,

@@ -28,6 +28,10 @@ sealed class Optional<T> {
 
   const factory Optional.absent() = Absent<T>;
 
+  /// `null` 视为未提供，其余视为提供了值；用于把“缺省即 null”的外部输入转成部分更新参数。
+  factory Optional.ofNullable(T? value) =>
+      value == null ? Absent<T>() : Present<T>(value as T);
+
   bool get isPresent;
 
   /// 提供了值时返回该值，否则返回 [other]。

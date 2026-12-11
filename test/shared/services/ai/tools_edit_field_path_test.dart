@@ -11,9 +11,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -37,7 +37,8 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         db,
         content,
-        novelWriteService: NovelWriteService(app),
+        novelWriteService: buildNovelWriteService(app),
+        readNovel: app.novelDao.get,
       ),
       onToolStarted: (_, _, _, extra, _) => preview = extra,
     )..registerAllTools();

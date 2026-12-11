@@ -12,7 +12,6 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/storyboard/prompt.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -20,6 +19,7 @@ import 'package:reveric/shared/services/storyboard/edit_orchestrator.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
 import '../../helpers/resource_contract.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -43,12 +43,13 @@ void main() {
     );
     final content = NovelContentService(
       db,
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
     ).forNovel('work');
     overlay = WorkingOverlayService(
       db,
       content,
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     ).forNovel('work');
     service = StoryboardService(db);
     tools = AiToolManager(
@@ -127,7 +128,7 @@ void main() {
     await seedShelf();
     final screenplay = ScreenplayService(
       db,
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
       novelId: 'work',
     );
     await screenplay.writeElements(

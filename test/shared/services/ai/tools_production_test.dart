@@ -30,7 +30,6 @@ import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/director/preview.dart';
 import 'package:reveric/shared/services/director/storage.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/screenplay/staging.dart';
@@ -41,6 +40,7 @@ import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 class PreviewContentService extends NovelContentService {
   PreviewContentService(super.database, this._staging);
@@ -128,7 +128,8 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       content,
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     );
     final operations = ToolOperationManager(
       ownerSessionId: 'session',

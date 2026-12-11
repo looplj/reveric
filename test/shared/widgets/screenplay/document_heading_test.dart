@@ -15,7 +15,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -27,6 +26,7 @@ import 'package:reveric/shared/widgets/screenplay/document_session.dart';
 import 'package:reveric/shared/widgets/screenplay/editing_scope.dart';
 import 'package:reveric/shared/widgets/screenplay/element_layout.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 late Map<String, dynamic> _translations;
 
@@ -54,7 +54,8 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     );
     final doc = await service.readDocument(initial.episodeId);
     final session = ScreenplayDocumentSession(

@@ -13,7 +13,6 @@ import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/production/canvas_history.dart';
@@ -23,6 +22,7 @@ import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -102,7 +102,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         NovelContentService(db),
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       final file = File('${root.path}/file_workspaces/work/image.png');
       await file.parent.create(recursive: true);

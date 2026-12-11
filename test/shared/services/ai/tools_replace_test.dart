@@ -14,10 +14,10 @@ import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   group('Replace tool', () {
@@ -34,7 +34,8 @@ void main() {
       overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       toolManager = AiToolManager(
         contentService,

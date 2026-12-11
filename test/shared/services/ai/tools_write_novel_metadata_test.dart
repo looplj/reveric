@@ -11,11 +11,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   group('Write/Read novel metadata', () {
@@ -27,7 +28,7 @@ void main() {
     late Map<String, dynamic> store;
 
     AiToolManager managerForStoredWork(String workId) {
-      final novelWriteService = NovelWriteService(appDb);
+      final novelWriteService = buildNovelWriteService(appDb);
       final manager = AiToolManager(
         contentService,
         workId: workId,
@@ -35,15 +36,16 @@ void main() {
           db,
           contentService,
           novelWriteService: novelWriteService,
+          readNovel: appDb.novelDao.get,
         ),
         novelReader: () async {
-          final novel = (await novelWriteService.getNovel(workId))!;
+          final novel = (await appDb.novelDao.get(workId))!;
           return {'title': novel.title, 'draft': novel.draft};
         },
         novelWriter: (fields) => novelWriteService.updateNovelMetadata(
           novelId: workId,
-          title: fields['title'] as String?,
-          draft: fields['draft'] as bool?,
+          title: Optional.ofNullable(fields['title'] as String?),
+          draft: Optional.ofNullable(fields['draft'] as bool?),
         ),
       )..registerAllTools();
       addTearDown(manager.dispose);
@@ -87,7 +89,8 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           contentService,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         ),
         novelReader: () async =>
             Map<String, dynamic>.from(store)

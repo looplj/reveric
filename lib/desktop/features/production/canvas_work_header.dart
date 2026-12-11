@@ -23,6 +23,7 @@ import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_text_field.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/optional.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/services/novel_write.dart';
@@ -78,9 +79,7 @@ class CanvasWorkHeader extends HookConsumerWidget {
             .read(novelCommandsProvider(localSource))
             .updateNovel(
               work: localWorkRef(novel.id),
-              title: next,
-              description: novel.description,
-              removeCover: false,
+              title: Optional.present(next),
             );
         if (context.mounted) {
           editing.value = false;

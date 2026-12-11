@@ -25,6 +25,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/novel.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/providers/storyboard.dart';
@@ -52,6 +53,7 @@ Future<void> importObtainedCanvasZip(BuildContext context, File zip) =>
           const ProductionCanvasPackageOrchestrator().importFile(
             zip: zip,
             novelWriteService: container.read(novelWriteServiceProvider),
+            novelQueries: container.read(novelQueriesProvider(localSource)),
             library: container.read(mediaLibraryServiceProvider),
             fallbackTitle: fallbackTitle,
             openContent: NovelContentDatabase.new,
@@ -69,6 +71,7 @@ Future<void> importObtainedCanvasCache(
       const ProductionCanvasPackageOrchestrator().importFromCacheDirectory(
         cacheDirectory: cacheDirectory,
         novelWriteService: container.read(novelWriteServiceProvider),
+        novelQueries: container.read(novelQueriesProvider(localSource)),
         library: container.read(mediaLibraryServiceProvider),
         fallbackTitle: fallbackTitle,
         openContent: NovelContentDatabase.new,

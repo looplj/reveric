@@ -9,6 +9,7 @@ import 'dart:async';
 import '../../database/app_database.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/optional.dart';
 import '../ai/tools.dart';
 import '../image_library_service.dart';
 import '../novel_write.dart';
@@ -20,17 +21,18 @@ import '../working_overlay.dart';
 
 class McpWorkAccess implements CrossWorkAccess {
   McpWorkAccess({
-    required AppDatabase database,
+    required this._database,
     required this._novelWriteService,
     required this._mediaLibrary,
     this._imageLibrary,
   }) {
     _resolver = CrossWorkResolver(
-      appDatabase: database,
+      appDatabase: _database,
       leaseBuilder: _createLease,
     );
   }
 
+  final AppDatabase _database;
   final NovelWriteService _novelWriteService;
   final MediaLibraryService Function() _mediaLibrary;
   final ImageLibraryService? _imageLibrary;
@@ -87,9 +89,9 @@ class McpWorkAccess implements CrossWorkAccess {
     }
   }
 
-  Future<void> whileWorkClosed(
+  Future<T> whileWorkClosed<T>(
     String workId,
-    Future<void> Function() action,
+    Future<T> Function() action,
   ) async {
     _paused.update(workId, (count) => count + 1, ifAbsent: () => 1);
     try {
@@ -97,7 +99,7 @@ class McpWorkAccess implements CrossWorkAccess {
         for (final borrow in _borrows[workId] ?? <Completer<void>>{})
           borrow.future,
       ]);
-      await action();
+      return await action();
     } finally {
       final remaining = _paused[workId]! - 1;
       if (remaining == 0) {
@@ -121,6 +123,7 @@ class McpWorkAccess implements CrossWorkAccess {
       database,
       service,
       novelWriteService: _novelWriteService,
+      readNovel: _database.novelDao.get,
     ).forNovel(work.workId);
     return CrossWorkLease(
       work: work,
@@ -128,13 +131,13 @@ class McpWorkAccess implements CrossWorkAccess {
       workingOverlay: overlay,
       novelWriter: (fields) => _novelWriteService.updateNovelMetadata(
         novelId: work.workId,
-        title: fields['title'] as String?,
-        authorName: fields['author_name'] as String?,
-        description: fields['description'] as String?,
-        category: fields['category'] as String?,
-        tags: fields['tags'] as List<String>?,
-        status: fields['status'] as String?,
-        draft: fields['draft'] as bool?,
+        title: Optional.ofNullable(fields['title'] as String?),
+        authorName: Optional.ofNullable(fields['author_name'] as String?),
+        description: Optional.ofNullable(fields['description'] as String?),
+        category: Optional.ofNullable(fields['category'] as String?),
+        tags: Optional.ofNullable(fields['tags'] as List<String>?),
+        status: Optional.ofNullable(fields['status'] as String?),
+        draft: Optional.ofNullable(fields['draft'] as bool?),
       ),
       createLocationCallback: ({required name, description, type, parentId}) =>
           service.locationsService.createLocation(

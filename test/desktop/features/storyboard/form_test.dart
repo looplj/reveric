@@ -17,7 +17,6 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -25,6 +24,7 @@ import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -58,7 +58,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         NovelContentService(db),
-        novelWriteService: NovelWriteService(app),
+        novelWriteService: buildNovelWriteService(app),
+        readNovel: app.novelDao.get,
       );
       final boundary = GlobalKey();
       await tester.pumpWidget(

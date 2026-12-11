@@ -26,7 +26,6 @@ import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -34,6 +33,7 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -66,7 +66,8 @@ void main() {
           final overlay = WorkingOverlayService(
             database,
             NovelContentService(database),
-            novelWriteService: NovelWriteService(appDb),
+            novelWriteService: buildNovelWriteService(appDb),
+            readNovel: appDb.novelDao.get,
           );
           final service = ScreenplayService(database);
           final initial = await service.createInitialStructure();

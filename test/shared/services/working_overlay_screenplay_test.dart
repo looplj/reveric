@@ -17,11 +17,11 @@ import 'package:reveric/shared/models/screenplay.dart'
     show ScreenplayServiceException;
 import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/models/screenplay_element_render.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_outline_save.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   late AppDatabase appDatabase;
@@ -41,7 +41,8 @@ void main() {
     overlayService = WorkingOverlayService(
       contentDatabase,
       contentService,
-      novelWriteService: NovelWriteService(appDatabase),
+      novelWriteService: buildNovelWriteService(appDatabase),
+      readNovel: appDatabase.novelDao.get,
     );
 
     final initial = await screenplayService.createInitialStructure();

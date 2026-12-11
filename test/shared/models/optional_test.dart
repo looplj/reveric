@@ -46,6 +46,14 @@ void main() {
     );
   });
 
+  test('ofNullable treats null as absent', () {
+    expect(Optional<String>.ofNullable(null), const Optional<String>.absent());
+    expect(
+      Optional<String>.ofNullable('标题'),
+      const Optional<String>.present('标题'),
+    );
+  });
+
   test('can be used as a const default parameter', () {
     String update({Optional<String> title = const Optional.absent()}) =>
         title.orElse('原标题');

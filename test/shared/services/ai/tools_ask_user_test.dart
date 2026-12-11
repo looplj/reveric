@@ -15,10 +15,10 @@ import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   group('AskUser', () {
@@ -43,7 +43,8 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           db,
           contentService,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         ),
         askUserCallback: callback,
       )..registerAllTools();
@@ -237,7 +238,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       final toolManager = AiToolManager(
         contentService,
@@ -302,7 +304,8 @@ void main() {
         final overlay = WorkingOverlayService(
           db,
           contentService,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         );
         final toolManager = AiToolManager(
           contentService,
@@ -331,7 +334,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       final toolManager = AiToolManager(
         contentService,

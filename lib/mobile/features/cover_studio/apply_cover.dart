@@ -19,13 +19,15 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/novel_cover_input.dart';
+import '../../../shared/models/optional.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 
 /// 写入封面并弹一条结果。
 ///
 /// [successKey] 区分场景：手动上传说「已保存」，工作台应用说「已设为封面」。
-/// 写入前重读一次作品：工作台停留期间标题/简介可能已经在别处改过。
+/// 只写封面：工作台停留期间标题/简介可能已经在别处改过，不能用页面手里的旧值覆盖。
 Future<void> applyMobileNovelCover(
   BuildContext context,
   WidgetRef ref, {
@@ -39,21 +41,15 @@ Future<void> applyMobileNovelCover(
   String successKey = LocaleKeys.editorGeneratedCoverApplied,
 }) async {
   try {
-    final currentNovel =
-        ref.read(novelProvider(localWorkRef(novel.id))).asData?.value ?? novel;
     await ref
         .read(novelCommandsProvider(localSource))
         .updateNovel(
-          work: localWorkRef(currentNovel.id),
-          title: currentNovel.title,
-          authorName: currentNovel.authorName,
-          description: currentNovel.description,
-          coverSourcePath: localFilePath,
-          coverAssetId: assetId,
-          removeCover: false,
-          tags: currentNovel.tags,
-          category: currentNovel.category,
-          type: currentNovel.type,
+          work: localWorkRef(novel.id),
+          cover: assetId != null
+              ? Optional.present(NovelCoverAsset(assetId))
+              : localFilePath != null
+              ? Optional.present(NovelCoverFile(localFilePath))
+              : const Optional.absent(),
         );
     if (!context.mounted) {
       return;

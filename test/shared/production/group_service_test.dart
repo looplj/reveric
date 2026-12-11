@@ -18,11 +18,11 @@ import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -364,7 +364,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         NovelContentService(db),
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       final target = await service.addStoryboardReference(
         group.id,
@@ -442,7 +443,8 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     await expectLater(
       service.saveImage(

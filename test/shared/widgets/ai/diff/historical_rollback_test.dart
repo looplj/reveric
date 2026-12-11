@@ -25,7 +25,6 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/working_change_summary.dart';
@@ -36,6 +35,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 import '../../../../helpers/outline_fixture.dart';
+import '../../../../helpers/novel_write_fixture.dart';
 
 const _path = 'historical-review-test';
 
@@ -58,7 +58,8 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       content,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
   });
   tearDown(() async {

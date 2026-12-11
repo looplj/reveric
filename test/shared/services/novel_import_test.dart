@@ -13,10 +13,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/novel_type.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/novel_import.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +27,9 @@ void main() {
 
     setUp(() {
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      service = NovelImportService(novelWriteService: NovelWriteService(appDb));
+      service = NovelImportService(
+        novelWriteService: buildNovelWriteService(appDb),
+      );
     });
 
     tearDown(() async {
@@ -264,7 +266,7 @@ void main() {
 ''');
 
       final service = NovelImportService(
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
       );
       final result = await service.importTxt(
         filePath: txtFile.path,
@@ -358,7 +360,7 @@ void main() {
       await txtFile.writeAsString('第一章 初见\n少年走入山门。');
 
       final service = NovelImportService(
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
         chapterImporter: (_, _) async {
           throw StateError('simulated import failure');
         },

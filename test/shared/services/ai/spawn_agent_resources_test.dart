@@ -24,7 +24,6 @@ import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/spawn_agent_handler.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -33,6 +32,7 @@ import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   late AppDatabase appDb;
@@ -53,7 +53,8 @@ void main() {
     overlay = WorkingOverlayService(
       novelDb,
       content,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     config = _provider();
     httpClient = _RecordingHttpClient();
@@ -348,7 +349,7 @@ void main() {
       await RevericPaths.initialize();
 
       final client = await parent();
-      client.toolManager!.workCreationService = NovelWriteService(appDb);
+      client.toolManager!.workCreationService = buildNovelWriteService(appDb);
       final resource = await child(client);
       const input = {
         'path': '/works',

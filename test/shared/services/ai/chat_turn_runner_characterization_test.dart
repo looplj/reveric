@@ -50,11 +50,11 @@ import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
 import '../../../helpers/spawn_agent_runtime_fixture.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 /// 一段 chatStream 脚本：先 yield [events]，若 [error] 非 null 则在最后抛出。
 class _StreamScript {
@@ -239,12 +239,13 @@ void main() {
       await appDb.close();
     });
 
-    final novelWriteService = NovelWriteService(appDb);
+    final novelWriteService = buildNovelWriteService(appDb);
     final contentService = NovelContentService(contentDb);
     final workingOverlay = WorkingOverlayService(
       contentDb,
       contentService,
       novelWriteService: novelWriteService,
+      readNovel: appDb.novelDao.get,
     );
     return AiToolManager(
       contentService,

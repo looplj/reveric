@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart' hide PluginRegistry;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/plugins/data.dart';
 import 'package:reveric/shared/services/plugins/runtime.dart';
@@ -17,6 +16,7 @@ import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
 import 'host_test.dart' show FakeExecutor;
+import '../../../helpers/novel_write_fixture.dart';
 
 class _DataExecutor extends FakeExecutor {
   _DataExecutor(this.call, this.id);
@@ -50,7 +50,8 @@ void main() {
     overlay = WorkingOverlayService(
       contentDb,
       content,
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     );
     await app.novelDao.create(
       id: 'work',

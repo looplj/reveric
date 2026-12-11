@@ -26,7 +26,6 @@ import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/editing/sessions.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
@@ -38,6 +37,7 @@ import 'package:reveric/shared/services/production/result_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 class _Harness {
   _Harness({
@@ -127,11 +127,7 @@ Future<_Harness> _createHarness({required String contentKind}) async {
     contentKind: contentKind,
     contentDatabasePath: db.filePath,
   );
-  final library = MediaLibraryService(
-    app,
-    MediaService(FfmpegRunner()),
-    root,
-  );
+  final library = MediaLibraryService(app, MediaService(FfmpegRunner()), root);
   final canvas = ProductionCanvasService(
     StoryboardService(db, contentKind: contentKind),
     library,
@@ -141,7 +137,8 @@ Future<_Harness> _createHarness({required String contentKind}) async {
   final overlay = WorkingOverlayService(
     db,
     content,
-    novelWriteService: NovelWriteService(app),
+    novelWriteService: buildNovelWriteService(app),
+    readNovel: app.novelDao.get,
   );
   final sessions = EditingSessions();
   final operations = ToolOperationManager(
@@ -173,10 +170,7 @@ Future<_Harness> _createHarness({required String contentKind}) async {
     contentKind: contentKind,
     workId: 'work',
     sessionId: 'session',
-    operationHost: ToolOperationHost(
-      operations,
-      production: () async => host,
-    ),
+    operationHost: ToolOperationHost(operations, production: () async => host),
     productionStyleServiceBuilder: () async => canvas,
   )..registerAllTools();
 
@@ -207,7 +201,9 @@ Future<AssetRow> _insertTestImageAsset(
   img.fill(image, color: img.ColorRgb8(rgb[0], rgb[1], rgb[2]));
   await file.writeAsBytes(img.encodePng(image), flush: true);
 
-  await h.app.into(h.app.assets).insert(
+  await h.app
+      .into(h.app.assets)
+      .insert(
         AssetsCompanion.insert(
           id: id,
           novelId: const Value('work'),
@@ -336,7 +332,10 @@ void main() {
       expect(decoded!.width, width);
       expect(decoded.height, height);
 
-      final hydrated = await assembleToolResultContent(result, root: h.root.path);
+      final hydrated = await assembleToolResultContent(
+        result,
+        root: h.root.path,
+      );
       final images = hydrated.whereType<ImageBlock>().toList();
       expect(images, hasLength(1));
       expect(images.single.mimeType, 'image/jpeg');
@@ -382,14 +381,16 @@ void main() {
       expect(mainResult['ok'], true, reason: '$mainResult');
       final mainBounds = mainResult['bounds'] as Map<String, dynamic>;
       final mainRight =
-          (mainBounds['x'] as num).toDouble() + (mainBounds['width'] as num).toDouble();
+          (mainBounds['x'] as num).toDouble() +
+          (mainBounds['width'] as num).toDouble();
       expect(mainRight, lessThan(2000));
 
       final allResult = await h.runPreview({'scope': 'all'});
       expect(allResult['ok'], true, reason: '$allResult');
       final allBounds = allResult['bounds'] as Map<String, dynamic>;
       final allRight =
-          (allBounds['x'] as num).toDouble() + (allBounds['width'] as num).toDouble();
+          (allBounds['x'] as num).toDouble() +
+          (allBounds['width'] as num).toDouble();
       expect(allRight, greaterThan(4200));
 
       final nodeFocus = await h.runPreview({
@@ -453,8 +454,9 @@ void main() {
       final h = await _createHarness(contentKind: contentKindScreenplay);
       addTearDown(h.dispose);
 
-      final episodeId =
-          (await ScreenplayService(h.db).createInitialStructure()).episodeId;
+      final episodeId = (await ScreenplayService(
+        h.db,
+      ).createInitialStructure()).episodeId;
 
       final missingEp = await h.runPreview({});
       expect(missingEp['ok'], false);
@@ -472,10 +474,9 @@ void main() {
       final afterCanvas = await h.runPreview({'episode_id': episodeId});
       expect(afterCanvas['ok'], true, reason: '$afterCanvas');
 
-      final blockedCodemode = await h.runPreview(
-        {'episode_id': episodeId},
-        parentToolCallId: 'codemode',
-      );
+      final blockedCodemode = await h.runPreview({
+        'episode_id': episodeId,
+      }, parentToolCallId: 'codemode');
       expect(blockedCodemode['ok'], false);
       expect(blockedCodemode['error'], contains('direct Run call'));
 

@@ -230,12 +230,16 @@ class NovelDao extends DatabaseAccessor<AppDatabase> with _$NovelDaoMixin {
   }
 
   Future<int> softDelete(String id) {
-    return (update(novels)..where((table) => table.id.equals(id))).write(
-      NovelsCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (update(novels)..where(
+          (table) =>
+              table.id.equals(id) & table.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          NovelsCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   /// 回收站列表：已软删除的作品，最近删除的在前。
@@ -268,36 +272,35 @@ class NovelDao extends DatabaseAccessor<AppDatabase> with _$NovelDaoMixin {
     );
   }
 
+  /// 只写传入的列；缺省的列保持库里的当前值。
   Future<int> updateDetails({
     required String id,
-    required String title,
-    required String description,
-    String? authorName,
-    required String? coverAssetId,
-    List<String>? tags,
-    String? category,
-    String? type,
+    Value<String> title = const Value.absent(),
+    Value<String> description = const Value.absent(),
+    Value<String> authorName = const Value.absent(),
+    Value<String?> coverAssetId = const Value.absent(),
+    Value<List<String>> tags = const Value.absent(),
+    Value<String> category = const Value.absent(),
+    Value<String> type = const Value.absent(),
   }) async {
     try {
       return await (update(
         novels,
       )..where((table) => table.id.equals(id))).write(
         NovelsCompanion(
-          title: Value(title),
-          authorName: authorName == null
-              ? const Value.absent()
-              : Value(authorName),
-          description: Value(description),
-          coverAssetId: Value(coverAssetId),
-          tags: tags == null ? const Value.absent() : Value(tags),
-          category: category == null ? const Value.absent() : Value(category),
-          type: type == null ? const Value.absent() : Value(type),
+          title: title,
+          authorName: authorName,
+          description: description,
+          coverAssetId: coverAssetId,
+          tags: tags,
+          category: category,
+          type: type,
           updatedAt: Value(DateTime.now()),
         ),
       );
     } catch (error, stackTrace) {
       _log.error(
-        '[DB][novels][UPDATE] failed id=$id title=$title',
+        '[DB][novels][UPDATE] failed id=$id',
         error: error,
         stackTrace: stackTrace,
       );
@@ -307,30 +310,26 @@ class NovelDao extends DatabaseAccessor<AppDatabase> with _$NovelDaoMixin {
 
   Future<int> updateMetadata({
     required String id,
-    String? title,
-    String? authorName,
-    String? description,
-    List<String>? tags,
-    String? category,
-    String? status,
-    bool? draft,
+    Value<String> title = const Value.absent(),
+    Value<String> authorName = const Value.absent(),
+    Value<String> description = const Value.absent(),
+    Value<List<String>> tags = const Value.absent(),
+    Value<String> category = const Value.absent(),
+    Value<String> status = const Value.absent(),
+    Value<bool> draft = const Value.absent(),
   }) async {
     try {
       return await (update(
         novels,
       )..where((table) => table.id.equals(id))).write(
         NovelsCompanion(
-          title: title == null ? const Value.absent() : Value(title),
-          authorName: authorName == null
-              ? const Value.absent()
-              : Value(authorName),
-          description: description == null
-              ? const Value.absent()
-              : Value(description),
-          tags: tags == null ? const Value.absent() : Value(tags),
-          category: category == null ? const Value.absent() : Value(category),
-          status: status == null ? const Value.absent() : Value(status),
-          draft: draft == null ? const Value.absent() : Value(draft),
+          title: title,
+          authorName: authorName,
+          description: description,
+          tags: tags,
+          category: category,
+          status: status,
+          draft: draft,
           updatedAt: Value(DateTime.now()),
         ),
       );

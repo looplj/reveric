@@ -15,12 +15,12 @@ import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/services/ai/prompts/prompt_fragments.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/maps_service.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import '../../../helpers/working_change_test_helper.dart';
 
 import '../../../helpers/resource_contract.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   group('AiToolManager.stripChapterTitlePrefix', () {
@@ -106,7 +106,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       toolManager = AiToolManager(
         contentService,
@@ -768,7 +769,8 @@ void main() {
       overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       toolManager = AiToolManager(
         contentService,
@@ -1348,7 +1350,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       toolManager = AiToolManager(
         contentService,
@@ -1491,7 +1494,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         contentService,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       );
       toolManager = AiToolManager(
         contentService,

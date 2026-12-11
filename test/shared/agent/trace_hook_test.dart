@@ -24,10 +24,10 @@ import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   test(
@@ -262,7 +262,8 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         db,
         content,
-        novelWriteService: NovelWriteService(fixture.database),
+        novelWriteService: buildNovelWriteService(fixture.database),
+        readNovel: fixture.database.novelDao.get,
       ),
       shouldExecuteTool: () {
         gateChecks++;

@@ -14,12 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:path/path.dart' as p;
+import '../../../helpers/novel_write_fixture.dart';
 
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -64,7 +64,8 @@ void main() {
         workingOverlayService: overlay = _AvatarTestOverlay(
           db,
           contentService,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         ),
       )..registerAllTools();
     });
@@ -498,6 +499,7 @@ class _AvatarTestOverlay extends WorkingOverlayService {
     super.db,
     super.service, {
     required super.novelWriteService,
+    required super.readNovel,
   });
   bool failOnSecondChange = false;
   int completedChanges = 0;

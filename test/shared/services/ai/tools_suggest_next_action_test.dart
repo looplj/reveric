@@ -11,9 +11,9 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   group('工具目录', () {
@@ -280,7 +280,8 @@ AiToolManager _buildManager({
     workingOverlayService: WorkingOverlayService(
       db,
       contentService,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     ),
     suggestNextActionCallback: onSuggest,
     contentKind: contentKind,

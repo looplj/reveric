@@ -281,10 +281,7 @@ class NovelImportService {
       // 作品登记后的后续步骤失败时整次导入作废：已登记的作品移入回收站，可恢复。
       if (novelId != null) {
         try {
-          final createdNovel = await novelWriteService.getNovel(novelId);
-          if (createdNovel != null) {
-            await novelWriteService.deleteNovel(createdNovel);
-          }
+          await novelWriteService.deleteNovel(novelId);
         } catch (cleanupError, cleanupStackTrace) {
           _log.error(
             'ROLLBACK_IMPORT_TXT id=$novelId error=$cleanupError',

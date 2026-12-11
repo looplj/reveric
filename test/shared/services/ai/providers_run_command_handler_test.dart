@@ -15,9 +15,9 @@ import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/provider_resources.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 AiProvider provider(String type, {String? id, bool enabled = true}) =>
     aiProviderBuiltinById('openai')!.copyWith(
@@ -63,7 +63,8 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         contentDb,
         content,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       ),
       providerReader: () async {
         if (failRead) {

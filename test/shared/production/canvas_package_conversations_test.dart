@@ -21,7 +21,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/user_message_presentation.dart';
 import 'package:reveric/shared/services/ai/files/session_files.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
-import 'package:reveric/shared/services/novel_write.dart';
+import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:reveric/shared/services/production/canvas_package.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -31,6 +31,7 @@ import 'package:reveric/shared/services/production/share_asset_orchestrator.dart
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -505,18 +506,19 @@ Continue writing.
       }
       expect(await cacheDir.exists(), isTrue);
 
-      final novelWriteService = NovelWriteService(app);
+      final novelWriteService = buildNovelWriteService(app);
       final result = await const ProductionCanvasPackageOrchestrator()
           .importFromCacheDirectory(
             cacheDirectory: cacheDir,
             novelWriteService: novelWriteService,
+            novelQueries: LocalNovelQueries(app),
             library: canvas.library,
             fallbackTitle: 'Fallback',
             openContent: NovelContentDatabase.new,
             releaseContent: (database) => database.close(),
           );
       expect(result.novelId, isNotEmpty);
-      final createdNovel = await novelWriteService.getNovel(result.novelId);
+      final createdNovel = await app.novelDao.get(result.novelId);
       expect(createdNovel?.contentDatabasePath, isNotNull);
       final openedDb = NovelContentDatabase(createdNovel!.contentDatabasePath!);
       addTearDown(openedDb.close);

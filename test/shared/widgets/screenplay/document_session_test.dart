@@ -14,9 +14,9 @@ import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/widgets/screenplay/document_session.dart';
 import 'package:reveric/shared/utils/short_entity_id.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 class _DelayedService extends ScreenplayService {
   _DelayedService(super.database, {super.idBuilder});
@@ -80,7 +80,8 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     );
     final baseline = await regular.readDocument(initial.episodeId);
     final session = ScreenplayDocumentSession(
@@ -206,7 +207,8 @@ void main() {
       final overlay = WorkingOverlayService(
         db,
         NovelContentService(db),
-        novelWriteService: NovelWriteService(app),
+        novelWriteService: buildNovelWriteService(app),
+        readNovel: app.novelDao.get,
       );
       final session = ScreenplayDocumentSession(
         await service.readDocument(initial.episodeId),

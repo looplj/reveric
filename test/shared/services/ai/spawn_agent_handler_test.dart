@@ -39,7 +39,6 @@ import 'package:reveric/shared/models/subagent.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/chat_agent_tool_dispatcher.dart';
@@ -53,6 +52,7 @@ import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 typedef _ClientResolver =
     Future<ProviderClient?> Function({
@@ -234,7 +234,8 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         novelDb,
         content,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       ),
     )..registerAllTools();
   }
@@ -2736,7 +2737,8 @@ void main() {
         workingOverlayService: WorkingOverlayService(
           novelDb,
           content,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         ),
       )..registerAllTools();
       final client = FakeProviderClient(

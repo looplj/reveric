@@ -41,7 +41,6 @@ import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/maps_service.dart';
 import 'package:reveric/shared/models/screenplay.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -57,6 +56,7 @@ import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import '../../helpers/media_provider_types.dart';
 
 import '../../helpers/resource_contract.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 VideoRequest compileForTest(
   String provider,
@@ -162,7 +162,8 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     results = ProductionResultService(
       appDb,

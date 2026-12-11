@@ -219,18 +219,25 @@ void main() {
         title: 'A temporary work',
         description: '',
       );
-      final novel = (await database.novelDao.get(workId))!;
       final borrow = await access.acquire(workId);
-      final pending = novelWriteService.deleteNovel(novel);
+      final pending = novelWriteService.deleteNovel(workId);
       try {
         await expectLater(
-          access.acquire(workId),
-          throwsA(isA<CrossWorkAccessException>()),
+          // Release an unexpected second lease so a regression fails without
+          // leaving deletion waiting for a lease that the test no longer owns.
+          access.acquire(workId).then((lease) => lease.release()),
+          throwsA(
+            isA<CrossWorkAccessException>().having(
+              (error) => error.errorCode,
+              'errorCode',
+              'work_unavailable',
+            ),
+          ),
         );
         expect(await database.novelDao.get(workId), isNotNull);
       } finally {
         await borrow.release();
-        await pending;
+        expect(await pending, isTrue);
       }
       expect(await database.novelDao.get(workId), isNull);
       expect(await database.novelDao.getDeleted(workId), isNotNull);

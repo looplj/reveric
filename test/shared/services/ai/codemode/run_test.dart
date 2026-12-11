@@ -21,13 +21,13 @@ import 'package:reveric/shared/services/ai/codemode/scheduler.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/tool_permission_gate.dart';
 import 'package:reveric/shared/services/themes_orchestrator.dart';
 import 'package:reveric/shared/services/tool_permissions.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../../../helpers/novel_write_fixture.dart';
 
 typedef _Run =
     Future<Map<String, dynamic>> Function(Map<String, dynamic> input);
@@ -98,7 +98,8 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         db,
         content,
-        novelWriteService: NovelWriteService(app),
+        novelWriteService: buildNovelWriteService(app),
+        readNovel: app.novelDao.get,
       ),
       workId: 'work',
       sessionId: 'owner',

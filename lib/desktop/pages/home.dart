@@ -53,6 +53,8 @@ import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel_agent_skill.dart';
 import '../../shared/models/subagent.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/novel_cover_input.dart';
+import '../../shared/models/optional.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
@@ -396,16 +398,18 @@ class NovelHomePage extends HookConsumerWidget {
                   try {
                     await actions.updateNovel(
                       work: localWorkRef(novel.id),
-                      title: title,
-                      authorName: authorName,
-                      description: description,
-                      category: category,
-                      type: type,
-                      updateSourceNovel: true,
-                      sourceNovelId: sourceNovelId,
-                      coverSourcePath: coverSourcePath,
-                      removeCover: removeCover,
-                      tags: tags,
+                      title: Optional.present(title),
+                      authorName: Optional.present(authorName),
+                      description: Optional.present(description),
+                      category: Optional.present(category),
+                      type: Optional.present(type),
+                      sourceNovelId: Optional.present(sourceNovelId),
+                      cover: removeCover
+                          ? const Optional.present(null)
+                          : coverSourcePath == null
+                          ? const Optional.absent()
+                          : Optional.present(NovelCoverFile(coverSourcePath)),
+                      tags: Optional.present(tags),
                     );
                     if (!dialogContext.mounted) {
                       return true;
@@ -453,7 +457,7 @@ class NovelHomePage extends HookConsumerWidget {
     Future<void> createCanvas() async {
       try {
         final id = await ref
-            .read(novelWriteServiceProvider)
+            .read(novelCommandsProvider(localSource))
             .createCanvas(
               defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
             );

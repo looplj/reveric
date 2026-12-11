@@ -12,9 +12,9 @@ import 'package:reveric/shared/providers/settings_navigation.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase contentDb;
@@ -54,7 +54,8 @@ void main() {
       workingOverlayService: WorkingOverlayService(
         contentDb,
         content,
-        novelWriteService: NovelWriteService(appDb),
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
       ),
       operationHost: ToolOperationHost(
         operations,

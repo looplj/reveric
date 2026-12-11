@@ -24,11 +24,11 @@ import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/canvas_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
 import '../../../helpers/resource_contract.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -51,7 +51,8 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       contentService,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     reportedActivities = <CanvasAiActivity>[];
     pacer = null;

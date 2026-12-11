@@ -18,8 +18,8 @@ import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/screenplay_edit_orchestrator.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/utils/short_entity_id.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -36,7 +36,8 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     );
     final initial = await service.createInitialStructure();
     episodeId = initial.episodeId;

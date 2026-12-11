@@ -9,9 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -23,11 +23,12 @@ void main() {
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
     appDb = AppDatabase.forTest(NativeDatabase.memory());
     contentService = NovelContentService(db);
-    final novelWriteService = NovelWriteService(appDb);
+    final novelWriteService = buildNovelWriteService(appDb);
     service = WorkingOverlayService(
       db,
       contentService,
       novelWriteService: novelWriteService,
+      readNovel: appDb.novelDao.get,
     );
   });
 
@@ -120,8 +121,14 @@ void main() {
       );
       expect((await appDb.novelDao.get('work'))?.description, '新简介');
 
+      await appDb.novelDao.updateMetadata(
+        id: 'work',
+        title: const Value('已改名的作品'),
+      );
       await service.rollbackCommit(commitId: commit!);
-      expect((await appDb.novelDao.get('work'))?.description, '旧简介');
+      final reverted = (await appDb.novelDao.get('work'))!;
+      expect(reverted.description, '旧简介');
+      expect(reverted.title, '已改名的作品');
       final afterRollback = await service.getChangeCommitItemsForResource(
         historyPath,
       );

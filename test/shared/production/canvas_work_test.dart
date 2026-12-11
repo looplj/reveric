@@ -17,7 +17,6 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
@@ -34,6 +33,7 @@ import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -64,7 +64,8 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       NovelContentService(db),
-      novelWriteService: NovelWriteService(main),
+      novelWriteService: buildNovelWriteService(main),
+      readNovel: main.novelDao.get,
     );
     board = await canvas.ensureCanvas('');
   });
@@ -201,7 +202,8 @@ void main() {
       final history = WorkingOverlayService(
         content,
         NovelContentService(content),
-        novelWriteService: NovelWriteService(main),
+        novelWriteService: buildNovelWriteService(main),
+        readNovel: main.novelDao.get,
       );
       final node = await service.addImage((await service.ensureCanvas('')).id);
       final clipId = node.clipId!;

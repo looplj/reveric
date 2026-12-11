@@ -671,7 +671,7 @@ final class NovelCommandsProvider
   }
 }
 
-String _$novelCommandsHash() => r'a07ff060aa5cc52a9bcb09fc1483b288863b0986';
+String _$novelCommandsHash() => r'994e4d9e0637a6fb597b64dd28aa3fe4b1971f1b';
 
 /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
 
@@ -1057,7 +1057,7 @@ final class WorkingOverlayServiceProvider
 }
 
 String _$workingOverlayServiceHash() =>
-    r'2ce2cd427edc9bc077d60477be96968f616ea14d';
+    r'0527a38bff2e5ff8be2edf10a1fd0bb357b6e0ab';
 
 final class WorkingOverlayServiceFamily extends $Family
     with $FunctionalFamilyOverride<WorkingOverlayService, String> {

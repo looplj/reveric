@@ -37,6 +37,7 @@ import '../../models/queued_chat_message.dart';
 import '../../models/storyboard/prompt.dart';
 import '../../models/user_message_presentation.dart';
 import '../../models/video/request.dart';
+import '../../models/work_ref.dart';
 import '../../utils/random_id.dart';
 import '../../utils/short_entity_id.dart';
 import '../../utils/short_entity_id_allocator.dart';
@@ -46,6 +47,7 @@ import '../ai/files/session_files.dart';
 import '../ai/session_persistence.dart';
 import '../ai/xml_utils.dart';
 import '../backup_zip.dart';
+import '../novel_queries.dart';
 import '../novel_write.dart';
 import '../novel_content.dart';
 import '../screenplay_service.dart';
@@ -173,6 +175,7 @@ class ProductionCanvasPackageOrchestrator {
   Future<ProductionCanvasPackageImport> importFile({
     required File zip,
     required NovelWriteService novelWriteService,
+    required NovelQueries novelQueries,
     required MediaLibraryService library,
     required String fallbackTitle,
     required NovelContentDatabase Function(String path) openContent,
@@ -202,6 +205,7 @@ class ProductionCanvasPackageOrchestrator {
         package,
         extracted,
         novelWriteService: novelWriteService,
+        novelQueries: novelQueries,
         library: library,
         fallbackTitle: fallbackTitle,
         openContent: openContent,
@@ -221,6 +225,7 @@ class ProductionCanvasPackageOrchestrator {
   Future<ProductionCanvasPackageImport> importFromCacheDirectory({
     required Directory cacheDirectory,
     required NovelWriteService novelWriteService,
+    required NovelQueries novelQueries,
     required MediaLibraryService library,
     required String fallbackTitle,
     required NovelContentDatabase Function(String path) openContent,
@@ -259,6 +264,7 @@ class ProductionCanvasPackageOrchestrator {
       cacheDirectory,
       resolveAssetFile: resolveAssetFile,
       novelWriteService: novelWriteService,
+      novelQueries: novelQueries,
       library: library,
       fallbackTitle: fallbackTitle,
       openContent: openContent,
@@ -1088,6 +1094,7 @@ Future<ProductionCanvasPackageImport> _install(
   Directory root, {
   File Function(_Asset asset)? resolveAssetFile,
   required NovelWriteService novelWriteService,
+  required NovelQueries novelQueries,
   required MediaLibraryService library,
   required String fallbackTitle,
   required NovelContentDatabase Function(String path) openContent,
@@ -1104,7 +1111,7 @@ Future<ProductionCanvasPackageImport> _install(
           ? fallbackTitle.trim()
           : package.title.trim(),
     );
-    final novel = await novelWriteService.getNovel(novelId);
+    final novel = await novelQueries.getWork(localWorkRef(novelId));
     final path = novel?.contentDatabasePath;
     if (path == null || path.isEmpty) {
       throw const ProductionCanvasPackageException('invalid_package');
@@ -1146,7 +1153,12 @@ Future<ProductionCanvasPackageImport> _install(
         canvasId,
         assetIds,
         styleIds,
-        novelWriteService,
+        WorkingOverlayService(
+          content,
+          NovelContentService(content),
+          novelWriteService: novelWriteService,
+          readNovel: (id) => novelQueries.getWork(localWorkRef(id)),
+        ),
         content,
       );
       final dropped = written.dropped;
@@ -1278,18 +1290,11 @@ Future<({int dropped, Map<String, String> nodeIds})> _writeCanvas(
   String canvasId,
   Map<String, String> assetIds,
   Map<String, String> styleIds,
-  NovelWriteService? novelWriteService,
+  WorkingOverlayService? overlay,
   NovelContentDatabase content, {
   bool previewMode = false,
 }) async {
   var dropped = 0;
-  final overlay = novelWriteService == null
-      ? null
-      : WorkingOverlayService(
-          content,
-          NovelContentService(content),
-          novelWriteService: novelWriteService,
-        );
   final nodeIds = <String, String>{};
   final created = <String, CanvasNode>{};
   for (final node in package.nodes.where(
@@ -1679,10 +1684,7 @@ Future<void> _discard(
   if (novelId == null) {
     return;
   }
-  final novel = await novelWriteService.getNovel(novelId);
-  if (novel != null) {
-    await novelWriteService.deleteNovel(novel);
-  }
+  await novelWriteService.deleteNovel(novelId);
 }
 
 class _PackagedStyle {

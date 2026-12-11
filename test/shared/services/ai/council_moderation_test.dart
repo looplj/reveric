@@ -19,7 +19,6 @@ import 'package:reveric/shared/services/ai/agent_council_orchestrator.dart';
 import 'package:reveric/shared/services/ai/chat.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -28,6 +27,7 @@ import 'package:reveric/shared/agent/client/trace_headers_http_client.dart';
 import 'package:reveric/shared/models/mcp/config.dart';
 import 'package:reveric/shared/services/mcp/settings_service.dart';
 import '../../services/mcp/execution_test.dart' show ExecutionConnection;
+import '../../../helpers/novel_write_fixture.dart';
 
 const _context = AiSessionContext(workId: 'novel', contentKind: 'novel');
 
@@ -86,7 +86,8 @@ void main() {
     final overlay = WorkingOverlayService(
       contentDb,
       contentService,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     toolManager = AiToolManager(
       contentService,

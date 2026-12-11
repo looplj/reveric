@@ -14,6 +14,7 @@ import '../database/app_database.dart' show Novel;
 import '../database/novel_content_database.dart';
 import '../database/novel_content_daos/working_change_dao.dart';
 import '../database/type_converters.dart';
+import '../models/optional.dart';
 import '../models/outline.dart';
 import '../models/screenplay_element.dart';
 import '../models/screenplay_element_render.dart';
@@ -173,12 +174,16 @@ class WorkingOverlayService {
     this._contentDatabase,
     this._contentService, {
     required this._novelWriteService,
+    required this._readNovel,
     this._novelId,
   });
 
   final NovelContentDatabase _contentDatabase;
   final NovelContentService _contentService;
   final NovelWriteService _novelWriteService;
+
+  /// 读取作品记录作审阅基线和内容类型；由装配层绑定作品库的只读实现。
+  final Future<Novel?> Function(String novelId) _readNovel;
   final String? _novelId;
 
   WorkingOverlayService forNovel(String novelId) => _novelId == novelId
@@ -187,6 +192,7 @@ class WorkingOverlayService {
           _contentDatabase,
           _contentService.forNovel(novelId),
           novelWriteService: _novelWriteService,
+          readNovel: _readNovel,
           novelId: novelId,
         );
 
@@ -195,7 +201,7 @@ class WorkingOverlayService {
     if (novelId == null || (resourceId != null && resourceId != novelId)) {
       return null;
     }
-    return _novelWriteService.getNovel(novelId);
+    return _readNovel(novelId);
   }
 
   Future<void> _markContentEdited() async {
@@ -1050,19 +1056,23 @@ class WorkingOverlayService {
         }
         final novel = await _registeredNovel(id);
         if (novel == null) return false;
-        await _novelWriteService.updateNovel(
-          novel: novel,
-          title: row.field == 'title' ? value : novel.title,
-          description: row.field == 'description' ? value : novel.description,
-          removeCover: false,
-          category: row.field == 'category' ? value : novel.category,
+        Optional<String> patched(String field) => row.field == field
+            ? Optional.present(value)
+            : const Optional.absent();
+        await _novelWriteService.updateNovelMetadata(
+          novelId: novel.id,
+          title: patched('title'),
+          description: patched('description'),
+          category: patched('category'),
           tags: row.field == 'tags'
-              ? value
-                    .split(',')
-                    .map((t) => t.trim())
-                    .where((t) => t.isNotEmpty)
-                    .toList()
-              : novel.tags,
+              ? Optional.present(
+                  value
+                      .split(',')
+                      .map((t) => t.trim())
+                      .where((t) => t.isNotEmpty)
+                      .toList(),
+                )
+              : const Optional.absent(),
         );
         return true;
       case 'chapters':

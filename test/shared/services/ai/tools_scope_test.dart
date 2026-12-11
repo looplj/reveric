@@ -10,12 +10,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/database/app_database.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 void main() {
   late NovelContentDatabase db;
@@ -29,7 +29,8 @@ void main() {
     overlay = WorkingOverlayService(
       db,
       content,
-      novelWriteService: NovelWriteService(app),
+      novelWriteService: buildNovelWriteService(app),
+      readNovel: app.novelDao.get,
     );
   });
   tearDown(() async {

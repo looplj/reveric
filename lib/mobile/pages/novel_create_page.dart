@@ -43,6 +43,8 @@ import '../../shared/models/novel_form_fields.dart';
 import '../../shared/models/novel_form_prefill.dart';
 import '../../shared/models/novel_type.dart';
 import '../../shared/providers/dictionary_providers.dart';
+import '../../shared/models/novel_cover_input.dart';
+import '../../shared/models/optional.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/novel_write.dart'
@@ -279,16 +281,20 @@ class MobileNovelCreatePage extends HookConsumerWidget {
         if (_isEditMode && novel != null) {
           await novelCommands.updateNovel(
             work: localWorkRef(novel.id),
-            title: title,
-            authorName: authorName,
-            description: description,
-            coverSourcePath: coverPath.isEmpty ? null : coverPath,
-            removeCover: removeCover.value,
-            tags: tags,
-            category: category,
-            type: allowedTypes.contains(type) ? type : novelTypeOriginal,
-            updateSourceNovel: true,
-            sourceNovelId: sourceNovelId,
+            title: Optional.present(title),
+            authorName: Optional.present(authorName),
+            description: Optional.present(description),
+            cover: removeCover.value
+                ? const Optional.present(null)
+                : coverPath.isEmpty
+                ? const Optional.absent()
+                : Optional.present(NovelCoverFile(coverPath)),
+            tags: Optional.present(tags),
+            category: Optional.present(category),
+            type: Optional.present(
+              allowedTypes.contains(type) ? type : novelTypeOriginal,
+            ),
+            sourceNovelId: Optional.present(sourceNovelId),
           );
           if (!context.mounted) {
             return;

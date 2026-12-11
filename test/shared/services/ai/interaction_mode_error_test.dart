@@ -29,9 +29,9 @@ import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/roleplay_orchestrator.dart';
 import 'package:reveric/shared/services/ai/theater_orchestrator.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 class _ModeAiClient extends AiClient {
   _ModeAiClient(
@@ -78,7 +78,8 @@ void main() {
     final overlay = WorkingOverlayService(
       contentDb,
       contentService,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     toolManager = AiToolManager(contentService, workingOverlayService: overlay)
       ..registerAllTools();

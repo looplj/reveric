@@ -20,9 +20,9 @@ import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/prompts/use_cases/chat_prompt_use_case.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 /// 基准值 —— 每轮 prompt 瘦身后按实测输出更新。默认只下调；确有质量收益时才允许
 /// 上调，且必须在下方水位注释里写清楚这些 token 换来了什么。
@@ -108,7 +108,8 @@ void main() {
     final overlay = WorkingOverlayService(
       db,
       contentService,
-      novelWriteService: NovelWriteService(appDb),
+      novelWriteService: buildNovelWriteService(appDb),
+      readNovel: appDb.novelDao.get,
     );
     // skillLoader / suggestNextActionCallback 决定 AgentSkill 与 SuggestNextAction
     // 是否下发 ToolDef，桌面正常会话两者都挂着，基准必须包含它们。

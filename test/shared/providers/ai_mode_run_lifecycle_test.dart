@@ -24,14 +24,15 @@ import 'dart:async';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/providers/ai_providers.dart'
     show aiHttpClientRegistryProvider;
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/ai/ai_http_client_lease.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
+import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   testWidgets(
@@ -39,12 +40,13 @@ void main() {
     (tester) async {
       final appDb = AppDatabase.forTest(NativeDatabase.memory());
       final contentDb = NovelContentDatabase.forTest(NativeDatabase.memory());
-      final novelWriteService = NovelWriteService(appDb);
+      final novelWriteService = buildNovelWriteService(appDb);
       final content = NovelContentService(contentDb);
       final overlay = WorkingOverlayService(
         contentDb,
         content,
         novelWriteService: novelWriteService,
+        readNovel: appDb.novelDao.get,
       );
       final config = AiProvider(
         asrModels: const [],
@@ -174,7 +176,7 @@ void main() {
       await tester.runAsync(
         () => novelWriteService.updateNovelMetadata(
           novelId: 'work',
-          title: 'Updated',
+          title: const Optional.present('Updated'),
         ),
       );
       round.resume.complete();

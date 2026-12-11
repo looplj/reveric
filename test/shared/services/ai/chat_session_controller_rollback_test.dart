@@ -61,10 +61,10 @@ import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
-import 'package:reveric/shared/services/novel_write.dart';
 
 import '../../../helpers/novel_fixture.dart';
 import '../../../helpers/spawn_agent_runtime_fixture.dart';
+import '../../../helpers/novel_write_fixture.dart';
 
 class _CompletionEndHook extends AgentHook {
   _CompletionEndHook(this.callback, {this.start});
@@ -349,7 +349,8 @@ void main() {
       overlay = WorkingOverlayService(
         fixture.novelDb,
         content,
-        novelWriteService: NovelWriteService(fixture.appDb),
+        novelWriteService: buildNovelWriteService(fixture.appDb),
+        readNovel: fixture.appDb.novelDao.get,
       );
       container = ProviderContainer(
         overrides: [
@@ -1566,7 +1567,8 @@ void main() {
         final overlay = WorkingOverlayService(
           db,
           content,
-          novelWriteService: NovelWriteService(appDb),
+          novelWriteService: buildNovelWriteService(appDb),
+          readNovel: appDb.novelDao.get,
         );
         const path = 'controller-historical-rollback';
         final container = ProviderContainer(
@@ -2451,7 +2453,9 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(appDb),
           appSettingsDatabaseProvider.overrideWithValue(appDb),
-          novelWriteServiceProvider.overrideWithValue(NovelWriteService(appDb)),
+          novelWriteServiceProvider.overrideWithValue(
+            buildNovelWriteService(appDb),
+          ),
 
           // fake provider 是自定义 provider，Pro 门禁会在 AiClient.initialize 兜底拦下。
           aiSettingsProvider.overrideWithValue(
@@ -2779,7 +2783,9 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(appDb),
           appSettingsDatabaseProvider.overrideWithValue(appDb),
-          novelWriteServiceProvider.overrideWithValue(NovelWriteService(appDb)),
+          novelWriteServiceProvider.overrideWithValue(
+            buildNovelWriteService(appDb),
+          ),
 
           // fake provider 是自定义 provider，Pro 门禁会在 AiClient.initialize 兜底拦下。
           aiSettingsProvider.overrideWithValue(
@@ -2941,7 +2947,9 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(appDb),
           appSettingsDatabaseProvider.overrideWithValue(appDb),
-          novelWriteServiceProvider.overrideWithValue(NovelWriteService(appDb)),
+          novelWriteServiceProvider.overrideWithValue(
+            buildNovelWriteService(appDb),
+          ),
 
           // fake provider 是自定义 provider，Pro 门禁会在 AiClient.initialize 兜底拦下。
           aiSettingsProvider.overrideWithValue(

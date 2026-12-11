@@ -10,12 +10,15 @@
 import 'dart:io';
 import 'package:reveric/shared/models/asset_purpose.dart';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 
 import '../database/app_database.dart';
 import '../database/novel_content_database.dart';
 import '../models/content_kind.dart';
+import '../models/novel_cover_input.dart';
 import '../models/novel_type.dart';
+import '../models/optional.dart';
 import '../logger/app_logger.dart';
 import '../utils/short_entity_id.dart';
 import '../utils/storage_paths.dart';
@@ -45,9 +48,9 @@ class NovelDraftReversionException implements Exception {
 class NovelWriteService {
   NovelWriteService(
     this._database, {
-    this._onBeforeDeleteContentDatabase,
-    this._aroundDeleteNovel,
-    this._imageLibraryService,
+    required this._onBeforeDeleteContentDatabase,
+    required this._aroundDeleteNovel,
+    required this._imageLibraryService,
     @visibleForTesting
     NovelContentDatabase Function(String path)? contentDatabaseFactory,
     @visibleForTesting this._seedNovelWorkspace,
@@ -59,11 +62,11 @@ class NovelWriteService {
        _closeContentDatabaseForCreation = closeContentDatabase;
 
   final AppDatabase _database;
-  final Future<void> Function(String novelId, String databasePath)?
+  final Future<void> Function(String novelId, String databasePath)
   _onBeforeDeleteContentDatabase;
-  final Future<void> Function(String novelId, Future<void> Function() delete)?
+  final Future<bool> Function(String novelId, Future<bool> Function() delete)
   _aroundDeleteNovel;
-  final ImageLibraryService? _imageLibraryService;
+  final ImageLibraryService _imageLibraryService;
   final NovelContentDatabase Function(String path) _contentDatabaseFactory;
   final Future<void> Function(NovelContentDatabase database)?
   _seedNovelWorkspace;
@@ -331,27 +334,26 @@ class NovelWriteService {
 
   /// 移入回收站：停止该作品的会话并关闭内容库，作品及其会话、文件原样保留，
   /// 到期后由 StorageCleanupService 彻底删除。
-  Future<void> deleteNovel(Novel novel) async {
-    final aroundDelete = _aroundDeleteNovel;
-    if (aroundDelete != null) {
-      await aroundDelete(novel.id, () => _deleteNovel(novel));
-      return;
-    }
-    await _deleteNovel(novel);
-  }
-
-  Future<void> _deleteNovel(Novel novel) async {
-    await _closeContentDatabase(novel.id, novel.contentDatabasePath);
-    try {
-      await _database.novelDao.softDelete(novel.id);
-    } catch (error, stackTrace) {
-      _log.error(
-        '[DB][novels][SOFT_DELETE] failed id=${novel.id}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
+  /// 作品不存在时返回 false，导入失败的回滚可直接调用收尾。
+  Future<bool> deleteNovel(String novelId) {
+    // 进入删除保护后再查库，查询期间也不能建立新的 MCP 租约。
+    return _aroundDeleteNovel(novelId, () async {
+      final novel = await _database.novelDao.get(novelId);
+      if (novel == null) {
+        return false;
+      }
+      await _closeContentDatabase(novelId, novel.contentDatabasePath);
+      try {
+        return await _database.novelDao.softDelete(novelId) > 0;
+      } catch (error, stackTrace) {
+        _log.error(
+          '[DB][novels][SOFT_DELETE] failed id=$novelId',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        rethrow;
+      }
+    });
   }
 
   /// 从回收站恢复；书架作品与现有书架作品重名时抛 [NovelTitleConflictException]。
@@ -379,49 +381,45 @@ class NovelWriteService {
     }
   }
 
+  /// 按字段部分更新作品，未提供的字段保持库里的当前值。
+  /// 封面文件在事务外导入；事务内读当前行完成存在性校验和书架查重。
+  /// 事务内校验失败时，已导入的封面资产没有作品引用，不回收，留给统一的数据清理。
   Future<void> updateNovel({
-    required Novel novel,
-    required String title,
-    required String description,
-    String? authorName,
-    String? coverSourcePath,
-
-    /// 直接换成已登记的图片资产（封面工作室采用生成结果）；优先于 [coverSourcePath]。
-    String? coverAssetId,
-    required bool removeCover,
-    List<String>? tags,
-    String? category,
-    String? type,
-    bool updateSourceNovel = false,
-    String? sourceNovelId,
+    required String novelId,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
+    Optional<String> authorName = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<List<String>> tags = const Optional.absent(),
+    Optional<String> type = const Optional.absent(),
+    Optional<String?> sourceNovelId = const Optional.absent(),
+    Optional<NovelCoverInput?> cover = const Optional.absent(),
   }) async {
-    if (!novel.draft) {
-      await _ensureShelfTitleAvailable(title, excludingId: novel.id);
-    }
-    final nextCoverAssetId = await _resolveUpdatedCover(
-      novel: novel,
-      coverSourcePath: coverSourcePath,
-      coverAssetId: coverAssetId,
-      removeCover: removeCover,
-    );
+    final coverAssetId = await _resolveCoverAssetId(novelId, cover);
     await _database.transaction(() async {
-      final nextSourceNovelId = updateSourceNovel
-          ? sourceNovelId
-          : novel.sourceNovelId;
+      final novel = await _database.novelDao.get(novelId);
+      if (novel == null) {
+        throw StateError('workspace.work_unavailable');
+      }
+      if (!novel.draft && title is Present<String>) {
+        await _ensureShelfTitleAvailable(title.value, excludingId: novelId);
+      }
       await _database.novelDao.updateDetails(
-        id: novel.id,
-        title: title,
-        authorName: authorName,
-        description: description,
-        coverAssetId: nextCoverAssetId,
-        tags: tags,
-        category: category,
-        type: type,
+        id: novelId,
+        title: title.toValue(),
+        description: description.toValue(),
+        authorName: authorName.toValue(),
+        coverAssetId: coverAssetId.toValue(),
+        tags: tags.toValue(),
+        category: category.toValue(),
+        type: type.toValue(),
       );
-      if (updateSourceNovel || (type != null && type != novel.type)) {
+      // 类型变化后来源作品是否合法要按新类型重新校验，所以没改来源也要重写一次。
+      final typeChanged = type is Present<String> && type.value != novel.type;
+      if (sourceNovelId.isPresent || typeChanged) {
         await _database.novelDao.updateSourceNovel(
-          id: novel.id,
-          sourceNovelId: nextSourceNovelId,
+          id: novelId,
+          sourceNovelId: sourceNovelId.orElse(novel.sourceNovelId),
         );
       }
     });
@@ -430,37 +428,37 @@ class NovelWriteService {
   /// 更新 AI 工具传入的作品元数据字段，不读取/回写未变更字段。
   Future<void> updateNovelMetadata({
     required String novelId,
-    String? title,
-    String? authorName,
-    String? description,
-    List<String>? tags,
-    String? category,
-    String? status,
-    bool? draft,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> authorName = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
+    Optional<List<String>> tags = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<String> status = const Optional.absent(),
+    Optional<bool> draft = const Optional.absent(),
   }) async {
-    final addToShelf = draft == false;
+    final addToShelf = draft is Present<bool> && !draft.value;
     final hasMetadata =
-        title != null ||
-        authorName != null ||
-        description != null ||
-        tags != null ||
-        category != null ||
-        status != null;
-    if (!hasMetadata && draft == null) {
+        title.isPresent ||
+        authorName.isPresent ||
+        description.isPresent ||
+        tags.isPresent ||
+        category.isPresent ||
+        status.isPresent;
+    if (!hasMetadata && !draft.isPresent) {
       return;
     }
     await _database.transaction(() async {
-      if (title != null || draft != null) {
+      if (title.isPresent || draft.isPresent) {
         final novel = await _database.novelDao.get(novelId);
         if (novel == null) {
           throw StateError('Novel not found: $novelId');
         }
-        if (draft == true && !novel.draft) {
+        if (draft is Present<bool> && draft.value && !novel.draft) {
           throw const NovelDraftReversionException();
         }
         if (addToShelf || !novel.draft) {
           await _ensureShelfTitleAvailable(
-            title ?? novel.title,
+            title.orElse(novel.title),
             excludingId: novelId,
           );
         }
@@ -473,13 +471,13 @@ class NovelWriteService {
       }
       final updated = await _database.novelDao.updateMetadata(
         id: novelId,
-        title: title,
-        authorName: authorName,
-        description: description,
-        tags: tags,
-        category: category,
-        status: status,
-        draft: addToShelf ? false : null,
+        title: title.toValue(),
+        authorName: authorName.toValue(),
+        description: description.toValue(),
+        tags: tags.toValue(),
+        category: category.toValue(),
+        status: status.toValue(),
+        draft: addToShelf ? const Value(false) : const Value.absent(),
       );
       if (updated == 0) {
         throw StateError('Novel not found: $novelId');
@@ -509,11 +507,6 @@ class NovelWriteService {
     required String status,
   }) async {
     await _database.novelDao.updateStatus(id: novelId, status: status);
-  }
-
-  /// 只供本机写流程取当前记录（补丁基线、导入回滚）；页面和 AI 读作品走 NovelQueries。
-  Future<Novel?> getNovel(String novelId) {
-    return _database.novelDao.get(novelId);
   }
 
   Future<void> _ensureShelfTitleAvailable(
@@ -565,13 +558,15 @@ class NovelWriteService {
     if (coverSourcePath == null || coverSourcePath.isEmpty) {
       return null;
     }
+    return _importCoverFile(novelId: novelId, sourcePath: coverSourcePath);
+  }
 
-    final library = _imageLibraryService;
-    if (library == null) {
-      throw StateError('Novel covers require the image library.');
-    }
-    final asset = await library.importFile(
-      coverSourcePath,
+  Future<String> _importCoverFile({
+    required String novelId,
+    required String sourcePath,
+  }) async {
+    final asset = await _imageLibraryService.importFile(
+      sourcePath,
       novelId: novelId,
       purpose: AssetPurpose.cover,
     );
@@ -588,7 +583,7 @@ class NovelWriteService {
     try {
       // 回调用存储原值（相对路径）作 key 失效相关 provider；closeCached 内部会
       // resolve 到当前根以关闭缓存连接。
-      await _onBeforeDeleteContentDatabase?.call(novelId, databasePath);
+      await _onBeforeDeleteContentDatabase(novelId, databasePath);
       await NovelContentDatabase.closeCached(databasePath);
     } catch (error, stackTrace) {
       _log.error(
@@ -600,25 +595,27 @@ class NovelWriteService {
     }
   }
 
-  Future<String?> _resolveUpdatedCover({
-    required Novel novel,
-    required String? coverSourcePath,
-    required String? coverAssetId,
-    required bool removeCover,
-  }) async {
-    if (removeCover) {
-      return null;
-    }
-    if (coverAssetId != null) {
-      return coverAssetId;
-    }
-    if (coverSourcePath == null || coverSourcePath.isEmpty) {
-      return novel.coverAssetId;
-    }
-    return await _storeCoverFile(
-          novelId: novel.id,
-          coverSourcePath: coverSourcePath,
-        ) ??
-        novel.coverAssetId;
+  /// 把封面编辑换算成要写入的资产 ID；本地文件在这里导入图片库。
+  Future<Optional<String?>> _resolveCoverAssetId(
+    String novelId,
+    Optional<NovelCoverInput?> cover,
+  ) async {
+    return switch (cover) {
+      Absent() => const Optional.absent(),
+      Present(value: null) => const Optional.present(null),
+      Present(value: NovelCoverAsset(:final assetId)) => Optional.present(
+        assetId,
+      ),
+      Present(value: NovelCoverFile(:final sourcePath)) => Optional.present(
+        await _importCoverFile(novelId: novelId, sourcePath: sourcePath),
+      ),
+    };
   }
+}
+
+extension<T> on Optional<T> {
+  Value<T> toValue() => switch (this) {
+    Absent() => Value<T>.absent(),
+    Present(:final value) => Value(value),
+  };
 }

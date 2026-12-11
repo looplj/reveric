@@ -174,6 +174,8 @@ import '../../shared/providers/map_agent_providers.dart';
 import '../../shared/models/map_agent.dart';
 import '../../shared/providers/maps_providers.dart'
     show mapsProvider, locationsProvider;
+import '../../shared/models/novel_cover_input.dart';
+import '../../shared/models/optional.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_workspace_state_provider.dart';
@@ -1397,16 +1399,18 @@ class NovelEditorPage extends HookConsumerWidget {
             .read(novelCommandsProvider(localSource))
             .updateNovel(
               work: localWorkRef(novel.id),
-              title: title,
-              authorName: authorName,
-              description: description,
-              category: category,
-              type: type,
-              updateSourceNovel: true,
-              sourceNovelId: sourceNovelId,
-              coverSourcePath: coverSourcePath,
-              removeCover: removeCover,
-              tags: tags,
+              title: Optional.present(title),
+              authorName: Optional.present(authorName),
+              description: Optional.present(description),
+              category: Optional.present(category),
+              type: Optional.present(type),
+              sourceNovelId: Optional.present(sourceNovelId),
+              cover: removeCover
+                  ? const Optional.present(null)
+                  : coverSourcePath == null
+                  ? const Optional.absent()
+                  : Optional.present(NovelCoverFile(coverSourcePath)),
+              tags: Optional.present(tags),
             );
         return true;
       } on NovelTitleConflictException catch (error) {
@@ -2689,12 +2693,11 @@ class NovelEditorPage extends HookConsumerWidget {
             .read(novelCommandsProvider(localSource))
             .updateNovel(
               work: localWorkRef(novel.id),
-              title: novel.title,
-              description: novel.description,
-              coverSourcePath: sourcePath,
-              coverAssetId: assetId,
-              removeCover: false,
-              tags: novel.tags,
+              cover: assetId != null
+                  ? Optional.present(NovelCoverAsset(assetId))
+                  : sourcePath != null
+                  ? Optional.present(NovelCoverFile(sourcePath))
+                  : const Optional.absent(),
             );
         if (!context.mounted) {
           return;
