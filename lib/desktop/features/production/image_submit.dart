@@ -20,9 +20,31 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/providers/production_images.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/services/production/image_generate_orchestrator.dart';
+import '../../../shared/services/production/image_service.dart';
 import '../../../shared/theme/theme.dart';
 import 'popover.dart';
 import 'support.dart';
+
+Future<void> submitProductionImage(
+  BuildContext context,
+  ProductionCanvasService service,
+  ImageTaskService jobs,
+  CanvasNode node,
+) async {
+  final preview = await ProductionImageGenerateOrchestrator().preview(
+    service,
+    node.id,
+  );
+  if (!context.mounted) {
+    return;
+  }
+  await jobs.submit(
+    novelId: preview.novelId,
+    sourceType: preview.sourceType,
+    sourceId: preview.sourceId,
+    request: preview.request,
+  );
+}
 
 class ProductionImageSubmit extends HookConsumerWidget {
   const ProductionImageSubmit({
@@ -82,17 +104,7 @@ class ProductionImageSubmit extends HookConsumerWidget {
                 if (!await save() || !context.mounted) {
                   return;
                 }
-                final preview = await ProductionImageGenerateOrchestrator()
-                    .preview(service, node.id);
-                if (!context.mounted) {
-                  return;
-                }
-                await jobs.submit(
-                  novelId: preview.novelId,
-                  sourceType: preview.sourceType,
-                  sourceId: preview.sourceId,
-                  request: preview.request,
-                );
+                await submitProductionImage(context, service, jobs, node);
               } finally {
                 if (context.mounted) {
                   preparing.value = false;

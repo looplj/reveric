@@ -68,6 +68,51 @@ import '../../../shared/widgets/settings/provider_video_highlights.dart';
 
 final _log = AppLogger.forModule('Production');
 
+Future<void> submitProductionVideo(
+  BuildContext context,
+  WidgetRef ref,
+  ProductionCanvasService service,
+  CanvasNode node, {
+  bool draft = false,
+}) async {
+  final operation = ProductionGenerateOrchestrator();
+  final preview = await operation.preview(service, node.id, draft: draft);
+  if (!context.mounted) {
+    return;
+  }
+  final tasks = await ref.read(videoTaskServiceProvider.future);
+  final needsStorage = await tasks.needsReferenceUpload(
+    providerId: preview.providerId,
+    modelId: preview.request.modelId,
+    assetIds: preview.inputs.map((input) => input.assetId),
+  );
+  if (needsStorage &&
+      (!context.mounted ||
+          !await ensureReferenceStorage(
+            context,
+            ref.read(referenceStorageServiceProvider),
+            providerId: preview.providerId,
+            modelId: preview.request.modelId,
+            inputs: preview.inputs
+                .map(
+                  (input) => VideoInput(
+                    role: input.role,
+                    assetId: input.assetId,
+                    mimeType: input.mimeType,
+                  ),
+                )
+                .toList(),
+          ))) {
+    return;
+  }
+  await operation.submit(
+    service,
+    tasks,
+    preview,
+    acknowledgeReferenceUpload: true,
+  );
+}
+
 /// 将参考输入校验失败映射为当前渠道和模式下可操作的提示。
 String productionReferenceErrorKey({
   required VideoModelSpec channel,
@@ -521,44 +566,10 @@ class _ComposerForm extends HookConsumerWidget {
         }
         return;
       }
-      await productionRun(context, () async {
-        final operation = ProductionGenerateOrchestrator();
-        final preview = await operation.preview(service, node.id, draft: draft);
-        if (!context.mounted) {
-          return;
-        }
-        final tasks = await ref.read(videoTaskServiceProvider.future);
-        final needsStorage = await tasks.needsReferenceUpload(
-          providerId: preview.providerId,
-          modelId: preview.request.modelId,
-          assetIds: preview.inputs.map((input) => input.assetId),
-        );
-        if (needsStorage &&
-            (!context.mounted ||
-                !await ensureReferenceStorage(
-                  context,
-                  ref.read(referenceStorageServiceProvider),
-                  providerId: preview.providerId,
-                  modelId: preview.request.modelId,
-                  inputs: preview.inputs
-                      .map(
-                        (input) => VideoInput(
-                          role: input.role,
-                          assetId: input.assetId,
-                          mimeType: input.mimeType,
-                        ),
-                      )
-                      .toList(),
-                ))) {
-          return;
-        }
-        await operation.submit(
-          service,
-          tasks,
-          preview,
-          acknowledgeReferenceUpload: true,
-        );
-      });
+      await productionRun(
+        context,
+        () => submitProductionVideo(context, ref, service, node, draft: draft),
+      );
       if (context.mounted) {
         busy.value = false;
       }

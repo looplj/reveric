@@ -21,10 +21,32 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/providers/production_audio.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/services/production/audio_generate_orchestrator.dart';
+import '../../../shared/services/production/audio_service.dart';
 import '../../../shared/theme/theme.dart';
 import 'popover.dart';
 import 'support.dart';
 import 'task_status.dart';
+
+Future<void> submitProductionAudio(
+  BuildContext context,
+  ProductionCanvasService service,
+  AudioTaskService jobs,
+  CanvasNode node,
+) async {
+  final preview = await ProductionAudioGenerateOrchestrator().preview(
+    service,
+    node.id,
+  );
+  if (!context.mounted) {
+    return;
+  }
+  await jobs.submit(
+    novelId: preview.novelId,
+    sourceType: preview.sourceType,
+    sourceId: preview.sourceId,
+    request: preview.request,
+  );
+}
 
 class ProductionAudioSubmit extends HookConsumerWidget {
   const ProductionAudioSubmit({
@@ -95,17 +117,7 @@ class ProductionAudioSubmit extends HookConsumerWidget {
                 if (!await save() || !context.mounted) {
                   return;
                 }
-                final preview = await ProductionAudioGenerateOrchestrator()
-                    .preview(service, node.id);
-                if (!context.mounted) {
-                  return;
-                }
-                await jobs.submit(
-                  novelId: preview.novelId,
-                  sourceType: preview.sourceType,
-                  sourceId: preview.sourceId,
-                  request: preview.request,
-                );
+                await submitProductionAudio(context, service, jobs, node);
               } finally {
                 if (context.mounted) {
                   preparing.value = false;

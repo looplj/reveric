@@ -1,4 +1,4 @@
-// 职责: 将同一制作画布的节点按内容顺序与类型平铺筛选，并点击定位原节点。
+// 职责: 平铺筛选制作节点，展示生成状态并提供生成与定位入口。
 // 关联文件:
 //   lib/desktop/features/production/region.dart
 //   lib/desktop/features/production/node_card.dart
@@ -14,13 +14,21 @@
 //   .agents/rules/design-system.md
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/components/reveric_filter_chip.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/providers/production_audio.dart';
+import '../../../shared/providers/production_images.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
+import 'audio_submit.dart';
+import 'composer.dart';
+import 'grid_generate_button.dart';
+import 'image_submit.dart';
 import 'node_card.dart';
+import 'support.dart';
 import 'task_status.dart';
 
 String productionGridKind(CanvasNode node, ProductionClipRow? clip) =>
@@ -82,7 +90,7 @@ List<CanvasNode> sortProductionGrid(
     });
 }
 
-class ProductionNodeGrid extends HookWidget {
+class ProductionNodeGrid extends HookConsumerWidget {
   const ProductionNodeGrid({
     super.key,
     required this.service,
@@ -97,7 +105,38 @@ class ProductionNodeGrid extends HookWidget {
   final ValueChanged<CanvasNode> onOpen;
   final ProductionTaskActions? taskActions;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final submitting = useValueNotifier(<String>{});
+    Future<void> generate(CanvasNode node, String clipId) async {
+      if (submitting.value.contains(clipId)) {
+        return;
+      }
+      submitting.value = {...submitting.value, clipId};
+      try {
+        await productionRun(context, () {
+          return switch (node.type) {
+            canvasNodeTypeImage => submitProductionImage(
+              context,
+              service,
+              ref.read(imageTaskServiceProvider),
+              node,
+            ),
+            canvasNodeTypeAudio => submitProductionAudio(
+              context,
+              service,
+              ref.read(audioTaskServiceProvider),
+              node,
+            ),
+            _ => submitProductionVideo(context, ref, service, node),
+          };
+        });
+      } finally {
+        if (context.mounted) {
+          submitting.value = {...submitting.value}..remove(clipId);
+        }
+      }
+    }
+
     final nodes = useStream(
       useMemoized(() => service.db.canvasDao.watchNodesByCanvas(canvasId), [
         service,
@@ -271,6 +310,17 @@ class ProductionNodeGrid extends HookWidget {
                                         Text('$uses', style: typo.uiTiny),
                                       ],
                                     ),
+                                  // 生成入口贴着任务状态，标题保留整行宽度。
+                                  if (node.isGenerationNode &&
+                                      clip != null) ...[
+                                    const SizedBox(width: RevericSpacing.sm),
+                                    ProductionGridGenerateButton(
+                                      service: service,
+                                      clip: clip,
+                                      submitting: submitting,
+                                      onPressed: () => generate(node, clip.id),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ],
