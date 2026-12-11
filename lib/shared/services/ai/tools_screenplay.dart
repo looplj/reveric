@@ -435,15 +435,11 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
             seasonId: season.id!,
             title: fields['title'] as String? ?? '',
           );
-          final episode = (await _contentService.database.screenplayDao
-              .getEpisode(id))!;
           return {
             'ok': true,
             'created': true,
             'id': id,
             'path': 'episodes/$id',
-            'editing_id': episode.editingId,
-            'editing_revision': 0,
           };
         case 'scenes':
           return await _createScene(root.id, fields);
@@ -1465,7 +1461,6 @@ Map<String, dynamic> _episodeJson(
 }) => {
   'id': row.id,
   'season_id': row.seasonId,
-  'editing_id': row.editingId,
   'episode_number': row.episodeNumber,
   'title': row.title,
   if (includeOutline) 'outline': row.outline,

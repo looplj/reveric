@@ -6,7 +6,7 @@
 //   test/helpers/backup_fixture.dart
 import 'dart:io';
 import 'package:drift/native.dart';
-import 'package:reveric/shared/services/production/editing_orchestrator.dart';
+import 'package:reveric/shared/models/editing/document.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -22,17 +22,11 @@ import 'commands_test.dart' show fixture;
 
 void main() {
   test(
-    'episode edits survive reopening and revision compare rejects stale writes',
+    'editing projects survive reopening and revision compare rejects stale writes',
     () async {
       final dir = await Directory.systemTemp.createTemp('editing-persistence-');
       final file = File('${dir.path}/content.sqlite');
       var db = NovelContentDatabase.forTest(NativeDatabase(file));
-      await db.customStatement(
-        "INSERT INTO screenplays(id,created_at,updated_at) VALUES('script',100,200)",
-      );
-      await db.customStatement(
-        "INSERT INTO screenplay_episodes(id,screenplay_id,season_id,episode_number,title,created_at,updated_at) VALUES('episode','script','season',1,'Original',100,200)",
-      );
       final app = AppDatabase.forTest(NativeDatabase.memory());
       final library = MediaLibraryService(
         app,
@@ -41,16 +35,11 @@ void main() {
       );
       try {
         final service = EditingService(db, library);
-        final initial = await EpisodeEditingOrchestrator().ensureEpisodeEditing(
-          db,
-          'episode',
-        );
-        final editingId = initial.editing.id;
-        expect(initial.editing.document.clips, isEmpty);
-        expect(initial.editing.revision, 0);
-        expect(
-          (await db.screenplayDao.getEpisode('episode'))!.title,
+        const editingId = 'editing';
+        await db.editingDao.create(
+          editingId,
           'Original',
+          EditingDocument.empty('16:9'),
         );
         expect(await service.save(editingId, fixture(), 0), 1);
         await expectLater(

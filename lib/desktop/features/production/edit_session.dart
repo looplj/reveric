@@ -32,13 +32,11 @@ class ProductionSceneActions {
   const ProductionSceneActions({
     this.ask,
     required this.openDirector,
-    this.openEditing,
     this.uploadScript,
     this.attachReference,
   });
   final void Function(String prompt)? ask;
   final ScreenplayDirectorOpen openDirector;
-  final void Function()? openEditing;
   final Future<void> Function()? uploadScript;
   final ValueChanged<AiContextReference>? attachReference;
 }

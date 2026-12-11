@@ -25,7 +25,6 @@ import 'package:path/path.dart' as p;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
 import '../../../shared/database/app_database.dart'
     show AssetRow, GenerationTaskStatus, Novel;
@@ -72,7 +71,7 @@ import 'board.dart';
 import 'drop_orchestrator.dart';
 import 'history_region.dart';
 import 'history_actions.dart';
-import '../editing/shell.dart';
+import '../editing/canvas_shell.dart';
 import 'canvas_controls.dart';
 import 'canvas_empty.dart';
 import 'text_composer.dart';
@@ -80,7 +79,6 @@ import 'text_node.dart';
 import '../../../shared/models/content_kind.dart';
 import 'subject_picker.dart';
 import 'node_bar.dart';
-import 'depth_dialog.dart';
 import 'node_card.dart' show productionAspect, productionNodeSize;
 import 'composer.dart';
 import 'edit_session.dart';
@@ -196,37 +194,29 @@ class ProductionRegion extends HookConsumerWidget {
           );
         }
 
-        return EditingShell(
+        return ScreenplayDirectorShell(
+          key: ValueKey(episodeId),
           novelId: novel.id,
-          identity: (
-            path: novel.contentDatabasePath!,
-            episodeId: workspace.episodeId!,
-          ),
+          databasePath: path,
+          recognize: ask == null ? null : recognize,
+          navigationTarget: (episodeId, workspace.sceneId, selectedClipId),
           registerFlush: (flush) => flushRef.value(flush),
-          builder: (openEditing, registerEditing) => ScreenplayDirectorShell(
-            novelId: novel.id,
-            databasePath: novel.contentDatabasePath!,
-            recognize: ask == null ? null : recognize,
-            navigationTarget: (
-              workspace.episodeId,
-              workspace.sceneId,
-              selectedClipId,
-            ),
-            registerFlush: registerEditing,
-            builder: (open, register) => ProductionHistoryRegion(
-              key: ValueKey(workspace.episodeId),
+          builder: (open, register) => ProductionHistoryRegion(
+            novel: novel,
+            episodeId: episodeId,
+            child: CanvasEditingShell(
               novel: novel,
-              episodeId: workspace.episodeId!,
-              child: ProductionTextAsk(
+              episodeId: episodeId,
+              registerFlush: register,
+              builder: (registerCanvas) => ProductionTextAsk(
                 ask: ask == null
                     ? null
                     : (prompt, {model, effort}) =>
                           ask(prompt, send: true, model: model, effort: effort),
                 child: ProductionCanvasRegion(
-                  key: ValueKey(workspace.episodeId),
                   novel: novel,
-                  episodeId: workspace.episodeId!,
-                  registerFlush: register,
+                  episodeId: episodeId,
+                  registerFlush: registerCanvas,
                   selectedClipId: selectedClipId,
                   sceneActions: ProductionSceneActions(
                     ask: ask,
@@ -234,7 +224,6 @@ class ProductionRegion extends HookConsumerWidget {
                         ? null
                         : (reference) => ask('', references: [reference]),
                     openDirector: open,
-                    openEditing: openEditing,
                   ),
                 ),
               ),
@@ -1175,23 +1164,9 @@ class ProductionCanvasRegion extends HookConsumerWidget {
         onChanged: (next) => run(() => switchView(next)),
       ),
       trailing: [
-        if (Platform.isMacOS || Platform.isWindows)
-          const DepthTaskStatusButton(),
         Flexible(child: ProductionScreenplayStyle(service: service)),
         const _TopSeparator(),
         ProductionSpecChip(path: path, episodeId: episodeId),
-        const _TopSeparator(),
-        RevericIconButton(
-          icon: RevericIcons.scissors_outlined,
-          tooltip: context.t(LocaleKeys.editingTitle),
-          onPressed: busy.value
-              ? null
-              : () => run(() async {
-                  if (await session.close()) {
-                    sceneActions.openEditing?.call();
-                  }
-                }),
-        ),
       ],
     );
 

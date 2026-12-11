@@ -17372,17 +17372,6 @@ class $ScreenplayEpisodesTable extends ScreenplayEpisodes
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _editingIdMeta = const VerificationMeta(
-    'editingId',
-  );
-  @override
-  late final GeneratedColumn<String> editingId = GeneratedColumn<String>(
-    'editing_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _episodeNumberMeta = const VerificationMeta(
     'episodeNumber',
   );
@@ -17459,7 +17448,6 @@ class $ScreenplayEpisodesTable extends ScreenplayEpisodes
     screenplayId,
     seasonId,
     canvasId,
-    editingId,
     episodeNumber,
     title,
     outline,
@@ -17507,12 +17495,6 @@ class $ScreenplayEpisodesTable extends ScreenplayEpisodes
       context.handle(
         _canvasIdMeta,
         canvasId.isAcceptableOrUnknown(data['canvas_id']!, _canvasIdMeta),
-      );
-    }
-    if (data.containsKey('editing_id')) {
-      context.handle(
-        _editingIdMeta,
-        editingId.isAcceptableOrUnknown(data['editing_id']!, _editingIdMeta),
       );
     }
     if (data.containsKey('episode_number')) {
@@ -17581,10 +17563,6 @@ class $ScreenplayEpisodesTable extends ScreenplayEpisodes
         DriftSqlType.string,
         data['${effectivePrefix}canvas_id'],
       ),
-      editingId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}editing_id'],
-      ),
       episodeNumber: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}episode_number'],
@@ -17624,7 +17602,6 @@ class ScreenplayEpisodeRow extends DataClass
   final String screenplayId;
   final String seasonId;
   final String? canvasId;
-  final String? editingId;
   final int episodeNumber;
   final String title;
 
@@ -17639,7 +17616,6 @@ class ScreenplayEpisodeRow extends DataClass
     required this.screenplayId,
     required this.seasonId,
     this.canvasId,
-    this.editingId,
     required this.episodeNumber,
     required this.title,
     required this.outline,
@@ -17655,9 +17631,6 @@ class ScreenplayEpisodeRow extends DataClass
     map['season_id'] = Variable<String>(seasonId);
     if (!nullToAbsent || canvasId != null) {
       map['canvas_id'] = Variable<String>(canvasId);
-    }
-    if (!nullToAbsent || editingId != null) {
-      map['editing_id'] = Variable<String>(editingId);
     }
     map['episode_number'] = Variable<int>(episodeNumber);
     map['title'] = Variable<String>(title);
@@ -17676,9 +17649,6 @@ class ScreenplayEpisodeRow extends DataClass
       canvasId: canvasId == null && nullToAbsent
           ? const Value.absent()
           : Value(canvasId),
-      editingId: editingId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(editingId),
       episodeNumber: Value(episodeNumber),
       title: Value(title),
       outline: Value(outline),
@@ -17698,7 +17668,6 @@ class ScreenplayEpisodeRow extends DataClass
       screenplayId: serializer.fromJson<String>(json['screenplayId']),
       seasonId: serializer.fromJson<String>(json['seasonId']),
       canvasId: serializer.fromJson<String?>(json['canvasId']),
-      editingId: serializer.fromJson<String?>(json['editingId']),
       episodeNumber: serializer.fromJson<int>(json['episodeNumber']),
       title: serializer.fromJson<String>(json['title']),
       outline: serializer.fromJson<String>(json['outline']),
@@ -17715,7 +17684,6 @@ class ScreenplayEpisodeRow extends DataClass
       'screenplayId': serializer.toJson<String>(screenplayId),
       'seasonId': serializer.toJson<String>(seasonId),
       'canvasId': serializer.toJson<String?>(canvasId),
-      'editingId': serializer.toJson<String?>(editingId),
       'episodeNumber': serializer.toJson<int>(episodeNumber),
       'title': serializer.toJson<String>(title),
       'outline': serializer.toJson<String>(outline),
@@ -17730,7 +17698,6 @@ class ScreenplayEpisodeRow extends DataClass
     String? screenplayId,
     String? seasonId,
     Value<String?> canvasId = const Value.absent(),
-    Value<String?> editingId = const Value.absent(),
     int? episodeNumber,
     String? title,
     String? outline,
@@ -17742,7 +17709,6 @@ class ScreenplayEpisodeRow extends DataClass
     screenplayId: screenplayId ?? this.screenplayId,
     seasonId: seasonId ?? this.seasonId,
     canvasId: canvasId.present ? canvasId.value : this.canvasId,
-    editingId: editingId.present ? editingId.value : this.editingId,
     episodeNumber: episodeNumber ?? this.episodeNumber,
     title: title ?? this.title,
     outline: outline ?? this.outline,
@@ -17758,7 +17724,6 @@ class ScreenplayEpisodeRow extends DataClass
           : this.screenplayId,
       seasonId: data.seasonId.present ? data.seasonId.value : this.seasonId,
       canvasId: data.canvasId.present ? data.canvasId.value : this.canvasId,
-      editingId: data.editingId.present ? data.editingId.value : this.editingId,
       episodeNumber: data.episodeNumber.present
           ? data.episodeNumber.value
           : this.episodeNumber,
@@ -17777,7 +17742,6 @@ class ScreenplayEpisodeRow extends DataClass
           ..write('screenplayId: $screenplayId, ')
           ..write('seasonId: $seasonId, ')
           ..write('canvasId: $canvasId, ')
-          ..write('editingId: $editingId, ')
           ..write('episodeNumber: $episodeNumber, ')
           ..write('title: $title, ')
           ..write('outline: $outline, ')
@@ -17794,7 +17758,6 @@ class ScreenplayEpisodeRow extends DataClass
     screenplayId,
     seasonId,
     canvasId,
-    editingId,
     episodeNumber,
     title,
     outline,
@@ -17810,7 +17773,6 @@ class ScreenplayEpisodeRow extends DataClass
           other.screenplayId == this.screenplayId &&
           other.seasonId == this.seasonId &&
           other.canvasId == this.canvasId &&
-          other.editingId == this.editingId &&
           other.episodeNumber == this.episodeNumber &&
           other.title == this.title &&
           other.outline == this.outline &&
@@ -17825,7 +17787,6 @@ class ScreenplayEpisodesCompanion
   final Value<String> screenplayId;
   final Value<String> seasonId;
   final Value<String?> canvasId;
-  final Value<String?> editingId;
   final Value<int> episodeNumber;
   final Value<String> title;
   final Value<String> outline;
@@ -17838,7 +17799,6 @@ class ScreenplayEpisodesCompanion
     this.screenplayId = const Value.absent(),
     this.seasonId = const Value.absent(),
     this.canvasId = const Value.absent(),
-    this.editingId = const Value.absent(),
     this.episodeNumber = const Value.absent(),
     this.title = const Value.absent(),
     this.outline = const Value.absent(),
@@ -17852,7 +17812,6 @@ class ScreenplayEpisodesCompanion
     required String screenplayId,
     required String seasonId,
     this.canvasId = const Value.absent(),
-    this.editingId = const Value.absent(),
     required int episodeNumber,
     this.title = const Value.absent(),
     this.outline = const Value.absent(),
@@ -17869,7 +17828,6 @@ class ScreenplayEpisodesCompanion
     Expression<String>? screenplayId,
     Expression<String>? seasonId,
     Expression<String>? canvasId,
-    Expression<String>? editingId,
     Expression<int>? episodeNumber,
     Expression<String>? title,
     Expression<String>? outline,
@@ -17883,7 +17841,6 @@ class ScreenplayEpisodesCompanion
       if (screenplayId != null) 'screenplay_id': screenplayId,
       if (seasonId != null) 'season_id': seasonId,
       if (canvasId != null) 'canvas_id': canvasId,
-      if (editingId != null) 'editing_id': editingId,
       if (episodeNumber != null) 'episode_number': episodeNumber,
       if (title != null) 'title': title,
       if (outline != null) 'outline': outline,
@@ -17899,7 +17856,6 @@ class ScreenplayEpisodesCompanion
     Value<String>? screenplayId,
     Value<String>? seasonId,
     Value<String?>? canvasId,
-    Value<String?>? editingId,
     Value<int>? episodeNumber,
     Value<String>? title,
     Value<String>? outline,
@@ -17913,7 +17869,6 @@ class ScreenplayEpisodesCompanion
       screenplayId: screenplayId ?? this.screenplayId,
       seasonId: seasonId ?? this.seasonId,
       canvasId: canvasId ?? this.canvasId,
-      editingId: editingId ?? this.editingId,
       episodeNumber: episodeNumber ?? this.episodeNumber,
       title: title ?? this.title,
       outline: outline ?? this.outline,
@@ -17938,9 +17893,6 @@ class ScreenplayEpisodesCompanion
     }
     if (canvasId.present) {
       map['canvas_id'] = Variable<String>(canvasId.value);
-    }
-    if (editingId.present) {
-      map['editing_id'] = Variable<String>(editingId.value);
     }
     if (episodeNumber.present) {
       map['episode_number'] = Variable<int>(episodeNumber.value);
@@ -17973,7 +17925,6 @@ class ScreenplayEpisodesCompanion
           ..write('screenplayId: $screenplayId, ')
           ..write('seasonId: $seasonId, ')
           ..write('canvasId: $canvasId, ')
-          ..write('editingId: $editingId, ')
           ..write('episodeNumber: $episodeNumber, ')
           ..write('title: $title, ')
           ..write('outline: $outline, ')
@@ -32541,7 +32492,6 @@ typedef $$ScreenplayEpisodesTableCreateCompanionBuilder =
       required String screenplayId,
       required String seasonId,
       Value<String?> canvasId,
-      Value<String?> editingId,
       required int episodeNumber,
       Value<String> title,
       Value<String> outline,
@@ -32556,7 +32506,6 @@ typedef $$ScreenplayEpisodesTableUpdateCompanionBuilder =
       Value<String> screenplayId,
       Value<String> seasonId,
       Value<String?> canvasId,
-      Value<String?> editingId,
       Value<int> episodeNumber,
       Value<String> title,
       Value<String> outline,
@@ -32592,11 +32541,6 @@ class $$ScreenplayEpisodesTableFilterComposer
 
   ColumnFilters<String> get canvasId => $composableBuilder(
     column: $table.canvasId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get editingId => $composableBuilder(
-    column: $table.editingId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -32660,11 +32604,6 @@ class $$ScreenplayEpisodesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get editingId => $composableBuilder(
-    column: $table.editingId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<int> get episodeNumber => $composableBuilder(
     column: $table.episodeNumber,
     builder: (column) => ColumnOrderings(column),
@@ -32718,9 +32657,6 @@ class $$ScreenplayEpisodesTableAnnotationComposer
 
   GeneratedColumn<String> get canvasId =>
       $composableBuilder(column: $table.canvasId, builder: (column) => column);
-
-  GeneratedColumn<String> get editingId =>
-      $composableBuilder(column: $table.editingId, builder: (column) => column);
 
   GeneratedColumn<int> get episodeNumber => $composableBuilder(
     column: $table.episodeNumber,
@@ -32787,7 +32723,6 @@ class $$ScreenplayEpisodesTableTableManager
                 Value<String> screenplayId = const Value.absent(),
                 Value<String> seasonId = const Value.absent(),
                 Value<String?> canvasId = const Value.absent(),
-                Value<String?> editingId = const Value.absent(),
                 Value<int> episodeNumber = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String> outline = const Value.absent(),
@@ -32800,7 +32735,6 @@ class $$ScreenplayEpisodesTableTableManager
                 screenplayId: screenplayId,
                 seasonId: seasonId,
                 canvasId: canvasId,
-                editingId: editingId,
                 episodeNumber: episodeNumber,
                 title: title,
                 outline: outline,
@@ -32815,7 +32749,6 @@ class $$ScreenplayEpisodesTableTableManager
                 required String screenplayId,
                 required String seasonId,
                 Value<String?> canvasId = const Value.absent(),
-                Value<String?> editingId = const Value.absent(),
                 required int episodeNumber,
                 Value<String> title = const Value.absent(),
                 Value<String> outline = const Value.absent(),
@@ -32828,7 +32761,6 @@ class $$ScreenplayEpisodesTableTableManager
                 screenplayId: screenplayId,
                 seasonId: seasonId,
                 canvasId: canvasId,
-                editingId: editingId,
                 episodeNumber: episodeNumber,
                 title: title,
                 outline: outline,

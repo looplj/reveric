@@ -16,7 +16,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_dialog.dart';
-import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
@@ -35,24 +34,6 @@ Future<void> showDepthDialog(
   context: context,
   builder: (_) => _DepthDialog(novelId: novelId, nodeId: nodeId),
 );
-
-class DepthTaskStatusButton extends ConsumerWidget {
-  const DepthTaskStatusButton({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.watch(depthTaskProvider);
-    return ValueListenableBuilder(
-      valueListenable: controller.state,
-      builder: (context, task, _) => RevericIconButton(
-        icon: RevericIcons.layers_outlined,
-        tooltip: task == null
-            ? context.t(LocaleKeys.productionDepthCapture)
-            : '${context.t(LocaleKeys.productionDepthCapture)} · ${context.t('screenplay.production.depth.stage.${task.stage.name}')}',
-        onPressed: () => showDepthDialog(context),
-      ),
-    );
-  }
-}
 
 class _DepthDialog extends HookConsumerWidget {
   const _DepthDialog({this.novelId, this.nodeId});

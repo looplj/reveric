@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/models/editing/document.dart
-//   lib/shared/services/production/editing_orchestrator.dart
+//   lib/shared/services/production/canvas_service.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 import 'package:drift/drift.dart';

@@ -337,14 +337,8 @@ class _EditingWorkspace extends HookWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     RevericIconButton(
-                      icon: host.isCanvasEditing
-                          ? RevericIcons.arrow_back
-                          : RevericIcons.close,
-                      tooltip: context.t(
-                        host.isCanvasEditing
-                            ? LocaleKeys.productionBackToCanvas
-                            : LocaleKeys.commonClose,
-                      ),
+                      icon: RevericIcons.arrow_back,
+                      tooltip: context.t(LocaleKeys.productionBackToCanvas),
                       onPressed: () => editingRun(context, close),
                     ),
                     const SizedBox(width: RevericSpacing.sm),

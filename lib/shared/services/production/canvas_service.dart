@@ -407,9 +407,6 @@ class ProductionCanvasService {
     const [],
     () => write(canvasId, () async {
       await requireCanvas(canvasId);
-      if (!await shots.isCanvasWork) {
-        throw const StoryboardException('invalid_config');
-      }
       final editingId = const Uuid().v4();
       final settings = await shots.requireSettings();
       await db.editingDao.create(
@@ -432,9 +429,7 @@ class ProductionCanvasService {
   /// 打开剪辑必须从当前作品的有效节点进入；失效记录仍可通过普通 removeNode 删除。
   Future<VideoEditingRow> requireEditingNode(String nodeId) async {
     final node = await requireNode(nodeId);
-    if (!await shots.isCanvasWork ||
-        node.type != canvasNodeTypeEditing ||
-        node.editingId == null) {
+    if (node.type != canvasNodeTypeEditing || node.editingId == null) {
       throw const StoryboardException('invalid_reference');
     }
     return await db.editingDao.get(node.editingId!) ??

@@ -672,18 +672,7 @@ void main() {
           'fields': {'season_id': season['id'], 'title': '新集'},
         },
       );
-      expect(episode['editing_id'], isA<String>());
-      expect(episode['editing_revision'], 0);
-      final editing = (await database.editingDao.get(
-        episode['editing_id'] as String,
-      ))!;
-      expect(editing.title, '新集');
-      expect(editing.document.clips, isEmpty);
-      final editingRef = await tools.executeTool(
-        name: 'Read',
-        input: {'path': '${episode['path']}/editing_id'},
-      );
-      expect(editingRef['value'], editing.id);
+      expect(await database.editingDao.list(), isEmpty);
       final characterId = await contentService.createCharacterProfile(
         defaultName: '林岚',
       );

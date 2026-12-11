@@ -3092,10 +3092,6 @@ const _resourceDefinitions = <String, _ResourceDefinition>{
         value: _ValueSchema(_ValueType.string, referenceTarget: 'self'),
         read: _FieldRead(listing: true),
       ),
-      'editing_id': _ResourceField(
-        value: _ValueSchema(_ValueType.string, nullable: true),
-        read: _FieldRead(listing: true, path: true),
-      ),
       'season_id': _ResourceField(
         value: _ValueSchema(_ValueType.string, referenceTarget: 'seasons'),
         read: _FieldRead(listing: true),

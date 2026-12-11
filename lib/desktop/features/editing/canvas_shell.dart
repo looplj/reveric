@@ -1,4 +1,4 @@
-// 职责: 在独立画布和指定剪辑工程间整窗切换，校验节点归属并统一离开保存。
+// 职责: 在制作画布和指定剪辑工程间整窗切换，校验节点归属并统一离开保存。
 // 关联文件:
 //   lib/desktop/features/editing/region.dart
 //   lib/desktop/features/production/history_region.dart
@@ -17,10 +17,12 @@ class CanvasEditingShell extends HookWidget {
   const CanvasEditingShell({
     super.key,
     required this.novel,
+    this.episodeId,
     required this.registerFlush,
     required this.builder,
   });
   final Novel novel;
+  final String? episodeId;
   final ValueChanged<Future<void> Function()?> registerFlush;
   final Widget Function(ValueChanged<Future<void> Function()?> register)
   builder;
@@ -78,7 +80,10 @@ class CanvasEditingShell extends HookWidget {
             EditingRegion(
               key: ValueKey((novel.id, id)),
               novelId: novel.id,
-              identity: (path: novel.contentDatabasePath!, episodeId: null),
+              identity: (
+                path: novel.contentDatabasePath!,
+                episodeId: episodeId,
+              ),
               editingId: id,
               onClose: () {
                 editingId.value = null;

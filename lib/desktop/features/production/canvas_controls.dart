@@ -196,13 +196,13 @@ class _ProductionAddDockState extends State<ProductionAddDock> {
           ProductionAddKind.compendium,
         }.contains(item.$1),
       );
-      items.add((
-        ProductionAddKind.editing,
-        RevericIcons.scissors_outlined,
-        LocaleKeys.editingTitle,
-        LocaleKeys.productionAddEditingHint,
-      ));
     }
+    items.add((
+      ProductionAddKind.editing,
+      RevericIcons.scissors_outlined,
+      LocaleKeys.editingTitle,
+      LocaleKeys.productionAddEditingHint,
+    ));
     setState(() => _open = true);
     await showRevericContextMenu(
       context: context,

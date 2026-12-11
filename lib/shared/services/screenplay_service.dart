@@ -25,7 +25,6 @@ import '../utils/short_entity_id_allocator.dart';
 import 'entity_relations_service.dart';
 import 'novel_write.dart';
 import 'screenplay_metrics.dart';
-import 'production/editing_orchestrator.dart';
 
 final _log = AppLogger.forModule('ScreenplayService');
 
@@ -176,10 +175,6 @@ class ScreenplayService {
                 ),
               ),
         );
-        await EpisodeEditingOrchestrator().ensureEpisodeEditing(
-          _database,
-          episodeId,
-        );
         return CreatedSeason(seasonId: seasonId, episodeId: episodeId);
       });
     });
@@ -235,10 +230,6 @@ class ScreenplayService {
                   updatedAt: Value(now),
                 ),
               ),
-        );
-        await EpisodeEditingOrchestrator().ensureEpisodeEditing(
-          _database,
-          episodeId,
         );
         return CreatedSeason(seasonId: seasonId, episodeId: episodeId);
       });
@@ -351,7 +342,6 @@ class ScreenplayService {
                 ),
               ),
         );
-        await EpisodeEditingOrchestrator().ensureEpisodeEditing(_database, id);
         return id;
       });
     });

@@ -50,8 +50,10 @@ class EditingService {
     final work = workId == null
         ? null
         : await library.database.novelDao.get(workId);
-    if (work == null || work.contentKind != contentKindCanvas) {
-      throw StateError('Canvas editing requires a canvas work');
+    if (work == null ||
+        (work.contentKind != contentKindCanvas &&
+            work.contentKind != contentKindScreenplay)) {
+      throw StateError('Editing requires a production work');
     }
     await read(editingId);
     final node =
@@ -68,6 +70,22 @@ class EditingService {
         : await database.canvasDao.getCanvasById(node.canvasId);
     if (canvas == null || canvas.kind != canvasKindProduction) {
       throw StateError('Editing canvas node is missing');
+    }
+    if (work.contentKind == contentKindScreenplay) {
+      final episode =
+          await (database.select(database.screenplayEpisodes)..where(
+                (t) =>
+                    t.canvasId.equals(canvas.id) &
+                    t.deletedAt.equals(notDeletedSentinel),
+              ))
+              .getSingleOrNull();
+      if (episode == null) {
+        throw StateError('Editing canvas does not belong to an episode');
+      }
+      await StoryboardService(
+        database,
+        contentKind: work.contentKind,
+      ).requireEpisode(episode.id);
     }
     return canvas.id;
   }

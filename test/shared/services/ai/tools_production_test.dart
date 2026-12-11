@@ -637,10 +637,7 @@ void main() {
     ok(await director('read', {'staging_id': stored.stagingId}));
   });
 
-  test('screenplay adds text content while rejecting editing nodes', () async {
-    final existingProjects = (await db.editingDao.list())
-        .map((row) => row.id)
-        .toList();
+  test('screenplay supports text and independent editing nodes', () async {
     final text = await call('Create', '$canvasPath/nodes', {
       'type': 'text',
       'title': 'Notes',
@@ -675,11 +672,17 @@ void main() {
       (await call('Read', '$canvasPath/nodes/${text['id']}/content'))['value'],
       'Edited in screenplay',
     );
-    expect(
-      (await call('Create', '$canvasPath/nodes', {'type': 'editing'}))['error'],
-      isNotNull,
-    );
-    expect((await db.editingDao.list()).map((row) => row.id), existingProjects);
+    final editing = await call('Create', '$canvasPath/nodes', {
+      'type': 'editing',
+      'title': 'Episode cut',
+    });
+    ok(editing);
+    expect(editing['ref_type'], canvasNodeRefTypeEditing);
+    final project = await db.editingDao.get(editing['ref_id'] as String);
+    expect(project?.title, 'Episode cut');
+    expect(project?.document.clips, isEmpty);
+    final saved = await call('Read', editing['path'] as String);
+    expect(saved['ref_id'], project?.id);
   });
 
   test(

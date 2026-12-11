@@ -8,7 +8,6 @@ import 'dart:async';
 import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
-import 'package:uuid/uuid.dart';
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../logger/app_logger.dart';
 import '../../../database/novel_content_database.dart';
@@ -28,7 +27,7 @@ import 'frames.dart';
 import '../../production/contact_sheet.dart';
 import '../../production/editing_output_orchestrator.dart';
 import '../../storyboard/service.dart' show StoryboardException;
-import 'nodes.dart' show outputSummary;
+import 'nodes.dart' show outputSummary, productionNodePath;
 
 final _log = AppLogger.forModule('EditingPreview');
 
@@ -63,6 +62,11 @@ class EditingToolHost {
       );
     } on TypeError {
       throw const FormatException('Editing parameter has an invalid type.');
+    } on StoryboardException catch (error) {
+      throw ToolOperationException(
+        error.code == 'source_missing' ? 'not_found' : 'failed_precondition',
+        error.reason,
+      );
     } on StateError catch (error) {
       throw ToolOperationException('failed_precondition', error.message);
     } on RangeError {
@@ -133,29 +137,33 @@ class EditingToolHost {
       };
     }
     if (action == 'create') {
-      keys(options, {'title', 'ratio'});
+      keys(options, {'title', 'ratio', 'episode_id'});
+      final title = text(options, 'title');
       final doc = EditingDocument.empty(text(options, 'ratio'));
       final canvasWork = await canvas.shots.isCanvasWork;
-      final String id;
-      String? nodeId;
+      final String episodeId;
       if (canvasWork) {
-        final node = await canvas.addEditing(
-          (await canvas.ensureCanvas('')).id,
-          title: text(options, 'title'),
-          ratio: doc.ratio,
-        );
-        id = node.editingId!;
-        nodeId = node.id;
+        if (options.containsKey('episode_id')) {
+          throw const FormatException(
+            'Standalone canvas works have no episode_id.',
+          );
+        }
+        episodeId = '';
       } else {
-        id = const Uuid().v4();
-        await canvas.db.editingDao.create(id, text(options, 'title'), doc);
+        episodeId = text(options, 'episode_id');
       }
+      final node = await canvas.addEditing(
+        (await canvas.ensureCanvas(episodeId)).id,
+        title: title,
+        ratio: doc.ratio,
+      );
+      final id = node.editingId!;
       return {
         'ok': true,
         'id': id,
         'editing_id': id,
-        'node_id': ?nodeId,
-        if (nodeId != null) 'node_path': '/production/canvas/nodes/$nodeId',
+        'node_id': node.id,
+        'node_path': productionNodePath(episodeId, node.id),
         'revision': (await canvas.db.editingDao.get(id))!.revision,
         'document': doc.toJson(),
       };
@@ -192,21 +200,18 @@ class EditingToolHost {
       _ => {'editing_id', 'expected_revision'},
     });
     final id = text(options, 'editing_id');
-    final canvasWork = await canvas.shots.isCanvasWork;
-    if (action == 'export' && !canvasWork) {
-      throw const ToolOperationException(
-        'failed_precondition',
-        'Export as a video node requires an editing project on a canvas work.',
-      );
-    }
-    final canvasId = canvasWork ? await service.canvasForEditing(id) : null;
-
     if (await canvas.db.editingDao.get(id) == null) {
       throw const ToolOperationException(
         'not_found',
         'Editing project not found.',
       );
     }
+    final canvasId =
+        action == 'export' ||
+            action == 'duplicate' ||
+            await canvas.shots.isCanvasWork
+        ? await service.canvasForEditing(id)
+        : null;
     final session = sessions.get(service, id);
     final release = session.retain();
     try {
@@ -290,43 +295,34 @@ class EditingToolHost {
         final nextTitle = options.containsKey('title')
             ? text(options, 'title')
             : (baseTitle.isEmpty ? 'Editing Copy' : '$baseTitle Copy');
-        final String newId;
-        String? nodeId;
-        if (canvasWork) {
-          final sourceNode =
-              await (canvas.db.select(canvas.db.canvasNodes)..where(
-                    (t) =>
-                        t.canvasId.equals(canvasId!) &
-                        t.type.equals(canvasNodeTypeEditing) &
-                        t.refType.equals(canvasNodeRefTypeEditing) &
-                        t.refId.equals(id) &
-                        t.deletedAt.equals(notDeletedSentinel),
-                  ))
-                  .getSingleOrNull();
-          final node = await canvas.addEditing(
-            canvasId!,
-            title: nextTitle,
-            ratio: copyDoc.ratio,
-            document: copyDoc,
-            x: sourceNode?.x ?? 360,
-            y: sourceNode == null
-                ? 80
-                : sourceNode.y + (sourceNode.height ?? 220) + 40,
-          );
-          newId = node.editingId!;
-          nodeId = node.id;
-        } else {
-          newId = const Uuid().v4();
-          await canvas.db.editingDao.create(newId, nextTitle, copyDoc);
-        }
+        final sourceNode =
+            await (canvas.db.select(canvas.db.canvasNodes)..where(
+                  (t) =>
+                      t.canvasId.equals(canvasId!) &
+                      t.type.equals(canvasNodeTypeEditing) &
+                      t.refType.equals(canvasNodeRefTypeEditing) &
+                      t.refId.equals(id) &
+                      t.deletedAt.equals(notDeletedSentinel),
+                ))
+                .getSingle();
+        final episodeId = await canvas.episodeForCanvas(sourceNode.canvasId);
+        final node = await canvas.addEditing(
+          sourceNode.canvasId,
+          title: nextTitle,
+          ratio: copyDoc.ratio,
+          document: copyDoc,
+          x: sourceNode.x,
+          y: sourceNode.y + (sourceNode.height ?? 220) + 40,
+        );
+        final newId = node.editingId!;
         return {
           'ok': true,
           'id': newId,
           'editing_id': newId,
           'source_editing_id': id,
           'title': nextTitle,
-          'node_id': ?nodeId,
-          if (nodeId != null) 'node_path': '/production/canvas/nodes/$nodeId',
+          'node_id': node.id,
+          'node_path': productionNodePath(episodeId, node.id),
           'revision': (await canvas.db.editingDao.get(newId))!.revision,
           'fps': editingFps,
           'ratio': copyDoc.ratio,
@@ -527,7 +523,11 @@ class EditingToolHost {
                   'ok': true,
                   'editing_id': id,
                   'revision': expected,
-                  'output': await outputSummary(canvas, node, ''),
+                  'output': await outputSummary(
+                    canvas,
+                    node,
+                    await canvas.episodeForCanvas(node.canvasId),
+                  ),
                 };
               }
               final snapshot = await files.copy(

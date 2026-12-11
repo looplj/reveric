@@ -1,7 +1,6 @@
-// 职责: 验证制片工作区打开时补建空剪辑，并在关联失效时显示加载失败。
+// 职责: 验证制作画布按节点切换独立剪辑工程并导入采用素材。
 // 关联文件:
-//   lib/desktop/features/editing/shell.dart
-//   lib/shared/services/production/editing_orchestrator.dart
+//   lib/desktop/features/editing/canvas_shell.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
@@ -13,7 +12,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/editing/shell.dart';
 import 'package:reveric/desktop/features/editing/canvas_shell.dart';
 import 'package:reveric/desktop/features/editing/region.dart';
 import 'package:reveric/desktop/features/editing/timeline.dart';
@@ -45,103 +43,132 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
-  testWidgets(
-    'canvas editing IDs keep independent projects and show canvas adopted videos',
-    (tester) async {
-      tester.view.physicalSize = const Size(1500, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-      final main = app.AppDatabase.forTest(NativeDatabase.memory());
-      await ScreenplayService(db).createCanvasStructure();
-      await main.novelDao.create(
-        id: 'work',
-        title: 'Canvas',
-        description: '',
-        contentKind: contentKindCanvas,
-        contentDatabasePath: db.filePath,
-      );
-      final novel = (await main.novelDao.get('work'))!;
-      final root = Directory.systemTemp.createTempSync('canvas-editing-test-');
-      addTearDown(() => root.delete(recursive: true));
-      const assetPath = 'file_workspaces/work/result.mp4';
-      File('${root.path}/$assetPath')
-        ..createSync(recursive: true)
-        ..writeAsBytesSync([1]);
-      final library = MediaLibraryService(main, _VideoProbe(), root);
-      final service = ProductionCanvasService(
-        StoryboardService(db, contentKind: contentKindCanvas),
-        library,
-        'work',
-      );
-      final canvas = await service.ensureCanvas('');
-      final first = await service.addEditing(canvas.id, title: 'Version A');
-      final second = await service.addEditing(canvas.id, title: 'Version B');
-      final video = await service.shots.createVideo(
-        '',
-        values: {'title': 'Adopted video'},
-      );
-      await service.shots.ensureClipNode(video.id);
-      final pending = await service.shots.createVideo(
-        '',
-        values: {'title': 'Pending video'},
-      );
-      await service.shots.ensureClipNode(pending.id);
-      await main.assetDao.insertAsset(
-        app.AssetsCompanion.insert(
-          id: 'adopted',
-          type: 'video',
-          name: const Value('Result'),
-          path: const Value(assetPath),
-          purpose: 'production_output',
-          content: const Value(VideoAssetContent(mimeType: 'video/mp4')),
-        ),
-      );
-      await (db.update(
-        db.productionClips,
-      )..where((t) => t.id.equals(video.id))).write(
-        const ProductionClipsCompanion(adoptedAssetId: Value('adopted')),
-      );
-      final history = CanvasHistory(service.shots, canvas.id);
-      late Future<void> Function(String) open;
-      Future<void> Function()? flush;
-      try {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              appDatabaseProvider.overrideWithValue(main),
-              novelContentDatabaseProvider(db.filePath).overrideWithValue(db),
-              mediaLibraryServiceProvider.overrideWithValue(library),
-              appBackgroundActiveProvider.overrideWithValue(false),
-            ],
-            child: EasyLocalization(
-              supportedLocales: const [Locale('en')],
-              path: 'assets/translations',
-              assetLoader: const MergingAssetLoader(),
-              startLocale: const Locale('en'),
-              fallbackLocale: const Locale('en'),
-              child: Builder(
-                builder: (context) => MaterialApp(
-                  localizationsDelegates: context.revericLocalizationDelegates,
-                  supportedLocales: context.supportedLocales,
-                  locale: context.locale,
-                  theme: RevericThemeData.reveric.toThemeData(),
-                  home: RevericTheme(
-                    data: RevericThemeData.reveric,
-                    child: Scaffold(
-                      body: ProductionHistoryScope(
-                        service: service,
-                        canvas: canvas,
-                        history: history,
-                        child: CanvasEditingShell(
-                          novel: novel,
-                          registerFlush: (value) => flush = value,
-                          builder: (register) => Builder(
-                            builder: (context) {
-                              open = CanvasEditingScope.maybeOf(context)!.open;
-                              register(() async {});
-                              return const Text('Canvas ready');
-                            },
+  for (final contentKind in [contentKindCanvas, contentKindScreenplay]) {
+    testWidgets(
+      '$contentKind editing nodes keep independent projects and show adopted videos',
+      (tester) async {
+        tester.view.physicalSize = const Size(1500, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+        final main = app.AppDatabase.forTest(NativeDatabase.memory());
+        final screenplays = ScreenplayService(db);
+        final String episodeId;
+        if (contentKind == contentKindCanvas) {
+          await screenplays.createCanvasStructure();
+          episodeId = '';
+        } else {
+          episodeId = (await screenplays.createInitialStructure()).episodeId;
+        }
+        await main.novelDao.create(
+          id: 'work',
+          title: 'Canvas',
+          description: '',
+          contentKind: contentKind,
+          contentDatabasePath: db.filePath,
+        );
+        final novel = (await main.novelDao.get('work'))!;
+        final root = Directory.systemTemp.createTempSync(
+          'canvas-editing-test-',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        const assetPath = 'file_workspaces/work/result.mp4';
+        File('${root.path}/$assetPath')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([1]);
+        final library = MediaLibraryService(main, _VideoProbe(), root);
+        final service = ProductionCanvasService(
+          StoryboardService(db, contentKind: contentKind),
+          library,
+          'work',
+        );
+        final canvas = await service.ensureCanvas(episodeId);
+        final first = await service.addEditing(canvas.id, title: 'Version A');
+        final second = await service.addEditing(canvas.id, title: 'Version B');
+        final sceneId = episodeId.isEmpty
+            ? null
+            : await screenplays.createScene(
+                screenplayId: (await db.screenplayDao.getRoot())!.id,
+                episodeId: episodeId,
+              );
+        final video = await service.shots.createVideo(
+          episodeId,
+          values: {
+            'title': 'Adopted video',
+            'scene_id': ?sceneId,
+            if (sceneId != null) 'sort_order': 0,
+          },
+        );
+        await service.shots.ensureClipNode(video.id);
+        final pending = await service.shots.createVideo(
+          episodeId,
+          values: {
+            'title': 'Pending video',
+            'scene_id': ?sceneId,
+            if (sceneId != null) 'sort_order': 1,
+          },
+        );
+        await service.shots.ensureClipNode(pending.id);
+        await main.assetDao.insertAsset(
+          app.AssetsCompanion.insert(
+            id: 'adopted',
+            type: 'video',
+            name: const Value('Result'),
+            path: const Value(assetPath),
+            purpose: 'production_output',
+            content: const Value(VideoAssetContent(mimeType: 'video/mp4')),
+          ),
+        );
+        await (db.update(
+          db.productionClips,
+        )..where((t) => t.id.equals(video.id))).write(
+          const ProductionClipsCompanion(adoptedAssetId: Value('adopted')),
+        );
+        final history = CanvasHistory(service.shots, canvas.id);
+        late Future<void> Function(String) open;
+        Future<void> Function()? flush;
+        try {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                appDatabaseProvider.overrideWithValue(main),
+                novelContentDatabaseProvider(db.filePath).overrideWithValue(db),
+                mediaLibraryServiceProvider.overrideWithValue(library),
+                appBackgroundActiveProvider.overrideWithValue(false),
+              ],
+              child: EasyLocalization(
+                supportedLocales: const [Locale('en')],
+                path: 'assets/translations',
+                assetLoader: const MergingAssetLoader(),
+                startLocale: const Locale('en'),
+                fallbackLocale: const Locale('en'),
+                child: Builder(
+                  builder: (context) => MaterialApp(
+                    localizationsDelegates:
+                        context.revericLocalizationDelegates,
+                    supportedLocales: context.supportedLocales,
+                    locale: context.locale,
+                    theme: RevericThemeData.reveric.toThemeData(),
+                    home: RevericTheme(
+                      data: RevericThemeData.reveric,
+                      child: Scaffold(
+                        body: ProductionHistoryScope(
+                          service: service,
+                          canvas: canvas,
+                          history: history,
+                          child: CanvasEditingShell(
+                            novel: novel,
+                            episodeId: episodeId.isEmpty ? null : episodeId,
+                            registerFlush: (value) => flush = value,
+                            builder: (register) => Builder(
+                              builder: (context) {
+                                open = CanvasEditingScope.maybeOf(
+                                  context,
+                                )!.open;
+                                register(() async {});
+                                return const Text('Canvas ready');
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -150,140 +177,81 @@ void main() {
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Canvas ready'), findsOneWidget);
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(CanvasEditingShell)),
-        );
-        final unbound = container
-            .read(editingSessionsProvider)
-            .get(EditingService(db, library), first.editingId!);
-        await open(first.id);
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<EditingRegion>(find.byType(EditingRegion)).editingId,
-          first.editingId,
-        );
-        expect(find.text('Adopted video'), findsOneWidget);
-        expect(find.text('Pending video'), findsOneWidget);
-        expect(find.text('Not adopted'), findsOneWidget);
-        final a = tester
-            .widget<EditingTimeline>(find.byType(EditingTimeline))
-            .controller
-            .session;
-        expect(a, isNot(same(unbound)));
-        final imported = (await tester.runAsync(
-          () => a.projects.fromCanvasAdopted(a.editingId, '16:9'),
-        ))!;
-        expect(imported.$1.mainClips.single.media!.source.assetId, 'adopted');
-        expect(imported.$2, [pending.id]);
-        a.commit(a.document!.copyWith(ratio: '1:1'));
-        final saved = flush!();
-        await tester.pumpAndSettle();
-        await saved;
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Back to canvas'));
-        await tester.pumpAndSettle();
-        expect(find.text('Canvas ready'), findsOneWidget);
-        await open(second.id);
-        await tester.pumpAndSettle();
-        final b = tester
-            .widget<EditingTimeline>(find.byType(EditingTimeline))
-            .controller
-            .session;
-        expect(b.editingId, second.editingId);
-        expect(identical(a, b), isFalse);
-        expect(b.document!.ratio, '16:9');
-        expect(b.canUndo, isFalse);
-        await tester.tap(find.byTooltip('Back to canvas'));
-        await tester.pumpAndSettle();
-        await db.editingDao.softDelete(second.editingId!);
-        await expectLater(open(second.id), throwsA(isA<StoryboardException>()));
-        expect(find.byType(EditingRegion), findsNothing);
-        await open(first.id);
-        await tester.pumpAndSettle();
-        expect(
-          tester
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Canvas ready'), findsOneWidget);
+          final container = ProviderScope.containerOf(
+            tester.element(find.byType(CanvasEditingShell)),
+          );
+          final unbound = container
+              .read(editingSessionsProvider)
+              .get(EditingService(db, library), first.editingId!);
+          await open(first.id);
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<EditingRegion>(find.byType(EditingRegion)).editingId,
+            first.editingId,
+          );
+          expect(find.text('Adopted video'), findsOneWidget);
+          expect(find.textContaining('Pending video'), findsOneWidget);
+          expect(find.text('Not adopted'), findsOneWidget);
+          final a = tester
               .widget<EditingTimeline>(find.byType(EditingTimeline))
               .controller
-              .doc
-              .ratio,
-          '1:1',
-        );
-        expect(tester.takeException(), isNull);
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-        history.dispose();
-        await db.close();
-        await main.close();
-      }
-    },
-  );
-
-  testWidgets(
-    'production open initializes an empty editing and refuses a deleted link',
-    (tester) async {
-      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-      final first = await ScreenplayService(db).createInitialStructure();
-      await (db.update(db.screenplayEpisodes)
-            ..where((t) => t.id.equals(first.episodeId)))
-          .write(const ScreenplayEpisodesCompanion(editingId: Value(null)));
-      Widget screen(int revision) => ProviderScope(
-        overrides: [novelContentDatabaseProvider('test').overrideWithValue(db)],
-        child: EasyLocalization(
-          supportedLocales: const [Locale('en')],
-          path: 'assets/translations',
-          assetLoader: const MergingAssetLoader(),
-          startLocale: const Locale('en'),
-          fallbackLocale: const Locale('en'),
-          child: Builder(
-            builder: (context) => MaterialApp(
-              localizationsDelegates: context.revericLocalizationDelegates,
-              supportedLocales: context.supportedLocales,
-              locale: context.locale,
-              home: RevericTheme(
-                data: RevericThemeData.reveric,
-                child: Scaffold(
-                  body: EditingShell(
-                    novelId: 'work',
-                    key: ValueKey(revision),
-                    identity: (path: 'test', episodeId: first.episodeId),
-                    registerFlush: (_) {},
-                    builder: (_, _) => const Text('Production ready'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      try {
-        await tester.pumpWidget(screen(0));
-        await tester.pumpAndSettle();
-        expect(find.text('Production ready'), findsOneWidget);
-        final episode = (await db.screenplayDao.getEpisode(first.episodeId))!;
-        final editing = (await db.editingDao.get(episode.editingId!))!;
-        expect(editing.document.clips, isEmpty);
-        expect(editing.revision, 0);
-        await db.editingDao.softDelete(editing.id);
-        await tester.pumpWidget(screen(1));
-        await tester.pumpAndSettle();
-        expect(find.text('Production ready'), findsNothing);
-        expect(find.text('Failed to load'), findsOneWidget);
-        expect(
-          (await db.screenplayDao.getEpisode(first.episodeId))!.editingId,
-          editing.id,
-        );
-      } finally {
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pumpAndSettle();
-        await db.close();
-      }
-    },
-  );
+              .session;
+          expect(a, isNot(same(unbound)));
+          final imported = (await tester.runAsync(
+            () => a.projects.fromCanvasAdopted(a.editingId, '16:9'),
+          ))!;
+          expect(imported.$1.mainClips.single.media!.source.assetId, 'adopted');
+          expect(imported.$2, [pending.id]);
+          a.commit(a.document!.copyWith(ratio: '1:1'));
+          final saved = flush!();
+          await tester.pumpAndSettle();
+          await saved;
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Back to canvas'));
+          await tester.pumpAndSettle();
+          expect(find.text('Canvas ready'), findsOneWidget);
+          await open(second.id);
+          await tester.pumpAndSettle();
+          final b = tester
+              .widget<EditingTimeline>(find.byType(EditingTimeline))
+              .controller
+              .session;
+          expect(b.editingId, second.editingId);
+          expect(identical(a, b), isFalse);
+          expect(b.document!.ratio, '16:9');
+          expect(b.canUndo, isFalse);
+          await tester.tap(find.byTooltip('Back to canvas'));
+          await tester.pumpAndSettle();
+          await db.editingDao.softDelete(second.editingId!);
+          await expectLater(
+            open(second.id),
+            throwsA(isA<StoryboardException>()),
+          );
+          expect(find.byType(EditingRegion), findsNothing);
+          await open(first.id);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<EditingTimeline>(find.byType(EditingTimeline))
+                .controller
+                .doc
+                .ratio,
+            '1:1',
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          history.dispose();
+          await db.close();
+          await main.close();
+        }
+      },
+    );
+  }
 }
 
 class _VideoProbe extends MediaService {

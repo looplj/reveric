@@ -46,14 +46,30 @@ const _productionNodes = _ResourceDefinition(
     'type': _ResourceField(
       value: _ValueSchema(
         _ValueType.string,
-        enumValues: ['video', 'image', 'audio', 'staging', 'media', 'text'],
+        enumValues: [
+          'video',
+          'image',
+          'audio',
+          'staging',
+          'media',
+          'text',
+          'editing',
+        ],
       ),
       read: _FieldRead(listing: true, path: true),
       create: _FieldInputUse(
         required: true,
         value: _ValueSchema(
           _ValueType.string,
-          enumValues: ['video', 'image', 'audio', 'staging', 'media', 'text'],
+          enumValues: [
+            'video',
+            'image',
+            'audio',
+            'staging',
+            'media',
+            'text',
+            'editing',
+          ],
         ),
       ),
     ),
@@ -100,7 +116,15 @@ const _productionCanvas = _ResourceDefinition(
         _ValueType.array,
         items: _ValueSchema(
           _ValueType.string,
-          enumValues: ['video', 'image', 'audio', 'staging', 'media', 'text'],
+          enumValues: [
+            'video',
+            'image',
+            'audio',
+            'staging',
+            'media',
+            'text',
+            'editing',
+          ],
         ),
       ),
       write: _FieldInputUse(),

@@ -1217,7 +1217,6 @@ class ScreenplayEpisodes extends Table {
   TextColumn get screenplayId => text()();
   TextColumn get seasonId => text()();
   TextColumn get canvasId => text().nullable()();
-  TextColumn get editingId => text().nullable()();
   IntColumn get episodeNumber => integer()();
   TextColumn get title => text().withDefault(const Constant(''))();
 
@@ -1659,7 +1658,7 @@ class NovelContentDatabase extends _$NovelContentDatabase {
 
   late final chapterDao = ChapterDao(this);
 
-  static const currentSchemaVersion = 3;
+  static const currentSchemaVersion = 4;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -1676,6 +1675,9 @@ class NovelContentDatabase extends _$NovelContentDatabase {
       if (from < 3) {
         await migrator.createTable(chapterHighlights);
         await createChapterHighlightsIndex(migrator.database);
+      }
+      if (from < 4) {
+        await _migrateEpisodeEditings();
       }
     },
     onCreate: (migrator) async {
@@ -1696,6 +1698,64 @@ class NovelContentDatabase extends _$NovelContentDatabase {
       }
     },
   );
+
+  /// 将已有制作画布的剪辑引用迁移为节点，保留原工程和修订。
+  Future<void> _migrateEpisodeEditings() => transaction(() async {
+    if (!await tableHasColumn(this, 'screenplay_episodes', 'editing_id')) {
+      return;
+    }
+    final linked = await customSelect(
+      'SELECT c.id AS canvas_id, v.id AS editing_id, v.title '
+      'FROM screenplay_episodes e '
+      'JOIN video_editings v ON v.id = e.editing_id AND v.deleted_at = 0 '
+      'JOIN canvases c ON c.id = e.canvas_id AND c.deleted_at = 0 '
+      "AND c.kind = 'production' WHERE e.deleted_at = 0",
+    ).get();
+
+    for (final row in linked) {
+      final canvasId = row.read<String>('canvas_id');
+      final editingId = row.read<String>('editing_id');
+      final nodes = await canvasDao.getNodesByCanvas(canvasId);
+      if (nodes.any(
+        (node) =>
+            node.type == canvasNodeTypeEditing && node.editingId == editingId,
+      )) {
+        continue;
+      }
+      var x = 360.0;
+      for (final node in nodes) {
+        final right = node.x + (node.width ?? 300) + 120;
+        if (right > x) {
+          x = right;
+        }
+      }
+      await insertWithShortEntityId(
+        type: ShortEntityIdType.canvasNode,
+        tableName: 'canvas_nodes',
+        idExists: canvasDao.nodeIdExists,
+        insert: (id) => into(canvasNodes).insert(
+          CanvasNodesCompanion.insert(
+            id: id,
+            canvasId: canvasId,
+            type: const Value(canvasNodeTypeEditing),
+            refType: const Value(canvasNodeRefTypeEditing),
+            refId: Value(editingId),
+            title: Value(row.read<String>('title')),
+            x: Value(x),
+            y: const Value(80),
+            width: const Value(300),
+            height: const Value(220),
+          ),
+        ),
+      );
+    }
+    await customStatement(
+      'DROP INDEX IF EXISTS screenplay_episodes_by_editing_id',
+    );
+    await customStatement(
+      'ALTER TABLE screenplay_episodes DROP COLUMN editing_id',
+    );
+  });
 
   /// 首次建库时创建章节查询视图。
   Future<void> _createTreeView() async {

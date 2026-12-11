@@ -31,9 +31,6 @@ typedef EditingSpec = ({String? ratio, String? resolution});
 abstract interface class EditingWorkspaceHost {
   bool get readOnly;
 
-  /// 是否从独立画布进入剪辑（决定顶栏返回按钮的图标与提示）。
-  bool get isCanvasEditing;
-
   /// 若需向工作区面包屑上报当前子页，返回内容库路径；独立页面（如画廊）返回 null。
   String? get subpageDatabasePath;
 
@@ -80,9 +77,6 @@ class WorkEditingHost implements EditingWorkspaceHost {
 
   @override
   bool get readOnly => false;
-
-  @override
-  bool get isCanvasEditing => episodeId == null;
 
   @override
   String? get subpageDatabasePath => databasePath;
@@ -140,9 +134,6 @@ class GalleryEditingHost implements EditingWorkspaceHost {
 
   @override
   bool get readOnly => true;
-
-  @override
-  bool get isCanvasEditing => true;
 
   @override
   String? get subpageDatabasePath => null;

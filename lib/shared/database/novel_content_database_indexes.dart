@@ -107,9 +107,6 @@ Future<void> createNovelContentDatabaseIndexes(
   await database.customStatement(
     'CREATE INDEX IF NOT EXISTS video_editings_by_deleted_at_updated_at ON video_editings (deleted_at, updated_at)',
   );
-  await database.customStatement(
-    'CREATE INDEX IF NOT EXISTS screenplay_episodes_by_editing_id ON screenplay_episodes (editing_id)',
-  );
 }
 
 Future<void> createChapterHighlightsIndex(GeneratedDatabase database) {

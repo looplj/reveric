@@ -49,7 +49,7 @@
 {"command":"production","subcommand":"canvas-preview","options":{"episode_id":"{episode_id}"}}
 ```
 
-按类型移除使用 `remove_types`，取值为 `video`、`image`、`audio`、`staging`、`media`、`text`。只有用户明确要清理相应范围时才执行，比如：
+按类型移除使用 `remove_types`，取值为 `video`、`image`、`audio`、`staging`、`media`、`text`、`editing`。只有用户明确要清理相应范围时才执行，比如：
 
 ```json
 {"path":"/episodes/{episode_id}/production/canvas","fields":{"remove_types":["staging"]}}
@@ -61,6 +61,10 @@
 
 素材输入、生成、任务记录与结果采用按分镜与媒体节点附件执行，不把保存布局说成已生成视频。
 
+
+## 剪辑节点
+
+剪辑归本集制作画布。在节点集合中 Create `type=editing` 创建空时间线，或用 `Run editing create` 并传当前集的 `episode_id` 和所需画幅。读取已有节点后，用其 `ref_id` 作为 `editing_id` 继续编辑。`Run editing export` 在同一画布创建关联的成片节点。具体命令见「媒体处理与剪辑」。
 
 ## 文本节点
 

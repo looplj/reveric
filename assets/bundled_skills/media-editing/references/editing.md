@@ -13,24 +13,24 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 | subcommand | 必填 options | 可选 options 与行为 |
 |---|---|---|
 | `list` | 无 | `offset=0`、`limit=50`，limit 为 1..200 |
-| `create` | `title`、`ratio` | ratio 为 21:9、16:9、4:3、1:1、3:4 或 9:16 |
-| `duplicate` | `editing_id` | 可选 `title`、`expected_revision`；克隆整份时间线到独立新工程（画布作品同步建节点） |
+| `create` | `title`、`ratio`；剧本作品还需 `episode_id` | ratio 为 21:9、16:9、4:3、1:1、3:4 或 9:16 |
+| `duplicate` | `editing_id` | 可选 `title`、`expected_revision`；克隆整份时间线，在原剪辑所在画布创建新节点 |
 | `read` | `editing_id` | `track_id` 或 `start_frame` + `end_frame`，两种过滤互斥 |
 | `apply` | `editing_id`、`expected_revision`、`commands` | commands 为 1..100 条且不超过 256 KiB |
 | `undo` / `redo` | `editing_id`、`expected_revision` | 与当前应用界面共用撤销历史 |
 | `inspect_audio` | `editing_id`、`expected_revision`、`start_frame`、`end_frame` | 检查左闭右开区间（最多 10 秒），返回逐帧混音、各发声片段的峰值与 RMS（dBFS）、低电平区间。传 `clip_id` 只列出该片段的统计，混音统计仍包含全部发声片段。 |
 | `frames` | `editing_id`、`expected_revision`、`frames` | 返回合成时间线的画面拼图 |
 | `preview` | `editing_id`、`expected_revision` | 返回 480p MP4 |
-| `export` | `editing_id`、`expected_revision`，可选 `resolution` | 导出画布作品的剪辑工程为关联视频节点 |
+| `export` | `editing_id`、`expected_revision`，可选 `resolution` | 在剪辑所在的制作画布生成关联视频节点 |
 | `cleanup` | `run_id` | 清理已结束预览任务的会话输出，重复执行安全 |
 
 ## 定位与读取
 
 检查接缝声音时先对切点前后取一个短区间。电平用于定位突变；判断台词、声源或异常是否消失需要实际试听。改动后使用新 revision 对同一区间复查。
 
-用 `Run editing list` 查当前作品工程，再用 read 取得真实 editing_id、revision、轨道与片段 ID。新工程用 create，提供 title 和 ratio。已有工程局部调整不另建工程。
+先读取当前制作画布的剪辑节点。剧本作品用 `Read /episodes/{episode_id}/production/canvas/nodes`，画布作品用 `Read /production/canvas/nodes`。用节点的 `ref_id` 读取工程及其 revision、轨道与片段 ID。已有工程局部调整直接修改选中的时间线。
 
-画布作品的剪辑工程由剪辑节点持有，节点的 `ref_id` 就是 `editing_id`；`Run editing create` 会同时创建剪辑节点。可从节点进入工程，也可用 list 定位；有多个版本时先确认目标，不能凭标题相似覆盖其他工程。
+`Run editing create` 会同时创建剪辑节点；剧本作品传真实 `episode_id`，画布作品省略。节点的 `ref_id` 就是 `editing_id`。同一画布有多个版本时，先确认要修改的节点；`Run editing list` 可查看整个作品中的工程。
 
 ```json
 {"command":"editing","subcommand":"read","options":{"editing_id":"{editing_id}"}}
@@ -137,7 +137,7 @@ frames 必须包含 1..16 个整数帧号，范围是 0 到 total_frames - 1，�
 
 cleanup 只删除该已结束预览任务记录的会话视频及其副本；不接受任意文件路径，不删除原素材、已采用资产、其他任务的输出或时间线。重复清理安全，removed 列出本次删除的文件，missing 列出已不存在的文件；失败时如实说明并重试清理，不声称文件已删除。
 
-需要把成片留在画布继续使用时，用 `Run editing export`，传剪辑工程的 `editing_id` 和最新 `expected_revision`。可选 `resolution` 为 `720p`（默认）或 `1080p`，字幕烧录进视频。读取本附件的后台任务流程，用返回的 `run_id` 等待完成，并用终态 `result.output.node_id` 或 `result.output.node_path` 引用新节点。按集剪辑的本地文件导出从剪辑界面操作。
+需要把成片留在画布继续使用时，用 `Run editing export`，传剪辑工程的 `editing_id` 和最新 `expected_revision`。可选 `resolution` 为 `720p`（默认）或 `1080p`，字幕烧录进视频。读取本附件的后台任务流程，用返回的 `run_id` 等待完成，并用终态 `result.output.node_id` 或 `result.output.node_path` 引用新节点。从剪辑编辑界面可以另存本地文件。
 
 ### 添加水印
 

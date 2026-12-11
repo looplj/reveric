@@ -37,8 +37,7 @@ TranscriptSpan? _span(
 }
 
 List<TranscriptSpan> _spans(Iterable<TranscriptSpan?> spans) => [
-  for (final span in spans)
-    if (span != null) span,
+  for (final span in spans) ?span,
 ];
 
 int? _microseconds(Object? value, int scale) {
