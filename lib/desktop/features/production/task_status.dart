@@ -30,17 +30,21 @@ typedef _TaskFeedback = ({
   String? error,
   bool resultReady,
   DateTime createdAt,
+  bool hasRemoteTask,
+  bool hasLocalFile,
   bool pendingAudioPrediction,
   bool adoptedDraft,
   bool completingDraft,
 });
 
 /// 任务状态的文案 key。上传、提交、生成、保存结果对用户都是同一件事，统一显示「生成中」。
-String productionTaskLabelKey(String status) =>
-    'screenplay.production.task.${switch (status) {
-      'uploading' || 'submitting' || 'saving' => 'running',
-      _ => status,
-    }}';
+/// 传入完整 key（包含 `.`）时原样返回，供特定暂停态直接指定文案。
+String productionTaskLabelKey(String status) => status.contains('.')
+    ? status
+    : 'screenplay.production.task.${switch (status) {
+        'uploading' || 'submitting' || 'saving' => 'running',
+        _ => status,
+      }}';
 
 /// 结果已生成、只差保存的任务；重试不会再次提交生成。
 typedef ProductionSaveRetry = ({String taskId, String status, bool image});
@@ -116,6 +120,8 @@ class ProductionTaskStatus extends HookWidget {
                         error: task.errorMessage,
                         resultReady: task.resultAssetId != null,
                         createdAt: task.createdAt,
+                        hasRemoteTask: task.providerTaskId != null,
+                        hasLocalFile: task.path != null,
                         pendingAudioPrediction:
                             task.kind == app.GenerationKind.audio &&
                             task.providerTaskId != null &&
@@ -151,14 +157,20 @@ class ProductionTaskStatus extends HookWidget {
     }
     final task = tasks.data;
     final image = clip.kind != 'video';
-    // 结果已生成、只是没存下来：重新保存即可，不再计费。
+    final videoRecovery = !image && task != null
+        ? productionVideoRecovery(
+            status: task.status,
+            errorCode: task.errorCode,
+            hasRemoteTask: task.hasRemoteTask,
+            hasLocalFile: task.hasLocalFile,
+          )
+        : null;
+    // 结果已生成、只是没存下来，或已停止等待可直接重新获取：不再计费。
     final saveFailure =
         task != null &&
         (image
             ? task.status == 'action_required' && !task.pendingAudioPrediction
-            : (task.status == 'saving' && task.errorCode != null) ||
-                  (task.status == 'action_required' &&
-                      task.errorCode == 'asset_registration_failed'));
+            : videoRecovery?.inlineAction == true);
     final refetch = saveFailure && image
         ? productionImageRefetch(task.errorCode)
         : null;
@@ -196,8 +208,14 @@ class ProductionTaskStatus extends HookWidget {
                 ? LocaleKeys.productionResultPending
                 : refetch != null
                 ? 'screenplay.production.task.${task.errorCode}'
+                : videoRecovery != null
+                ? productionTaskLabelKey(videoRecovery.statusKey)
                 : saveFailure
                 ? LocaleKeys.productionResultSaveFailed
+                : image &&
+                      task.status == 'action_required' &&
+                      task.pendingAudioPrediction
+                ? 'screenplay.production.task.result_fetch_failed'
                 : task.completingDraft && !failure && task.status != 'completed'
                 ? LocaleKeys.productionDraftCompletionPending
                 : productionTaskLabelKey(
@@ -233,7 +251,11 @@ class ProductionTaskStatus extends HookWidget {
         ? context.t(LocaleKeys.productionAudioOutputUnavailable)
         : refetch != null
         ? context.t(refetch.error)
-        : task?.error;
+        : task?.error != null && task!.error!.isNotEmpty
+        ? task.error
+        : videoRecovery != null
+        ? context.t(videoRecovery.errorKey)
+        : null;
     final adoptedDraft = task?.adoptedDraft ?? false;
     if (floating && !showTask && !adoptedDraft) {
       return const SizedBox.shrink();
@@ -322,6 +344,9 @@ class ProductionTaskStatus extends HookWidget {
                       label: context.t(
                         refetch != null
                             ? refetch.action
+                            : videoRecovery != null &&
+                                  videoRecovery.inlineAction
+                            ? videoRecovery.actionKey
                             : saveFailure
                             ? LocaleKeys.productionRetrySave
                             : LocaleKeys.productionViewReason,

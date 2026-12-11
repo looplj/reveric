@@ -1405,18 +1405,17 @@ class VideoTaskService {
     if (task.status == GenerationTaskStatus.submitting) {
       await _status(
         task,
-        error is VideoException &&
-                error.statusCode != null &&
-                error.statusCode! >= 500 &&
-                error.statusCode! < 600
+        (error is VideoException &&
+                    error.statusCode != null &&
+                    error.statusCode! >= 500 &&
+                    error.statusCode! < 600) ||
+                {
+                  VideoErrorCode.authentication,
+                  VideoErrorCode.rejected,
+                  VideoErrorCode.rate_limited,
+                  VideoErrorCode.invalid_request,
+                }.contains(code)
             ? GenerationTaskStatus.failed
-            : {
-                VideoErrorCode.authentication,
-                VideoErrorCode.rejected,
-                VideoErrorCode.rate_limited,
-                VideoErrorCode.invalid_request,
-              }.contains(code)
-            ? GenerationTaskStatus.action_required
             : GenerationTaskStatus.submission_unknown,
         error: code.name,
         message: message,
@@ -1424,8 +1423,15 @@ class VideoTaskService {
       );
     } else if (submitting ||
         task.status == GenerationTaskStatus.prepared ||
-        task.status == GenerationTaskStatus.uploading ||
-        error is FileSystemException ||
+        task.status == GenerationTaskStatus.uploading) {
+      await _status(
+        task,
+        GenerationTaskStatus.failed,
+        error: code.name,
+        message: message,
+        detail: detail,
+      );
+    } else if (error is FileSystemException ||
         code == VideoErrorCode.authentication ||
         code == VideoErrorCode.configuration_required) {
       await _status(

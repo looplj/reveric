@@ -750,6 +750,26 @@ abstract final class LocaleKeys {
   static const productionRetryDownload = 'screenplay.production.retryDownload';
   static const productionRetryFetch = 'screenplay.production.retryFetch';
   static const productionRetrySaveHint = 'screenplay.production.retrySaveHint';
+  static const productionRetryFetchHint =
+      'screenplay.production.retryFetchHint';
+  static const productionTaskConfigChanged =
+      'screenplay.production.task.provider_configuration_changed';
+  static const productionTaskProviderUnavailable =
+      'screenplay.production.task.provider_unavailable';
+  static const productionVideoDownloadFailed =
+      'screenplay.production.videoDownloadFailed';
+  static const productionVideoSaveFailed =
+      'screenplay.production.videoSaveFailed';
+  static const productionVideoFetchPaused =
+      'screenplay.production.videoFetchPaused';
+  static const productionVideoConfigChanged =
+      'screenplay.production.videoConfigChanged';
+  static const productionVideoConfigChangedBeforeSubmit =
+      'screenplay.production.videoConfigChangedBeforeSubmit';
+  static const productionVideoProviderPaused =
+      'screenplay.production.videoProviderPaused';
+  static const productionVideoReconciliation =
+      'screenplay.production.videoReconciliation';
   static const productionViewReason = 'screenplay.production.viewReason';
   static const productionDismissFailure =
       'screenplay.production.dismissFailure';

@@ -162,7 +162,7 @@ void main() {
   }
 
   test(
-    'rejected video generation records use and a resumed task creates no new trace',
+    'rejected video generation fails and a resumed paused task creates no new trace',
     () async {
       SharedPreferences.setMockInitialValues({'device_id': 'test-device'});
       final sent = <Map<String, dynamic>>[];
@@ -208,7 +208,7 @@ void main() {
       await expectLater(tasks.submit(id), rejection);
       expect(
         (await tasks.getTask(id))!.status,
-        GenerationTaskStatus.action_required,
+        GenerationTaskStatus.failed,
       );
       await outbox.flush();
       final event = sent.single;
@@ -220,10 +220,28 @@ void main() {
         'provider_type': provider.type,
       });
 
-      await expectLater(tasks.resumeAfterConfigurationFixed(id), rejection);
+      final pausedId = await tasks.create(
+        providerId: provider.id,
+        novelId: 'work',
+        sourceType: 'production_clip',
+        sourceId: 'clip',
+        request: request,
+      );
+      db.generationTaskDao.afterUploading = () async {
+        await db.aiProviderDao.upsert(provider.copyWith(apiKey: 'replacement'));
+      };
+      await tasks.submit(pausedId);
+      db.generationTaskDao.afterUploading = null;
+      await outbox.flush();
+      expect(sent, hasLength(2));
+
+      await expectLater(
+        tasks.resumeAfterConfigurationFixed(pausedId),
+        rejection,
+      );
       expect(posts, 2);
       await outbox.flush();
-      expect(sent, hasLength(1));
+      expect(sent, hasLength(2));
     },
   );
 
@@ -1554,7 +1572,7 @@ void main() {
 
   for (final status in [400, 401, 409, 429]) {
     test(
-      'retry after HTTP $status rejection submits without confirmation',
+      'HTTP $status rejection marks task failed and allows creating a new task',
       () async {
         var reject = true;
         final service = make(
@@ -1573,26 +1591,26 @@ void main() {
           request: request,
         );
         await expectLater(service.submit(id), throwsA(isA<VideoException>()));
-        expect(
-          (await service.getTask(id))!.status,
-          GenerationTaskStatus.action_required,
-        );
+        final failed = (await service.getTask(id))!;
+        expect(failed.status, GenerationTaskStatus.failed);
+        expect(failed.providerTaskId, isNull);
+        expect(GenerationTaskDao.blocksSource(failed), isFalse);
         expect(posts, 1);
 
         reject = false;
-        await Future.wait([
-          service.resumeAfterConfigurationFixed(id),
-          service.resumeAfterConfigurationFixed(id),
-        ]);
-        final task = (await service.getTask(id))!;
+        final nextId = await service.create(
+          novelId: 'test-novel',
+          sourceType: 'storyboard_shot',
+          sourceId: 'test-shot',
+          providerId: provider.id,
+          request: request,
+        );
+        await service.submit(nextId);
+        final task = (await service.getTask(nextId))!;
         expect(task.status, GenerationTaskStatus.running);
         expect(task.providerTaskId, 'retried');
         expect(task.errorCode, isNull);
-        expect(
-          posts,
-          2,
-          reason: 'one explicit retry must create only one new request',
-        );
+        expect(posts, 2);
       },
     );
   }
@@ -2164,10 +2182,11 @@ void main() {
     },
   );
   test(
-    'only action_required tasks that may exist upstream block the source',
+    'paused and unconfirmed video tasks never block new generation on the same source',
     () async {
       Future<bool> blocks(
         String id, {
+        GenerationTaskStatus status = GenerationTaskStatus.action_required,
         String? providerTaskId,
         String? errorCode,
       }) async {
@@ -2180,7 +2199,7 @@ void main() {
             providerId: provider.id,
             providerType: provider.type,
             modelId: request.modelId,
-            status: GenerationTaskStatus.action_required,
+            status: status,
             requestJson: VideoGenerationRequest(request, inputs: []),
             kind: GenerationKind.video,
             providerTaskId: Value(providerTaskId),
@@ -2192,12 +2211,47 @@ void main() {
         );
       }
 
-      expect(await blocks('unsent', errorCode: 'unavailable'), false);
+      expect(await blocks('unsent', errorCode: 'unavailable'), isFalse);
       expect(
         await blocks('in-flight', errorCode: 'provider_configuration_changed'),
-        true,
+        isFalse,
       );
-      expect(await blocks('submitted', providerTaskId: 'original'), true);
+      expect(
+        await blocks(
+          'stopped-wait',
+          providerTaskId: 'original',
+          errorCode: 'local_wait_cancelled',
+        ),
+        isFalse,
+      );
+      expect(
+        await blocks(
+          'reconcile',
+          status: GenerationTaskStatus.reconciliation_required,
+          providerTaskId: 'original',
+          errorCode: 'upstream_unknown',
+        ),
+        isFalse,
+      );
+      expect(
+        await blocks('running-task', status: GenerationTaskStatus.running),
+        isTrue,
+      );
+
+      final service = make();
+      final replacement = await service.create(
+        novelId: 'test-novel',
+        sourceType: 'storyboard_shot',
+        sourceId: 'stopped-wait',
+        id: 'replacement',
+        providerId: provider.id,
+        request: request,
+      );
+      expect((await service.getTask(replacement))!.status, GenerationTaskStatus.prepared);
+      expect(
+        (await service.getTask('stopped-wait'))!.status,
+        GenerationTaskStatus.action_required,
+      );
     },
   );
   test(
@@ -2529,17 +2583,7 @@ void main() {
         3,
         4,
       ]);
-      await expectLater(
-        service.create(
-          id: 'too-early',
-          providerId: provider.id,
-          novelId: 'work',
-          sourceType: 'storyboard_shot',
-          sourceId: 'shot',
-          request: request,
-        ),
-        throwsA(isA<VideoException>()),
-      );
+      expect(GenerationTaskDao.blocksSource(pending), isFalse);
       await service.shutdown();
       await db.close();
       db = _RecoveryDatabase(NativeDatabase(File('${root.path}/app.sqlite')));

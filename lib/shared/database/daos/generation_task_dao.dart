@@ -54,26 +54,15 @@ class GenerationTaskDao extends DatabaseAccessor<AppDatabase>
           ))
           .get();
 
-  static bool blocksSource(GenerationTask task) =>
-      task.kind != GenerationKind.video
-      ? {
-          GenerationTaskStatus.prepared,
-          GenerationTaskStatus.running,
-          GenerationTaskStatus.saving,
-          if (task.kind == GenerationKind.transcription)
-            GenerationTaskStatus.submitting,
-        }.contains(task.status)
-      : !task.status.isTerminal &&
-            task.status != GenerationTaskStatus.submission_unknown &&
-            !_neverSubmitted(task);
-
-  /// 卡在提交前的待处理任务上游必然没有作业，新生成不会重复计费；
-  /// 判定与 resumeAfterConfigurationFixed 退回 prepared 的条件一致。
-  static bool _neverSubmitted(GenerationTask task) =>
-      task.status == GenerationTaskStatus.action_required &&
-      task.providerTaskId == null &&
-      task.submittedAt == null &&
-      task.errorCode != 'provider_configuration_changed';
+  /// 只有真正在执行中的任务才占用来源，防止误触重复提交；
+  /// 已暂停、待取回结果或提交状态不明的历史任务不阻塞用户重新生成。
+  static bool blocksSource(GenerationTask task) => {
+    GenerationTaskStatus.prepared,
+    GenerationTaskStatus.uploading,
+    GenerationTaskStatus.submitting,
+    GenerationTaskStatus.running,
+    GenerationTaskStatus.saving,
+  }.contains(task.status);
 
   /// 音视频提交请求发出后中断也无法撤销远端计费，只会丢失远端身份；
   /// 音频同步提交以 running 表示，收到远端 ID 后才可停止轮询。

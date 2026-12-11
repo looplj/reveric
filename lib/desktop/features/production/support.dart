@@ -116,6 +116,92 @@ String productionDraftSaveErrorKey(Object error) => switch (error) {
       _ => null,
     };
 
+/// 视频任务暂停或待取回结果时的状态标签、原因说明与动作按钮。
+typedef ProductionVideoRecovery = ({
+  String statusKey,
+  String errorKey,
+  String actionKey,
+  bool inlineAction,
+});
+
+ProductionVideoRecovery? productionVideoRecovery({
+  required String status,
+  String? errorCode,
+  bool hasRemoteTask = false,
+  bool hasLocalFile = false,
+}) {
+  if (status == 'saving' && errorCode != null) {
+    return (
+      statusKey: errorCode == 'download_failed'
+          ? 'screenplay.production.task.download_failed'
+          : LocaleKeys.productionResultSaveFailed,
+      errorKey: errorCode == 'download_failed'
+          ? LocaleKeys.productionVideoDownloadFailed
+          : LocaleKeys.productionVideoSaveFailed,
+      actionKey: errorCode == 'download_failed'
+          ? LocaleKeys.productionRetryDownload
+          : LocaleKeys.productionRetrySave,
+      inlineAction: true,
+    );
+  }
+  if (status == 'reconciliation_required') {
+    return (
+      statusKey: 'screenplay.production.task.reconciliation_required',
+      errorKey: LocaleKeys.productionVideoReconciliation,
+      actionKey: LocaleKeys.productionRetryFetch,
+      inlineAction: false,
+    );
+  }
+  if (status != 'action_required') {
+    return null;
+  }
+  return switch (errorCode) {
+    'local_wait_cancelled' => (
+      statusKey: 'screenplay.production.task.local_wait_cancelled',
+      errorKey: LocaleKeys.productionImageWaitCancelled,
+      actionKey: LocaleKeys.productionRetryFetch,
+      inlineAction: true,
+    ),
+    'asset_registration_failed' => (
+      statusKey: LocaleKeys.productionResultSaveFailed,
+      errorKey: LocaleKeys.productionVideoSaveFailed,
+      actionKey: LocaleKeys.productionRetrySave,
+      inlineAction: true,
+    ),
+    'provider_configuration_changed' => (
+      statusKey: LocaleKeys.productionTaskConfigChanged,
+      errorKey: LocaleKeys.productionVideoConfigChanged,
+      actionKey: LocaleKeys.productionRetryFetch,
+      inlineAction: false,
+    ),
+    'provider_configuration_changed_before_submission' => (
+      statusKey: LocaleKeys.productionTaskConfigChanged,
+      errorKey: LocaleKeys.productionVideoConfigChangedBeforeSubmit,
+      actionKey: LocaleKeys.commonRetry,
+      inlineAction: false,
+    ),
+    'authentication' || 'configuration_required' => (
+      statusKey: LocaleKeys.productionTaskProviderUnavailable,
+      errorKey: LocaleKeys.productionVideoProviderPaused,
+      actionKey: LocaleKeys.productionRetryFetch,
+      inlineAction: false,
+    ),
+    _ when hasLocalFile => (
+      statusKey: LocaleKeys.productionResultSaveFailed,
+      errorKey: LocaleKeys.productionVideoSaveFailed,
+      actionKey: LocaleKeys.productionRetrySave,
+      inlineAction: true,
+    ),
+    _ when hasRemoteTask => (
+      statusKey: 'screenplay.production.task.result_fetch_failed',
+      errorKey: LocaleKeys.productionVideoFetchPaused,
+      actionKey: LocaleKeys.productionRetryFetch,
+      inlineAction: false,
+    ),
+    _ => null,
+  };
+}
+
 /// 画布上的指针拖拽手势：排除触摸板，双指滑动始终交给画布平移。
 const productionPointerDragDevices = {
   PointerDeviceKind.mouse,

@@ -27,7 +27,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
-import '../../../shared/database/app_database.dart' show AssetRow, Novel;
+import '../../../shared/database/app_database.dart'
+    show AssetRow, GenerationTaskStatus, Novel;
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -423,22 +424,38 @@ class ProductionCanvasRegion extends HookConsumerWidget {
     }
 
     Future<void> retrySave(ProductionSaveRetry task) async {
-      if ((await service.library.database.generationTaskDao.getById(
-            task.taskId,
-          ))?.kind.name ==
-          'audio') {
+      final stored = await service.library.database.generationTaskDao.getById(
+        task.taskId,
+      );
+      final refetching =
+          stored?.errorCode == 'local_wait_cancelled' ||
+          stored?.errorCode == 'result_fetch_failed';
+      if (stored?.kind.name == 'audio') {
         await ref.read(audioTaskServiceProvider).retrySaveOutput(task.taskId);
       } else if (task.image) {
         await imageJobs.retrySaveOutput(task.taskId);
       } else {
         final tasks = await ref.read(videoTaskServiceProvider.future);
-        await tasks.retryDownload(task.taskId);
+        if (stored?.path != null &&
+            stored?.errorCode == 'asset_registration_failed') {
+          await tasks.retryResultRegistration(task.taskId);
+        } else if (stored?.status == GenerationTaskStatus.saving) {
+          await tasks.retryDownload(task.taskId);
+        } else {
+          await tasks.resumeAfterConfigurationFixed(task.taskId);
+        }
         await ref.read(productionResultServiceProvider).recover();
       }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(context.t(LocaleKeys.productionRetrySaveHint)),
+            content: Text(
+              context.t(
+                refetching
+                    ? LocaleKeys.productionRetryFetchHint
+                    : LocaleKeys.productionRetrySaveHint,
+              ),
+            ),
           ),
         );
       }

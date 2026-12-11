@@ -150,16 +150,26 @@ class ProductionHistory extends HookConsumerWidget {
                         )
                         .firstOrNull
                   : null;
-              final failed = {
-                GenerationTaskStatus.failed,
-                GenerationTaskStatus.expired,
-                GenerationTaskStatus.cancelled,
-                GenerationTaskStatus.action_required,
-                GenerationTaskStatus.reconciliation_required,
-                GenerationTaskStatus.submission_unknown,
-              }.contains(status);
+              final recovery = productionVideoRecovery(
+                status: status.name,
+                errorCode: task.errorCode,
+                hasRemoteTask: task.providerTaskId != null,
+                hasLocalFile: task.path != null,
+              );
+              final failed =
+                  (status == GenerationTaskStatus.saving &&
+                      task.errorCode != null) ||
+                  {
+                    GenerationTaskStatus.failed,
+                    GenerationTaskStatus.expired,
+                    GenerationTaskStatus.cancelled,
+                    GenerationTaskStatus.action_required,
+                    GenerationTaskStatus.reconciliation_required,
+                    GenerationTaskStatus.submission_unknown,
+                  }.contains(status);
               final retryable =
-                  status == GenerationTaskStatus.saving ||
+                  (status == GenerationTaskStatus.saving &&
+                      task.errorCode != null) ||
                   status == GenerationTaskStatus.action_required ||
                   status == GenerationTaskStatus.reconciliation_required;
               return ProductionResultRow(
@@ -167,7 +177,7 @@ class ProductionHistory extends HookConsumerWidget {
                 task: task,
                 failed: failed,
                 run: list.length - i,
-                status: status.name,
+                status: recovery?.statusKey ?? status.name,
                 tone: failed
                     ? ProductionResultTone.error
                     : status == GenerationTaskStatus.completed
@@ -212,7 +222,14 @@ class ProductionHistory extends HookConsumerWidget {
                           task.videoInputs.isNotEmpty
                     ? context.t(LocaleKeys.productionUpload)
                     : null,
-                error: failed ? task.errorMessage : null,
+                error: failed
+                    ? (task.errorMessage != null &&
+                              task.errorMessage!.isNotEmpty
+                          ? task.errorMessage
+                          : recovery != null
+                          ? context.t(recovery.errorKey)
+                          : null)
+                    : null,
                 inUse: inUse,
                 actions: [
                   if (task.supportsDraftCompletion &&
@@ -273,7 +290,9 @@ class ProductionHistory extends HookConsumerWidget {
                     ),
                   if (retryable)
                     RevericButton.secondary(
-                      label: context.t(LocaleKeys.commonRetry),
+                      label: context.t(
+                        recovery?.actionKey ?? LocaleKeys.commonRetry,
+                      ),
                       size: RevericButtonSize.compact,
                       onPressed: busy.value
                           ? null

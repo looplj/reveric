@@ -475,7 +475,13 @@ void main() {
 
   // 生成失败打开「结果」看原因；结果已生成只差保存时只重新保存，不重新提交。
   for (final (kind, status, errorCode, label, action) in [
-    ('audio', 'action_required', 'unavailable', 'Action required', 'See why'),
+    (
+      'audio',
+      'action_required',
+      'unavailable',
+      'Could not fetch result',
+      'See why',
+    ),
     (
       'audio',
       'action_required',
@@ -502,8 +508,29 @@ void main() {
     (
       'video',
       'action_required',
+      'local_wait_cancelled',
+      'Waiting stopped',
+      'Fetch again',
+    ),
+    (
+      'video',
+      'action_required',
+      'provider_configuration_changed',
+      'Provider settings changed',
+      'See why',
+    ),
+    (
+      'video',
+      'action_required',
       'authentication',
-      'Action required',
+      'Provider unavailable',
+      'See why',
+    ),
+    (
+      'video',
+      'reconciliation_required',
+      'upstream_unknown',
+      'Status unconfirmed',
       'See why',
     ),
     (
@@ -517,8 +544,8 @@ void main() {
       'video',
       'saving',
       'download_failed',
-      'Could not save result',
-      'Save again',
+      'Download failed',
+      'Download again',
     ),
   ]) {
     testWidgets('$kind $status offers "$action"', (tester) async {
@@ -657,4 +684,83 @@ void main() {
       await appDb.close();
     });
   }
+
+  testWidgets(
+    'video history explains stopped wait and offers Fetch again instead of Retry',
+    (tester) async {
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final appDb = app.AppDatabase.forTest(NativeDatabase.memory());
+      final shots = StoryboardService(db);
+      final episode = (await ScreenplayService(
+        db,
+      ).createInitialStructure()).episodeId;
+      final canvasService = ProductionCanvasService(
+        shots,
+        MediaLibraryService(
+          appDb,
+          MediaService(FfmpegRunner()),
+          Directory.systemTemp,
+        ),
+        'work',
+      );
+      final clip = await shots.createVideo(episode);
+      final node = await shots.ensureClipNode(clip.id);
+      await appDb
+          .into(appDb.generationTasks)
+          .insert(
+            app.GenerationTasksCompanion.insert(
+              id: 'stopped-video',
+              kind: GenerationKind.video,
+              novelId: 'work',
+              sourceType: 'production_clip',
+              sourceId: node.clipId!,
+              providerId: 'p',
+              providerType: 'doubao',
+              modelId: 'm',
+              providerTaskId: const Value('remote-1'),
+              status: GenerationTaskStatus.action_required,
+              errorCode: const Value('local_wait_cancelled'),
+              requestJson: VideoGenerationRequest(
+                const VideoRequest(
+                  modelId: 'm',
+                  prompt: 'prompt',
+                  mode: VideoMode.text,
+                  resolution: '720p',
+                  ratio: '9:16',
+                ),
+                inputs: [],
+              ),
+            ),
+          );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: wrap(
+            ProductionHistory(
+              service: canvasService,
+              node: node,
+              onUpload: () {},
+              onPick: () {},
+              onAdopted: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Waiting stopped'), findsOneWidget);
+      expect(
+        find.text(
+          'Stopped waiting. The provider may still be processing. You can fetch the result later.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Fetch again'), findsOneWidget);
+      expect(find.textContaining('Action required'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await db.close();
+      await appDb.close();
+    },
+  );
 }

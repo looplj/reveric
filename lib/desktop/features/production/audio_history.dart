@@ -82,12 +82,20 @@ class ProductionAudioHistory extends HookConsumerWidget {
                 'cancelled',
                 'action_required',
               ].contains(run.status.name);
+              final pendingPrediction =
+                  run.providerTaskId != null &&
+                  run.outputUrl == null &&
+                  run.outputHash == null;
               return ProductionResultRow(
                 service: service,
                 task: run,
                 failed: failed,
                 run: list.length - i,
-                status: run.status.name,
+                status: run.status.name == 'action_required'
+                    ? (pendingPrediction
+                          ? 'result_fetch_failed'
+                          : LocaleKeys.productionResultSaveFailed)
+                    : run.status.name,
                 tone: failed
                     ? ProductionResultTone.error
                     : run.status.name == 'completed'
@@ -119,7 +127,11 @@ class ProductionAudioHistory extends HookConsumerWidget {
                     ),
                   if (run.status.name == 'action_required')
                     RevericButton.secondary(
-                      label: context.t(LocaleKeys.commonRetry),
+                      label: context.t(
+                        pendingPrediction
+                            ? LocaleKeys.productionRetryFetch
+                            : LocaleKeys.productionRetrySave,
+                      ),
                       size: RevericButtonSize.compact,
                       onPressed: () => productionRun(
                         context,
