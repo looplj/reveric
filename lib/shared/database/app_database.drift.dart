@@ -3581,16 +3581,6 @@ class $AgentsTable extends Agents with TableInfo<$AgentsTable, GlobalAgent> {
   );
   @override
   late final GeneratedColumnWithTypeConverter<List<String>, String>
-  allowedToolNames = GeneratedColumn<String>(
-    'allowed_tool_names',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('[]'),
-  ).withConverter<List<String>>($AgentsTable.$converterallowedToolNames);
-  @override
-  late final GeneratedColumnWithTypeConverter<List<String>, String>
   ignoredSkillNames = GeneratedColumn<String>(
     'ignored_skill_names',
     aliasedName,
@@ -3692,7 +3682,6 @@ class $AgentsTable extends Agents with TableInfo<$AgentsTable, GlobalAgent> {
     enabled,
     useCustomPrompt,
     sortOrder,
-    allowedToolNames,
     ignoredSkillNames,
     providerId,
     model,
@@ -3907,12 +3896,6 @@ class $AgentsTable extends Agents with TableInfo<$AgentsTable, GlobalAgent> {
         DriftSqlType.int,
         data['${effectivePrefix}sort_order'],
       )!,
-      allowedToolNames: $AgentsTable.$converterallowedToolNames.fromSql(
-        attachedDatabase.typeMapping.read(
-          DriftSqlType.string,
-          data['${effectivePrefix}allowed_tool_names'],
-        )!,
-      ),
       ignoredSkillNames: $AgentsTable.$converterignoredSkillNames.fromSql(
         attachedDatabase.typeMapping.read(
           DriftSqlType.string,
@@ -3955,8 +3938,6 @@ class $AgentsTable extends Agents with TableInfo<$AgentsTable, GlobalAgent> {
     return $AgentsTable(attachedDatabase, alias);
   }
 
-  static TypeConverter<List<String>, String> $converterallowedToolNames =
-      const StringListConverter();
   static TypeConverter<List<String>, String> $converterignoredSkillNames =
       const StringListConverter();
 }
@@ -3974,7 +3955,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
   final bool enabled;
   final bool useCustomPrompt;
   final int sortOrder;
-  final List<String> allowedToolNames;
   final List<String> ignoredSkillNames;
   final String? providerId;
   final String? model;
@@ -3996,7 +3976,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
     required this.enabled,
     required this.useCustomPrompt,
     required this.sortOrder,
-    required this.allowedToolNames,
     required this.ignoredSkillNames,
     this.providerId,
     this.model,
@@ -4021,11 +4000,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
     map['enabled'] = Variable<bool>(enabled);
     map['use_custom_prompt'] = Variable<bool>(useCustomPrompt);
     map['sort_order'] = Variable<int>(sortOrder);
-    {
-      map['allowed_tool_names'] = Variable<String>(
-        $AgentsTable.$converterallowedToolNames.toSql(allowedToolNames),
-      );
-    }
     {
       map['ignored_skill_names'] = Variable<String>(
         $AgentsTable.$converterignoredSkillNames.toSql(ignoredSkillNames),
@@ -4063,7 +4037,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
       enabled: Value(enabled),
       useCustomPrompt: Value(useCustomPrompt),
       sortOrder: Value(sortOrder),
-      allowedToolNames: Value(allowedToolNames),
       ignoredSkillNames: Value(ignoredSkillNames),
       providerId: providerId == null && nullToAbsent
           ? const Value.absent()
@@ -4101,9 +4074,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
       enabled: serializer.fromJson<bool>(json['enabled']),
       useCustomPrompt: serializer.fromJson<bool>(json['useCustomPrompt']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
-      allowedToolNames: serializer.fromJson<List<String>>(
-        json['allowedToolNames'],
-      ),
       ignoredSkillNames: serializer.fromJson<List<String>>(
         json['ignoredSkillNames'],
       ),
@@ -4132,7 +4102,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
       'enabled': serializer.toJson<bool>(enabled),
       'useCustomPrompt': serializer.toJson<bool>(useCustomPrompt),
       'sortOrder': serializer.toJson<int>(sortOrder),
-      'allowedToolNames': serializer.toJson<List<String>>(allowedToolNames),
       'ignoredSkillNames': serializer.toJson<List<String>>(ignoredSkillNames),
       'providerId': serializer.toJson<String?>(providerId),
       'model': serializer.toJson<String?>(model),
@@ -4157,7 +4126,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
     bool? enabled,
     bool? useCustomPrompt,
     int? sortOrder,
-    List<String>? allowedToolNames,
     List<String>? ignoredSkillNames,
     Value<String?> providerId = const Value.absent(),
     Value<String?> model = const Value.absent(),
@@ -4179,7 +4147,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
     enabled: enabled ?? this.enabled,
     useCustomPrompt: useCustomPrompt ?? this.useCustomPrompt,
     sortOrder: sortOrder ?? this.sortOrder,
-    allowedToolNames: allowedToolNames ?? this.allowedToolNames,
     ignoredSkillNames: ignoredSkillNames ?? this.ignoredSkillNames,
     providerId: providerId.present ? providerId.value : this.providerId,
     model: model.present ? model.value : this.model,
@@ -4209,9 +4176,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
           ? data.useCustomPrompt.value
           : this.useCustomPrompt,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
-      allowedToolNames: data.allowedToolNames.present
-          ? data.allowedToolNames.value
-          : this.allowedToolNames,
       ignoredSkillNames: data.ignoredSkillNames.present
           ? data.ignoredSkillNames.value
           : this.ignoredSkillNames,
@@ -4246,7 +4210,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
           ..write('enabled: $enabled, ')
           ..write('useCustomPrompt: $useCustomPrompt, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('allowedToolNames: $allowedToolNames, ')
           ..write('ignoredSkillNames: $ignoredSkillNames, ')
           ..write('providerId: $providerId, ')
           ..write('model: $model, ')
@@ -4260,7 +4223,7 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
   }
 
   @override
-  int get hashCode => Object.hashAll([
+  int get hashCode => Object.hash(
     id,
     scope,
     novelId,
@@ -4273,7 +4236,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
     enabled,
     useCustomPrompt,
     sortOrder,
-    allowedToolNames,
     ignoredSkillNames,
     providerId,
     model,
@@ -4282,7 +4244,7 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
     createdAt,
     updatedAt,
     deletedAt,
-  ]);
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4299,7 +4261,6 @@ class GlobalAgent extends DataClass implements Insertable<GlobalAgent> {
           other.enabled == this.enabled &&
           other.useCustomPrompt == this.useCustomPrompt &&
           other.sortOrder == this.sortOrder &&
-          other.allowedToolNames == this.allowedToolNames &&
           other.ignoredSkillNames == this.ignoredSkillNames &&
           other.providerId == this.providerId &&
           other.model == this.model &&
@@ -4323,7 +4284,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
   final Value<bool> enabled;
   final Value<bool> useCustomPrompt;
   final Value<int> sortOrder;
-  final Value<List<String>> allowedToolNames;
   final Value<List<String>> ignoredSkillNames;
   final Value<String?> providerId;
   final Value<String?> model;
@@ -4346,7 +4306,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
     this.enabled = const Value.absent(),
     this.useCustomPrompt = const Value.absent(),
     this.sortOrder = const Value.absent(),
-    this.allowedToolNames = const Value.absent(),
     this.ignoredSkillNames = const Value.absent(),
     this.providerId = const Value.absent(),
     this.model = const Value.absent(),
@@ -4370,7 +4329,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
     this.enabled = const Value.absent(),
     this.useCustomPrompt = const Value.absent(),
     this.sortOrder = const Value.absent(),
-    this.allowedToolNames = const Value.absent(),
     this.ignoredSkillNames = const Value.absent(),
     this.providerId = const Value.absent(),
     this.model = const Value.absent(),
@@ -4399,7 +4357,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
     Expression<bool>? enabled,
     Expression<bool>? useCustomPrompt,
     Expression<int>? sortOrder,
-    Expression<String>? allowedToolNames,
     Expression<String>? ignoredSkillNames,
     Expression<String>? providerId,
     Expression<String>? model,
@@ -4423,7 +4380,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
       if (enabled != null) 'enabled': enabled,
       if (useCustomPrompt != null) 'use_custom_prompt': useCustomPrompt,
       if (sortOrder != null) 'sort_order': sortOrder,
-      if (allowedToolNames != null) 'allowed_tool_names': allowedToolNames,
       if (ignoredSkillNames != null) 'ignored_skill_names': ignoredSkillNames,
       if (providerId != null) 'provider_id': providerId,
       if (model != null) 'model': model,
@@ -4449,7 +4405,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
     Value<bool>? enabled,
     Value<bool>? useCustomPrompt,
     Value<int>? sortOrder,
-    Value<List<String>>? allowedToolNames,
     Value<List<String>>? ignoredSkillNames,
     Value<String?>? providerId,
     Value<String?>? model,
@@ -4473,7 +4428,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
       enabled: enabled ?? this.enabled,
       useCustomPrompt: useCustomPrompt ?? this.useCustomPrompt,
       sortOrder: sortOrder ?? this.sortOrder,
-      allowedToolNames: allowedToolNames ?? this.allowedToolNames,
       ignoredSkillNames: ignoredSkillNames ?? this.ignoredSkillNames,
       providerId: providerId ?? this.providerId,
       model: model ?? this.model,
@@ -4525,11 +4479,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
     if (sortOrder.present) {
       map['sort_order'] = Variable<int>(sortOrder.value);
     }
-    if (allowedToolNames.present) {
-      map['allowed_tool_names'] = Variable<String>(
-        $AgentsTable.$converterallowedToolNames.toSql(allowedToolNames.value),
-      );
-    }
     if (ignoredSkillNames.present) {
       map['ignored_skill_names'] = Variable<String>(
         $AgentsTable.$converterignoredSkillNames.toSql(ignoredSkillNames.value),
@@ -4577,7 +4526,6 @@ class AgentsCompanion extends UpdateCompanion<GlobalAgent> {
           ..write('enabled: $enabled, ')
           ..write('useCustomPrompt: $useCustomPrompt, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('allowedToolNames: $allowedToolNames, ')
           ..write('ignoredSkillNames: $ignoredSkillNames, ')
           ..write('providerId: $providerId, ')
           ..write('model: $model, ')
@@ -26551,7 +26499,6 @@ typedef $$AgentsTableCreateCompanionBuilder =
       Value<bool> enabled,
       Value<bool> useCustomPrompt,
       Value<int> sortOrder,
-      Value<List<String>> allowedToolNames,
       Value<List<String>> ignoredSkillNames,
       Value<String?> providerId,
       Value<String?> model,
@@ -26576,7 +26523,6 @@ typedef $$AgentsTableUpdateCompanionBuilder =
       Value<bool> enabled,
       Value<bool> useCustomPrompt,
       Value<int> sortOrder,
-      Value<List<String>> allowedToolNames,
       Value<List<String>> ignoredSkillNames,
       Value<String?> providerId,
       Value<String?> model,
@@ -26655,12 +26601,6 @@ class $$AgentsTableFilterComposer
   ColumnFilters<int> get sortOrder => $composableBuilder(
     column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnWithTypeConverterFilters<List<String>, List<String>, String>
-  get allowedToolNames => $composableBuilder(
-    column: $table.allowedToolNames,
-    builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
   ColumnWithTypeConverterFilters<List<String>, List<String>, String>
@@ -26774,11 +26714,6 @@ class $$AgentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get allowedToolNames => $composableBuilder(
-    column: $table.allowedToolNames,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get ignoredSkillNames => $composableBuilder(
     column: $table.ignoredSkillNames,
     builder: (column) => ColumnOrderings(column),
@@ -26869,12 +26804,6 @@ class $$AgentsTableAnnotationComposer
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
-  GeneratedColumnWithTypeConverter<List<String>, String> get allowedToolNames =>
-      $composableBuilder(
-        column: $table.allowedToolNames,
-        builder: (column) => column,
-      );
-
   GeneratedColumnWithTypeConverter<List<String>, String>
   get ignoredSkillNames => $composableBuilder(
     column: $table.ignoredSkillNames,
@@ -26952,7 +26881,6 @@ class $$AgentsTableTableManager
                 Value<bool> enabled = const Value.absent(),
                 Value<bool> useCustomPrompt = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
-                Value<List<String>> allowedToolNames = const Value.absent(),
                 Value<List<String>> ignoredSkillNames = const Value.absent(),
                 Value<String?> providerId = const Value.absent(),
                 Value<String?> model = const Value.absent(),
@@ -26975,7 +26903,6 @@ class $$AgentsTableTableManager
                 enabled: enabled,
                 useCustomPrompt: useCustomPrompt,
                 sortOrder: sortOrder,
-                allowedToolNames: allowedToolNames,
                 ignoredSkillNames: ignoredSkillNames,
                 providerId: providerId,
                 model: model,
@@ -27000,7 +26927,6 @@ class $$AgentsTableTableManager
                 Value<bool> enabled = const Value.absent(),
                 Value<bool> useCustomPrompt = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
-                Value<List<String>> allowedToolNames = const Value.absent(),
                 Value<List<String>> ignoredSkillNames = const Value.absent(),
                 Value<String?> providerId = const Value.absent(),
                 Value<String?> model = const Value.absent(),
@@ -27023,7 +26949,6 @@ class $$AgentsTableTableManager
                 enabled: enabled,
                 useCustomPrompt: useCustomPrompt,
                 sortOrder: sortOrder,
-                allowedToolNames: allowedToolNames,
                 ignoredSkillNames: ignoredSkillNames,
                 providerId: providerId,
                 model: model,

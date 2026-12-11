@@ -21,7 +21,6 @@ export '../database/novel_content_database.dart'
         nodeTypes,
         chapterStatDraft,
         chapterStatPublished,
-        chapterEmbeddingSyncStatusPending,
         notDeletedSentinel;
 
 class Chapter {
@@ -45,9 +44,6 @@ class Chapter {
 
   /// 作者对正文选区写下的批注。含已软删除项，消费方按 `deletedAt` 过滤。
   final List<ChapterComment>? comments;
-  final String embeddingSyncStatus;
-  final DateTime? embeddingSyncedAt;
-  final String? embeddingSyncModelId;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime deletedAt;
@@ -72,9 +68,6 @@ class Chapter {
     this.emotion,
     this.events,
     this.comments,
-    this.embeddingSyncStatus = chapterEmbeddingSyncStatusPending,
-    this.embeddingSyncedAt,
-    this.embeddingSyncModelId,
     required this.createdAt,
     required this.updatedAt,
     required this.deletedAt,
@@ -159,14 +152,6 @@ class Chapter {
         final String raw => const ChapterCommentListConverter().fromSql(raw),
         _ => null,
       },
-      embeddingSyncStatus:
-          (row['embedding_sync_status'] as String?) ??
-          chapterEmbeddingSyncStatusPending,
-      embeddingSyncedAt: switch (row['embedding_synced_at']) {
-        final int secs => DateTime.fromMillisecondsSinceEpoch(secs * 1000),
-        _ => null,
-      },
-      embeddingSyncModelId: row['embedding_sync_model_id'] as String?,
       createdAt: parseDt('created_at'),
       updatedAt: parseDt('updated_at'),
       deletedAt: parseDt('deleted_at'),

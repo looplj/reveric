@@ -88,6 +88,7 @@ void main() {
               label: '伏笔',
               createdAt: DateTime.utc(2026),
               updatedAt: DateTime.utc(2026),
+              deletedAt: notDeletedSentinel,
             ),
           ],
           resources: const CanvasResourceCollection({}, []),

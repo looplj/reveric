@@ -444,11 +444,7 @@ class NovelContentService {
       entityId: entryId,
       validateBeforeDelete: () =>
           requireUnusedProductionSubject(_database, itemId: entryId),
-      deleteEntityRow: () async {
-        await (_database.delete(
-          _database.items,
-        )..where((table) => table.id.equals(entryId))).go();
-      },
+      deleteEntityRow: () => _database.itemDao.softDelete(entryId),
     );
   }
 
@@ -578,8 +574,12 @@ class NovelContentService {
   Future<void> replaceChaptersForImport(List<ImportedChapterNode> chapters) {
     return _database.transaction(() async {
       try {
-        await _database.delete(_database.chapters).go();
         final now = DateTime.now();
+        await (_database.update(
+          _database.chapters,
+        )..where((table) => table.deletedAt.equals(notDeletedSentinel))).write(
+          ChaptersCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+        );
         var rootOrder = 1;
         final volumeIds = <String, String>{};
         final volumeChildOrders = <String, int>{};
@@ -828,30 +828,30 @@ class NovelContentService {
     }
     try {
       await _database.transaction(() async {
-        final chapterIdsToPurge = <String>[chapterId];
+        final chapterIdsToDelete = <String>[chapterId];
         if (existing.isVolume) {
-          final childIds =
-              await (_database.select(_database.chapters)
-                    ..where((table) => table.parentId.equals(chapterId)))
-                  .map((row) => row.id)
-                  .get();
-          chapterIdsToPurge.addAll(childIds);
+          final chapters = _database.chapters;
+          final children = _database.selectOnly(chapters)
+            ..addColumns([chapters.id])
+            ..where(
+              chapters.parentId.equals(chapterId) &
+                  chapters.deletedAt.equals(notDeletedSentinel),
+            );
+          final childIds = await children
+              .map((row) => row.read(chapters.id)!)
+              .get();
+          chapterIdsToDelete.addAll(childIds);
         }
-        for (final id in chapterIdsToPurge) {
+        for (final id in chapterIdsToDelete) {
           await entityRelationsService.deleteRelationsForEntity(
             entityType: entityTypeChapter,
             entityId: id,
           );
           await entityRelationsService.clearChapterReferences(id);
         }
-        if (existing.isVolume) {
-          await (_database.delete(
-            _database.chapters,
-          )..where((table) => table.parentId.equals(chapterId))).go();
+        for (final id in chapterIdsToDelete) {
+          await _database.chapterDao.softDelete(id);
         }
-        await (_database.delete(
-          _database.chapters,
-        )..where((table) => table.id.equals(chapterId))).go();
         // 删除与顺序修复一起提交，订阅者只观察完整的新树。
         await _database.chapterDao.repairOrphanChapterParents();
         await _database.chapterDao.compactSiblingOrders(existing.parentId);
@@ -859,7 +859,7 @@ class NovelContentService {
       await _syncNovelWordCount();
     } catch (e, st) {
       _log.error(
-        'DELETE chapter_nodes id=$chapterId type=${existing.type} error=$e',
+        '[DB] UPDATE chapter_nodes soft delete id=$chapterId type=${existing.type} error=$e',
         error: e,
         stackTrace: st,
       );
@@ -1338,11 +1338,7 @@ class NovelContentService {
           );
         }
       },
-      deleteEntityRow: () async {
-        await (_database.delete(
-          _database.characterProfiles,
-        )..where((table) => table.id.equals(entryId))).go();
-      },
+      deleteEntityRow: () => _database.characterProfileDao.softDelete(entryId),
     );
   }
 
@@ -1523,11 +1519,7 @@ class NovelContentService {
     await deleteEntityWithRelations(
       entityType: entityTypeForeshadowing,
       entityId: entryId,
-      deleteEntityRow: () async {
-        await (_database.delete(
-          _database.foreshadowings,
-        )..where((table) => table.id.equals(entryId))).go();
-      },
+      deleteEntityRow: () => _database.foreshadowingDao.softDelete(entryId),
     );
   }
 
@@ -1609,10 +1601,10 @@ class NovelContentService {
 
   Future<void> deleteAgentRule(String id) async {
     try {
-      await _database.agentRuleDao.hardDelete(id);
+      await _database.agentRuleDao.softDelete(id);
     } catch (error, stackTrace) {
       _log.error(
-        '[DB] table=agent_rules operation=DELETE id=$id error=$error',
+        '[DB] UPDATE agent_rules soft delete id=$id error=$error',
         error: error,
         stackTrace: stackTrace,
       );

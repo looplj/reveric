@@ -30,6 +30,11 @@ void main() {
                   'test/shared/database/fixtures/content_v0_11_2_editing.sql',
                 ).readAsStringSync(),
               );
+              sqlite.execute(
+                File(
+                  'test/shared/database/fixtures/canvas_edges_v3.sql',
+                ).readAsStringSync(),
+              );
               if (version < 3) {
                 sqlite.execute('DROP TABLE chapter_highlights');
               }
@@ -51,6 +56,9 @@ void main() {
                 VALUES ('board', 'production-ep1', 'production', 10, 20);
               INSERT INTO canvas_nodes (id, canvas_id, type, x, y, width, height, created_at, updated_at)
                 VALUES ('prior', 'board', 'text', 400, 80, 300, 220, 10, 20);
+              INSERT INTO canvas_edges
+                (id, canvas_id, source_node_id, target_node_id, type, label, created_at, updated_at)
+                VALUES ('edge', 'board', 'from', 'to', 'association', 'Original', 10, 20);
               INSERT INTO screenplay_episodes
                 (id, screenplay_id, season_id, canvas_id, editing_id, episode_number, title, outline, created_at, updated_at, deleted_at)
               VALUES
@@ -68,6 +76,49 @@ void main() {
             .customSelect('PRAGMA user_version')
             .getSingle();
         expect(versionRow.read<int>('user_version'), 4);
+        final edge = (await db.canvasDao.getEdgeById('edge'))!;
+        expect(edge.canvasId, 'board');
+        expect(edge.sourceNodeId, 'from');
+        expect(edge.targetNodeId, 'to');
+        expect(edge.type, 'association');
+        expect(edge.label, 'Original');
+        expect(edge.createdAt.millisecondsSinceEpoch, 10000);
+        expect(edge.updatedAt.millisecondsSinceEpoch, 20000);
+        expect(edge.deletedAt, notDeletedSentinel);
+        final edgeSchema = await db.customSelect('''
+          SELECT type, pk FROM pragma_table_info('canvas_edges')
+          WHERE name IN ('id', 'deleted_at') ORDER BY name
+        ''').get();
+        expect(edgeSchema[0].read<String>('type'), 'INTEGER');
+        expect(edgeSchema[1].read<int>('pk'), 1);
+        final storedDeletion = await db.customSelect('''
+          SELECT typeof(deleted_at) AS type, deleted_at FROM canvas_edges
+          WHERE id = 'edge'
+        ''').getSingle();
+        expect(storedDeletion.read<String>('type'), 'integer');
+        expect(storedDeletion.read<int>('deleted_at'), 0);
+        final edgeIndexes = await db.customSelect('''
+          SELECT name, partial FROM pragma_index_list('canvas_edges')
+          WHERE origin <> 'pk'
+        ''').get();
+        expect(
+          {
+            for (final row in edgeIndexes)
+              row.read<String>('name'): row.read<int>('partial'),
+          },
+          {
+            'canvas_edges_by_canvas_id': 0,
+            'canvas_edges_by_source': 0,
+            'canvas_edges_by_canvas_id_source_node_id_target_node_id_type_u': 1,
+          },
+        );
+        expect(await db.select(db.canvasEdges).get(), hasLength(1));
+        await db.canvasDao.softDeleteEdge(edge.id);
+        await db.canvasDao.insertEdge(edge.copyWith(id: 'reconnected'));
+        expect(
+          (await db.canvasDao.getEdgesByCanvas('board')).single.id,
+          'reconnected',
+        );
         final columns = await db
             .customSelect('PRAGMA table_info(screenplay_episodes)')
             .get();

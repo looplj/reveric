@@ -648,6 +648,7 @@ void main() {
         type: directed ? 'timeline' : 'relationship',
         createdAt: exportTime,
         updatedAt: exportTime,
+        deletedAt: notDeletedSentinel,
       );
       final result = buildCanvasExportSnapshot(
         canvas: (await db.canvasDao.getCanvasById(canvas))!,
@@ -1032,6 +1033,7 @@ void main() {
               label: 'Edge $i',
               createdAt: exportTime,
               updatedAt: exportTime,
+              deletedAt: notDeletedSentinel,
             ),
         ];
         final result = buildCanvasExportSnapshot(

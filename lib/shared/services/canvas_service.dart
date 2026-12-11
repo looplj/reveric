@@ -957,6 +957,7 @@ class CanvasService {
             label: label,
             createdAt: now,
             updatedAt: now,
+            deletedAt: notDeletedSentinel,
           ),
         ),
       );
@@ -1041,12 +1042,12 @@ class CanvasService {
     }
   }
 
-  Future<void> hardDeleteEdge(String edgeId) async {
+  Future<void> softDeleteEdge(String edgeId) async {
     try {
-      await _database.canvasDao.hardDeleteEdge(edgeId);
+      await _database.canvasDao.softDeleteEdge(edgeId);
     } catch (error, stackTrace) {
       _log.error(
-        '[DB] DELETE canvas_edges id=$edgeId error=$error',
+        '[DB] UPDATE canvas_edges soft delete id=$edgeId error=$error',
         error: error,
         stackTrace: stackTrace,
       );

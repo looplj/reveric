@@ -132,6 +132,7 @@ CanvasEdge _edge(String id, String a, String b, String type) => CanvasEdge(
   type: type,
   createdAt: DateTime(2026),
   updatedAt: DateTime(2026),
+  deletedAt: notDeletedSentinel,
 );
 Widget _wrap(
   List<CanvasNode> nodes,

@@ -601,10 +601,6 @@ class Agents extends Table {
 
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 
-  TextColumn get allowedToolNames => text()
-      .map(const StringListConverter())
-      .withDefault(const Constant('[]'))();
-
   TextColumn get ignoredSkillNames => text()
       .map(const StringListConverter())
       .withDefault(const Constant('[]'))();
@@ -1307,7 +1303,7 @@ class AppDatabase extends _$AppDatabase {
 
   static _CachedAppDatabase? _cachedDatabase;
 
-  static const currentSchemaVersion = 11;
+  static const currentSchemaVersion = 12;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -1430,6 +1426,18 @@ class AppDatabase extends _$AppDatabase {
         } catch (error, stackTrace) {
           _log.error(
             '[DB] CREATE cache_records schema=11',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          rethrow;
+        }
+      }
+      if (from < 12) {
+        try {
+          await migrations.migrateToV12(migrator);
+        } catch (error, stackTrace) {
+          _log.error(
+            '[DB] ALTER agents DROP allowed_tool_names schema=12',
             error: error,
             stackTrace: stackTrace,
           );

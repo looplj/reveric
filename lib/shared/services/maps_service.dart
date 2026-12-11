@@ -418,20 +418,43 @@ class LocationsService {
             );
           }
         }
-        await (_database.delete(
-          _database.mapLocations,
-        )..where((table) => table.locationId.equals(id))).go();
+        final now = DateTime.now();
+        final pins = _database.mapLocations;
+        final deletionTimes = _database.selectOnly(pins)
+          ..addColumns([pins.deletedAt])
+          ..where(pins.locationId.equals(id))
+          ..orderBy([OrderingTerm.desc(pins.deletedAt)])
+          ..limit(1);
+        final latest = (await deletionTimes.getSingleOrNull())?.read(
+          pins.deletedAt,
+        );
+        // 同一地点恢复后重建标点，秒级唯一键可能仍占用当前删除时间。
+        final deletedAt =
+            latest != null &&
+                latest.millisecondsSinceEpoch ~/ 1000 >=
+                    now.millisecondsSinceEpoch ~/ 1000
+            ? latest.add(const Duration(seconds: 1))
+            : now;
+        await (_database.update(pins)..where(
+              (table) =>
+                  table.locationId.equals(id) &
+                  table.deletedAt.equals(notDeletedSentinel),
+            ))
+            .write(
+              MapLocationsCompanion(
+                deletedAt: Value(deletedAt),
+                updatedAt: Value(now),
+              ),
+            );
         await _entityRelationsService.deleteRelationsForEntity(
           entityType: entityTypeLocation,
           entityId: id,
         );
-        await (_database.delete(
-          _database.locations,
-        )..where((table) => table.id.equals(id))).go();
+        await _database.locationDao.softDelete(id);
       });
     } catch (error, stackTrace) {
       _log.error(
-        '[DB] table=locations operation=DELETE id=$id failed',
+        '[DB] UPDATE locations and map_locations soft delete locationId=$id failed',
         error: error,
         stackTrace: stackTrace,
       );
@@ -559,13 +582,21 @@ class MapLocationsService {
 
   Stream<List<MapLocation>> watchMapLocations(String mapId) =>
       (_database.select(_database.mapLocations)
-            ..where((table) => table.mapId.equals(mapId))
+            ..where(
+              (table) =>
+                  table.mapId.equals(mapId) &
+                  table.deletedAt.equals(notDeletedSentinel),
+            )
             ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
           .watch();
 
   Future<List<MapLocation>> getMapLocations(String mapId) =>
       (_database.select(_database.mapLocations)
-            ..where((table) => table.mapId.equals(mapId))
+            ..where(
+              (table) =>
+                  table.mapId.equals(mapId) &
+                  table.deletedAt.equals(notDeletedSentinel),
+            )
             ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
           .get();
 
@@ -608,16 +639,19 @@ class MapLocationsService {
     double? height,
     Map<String, dynamic>? style,
   }) =>
-      (_database.update(
-        _database.mapLocations,
-      )..where((table) => table.id.equals(id))).write(
-        MapLocationsCompanion(
-          x: x != null ? Value(x) : const Value.absent(),
-          y: y != null ? Value(y) : const Value.absent(),
-          width: width != null ? Value(width) : const Value.absent(),
-          height: height != null ? Value(height) : const Value.absent(),
-          style: style != null ? Value(style) : const Value.absent(),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
+      (_database.update(_database.mapLocations)..where(
+            (table) =>
+                table.id.equals(id) &
+                table.deletedAt.equals(notDeletedSentinel),
+          ))
+          .write(
+            MapLocationsCompanion(
+              x: x != null ? Value(x) : const Value.absent(),
+              y: y != null ? Value(y) : const Value.absent(),
+              width: width != null ? Value(width) : const Value.absent(),
+              height: height != null ? Value(height) : const Value.absent(),
+              style: style != null ? Value(style) : const Value.absent(),
+              updatedAt: Value(DateTime.now()),
+            ),
+          );
 }

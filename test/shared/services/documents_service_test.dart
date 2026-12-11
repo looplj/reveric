@@ -203,6 +203,32 @@ void main() {
       expect(document?.id, id);
     });
 
+    test('recursive removal retains the directory and its documents', () async {
+      final folder = await service.createFolder(
+        type: documentTypeLore,
+        title: 'Archive',
+      );
+      final child = await service.createDocument(
+        type: documentTypeLore,
+        parentId: folder,
+        title: 'Notes',
+        content: 'Original text',
+      );
+      await expectLater(service.deleteDocument(folder), throwsException);
+      await service.deleteDocumentRecursive(folder);
+      expect(await service.getChildren(null), isEmpty);
+      expect(await service.getChildren(folder), isEmpty);
+      final retained = {
+        for (final doc in await db.select(db.documents).get()) doc.id: doc,
+      };
+      expect(retained.keys, unorderedEquals([folder, child]));
+      expect(retained[child]!.content, 'Original text');
+      expect(
+        retained.values.map((doc) => doc.deletedAt),
+        everyElement(isNot(notDeletedSentinel)),
+      );
+    });
+
     test('rejects moving a document into a duplicate title scope', () async {
       final leftFolderId = await service.createFolder(
         type: documentTypeLore,

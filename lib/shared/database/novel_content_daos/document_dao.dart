@@ -49,12 +49,15 @@ class DocumentDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   Future<int> softDelete(String id) {
-    return (update(documents)..where((t) => t.id.equals(id))).write(
-      DocumentsCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (update(documents)..where(
+          (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          DocumentsCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> restore(String id) {

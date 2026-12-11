@@ -42,6 +42,10 @@ void main() {
         await service.deleteItem(skillId);
 
         expect(await service.getItemById(skillId), isNull);
+        final retained = await db.select(db.items).getSingle();
+        expect(retained.id, skillId);
+        expect(retained.deletedAt, isNot(notDeletedSentinel));
+        expect(await db.select(db.entityRelations).get(), isEmpty);
         final relations = await service.entityRelationsService
             .getAllRelations();
         expect(relations, isEmpty);
@@ -149,6 +153,15 @@ void main() {
 
         expect(await service.getChapterById(volumeId), isNull);
         expect(await service.getChapterById(chapterId), isNull);
+        final retained = await db.select(db.chapters).get();
+        expect(
+          retained.map((row) => row.id),
+          unorderedEquals([volumeId, chapterId]),
+        );
+        expect(
+          retained.map((row) => row.deletedAt),
+          everyElement(isNot(notDeletedSentinel)),
+        );
         final relations = await service.entityRelationsService
             .getAllRelations();
         expect(relations, hasLength(1));

@@ -59,6 +59,7 @@ void main() {
           label: '连线中间选区',
           createdAt: DateTime(2026),
           updatedAt: DateTime(2026),
+          deletedAt: notDeletedSentinel,
         ),
       );
       for (final node in nodes) {

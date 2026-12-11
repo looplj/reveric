@@ -1062,7 +1062,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
           : _canvasEdgeNotFound(canvas.name, edgeId, 'remove');
     }
     try {
-      await _contentService.canvasService.hardDeleteEdge(edgeId);
+      await _contentService.canvasService.softDeleteEdge(edgeId);
     } on CanvasServiceException catch (e) {
       return _canvasError(
         path: path,

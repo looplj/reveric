@@ -2158,41 +2158,6 @@ class $ChaptersTable extends Chapters
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   ).withConverter<List<ChapterComment>?>($ChaptersTable.$convertercommentsn);
-  static const VerificationMeta _embeddingSyncStatusMeta =
-      const VerificationMeta('embeddingSyncStatus');
-  @override
-  late final GeneratedColumn<String> embeddingSyncStatus =
-      GeneratedColumn<String>(
-        'embedding_sync_status',
-        aliasedName,
-        false,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-        defaultValue: const Constant(chapterEmbeddingSyncStatusPending),
-      );
-  static const VerificationMeta _embeddingSyncedAtMeta = const VerificationMeta(
-    'embeddingSyncedAt',
-  );
-  @override
-  late final GeneratedColumn<DateTime> embeddingSyncedAt =
-      GeneratedColumn<DateTime>(
-        'embedding_synced_at',
-        aliasedName,
-        true,
-        type: DriftSqlType.dateTime,
-        requiredDuringInsert: false,
-      );
-  static const VerificationMeta _embeddingSyncModelIdMeta =
-      const VerificationMeta('embeddingSyncModelId');
-  @override
-  late final GeneratedColumn<String> embeddingSyncModelId =
-      GeneratedColumn<String>(
-        'embedding_sync_model_id',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -2246,9 +2211,6 @@ class $ChaptersTable extends Chapters
     emotion,
     events,
     comments,
-    embeddingSyncStatus,
-    embeddingSyncedAt,
-    embeddingSyncModelId,
     createdAt,
     updatedAt,
     deletedAt,
@@ -2335,33 +2297,6 @@ class $ChaptersTable extends Chapters
       context.handle(
         _tensionMeta,
         tension.isAcceptableOrUnknown(data['tension']!, _tensionMeta),
-      );
-    }
-    if (data.containsKey('embedding_sync_status')) {
-      context.handle(
-        _embeddingSyncStatusMeta,
-        embeddingSyncStatus.isAcceptableOrUnknown(
-          data['embedding_sync_status']!,
-          _embeddingSyncStatusMeta,
-        ),
-      );
-    }
-    if (data.containsKey('embedding_synced_at')) {
-      context.handle(
-        _embeddingSyncedAtMeta,
-        embeddingSyncedAt.isAcceptableOrUnknown(
-          data['embedding_synced_at']!,
-          _embeddingSyncedAtMeta,
-        ),
-      );
-    }
-    if (data.containsKey('embedding_sync_model_id')) {
-      context.handle(
-        _embeddingSyncModelIdMeta,
-        embeddingSyncModelId.isAcceptableOrUnknown(
-          data['embedding_sync_model_id']!,
-          _embeddingSyncModelIdMeta,
-        ),
       );
     }
     if (data.containsKey('created_at')) {
@@ -2453,18 +2388,6 @@ class $ChaptersTable extends Chapters
           data['${effectivePrefix}comments'],
         ),
       ),
-      embeddingSyncStatus: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}embedding_sync_status'],
-      )!,
-      embeddingSyncedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.dateTime,
-        data['${effectivePrefix}embedding_synced_at'],
-      ),
-      embeddingSyncModelId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}embedding_sync_model_id'],
-      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -2526,9 +2449,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
   /// 作者对正文选区写下的批注 `[{id, start, end, quote, content, status, ...}]`。
   /// 与 events 分工：events 是 AI 提取的结构化事件，comments 是作者手写的笔记。
   final List<ChapterComment>? comments;
-  final String embeddingSyncStatus;
-  final DateTime? embeddingSyncedAt;
-  final String? embeddingSyncModelId;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime deletedAt;
@@ -2547,9 +2467,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
     this.emotion,
     this.events,
     this.comments,
-    required this.embeddingSyncStatus,
-    this.embeddingSyncedAt,
-    this.embeddingSyncModelId,
     required this.createdAt,
     required this.updatedAt,
     required this.deletedAt,
@@ -2589,13 +2506,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
         $ChaptersTable.$convertercommentsn.toSql(comments),
       );
     }
-    map['embedding_sync_status'] = Variable<String>(embeddingSyncStatus);
-    if (!nullToAbsent || embeddingSyncedAt != null) {
-      map['embedding_synced_at'] = Variable<DateTime>(embeddingSyncedAt);
-    }
-    if (!nullToAbsent || embeddingSyncModelId != null) {
-      map['embedding_sync_model_id'] = Variable<String>(embeddingSyncModelId);
-    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['deleted_at'] = Variable<DateTime>(deletedAt);
@@ -2630,13 +2540,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
       comments: comments == null && nullToAbsent
           ? const Value.absent()
           : Value(comments),
-      embeddingSyncStatus: Value(embeddingSyncStatus),
-      embeddingSyncedAt: embeddingSyncedAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(embeddingSyncedAt),
-      embeddingSyncModelId: embeddingSyncModelId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(embeddingSyncModelId),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: Value(deletedAt),
@@ -2663,15 +2566,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
       emotion: serializer.fromJson<List<String>?>(json['emotion']),
       events: serializer.fromJson<List<Map<String, dynamic>>?>(json['events']),
       comments: serializer.fromJson<List<ChapterComment>?>(json['comments']),
-      embeddingSyncStatus: serializer.fromJson<String>(
-        json['embeddingSyncStatus'],
-      ),
-      embeddingSyncedAt: serializer.fromJson<DateTime?>(
-        json['embeddingSyncedAt'],
-      ),
-      embeddingSyncModelId: serializer.fromJson<String?>(
-        json['embeddingSyncModelId'],
-      ),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime>(json['deletedAt']),
@@ -2695,9 +2589,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
       'emotion': serializer.toJson<List<String>?>(emotion),
       'events': serializer.toJson<List<Map<String, dynamic>>?>(events),
       'comments': serializer.toJson<List<ChapterComment>?>(comments),
-      'embeddingSyncStatus': serializer.toJson<String>(embeddingSyncStatus),
-      'embeddingSyncedAt': serializer.toJson<DateTime?>(embeddingSyncedAt),
-      'embeddingSyncModelId': serializer.toJson<String?>(embeddingSyncModelId),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime>(deletedAt),
@@ -2719,9 +2610,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
     Value<List<String>?> emotion = const Value.absent(),
     Value<List<Map<String, dynamic>>?> events = const Value.absent(),
     Value<List<ChapterComment>?> comments = const Value.absent(),
-    String? embeddingSyncStatus,
-    Value<DateTime?> embeddingSyncedAt = const Value.absent(),
-    Value<String?> embeddingSyncModelId = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? deletedAt,
@@ -2740,13 +2628,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
     emotion: emotion.present ? emotion.value : this.emotion,
     events: events.present ? events.value : this.events,
     comments: comments.present ? comments.value : this.comments,
-    embeddingSyncStatus: embeddingSyncStatus ?? this.embeddingSyncStatus,
-    embeddingSyncedAt: embeddingSyncedAt.present
-        ? embeddingSyncedAt.value
-        : this.embeddingSyncedAt,
-    embeddingSyncModelId: embeddingSyncModelId.present
-        ? embeddingSyncModelId.value
-        : this.embeddingSyncModelId,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt ?? this.deletedAt,
@@ -2769,15 +2650,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
       emotion: data.emotion.present ? data.emotion.value : this.emotion,
       events: data.events.present ? data.events.value : this.events,
       comments: data.comments.present ? data.comments.value : this.comments,
-      embeddingSyncStatus: data.embeddingSyncStatus.present
-          ? data.embeddingSyncStatus.value
-          : this.embeddingSyncStatus,
-      embeddingSyncedAt: data.embeddingSyncedAt.present
-          ? data.embeddingSyncedAt.value
-          : this.embeddingSyncedAt,
-      embeddingSyncModelId: data.embeddingSyncModelId.present
-          ? data.embeddingSyncModelId.value
-          : this.embeddingSyncModelId,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -2801,9 +2673,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
           ..write('emotion: $emotion, ')
           ..write('events: $events, ')
           ..write('comments: $comments, ')
-          ..write('embeddingSyncStatus: $embeddingSyncStatus, ')
-          ..write('embeddingSyncedAt: $embeddingSyncedAt, ')
-          ..write('embeddingSyncModelId: $embeddingSyncModelId, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -2827,9 +2696,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
     emotion,
     events,
     comments,
-    embeddingSyncStatus,
-    embeddingSyncedAt,
-    embeddingSyncModelId,
     createdAt,
     updatedAt,
     deletedAt,
@@ -2852,9 +2718,6 @@ class ChapterData extends DataClass implements Insertable<ChapterData> {
           other.emotion == this.emotion &&
           other.events == this.events &&
           other.comments == this.comments &&
-          other.embeddingSyncStatus == this.embeddingSyncStatus &&
-          other.embeddingSyncedAt == this.embeddingSyncedAt &&
-          other.embeddingSyncModelId == this.embeddingSyncModelId &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -2875,9 +2738,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
   final Value<List<String>?> emotion;
   final Value<List<Map<String, dynamic>>?> events;
   final Value<List<ChapterComment>?> comments;
-  final Value<String> embeddingSyncStatus;
-  final Value<DateTime?> embeddingSyncedAt;
-  final Value<String?> embeddingSyncModelId;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime> deletedAt;
@@ -2897,9 +2757,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
     this.emotion = const Value.absent(),
     this.events = const Value.absent(),
     this.comments = const Value.absent(),
-    this.embeddingSyncStatus = const Value.absent(),
-    this.embeddingSyncedAt = const Value.absent(),
-    this.embeddingSyncModelId = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -2920,9 +2777,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
     this.emotion = const Value.absent(),
     this.events = const Value.absent(),
     this.comments = const Value.absent(),
-    this.embeddingSyncStatus = const Value.absent(),
-    this.embeddingSyncedAt = const Value.absent(),
-    this.embeddingSyncModelId = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -2945,9 +2799,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
     Expression<String>? emotion,
     Expression<String>? events,
     Expression<String>? comments,
-    Expression<String>? embeddingSyncStatus,
-    Expression<DateTime>? embeddingSyncedAt,
-    Expression<String>? embeddingSyncModelId,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
@@ -2968,11 +2819,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
       if (emotion != null) 'emotion': emotion,
       if (events != null) 'events': events,
       if (comments != null) 'comments': comments,
-      if (embeddingSyncStatus != null)
-        'embedding_sync_status': embeddingSyncStatus,
-      if (embeddingSyncedAt != null) 'embedding_synced_at': embeddingSyncedAt,
-      if (embeddingSyncModelId != null)
-        'embedding_sync_model_id': embeddingSyncModelId,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -2995,9 +2841,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
     Value<List<String>?>? emotion,
     Value<List<Map<String, dynamic>>?>? events,
     Value<List<ChapterComment>?>? comments,
-    Value<String>? embeddingSyncStatus,
-    Value<DateTime?>? embeddingSyncedAt,
-    Value<String?>? embeddingSyncModelId,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<DateTime>? deletedAt,
@@ -3018,9 +2861,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
       emotion: emotion ?? this.emotion,
       events: events ?? this.events,
       comments: comments ?? this.comments,
-      embeddingSyncStatus: embeddingSyncStatus ?? this.embeddingSyncStatus,
-      embeddingSyncedAt: embeddingSyncedAt ?? this.embeddingSyncedAt,
-      embeddingSyncModelId: embeddingSyncModelId ?? this.embeddingSyncModelId,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -3079,19 +2919,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
         $ChaptersTable.$convertercommentsn.toSql(comments.value),
       );
     }
-    if (embeddingSyncStatus.present) {
-      map['embedding_sync_status'] = Variable<String>(
-        embeddingSyncStatus.value,
-      );
-    }
-    if (embeddingSyncedAt.present) {
-      map['embedding_synced_at'] = Variable<DateTime>(embeddingSyncedAt.value);
-    }
-    if (embeddingSyncModelId.present) {
-      map['embedding_sync_model_id'] = Variable<String>(
-        embeddingSyncModelId.value,
-      );
-    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -3124,9 +2951,6 @@ class ChaptersCompanion extends UpdateCompanion<ChapterData> {
           ..write('emotion: $emotion, ')
           ..write('events: $events, ')
           ..write('comments: $comments, ')
-          ..write('embeddingSyncStatus: $embeddingSyncStatus, ')
-          ..write('embeddingSyncedAt: $embeddingSyncedAt, ')
-          ..write('embeddingSyncModelId: $embeddingSyncModelId, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -15830,6 +15654,19 @@ class $CanvasEdgesTable extends CanvasEdges
     requiredDuringInsert: false,
     clientDefault: () => DateTime.now(),
   );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    $customConstraints: 'NOT NULL DEFAULT 0',
+    defaultValue: const CustomExpression('0'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -15840,6 +15677,7 @@ class $CanvasEdgesTable extends CanvasEdges
     label,
     createdAt,
     updatedAt,
+    deletedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -15912,15 +15750,17 @@ class $CanvasEdgesTable extends CanvasEdges
         updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
       );
     }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
     return context;
   }
 
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  List<Set<GeneratedColumn>> get uniqueKeys => [
-    {canvasId, sourceNodeId, targetNodeId, type},
-  ];
   @override
   CanvasEdge map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -15957,6 +15797,10 @@ class $CanvasEdgesTable extends CanvasEdges
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
       )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      )!,
     );
   }
 
@@ -15975,6 +15819,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
   final String? label;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime deletedAt;
   const CanvasEdge({
     required this.id,
     required this.canvasId,
@@ -15984,6 +15829,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
     this.label,
     required this.createdAt,
     required this.updatedAt,
+    required this.deletedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -15998,6 +15844,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['deleted_at'] = Variable<DateTime>(deletedAt);
     return map;
   }
 
@@ -16013,6 +15860,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
           : Value(label),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
+      deletedAt: Value(deletedAt),
     );
   }
 
@@ -16030,6 +15878,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
       label: serializer.fromJson<String?>(json['label']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime>(json['deletedAt']),
     );
   }
   @override
@@ -16044,6 +15893,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
       'label': serializer.toJson<String?>(label),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime>(deletedAt),
     };
   }
 
@@ -16056,6 +15906,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
     Value<String?> label = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
+    DateTime? deletedAt,
   }) => CanvasEdge(
     id: id ?? this.id,
     canvasId: canvasId ?? this.canvasId,
@@ -16065,6 +15916,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
     label: label.present ? label.value : this.label,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt ?? this.deletedAt,
   );
   CanvasEdge copyWithCompanion(CanvasEdgesCompanion data) {
     return CanvasEdge(
@@ -16080,6 +15932,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
       label: data.label.present ? data.label.value : this.label,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
     );
   }
 
@@ -16093,7 +15946,8 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
           ..write('type: $type, ')
           ..write('label: $label, ')
           ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt')
           ..write(')'))
         .toString();
   }
@@ -16108,6 +15962,7 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
     label,
     createdAt,
     updatedAt,
+    deletedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -16120,7 +15975,8 @@ class CanvasEdge extends DataClass implements Insertable<CanvasEdge> {
           other.type == this.type &&
           other.label == this.label &&
           other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt);
 }
 
 class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
@@ -16132,6 +15988,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
   final Value<String?> label;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
+  final Value<DateTime> deletedAt;
   final Value<int> rowid;
   const CanvasEdgesCompanion({
     this.id = const Value.absent(),
@@ -16142,6 +15999,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
     this.label = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CanvasEdgesCompanion.insert({
@@ -16153,6 +16011,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
     this.label = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        canvasId = Value(canvasId),
@@ -16167,6 +16026,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
     Expression<String>? label,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -16178,6 +16038,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
       if (label != null) 'label': label,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -16191,6 +16052,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
     Value<String?>? label,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
+    Value<DateTime>? deletedAt,
     Value<int>? rowid,
   }) {
     return CanvasEdgesCompanion(
@@ -16202,6 +16064,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
       label: label ?? this.label,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -16233,6 +16096,9 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -16250,6 +16116,7 @@ class CanvasEdgesCompanion extends UpdateCompanion<CanvasEdge> {
           ..write('label: $label, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -24653,9 +24520,6 @@ typedef $$ChaptersTableCreateCompanionBuilder =
       Value<List<String>?> emotion,
       Value<List<Map<String, dynamic>>?> events,
       Value<List<ChapterComment>?> comments,
-      Value<String> embeddingSyncStatus,
-      Value<DateTime?> embeddingSyncedAt,
-      Value<String?> embeddingSyncModelId,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<DateTime> deletedAt,
@@ -24677,9 +24541,6 @@ typedef $$ChaptersTableUpdateCompanionBuilder =
       Value<List<String>?> emotion,
       Value<List<Map<String, dynamic>>?> events,
       Value<List<ChapterComment>?> comments,
-      Value<String> embeddingSyncStatus,
-      Value<DateTime?> embeddingSyncedAt,
-      Value<String?> embeddingSyncModelId,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<DateTime> deletedAt,
@@ -24774,21 +24635,6 @@ class $$ChaptersTableFilterComposer
   get comments => $composableBuilder(
     column: $table.comments,
     builder: (column) => ColumnWithTypeConverterFilters(column),
-  );
-
-  ColumnFilters<String> get embeddingSyncStatus => $composableBuilder(
-    column: $table.embeddingSyncStatus,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<DateTime> get embeddingSyncedAt => $composableBuilder(
-    column: $table.embeddingSyncedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get embeddingSyncModelId => $composableBuilder(
-    column: $table.embeddingSyncModelId,
-    builder: (column) => ColumnFilters(column),
   );
 
   ColumnFilters<DateTime> get createdAt => $composableBuilder(
@@ -24886,21 +24732,6 @@ class $$ChaptersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get embeddingSyncStatus => $composableBuilder(
-    column: $table.embeddingSyncStatus,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<DateTime> get embeddingSyncedAt => $composableBuilder(
-    column: $table.embeddingSyncedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get embeddingSyncModelId => $composableBuilder(
-    column: $table.embeddingSyncModelId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -24972,21 +24803,6 @@ class $$ChaptersTableAnnotationComposer
   get comments =>
       $composableBuilder(column: $table.comments, builder: (column) => column);
 
-  GeneratedColumn<String> get embeddingSyncStatus => $composableBuilder(
-    column: $table.embeddingSyncStatus,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<DateTime> get embeddingSyncedAt => $composableBuilder(
-    column: $table.embeddingSyncedAt,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get embeddingSyncModelId => $composableBuilder(
-    column: $table.embeddingSyncModelId,
-    builder: (column) => column,
-  );
-
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -25043,9 +24859,6 @@ class $$ChaptersTableTableManager
                 Value<List<Map<String, dynamic>>?> events =
                     const Value.absent(),
                 Value<List<ChapterComment>?> comments = const Value.absent(),
-                Value<String> embeddingSyncStatus = const Value.absent(),
-                Value<DateTime?> embeddingSyncedAt = const Value.absent(),
-                Value<String?> embeddingSyncModelId = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime> deletedAt = const Value.absent(),
@@ -25065,9 +24878,6 @@ class $$ChaptersTableTableManager
                 emotion: emotion,
                 events: events,
                 comments: comments,
-                embeddingSyncStatus: embeddingSyncStatus,
-                embeddingSyncedAt: embeddingSyncedAt,
-                embeddingSyncModelId: embeddingSyncModelId,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -25090,9 +24900,6 @@ class $$ChaptersTableTableManager
                 Value<List<Map<String, dynamic>>?> events =
                     const Value.absent(),
                 Value<List<ChapterComment>?> comments = const Value.absent(),
-                Value<String> embeddingSyncStatus = const Value.absent(),
-                Value<DateTime?> embeddingSyncedAt = const Value.absent(),
-                Value<String?> embeddingSyncModelId = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime> deletedAt = const Value.absent(),
@@ -25112,9 +24919,6 @@ class $$ChaptersTableTableManager
                 emotion: emotion,
                 events: events,
                 comments: comments,
-                embeddingSyncStatus: embeddingSyncStatus,
-                embeddingSyncedAt: embeddingSyncedAt,
-                embeddingSyncModelId: embeddingSyncModelId,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -31636,6 +31440,7 @@ typedef $$CanvasEdgesTableCreateCompanionBuilder =
       Value<String?> label,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
+      Value<DateTime> deletedAt,
       Value<int> rowid,
     });
 typedef $$CanvasEdgesTableUpdateCompanionBuilder =
@@ -31648,6 +31453,7 @@ typedef $$CanvasEdgesTableUpdateCompanionBuilder =
       Value<String?> label,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
+      Value<DateTime> deletedAt,
       Value<int> rowid,
     });
 
@@ -31697,6 +31503,11 @@ class $$CanvasEdgesTableFilterComposer
 
   ColumnFilters<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -31749,6 +31560,11 @@ class $$CanvasEdgesTableOrderingComposer
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CanvasEdgesTableAnnotationComposer
@@ -31787,6 +31603,9 @@ class $$CanvasEdgesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 }
 
 class $$CanvasEdgesTableTableManager
@@ -31834,6 +31653,7 @@ class $$CanvasEdgesTableTableManager
                 Value<String?> label = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CanvasEdgesCompanion(
                 id: id,
@@ -31844,6 +31664,7 @@ class $$CanvasEdgesTableTableManager
                 label: label,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -31856,6 +31677,7 @@ class $$CanvasEdgesTableTableManager
                 Value<String?> label = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime> deletedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CanvasEdgesCompanion.insert(
                 id: id,
@@ -31866,6 +31688,7 @@ class $$CanvasEdgesTableTableManager
                 label: label,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
+                deletedAt: deletedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

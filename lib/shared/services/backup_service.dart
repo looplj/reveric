@@ -644,6 +644,8 @@ void _validateBackupSchemas(Directory sourceDir) {
   check(
     File(p.join(sourceDir.path, 'reveric.sqlite')),
     AppDatabase.currentSchemaVersion,
+    // v12 仅移除 agents 的废弃列，按作品恢复读取的表结构相同。
+    oldestSupported: 11,
   );
   final workspaces = Directory(p.join(sourceDir.path, 'novel_workspaces'));
   if (workspaces.existsSync()) {

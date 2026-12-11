@@ -33,7 +33,7 @@ final class GlobalSubAgentsProvider
   GlobalSubAgents create() => GlobalSubAgents();
 }
 
-String _$globalSubAgentsHash() => r'7f2f2f0029ba178abde17914bf33ada5fc402251';
+String _$globalSubAgentsHash() => r'22230bbfb02204a6f57fcf201c1886fc25ddabbe';
 
 abstract class _$GlobalSubAgents extends $AsyncNotifier<List<SubAgent>> {
   FutureOr<List<SubAgent>> build();
@@ -134,7 +134,7 @@ final class NovelSubAgentsProvider
   }
 }
 
-String _$novelSubAgentsHash() => r'093bf7d5c77092f7e9c5cde790b090e28983cac9';
+String _$novelSubAgentsHash() => r'04e528487e938d90ece2a8e838744ac5cd1390af';
 
 final class NovelSubAgentsFamily extends $Family
     with

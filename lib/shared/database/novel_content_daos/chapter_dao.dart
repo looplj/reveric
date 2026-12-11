@@ -250,7 +250,6 @@ class ChapterDao {
   String get _treeQuery =>
       'SELECT id, type, parent_id, sibling_order, title, word_count, stat, '
       'tension, emotion, '
-      'embedding_sync_status, embedding_synced_at, embedding_sync_model_id, '
       'created_at, updated_at, deleted_at, '
       'volume_num, chapter_num, volume_chapter_num '
       'FROM chapters WHERE 1=1';
@@ -333,7 +332,6 @@ class ChapterDao {
   String get _chapterColumns =>
       'id, type, parent_id, sibling_order, title, outline, brief, content, '
       'word_count, stat, tension, emotion, events, comments, '
-      'embedding_sync_status, embedding_synced_at, embedding_sync_model_id, '
       'created_at, updated_at, deleted_at';
 
   /// 保存正文的基线直查原表，不计算章号；与 [getById] 一样排除软删除项。
@@ -380,7 +378,7 @@ class ChapterDao {
   Stream<Chapter?> watchContentById(String id) {
     return _db
         .customSelect(
-          'SELECT $_chapterColumns FROM chapter_nodes WHERE id = ?',
+          'SELECT $_chapterColumns FROM chapter_nodes WHERE id = ? AND deleted_at = 0',
           variables: [Variable.withString(id)],
           readsFrom: {_db.chapters},
         )
@@ -509,12 +507,15 @@ class ChapterDao {
   }
 
   Future<int> softDelete(String id) {
-    return (_db.update(_db.chapters)..where((t) => t.id.equals(id))).write(
-      ChaptersCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (_db.update(_db.chapters)..where(
+          (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          ChaptersCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> restore(String id) {

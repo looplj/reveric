@@ -141,6 +141,7 @@ class ProductionNodeBar extends HookConsumerWidget {
             () =>
                 (db.select(db.canvasEdges)..where(
                       (t) =>
+                          t.deletedAt.equals(notDeletedSentinel) &
                           t.type.equals(canvasEdgeTypeStagingOutput) &
                           (director
                               ? t.sourceNodeId.equals(node.id)

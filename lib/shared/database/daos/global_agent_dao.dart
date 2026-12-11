@@ -91,12 +91,7 @@ class GlobalAgentDao extends DatabaseAccessor<AppDatabase>
 
   Future<void> upsert(GlobalAgent agent) async {
     try {
-      // 权限来自代码策略；保留旧列数据，不再覆盖历史值。
-      await into(agents).insertOnConflictUpdate(
-        agent
-            .toCompanion(false)
-            .copyWith(allowedToolNames: const Value.absent()),
-      );
+      await into(agents).insertOnConflictUpdate(agent);
     } catch (error, stackTrace) {
       _log.error(
         '[DB] agents UPSERT id=${agent.id}',
@@ -110,11 +105,42 @@ class GlobalAgentDao extends DatabaseAccessor<AppDatabase>
   Future<int> softDelete(String id, {DateTime? deletedAt}) async {
     final now = deletedAt ?? DateTime.now();
     try {
-      return await (update(agents)..where((table) => table.id.equals(id)))
-          .write(AgentsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+      return await transaction(() async {
+        final agent =
+            await (select(agents)..where(
+                  (table) =>
+                      table.id.equals(id) &
+                      table.deletedAt.equals(notDeletedSentinel),
+                ))
+                .getSingleOrNull();
+        if (agent == null) {
+          return 0;
+        }
+        final deletionTimes = selectOnly(agents)
+          ..addColumns([agents.deletedAt])
+          ..where(
+            agents.scope.equals(agent.scope) &
+                agents.novelId.equals(agent.novelId) &
+                agents.slug.equals(agent.slug),
+          )
+          ..orderBy([OrderingTerm.desc(agents.deletedAt)])
+          ..limit(1);
+        final latest = (await deletionTimes.getSingle()).read(
+          agents.deletedAt,
+        )!;
+        // 相同作用域和 slug 在同一秒内重复删除时仍须保留两条记录。
+        final stamp =
+            latest.millisecondsSinceEpoch ~/ 1000 >=
+                now.millisecondsSinceEpoch ~/ 1000
+            ? latest.add(const Duration(seconds: 1))
+            : now;
+        return (update(agents)..where((table) => table.id.equals(id))).write(
+          AgentsCompanion(deletedAt: Value(stamp), updatedAt: Value(now)),
+        );
+      });
     } catch (error, stackTrace) {
       _log.error(
-        '[agents][UPDATE] failed softDelete id=$id error=$error',
+        '[DB] UPDATE agents soft delete id=$id error=$error',
         error: error,
         stackTrace: stackTrace,
       );

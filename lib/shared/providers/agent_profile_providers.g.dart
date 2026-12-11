@@ -34,7 +34,7 @@ final class GlobalAgentProfilesProvider
 }
 
 String _$globalAgentProfilesHash() =>
-    r'8dcff8e1b044f0df25dfa2f2dc50add75c40e42d';
+    r'a2669b8550a0aff04c148c20c977aee67bfa57d0';
 
 abstract class _$GlobalAgentProfiles
     extends $AsyncNotifier<List<AgentProfile>> {
@@ -140,7 +140,7 @@ final class NovelAgentProfilesProvider
 }
 
 String _$novelAgentProfilesHash() =>
-    r'68f796af8ea5fa4d3c356aef4620166c1de40a5c';
+    r'f76a54f5bdca6fce83e3b0b19383c45aa9f29b2f';
 
 final class NovelAgentProfilesFamily extends $Family
     with

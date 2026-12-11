@@ -156,6 +156,7 @@ void main() {
           label: link.$4,
           createdAt: DateTime(2026),
           updatedAt: DateTime(2026),
+          deletedAt: notDeletedSentinel,
         ),
     ];
 

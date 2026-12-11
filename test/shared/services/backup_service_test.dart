@@ -1035,7 +1035,7 @@ void main() {
           ? AppDatabase.currentSchemaVersion
           : NovelContentDatabase.currentSchemaVersion;
       final versions = main
-          ? [supported - 1, supported, supported + 1]
+          ? [10, 11, supported, supported + 1]
           : [
               for (var version = 0; version <= supported + 1; version++)
                 version,
@@ -1056,7 +1056,9 @@ void main() {
             final db = sqlite3.open(p.join(source.path, relative));
             final compatibleContent =
                 !main && version >= 1 && version < supported;
-            final rejected = version != supported && !compatibleContent;
+            final compatibleMain = main && version == 11;
+            final rejected =
+                version != supported && !compatibleContent && !compatibleMain;
             if (compatibleContent) {
               void setLegacyContentSchema(Database database) {
                 if (version < 3) {
@@ -1077,6 +1079,11 @@ void main() {
               setLegacyContentSchema(unregistered);
               unregistered.close();
             } else {
+              if (compatibleMain) {
+                db.execute(
+                  "ALTER TABLE agents ADD COLUMN allowed_tool_names TEXT NOT NULL DEFAULT '[]'",
+                );
+              }
               db.execute('PRAGMA user_version = $version');
             }
             db.close();

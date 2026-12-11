@@ -53,6 +53,7 @@ CanvasEdge _edge(String id, String source, String target) {
     type: canvasEdgeTypeAssociation,
     createdAt: _epoch,
     updatedAt: _epoch,
+    deletedAt: notDeletedSentinel,
   );
 }
 

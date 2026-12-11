@@ -521,10 +521,10 @@ class CanvasBoard extends HookConsumerWidget {
             if (editSession case final session?) {
               session.writeInBackground(
                 'delete:${connection.id}',
-                () => service.hardDeleteEdge(connection.id),
+                () => service.softDeleteEdge(connection.id),
               );
             } else {
-              unawaited(service.hardDeleteEdge(connection.id));
+              unawaited(service.softDeleteEdge(connection.id));
             }
           },
           onBeforeComplete: (context) {
@@ -629,7 +629,7 @@ class CanvasBoard extends HookConsumerWidget {
             )
           : Future.sync(blocked),
       onDeleteEdge: (edgeId) => editable
-          ? background('delete:$edgeId', () => service.hardDeleteEdge(edgeId))
+          ? background('delete:$edgeId', () => service.softDeleteEdge(edgeId))
           : blocked(),
       onClearSelection: () => controller.clearSelection(),
       onPickPendingEdgeType: (type) {

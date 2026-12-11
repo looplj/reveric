@@ -65,12 +65,15 @@ class ForeshadowingDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   Future<int> softDelete(String id) {
-    return (update(foreshadowings)..where((t) => t.id.equals(id))).write(
-      ForeshadowingsCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (update(foreshadowings)..where(
+          (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          ForeshadowingsCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> restore(String id) {

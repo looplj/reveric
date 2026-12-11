@@ -83,7 +83,6 @@ const String characterGenderNonBinary = 'non_binary';
 const String characterGenderOther = 'other';
 const String characterGenderUnknown = 'unknown';
 
-const String chapterEmbeddingSyncStatusPending = 'pending';
 const String novelStateStatusIdle = 'idle';
 const String novelStateStatusRunning = 'running';
 const String novelStateStatusPaused = 'paused';
@@ -601,13 +600,6 @@ class Chapters extends Table {
   TextColumn get comments =>
       text().map(const ChapterCommentListConverter()).nullable()();
 
-  TextColumn get embeddingSyncStatus =>
-      text().withDefault(const Constant(chapterEmbeddingSyncStatusPending))();
-
-  DateTimeColumn get embeddingSyncedAt => dateTime().nullable()();
-
-  TextColumn get embeddingSyncModelId => text().nullable()();
-
   DateTimeColumn get createdAt =>
       dateTime().clientDefault(() => DateTime.now())();
 
@@ -1100,8 +1092,7 @@ class CanvasNodes extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-/// 画布边 — 类型化视觉组织边(不进入 EntityRelations)。
-/// 硬删(与 EntityRelations 一致,边轻量易重建)。
+/// 画布边 — 类型化视觉组织边，断开时保留删除标记。
 class CanvasEdges extends Table {
   TextColumn get id => text()();
 
@@ -1122,13 +1113,11 @@ class CanvasEdges extends Table {
   DateTimeColumn get updatedAt =>
       dateTime().clientDefault(() => DateTime.now())();
 
-  @override
-  Set<Column<Object>> get primaryKey => {id};
+  DateTimeColumn get deletedAt =>
+      dateTime().customConstraint('NOT NULL DEFAULT 0')();
 
   @override
-  List<Set<Column<Object>>> get uniqueKeys => [
-    {canvasId, sourceNodeId, targetNodeId, type},
-  ];
+  Set<Column<Object>> get primaryKey => {id};
 }
 
 class EntityRelations extends Table {
@@ -1677,7 +1666,20 @@ class NovelContentDatabase extends _$NovelContentDatabase {
         await createChapterHighlightsIndex(migrator.database);
       }
       if (from < 4) {
-        await _migrateEpisodeEditings();
+        try {
+          await transaction(() async {
+            await _migrateEpisodeEditings();
+            await _migrateCanvasEdges(migrator);
+            await _dropChapterEmbeddingColumns();
+          });
+        } catch (error, stackTrace) {
+          _log.error(
+            '[DB] ALTER screenplay_episodes/canvas_edges/chapter_nodes schema=4',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          rethrow;
+        }
       }
     },
     onCreate: (migrator) async {
@@ -1698,6 +1700,28 @@ class NovelContentDatabase extends _$NovelContentDatabase {
       }
     },
   );
+
+  Future<void> _migrateCanvasEdges(Migrator migrator) async {
+    await migrator.addColumnIfMissing(canvasEdges, canvasEdges.deletedAt);
+    await customStatement('DROP INDEX IF EXISTS canvas_edges_unique');
+    // 重建以移除旧的表级唯一约束，允许已断开的端点重新连线。
+    await migrator.alterTable(TableMigration(canvasEdges));
+    await createCanvasEdgeIndexes(this);
+  }
+
+  Future<void> _dropChapterEmbeddingColumns() async {
+    await customStatement('DROP VIEW IF EXISTS chapters');
+    for (final column in const [
+      'embedding_sync_status',
+      'embedding_synced_at',
+      'embedding_sync_model_id',
+    ]) {
+      if (await tableHasColumn(this, 'chapter_nodes', column)) {
+        await customStatement('ALTER TABLE chapter_nodes DROP COLUMN $column');
+      }
+    }
+    await _createTreeView();
+  }
 
   /// 将已有制作画布的剪辑引用迁移为节点，保留原工程和修订。
   Future<void> _migrateEpisodeEditings() => transaction(() async {
@@ -1757,7 +1781,7 @@ class NovelContentDatabase extends _$NovelContentDatabase {
     );
   });
 
-  /// 首次建库时创建章节查询视图。
+  /// 创建章节查询视图。
   Future<void> _createTreeView() async {
     await customStatement('''
       CREATE VIEW chapters AS
@@ -1788,8 +1812,7 @@ class NovelContentDatabase extends _$NovelContentDatabase {
         cn.id, cn.type, cn.parent_id, cn.sibling_order,
         cn.title, cn.outline, cn.brief, cn.content, cn.word_count, cn.stat,
         cn.tension, cn.emotion, cn.events, cn.comments,
-        cn.embedding_sync_status, cn.embedding_synced_at,
-        cn.embedding_sync_model_id, cn.created_at, cn.updated_at, cn.deleted_at,
+        cn.created_at, cn.updated_at, cn.deleted_at,
         parent.sibling_order AS parent_sibling_order,
         vr.volume_num, cgr.chapter_num, cvr.volume_chapter_num
       FROM chapter_nodes cn

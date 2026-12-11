@@ -215,7 +215,6 @@ class GlobalSubAgents extends _$GlobalSubAgents {
           useCustomPrompt: agent.useCustomPrompt,
           sortOrder: agent.sortOrder,
           novelId: '',
-          allowedToolNames: const [],
           ignoredSkillNames: const <String>[],
           providerId: agent.providerId,
           model: agent.model,
@@ -272,7 +271,6 @@ class GlobalSubAgents extends _$GlobalSubAgents {
           useCustomPrompt: sanitized.useCustomPrompt,
           sortOrder: sanitized.sortOrder,
           novelId: '',
-          allowedToolNames: const [],
           ignoredSkillNames: const <String>[],
           providerId: sanitized.providerId,
           model: sanitized.model,
@@ -403,7 +401,6 @@ class NovelSubAgents extends _$NovelSubAgents {
       GlobalAgent(
         scope: agentScopeNovel,
         novelId: agent.novelId ?? '',
-        allowedToolNames: const [],
         id: agent.id,
         slug: agent.slug,
         name: agent.name,
@@ -439,7 +436,6 @@ class NovelSubAgents extends _$NovelSubAgents {
       GlobalAgent(
         scope: agentScopeNovel,
         novelId: agent.novelId ?? '',
-        allowedToolNames: const [],
         id: agent.id,
         slug: agent.slug,
         name: agent.name,

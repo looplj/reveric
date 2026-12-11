@@ -243,9 +243,10 @@ class CanvasHistory extends ChangeNotifier {
     final edges =
         await (_db.select(_db.canvasEdges)..where(
               (t) =>
-                  t.sourceNodeId.isIn(nodeIds) |
-                  t.targetNodeId.isIn(nodeIds) |
-                  t.id.isIn(include?.edges.keys ?? const <String>[]),
+                  t.deletedAt.equals(notDeletedSentinel) &
+                  (t.sourceNodeId.isIn(nodeIds) |
+                      t.targetNodeId.isIn(nodeIds) |
+                      t.id.isIn(include?.edges.keys ?? const <String>[])),
             ))
             .get();
     final editingIds = {
@@ -273,7 +274,7 @@ class CanvasHistory extends ChangeNotifier {
     final now = DateTime.now();
     for (final row in current.edges.values) {
       if (!target.edges.containsKey(row.id)) {
-        await _db.canvasDao.hardDeleteEdge(row.id);
+        await _db.canvasDao.softDeleteEdge(row.id);
       }
     }
     for (final row in current.nodes.values) {

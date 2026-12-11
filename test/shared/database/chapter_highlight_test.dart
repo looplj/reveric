@@ -27,6 +27,11 @@ void main() {
           setup: (db) {
             // chapter_nodes 结构与正式发布 v0.10.6 相同。
             db.execute(_releasedChapters);
+            db.execute(
+              File(
+                'test/shared/database/fixtures/canvas_edges_v3.sql',
+              ).readAsStringSync(),
+            );
             db.execute('PRAGMA user_version = 2');
           },
         ),
@@ -42,7 +47,19 @@ void main() {
         final chapter = (await database.chapterDao.getContentById('chapter'))!;
         expect(chapter.title, '原标题');
         expect(chapter.content, '她说，门外传来脚步声。');
+        expect((await database.chapterDao.getById('chapter'))?.chapterNum, 1);
         expect((await database.select(database.chapters).get()), hasLength(1));
+        final columns = await database
+            .customSelect('PRAGMA table_info(chapter_nodes)')
+            .get();
+        final names = columns.map((row) => row.read<String>('name'));
+        for (final removed in [
+          'embedding_sync_status',
+          'embedding_synced_at',
+          'embedding_sync_model_id',
+        ]) {
+          expect(names, isNot(contains(removed)));
+        }
 
         var service = NovelContentService(database);
         const selection = (start: 3, end: 11);
@@ -260,6 +277,9 @@ CREATE TABLE chapter_nodes (
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   deleted_at INTEGER NOT NULL DEFAULT 0
 );
-INSERT INTO chapter_nodes (id, type, sibling_order, title, content, created_at, updated_at)
-VALUES ('chapter', 'chapter', 1, '原标题', '她说，门外传来脚步声。', 123, 456);
+CREATE VIEW chapters AS SELECT id, embedding_sync_status FROM chapter_nodes;
+INSERT INTO chapter_nodes (id, type, sibling_order, title, content,
+  embedding_sync_status, embedding_synced_at, embedding_sync_model_id, created_at, updated_at)
+VALUES ('chapter', 'chapter', 1, '原标题', '她说，门外传来脚步声。',
+  'synced', 234, 'legacy-model', 123, 456);
 ''';

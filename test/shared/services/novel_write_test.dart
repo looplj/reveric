@@ -977,11 +977,11 @@ END;
             isFalse,
           );
           expect(
-            container.exists(novelContentServiceProvider(databasePath)),
+            container.read(novelContentServiceProvider(databasePath).exists),
             isFalse,
           );
           expect(
-            container.exists(workingOverlayServiceProvider(databasePath)),
+            container.read(workingOverlayServiceProvider(databasePath).exists),
             isFalse,
           );
           expect(await File(databasePath).exists(), isTrue);
@@ -1128,7 +1128,6 @@ END;
             enabled: true,
             useCustomPrompt: false,
             sortOrder: 0,
-            allowedToolNames: const [],
             ignoredSkillNames: const [],
             createdAt: DateTime.now(),
             updatedAt: DateTime.now(),
@@ -1149,7 +1148,6 @@ END;
             enabled: true,
             useCustomPrompt: false,
             sortOrder: 0,
-            allowedToolNames: const [],
             ignoredSkillNames: const [],
             createdAt: DateTime.now(),
             updatedAt: DateTime.now(),

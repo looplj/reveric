@@ -39,8 +39,6 @@ void main() {
         content: const Value('旧正文'),
         wordCount: const Value(3),
         updatedAt: Value(DateTime.utc(2020)),
-        embeddingSyncStatus: const Value('synced'),
-        embeddingSyncModelId: const Value('model'),
       ),
     );
     reads.statements.clear();
@@ -98,6 +96,10 @@ void main() {
       );
       expect(snapshots, hasLength(2));
       expect(reads.maxBodyRows, lessThanOrEqualTo(1));
+      expect(
+        await database.chapterDao.watchContentById('chapter_10').first,
+        isNull,
+      );
     },
   );
 
@@ -161,13 +163,11 @@ void main() {
     expect(saved.outline, '大纲');
     expect(saved.brief, '摘要');
     expect(saved.wordCount, 3);
-    expect(saved.embeddingSyncStatus, 'synced');
-    expect(saved.embeddingSyncModelId, 'model');
     expect(saved.chapterNum, 1);
   });
 
   test(
-    'full save reads the raw baseline and preserves legacy index metadata',
+    'full save reads the raw baseline and preserves the chapter summary',
     () async {
       await service.updateChapterContent(
         chapterId: 'chapter',
@@ -178,25 +178,19 @@ void main() {
       expect(reads.statements, hasLength(1));
       expect(reads.statements.single, contains('FROM chapter_nodes'));
       final saved = (await service.getChapterById('chapter'))!;
-      expect(saved.embeddingSyncStatus, 'synced');
-      expect(saved.embeddingSyncModelId, 'model');
       expect(saved.brief, '摘要');
     },
   );
 
-  test(
-    'partial metadata save keeps content and legacy index metadata',
-    () async {
-      await service.updateChapterContentPartial(
-        chapterId: 'chapter',
-        brief: '新摘要',
-      );
-      final saved = (await service.getChapterById('chapter'))!;
-      expect(saved.content, '旧正文');
-      expect(saved.brief, '新摘要');
-      expect(saved.embeddingSyncStatus, 'synced');
-    },
-  );
+  test('partial metadata save keeps content', () async {
+    await service.updateChapterContentPartial(
+      chapterId: 'chapter',
+      brief: '新摘要',
+    );
+    final saved = (await service.getChapterById('chapter'))!;
+    expect(saved.content, '旧正文');
+    expect(saved.brief, '新摘要');
+  });
 
   test(
     'batch formatting keeps counts and never accesses novel metadata',
@@ -220,8 +214,6 @@ void main() {
       expect(saved.outline, '大纲');
       expect(saved.brief, '摘要');
       expect(saved.updatedAt.isAfter(DateTime.utc(2020)), isTrue);
-      expect(saved.embeddingSyncStatus, 'synced');
-      expect(saved.embeddingSyncModelId, 'model');
       expect(
         await formatAllChapterContents(
           contentService: formattingService,

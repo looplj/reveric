@@ -14,9 +14,9 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_provider_config.dart';
 
 void main() {
-  for (final version in [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+  for (var version = 1; version <= 11; version++) {
     test(
-      'schema $version adds ASR models while retaining provider configuration, defaults and outbox rows',
+      'schema $version preserves providers, outbox rows and agents after upgrading',
       () async {
         final database = AppDatabase.forTest(
           NativeDatabase.memory(
@@ -92,7 +92,31 @@ void main() {
                   'ON anonymous_outbox_events (endpoint, device_id, next_retry_at, id)',
                 );
               }
+              if (version >= 10) {
+                sqlite.execute(
+                  "ALTER TABLE ai_providers ADD COLUMN asr_models TEXT NOT NULL DEFAULT '[]'",
+                );
+              }
+              if (version >= 11) {
+                sqlite.execute('''
+                  CREATE TABLE cache_records (
+                    namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                    expired_at INTEGER, PRIMARY KEY (namespace, key)
+                  )
+                ''');
+              }
               sqlite.execute('PRAGMA user_version=$version');
+              sqlite.execute('''
+                INSERT INTO agents
+                  (id, scope, slug, name, prompt, category, allowed_tool_names,
+                   ignored_skill_names, created_at, updated_at, deleted_at)
+                VALUES
+                  ('active-agent', 'global', 'proofreader', 'Proofreader', 'Keep this prompt', 'primary',
+                   '["Read"]', '["old-skill"]', 10, 20, 0),
+                  ('deleted-agent', 'global', 'proofreader', 'Deleted', 'Keep this history', 'primary',
+                   '["Write"]', '[]', 11, 30, 30)
+              ''');
               sqlite.execute(
                 "INSERT INTO ai_providers (id, name, type, temperature, updated_at, deleted_at) "
                 "VALUES ('openai', 'OpenAI', 'openai', 0.4, 10, 0), "
@@ -114,6 +138,33 @@ void main() {
           (await database.customSelect('PRAGMA user_version').getSingle())
               .read<int>('user_version'),
           AppDatabase.currentSchemaVersion,
+        );
+        final agentColumns = await database
+            .customSelect('PRAGMA table_info(agents)')
+            .get();
+        expect(
+          agentColumns.map((column) => column.read<String>('name')),
+          isNot(contains('allowed_tool_names')),
+        );
+        expect(
+          agentColumns
+              .singleWhere((column) => column.read<String>('name') == 'id')
+              .read<int>('pk'),
+          1,
+        );
+        final agent = (await database.globalAgentDao.getBySlug('proofreader'))!;
+        expect(agent.id, 'active-agent');
+        expect(agent.prompt, 'Keep this prompt');
+        expect(agent.ignoredSkillNames, ['old-skill']);
+        expect(agent.updatedAt.millisecondsSinceEpoch, 20000);
+        final allAgents = await database.select(database.agents).get();
+        expect(allAgents, hasLength(2));
+        expect(
+          allAgents
+              .singleWhere((row) => row.id == 'deleted-agent')
+              .deletedAt
+              .millisecondsSinceEpoch,
+          30000,
         );
         final queued = await database.anonymousOutboxDao.nextReadyBatch(
           now: DateTime.fromMillisecondsSinceEpoch(12000, isUtc: true),

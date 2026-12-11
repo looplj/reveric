@@ -18,18 +18,7 @@ Future<void> createNovelContentDatabaseIndexes(
     'CREATE INDEX IF NOT EXISTS canvas_nodes_by_canvas_id '
     'ON canvas_nodes (canvas_id)',
   );
-  await database.customStatement(
-    'CREATE INDEX IF NOT EXISTS canvas_edges_by_canvas_id '
-    'ON canvas_edges (canvas_id)',
-  );
-  await database.customStatement(
-    'CREATE INDEX IF NOT EXISTS canvas_edges_by_source '
-    'ON canvas_edges (source_node_id)',
-  );
-  await database.customStatement(
-    'CREATE UNIQUE INDEX IF NOT EXISTS canvas_edges_unique '
-    'ON canvas_edges (canvas_id, source_node_id, target_node_id, type)',
-  );
+  await createCanvasEdgeIndexes(database);
   // 画布名是 AI 路径 `/canvas/{name}` 的主键，必须唯一。
   // 部分索引跳过软删记录：删掉「主线」之后必须还能再建一张「主线」。
   await database.customStatement(
@@ -106,6 +95,23 @@ Future<void> createNovelContentDatabaseIndexes(
   );
   await database.customStatement(
     'CREATE INDEX IF NOT EXISTS video_editings_by_deleted_at_updated_at ON video_editings (deleted_at, updated_at)',
+  );
+}
+
+Future<void> createCanvasEdgeIndexes(GeneratedDatabase database) async {
+  await database.customStatement(
+    'CREATE INDEX IF NOT EXISTS canvas_edges_by_canvas_id '
+    'ON canvas_edges (canvas_id)',
+  );
+  await database.customStatement(
+    'CREATE INDEX IF NOT EXISTS canvas_edges_by_source '
+    'ON canvas_edges (source_node_id)',
+  );
+  await database.customStatement(
+    'CREATE UNIQUE INDEX IF NOT EXISTS '
+    'canvas_edges_by_canvas_id_source_node_id_target_node_id_type_u '
+    'ON canvas_edges (canvas_id, source_node_id, target_node_id, type) '
+    'WHERE deleted_at = 0',
   );
 }
 

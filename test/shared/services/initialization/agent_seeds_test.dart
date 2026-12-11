@@ -13,6 +13,51 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'recreating and deleting an agent in the same second keeps both rows',
+    () async {
+      final database = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(database.close);
+      final deletedAt = DateTime.fromMillisecondsSinceEpoch(300000);
+      Future<void> create(String id) => database
+          .into(database.agents)
+          .insert(
+            AgentsCompanion.insert(
+              id: id,
+              scope: agentScopeGlobal,
+              slug: 'same-slug',
+              name: 'Agent',
+              prompt: 'Prompt',
+              category: 'primary',
+            ),
+          );
+
+      await create('old');
+      expect(
+        await database.globalAgentDao.softDelete('old', deletedAt: deletedAt),
+        1,
+      );
+      await create('new');
+      expect(
+        await database.globalAgentDao.softDelete('new', deletedAt: deletedAt),
+        1,
+      );
+      expect(
+        await database.globalAgentDao.softDelete('new', deletedAt: deletedAt),
+        0,
+      );
+      expect(await database.globalAgentDao.getBySlug('same-slug'), isNull);
+      final retained = {
+        for (final row in await database.select(database.agents).get())
+          row.id: row.deletedAt,
+      };
+      expect(retained, {
+        'old': deletedAt,
+        'new': deletedAt.add(const Duration(seconds: 1)),
+      });
+    },
+  );
+
+  test(
     'restores missing defaults and only overwrites them when requested',
     () async {
       final database = AppDatabase.forTest(NativeDatabase.memory());
@@ -32,7 +77,6 @@ void main() {
           enabled: false,
           useCustomPrompt: true,
           sortOrder: 0,
-          allowedToolNames: const ['Read'],
           ignoredSkillNames: const ['custom-skill'],
           createdAt: now,
           updatedAt: now,
@@ -53,7 +97,6 @@ void main() {
           enabled: true,
           useCustomPrompt: true,
           sortOrder: 1,
-          allowedToolNames: const [],
           ignoredSkillNames: const [],
           createdAt: now,
           updatedAt: now,
@@ -61,9 +104,6 @@ void main() {
         ),
       );
 
-      await database.customStatement(
-        "UPDATE agents SET allowed_tool_names = '[\"Read\"]' WHERE id = 'system_monologue'",
-      );
       final restoredMissing = await restoreDefaultGlobalAgents(
         database,
         overwriteExisting: false,
@@ -88,7 +128,6 @@ void main() {
       expect(reset?.enabled, isTrue);
       expect(reset?.useCustomPrompt, isFalse);
       expect(reset?.prompt, isEmpty);
-      expect(reset?.allowedToolNames, ['Read']);
 
       final custom = await database.globalAgentDao.getBySlug('user-defined');
       expect(custom?.name, 'User defined');

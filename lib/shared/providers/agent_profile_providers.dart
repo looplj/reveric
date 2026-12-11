@@ -151,7 +151,6 @@ class GlobalAgentProfiles extends _$GlobalAgentProfiles {
         useCustomPrompt: profile.useCustomPrompt,
         sortOrder: profile.sortOrder,
         novelId: '',
-        allowedToolNames: const [],
         ignoredSkillNames: profile.ignoredSkillNames,
         providerId: profile.providerId,
         model: profile.model,
@@ -174,9 +173,16 @@ class GlobalAgentProfiles extends _$GlobalAgentProfiles {
       }
     }
     if (match == null) return;
-    final db = AppDatabase();
-    await db.globalAgentDao.hardDelete(match.id);
-    ref.invalidateSelf();
+    final link = ref.keepAlive();
+    try {
+      final db = AppDatabase();
+      await db.globalAgentDao.softDelete(match.id);
+      if (ref.mounted) {
+        ref.invalidateSelf();
+      }
+    } finally {
+      link.close();
+    }
   }
 }
 
@@ -227,7 +233,6 @@ class NovelAgentProfiles extends _$NovelAgentProfiles {
         useCustomPrompt: profile.useCustomPrompt,
         sortOrder: existing?.sortOrder ?? profile.sortOrder,
         novelId: profile.novelId ?? '',
-        allowedToolNames: const [],
         ignoredSkillNames: profile.ignoredSkillNames,
         providerId: profile.providerId,
         model: profile.model,
@@ -249,9 +254,16 @@ class NovelAgentProfiles extends _$NovelAgentProfiles {
       }
     }
     if (match == null) return;
-    final db = AppDatabase();
-    await db.globalAgentDao.hardDelete(match.id);
-    ref.invalidateSelf();
+    final link = ref.keepAlive();
+    try {
+      final db = AppDatabase();
+      await db.globalAgentDao.softDelete(match.id);
+      if (ref.mounted) {
+        ref.invalidateSelf();
+      }
+    } finally {
+      link.close();
+    }
   }
 }
 

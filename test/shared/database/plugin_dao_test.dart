@@ -111,8 +111,12 @@ void main() {
                   )
                   .getSingle())
               .read<String>('sql'),
-          // 仅允许正式迁移新增的列；其余旧列定义与下面的记录数仍须完整保留。
+          // 仅允许正式迁移更改的列；其余列定义和记录数须完整保留。
           switch (entry.key) {
+            'agents' => entry.value.replaceFirst(
+              ', "allowed_tool_names" TEXT NOT NULL DEFAULT \'[]\'',
+              '',
+            ),
             'novel_collections' => entry.value.replaceFirst(
               ', PRIMARY KEY ("id"))',
               ', "content_kind" TEXT NULL, PRIMARY KEY ("id"))',

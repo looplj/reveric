@@ -43,12 +43,16 @@ class AgentRuleDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   Future<int> softDelete(String id) async {
-    return (update(agentRules)..where((table) => table.id.equals(id))).write(
-      AgentRulesCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (update(agentRules)..where(
+          (table) =>
+              table.id.equals(id) & table.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          AgentRulesCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> restore(String id) async {

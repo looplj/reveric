@@ -4,6 +4,8 @@
 //   lib/shared/database/app_database_indexes.dart
 //   lib/shared/database/novel_content_database.dart
 
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -18,6 +20,11 @@ void main() {
         final database = NovelContentDatabase.forTest(
           NativeDatabase.memory(
             setup: (db) {
+              db.execute(
+                File(
+                  'test/shared/database/fixtures/canvas_edges_v3.sql',
+                ).readAsStringSync(),
+              );
               db.execute("""
           CREATE TABLE production_clips (
             inputs TEXT NOT NULL DEFAULT '[]', character_id TEXT,
@@ -210,6 +217,7 @@ void main() {
     for (final (table, removed) in [
       ('novels', 'ai_settings'),
       ('ai_providers', 'max_tokens'),
+      ('agents', 'allowed_tool_names'),
     ]) {
       final columns = await app.customSelect('PRAGMA table_info($table)').get();
       expect(

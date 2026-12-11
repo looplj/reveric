@@ -39,6 +39,7 @@ const _accent = Color(0xFFA78BFA);
     type: canvasEdgeTypeCausal,
     createdAt: now,
     updatedAt: now,
+    deletedAt: notDeletedSentinel,
   );
   return (
     nodes: [node('a', 0), node('b', 400), node('c', 800)],

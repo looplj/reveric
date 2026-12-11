@@ -447,13 +447,12 @@ class DocumentsService {
   }
 
   Future<void> deleteDocument(String id) async {
-    final children = await getChildren(id);
-    if (children.isNotEmpty) {
-      throw Exception('Cannot delete folder with children');
-    }
-    await (_database.delete(
-      _database.documents,
-    )..where((table) => table.id.equals(id))).go();
+    await _database.transaction(() async {
+      if (await hasChildren(id)) {
+        throw Exception('Cannot delete folder with children');
+      }
+      await _softDeleteDocument(id);
+    });
   }
 
   Future<void> deleteDocumentRecursive(String id) async {
@@ -467,9 +466,20 @@ class DocumentsService {
     for (final child in children) {
       await _deleteDocumentRecursive(child.id);
     }
-    await (_database.delete(
-      _database.documents,
-    )..where((table) => table.id.equals(id))).go();
+    await _softDeleteDocument(id);
+  }
+
+  Future<void> _softDeleteDocument(String id) async {
+    try {
+      await _database.documentDao.softDelete(id);
+    } catch (error, stackTrace) {
+      _log.error(
+        '[DB] UPDATE documents soft delete id=$id error=$error',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 
   Future<List<Document>> getChildren(String? parentId) {

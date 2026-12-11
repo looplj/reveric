@@ -41,12 +41,15 @@ class CharacterProfileDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   Future<int> softDelete(String id) {
-    return (update(characterProfiles)..where((t) => t.id.equals(id))).write(
-      CharacterProfilesCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (update(characterProfiles)..where(
+          (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          CharacterProfilesCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> restore(String id) {

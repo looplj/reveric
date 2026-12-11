@@ -177,6 +177,10 @@ void main() {
         addTearDown(db.close);
 
         await db.seedDefaultWorkspace(includeInitialChapter: true);
+        final originalIds = (await contentService.getChapters())
+            .map((chapter) => chapter.id)
+            .toSet();
+        expect(originalIds, isNotEmpty);
         await contentService.replaceChaptersForImport(const [
           ImportedChapterNode(
             volumeTitle: '第一卷 风起',
@@ -203,6 +207,10 @@ void main() {
         expect(nodes[2].parentId, nodes[0].id);
         expect(nodes[3].parentId, isNull);
         expect(nodes[1].content, '少年走入山门。');
+        final replaced = (await db.select(db.chapters).get()).where(
+          (chapter) => chapter.deletedAt != notDeletedSentinel,
+        );
+        expect(replaced.map((chapter) => chapter.id).toSet(), originalIds);
       },
     );
 

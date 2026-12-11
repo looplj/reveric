@@ -41,12 +41,15 @@ class LocationDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   Future<int> softDelete(String id) {
-    return (update(locations)..where((t) => t.id.equals(id))).write(
-      LocationsCompanion(
-        deletedAt: Value(DateTime.now()),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    return (update(locations)..where(
+          (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
+        ))
+        .write(
+          LocationsCompanion(
+            deletedAt: Value(DateTime.now()),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> restore(String id) {

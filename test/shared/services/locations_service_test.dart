@@ -18,6 +18,47 @@ void main() {
   tearDown(() => db.close());
 
   test(
+    'deleting a location hides its pins and keeps prior deletions',
+    () async {
+      final location = await service.createLocation(name: 'Harbor');
+      final map = await MapsService(db).createMap(name: 'Coast');
+      final pins = MapLocationsService(db);
+      final previous = await pins.addLocationToMap(
+        mapId: map,
+        locationId: location,
+      );
+      final previousDeletion = DateTime.now().add(const Duration(seconds: 10));
+      await db.customStatement(
+        'UPDATE map_locations SET deleted_at = ? WHERE id = ?',
+        [previousDeletion.millisecondsSinceEpoch ~/ 1000, previous],
+      );
+      final active = await pins.addLocationToMap(
+        mapId: map,
+        locationId: location,
+      );
+      expect((await pins.getMapLocations(map)).single.id, active);
+
+      await service.deleteLocation(location);
+
+      expect(await service.getLocationById(location), isNull);
+      expect(
+        (await db.select(db.locations).getSingle()).deletedAt,
+        isNot(notDeletedSentinel),
+      );
+      expect(await pins.getMapLocations(map), isEmpty);
+      expect(await pins.watchMapLocations(map).first, isEmpty);
+      final retained = {
+        for (final pin in await db.select(db.mapLocations).get()) pin.id: pin,
+      };
+      expect(retained.keys, unorderedEquals([previous, active]));
+      expect(
+        retained[active]!.deletedAt.isAfter(retained[previous]!.deletedAt),
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'quick creation picks unique names across parents and concurrent calls',
     () async {
       final firstParent = await service.createLocation(name: 'World A');

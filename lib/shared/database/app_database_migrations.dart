@@ -56,6 +56,13 @@ class AppDatabaseMigrations {
   /// v11: 通用可重建缓存。
   Future<void> migrateToV11(Migrator m) => m.createTable(db.cacheRecords);
 
+  /// v12: Agent 工具权限由独立规则处理，移除旧配置列。
+  Future<void> migrateToV12(Migrator m) async {
+    if (await tableHasColumn(db, 'agents', 'allowed_tool_names')) {
+      await m.dropColumn(db.agents, 'allowed_tool_names');
+    }
+  }
+
   /// v6: 同次图片任务的有序候选结果。
   Future<void> migrateToV6(Migrator m) =>
       m.addColumnIfMissing(db.generationTasks, db.generationTasks.imageOutputs);

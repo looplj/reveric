@@ -238,6 +238,7 @@ CanvasFlowConnection _edge({
       label: null,
       createdAt: DateTime(2026),
       updatedAt: DateTime(2026),
+      deletedAt: notDeletedSentinel,
     ),
     colors: RevericThemeData.reveric.colors,
     sourceCenter: sourceCenter,

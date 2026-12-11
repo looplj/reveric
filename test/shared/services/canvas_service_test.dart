@@ -1024,7 +1024,7 @@ void main() {
       );
     });
 
-    test('hardDeleteEdge removes edge', () async {
+    test('softDeleteEdge hides the edge', () async {
       final canvasId = await service.createCanvas(name: 'c');
       await insertCharacter('char_1', '主角');
       await insertCharacter('char_2', '反派');
@@ -1051,7 +1051,7 @@ void main() {
         type: canvasEdgeTypeRelationship,
       );
 
-      await service.hardDeleteEdge(edgeId);
+      await service.softDeleteEdge(edgeId);
       expect(await db.canvasDao.getEdgeById(edgeId), isNull);
     });
   });

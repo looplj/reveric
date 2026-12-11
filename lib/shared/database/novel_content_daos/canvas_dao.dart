@@ -115,7 +115,7 @@ class CanvasDao extends DatabaseAccessor<NovelContentDatabase>
     }
   }
 
-  /// 软删画布并级联:节点软删、边硬删。
+  /// 软删画布及其节点和连线。
   Future<int> softDeleteCanvas(String id) async {
     final now = DateTime.now();
     await attachedDatabase.transaction(() async {
@@ -125,7 +125,7 @@ class CanvasDao extends DatabaseAccessor<NovelContentDatabase>
           .write(
             CanvasNodesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
           );
-      await (delete(canvasEdges)..where((t) => t.canvasId.equals(id))).go();
+      await _softDeleteEdges((t) => t.canvasId.equals(id), now);
       await (update(canvases)..where((t) => t.id.equals(id))).write(
         CanvasesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
       );
@@ -268,14 +268,14 @@ class CanvasDao extends DatabaseAccessor<NovelContentDatabase>
     });
   }
 
-  /// 软删节点并级联硬删以其为端点的边。
+  /// 软删节点及其所有连线。
   Future<int> softDeleteNode(String id) async {
     final now = DateTime.now();
     await attachedDatabase.transaction(() async {
-      await (delete(canvasEdges)..where(
-            (t) => t.sourceNodeId.equals(id) | t.targetNodeId.equals(id),
-          ))
-          .go();
+      await _softDeleteEdges(
+        (t) => t.sourceNodeId.equals(id) | t.targetNodeId.equals(id),
+        now,
+      );
       await (update(canvasNodes)..where((t) => t.id.equals(id))).write(
         CanvasNodesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
       );
@@ -308,20 +308,29 @@ class CanvasDao extends DatabaseAccessor<NovelContentDatabase>
 
   Future<List<CanvasEdge>> getEdgesByCanvas(String canvasId) {
     return (select(canvasEdges)
-          ..where((t) => t.canvasId.equals(canvasId))
+          ..where(
+            (t) =>
+                t.canvasId.equals(canvasId) &
+                t.deletedAt.equals(notDeletedSentinel),
+          )
           ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
         .get();
   }
 
   Future<CanvasEdge?> getEdgeById(String id) {
-    return (select(
-      canvasEdges,
-    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    return (select(canvasEdges)..where(
+          (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
+        ))
+        .getSingleOrNull();
   }
 
   Stream<List<CanvasEdge>> watchEdgesByCanvas(String canvasId) {
     return (select(canvasEdges)
-          ..where((t) => t.canvasId.equals(canvasId))
+          ..where(
+            (t) =>
+                t.canvasId.equals(canvasId) &
+                t.deletedAt.equals(notDeletedSentinel),
+          )
           ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
         .watch();
   }
@@ -348,14 +357,28 @@ class CanvasDao extends DatabaseAccessor<NovelContentDatabase>
 
   Future<void> updateEdge(CanvasEdge edge) async {
     final count =
-        await (update(canvasEdges)..where((table) => table.id.equals(edge.id)))
+        await (update(canvasEdges)..where(
+              (table) =>
+                  table.id.equals(edge.id) &
+                  table.deletedAt.equals(notDeletedSentinel),
+            ))
             .write(edge.copyWith(updatedAt: DateTime.now()));
     if (count != 1) {
       throw ArgumentError('Canvas edge is no longer available: ${edge.id}');
     }
   }
 
-  Future<int> hardDeleteEdge(String id) {
-    return (delete(canvasEdges)..where((t) => t.id.equals(id))).go();
+  Future<int> softDeleteEdge(String id) =>
+      _softDeleteEdges((t) => t.id.equals(id), DateTime.now());
+
+  Future<int> _softDeleteEdges(
+    Expression<bool> Function($CanvasEdgesTable) matches,
+    DateTime now,
+  ) {
+    return (update(
+      canvasEdges,
+    )..where((t) => matches(t) & t.deletedAt.equals(notDeletedSentinel))).write(
+      CanvasEdgesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+    );
   }
 }
