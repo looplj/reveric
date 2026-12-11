@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -14,23 +15,30 @@ def lipo_archs(binary: Path):
 
 
 def verify(app: Path, prepare=False):
-    if not (app / "Contents/MacOS").is_dir():
+    executable_dir = app / "Contents/MacOS"
+    if not executable_dir.is_dir():
         raise SystemExit(f"Not a macOS app bundle: {app}")
     # Mach-O and universal headers, in both byte orders.
     magic = {bytes.fromhex(value) for value in (
         "feedface", "cefaedfe", "feedfacf", "cffaedfe",
         "cafebabe", "bebafeca", "cafebabf", "bfbafeca",
     )}
-    executables = [
-        binary for binary in sorted((app / "Contents/MacOS").iterdir())
-        if binary.is_file() and not binary.is_symlink() and _is_macho(binary, magic)
-    ]
-    if len(executables) != 1:
-        raise SystemExit(f"Expected one app executable, found {executables}: {app}")
-    expected_archs = lipo_archs(executables[0])
+    info_plist = app / "Contents/Info.plist"
+    with info_plist.open("rb") as source:
+        executable_name = plistlib.load(source).get("CFBundleExecutable")
+    if (
+        not isinstance(executable_name, str)
+        or not executable_name
+        or Path(executable_name).name != executable_name
+    ):
+        raise SystemExit(f"Invalid CFBundleExecutable in {info_plist}: {executable_name!r}")
+    executable = executable_dir / executable_name
+    if not executable.is_file() or executable.is_symlink() or not _is_macho(executable, magic):
+        raise SystemExit(f"App executable is missing or is not a Mach-O file: {executable}")
+    expected_archs = lipo_archs(executable)
     if len(expected_archs) != 1:
         raise SystemExit(
-            f"App executable must contain one architecture, found {expected_archs}: {executables[0]}"
+            f"App executable must contain one architecture, found {expected_archs}: {executable}"
         )
     expected = expected_archs[0]
     count = 0

@@ -1,6 +1,7 @@
 """Exercise the packaging architecture check with real Mach-O binaries."""
 
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,8 @@ class ArchitectureTests(unittest.TestCase):
         (self.app / "Contents/MacOS").mkdir(parents=True)
         (self.app / "Contents/Frameworks").mkdir()
         shutil.copy2(self.root / "Runner", self.app / "Contents/MacOS/Runner")
+        with (self.app / "Contents/Info.plist").open("wb") as plist:
+            plistlib.dump({"CFBundleExecutable": "Runner"}, plist, fmt=plistlib.FMT_BINARY)
         self.library = self.app / "Contents/Frameworks/libprobe.dylib"
         shutil.copy2(self.root / "libprobe.dylib", self.library)
 
@@ -78,6 +81,19 @@ class ArchitectureTests(unittest.TestCase):
             ["lipo", "-archs", str(self.library)], text=True,
         ).split()
         self.assertEqual(architectures, ["x86_64"])
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_preparation_and_verification_accept_xcode_debug_libraries(self):
+        for name in ("Runner.debug.dylib", "__preview.dylib"):
+            subprocess.run([
+                "lipo", str(self.root / "libprobe.dylib"), "-thin", "arm64",
+                "-output", str(self.app / "Contents/MacOS" / name),
+            ], check=True)
+
+        result = self.run_check(prepare=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Verified 4 arm64 native binaries", result.stdout)
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
