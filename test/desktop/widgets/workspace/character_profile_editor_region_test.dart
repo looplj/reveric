@@ -55,6 +55,7 @@ void main() {
     rootBundle.clear();
     contentDatabase = NovelContentDatabase.forTest(NativeDatabase.memory());
     appDatabase = AppDatabase.forTest(NativeDatabase.memory());
+    await appDatabase.into(appDatabase.novels).insert(_novel(_databasePath));
     contentService = NovelContentService(contentDatabase);
     overlayService = WorkingOverlayService(
       contentDatabase,
@@ -83,6 +84,7 @@ void main() {
       _wrap(
         ProviderScope(
           overrides: [
+            appDatabaseProvider.overrideWithValue(appDatabase),
             novelContentDatabaseProvider(
               _databasePath,
             ).overrideWithValue(contentDatabase),

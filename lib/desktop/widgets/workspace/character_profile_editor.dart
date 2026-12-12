@@ -20,6 +20,9 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 //   .agents/rules/hooks.md
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/character_patch.dart';
+import '../../../shared/models/work_ref.dart';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -652,9 +655,10 @@ class CharacterProfileEditor extends HookConsumerWidget {
                           chapterLink:
                               !isScreenplay &&
                                   selectedItemId != null &&
-                                  currentDatabasePath != null
+                                  currentDatabasePath != null &&
+                                  novel != null
                               ? _CharacterChapterLink(
-                                  databasePath: currentDatabasePath,
+                                  novelId: novel!.id,
                                   characterId: selectedItemId,
                                   firstAppearChapterId:
                                       selectedCharacter?.firstAppearChapterId,
@@ -671,8 +675,10 @@ class CharacterProfileEditor extends HookConsumerWidget {
                         section: characterProfileSections[6],
                         child:
                             selectedItemId != null &&
-                                currentDatabasePath != null
+                                currentDatabasePath != null &&
+                                novel != null
                             ? CharacterRelationsOverview(
+                                novelId: novel!.id,
                                 databasePath: currentDatabasePath,
                                 characterId: selectedItemId,
                                 onOpenGraph: onOpenEntityGraph,
@@ -1129,14 +1135,14 @@ class _CharacterImageBand extends StatelessWidget {
 
 class _CharacterChapterLink extends HookConsumerWidget {
   const _CharacterChapterLink({
-    required this.databasePath,
+    required this.novelId,
     required this.characterId,
     required this.firstAppearChapterId,
     required this.chapters,
     this.onNavigateToChapter,
   });
 
-  final String databasePath;
+  final String novelId;
   final String characterId;
   final String? firstAppearChapterId;
   final List<Chapter> chapters;
@@ -1170,12 +1176,14 @@ class _CharacterChapterLink extends HookConsumerWidget {
                   chapters: chapters,
                   onNavigate: onNavigateToChapter,
                   onChanged: (chapterId) async {
-                    final service = ref.read(
-                      novelContentServiceProvider(databasePath),
+                    final commands = await ref.read(
+                      characterCommandsProvider(localWorkRef(novelId)).future,
                     );
-                    await service.updateCharacterFirstAppearChapter(
-                      characterId: characterId,
-                      firstAppearChapterId: chapterId,
+                    await commands.updateCharacterProfile(
+                      entryId: characterId,
+                      patch: CharacterPatch(
+                        firstAppearChapterId: Optional.present(chapterId),
+                      ),
                     );
                   },
                   contentPadding: const EdgeInsets.symmetric(

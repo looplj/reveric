@@ -101,7 +101,12 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
   Future<List<_ResolvedWorkingChange>> _loadResolvedChanges(
     List<WorkingFieldReview> reviews,
   ) async {
-    final service = ref.read(novelContentServiceProvider(widget.databasePath));
+    final service = ref.read(
+      workContentServiceProvider((
+        path: widget.databasePath,
+        novelId: widget.novelId,
+      )),
+    );
     final grouped = <String, List<WorkingFieldReview>>{};
     for (final change in reviews) {
       final key =
@@ -109,9 +114,10 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
       grouped.putIfAbsent(key, () => <WorkingFieldReview>[]).add(change);
     }
 
+    final container = ProviderScope.containerOf(context, listen: false);
     final resolved = <_ResolvedWorkingChange>[];
     for (final entry in grouped.entries) {
-      resolved.add(await _resolveChanges(entry.value, service));
+      resolved.add(await _resolveChanges(entry.value, service, container));
     }
     return resolved;
   }
@@ -119,6 +125,7 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
   Future<_ResolvedWorkingChange> _resolveChanges(
     List<WorkingFieldReview> reviews,
     NovelContentService service,
+    ProviderContainer container,
   ) async {
     final changes = [for (final review in reviews) ...review.changes];
     final change = reviews.first;
@@ -135,7 +142,7 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
     return _ResolvedWorkingChange(
       changes: changes,
       reviews: reviews,
-      title: await resolveChangeResourceTitle(changes, service),
+      title: await resolveChangeResourceTitle(changes, service, container),
       fields: fields,
       changeType: changeType,
       resourceType: change.resourceType,

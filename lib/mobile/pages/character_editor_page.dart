@@ -31,6 +31,9 @@
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 //   .agents/rules/error-handling.md
+import '../../shared/models/optional.dart';
+import '../../shared/models/character_patch.dart';
+import '../../shared/models/work_ref.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -87,7 +90,7 @@ class MobileCharacterEditorPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref
-        .watch(characterProfilesProvider(databasePath))
+        .watch(characterProfilesProvider(localWorkRef(novelId)))
         .asData
         ?.value;
     final character = list?.cast<CharacterProfile?>().firstWhere(
@@ -98,7 +101,7 @@ class MobileCharacterEditorPage extends ConsumerWidget {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return _CharacterEditorBody(
-      key: ValueKey(character.id),
+      key: ValueKey((novelId, character.id)),
       novelId: novelId,
       databasePath: databasePath,
       character: character,
@@ -201,17 +204,43 @@ class _CharacterEditorBody extends HookConsumerWidget {
       );
     }
 
-    final service = ref.watch(
-      workContentServiceProvider((path: databasePath, novelId: novelId)),
-    );
+    final work = localWorkRef(novelId);
+    final commands = ref.watch(characterCommandsProvider(work).future);
     // 剧本作品没有章节，「本作首次出场」整行隐藏，也不必订阅章节列表。
     final chaptersAsync = isScreenplay
         ? null
         : ref.watch(chaptersProvider(databasePath));
     final chapters = chaptersAsync?.asData?.value ?? const <Chapter>[];
 
-    // 文本/枚举字段防抖保存；avatar/photos/firstAppear 走即时写入，
-    // 故 updateCharacterProfile 传入 avatar/photos 为 null（absent）避免覆盖。
+    // 仅保存相对编辑器基线发生变化的字段，不回写其他入口更新的内容。
+    final baseline = useRef(characterDraft(character));
+    CharacterDraft draft() => (
+      name: nameController.text.trim(),
+      role: role.value,
+      gender: gender.value,
+      aliases: aliases.value,
+      tags: tags.value,
+      identity: identityController.text,
+      age: ageController.text,
+      motivation: motivationController.text,
+      arc: arcController.text,
+      biography: summaryController.text,
+      appearance: appearanceController.text,
+      personality: personalityController.text,
+      description: descriptionController.text,
+      behaviorTags: behaviorTags.value,
+      currentState: currentStateController.text,
+    );
+    Future<void> saveDraft() async {
+      final next = draft();
+      final patch = CharacterPatch.between(baseline.value, next);
+      await (await commands).updateCharacterProfile(
+        entryId: character.id,
+        patch: patch,
+      );
+      baseline.value = next;
+    }
+
     Future<void> persist() async {
       autoSaveTimer.value?.cancel();
       if (!dirty.value) return;
@@ -223,28 +252,21 @@ class _CharacterEditorBody extends HookConsumerWidget {
       }
       saveState.value = (true, saveState.value.$2);
       try {
-        await service.updateCharacterProfile(
-          entryId: character.id,
-          name: nameController.text.trim(),
-          role: role.value,
-          gender: gender.value,
-          aliases: aliases.value,
-          tags: tags.value,
-          identity: identityController.text,
-          age: ageController.text,
-          motivation: motivationController.text,
-          arc: arcController.text,
-          biography: summaryController.text,
-          appearance: appearanceController.text,
-          personality: personalityController.text,
-          description: descriptionController.text,
-          behaviorTags: behaviorTags.value,
-          currentState: currentStateController.text,
-        );
+        await saveDraft();
+        if (!context.mounted) {
+          return;
+        }
         dirty.value = false;
         saveState.value = (false, DateTime.now());
-      } catch (_) {
-        saveState.value = (false, saveState.value.$2);
+      } catch (error, stackTrace) {
+        _log.error(
+          'Character save failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (context.mounted) {
+          saveState.value = (false, saveState.value.$2);
+        }
       }
     }
 
@@ -301,24 +323,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
         if (!dirty.value || hasNameAliasConflict()) {
           return;
         }
-        service.updateCharacterProfile(
-          entryId: character.id,
-          name: nameController.text.trim(),
-          role: role.value,
-          gender: gender.value,
-          aliases: aliases.value,
-          tags: tags.value,
-          identity: identityController.text,
-          age: ageController.text,
-          motivation: motivationController.text,
-          arc: arcController.text,
-          biography: summaryController.text,
-          appearance: appearanceController.text,
-          personality: personalityController.text,
-          description: descriptionController.text,
-          behaviorTags: behaviorTags.value,
-          currentState: currentStateController.text,
-        );
+        unawaited(saveDraft());
       },
       const [],
     );
@@ -348,16 +353,16 @@ class _CharacterEditorBody extends HookConsumerWidget {
         if (!context.mounted || picked == null) {
           return;
         }
-        final saved = await service.saveCharacterImage(
+        final saved = await (await commands).saveCharacterImage(
           sourcePath: picked.path,
           kind: 'avatar',
         );
         if (!context.mounted) {
           return;
         }
-        await service.updateCharacterAvatarAndPhotos(
+        await (await commands).updateCharacterProfile(
           entryId: character.id,
-          avatarAssetId: saved,
+          patch: CharacterPatch(avatarAssetId: Optional.present(saved)),
         );
       } catch (error, stackTrace) {
         reportImageFailure(error, stackTrace);
@@ -381,7 +386,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
         // 逐张导入，单张失败跳过不影响其余；全部处理完一次性落库。
         final added = <SubjectPhoto>[];
         for (final file in picked) {
-          final saved = await service.saveCharacterImage(
+          final saved = await (await commands).saveCharacterImage(
             sourcePath: file.path,
             kind: 'photo',
           );
@@ -391,12 +396,9 @@ class _CharacterEditorBody extends HookConsumerWidget {
           added.add(SubjectPhoto(assetId: saved));
         }
         if (added.isNotEmpty) {
-          final current = await service.getCharacterProfileById(character.id);
-          final next = [...?current?.photos, ...added];
-          await service.updateCharacterAvatarAndPhotos(
-            entryId: character.id,
-            photos: next,
-          );
+          await (await commands).addCharacterPhotos(character.id, [
+            for (final photo in added) photo.assetId,
+          ]);
         }
       } catch (error, stackTrace) {
         reportImageFailure(error, stackTrace);
@@ -408,17 +410,13 @@ class _CharacterEditorBody extends HookConsumerWidget {
     }
 
     Future<void> removePhoto(String assetId) async {
-      final next = photos.where((p) => p.assetId != assetId).toList();
-      await service.updateCharacterAvatarAndPhotos(
-        entryId: character.id,
-        photos: next,
-      );
+      await (await commands).removeCharacterPhoto(character.id, assetId);
     }
 
     Future<void> setAsAvatar(String assetId) async {
-      await service.updateCharacterAvatarAndPhotos(
+      await (await commands).updateCharacterProfile(
         entryId: character.id,
-        avatarAssetId: assetId,
+        patch: CharacterPatch(avatarAssetId: Optional.present(assetId)),
       );
     }
 
@@ -430,9 +428,9 @@ class _CharacterEditorBody extends HookConsumerWidget {
       );
       if (picked == firstAppearChapterId.value) return;
       firstAppearChapterId.value = picked;
-      await service.updateCharacterFirstAppearChapter(
-        characterId: character.id,
-        firstAppearChapterId: picked,
+      await (await commands).updateCharacterProfile(
+        entryId: character.id,
+        patch: CharacterPatch(firstAppearChapterId: Optional.present(picked)),
       );
     }
 
@@ -662,7 +660,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                   onAdd: addPhoto,
                                   onRemove: removePhoto,
                                   onRename: (assetId, name) async {
-                                    await service.renameCharacterPhoto(
+                                    await (await commands).renameCharacterPhoto(
                                       id: character.id,
                                       assetId: assetId,
                                       name: name,
@@ -799,6 +797,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                             ),
                             section: characterProfileSections[6],
                             child: CharacterRelationsOverview(
+                              novelId: novelId,
                               databasePath: databasePath,
                               characterId: character.id,
                               onOpenGraph: onOpenGraph,

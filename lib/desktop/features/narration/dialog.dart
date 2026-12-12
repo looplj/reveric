@@ -12,6 +12,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 
+import '../../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -74,7 +75,7 @@ class NarrationDialog extends HookConsumerWidget {
     final path = novelDatabasePath;
     final characterProvider = path == null
         ? null
-        : characterProfilesProvider(path);
+        : characterProfilesProvider(localWorkRef(workId));
     final profiles = characterProvider == null
         ? null
         : ref.watch(characterProvider.future);

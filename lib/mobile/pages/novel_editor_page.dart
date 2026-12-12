@@ -554,9 +554,10 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createCharacter() async {
-      final id = await service.createCharacterProfile(
-        defaultName: context.t(LocaleKeys.workspaceNewCharacter),
-      );
+      final defaultName = context.t(LocaleKeys.workspaceNewCharacter);
+      final id = await (await ref.read(
+        characterCommandsProvider(localWorkRef(novel.id)).future,
+      )).createCharacterProfile(defaultName: defaultName);
       if (!context.mounted) {
         return;
       }
@@ -748,8 +749,11 @@ class _EditorBody extends HookConsumerWidget {
         createLabel = context.t(LocaleKeys.mapEditorCreateWorldTitle);
       case _sectionEntityGraph:
         // 关系图无独立条目；新建入口直接打开关系编辑对话框（复用共享 dialog）。
-        onCreate = () =>
-            RelationEditDialog.show(context, databasePath: databasePath);
+        onCreate = () => RelationEditDialog.show(
+          context,
+          novelId: novel.id,
+          databasePath: databasePath,
+        );
         createLabel = context.t(LocaleKeys.entityGraphAddRelation);
       default:
         final simple = _supportedSectionForIndex(selectedSection.value);
@@ -771,6 +775,7 @@ class _EditorBody extends HookConsumerWidget {
         _sectionMaps => createWorld,
         _sectionEntityGraph => () => RelationEditDialog.show(
           context,
+          novelId: novel.id,
           databasePath: databasePath,
         ),
         _ => () {

@@ -87,7 +87,11 @@ void main() {
             )).overrideWith((ref) => display.stream),
           ],
           child: _wrap(
-            CanvasRegion(canvasId: canvasId, databasePath: 'viewport_test'),
+            CanvasRegion(
+              workId: 'work',
+              canvasId: canvasId,
+              databasePath: 'viewport_test',
+            ),
           ),
         ),
       );

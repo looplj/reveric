@@ -14,6 +14,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
 
+import '../models/work_ref.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -142,9 +143,12 @@ RoleplayRun useRoleplayRun(
   final runHistory = ref.watch(
     roleplayRunHistoryStoreProvider(visibleSessionId.value),
   );
-  final characters = path == null
+  final characters = novelId == null
       ? const <CharacterProfile>[]
-      : ref.watch(characterProfilesProvider(path)).asData?.value ??
+      : ref
+                .watch(characterProfilesProvider(localWorkRef(novelId)))
+                .asData
+                ?.value ??
             const <CharacterProfile>[];
   final userSettings = ref.watch(appSettingsProvider).asData?.value;
   final models = useAiModeModelSelection(ref);

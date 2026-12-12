@@ -149,7 +149,7 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
         ?.value;
     final characters =
         ref
-            .watch(characterProfilesProvider(widget.databasePath))
+            .watch(characterProfilesProvider(localWorkRef(widget.novel.id)))
             .asData
             ?.value ??
         const <CharacterProfile>[];

@@ -25,7 +25,7 @@ void main() {
     setUp(() {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       final overlay = WorkingOverlayService(
         db,
         contentService,
@@ -139,7 +139,16 @@ void main() {
           input: {'path': 'volumes/$volumeId'},
         );
         expect(removedVolume['removed'], isTrue);
-        expect(await db.select(db.chapters).get(), isEmpty);
+        expect(await contentService.getChapters(), isEmpty);
+        final retained = await db.select(db.chapters).get();
+        expect(
+          retained.map((row) => row.id),
+          unorderedEquals([volumeId, childId, chapterId, extraId]),
+        );
+        expect(
+          retained.every((row) => row.deletedAt != notDeletedSentinel),
+          isTrue,
+        );
         expect(await db.workingChangeDao.getAll(), isEmpty);
       },
     );

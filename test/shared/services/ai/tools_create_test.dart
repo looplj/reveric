@@ -102,7 +102,7 @@ void main() {
     setUp(() async {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       final overlay = WorkingOverlayService(
         db,
         contentService,
@@ -764,7 +764,7 @@ void main() {
     setUp(() async {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       locationsService = LocationsService(db);
       overlay = WorkingOverlayService(
         db,
@@ -1346,7 +1346,7 @@ void main() {
     setUp(() async {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       final overlay = WorkingOverlayService(
         db,
         contentService,
@@ -1490,7 +1490,7 @@ void main() {
     setUp(() async {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       final overlay = WorkingOverlayService(
         db,
         contentService,

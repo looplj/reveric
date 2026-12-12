@@ -37,6 +37,7 @@ void main() {
     await tester.pumpWidget(
       _wrapGraph(
         EntityGraphWidget(
+          novelId: 'work',
           databasePath: 'test.sqlite',
           nodes: _nodes,
           edges: _edges,

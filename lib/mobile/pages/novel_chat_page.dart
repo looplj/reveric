@@ -1721,8 +1721,12 @@ class _MobileNovelChatBody extends HookConsumerWidget {
             send();
           },
           onStop: stop,
-          onAttach: () =>
-              _showReferencePicker(context, databasePath, attachedReferences),
+          onAttach: () => _showReferencePicker(
+            context,
+            novelId,
+            databasePath,
+            attachedReferences,
+          ),
           onAttachFile: () => pickChatAttachments(context, composerController),
         ),
     ];
@@ -1975,7 +1979,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
                   setGeneratedImageAsAvatar(
                     context,
                     ref,
-                    databasePath: databasePath,
+                    novelId: novelId,
                     assetId: assetId,
                     characterId: characterId,
                   ),
@@ -1983,7 +1987,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
                   addGeneratedImageAsPhoto(
                     context,
                     ref,
-                    databasePath: databasePath,
+                    novelId: novelId,
                     assetId: assetId,
                     characterId: characterId,
                     itemId: itemId,
@@ -2435,19 +2439,25 @@ class _AttachedReferencesBar extends StatelessWidget {
 /// 引用资源选择弹层：列出章节/人物，点选切换附加状态。
 Future<void> _showReferencePicker(
   BuildContext context,
+  String novelId,
   String databasePath,
   ValueNotifier<List<AiContextReference>> attached,
 ) {
   return showMobileSheet<void>(
     context: context,
     wide: true,
-    builder: (_) =>
-        _ReferencePickerSheet(databasePath: databasePath, attached: attached),
+    builder: (_) => _ReferencePickerSheet(
+      novelId: novelId,
+      databasePath: databasePath,
+      attached: attached,
+    ),
   );
 }
 
 class _ReferencePickerSheet extends HookConsumerWidget {
+  final String novelId;
   const _ReferencePickerSheet({
+    required this.novelId,
     required this.databasePath,
     required this.attached,
   });
@@ -2463,7 +2473,8 @@ class _ReferencePickerSheet extends HookConsumerWidget {
     final chapters =
         ref.watch(chaptersProvider(databasePath)).value ?? const [];
     final characters =
-        ref.watch(characterProfilesProvider(databasePath)).value ?? const [];
+        ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
+        const [];
 
     final chapterRefs = [
       for (final chapter in chapters)

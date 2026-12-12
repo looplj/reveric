@@ -14,6 +14,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 
+import '../../../shared/models/work_ref.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -195,7 +196,9 @@ class _SceneBoard extends ConsumerWidget {
         ref.watch(locationsProvider(path)).value ?? const <Location>[];
     final characterNames = {
       for (final profile
-          in ref.watch(characterProfilesProvider(path)).value ??
+          in ref
+                  .watch(characterProfilesProvider(localWorkRef(novel.id)))
+                  .value ??
               const <CharacterProfile>[])
         profile.id: profile.name,
     };

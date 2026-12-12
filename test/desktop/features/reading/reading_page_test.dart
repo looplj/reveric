@@ -12,6 +12,7 @@
 //   .agents/rules/desktop-window-frame.md
 //   .agents/rules/i18n.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:async';
 
 import 'package:drift/native.dart';
@@ -213,7 +214,7 @@ Future<void> _pumpReadingPage(
           readingFontSizeProvider.overrideWithValue(30),
           readingMarginProvider.overrideWithValue(24),
           characterProfilesProvider(
-            'reading_test_db',
+            localWorkRef('reading_test_novel'),
           ).overrideWith((ref) => Stream.value(const [])),
           chapterTreeProvider('reading_test_db').overrideWith(
             // 章号只由章节树计算；正文详情直查原表，chapterNum 为空。

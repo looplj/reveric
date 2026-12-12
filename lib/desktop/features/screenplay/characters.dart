@@ -12,6 +12,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 
+import '../../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -56,7 +57,7 @@ class ScreenplayAppearanceView extends ConsumerWidget {
     final workspace = ref.watch(stateProvider);
     final episodeId = workspace.episodeId;
     final profiles =
-        ref.watch(characterProfilesProvider(path)).value ??
+        ref.watch(characterProfilesProvider(localWorkRef(novel.id))).value ??
         const <CharacterProfile>[];
     final matrix = episodeId == null
         ? const <ScreenplayAppearanceMatrixRow>[]

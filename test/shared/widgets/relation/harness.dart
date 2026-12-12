@@ -3,6 +3,7 @@
 //   lib/shared/widgets/relation/detail.dart
 //   lib/shared/widgets/relation/history.dart
 //   lib/shared/localization/merging_asset_loader.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -21,6 +22,9 @@ Widget relationHarness(
   TargetPlatform platform = TargetPlatform.macOS,
 }) => ProviderScope(
   overrides: [
+    resolvedWorkContentProvider(
+      localWorkRef('work'),
+    ).overrideWith((ref) async => NovelContentService(db, novelId: 'work')),
     novelContentDatabaseProvider('test').overrideWithValue(db),
     novelContentServiceProvider(
       'test',

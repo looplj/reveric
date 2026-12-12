@@ -12,10 +12,13 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../database/novel_content_database.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
+import '../../../models/work_ref.dart';
+import '../../../providers/novel_providers.dart';
 import '../../../services/novel_content.dart';
 import '../../../services/storyboard/service.dart';
 import '../../../services/working_change_summary.dart';
@@ -44,6 +47,7 @@ class ChangeResourceTitle {
 Future<ChangeResourceTitle> resolveChangeResourceTitle(
   List<WorkingChange> changes,
   NovelContentService service,
+  ProviderContainer container,
 ) async {
   final change = changes.first;
   final id = change.resourceId;
@@ -73,7 +77,11 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
           ordinals[LocaleKeys.workspaceVolumeNumber] = volume!.volumeNum!;
         }
       case 'characters':
-        title = (await service.getCharacterProfileById(id))?.name;
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          characterQueriesProvider(work).future,
+        );
+        title = (await queries.getProfile(id))?.name;
       case 'foreshadowing':
         title = (await service.getForeshadowingById(id))?.title;
       case 'outlines':

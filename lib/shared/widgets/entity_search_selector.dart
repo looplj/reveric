@@ -11,6 +11,7 @@
 //   assets/translations/zh-CN/ai.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import '../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -27,6 +28,7 @@ const double _dropdownMaxHeight = 240;
 class EntitySearchSelector extends HookConsumerWidget {
   const EntitySearchSelector({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.entityType,
     required this.selectedId,
@@ -35,6 +37,7 @@ class EntitySearchSelector extends HookConsumerWidget {
     this.height = RevericSizes.fieldHeight,
   });
 
+  final String novelId;
   final String databasePath;
   final String entityType;
   final String selectedId;
@@ -280,7 +283,7 @@ class EntitySearchSelector extends HookConsumerWidget {
   ) {
     switch (entityType) {
       case entityTypeCharacter:
-        return ref.watch(characterProfilesProvider(databasePath));
+        return ref.watch(characterProfilesProvider(localWorkRef(novelId)));
       case entityTypeChapter:
         return ref.watch(chaptersProvider(databasePath));
       case entityTypeSkill:

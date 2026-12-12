@@ -36,6 +36,7 @@ import 'providers.dart';
 class EntityGraphWidget extends HookConsumerWidget {
   const EntityGraphWidget({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.nodes,
     required this.edges,
@@ -49,6 +50,7 @@ class EntityGraphWidget extends HookConsumerWidget {
     this.exportController,
   });
 
+  final String novelId;
   final String databasePath;
   final List<EntityNodeData> nodes;
   final List<EntityEdgeData> edges;
@@ -149,6 +151,7 @@ class EntityGraphWidget extends HookConsumerWidget {
         ? null
         : ref.watch(
             entityGraphNodeDetailProvider(
+              novelId: novelId,
               databasePath: databasePath,
               entityType: hoveredNode.entityType,
               entityId: hoveredNode.entityId,

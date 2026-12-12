@@ -15,6 +15,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
+import '../../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -408,7 +409,9 @@ class CommitDetail extends ConsumerWidget {
     // 渲染（退化成显示 id），加载完成后自然重建。
     final characterNames = {
       for (final profile
-          in ref.watch(characterProfilesProvider(databasePath)).value ??
+          in ref
+                  .watch(characterProfilesProvider(localWorkRef(novelId)))
+                  .value ??
               const <CharacterProfile>[])
         profile.id: profile.name,
     };

@@ -792,7 +792,7 @@ mixin _AiToolManagerReadMixin
     final id = parsed.id;
     final field = parsed.field;
     if (id == null) {
-      final entries = await _contentService.getCharacterProfiles();
+      final entries = await _characterQueries.getProfiles();
       return {
         'type': 'listing',
         'entries': entries
@@ -812,7 +812,7 @@ mixin _AiToolManagerReadMixin
       };
     }
 
-    final entry = await _contentService.getCharacterProfileById(id);
+    final entry = await _characterQueries.getProfile(id);
     if (entry == null) {
       return AiToolManager._structuredWriteError(
         path: 'characters/$id',

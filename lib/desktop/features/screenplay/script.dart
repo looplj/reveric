@@ -64,7 +64,7 @@ class ScreenplayScriptRegion extends HookConsumerWidget {
         final result = await showScreenplayCharacterPickerPopover(
           context,
           anchor: box.localToGlobal(Offset.zero) & box.size,
-          databasePath: path,
+          novelId: novel.id,
           selectedId: element.characterId,
         );
         return result?.characterId;

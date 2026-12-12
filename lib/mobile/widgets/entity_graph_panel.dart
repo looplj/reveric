@@ -63,7 +63,8 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
 
     final relationsAsync = ref.watch(allRelationsProvider(databasePath));
     final characters =
-        ref.watch(characterProfilesProvider(databasePath)).value ?? const [];
+        ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
+        const [];
     final factions =
         ref
             .watch(itemsProvider(path: databasePath, type: entityTypeFaction))
@@ -270,6 +271,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: RelationEntityPickerButton(
+            novelId: novelId,
             databasePath: databasePath,
             onSelected: (key) => selectedEntityKey.value = key,
           ),
@@ -290,6 +292,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
                 );
               }
               return EntityGraphWidget(
+                novelId: novelId,
                 databasePath: databasePath,
                 nodes: graphNodes,
                 edges: graphEdges,

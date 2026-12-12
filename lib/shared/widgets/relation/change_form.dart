@@ -78,10 +78,12 @@ enum RelationFormField<T> implements FieldSchema {
 class RelationChangeForm extends HookConsumerWidget {
   const RelationChangeForm({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.request,
     this.onSaved,
   });
+  final String novelId;
   final String databasePath;
   final RelationFormRequest request;
   final VoidCallback? onSaved;
@@ -296,11 +298,20 @@ class RelationChangeForm extends HookConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (creating) ...[
-                    _EndpointFields(databasePath: databasePath, source: true),
+                    _EndpointFields(
+                      novelId: novelId,
+                      databasePath: databasePath,
+                      source: true,
+                    ),
                     const SizedBox(height: RevericSpacing.lg),
-                    _EndpointFields(databasePath: databasePath, source: false),
+                    _EndpointFields(
+                      novelId: novelId,
+                      databasePath: databasePath,
+                      source: false,
+                    ),
                   ] else ...[
                     _FixedEndpoints(
+                      novelId: novelId,
                       databasePath: databasePath,
                       relation: original!,
                     ),
@@ -526,7 +537,12 @@ void _syncRelationType(FormFieldsController<RelationFormField> form) {
 }
 
 class _EndpointFields extends HookWidget {
-  const _EndpointFields({required this.databasePath, required this.source});
+  const _EndpointFields({
+    required this.novelId,
+    required this.databasePath,
+    required this.source,
+  });
+  final String novelId;
   final String databasePath;
   final bool source;
   @override
@@ -653,6 +669,7 @@ class _EndpointFields extends HookWidget {
                       // 需要按新的 type/id 重建，否则输入框会残留上一个实体的名字。
                       child: EntitySearchSelector(
                         key: ValueKey('$type:$id'),
+                        novelId: novelId,
                         databasePath: databasePath,
                         entityType: type,
                         selectedId: id ?? '',
@@ -677,7 +694,12 @@ class _EndpointFields extends HookWidget {
 }
 
 class _FixedEndpoints extends ConsumerWidget {
-  const _FixedEndpoints({required this.databasePath, required this.relation});
+  const _FixedEndpoints({
+    required this.novelId,
+    required this.databasePath,
+    required this.relation,
+  });
+  final String novelId;
   final String databasePath;
   final EntityRelation relation;
   @override
@@ -686,6 +708,7 @@ class _FixedEndpoints extends ConsumerWidget {
         ref
             .watch(
               entityGraphNodeDetailProvider(
+                novelId: novelId,
                 databasePath: databasePath,
                 entityType: type,
                 entityId: id,

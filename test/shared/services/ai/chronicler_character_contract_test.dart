@@ -54,7 +54,7 @@ void main() {
       addTearDown(database.close);
       addTearDown(appDatabase.close);
 
-      final contentService = NovelContentService(database);
+      final contentService = NovelContentService(database, novelId: 'current');
       final overlay = WorkingOverlayService(
         database,
         contentService,

@@ -8,6 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/widgets/screenplay/loading.dart';
 import 'package:reveric/shared/widgets/screenplay/document_editor.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -109,6 +110,13 @@ void main() {
             ProviderScope(
               overrides: [
                 appDatabaseProvider.overrideWithValue(app),
+                resolvedWorkContentProvider(
+                  localWorkRef('screenplay_1'),
+                ).overrideWith(
+                  (ref) async => ref
+                      .watch(novelContentServiceProvider(path))
+                      .forNovel('screenplay_1'),
+                ),
                 novelContentDatabaseProvider(path).overrideWithValue(db),
               ],
               child: Scaffold(
@@ -244,6 +252,13 @@ void main() {
           ProviderScope(
             overrides: [
               appDatabaseProvider.overrideWithValue(app),
+              resolvedWorkContentProvider(
+                localWorkRef('screenplay_1'),
+              ).overrideWith(
+                (ref) async => ref
+                    .watch(novelContentServiceProvider(path))
+                    .forNovel('screenplay_1'),
+              ),
               novelContentDatabaseProvider(path).overrideWithValue(db),
             ],
             child: Scaffold(

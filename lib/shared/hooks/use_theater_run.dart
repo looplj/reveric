@@ -11,6 +11,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
 
+import '../models/work_ref.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -160,9 +161,12 @@ TheaterRun useTheaterRun(
     theaterRunHistoryStoreProvider(visibleSessionId.value),
   );
   final config = ref.watch(theaterConfigProvider);
-  final characters = path == null
+  final characters = novelId == null
       ? const <CharacterProfile>[]
-      : ref.watch(characterProfilesProvider(path)).asData?.value ??
+      : ref
+                .watch(characterProfilesProvider(localWorkRef(novelId)))
+                .asData
+                ?.value ??
             const <CharacterProfile>[];
   final models = useAiModeModelSelection(ref);
   final runtimeProcessing = ref.watch(

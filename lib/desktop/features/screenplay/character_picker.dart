@@ -34,7 +34,7 @@ const double _popoverMaxHeight = 320;
 Future<ScreenplayCharacterPickerResult?> showScreenplayCharacterPickerPopover(
   BuildContext context, {
   required Rect anchor,
-  required String databasePath,
+  required String novelId,
   String? selectedId,
   List<String> priorityIds = const [],
   bool allowSwitchToAction = false,
@@ -43,7 +43,7 @@ Future<ScreenplayCharacterPickerResult?> showScreenplayCharacterPickerPopover(
   return Navigator.of(context, rootNavigator: true).push(
     _CharacterPickerRoute(
       anchor: anchor,
-      databasePath: databasePath,
+      novelId: novelId,
       selectedId: selectedId,
       priorityIds: priorityIds,
       allowSwitchToAction: allowSwitchToAction,
@@ -56,7 +56,7 @@ class _CharacterPickerRoute
     extends PopupRoute<ScreenplayCharacterPickerResult> {
   _CharacterPickerRoute({
     required this.anchor,
-    required this.databasePath,
+    required this.novelId,
     required this.selectedId,
     required this.priorityIds,
     required this.allowSwitchToAction,
@@ -64,7 +64,7 @@ class _CharacterPickerRoute
   });
 
   final Rect anchor;
-  final String databasePath;
+  final String novelId;
   final String? selectedId;
   final List<String> priorityIds;
   final bool allowSwitchToAction;
@@ -119,7 +119,7 @@ class _CharacterPickerRoute
             ],
           ),
           child: ScreenplayCharacterPickerBody(
-            databasePath: databasePath,
+            novelId: novelId,
             selectedId: selectedId,
             priorityIds: priorityIds,
             showShortcutHints: true,

@@ -72,7 +72,8 @@ class EntityGraphPanel extends HookConsumerWidget {
 
     final relationsAsync = ref.watch(allRelationsProvider(databasePath));
     final characters =
-        ref.watch(characterProfilesProvider(databasePath)).value ?? const [];
+        ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
+        const [];
     final factions =
         ref
             .watch(itemsProvider(path: databasePath, type: entityTypeFaction))
@@ -320,6 +321,7 @@ class EntityGraphPanel extends HookConsumerWidget {
                                   FilledButton.icon(
                                     onPressed: () => RelationEditDialog.show(
                                       context,
+                                      novelId: novelId,
                                       databasePath: databasePath,
                                     ),
                                     icon: const RevericIcon(
@@ -337,6 +339,7 @@ class EntityGraphPanel extends HookConsumerWidget {
                             );
                           }
                           return EntityGraphWidget(
+                            novelId: novelId,
                             databasePath: databasePath,
                             nodes: graphNodes,
                             edges: graphEdges,
@@ -397,6 +400,7 @@ class EntityGraphPanel extends HookConsumerWidget {
                 avatarMap: avatarMap,
                 typeNameMap: typeNameMap,
                 chapterMap: chapterMap,
+                novelId: novelId,
                 databasePath: databasePath,
                 onEntitySelected: onSelectedEntityKeyChanged,
               ),
@@ -675,6 +679,7 @@ class _EntityInspector extends HookConsumerWidget {
     required this.avatarMap,
     required this.typeNameMap,
     required this.chapterMap,
+    required this.novelId,
     required this.databasePath,
     required this.onEntitySelected,
   });
@@ -688,6 +693,7 @@ class _EntityInspector extends HookConsumerWidget {
   final Map<String, String?> avatarMap;
   final Map<String, String> typeNameMap;
   final Map<String, Chapter> chapterMap;
+  final String novelId;
   final String databasePath;
   final ValueChanged<String?> onEntitySelected;
 
@@ -703,6 +709,7 @@ class _EntityInspector extends HookConsumerWidget {
 
     final detailAsync = ref.watch(
       entityGraphNodeDetailProvider(
+        novelId: novelId,
         databasePath: databasePath,
         entityType: entityType,
         entityId: entityId,
@@ -763,6 +770,7 @@ class _EntityInspector extends HookConsumerWidget {
           child: tab.value == 0
               ? RelationListRegion(
                   key: ValueKey(selectedKey),
+                  novelId: novelId,
                   databasePath: databasePath,
                   entityKey: selectedKey!,
                   names: nameMap,

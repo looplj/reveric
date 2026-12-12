@@ -740,7 +740,7 @@ final class NovelWriteServiceProvider
   }
 }
 
-String _$novelWriteServiceHash() => r'59dd09fbf353707b9b73bbdbc4d9d383aba3b7ae';
+String _$novelWriteServiceHash() => r'd74275a5ca2eb86314cde11d177d9e3a3d7fa7ad';
 
 @ProviderFor(novelContentDatabase)
 final novelContentDatabaseProvider = NovelContentDatabaseFamily._();
@@ -890,7 +890,7 @@ final class NovelContentServiceProvider
 }
 
 String _$novelContentServiceHash() =>
-    r'e7571b4a9f9c7c9bbd635fa7574dcda0ce54be48';
+    r'9db6795b8a3d38035099309fe67081c66f375e09';
 
 final class NovelContentServiceFamily extends $Family
     with $FunctionalFamilyOverride<NovelContentService, String> {
@@ -1628,83 +1628,6 @@ final class LastEditedChapterFamily extends $Family
 
   @override
   String toString() => r'lastEditedChapterProvider';
-}
-
-@ProviderFor(characterProfiles)
-final characterProfilesProvider = CharacterProfilesFamily._();
-
-final class CharacterProfilesProvider
-    extends
-        $FunctionalProvider<
-          AsyncValue<List<CharacterProfile>>,
-          List<CharacterProfile>,
-          Stream<List<CharacterProfile>>
-        >
-    with
-        $FutureModifier<List<CharacterProfile>>,
-        $StreamProvider<List<CharacterProfile>> {
-  CharacterProfilesProvider._({
-    required CharacterProfilesFamily super.from,
-    required String super.argument,
-  }) : super(
-         retry: null,
-         name: r'characterProfilesProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$characterProfilesHash();
-
-  @override
-  String toString() {
-    return r'characterProfilesProvider'
-        ''
-        '($argument)';
-  }
-
-  @$internal
-  @override
-  $StreamProviderElement<List<CharacterProfile>> $createElement(
-    $ProviderPointer pointer,
-  ) => $StreamProviderElement(pointer);
-
-  @override
-  Stream<List<CharacterProfile>> create(Ref ref) {
-    final argument = this.argument as String;
-    return characterProfiles(ref, argument);
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is CharacterProfilesProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$characterProfilesHash() => r'eb2cf2a50383b91013354440dd4b2856c38432d3';
-
-final class CharacterProfilesFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<List<CharacterProfile>>, String> {
-  CharacterProfilesFamily._()
-    : super(
-        retry: null,
-        name: r'characterProfilesProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  CharacterProfilesProvider call(String databasePath) =>
-      CharacterProfilesProvider._(argument: databasePath, from: this);
-
-  @override
-  String toString() => r'characterProfilesProvider';
 }
 
 @ProviderFor(items)

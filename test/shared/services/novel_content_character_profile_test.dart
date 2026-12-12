@@ -6,6 +6,8 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/character_patch.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -59,18 +61,20 @@ void main() {
 
     await service.updateCharacterProfile(
       entryId: id,
-      name: character.name,
-      role: character.role,
-      gender: character.gender,
-      aliases: const ['陈先生'],
-      biography: character.biography,
-      appearance: '身形清瘦，改戴斗笠。',
-      description: character.description,
-      personality: '谨慎，但已经愿意承担风险。',
-      behaviorTags: const [
-        CharacterBehaviorTag(tag: '遇强则静', context: '对手明显更强时减少试探性玩笑，优先观察破绽。'),
-      ],
-      currentState: '伤势恢复，准备离开松江府。',
+      patch: CharacterPatch(
+        name: Optional.present(character.name),
+        role: Optional.present(character.role),
+        gender: Optional.present(character.gender),
+        aliases: Optional.present(const ['陈先生']),
+        biography: Optional.present(character.biography),
+        appearance: Optional.present('身形清瘦，改戴斗笠。'),
+        description: Optional.present(character.description),
+        personality: Optional.present('谨慎，但已经愿意承担风险。'),
+        behaviorTags: Optional.present(const [
+          CharacterBehaviorTag(tag: '遇强则静', context: '对手明显更强时减少试探性玩笑，优先观察破绽。'),
+        ]),
+        currentState: Optional.present('伤势恢复，准备离开松江府。'),
+      ),
     );
 
     character = await service.getCharacterProfileById(id);

@@ -18,7 +18,9 @@ import 'package:path_provider/path_provider.dart';
 import '../database/novel_content_database.dart';
 import '../database/novel_content_daos/chapter_dao.dart';
 import '../models/chapter_comment.dart';
+import '../models/character_patch.dart';
 import '../models/content_status.dart';
+import '../models/optional.dart';
 import '../models/screenplay.dart';
 import '../utils/ai_path_name_check.dart';
 import '../utils/chapter_highlight_anchor.dart';
@@ -35,6 +37,14 @@ import 'entity_relations_service.dart';
 import 'maps_service.dart';
 import 'production/subject_references.dart';
 import 'outline_service.dart';
+
+Value<T> _fieldValue<T>(Optional<T> input, [T Function(T)? normalize]) =>
+    switch (input) {
+      Present(:final value) => Value(
+        normalize == null ? value : normalize(value),
+      ),
+      Absent() => const Value.absent(),
+    };
 
 class ImportedChapterNode {
   const ImportedChapterNode({
@@ -471,10 +481,6 @@ class NovelContentService {
       );
       rethrow;
     }
-  }
-
-  Stream<List<CharacterProfile>> watchCharacterProfiles() {
-    return _database.characterProfileDao.watchAll();
   }
 
   Future<List<CharacterProfile>> getCharacterProfiles() {
@@ -993,7 +999,7 @@ class NovelContentService {
     List<CharacterBehaviorTag> behaviorTags = const [],
     String currentState = '',
     String? firstAppearChapterId,
-  }) async {
+  }) => _database.transaction(() async {
     final now = DateTime.now();
     final nextSortOrder = await _nextSortOrder(_database.characterProfiles);
     final resolvedName =
@@ -1058,79 +1064,64 @@ class NovelContentService {
       );
       rethrow;
     }
-  }
+  });
 
   Future<void> updateCharacterProfile({
     required String entryId,
-    required String name,
-    required String role,
-    required String gender,
-    required String biography,
-    required String description,
-    String? appearance,
-    List<String>? aliases,
-    List<String>? tags,
-    String? identity,
-    String? age,
-    String? motivation,
-    String? arc,
-    String? personality,
-    List<CharacterBehaviorTag>? behaviorTags,
-    String? currentState,
-    String? avatarAssetId,
-    List<SubjectPhoto>? photos,
+    required CharacterPatch patch,
   }) async {
-    _assertAllowedStatus(role, characterRoles, fieldName: 'role');
-    _assertAllowedStatus(gender, characterGenders, fieldName: 'gender');
-    final normalizedAliases = aliases == null
-        ? null
-        : _normalizeCharacterAliases(name: name, aliases: aliases);
-    final normalizedTags = tags == null ? null : _normalizeCharacterTags(tags);
-    final normalizedBehaviorTags = behaviorTags == null
-        ? null
-        : _normalizeCharacterBehaviorTags(behaviorTags);
     try {
-      await (_database.update(
-        _database.characterProfiles,
-      )..where((table) => table.id.equals(entryId))).write(
-        CharacterProfilesCompanion(
-          name: Value(name),
-          role: Value(role.trimRight()),
-          gender: Value(gender),
-          aliases: normalizedAliases == null
-              ? const Value.absent()
-              : Value(normalizedAliases),
-          tags: normalizedTags == null
-              ? const Value.absent()
-              : Value(normalizedTags),
-          biography: Value(biography.trimRight()),
-          appearance: appearance == null
-              ? const Value.absent()
-              : Value(appearance.trimRight()),
-          description: Value(description.trimRight()),
-          currentState: currentState == null
-              ? const Value.absent()
-              : Value(currentState.trimRight()),
-          identity: identity == null ? const Value.absent() : Value(identity),
-          age: age == null ? const Value.absent() : Value(age),
-          motivation: motivation == null
-              ? const Value.absent()
-              : Value(motivation),
-          arc: arc == null ? const Value.absent() : Value(arc),
-          personality: personality == null
-              ? const Value.absent()
-              : Value(personality),
-          behaviorTags: normalizedBehaviorTags == null
-              ? const Value.absent()
-              : Value(normalizedBehaviorTags),
-          // 空字符串表示清除头像。
-          avatarAssetId: avatarAssetId == null
-              ? const Value.absent()
-              : Value(avatarAssetId.isEmpty ? null : avatarAssetId),
-          photos: photos == null ? const Value.absent() : Value(photos),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
+      await _database.transaction(() async {
+        final current = await _database.characterProfileDao.getById(entryId);
+        if (current == null) {
+          throw StateError('character.unavailable');
+        }
+        if (patch.role case Present(:final value)) {
+          _assertAllowedStatus(value, characterRoles, fieldName: 'role');
+        }
+        if (patch.gender case Present(:final value)) {
+          _assertAllowedStatus(value, characterGenders, fieldName: 'gender');
+        }
+        if (patch.firstAppearChapterId case Present(:final value)) {
+          await _assertCharacterFirstAppearChapter(value);
+        }
+        final aliases = patch.aliases.isPresent || patch.name.isPresent
+            ? Value(
+                _normalizeCharacterAliases(
+                  name: patch.name.orElse(current.name),
+                  aliases: patch.aliases.orElse(current.aliases),
+                ),
+              )
+            : const Value<List<String>>.absent();
+        await (_database.update(
+          _database.characterProfiles,
+        )..where((table) => table.id.equals(entryId))).write(
+          CharacterProfilesCompanion(
+            name: _fieldValue(patch.name),
+            role: _fieldValue(patch.role, (s) => s.trimRight()),
+            gender: _fieldValue(patch.gender),
+            aliases: aliases,
+            tags: _fieldValue(patch.tags, _normalizeCharacterTags),
+            biography: _fieldValue(patch.biography, (s) => s.trimRight()),
+            appearance: _fieldValue(patch.appearance, (s) => s.trimRight()),
+            description: _fieldValue(patch.description, (s) => s.trimRight()),
+            currentState: _fieldValue(patch.currentState, (s) => s.trimRight()),
+            identity: _fieldValue(patch.identity),
+            age: _fieldValue(patch.age),
+            motivation: _fieldValue(patch.motivation),
+            arc: _fieldValue(patch.arc),
+            personality: _fieldValue(patch.personality),
+            behaviorTags: _fieldValue(
+              patch.behaviorTags,
+              _normalizeCharacterBehaviorTags,
+            ),
+            firstAppearChapterId: _fieldValue(patch.firstAppearChapterId),
+            avatarAssetId: _fieldValue(patch.avatarAssetId),
+            photos: _fieldValue(patch.photos),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      });
     } catch (error, stackTrace) {
       _log.error(
         '[DB] table=character_profiles operation=UPDATE id=$entryId error=$error',
@@ -1145,52 +1136,20 @@ class NovelContentService {
   Future<void> updateCharacterTags({
     required String entryId,
     required List<String> tags,
-  }) async {
-    final normalizedTags = _normalizeCharacterTags(tags);
-    try {
-      await (_database.update(
-        _database.characterProfiles,
-      )..where((table) => table.id.equals(entryId))).write(
-        CharacterProfilesCompanion(
-          tags: Value(normalizedTags),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-    } catch (error, stackTrace) {
-      _log.error(
-        '[DB] table=character_profiles operation=UPDATE_TAGS id=$entryId '
-        'error=$error',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
-  }
+  }) => updateCharacterProfile(
+    entryId: entryId,
+    patch: CharacterPatch(tags: Optional.present(tags)),
+  );
 
   Future<void> updateCharacterFirstAppearChapter({
     required String characterId,
-    String? firstAppearChapterId,
-  }) async {
-    await _assertCharacterFirstAppearChapter(firstAppearChapterId);
-    try {
-      await (_database.update(
-        _database.characterProfiles,
-      )..where((table) => table.id.equals(characterId))).write(
-        CharacterProfilesCompanion(
-          firstAppearChapterId: Value(firstAppearChapterId),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-    } catch (error, stackTrace) {
-      _log.error(
-        '[DB] table=character_profiles operation=UPDATE_FIRST_APPEAR '
-        'id=$characterId error=$error',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
-  }
+    required String? firstAppearChapterId,
+  }) => updateCharacterProfile(
+    entryId: characterId,
+    patch: CharacterPatch(
+      firstAppearChapterId: Optional.present(firstAppearChapterId),
+    ),
+  );
 
   Future<List<SubjectPhoto>> renameCharacterPhoto({
     required String id,
@@ -1259,25 +1218,32 @@ class NovelContentService {
     required String entryId,
     String? avatarAssetId,
     List<SubjectPhoto>? photos,
-  }) async {
-    try {
-      await (_database.update(
-        _database.characterProfiles,
-      )..where((table) => table.id.equals(entryId))).write(
-        CharacterProfilesCompanion(
-          // 空字符串表示清除头像。
-          avatarAssetId: avatarAssetId == null
-              ? const Value.absent()
-              : Value(avatarAssetId.isEmpty ? null : avatarAssetId),
-          photos: photos == null ? const Value.absent() : Value(photos),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-    } catch (e, s) {
-      _log.error('DB write FAILED: $e', error: e, stackTrace: s);
-      rethrow;
-    }
-  }
+  }) => updateCharacterProfile(
+    entryId: entryId,
+    patch: CharacterPatch(
+      avatarAssetId: avatarAssetId == null
+          ? const Optional.absent()
+          : Optional.present(avatarAssetId.isEmpty ? null : avatarAssetId),
+      photos: Optional.ofNullable(photos),
+    ),
+  );
+
+  Future<void> removeCharacterPhoto(String id, String assetId) =>
+      _database.transaction(() async {
+        final current = await _database.characterProfileDao.getById(id);
+        if (current == null) {
+          throw StateError('character.unavailable');
+        }
+        await updateCharacterProfile(
+          entryId: id,
+          patch: CharacterPatch(
+            photos: Optional.present([
+              for (final photo in current.photos ?? const <SubjectPhoto>[])
+                if (photo.assetId != assetId) photo,
+            ]),
+          ),
+        );
+      });
 
   /// 图片资产的相对路径；资产缺失或未注入图片库时为 null。
   Future<String?> imagePath(String? assetId) async =>

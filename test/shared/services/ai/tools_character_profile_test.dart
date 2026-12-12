@@ -51,6 +51,7 @@ void main() {
     }
     contentService = NovelContentService(
       database,
+      novelId: 'current',
       imageLibraryService: buildImageLibraryService(appDatabase),
     );
     overlay = WorkingOverlayService(

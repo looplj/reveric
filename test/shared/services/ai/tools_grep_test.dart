@@ -4,6 +4,8 @@
 //   lib/shared/services/ai/tools_grep.dart
 //   lib/shared/services/ai/tools_resource_search_support.dart
 
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/character_patch.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -357,19 +359,23 @@ void main() {
       );
       await contentService.updateCharacterProfile(
         entryId: targetId,
-        name: '阿青',
-        role: characterRoleProtagonist,
-        gender: characterGenderFemale,
-        biography: '越女剑影',
-        description: '正在竹林练剑',
+        patch: CharacterPatch(
+          name: Optional.present('阿青'),
+          role: Optional.present(characterRoleProtagonist),
+          gender: Optional.present(characterGenderFemale),
+          biography: Optional.present('越女剑影'),
+          description: Optional.present('正在竹林练剑'),
+        ),
       );
       await contentService.updateCharacterProfile(
         entryId: otherId,
-        name: '李四',
-        role: characterRoleSupporting,
-        gender: characterGenderMale,
-        biography: '茶馆伙计',
-        description: '正在打听消息',
+        patch: CharacterPatch(
+          name: Optional.present('李四'),
+          role: Optional.present(characterRoleSupporting),
+          gender: Optional.present(characterGenderMale),
+          biography: Optional.present('茶馆伙计'),
+          description: Optional.present('正在打听消息'),
+        ),
       );
 
       final grepResult = await toolManager.executeTool(

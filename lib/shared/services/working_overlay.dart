@@ -6,6 +6,7 @@
 //   lib/shared/services/screenplay_service.dart
 //   lib/shared/services/rollback_repair_orchestrator.dart
 //   lib/shared/models/screenplay_element_render.dart
+import '../models/character_patch.dart';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -523,6 +524,67 @@ class WorkingOverlayService {
     }
     return active;
   }
+
+  /// 人物字段的历史基线在写事务内读取，手动保存与工具调用共用同一套字段映射。
+  Future<List<WorkingChange>> saveCharacterChanges(
+    String id,
+    CharacterPatch patch, {
+    ({String? sessionId, String? turnId, String toolName})? agent,
+  }) => _writeWorkingChanges('characters id=$id', () async {
+    final current = await _contentDatabase.characterProfileDao.getById(id);
+    if (current == null) {
+      throw StateError('character.unavailable');
+    }
+    final changes = <WorkingTextChangeRequest>[];
+    for (final field in patch.historyFields.entries) {
+      final previous = await _readResourceFieldText(
+        resourceType: 'characters',
+        resourceId: id,
+        resourceField: field.key,
+      );
+      if (previous == field.value) {
+        continue;
+      }
+      changes.add(
+        WorkingTextChangeRequest(
+          resourcePath:
+              "${agent == null ? '/' : ''}characters/$id/${field.key}",
+          resourceType: 'characters',
+          resourceId: id,
+          field: field.key,
+          oldText: previous,
+          newText: field.value,
+          summary: agent == null
+              ? 'Update character ${field.key}'
+              : 'AI updated character ${field.key}',
+        ),
+      );
+    }
+    if (patch.tags.isPresent || patch.avatarAssetId.isPresent) {
+      await _contentService.updateCharacterProfile(
+        entryId: id,
+        patch: CharacterPatch(
+          tags: patch.tags,
+          avatarAssetId: patch.avatarAssetId,
+        ),
+      );
+    }
+    final staged = await stageTextChangesAtomically(
+      changes: changes,
+      source: agent == null ? workingChangeSourceManual : workingChangeSourceAi,
+      sourceSessionId: agent?.sessionId,
+      sourceTurnId: agent?.turnId,
+      toolName: agent?.toolName,
+    );
+    if (agent == null && staged.isNotEmpty) {
+      await commitManualSave(
+        manualChangeIds: [for (final change in staged) change.id],
+        resourceScopes: ['/characters/$id'],
+        manualMessage: 'history.commit_message.manual_entry_save',
+      );
+    }
+    return staged;
+  });
 
   Future<List<WorkingChange>> stageTextChangesAtomically({
     required List<WorkingTextChangeRequest> changes,
@@ -1224,50 +1286,48 @@ class WorkingOverlayService {
         return true;
       case 'characters':
         final id = row.resourceId;
-        if (id == null || row.field == null) return false;
-        final existing = await _contentService.getCharacterProfileById(id);
-        if (existing == null) return false;
-        if (row.field == 'first_appear_chapter_id') {
-          await _contentService.updateCharacterFirstAppearChapter(
-            characterId: id,
-            firstAppearChapterId: value.isEmpty ? null : value,
-          );
-          return true;
+        if (id == null ||
+            row.field == null ||
+            await _contentDatabase.characterProfileDao.getById(id) == null) {
+          return false;
         }
-        if (row.field == 'photos') {
-          await _contentService.updateCharacterAvatarAndPhotos(
-            entryId: id,
-            photos: const SubjectPhotoListConverter().fromSql(value),
-          );
-          return true;
+        final patch = switch (row.field) {
+          'name' => CharacterPatch(name: Optional.present(value)),
+          'role' => CharacterPatch(role: Optional.present(value)),
+          'gender' => CharacterPatch(gender: Optional.present(value)),
+          'aliases' => CharacterPatch(
+            aliases: Optional.present(_decodeCharacterAliases(value)),
+          ),
+          'identity' => CharacterPatch(identity: Optional.present(value)),
+          'age' => CharacterPatch(age: Optional.present(value)),
+          'motivation' => CharacterPatch(motivation: Optional.present(value)),
+          'arc' => CharacterPatch(arc: Optional.present(value)),
+          'biography' => CharacterPatch(biography: Optional.present(value)),
+          'appearance' => CharacterPatch(appearance: Optional.present(value)),
+          'personality' => CharacterPatch(personality: Optional.present(value)),
+          'description' => CharacterPatch(description: Optional.present(value)),
+          'behavior_tags' => CharacterPatch(
+            behaviorTags: Optional.present(_decodeCharacterBehaviorTags(value)),
+          ),
+          'current_state' => CharacterPatch(
+            currentState: Optional.present(value),
+          ),
+          'first_appear_chapter_id' => CharacterPatch(
+            firstAppearChapterId: Optional.present(
+              value.isEmpty ? null : value,
+            ),
+          ),
+          'photos' => CharacterPatch(
+            photos: Optional.present(
+              const SubjectPhotoListConverter().fromSql(value),
+            ),
+          ),
+          _ => null,
+        };
+        if (patch == null) {
+          return false;
         }
-        await _contentService.updateCharacterProfile(
-          entryId: id,
-          name: row.field == 'name' ? value : existing.name,
-          role: row.field == 'role' ? value : existing.role,
-          gender: row.field == 'gender' ? value : existing.gender,
-          aliases: row.field == 'aliases'
-              ? _decodeCharacterAliases(value)
-              : existing.aliases,
-          biography: row.field == 'biography' ? value : existing.biography,
-          appearance: row.field == 'appearance' ? value : existing.appearance,
-          personality: row.field == 'personality'
-              ? value
-              : existing.personality,
-          description: row.field == 'description'
-              ? value
-              : existing.description,
-          behaviorTags: row.field == 'behavior_tags'
-              ? _decodeCharacterBehaviorTags(value)
-              : existing.behaviorTags,
-          currentState: row.field == 'current_state'
-              ? value
-              : existing.currentState,
-          identity: row.field == 'identity' ? value : existing.identity,
-          age: row.field == 'age' ? value : existing.age,
-          motivation: row.field == 'motivation' ? value : existing.motivation,
-          arc: row.field == 'arc' ? value : existing.arc,
-        );
+        await _contentService.updateCharacterProfile(entryId: id, patch: patch);
         return true;
       case 'foreshadowing':
         final id = row.resourceId;
@@ -2561,7 +2621,9 @@ class WorkingOverlayService {
           _ => null,
         };
       case 'characters':
-        final character = await _contentService.getCharacterProfileById(id);
+        final character = await _contentDatabase.characterProfileDao.getById(
+          id,
+        );
         if (character == null) {
           return null;
         }
@@ -2708,7 +2770,8 @@ class WorkingOverlayService {
     return switch (row.resourceType) {
       'chapters' ||
       'volumes' => await _contentService.getChapterById(id) != null,
-      'characters' => await _contentService.getCharacterProfileById(id) != null,
+      'characters' =>
+        await _contentDatabase.characterProfileDao.getById(id) != null,
       'locations' =>
         await _contentService.locationsService.getLocationById(id) != null,
       'foreshadowing' => await _contentService.getForeshadowingById(id) != null,

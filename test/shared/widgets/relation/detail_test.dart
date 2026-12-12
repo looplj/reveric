@@ -53,6 +53,7 @@ void main() {
       relationHarness(
         db,
         RelationListRegion(
+          novelId: 'work',
           databasePath: 'test',
           entityKey: 'character_a',
           names: names,
@@ -99,6 +100,7 @@ void main() {
             builder: (_) {
               graphHostBuilds++;
               return const RelationListRegion(
+                novelId: 'work',
                 databasePath: 'test',
                 entityKey: 'character_a',
                 names: names,
@@ -203,6 +205,7 @@ void main() {
           db,
           SingleChildScrollView(
             child: RelationDetail(
+              novelId: 'work',
               databasePath: 'test',
               relationId: id,
               names: names,
@@ -291,6 +294,7 @@ void main() {
           db,
           SingleChildScrollView(
             child: RelationDetail(
+              novelId: 'work',
               databasePath: 'test',
               relationId: id,
               names: names,

@@ -23,6 +23,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
+import '../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -62,7 +63,7 @@ class MobileCharactersPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(characterProfilesProvider(databasePath));
+    final async = ref.watch(characterProfilesProvider(localWorkRef(novelId)));
     final characters = async.asData?.value ?? const <CharacterProfile>[];
     final enabled = characters.enabled.sorted;
 
@@ -85,20 +86,24 @@ class MobileCharactersPanel extends ConsumerWidget {
     }
 
     Future<void> deleteEntry(CharacterProfile c) async {
-      final service = ref.read(novelContentServiceProvider(databasePath));
+      final work = localWorkRef(novelId);
       final confirmed = await showMobileDeleteConfirm(
         context,
         title: c.name,
         blockedReason: screenplayInUseBlockedReason(
           context,
           introKey: LocaleKeys.screenplayCharacterInUse,
-          references: service.getCharacterScreenplayScenes(c.id),
+          references: ref
+              .read(characterQueriesProvider(work).future)
+              .then((queries) => queries.screenplayScenes(c.id)),
         ),
       );
-      if (!confirmed) {
+      if (!confirmed || !context.mounted) {
         return;
       }
-      await service.deleteCharacterProfile(c.id);
+      await (await ref.read(
+        characterCommandsProvider(work).future,
+      )).deleteCharacterProfile(c.id);
     }
 
     // 新建入口由外部标题栏承载；空状态仍保留引导按钮（走 onCreate）。

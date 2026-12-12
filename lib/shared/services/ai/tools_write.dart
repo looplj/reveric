@@ -751,7 +751,7 @@ mixin _AiToolManagerWriteMixin
     }
     final id = parsed.id!;
     final field = parsed.field;
-    final existing = await _contentService.getCharacterProfileById(id);
+    final existing = await _characterQueries.getProfile(id);
     if (existing == null) {
       return AiToolManager._structuredWriteError(
         path: 'characters/$id',
@@ -792,7 +792,7 @@ mixin _AiToolManagerWriteMixin
       // 写入前及事务内检查引用，避免使用失效的章节。
       await validateFirstAppearance();
       await _withWorkingChangeTransaction(() async {
-        final current = await _contentService.getCharacterProfileById(id);
+        final current = await _characterQueries.getProfile(id);
         if (current == null) {
           throw _CharacterWriteFailure(
             AiToolManager._structuredWriteError(
@@ -815,43 +815,18 @@ mixin _AiToolManagerWriteMixin
                       _encodeCharacterWorkingValue(name, fields[name]),
           ),
         );
-        if (changedFields.contains('avatar_asset_id')) {
-          await _contentService.updateCharacterAvatarAndPhotos(
-            entryId: id,
-            avatarAssetId: avatarAssetId ?? '',
-          );
-        }
         if (changedFields.contains('voices')) {
           await (await _productionStyleService()).setCharacterVoices(
             id,
             (fields['voices'] as List).map(CharacterVoice.fromJson).toList(),
           );
         }
-        if (changedFields.contains('tags')) {
-          await _contentService.updateCharacterTags(
-            entryId: id,
-            tags: (fields['tags'] as List).cast<String>(),
-          );
-        }
-        await _stageTextChangesAtomically(
-          changes: [
-            for (final name in parsed._resource!.schema.writeFields)
-              if (name != 'avatar_asset_id' &&
-                  name != 'tags' &&
-                  name != 'voices' &&
-                  changedFields.contains(name))
-                WorkingTextChangeRequest(
-                  resourcePath: 'characters/$id/$name',
-                  resourceType: 'characters',
-                  resourceId: id,
-                  field: name,
-                  oldText: _encodeCharacterWorkingValue(name, values[name]),
-                  newText: _encodeCharacterWorkingValue(name, fields[name]),
-                  summary: 'AI updated character $name',
-                ),
-          ],
-          source: workingChangeSourceAi,
-          toolName: 'Write',
+        await _saveCharacterChanges(
+          id,
+          _characterPatch({
+            for (final name in changedFields) name: fields[name],
+          }),
+          'Write',
         );
       });
     } on _CharacterWriteFailure catch (error) {

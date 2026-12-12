@@ -11,6 +11,7 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/icons.md
 
+import '../../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -42,11 +43,13 @@ class CharacterRelationEntry {
 class CharacterRelationsOverview extends ConsumerWidget {
   const CharacterRelationsOverview({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.characterId,
     this.onOpenGraph,
   });
 
+  final String novelId;
   final String databasePath;
   final String characterId;
 
@@ -72,7 +75,9 @@ class CharacterRelationsOverview extends ConsumerWidget {
     final names = <String, Map<String, String>>{
       entityTypeCharacter: {
         for (final character
-            in ref.watch(characterProfilesProvider(databasePath)).value ??
+            in ref
+                    .watch(characterProfilesProvider(localWorkRef(novelId)))
+                    .value ??
                 const [])
           character.id: character.name,
       },

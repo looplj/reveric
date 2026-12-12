@@ -884,7 +884,7 @@ mixin _AiToolManagerCreateMixin
     }
     late final String newId;
     try {
-      newId = await _contentService.createCharacterProfile(
+      newId = await _characterCommands.createCharacterProfile(
         name: name,
         role: finalRole,
         gender: finalGender,
@@ -939,9 +939,9 @@ mixin _AiToolManagerCreateMixin
       summary: 'AI created character $name',
     );
     if (avatarAssetId != null && avatarAssetId.isNotEmpty) {
-      await _contentService.updateCharacterAvatarAndPhotos(
+      await _characterCommands.updateCharacterProfile(
         entryId: newId,
-        avatarAssetId: avatarAssetId,
+        patch: CharacterPatch(avatarAssetId: Optional.present(avatarAssetId)),
       );
     }
     return {'path': 'characters/$newId', 'id': newId, 'created': true};

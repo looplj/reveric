@@ -42,7 +42,7 @@ class MobileScreenplayDocument extends ConsumerWidget {
       registerFlush: registerFlush,
       pickCharacter: (context, element) => showMobileScreenplayCharacterPicker(
         context,
-        databasePath: path,
+        novelId: novel.id,
         selectedId: element.characterId,
       ),
       footerBuilder: (context, session) => MobileScreenplayAssistantBar(

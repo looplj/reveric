@@ -26,7 +26,7 @@ void main() {
     setUp(() {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
 
       overlay = WorkingOverlayService(
         db,

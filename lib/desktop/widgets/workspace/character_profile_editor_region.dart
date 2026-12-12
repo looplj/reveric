@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/widgets/workspace/character_profile_editor.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/working_overlay.dart
+//   lib/shared/services/character_commands.dart
 //   lib/shared/models/character_profile.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
@@ -15,11 +15,12 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/text-input-ime.md
 
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/character_patch.dart';
+import '../../../shared/models/work_ref.dart';
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -34,8 +35,7 @@ import '../../../shared/providers/ai_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/services/ai/chat.dart';
-import '../../../shared/services/novel_content.dart';
-import '../../../shared/services/working_overlay.dart';
+import '../../../shared/services/character_commands.dart';
 import '../../../shared/utils/text_input_composing.dart';
 import '../../../third/form/flutter_hook_form.dart';
 import 'character_profile_editor.dart';
@@ -134,199 +134,9 @@ class _CharacterProfileRegionBinding {
   final Future<String?> Function(String content) replaceBiographyAndSave;
 }
 
-class _CharacterProfileSaveRequest {
-  const _CharacterProfileSaveRequest({
-    required this.name,
-    required this.role,
-    required this.gender,
-    required this.aliases,
-    required this.tags,
-    required this.identity,
-    required this.age,
-    required this.motivation,
-    required this.arc,
-    required this.biography,
-    required this.appearance,
-    required this.personality,
-    required this.description,
-    required this.behaviorTags,
-    required this.currentState,
-    required this.avatarAssetId,
-    required this.photos,
-  });
-
-  final String name;
-  final String role;
-  final String gender;
-  final List<String> aliases;
-  final List<String> tags;
-  final String identity;
-  final String age;
-  final String motivation;
-  final String arc;
-  final String biography;
-  final String appearance;
-  final String personality;
-  final String description;
-  final List<CharacterBehaviorTag> behaviorTags;
-  final String currentState;
-  final String? avatarAssetId;
-  final List<SubjectPhoto> photos;
-}
-
-class _CharacterProfileSaveOrchestrator {
-  Future<String?> save({
-    required NovelContentService service,
-    required WorkingOverlayService overlay,
-    required bool isCreating,
-    required String? entryId,
-    required _CharacterProfileSaveRequest request,
-  }) async {
-    if (isCreating) {
-      final createdId = await service.createCharacterProfile(
-        name: request.name,
-        role: request.role,
-        gender: request.gender,
-        aliases: request.aliases,
-        tags: request.tags,
-        identity: request.identity,
-        age: request.age,
-        motivation: request.motivation,
-        arc: request.arc,
-        biography: request.biography,
-        appearance: request.appearance,
-        personality: request.personality,
-        description: request.description,
-        behaviorTags: request.behaviorTags,
-        currentState: request.currentState,
-      );
-      if (request.avatarAssetId != null || request.photos.isNotEmpty) {
-        await service.updateCharacterAvatarAndPhotos(
-          entryId: createdId,
-          avatarAssetId: request.avatarAssetId,
-          photos: request.photos.isEmpty ? null : request.photos,
-        );
-      }
-      return createdId;
-    }
-
-    if (entryId == null) {
-      return null;
-    }
-    final existing = await service.getCharacterProfileById(entryId);
-    if (existing == null) {
-      return null;
-    }
-    final changeIds = <String>[];
-
-    Future<void> stageText({
-      required String field,
-      required String oldText,
-      required String newText,
-    }) async {
-      if (oldText == newText) {
-        return;
-      }
-      final change = await overlay.stageTextChange(
-        resourcePath: '/characters/$entryId/$field',
-        resourceType: 'characters',
-        resourceId: entryId,
-        field: field,
-        oldText: oldText,
-        newText: newText,
-        source: workingChangeSourceManual,
-        summary: 'Update character $field',
-      );
-      changeIds.add(change.id);
-    }
-
-    await stageText(
-      field: 'name',
-      oldText: existing.name,
-      newText: request.name,
-    );
-    await stageText(
-      field: 'role',
-      oldText: existing.role,
-      newText: request.role,
-    );
-    await stageText(
-      field: 'gender',
-      oldText: existing.gender,
-      newText: request.gender,
-    );
-    await stageText(
-      field: 'identity',
-      oldText: existing.identity,
-      newText: request.identity,
-    );
-    await stageText(field: 'age', oldText: existing.age, newText: request.age);
-    await stageText(
-      field: 'motivation',
-      oldText: existing.motivation,
-      newText: request.motivation,
-    );
-    await stageText(field: 'arc', oldText: existing.arc, newText: request.arc);
-    await stageText(
-      field: 'biography',
-      oldText: existing.biography,
-      newText: request.biography,
-    );
-    await stageText(
-      field: 'appearance',
-      oldText: existing.appearance,
-      newText: request.appearance,
-    );
-    await stageText(
-      field: 'description',
-      oldText: existing.description,
-      newText: request.description,
-    );
-    await stageText(
-      field: 'personality',
-      oldText: existing.personality,
-      newText: request.personality,
-    );
-    await stageText(
-      field: 'current_state',
-      oldText: existing.currentState,
-      newText: request.currentState,
-    );
-    if (!listEquals(existing.aliases, request.aliases)) {
-      await stageText(
-        field: 'aliases',
-        oldText: jsonEncode(existing.aliases),
-        newText: jsonEncode(request.aliases),
-      );
-    }
-    if (!listEquals(existing.tags, request.tags)) {
-      await service.updateCharacterTags(entryId: entryId, tags: request.tags);
-    }
-    if (!listEquals(existing.behaviorTags, request.behaviorTags)) {
-      await stageText(
-        field: 'behavior_tags',
-        oldText: jsonEncode(
-          existing.behaviorTags.map((tag) => tag.toJson()).toList(),
-        ),
-        newText: jsonEncode(
-          request.behaviorTags.map((tag) => tag.toJson()).toList(),
-        ),
-      );
-    }
-    if (changeIds.isNotEmpty) {
-      await overlay.commitManualSave(
-        manualChangeIds: changeIds,
-        resourceScopes: ['/characters/$entryId'],
-        manualMessage: 'history.commit_message.manual_entry_save',
-      );
-    }
-    return entryId;
-  }
-}
-
 class _CharacterMediaOrchestrator {
   Future<String> importAvatar({
-    required NovelContentService service,
+    required CharacterCommands service,
     required String sourcePath,
     required String? characterId,
   }) async {
@@ -335,16 +145,16 @@ class _CharacterMediaOrchestrator {
       kind: 'avatar',
     );
     if (characterId != null) {
-      await service.updateCharacterAvatarAndPhotos(
+      await service.updateCharacterProfile(
         entryId: characterId,
-        avatarAssetId: assetId,
+        patch: CharacterPatch(avatarAssetId: Optional.present(assetId)),
       );
     }
     return assetId;
   }
 
   Future<List<SubjectPhoto>> importPhoto({
-    required NovelContentService service,
+    required CharacterCommands service,
     required String sourcePath,
     required String? characterId,
     required List<SubjectPhoto> currentPhotos,
@@ -355,26 +165,9 @@ class _CharacterMediaOrchestrator {
     );
     final next = [...currentPhotos, SubjectPhoto(assetId: assetId)];
     if (characterId != null) {
-      await service.updateCharacterAvatarAndPhotos(
-        entryId: characterId,
-        photos: next,
-      );
+      await service.addCharacterPhotos(characterId, [assetId]);
     }
     return next;
-  }
-
-  /// 只移除人物引用；图片资产可能还被别处引用，文件保留。
-  Future<void> removePhoto({
-    required NovelContentService service,
-    required String? characterId,
-    required List<SubjectPhoto> nextPhotos,
-  }) async {
-    if (characterId != null) {
-      await service.updateCharacterAvatarAndPhotos(
-        entryId: characterId,
-        photos: nextPhotos,
-      );
-    }
   }
 }
 
@@ -432,17 +225,17 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final characterProfiles =
-        ref.watch(characterProfilesProvider(databasePath)).asData?.value ??
+        ref
+            .watch(characterProfilesProvider(localWorkRef(novel.id)))
+            .asData
+            ?.value ??
         const <CharacterProfile>[];
     final selectedCharacter = characterProfiles
         .where((character) => character.id == selection.itemId)
         .firstOrNull;
-    final service = ref.watch(
-      workContentServiceProvider((path: databasePath, novelId: novel.id)),
-    );
-    final overlay = ref.watch(
-      workOverlayServiceProvider((path: databasePath, novelId: novel.id)),
-    );
+    final work = localWorkRef(novel.id);
+    final commands = ref.watch(characterCommandsProvider(work).future);
+    final baseline = useRef<CharacterDraft?>(null);
     final editorFontFamily = ref.watch(editorFontFamilyProvider);
     final editorFontSize = ref.watch(editorFontSizeProvider);
     final isImageGenerationConfigured = ref.watch(
@@ -613,7 +406,7 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
           return null;
         }
 
-        final request = _CharacterProfileSaveRequest(
+        final CharacterDraft request = (
           name: nameController.text.trim(),
           role: roleController.text,
           gender: genderController.text,
@@ -629,19 +422,57 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
           description: descriptionController.text,
           behaviorTags: behaviorTags.value,
           currentState: currentStateController.text,
-          avatarAssetId: media.avatarAssetId,
-          photos: media.photos,
         );
+        final previous = baseline.value;
+        final avatar = media.avatarAssetId;
+        final photos = media.photos;
         host.onSavingChanged(true);
         try {
-          final savedId = await _CharacterProfileSaveOrchestrator().save(
-            service: service,
-            overlay: overlay,
-            isCreating: selection.isCreating,
-            entryId: selection.itemId,
-            request: request,
-          );
-          if (savedId != null && showSuccess && context.mounted) {
+          final service = await commands;
+          final String savedId;
+          if (selection.isCreating) {
+            savedId = await service.createCharacterProfile(
+              name: request.name,
+              role: request.role,
+              gender: request.gender,
+              aliases: request.aliases,
+              tags: request.tags,
+              identity: request.identity,
+              age: request.age,
+              motivation: request.motivation,
+              arc: request.arc,
+              biography: request.biography,
+              appearance: request.appearance,
+              personality: request.personality,
+              description: request.description,
+              behaviorTags: request.behaviorTags,
+              currentState: request.currentState,
+            );
+            if (avatar != null || photos.isNotEmpty) {
+              await service.updateCharacterProfile(
+                entryId: savedId,
+                patch: CharacterPatch(
+                  avatarAssetId: Optional.ofNullable(avatar),
+                  photos: photos.isEmpty
+                      ? const Optional.absent()
+                      : Optional.present(photos),
+                ),
+              );
+            }
+          } else {
+            if (selection.itemId == null || previous == null) {
+              return null;
+            }
+            savedId = selection.itemId!;
+            await service.saveChanges((
+              work: work,
+              characterId: savedId,
+            ), CharacterPatch.between(previous, request));
+            if (loadedTarget.value == savedId) {
+              baseline.value = request;
+            }
+          }
+          if (showSuccess && context.mounted) {
             _showSaved(context);
           }
           return savedId;
@@ -747,6 +578,7 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
             media.load(avatar: null, nextPhotos: const <SubjectPhoto>[]);
           }
         } else if (selectedCharacter != null) {
+          baseline.value = characterDraft(selectedCharacter);
           _syncController(
             nameController,
             selectedCharacter.name,
@@ -891,7 +723,7 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
       media.setAvatarPicking(true);
       try {
         final stored = await _CharacterMediaOrchestrator().importAvatar(
-          service: service,
+          service: await commands,
           sourcePath: selected,
           characterId: selection.itemId,
         );
@@ -912,7 +744,7 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
         var photos = media.photos;
         for (final path in selected) {
           photos = await _CharacterMediaOrchestrator().importPhoto(
-            service: service,
+            service: await commands,
             sourcePath: path,
             characterId: selection.itemId,
             currentPhotos: photos,
@@ -929,19 +761,17 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
           .where((photo) => photo.assetId != assetId)
           .toList();
       media.setPhotos(next);
-      await _CharacterMediaOrchestrator().removePhoto(
-        service: service,
-        characterId: selection.itemId,
-        nextPhotos: next,
-      );
+      if (selection.itemId case final characterId?) {
+        await (await commands).removeCharacterPhoto(characterId, assetId);
+      }
     }
 
     Future<void> removeAvatar() async {
       media.setAvatar(null);
       if (selection.itemId case final characterId?) {
-        await service.updateCharacterAvatarAndPhotos(
+        await (await commands).updateCharacterProfile(
           entryId: characterId,
-          avatarAssetId: '',
+          patch: const CharacterPatch(avatarAssetId: Optional.present(null)),
         );
       }
     }
@@ -1020,7 +850,7 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
           onRenamePhoto: (assetId, name) async {
             final List<SubjectPhoto> next;
             if (selection.itemId case final id?) {
-              next = await service.renameCharacterPhoto(
+              next = await (await commands).renameCharacterPhoto(
                 id: id,
                 assetId: assetId,
                 name: name,

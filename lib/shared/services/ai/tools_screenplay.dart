@@ -1369,7 +1369,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   }
 
   Future<Map<String, String>> _characterNames() async => {
-    for (final character in await _contentService.getCharacterProfiles())
+    for (final character in await _characterQueries.getProfiles())
       character.id: character.name,
   };
 

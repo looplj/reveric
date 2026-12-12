@@ -31,12 +31,14 @@ import 'support.dart';
 class RelationListRegion extends HookConsumerWidget {
   const RelationListRegion({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.entityKey,
     this.names = const {},
     this.onOpenDetail,
     this.onOpenEvidence,
   });
+  final String novelId;
   final String databasePath;
   final String entityKey;
   final Map<String, String> names;
@@ -168,6 +170,7 @@ class RelationListRegion extends HookConsumerWidget {
                           ),
                           child: RelationDetail(
                             key: ValueKey(activeId),
+                            novelId: novelId,
                             databasePath: databasePath,
                             relationId: activeId,
                             names: names,
@@ -188,6 +191,7 @@ class RelationListRegion extends HookConsumerWidget {
             label: context.t(LocaleKeys.relationCreate),
             onPressed: () => RelationEditDialog.show(
               context,
+              novelId: novelId,
               databasePath: databasePath,
               sourceType: type,
               sourceId: id,

@@ -7,6 +7,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/widgets/screenplay/loading.dart';
 import 'package:reveric/shared/widgets/screenplay/document_toolbar.dart';
 import 'dart:io';
@@ -112,6 +113,13 @@ void main() {
                 (ref) => font.letterSpacing!,
               ),
               editorFontColorProvider.overrideWith((ref) => font.color),
+              resolvedWorkContentProvider(
+                localWorkRef('screenplay_1'),
+              ).overrideWith(
+                (ref) async => ref
+                    .watch(novelContentServiceProvider(path))
+                    .forNovel('screenplay_1'),
+              ),
               novelContentDatabaseProvider(path).overrideWithValue(contentDb),
             ],
             child: Scaffold(

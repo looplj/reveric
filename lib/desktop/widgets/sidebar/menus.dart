@@ -278,8 +278,12 @@ extension _LeftSidebarMenus on _LeftSidebarState {
             context,
             introKey: LocaleKeys.screenplayCharacterInUse,
             references: ref
-                .read(novelContentServiceProvider(databasePath))
-                .getCharacterScreenplayScenes(itemId),
+                .read(
+                  characterQueriesProvider(
+                    localWorkRef(widget.currentNovelId),
+                  ).future,
+                )
+                .then((queries) => queries.screenplayScenes(itemId)),
           )
         : null;
     unawaited(

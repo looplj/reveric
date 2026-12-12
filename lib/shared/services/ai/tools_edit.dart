@@ -535,16 +535,10 @@ mixin _AiToolManagerEditMixin
     if (updated.error != null) {
       return AiToolManager._replaceTextErrorResult(updated);
     }
-    await _stageTextChange(
-      resourcePath: 'characters/$id/$field',
-      resourceType: 'characters',
-      resourceId: id,
-      field: field,
-      oldText: current,
-      newText: updated.value!,
-      source: workingChangeSourceAi,
-      toolName: 'Edit',
-      summary: 'AI edited character $field',
+    await _saveCharacterChanges(
+      id,
+      _characterPatch({field: updated.value!}),
+      'Edit',
     );
     return {
       'id': id,

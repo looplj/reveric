@@ -3,6 +3,7 @@
 //   lib/shared/services/entity_relations_service.dart
 //   lib/shared/services/novel_content.dart
 //   lib/shared/entity_graph/graph_widget.dart
+import '../models/work_ref.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../database/novel_content_database.dart';
@@ -53,6 +54,7 @@ Future<Map<String, List<RelationSummary>>> characterNetwork(
 Future<EntityGraphNodeDetail?> entityGraphNodeDetail(
   Ref ref, {
   required String databasePath,
+  required String novelId,
   required String entityType,
   required String entityId,
 }) async {
@@ -60,7 +62,12 @@ Future<EntityGraphNodeDetail?> entityGraphNodeDetail(
 
   switch (entityType) {
     case entityTypeCharacter:
-      final character = await service.getCharacterProfileById(entityId);
+      final character = await ref.watch(
+        characterProfileProvider((
+          work: localWorkRef(novelId),
+          characterId: entityId,
+        )).future,
+      );
       if (character == null) {
         return null;
       }

@@ -92,11 +92,13 @@ class MobileCharacterImageActions extends HookConsumerWidget {
         if (!context.mounted) {
           return;
         }
-        final service = ref.read(novelContentServiceProvider(databasePath));
+        final queries = ref.read(
+          characterQueriesProvider(localWorkRef(novelId)).future,
+        );
         final novel = await ref
             .read(novelQueriesProvider(localSource))
             .getWork(localWorkRef(novelId));
-        final character = await service.getCharacterProfileById(characterId);
+        final character = await (await queries).getProfile(characterId);
         if (!context.mounted) {
           return;
         }

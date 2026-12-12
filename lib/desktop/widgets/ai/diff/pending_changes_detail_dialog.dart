@@ -19,6 +19,7 @@
 //   assets/translations/zh-CN/diff.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import '../../../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -127,7 +128,9 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
     // 避免每张 diff 卡片各 watch 一遍。
     final characterNames = {
       for (final profile
-          in ref.watch(characterProfilesProvider(databasePath)).value ??
+          in ref
+                  .watch(characterProfilesProvider(localWorkRef(novelId)))
+                  .value ??
               const <CharacterProfile>[])
         profile.id: profile.name,
     };
@@ -897,10 +900,11 @@ class _PendingChangesDetailDialogFromChanges extends HookConsumerWidget {
           : _resolveChanges(
               ref,
               databasePath,
+              novelId,
               loadedReviews.value!,
               fieldLabels,
             ),
-      [databasePath, loadedReviews.value, localeName],
+      [novelId, databasePath, loadedReviews.value, localeName],
     );
     final snapshot = useFuture(resolvedFuture);
 
@@ -936,10 +940,13 @@ class _PendingChangesDetailDialogFromChanges extends HookConsumerWidget {
 Future<List<PendingChangesDetailItem>> _resolveChanges(
   WidgetRef ref,
   String databasePath,
+  String novelId,
   List<WorkingFieldReview> reviews,
   Map<String, String> fieldLabels,
 ) async {
-  final service = ref.read(novelContentServiceProvider(databasePath));
+  final service = ref.read(
+    workContentServiceProvider((path: databasePath, novelId: novelId)),
+  );
   final grouped = <String, List<WorkingFieldReview>>{};
   for (final change in reviews) {
     final key =
@@ -947,9 +954,12 @@ Future<List<PendingChangesDetailItem>> _resolveChanges(
     grouped.putIfAbsent(key, () => <WorkingFieldReview>[]).add(change);
   }
 
+  final container = ProviderScope.containerOf(ref.context, listen: false);
   final resolved = <PendingChangesDetailItem>[];
   for (final entry in grouped.entries) {
-    resolved.add(await _resolveGroup(entry.value, service, fieldLabels));
+    resolved.add(
+      await _resolveGroup(entry.value, service, fieldLabels, container),
+    );
   }
   return resolved;
 }
@@ -958,6 +968,7 @@ Future<PendingChangesDetailItem> _resolveGroup(
   List<WorkingFieldReview> reviews,
   NovelContentService service,
   Map<String, String> fieldLabels,
+  ProviderContainer container,
 ) async {
   final changes = [for (final review in reviews) ...review.changes];
   final change = changes.first;
@@ -986,7 +997,7 @@ Future<PendingChangesDetailItem> _resolveGroup(
     fieldLabels,
     resourceType: change.resourceType,
   );
-  final title = await resolveChangeResourceTitle(changes, service);
+  final title = await resolveChangeResourceTitle(changes, service, container);
 
   return PendingChangesDetailItem(
     changes: changes,

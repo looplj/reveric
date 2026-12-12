@@ -26,6 +26,7 @@ import 'relation/support.dart';
 abstract final class RelationEditDialog {
   static Future<void> show(
     BuildContext context, {
+    required String novelId,
     required String databasePath,
     RelationSummary? relation,
     String? sourceType,
@@ -36,6 +37,7 @@ abstract final class RelationEditDialog {
     if (relation != null) {
       return showChange(
         context,
+        novelId: novelId,
         databasePath: databasePath,
         relation: relation,
         intent: RelationFormIntent.correct,
@@ -43,6 +45,7 @@ abstract final class RelationEditDialog {
     }
     await _show(
       context,
+      novelId,
       databasePath,
       RelationFormRequest(
         intent: RelationFormIntent.create,
@@ -54,6 +57,7 @@ abstract final class RelationEditDialog {
 
   static Future<void> showChange(
     BuildContext context, {
+    required String novelId,
     required String databasePath,
     required RelationSummary relation,
     required RelationFormIntent intent,
@@ -75,6 +79,7 @@ abstract final class RelationEditDialog {
       }
       await _show(
         context,
+        novelId,
         databasePath,
         RelationFormRequest(intent: intent, relation: latest),
       );
@@ -89,6 +94,7 @@ abstract final class RelationEditDialog {
 
   static Future<void> _show(
     BuildContext context,
+    String novelId,
     String path,
     RelationFormRequest request,
   ) async {
@@ -105,6 +111,7 @@ abstract final class RelationEditDialog {
           child: Padding(
             padding: const EdgeInsets.all(RevericSpacing.lg),
             child: RelationChangeForm(
+              novelId: novelId,
               databasePath: path,
               request: request,
               onSaved: () => Navigator.of(sheetContext).pop(),
@@ -122,6 +129,7 @@ abstract final class RelationEditDialog {
           content: SizedBox(
             width: RevericSizes.dialogWidth,
             child: RelationChangeForm(
+              novelId: novelId,
               databasePath: path,
               request: request,
               onSaved: () => Navigator.of(dialogContext).pop(),

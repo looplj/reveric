@@ -93,7 +93,7 @@ class MobileScreenplaySceneEditor extends StatelessWidget {
     registerFlush: registerFlush,
     pickCharacter: (context, element) => showMobileScreenplayCharacterPicker(
       context,
-      databasePath: novel.contentDatabasePath!,
+      novelId: novel.id,
       selectedId: element.characterId,
     ),
   );

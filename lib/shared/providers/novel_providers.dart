@@ -8,7 +8,8 @@
 import 'dart:async';
 import 'tool_operations.dart';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show FutureProvider, Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:drift/drift.dart' show TableInfo;
 import 'package:flutter/foundation.dart' show listEquals;
@@ -30,6 +31,8 @@ import '../services/working_change_summary.dart';
 import 'production_media.dart' show mediaLibraryServiceProvider;
 import 'ai_providers.dart' show AiChatCancelSource, aiChatRuntimeProvider;
 import 'mcp_server_providers.dart' show mcpServerServiceProvider;
+
+export 'character_providers.dart';
 
 part 'novel_providers.g.dart';
 
@@ -120,7 +123,7 @@ NovelWriteService novelWriteService(Ref ref) {
     database,
     imageLibraryService: ref.watch(imageLibraryServiceProvider),
     aroundDeleteNovel: (novelId, delete) {
-      final server = container.exists(mcpServerServiceProvider)
+      final server = container.read(mcpServerServiceProvider.exists)
           ? container.read(mcpServerServiceProvider)
           : null;
       return server?.workAccess.whileWorkClosed(novelId, delete) ?? delete();
@@ -133,7 +136,7 @@ NovelWriteService novelWriteService(Ref ref) {
       )..where((row) => row.novelId.equals(novelId))).get();
       final runtimes = [
         for (final session in sessions)
-          if (container.exists(aiChatRuntimeProvider(session.id)))
+          if (container.read(aiChatRuntimeProvider(session.id).exists))
             (
               session.id,
               container.read(aiChatRuntimeProvider(session.id).notifier),
@@ -191,6 +194,57 @@ WorkingOverlayService workingOverlayService(Ref ref, String databasePath) {
     readNovel: ref.watch(appDatabaseProvider).novelDao.get,
   );
 }
+
+/// 只按登记路径重建内容服务。纯 read 启动时 keepAlive 只延迟销毁，
+/// StreamProvider 仍可能暂停，首帧到达前额外持有活动订阅。
+Future<String> _resolveWorkPath(Ref ref, WorkRef work) async {
+  if (work.source != localSource) {
+    throw StateError('workspace.source_unavailable');
+  }
+  final provider = novelProvider(work);
+  final subscription = ref.container.listen(provider, (_, _) {});
+  try {
+    final path = await ref.watch(
+      provider.selectAsync(
+        (novel) => novel?.id == work.workId ? novel?.contentDatabasePath : null,
+      ),
+    );
+    if (path == null || path.isEmpty) {
+      throw StateError('workspace.work_unavailable');
+    }
+    return path;
+  } finally {
+    subscription.close();
+  }
+}
+
+final resolvedWorkContentProvider = FutureProvider.autoDispose
+    .family<NovelContentService, WorkRef>((ref, work) async {
+      final lease = ref.keepAlive();
+      try {
+        final path = await _resolveWorkPath(ref, work);
+        final service = ref.watch(
+          workContentServiceProvider((path: path, novelId: work.workId)),
+        );
+        return service;
+      } finally {
+        lease.close();
+      }
+    });
+
+final resolvedWorkOverlayProvider = FutureProvider.autoDispose
+    .family<WorkingOverlayService, WorkRef>((ref, work) async {
+      final lease = ref.keepAlive();
+      try {
+        final path = await _resolveWorkPath(ref, work);
+        final service = ref.watch(
+          workOverlayServiceProvider((path: path, novelId: work.workId)),
+        );
+        return service;
+      } finally {
+        lease.close();
+      }
+    });
 
 final workContentServiceProvider = Provider.autoDispose
     .family<NovelContentService, ({String path, String novelId})>(
@@ -257,12 +311,6 @@ Stream<Chapter?> lastWrittenChapter(Ref ref, String databasePath) {
 Stream<Chapter?> lastEditedChapter(Ref ref, String databasePath) {
   final service = ref.watch(novelContentServiceProvider(databasePath));
   return service.watchLastEditedChapter();
-}
-
-@riverpod
-Stream<List<CharacterProfile>> characterProfiles(Ref ref, String databasePath) {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-  return service.watchCharacterProfiles();
 }
 
 @riverpod

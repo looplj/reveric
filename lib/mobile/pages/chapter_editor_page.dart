@@ -51,6 +51,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
+import '../../shared/models/work_ref.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -292,7 +293,9 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     final chaptersAsync = ref.watch(chapterTreeProvider(databasePath));
 
     // 工作区资料（角色/地点/技能/物品/生物/势力），用于正文实体提及目录与角色面板。
-    final charactersAsync = ref.watch(characterProfilesProvider(databasePath));
+    final charactersAsync = ref.watch(
+      characterProfilesProvider(localWorkRef(novel.id)),
+    );
     final locationsAsync = ref.watch(locationsProvider(databasePath));
     final skillsAsync = ref.watch(
       itemsProvider(path: databasePath, type: 'skill'),

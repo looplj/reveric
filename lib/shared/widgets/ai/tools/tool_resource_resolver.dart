@@ -323,7 +323,12 @@ final toolResolvedResourceProvider =
         }
       }
       if (parsed.collection == 'characters' && idOrName != null) {
-        final character = await service.getCharacterProfileById(idOrName);
+        final character = await ref.watch(
+          characterProfileProvider((
+            work: localWorkRef(params.novelId),
+            characterId: idOrName,
+          )).future,
+        );
         if (character != null) {
           return AiToolResolvedResource(
             collection: parsed.collection,
@@ -529,6 +534,7 @@ final toolRelationEndpointLabelsProvider =
     FutureProvider.family<
       ToolRelationEndpointLabels?,
       ({
+        String novelId,
         String databasePath,
         String sourceType,
         String sourceId,
@@ -549,10 +555,22 @@ final toolRelationEndpointLabelsProvider =
       );
       final source = sourceId.isEmpty
           ? null
-          : await resolveEntityDisplayName(service, sourceType, sourceId);
+          : await resolveEntityDisplayName(
+              ref,
+              params.novelId,
+              service,
+              sourceType,
+              sourceId,
+            );
       final target = targetId.isEmpty
           ? null
-          : await resolveEntityDisplayName(service, targetType, targetId);
+          : await resolveEntityDisplayName(
+              ref,
+              params.novelId,
+              service,
+              targetType,
+              targetId,
+            );
       if ((source == null || source.isEmpty) &&
           (target == null || target.isEmpty)) {
         return null;
@@ -816,6 +834,8 @@ String localizeGlobPattern(BuildContext context, String pattern) {
 }
 
 Future<String?> resolveEntityDisplayName(
+  Ref ref,
+  String novelId,
   NovelContentService service,
   String entityType,
   String entityId,
@@ -827,7 +847,12 @@ Future<String?> resolveEntityDisplayName(
 
   switch (entityType) {
     case entityTypeCharacter:
-      return (await service.getCharacterProfileById(trimmedId))?.name;
+      return (await ref.watch(
+        characterProfileProvider((
+          work: localWorkRef(novelId),
+          characterId: trimmedId,
+        )).future,
+      ))?.name;
     case entityTypeChapter:
       final chapter = await service.getChapterById(trimmedId);
       if (chapter == null || !chapter.isChapter) {

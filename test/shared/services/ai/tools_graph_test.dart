@@ -23,7 +23,7 @@ void main() {
     setUp(() {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       final overlay = WorkingOverlayService(
         db,
         contentService,
@@ -301,7 +301,7 @@ void main() {
     setUp(() {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      final contentService = NovelContentService(db);
+      final contentService = NovelContentService(db, novelId: 'current');
       toolManager = AiToolManager(
         contentService,
         workingOverlayService: WorkingOverlayService(

@@ -15,6 +15,7 @@
 //   .agents/rules/text-input-ime.md
 //   .agents/rules/i18n.md
 
+import '../../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -38,7 +39,7 @@ const double _rowHeight = 40;
 class ScreenplayCharacterPickerBody extends HookConsumerWidget {
   const ScreenplayCharacterPickerBody({
     super.key,
-    required this.databasePath,
+    required this.novelId,
     required this.onPick,
     required this.onCancel,
     this.selectedId,
@@ -48,7 +49,7 @@ class ScreenplayCharacterPickerBody extends HookConsumerWidget {
     this.autofocus = true,
   });
 
-  final String databasePath;
+  final String novelId;
 
   /// 选中已有人物或新建成功后回调，参数是人物 id。
   final ValueChanged<String> onPick;
@@ -86,7 +87,7 @@ class ScreenplayCharacterPickerBody extends HookConsumerWidget {
     final creating = useRef(false);
 
     final characters =
-        ref.watch(characterProfilesProvider(databasePath)).value ??
+        ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
         const <CharacterProfile>[];
     // 本场人物优先；只在防抖后的查询或人物数据变化时重新排序、过滤。
     final matches = useMemoized(() {
@@ -149,9 +150,10 @@ class ScreenplayCharacterPickerBody extends HookConsumerWidget {
       }
       creating.value = true;
       try {
-        final id = await ref
-            .read(novelContentServiceProvider(databasePath))
-            .createCharacterProfile(name: name);
+        final commands = await ref.read(
+          characterCommandsProvider(localWorkRef(novelId)).future,
+        );
+        final id = await commands.createCharacterProfile(name: name);
         if (context.mounted) {
           onPick(id);
         }

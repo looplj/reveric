@@ -6,6 +6,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -19,8 +20,6 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/screenplay/character_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
-
-const _path = 'memory:character_picker';
 
 void main() {
   setUpAll(() async {
@@ -39,7 +38,7 @@ void main() {
       _wrap(
         ProviderScope(
           overrides: [
-            characterProfilesProvider(_path).overrideWith(
+            characterProfilesProvider(localWorkRef('work')).overrideWith(
               (ref) => Stream.value([
                 _character(id: 'a', name: 'Xiao Yan'),
                 _character(id: 'b', name: 'Yao Lao'),
@@ -48,7 +47,7 @@ void main() {
             ),
           ],
           child: ScreenplayCharacterPickerBody(
-            databasePath: _path,
+            novelId: 'work',
             priorityIds: const ['c'],
             selectedId: 'c',
             showShortcutHints: true,

@@ -4,6 +4,7 @@
 //   lib/desktop/features/narration/player.dart
 //   lib/shared/services/screenplay/narration_service.dart
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -204,7 +205,7 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             characterProfilesProvider(
-              'novel-test',
+              localWorkRef('novel'),
             ).overrideWith((ref) => Stream.value([_character()])),
             narrationServiceProvider.overrideWithValue(service),
             narrationPlayerFactoryProvider.overrideWithValue(

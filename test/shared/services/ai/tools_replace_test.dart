@@ -30,7 +30,7 @@ void main() {
     setUp(() {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'current');
       overlay = WorkingOverlayService(
         db,
         contentService,
@@ -168,7 +168,7 @@ void main() {
         );
         expect(preview['matched_fields'], 9, reason: '$preview');
         expect(preview['total_matches'], 9);
-        expect(preview['skipped_fields'], {'not_editable': 5});
+        expect(preview['skipped_fields'], {'not_editable': 4});
         expect((await db.screenplayDao.getEpisode(episodeId))!.outline, '线索大纲');
         expect((await db.screenplayDao.getBeat(beatId))!.description, '线索说明');
         expect(await overlay.getWorkingChanges(), isEmpty);
@@ -181,7 +181,13 @@ void main() {
         );
         expect(result['applied_fields'], 9, reason: '$result');
         expect(result['total_replacements'], 9);
-        expect((await db.screenplayDao.getEpisode(episodeId))!.outline, '新词大纲');
+        final episode = (await db.screenplayDao.getEpisode(episodeId))!;
+        expect(episode.outline, '新词大纲');
+        expect(episode.title, '线索集');
+        expect(
+          (await db.screenplayDao.getSeason(episode.seasonId))!.title,
+          '线索季',
+        );
         expect((await db.screenplayDao.getBeat(beatId))!.description, '线索说明');
         expect(result['failed'], isNull);
         expect(result['skipped_fields'], preview['skipped_fields']);

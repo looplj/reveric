@@ -14,6 +14,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/performance.md
 
+import '../../models/work_ref.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -216,7 +217,9 @@ class _DocumentEditorBody extends HookConsumerWidget {
       });
       return null;
     }, [incoming, session]);
-    final characters = ref.watch(characterProfilesProvider(path)).value;
+    final characters = ref
+        .watch(characterProfilesProvider(localWorkRef(host.novel.id)))
+        .value;
     final locations = ref.watch(locationsProvider(path)).value;
     session.controller.characterNames = {
       for (final person in characters ?? []) person.id: person.name,

@@ -37,10 +37,12 @@ import 'support.dart';
 class RelationActions extends HookConsumerWidget {
   const RelationActions({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.relation,
   });
 
+  final String novelId;
   final String databasePath;
   final RelationSummary relation;
 
@@ -58,6 +60,7 @@ class RelationActions extends HookConsumerWidget {
     Future<void> change(RelationFormIntent intent) =>
         RelationEditDialog.showChange(
           context,
+          novelId: novelId,
           databasePath: databasePath,
           relation: relation,
           intent: intent,

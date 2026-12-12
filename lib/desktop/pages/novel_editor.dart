@@ -132,6 +132,7 @@
 //      e) AgentEditingBlockedDialog — 智能体编辑中离开确认
 //      f) FilePicker — 封面/头像文件选择
 // =============================================================================
+import '../../shared/models/character_patch.dart';
 import '../../shared/services/storyboard/service.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'dart:async';
@@ -780,7 +781,7 @@ class NovelEditorPage extends HookConsumerWidget {
           );
     final charactersAsync = !secondaryReady
         ? const AsyncValue<List<CharacterProfile>>.loading()
-        : ref.watch(characterProfilesProvider(databasePath));
+        : ref.watch(characterProfilesProvider(localWorkRef(novelId)));
     final skillsAsync = !secondaryReady
         ? const AsyncValue<List<Item>>.loading()
         : ref.watch(itemsProvider(path: databasePath, type: 'skill'));
@@ -2756,17 +2757,18 @@ class NovelEditorPage extends HookConsumerWidget {
       String characterId,
       String avatarAssetId,
     ) async {
-      final dbPath =
-          contentDatabasePath.value ??
-          novelAsync.asData?.value?.contentDatabasePath;
-      if (dbPath == null) return;
       try {
-        await ref
-            .read(workContentServiceProvider((path: dbPath, novelId: novelId)))
-            .updateCharacterAvatarAndPhotos(
-              entryId: characterId,
-              avatarAssetId: avatarAssetId,
-            );
+        final commands = await ref.read(
+          characterCommandsProvider(localWorkRef(novelId)).future,
+        );
+        await commands.updateCharacterProfile(
+          entryId: characterId,
+          patch: CharacterPatch(
+            avatarAssetId: Optional.present(
+              avatarAssetId.isEmpty ? null : avatarAssetId,
+            ),
+          ),
+        );
       } catch (e, s) {
         _log.error('saveCharacterAvatar FAILED: $e', error: e, stackTrace: s);
       }
@@ -2981,17 +2983,10 @@ class NovelEditorPage extends HookConsumerWidget {
     }) async {
       try {
         if (characterId != null && characterId.isNotEmpty) {
-          final dbPath =
-              contentDatabasePath.value ??
-              novelAsync.asData?.value?.contentDatabasePath;
-          if (dbPath == null) {
-            throw StateError('Novel content database is unavailable');
-          }
-          await ref
-              .read(
-                workContentServiceProvider((path: dbPath, novelId: novelId)),
-              )
-              .addCharacterPhotos(characterId, [assetId]);
+          final commands = await ref.read(
+            characterCommandsProvider(localWorkRef(novelId)).future,
+          );
+          await commands.addCharacterPhotos(characterId, [assetId]);
         } else if (itemId != null && itemId.isNotEmpty) {
           await addItemPhotoFromAsset(assetId, itemId);
         }
@@ -5446,7 +5441,12 @@ class NovelEditorPage extends HookConsumerWidget {
                                           );
                                         }
                                       case NovelWorkspaceSection.characters:
-                                        await service.deleteCharacterProfile(
+                                        final commands = await ref.read(
+                                          characterCommandsProvider(
+                                            localWorkRef(novelId),
+                                          ).future,
+                                        );
+                                        await commands.deleteCharacterProfile(
                                           itemId,
                                         );
                                         if (!context.mounted) {

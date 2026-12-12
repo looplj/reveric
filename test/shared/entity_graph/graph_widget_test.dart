@@ -92,6 +92,7 @@ class _GraphHarnessState extends State<_GraphHarness> {
   @override
   Widget build(BuildContext context) {
     return EntityGraphWidget(
+      novelId: 'work',
       databasePath: 'test.sqlite',
       nodes: _nodes,
       edges: _edges,

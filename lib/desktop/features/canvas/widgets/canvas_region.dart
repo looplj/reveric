@@ -67,7 +67,7 @@ class CanvasRegion extends HookConsumerWidget {
     super.key,
     required this.canvasId,
     required this.databasePath,
-    this.workId,
+    required this.workId,
     this.exportSource,
     this.novelName,
     this.showToolbar = false,
@@ -77,7 +77,7 @@ class CanvasRegion extends HookConsumerWidget {
 
   final String canvasId;
   final String databasePath;
-  final String? workId;
+  final String workId;
   final ({String id, String contentKind})? exportSource;
   final String? novelName;
 
@@ -303,6 +303,7 @@ class CanvasRegion extends HookConsumerWidget {
       final center = controller.getViewportCenter();
       await showCanvasResourcePicker(
         context: context,
+        novelId: workId,
         databasePath: databasePath,
         canvasId: canvasId,
         viewportCenter: center.offset,
@@ -316,7 +317,7 @@ class CanvasRegion extends HookConsumerWidget {
         await ref
             .read(
               screenplayWorkspaceStateControllerProvider(
-                workId!,
+                workId,
                 databasePath,
               ).notifier,
             )
@@ -362,7 +363,7 @@ class CanvasRegion extends HookConsumerWidget {
             canvasId: canvasId,
             databasePath: databasePath,
             controller: controller,
-            onOpenScene: workId == null ? null : handleOpenScene,
+            onOpenScene: handleOpenScene,
             exportControl: exportSource == null
                 ? null
                 : CanvasExportButton(

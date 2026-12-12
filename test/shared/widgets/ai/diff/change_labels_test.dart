@@ -26,6 +26,7 @@ import 'package:reveric/desktop/widgets/ai/diff/pending_changes_detail_dialog.da
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_change_summary.dart';
@@ -39,6 +40,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late NovelContentDatabase db;
   late NovelContentService service;
+  late ProviderContainer container;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -54,15 +56,24 @@ void main() {
   setUp(() {
     rootBundle.clear();
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
-    service = NovelContentService(db);
+    service = NovelContentService(db, novelId: 'work');
+    container = ProviderContainer.test(
+      overrides: [
+        resolvedWorkContentProvider(
+          localWorkRef('work'),
+        ).overrideWith((ref) async => service),
+      ],
+    );
   });
   tearDown(() async => db.close());
 
   test('resolves episodes, scenes, locations and creatures', () async {
     final initial = await ScreenplayService(db).createInitialStructure();
-    final episodes = await resolveChangeResourceTitle([
-      _change('screenplay_episodes', initial.episodeId, 'outline'),
-    ], service);
+    final episodes = await resolveChangeResourceTitle(
+      [_change('screenplay_episodes', initial.episodeId, 'outline')],
+      service,
+      container,
+    );
     expect(episodes.ordinals, {
       LocaleKeys.screenplaySeason: 1,
       LocaleKeys.screenplayEpisode: 1,
@@ -72,24 +83,30 @@ void main() {
       episodeId: initial.episodeId,
     );
     final scenes = await db.screenplayDao.getSceneRows(initial.episodeId);
-    final scene = await resolveChangeResourceTitle([
-      _change('screenplay_scenes', scenes.first.id, 'elements'),
-    ], service);
+    final scene = await resolveChangeResourceTitle(
+      [_change('screenplay_scenes', scenes.first.id, 'elements')],
+      service,
+      container,
+    );
     expect(scene.ordinals[LocaleKeys.screenplayScene], 1);
     final location = await service.locationsService.createLocation(
       name: '山间木屋',
     );
     final creature = await service.createItem(type: 'creature', title: '雪鸮');
     expect(
-      (await resolveChangeResourceTitle([
-        _change('locations', location, 'description'),
-      ], service)).title,
+      (await resolveChangeResourceTitle(
+        [_change('locations', location, 'description')],
+        service,
+        container,
+      )).title,
       '山间木屋',
     );
     expect(
-      (await resolveChangeResourceTitle([
-        _change('creatures', creature, 'content'),
-      ], service)).title,
+      (await resolveChangeResourceTitle(
+        [_change('creatures', creature, 'content')],
+        service,
+        container,
+      )).title,
       '雪鸮',
     );
   });
@@ -98,17 +115,23 @@ void main() {
     'resolves volume title and number, including untitled volumes',
     () async {
       final id = await service.createVolume(title: '风起');
-      final title = await resolveChangeResourceTitle([
-        _change('volumes', id, 'outline'),
-        _change('volumes', id, null, preview: '旧标题\n\n旧大纲'),
-      ], service);
+      final title = await resolveChangeResourceTitle(
+        [
+          _change('volumes', id, 'outline'),
+          _change('volumes', id, null, preview: '旧标题\n\n旧大纲'),
+        ],
+        service,
+        container,
+      );
       expect(title.title, '风起');
       expect(title.ordinals, {LocaleKeys.workspaceVolumeNumber: 1});
 
       final untitledId = await service.createVolume(title: '  ');
-      final untitled = await resolveChangeResourceTitle([
-        _change('volumes', untitledId, 'title'),
-      ], service);
+      final untitled = await resolveChangeResourceTitle(
+        [_change('volumes', untitledId, 'title')],
+        service,
+        container,
+      );
       expect(untitled.title, isEmpty);
       expect(untitled.ordinals, {LocaleKeys.workspaceVolumeNumber: 2});
     },
@@ -128,14 +151,15 @@ void main() {
         null,
         preview: '  风起  \n\n创建时的大纲正文',
       );
-      final title = await resolveChangeResourceTitle([
-        edited,
-        created,
-      ], service);
+      final title = await resolveChangeResourceTitle(
+        [edited, created],
+        service,
+        container,
+      );
       expect(title.title, '风起');
       expect(title.ordinals, isEmpty);
       expect(
-        (await resolveChangeResourceTitle([edited], service)).title,
+        (await resolveChangeResourceTitle([edited], service, container)).title,
         '$type/removed/outline',
       );
     });
@@ -151,12 +175,12 @@ void main() {
         preview: '林岚\n\n角色：supporting',
       );
       expect(
-        (await resolveChangeResourceTitle([created], service)).title,
+        (await resolveChangeResourceTitle([created], service, container)).title,
         '林岚',
       );
       final missing = _change('screenplay_episodes', 'removed', 'outline');
       expect(
-        (await resolveChangeResourceTitle([missing], service)).title,
+        (await resolveChangeResourceTitle([missing], service, container)).title,
         'episodes/removed/outline',
       );
       final legacy = missing.copyWith(resourceId: const Value(null));
@@ -281,6 +305,9 @@ WorkingChange _change(
 Widget _wrap(Locale locale, NovelContentService service, Widget child) {
   return ProviderScope(
     overrides: [
+      resolvedWorkContentProvider(
+        localWorkRef('work'),
+      ).overrideWith((ref) async => service),
       novelContentServiceProvider('test').overrideWithValue(service),
       workingFieldReviewsProvider.overrideWith(
         (ref, args) => Stream.value([

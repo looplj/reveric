@@ -11,6 +11,8 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/character_patch.dart';
 import 'dart:async';
 
 import 'package:drift/native.dart';
@@ -44,6 +46,9 @@ import '../../helpers/novel_fixture.dart';
 const _path = 'character-image-actions-test';
 
 class _NovelQueries extends Fake implements NovelQueries {
+  @override
+  Stream<Novel?> watchWork(WorkRef work) => Stream.fromFuture(getWork(work));
+
   @override
   Future<Novel?> getWork(WorkRef work) async {
     expect(work, localWorkRef(buildTestNovel().id));
@@ -136,11 +141,17 @@ void main() {
                             .getCharacterProfileById(characterId))!;
                         await service.updateCharacterProfile(
                           entryId: characterId,
-                          name: '新名字',
-                          role: character.normalizedRole,
-                          gender: character.normalizedGender,
-                          biography: character.biography,
-                          description: character.description,
+                          patch: CharacterPatch(
+                            name: Optional.present('新名字'),
+                            role: Optional.present(character.normalizedRole),
+                            gender: Optional.present(
+                              character.normalizedGender,
+                            ),
+                            biography: Optional.present(character.biography),
+                            description: Optional.present(
+                              character.description,
+                            ),
+                          ),
                         );
                       }
                       return saved;

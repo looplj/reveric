@@ -11,6 +11,8 @@
 //   .agents/rules/text-input-ime.md
 
 import 'dart:async';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
+import '../../helpers/novel_fixture.dart';
 
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -41,6 +43,7 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
 
+  late AppDatabase app;
   late NovelContentDatabase database;
   late NovelContentService service;
   late String characterId;
@@ -60,7 +63,11 @@ void main() {
           pickerRequests.add(request);
           return request.future;
         });
+    app = AppDatabase.forTest(NativeDatabase.memory());
     database = NovelContentDatabase.forTest(NativeDatabase.memory());
+    await app
+        .into(app.novels)
+        .insert(buildTestNovel(id: 'work', databasePath: _databasePath));
     service = NovelContentService(database);
     characterId = await service.createCharacterProfile(
       name: '陈峰',
@@ -78,6 +85,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pickerChannel, null);
     await database.close();
+    await app.close();
   });
 
   Future<void> pumpEditor(WidgetTester tester) async {
@@ -85,6 +93,10 @@ void main() {
       _wrap(
         ProviderScope(
           overrides: [
+            appDatabaseProvider.overrideWithValue(app),
+            novelContentDatabaseProvider(
+              _databasePath,
+            ).overrideWithValue(database),
             novelContentServiceProvider(
               _databasePath,
             ).overrideWithValue(service),

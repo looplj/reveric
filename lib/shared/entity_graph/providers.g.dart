@@ -277,7 +277,12 @@ final class EntityGraphNodeDetailProvider
         $FutureProvider<EntityGraphNodeDetail?> {
   EntityGraphNodeDetailProvider._({
     required EntityGraphNodeDetailFamily super.from,
-    required ({String databasePath, String entityType, String entityId})
+    required ({
+      String databasePath,
+      String novelId,
+      String entityType,
+      String entityId,
+    })
     super.argument,
   }) : super(
          retry: null,
@@ -307,10 +312,16 @@ final class EntityGraphNodeDetailProvider
   FutureOr<EntityGraphNodeDetail?> create(Ref ref) {
     final argument =
         this.argument
-            as ({String databasePath, String entityType, String entityId});
+            as ({
+              String databasePath,
+              String novelId,
+              String entityType,
+              String entityId,
+            });
     return entityGraphNodeDetail(
       ref,
       databasePath: argument.databasePath,
+      novelId: argument.novelId,
       entityType: argument.entityType,
       entityId: argument.entityId,
     );
@@ -328,13 +339,18 @@ final class EntityGraphNodeDetailProvider
 }
 
 String _$entityGraphNodeDetailHash() =>
-    r'6bf06f75289a52e46773334c7822c0a6ffb93c51';
+    r'8a2648385da2329d5f1ab97cd757287ef017a5a0';
 
 final class EntityGraphNodeDetailFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<EntityGraphNodeDetail?>,
-          ({String databasePath, String entityType, String entityId})
+          ({
+            String databasePath,
+            String novelId,
+            String entityType,
+            String entityId,
+          })
         > {
   EntityGraphNodeDetailFamily._()
     : super(
@@ -347,11 +363,13 @@ final class EntityGraphNodeDetailFamily extends $Family
 
   EntityGraphNodeDetailProvider call({
     required String databasePath,
+    required String novelId,
     required String entityType,
     required String entityId,
   }) => EntityGraphNodeDetailProvider._(
     argument: (
       databasePath: databasePath,
+      novelId: novelId,
       entityType: entityType,
       entityId: entityId,
     ),

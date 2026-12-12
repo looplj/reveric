@@ -3,6 +3,8 @@
 //   lib/shared/services/working_overlay.dart
 //   lib/shared/database/novel_content_daos/change_commit_dao.dart
 
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/character_patch.dart';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
@@ -557,11 +559,13 @@ void main() {
       await expectLater(
         contentService.updateCharacterProfile(
           entryId: id,
-          name: profile.name,
-          role: 'legacy_role',
-          gender: profile.gender,
-          biography: profile.biography,
-          description: profile.description,
+          patch: CharacterPatch(
+            name: Optional.present(profile.name),
+            role: Optional.present('legacy_role'),
+            gender: Optional.present(profile.gender),
+            biography: Optional.present(profile.biography),
+            description: Optional.present(profile.description),
+          ),
         ),
         throwsArgumentError,
       );

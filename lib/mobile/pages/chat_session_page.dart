@@ -128,7 +128,7 @@ class MobileChatSessionPage extends HookConsumerWidget {
                   : (assetId, characterId) => setGeneratedImageAsAvatar(
                       context,
                       ref,
-                      databasePath: path,
+                      novelId: session.novelId,
                       assetId: assetId,
                       characterId: characterId,
                     ),
@@ -138,7 +138,7 @@ class MobileChatSessionPage extends HookConsumerWidget {
                         addGeneratedImageAsPhoto(
                           context,
                           ref,
-                          databasePath: path,
+                          novelId: session.novelId,
                           assetId: assetId,
                           characterId: characterId,
                           itemId: itemId,

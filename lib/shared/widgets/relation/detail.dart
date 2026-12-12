@@ -27,11 +27,13 @@ import 'support.dart';
 class RelationDetail extends ConsumerWidget {
   const RelationDetail({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.relationId,
     this.names = const {},
     this.onOpenEvidence,
   });
+  final String novelId;
   final String databasePath;
   final String relationId;
   final Map<String, String> names;
@@ -127,6 +129,7 @@ class RelationDetail extends ConsumerWidget {
                   const SizedBox(height: RevericSpacing.sm),
                   RelationActions(
                     key: ValueKey(row.id),
+                    novelId: novelId,
                     databasePath: databasePath,
                     relation: row,
                   ),

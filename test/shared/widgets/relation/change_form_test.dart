@@ -55,6 +55,7 @@ void main() {
         relationHarness(
           db,
           RelationChangeForm(
+            novelId: 'work',
             databasePath: 'test',
             request: const RelationFormRequest(
               intent: RelationFormIntent.create,
@@ -87,6 +88,7 @@ void main() {
       relationHarness(
         db,
         const RelationChangeForm(
+          novelId: 'work',
           databasePath: 'test',
           request: RelationFormRequest(intent: RelationFormIntent.create),
         ),
@@ -137,6 +139,7 @@ void main() {
       relationHarness(
         db,
         const RelationChangeForm(
+          novelId: 'work',
           databasePath: 'test',
           request: RelationFormRequest(intent: RelationFormIntent.create),
         ),
@@ -189,6 +192,7 @@ void main() {
               builder: (context) => TextButton(
                 onPressed: () => RelationEditDialog.showChange(
                   context,
+                  novelId: 'work',
                   databasePath: 'test',
                   relation: summary,
                   intent: RelationFormIntent.change,
@@ -266,6 +270,7 @@ void main() {
         relationHarness(
           db,
           RelationChangeForm(
+            novelId: 'work',
             databasePath: 'test',
             request: RelationFormRequest(
               intent: RelationFormIntent.correct,
@@ -329,6 +334,7 @@ void main() {
         relationHarness(
           db,
           RelationChangeForm(
+            novelId: 'work',
             databasePath: 'test',
             request: RelationFormRequest(intent: intent, relation: row),
             onSaved: () => saved = true,

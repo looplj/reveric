@@ -19,6 +19,7 @@ import '../../shared/components/reveric_button.dart';
 import '../../shared/entity_graph/entity_list_section.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/relation/detail.dart';
@@ -30,9 +31,11 @@ import 'sheet.dart';
 class RelationEntityPickerButton extends StatelessWidget {
   const RelationEntityPickerButton({
     super.key,
+    required this.novelId,
     required this.databasePath,
     required this.onSelected,
   });
+  final String novelId;
   final String databasePath;
   final ValueChanged<String> onSelected;
   @override
@@ -47,6 +50,7 @@ class RelationEntityPickerButton extends StatelessWidget {
           onClose: () => Navigator.of(sheetContext).pop(),
         ),
         child: _EntityPickerContent(
+          novelId: novelId,
           databasePath: databasePath,
           onSelected: (id) {
             Navigator.of(sheetContext).pop();
@@ -60,15 +64,18 @@ class RelationEntityPickerButton extends StatelessWidget {
 
 class _EntityPickerContent extends ConsumerWidget {
   const _EntityPickerContent({
+    required this.novelId,
     required this.databasePath,
     required this.onSelected,
   });
+  final String novelId;
   final String databasePath;
   final ValueChanged<String> onSelected;
   @override
   Widget build(BuildContext context, WidgetRef ref) => EntityListSection(
     characters:
-        ref.watch(characterProfilesProvider(databasePath)).value ?? const [],
+        ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
+        const [],
     factions:
         ref.watch(itemsProvider(path: databasePath, type: 'faction')).value ??
         const [],
@@ -129,6 +136,7 @@ class _RelationSheet extends ConsumerWidget {
         onClose: () => Navigator.of(context).pop(),
       ),
       child: RelationListRegion(
+        novelId: novelId,
         databasePath: databasePath,
         entityKey: entityKey,
         names: names,
@@ -144,6 +152,7 @@ class _RelationSheet extends ConsumerWidget {
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(RevericSpacing.lg),
               child: RelationDetail(
+                novelId: novelId,
                 databasePath: databasePath,
                 relationId: id,
                 names: names,

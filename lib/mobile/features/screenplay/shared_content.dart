@@ -34,6 +34,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/maps_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
@@ -119,7 +120,11 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
       creating.value = true;
       try {
         if (section == ScreenplayWorkspaceSection.entity_graph) {
-          await RelationEditDialog.show(context, databasePath: path);
+          await RelationEditDialog.show(
+            context,
+            novelId: novel.id,
+            databasePath: path,
+          );
           return;
         }
         if (simple?.isDocument == true) {
@@ -135,9 +140,10 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
         final service = ref.read(novelContentServiceProvider(path));
         final Widget editor;
         if (section == ScreenplayWorkspaceSection.characters) {
-          final id = await service.createCharacterProfile(
-            defaultName: context.t(LocaleKeys.workspaceNewCharacter),
-          );
+          final defaultName = context.t(LocaleKeys.workspaceNewCharacter);
+          final id = await (await ref.read(
+            characterCommandsProvider(localWorkRef(novel.id)).future,
+          )).createCharacterProfile(defaultName: defaultName);
           editor = MobileCharacterEditorPage(
             novelId: novel.id,
             databasePath: path,

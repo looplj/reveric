@@ -8,6 +8,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:async';
 
 import 'package:drift/native.dart';
@@ -64,6 +65,9 @@ void main() {
     canvasId = await canvas.createCanvas(name: 'Story');
     container = ProviderContainer(
       overrides: [
+        resolvedWorkContentProvider(
+          localWorkRef('work'),
+        ).overrideWith((ref) async => NovelContentService(db, novelId: 'work')),
         novelContentDatabaseProvider(path).overrideWithValue(db),
         novelContentServiceProvider(
           path,
@@ -228,6 +232,7 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => showCanvasResourcePicker(
                 context: context,
+                novelId: 'work',
                 databasePath: path,
                 canvasId: canvasId,
                 viewportCenter: const Offset(56, 44),

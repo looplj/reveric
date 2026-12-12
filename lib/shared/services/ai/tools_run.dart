@@ -1901,7 +1901,7 @@ mixin _AiToolManagerRunMixin
     }
     final subjectName = spec.command == 'item'
         ? await _subjectItemName(subjectId)
-        : (await _contentService.getCharacterProfileById(subjectId))?.name;
+        : (await _characterQueries.getProfile(subjectId))?.name;
     if (subjectName == null) {
       throw ToolOperationException('not_found', '$subjectKey not found.');
     }
@@ -1942,7 +1942,7 @@ mixin _AiToolManagerRunMixin
       verifyTarget: () async {
         final current = spec.command == 'item'
             ? await _subjectItemName(subjectId)
-            : (await _contentService.getCharacterProfileById(subjectId))?.name;
+            : (await _characterQueries.getProfile(subjectId))?.name;
         if (current == null) {
           throw ToolOperationException('conflict', '$subjectKey was removed.');
         }

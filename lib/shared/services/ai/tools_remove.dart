@@ -267,9 +267,7 @@ mixin _AiToolManagerRemoveMixin
           }
           await _contentService.deleteChapter(resourceId);
         case 'characters':
-          final character = await _contentService.getCharacterProfileById(
-            resourceId,
-          );
+          final character = await _characterQueries.getProfile(resourceId);
           if (character == null) {
             return _removeNotFound(
               parsed: parsed,
@@ -278,7 +276,7 @@ mixin _AiToolManagerRemoveMixin
               force: force,
             );
           }
-          await _contentService.deleteCharacterProfile(resourceId);
+          await _characterCommands.deleteCharacterProfile(resourceId);
         case 'foreshadowing':
           final foreshadowing = await _contentService.getForeshadowingById(
             resourceId,

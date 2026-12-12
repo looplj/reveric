@@ -456,7 +456,8 @@ void main() {
 }
 
 class _AvatarTestContentService extends NovelContentService {
-  _AvatarTestContentService(super.database, {super.imageLibraryService});
+  _AvatarTestContentService(super.database, {super.imageLibraryService})
+    : super(novelId: 'novel_test');
 
   int imageSaveCount = 0;
   bool savedInsideTransaction = false;

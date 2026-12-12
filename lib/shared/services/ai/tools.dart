@@ -67,6 +67,7 @@ import '../../models/canvas_ai_activity.dart';
 import '../../models/canvas_layout.dart';
 import '../../models/content_status.dart';
 import '../../models/content_kind.dart';
+import '../../models/work_ref.dart';
 import '../../models/novel_type.dart';
 import '../../models/map_agent.dart';
 import '../../models/screenplay.dart';
@@ -82,8 +83,12 @@ import '../../models/agent_skill.dart';
 import '../../models/agent_skill_reference.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/type_converters.dart' show SubjectPhotoListConverter;
+import '../../models/optional.dart';
 import '../novel_write.dart';
 import '../novel_content.dart';
+import '../character_commands.dart';
+import '../character_queries.dart';
+import '../../models/character_patch.dart';
 import '../maps_service.dart' show DuplicateLocationNameException;
 import '../screenplay_service.dart';
 import '../storyboard/service.dart';
@@ -3538,6 +3543,93 @@ abstract class _AiToolManagerBase {
   AiNovelWriter? get _primaryNovelWriter;
   AiCreateLocationCallback? get _primaryCreateLocationCallback;
   NovelContentService get _contentService;
+
+  /// 跨作品调用已由解析器固定目标，不能重新取当前页面的作品。
+  WorkRef get _work {
+    final targetId =
+        _currentResourceCallContext?.scope.targetWorkId ??
+        _contentService.novelId ??
+        crossWorkAccess?.currentWorkId ??
+        workId;
+    if (targetId == null || targetId.isEmpty) {
+      throw StateError('workspace.work_unavailable');
+    }
+    final owner = _contentService.novelId;
+    if (owner != null && owner != targetId) {
+      throw StateError('workspace.work_mismatch');
+    }
+    return localWorkRef(targetId);
+  }
+
+  CharacterQueries get _characterQueries =>
+      LocalCharacterQueries(_work, _contentService.forNovel(_work.workId));
+
+  CharacterCommands get _characterCommands => LocalCharacterCommands(
+    _work,
+    _contentService.forNovel(_work.workId),
+    workingOverlayService,
+  );
+
+  CharacterPatch _characterPatch(Map<String, dynamic> fields) {
+    Optional<String?> reference(String key) {
+      if (!fields.containsKey(key)) {
+        return const Optional.absent();
+      }
+      final value = fields[key] as String?;
+      return Optional.present(value == '' ? null : value);
+    }
+
+    return CharacterPatch(
+      name: Optional.ofNullable(fields['name'] as String?),
+      role: Optional.ofNullable(fields['role'] as String?),
+      gender: Optional.ofNullable(fields['gender'] as String?),
+      identity: Optional.ofNullable(fields['identity'] as String?),
+      age: Optional.ofNullable(fields['age'] as String?),
+      motivation: Optional.ofNullable(fields['motivation'] as String?),
+      arc: Optional.ofNullable(fields['arc'] as String?),
+      biography: Optional.ofNullable(fields['biography'] as String?),
+      appearance: Optional.ofNullable(fields['appearance'] as String?),
+      personality: Optional.ofNullable(fields['personality'] as String?),
+      description: Optional.ofNullable(fields['description'] as String?),
+      currentState: Optional.ofNullable(fields['current_state'] as String?),
+      tags: Optional.ofNullable((fields['tags'] as List?)?.cast<String>()),
+      aliases: Optional.ofNullable(
+        (fields['aliases'] as List?)?.cast<String>(),
+      ),
+      behaviorTags: Optional.ofNullable(
+        (fields['behavior_tags'] as List?)
+            ?.cast<Map<String, dynamic>>()
+            .map(CharacterBehaviorTag.fromJson)
+            .toList(),
+      ),
+      firstAppearChapterId: reference('first_appear_chapter_id'),
+      avatarAssetId: reference('avatar_asset_id'),
+      photos: fields['photos'] is List
+          ? Optional.present(_normalizeSubjectPhotos(fields['photos'] as List))
+          : const Optional.absent(),
+    );
+  }
+
+  Future<void> _saveCharacterChanges(
+    String id,
+    CharacterPatch patch,
+    String toolName,
+  ) async {
+    final staged = await _characterCommands.saveChanges(
+      (work: _work, characterId: id),
+      patch,
+      agent: (
+        sessionId:
+            _currentToolExecutionContext?.sourceSessionId ?? sourceSessionId,
+        turnId: _currentToolExecutionContext?.sourceTurnId,
+        toolName: _currentStagingToolName ?? toolName,
+      ),
+    );
+    for (final change in staged) {
+      _reportWorkingChange(change);
+    }
+  }
+
   CrossWorkAccess? get crossWorkAccess;
   bool get allowCrossWorkMutation;
   NovelWriteService? get workCreationService;

@@ -18,6 +18,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/search-debounce.md
 
+import '../../../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -58,6 +59,7 @@ class _ResourceItem {
 /// 设计参考 `designs/desktop/canvas/panels.jsx` 的 `CvResourcePopover`。
 Future<void> showCanvasResourcePicker({
   required BuildContext context,
+  required String novelId,
   required String databasePath,
   required String canvasId,
   required Offset viewportCenter,
@@ -72,6 +74,7 @@ Future<void> showCanvasResourcePicker({
         vertical: RevericSpacing.xl,
       ),
       child: _CanvasResourcePicker(
+        novelId: novelId,
         databasePath: databasePath,
         canvasId: canvasId,
         viewportCenter: viewportCenter,
@@ -83,12 +86,14 @@ Future<void> showCanvasResourcePicker({
 
 class _CanvasResourcePicker extends HookConsumerWidget {
   const _CanvasResourcePicker({
+    required this.novelId,
     required this.databasePath,
     required this.canvasId,
     required this.viewportCenter,
     this.editSession,
   });
 
+  final String novelId;
   final String databasePath;
   final String canvasId;
   final Offset viewportCenter;
@@ -263,7 +268,10 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }
 
     final characters =
-        ref.watch(characterProfilesProvider(databasePath)).asData?.value ??
+        ref
+            .watch(characterProfilesProvider(localWorkRef(novelId)))
+            .asData
+            ?.value ??
         const <CharacterProfile>[];
     for (final c in characters) {
       add(entityTypeCharacter, c.id, c.name);

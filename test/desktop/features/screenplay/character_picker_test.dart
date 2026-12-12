@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -22,8 +23,6 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/screenplay/character_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
-
-const _path = 'memory:desktop_character_picker';
 
 void main() {
   setUpAll(() async {
@@ -49,7 +48,7 @@ void main() {
       ProviderScope(
         overrides: [
           characterProfilesProvider(
-            _path,
+            localWorkRef('work'),
           ).overrideWith((ref) => updates.stream),
         ],
         child: _wrap(
@@ -60,7 +59,7 @@ void main() {
                   result = await showScreenplayCharacterPickerPopover(
                     context,
                     anchor: anchor,
-                    databasePath: _path,
+                    novelId: 'work',
                   );
                 },
                 child: const Text('Open'),

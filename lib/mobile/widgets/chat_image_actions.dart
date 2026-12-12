@@ -10,6 +10,9 @@
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 //   .agents/rules/error-handling.md
+import '../../shared/models/optional.dart';
+import '../../shared/models/character_patch.dart';
+import '../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -23,29 +26,36 @@ final _log = AppLogger.forModule('MobileChatImageActions');
 Future<void> setGeneratedImageAsAvatar(
   BuildContext context,
   WidgetRef ref, {
-  required String databasePath,
+  required String novelId,
   required String assetId,
   required String characterId,
 }) => _apply(context, () async {
-  final service = ref.read(novelContentServiceProvider(databasePath));
-  await service.updateCharacterAvatarAndPhotos(
+  final commands = await ref.read(
+    characterCommandsProvider(localWorkRef(novelId)).future,
+  );
+  await commands.updateCharacterProfile(
     entryId: characterId,
-    avatarAssetId: assetId,
+    patch: CharacterPatch(avatarAssetId: Optional.present(assetId)),
   );
 });
 
 Future<void> addGeneratedImageAsPhoto(
   BuildContext context,
   WidgetRef ref, {
-  required String databasePath,
+  required String novelId,
   required String assetId,
   String? characterId,
   String? itemId,
 }) => _apply(context, () async {
-  final service = ref.read(novelContentServiceProvider(databasePath));
   if (characterId != null && characterId.isNotEmpty) {
-    await service.addCharacterPhotos(characterId, [assetId]);
+    final commands = await ref.read(
+      characterCommandsProvider(localWorkRef(novelId)).future,
+    );
+    await commands.addCharacterPhotos(characterId, [assetId]);
   } else if (itemId != null && itemId.isNotEmpty) {
+    final service = await ref.read(
+      resolvedWorkContentProvider(localWorkRef(novelId)).future,
+    );
     await service.addItemPhotos(itemId, [assetId]);
   }
 });

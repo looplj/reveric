@@ -19,7 +19,7 @@ import 'support.dart';
 
 Future<String?> showMobileScreenplayCharacterPicker(
   BuildContext context, {
-  required String databasePath,
+  required String novelId,
   String? selectedId,
   List<String> priorityIds = const [],
 }) {
@@ -45,7 +45,7 @@ Future<String?> showMobileScreenplayCharacterPicker(
               ),
               Expanded(
                 child: ScreenplayCharacterPickerBody(
-                  databasePath: databasePath,
+                  novelId: novelId,
                   selectedId: selectedId,
                   priorityIds: priorityIds,
                   autofocus: false,

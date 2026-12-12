@@ -2,6 +2,8 @@
 // 关联文件:
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/production/result_service.dart
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/character_patch.dart';
 import 'package:reveric/shared/models/generation/task.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
@@ -662,11 +664,13 @@ void main() {
       );
       await content.updateCharacterProfile(
         entryId: characterId,
-        name: 'Actor renamed',
-        role: 'supporting',
-        gender: 'unknown',
-        biography: '',
-        description: '',
+        patch: CharacterPatch(
+          name: Optional.present('Actor renamed'),
+          role: Optional.present('supporting'),
+          gender: Optional.present('unknown'),
+          biography: Optional.present(''),
+          description: Optional.present(''),
+        ),
       );
       expect((await db.characterProfileDao.getById(characterId))!.voices, [
         const CharacterVoice(assetId: 'normal', name: 'Normal voice'),

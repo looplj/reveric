@@ -519,11 +519,14 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
         : null;
     final relationEndpoints =
         isRelationCreateBlock(block) &&
+            novelId != null &&
+            novelId.isNotEmpty &&
             databasePath != null &&
             databasePath.isNotEmpty
         ? ref
               .watch(
                 toolRelationEndpointLabelsProvider((
+                  novelId: novelId,
                   databasePath: databasePath,
                   sourceType: relationCreateArg(block, 'source_type'),
                   sourceId: relationCreateArg(block, 'source_id'),
