@@ -118,6 +118,7 @@ class ProductionHistory extends HookConsumerWidget {
 
     final list = tasks.data ?? const <GenerationTask>[];
     return ProductionResultsShell(
+      nodeId: node.id,
       count: list.length,
       image: false,
       failed: tasks.hasError,
@@ -173,6 +174,7 @@ class ProductionHistory extends HookConsumerWidget {
                   status == GenerationTaskStatus.action_required ||
                   status == GenerationTaskStatus.reconciliation_required;
               return ProductionResultRow(
+                nodeId: node.id,
                 service: service,
                 task: task,
                 failed: failed,
@@ -249,6 +251,7 @@ class ProductionHistory extends HookConsumerWidget {
                           context,
                           service,
                           sourceDraft!.resultAssetId!,
+                          nodeId: node.id,
                         ),
                       ),
                     ),
@@ -339,6 +342,7 @@ enum ProductionResultTone { running, done, error }
 class ProductionResultsShell extends StatelessWidget {
   const ProductionResultsShell({
     super.key,
+    this.nodeId,
     required this.count,
     required this.image,
     required this.failed,
@@ -348,6 +352,7 @@ class ProductionResultsShell extends StatelessWidget {
     required this.onUpload,
     required this.onPick,
   });
+  final String? nodeId;
   final int count;
   final bool image;
   final bool failed;
@@ -390,7 +395,11 @@ class ProductionResultsShell extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (picked != null)
-                    _PickedRow(service: service, assetId: picked!),
+                    _PickedRow(
+                      service: service,
+                      assetId: picked!,
+                      nodeId: nodeId,
+                    ),
                   if (failed)
                     hint(context.t(LocaleKeys.productionFailed))
                   else if (rows.isEmpty && picked == null)
@@ -427,6 +436,7 @@ enum ProductionResultTag { sample, finalCut }
 class ProductionResultRow extends StatelessWidget {
   const ProductionResultRow({
     super.key,
+    this.nodeId,
     required this.service,
     required this.task,
     required this.failed,
@@ -440,6 +450,7 @@ class ProductionResultRow extends StatelessWidget {
     this.error,
     this.tag,
   });
+  final String? nodeId;
   final ProductionCanvasService service;
   final GenerationTask task;
   final bool failed;
@@ -465,6 +476,7 @@ class ProductionResultRow extends StatelessWidget {
     return _RowFrame(
       inUse: inUse,
       thumb: _ResultThumb(
+        nodeId: nodeId,
         service: service,
         assetId: task.resultAssetId,
         failed: failed,
@@ -542,7 +554,12 @@ class ProductionResultRow extends StatelessWidget {
 }
 
 class _PickedRow extends HookWidget {
-  const _PickedRow({required this.service, required this.assetId});
+  const _PickedRow({
+    required this.service,
+    required this.assetId,
+    required this.nodeId,
+  });
+  final String? nodeId;
   final ProductionCanvasService service;
   final String assetId;
   @override
@@ -552,7 +569,12 @@ class _PickedRow extends HookWidget {
     final asset = useProductionAsset(service, assetId);
     return _RowFrame(
       inUse: true,
-      thumb: _ResultThumb(service: service, assetId: assetId, failed: false),
+      thumb: _ResultThumb(
+        service: service,
+        assetId: assetId,
+        failed: false,
+        nodeId: nodeId,
+      ),
       lines: [
         Text(
           asset?.name ?? '',
@@ -634,10 +656,12 @@ class _InUseBadge extends StatelessWidget {
 /// 结果缩略：有结果时可点开预览；没有结果时按失败 / 进行中画占位图标。
 class _ResultThumb extends HookWidget {
   const _ResultThumb({
+    this.nodeId,
     required this.service,
     required this.assetId,
     required this.failed,
   });
+  final String? nodeId;
   final ProductionCanvasService service;
   final String? assetId;
   final bool failed;
@@ -672,7 +696,12 @@ class _ResultThumb extends HookWidget {
                 borderRadius: radius,
                 onTap: () => productionRun(
                   context,
-                  () => previewProductionAsset(context, service, asset.id),
+                  () => previewProductionAsset(
+                    context,
+                    service,
+                    asset.id,
+                    nodeId: nodeId,
+                  ),
                 ),
                 child: ClipRRect(
                   borderRadius: radius,

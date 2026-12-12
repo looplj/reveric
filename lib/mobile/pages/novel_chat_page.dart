@@ -2162,6 +2162,8 @@ class _AttachedReferencesBar extends StatelessWidget {
                         RevericIcons.smart_toy_outlined,
                       AiContextReferenceKind.agent_rule =>
                         RevericIcons.rule_outlined,
+                      AiContextReferenceKind.editing =>
+                        RevericIcons.movie_outlined,
                       AiContextReferenceKind.workspace =>
                         RevericIcons.clipboard_text,
                     },
@@ -2169,9 +2171,15 @@ class _AttachedReferencesBar extends StatelessWidget {
                     color: colors.textMuted,
                   ),
                   const SizedBox(width: RevericSpacing.xxs),
-                  Text(
-                    reference.label,
-                    style: typo.uiTiny.copyWith(color: colors.textSecondary),
+                  Flexible(
+                    child: Text(
+                      reference.kind == AiContextReferenceKind.editing
+                          ? editingReferenceLabel(context, reference.label)
+                          : reference.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: typo.uiTiny.copyWith(color: colors.textSecondary),
+                    ),
                   ),
                   const SizedBox(width: RevericSpacing.xxs),
                   GestureDetector(

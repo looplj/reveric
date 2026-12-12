@@ -1,13 +1,23 @@
-// 职责: 串行切换桌面预览的 FVP 播放会话，并按预览拥有者释放解码资源。
+// 职责: 管理桌面预览的 FVP 播放会话，读取当前视频帧并按拥有者释放解码资源。
 // 关联文件:
+//   lib/desktop/features/asset/media_preview.dart
 //   lib/shared/providers/production_media.dart
 //   lib/shared/services/production/media_service.dart
 //   lib/shared/services/production/runtime.dart
 
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
+import 'package:fvp/fvp.dart';
 import 'package:video_player/video_player.dart';
 import 'runtime.dart';
+
+typedef VideoFrameCapture = ({
+  ui.Image image,
+  Duration timestamp,
+  int? frameNumber,
+});
 
 class PlaybackService {
   VideoPlayerController? _player;
@@ -91,6 +101,84 @@ class PlaybackService {
 
   Future<void> playOrPause() =>
       player.value.isPlaying ? player.pause() : player.play();
+
+  /// The caller owns the returned image.
+  Future<VideoFrameCapture> captureFrame(String owner) async {
+    if (active.value != owner) {
+      throw StateError('The video preview is no longer active');
+    }
+    final controller = player;
+    final value = controller.value;
+    final width = value.size.width.round();
+    final height = value.size.height.round();
+    if (!value.isInitialized || value.hasError || width <= 0 || height <= 0) {
+      throw StateError('The player has no video frame to capture');
+    }
+    // A single negative dimension requests the renderer's viewport and
+    // preserves the orientation and aspect ratio seen in the preview.
+    final media = controller.getMediaInfo();
+    final video = media?.video?.firstOrNull;
+    final snapshot = await controller.snapshotWithTimestamp(width: -1);
+    final pixels = snapshot?.pixels;
+    if (pixels == null ||
+        pixels.length % height != 0 ||
+        pixels.length ~/ height < width * 4) {
+      throw StateError('Invalid video snapshot pixel data');
+    }
+    // Native frame time is source PTS. Older players only report pixels,
+    // so use the playhead sampled at the time of the request in that case.
+    final pts = snapshot!.timestamp;
+    final mediaStart = media?.startTime ?? 0;
+    final timestamp = pts != null && pts.isFinite
+        ? Duration(
+            microseconds: math.max(
+              0,
+              (pts * Duration.microsecondsPerSecond).round() -
+                  mediaStart * Duration.microsecondsPerMillisecond,
+            ),
+          )
+        : value.position;
+    final videoTime =
+        timestamp +
+        Duration(milliseconds: mediaStart - (video?.startTime ?? mediaStart));
+    final rate = video?.codec.frameRate;
+    final total = video?.frames ?? 0;
+    int? frameNumber;
+    if (rate != null && rate.isFinite && rate > 0) {
+      final index =
+          (math.max(0, videoTime.inMicroseconds) *
+                  rate /
+                  Duration.microsecondsPerSecond)
+              .round();
+      frameNumber = total > 0 ? math.min(index + 1, total) : index + 1;
+    }
+    final buffer = await ui.ImmutableBuffer.fromUint8List(pixels);
+    try {
+      final descriptor = ui.ImageDescriptor.raw(
+        buffer,
+        width: width,
+        height: height,
+        rowBytes: pixels.length ~/ height,
+        pixelFormat: ui.PixelFormat.rgba8888,
+      );
+      try {
+        final codec = await descriptor.instantiateCodec();
+        try {
+          return (
+            image: (await codec.getNextFrame()).image,
+            timestamp: timestamp,
+            frameNumber: frameNumber,
+          );
+        } finally {
+          codec.dispose();
+        }
+      } finally {
+        descriptor.dispose();
+      }
+    } finally {
+      buffer.dispose();
+    }
+  }
 
   Future<void> dispose() async {
     _disposed = true;

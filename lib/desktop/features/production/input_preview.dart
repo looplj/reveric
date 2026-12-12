@@ -90,7 +90,12 @@ class ProductionInputTile extends HookWidget {
         if (assetId != null) {
           productionRun(
             context,
-            () => previewProductionAsset(context, service, assetId),
+            () => previewProductionAsset(
+              context,
+              service,
+              assetId,
+              nodeId: input.sourceNodeId,
+            ),
           );
         }
         return;
@@ -108,7 +113,12 @@ class ProductionInputTile extends HookWidget {
               label: context.t(LocaleKeys.productionPreviewAdopted),
               onTap: () => productionRun(
                 context,
-                () => previewProductionAsset(context, service, assetId),
+                () => previewProductionAsset(
+                  context,
+                  service,
+                  assetId,
+                  nodeId: input.sourceNodeId,
+                ),
               ),
             ),
             const RevericMenuDivider(),

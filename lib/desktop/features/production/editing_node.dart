@@ -245,6 +245,11 @@ Future<void> previewProductionEditing(
     if (!context.mounted) {
       return;
     }
+    final onAddFrameToChat = ProductionFrameChatScope.forNode(
+      context,
+      service,
+      node.id,
+    );
     await showDialog<void>(
       context: context,
       builder: (_) => MediaPreviewDialog.file(
@@ -254,6 +259,7 @@ Future<void> previewProductionEditing(
         pathResolver: service.library,
         autoplay: true,
         temporary: true,
+        onAddFrameToChat: onAddFrameToChat,
       ),
     );
   } on MediaException catch (error) {

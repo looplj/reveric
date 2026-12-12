@@ -309,7 +309,12 @@ class _ComposerForm extends HookConsumerWidget {
       }
       final asset = await service.inputAsset(input);
       if (context.mounted) {
-        await previewProductionAsset(context, service, asset.id);
+        await previewProductionAsset(
+          context,
+          service,
+          asset.id,
+          nodeId: input.sourceNodeId,
+        );
       }
     });
     // 改动自动保存：停手片刻后写入；离开节点、切视图或生成前先把没写完的立刻写掉。

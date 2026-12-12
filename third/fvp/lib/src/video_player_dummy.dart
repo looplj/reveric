@@ -27,6 +27,14 @@ class MdkVideoPlayerPlatform {
     return null;
   }
 
+  Future<({Uint8List pixels, double? timestamp})?> snapshotWithTimestamp(
+    int playerId, {
+    int? width,
+    int? height,
+  }) async {
+    return null;
+  }
+
   void setRange(int playerId, {required int from, int to = -1}) {}
 
   void setBufferRange(

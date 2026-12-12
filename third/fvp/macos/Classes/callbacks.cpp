@@ -690,12 +690,18 @@ FVP_EXPORT bool MdkSnapshot(int64_t handle, int64_t texId, int w, int h, void* p
             .value = {
                 .as_typed_data = {
                     .type = Dart_TypedData_kUint8,
-                    .length = ret->stride * ret->height,
-                    .values = ret->data,
+                    .length = ret ? ret->stride * ret->height : 0,
+                    .values = ret ? ret->data : nullptr,
                 },
             }
         };
-        Dart_CObject* arr[] = { &t, &v };
+        Dart_CObject timestamp{
+            .type = Dart_CObject_kDouble,
+            .value = {
+                .as_double = frameTime,
+            }
+        };
+        Dart_CObject* arr[] = { &t, &v, &timestamp };
         Dart_CObject msg {
             .type = Dart_CObject_kArray,
             .value = {

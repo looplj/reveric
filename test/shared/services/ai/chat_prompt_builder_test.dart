@@ -12,6 +12,7 @@ import 'package:reveric/shared/models/ai_chat_models.dart'
     show AiSessionContext;
 import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/models/user_message_presentation.dart';
 import 'package:reveric/shared/models/subagent.dart';
 import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
@@ -420,6 +421,33 @@ void main() {
       expect(text, contains("path='/works/work/description'"));
       expect(text, isNot(contains("path='/novel'")));
     });
+
+    test(
+      'editing references address the project and keep tool input out of visible text',
+      () {
+        const title = "Episode 1 & 'Landing'";
+        const body = '00:30.13 把这里的切点往后挪半秒';
+        final message = ChatPromptBuilder()
+            .buildAgentTextWithReferences(body, const [
+              AiContextReference(
+                kind: AiContextReferenceKind.editing,
+                section: NovelWorkspaceSection.storyboard,
+                itemId: 'project-42',
+                label: title,
+              ),
+            ]);
+        expect(
+          message,
+          contains(
+            '{"command":"editing","subcommand":"read","options":{"editing_id":"project-42"}}',
+          ),
+        );
+        final visible = parseUserMessagePresentation(message);
+        expect(visible.references.single.type, 'editing');
+        expect(visible.references.single.label, title);
+        expect(visible.text, body);
+      },
+    );
 
     test('uses Run command instead of Read path for agent rule references', () {
       final builder = ChatPromptBuilder();

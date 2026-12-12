@@ -290,7 +290,12 @@ class _ImageForm extends HookConsumerWidget {
       }
       final asset = await service.inputAsset(input);
       if (context.mounted) {
-        await previewProductionAsset(context, service, asset.id);
+        await previewProductionAsset(
+          context,
+          service,
+          asset.id,
+          nodeId: input.sourceNodeId,
+        );
       }
     });
     Future<void> attach(AssetRow asset, {bool reference = false}) async {

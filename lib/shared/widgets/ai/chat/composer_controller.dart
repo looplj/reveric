@@ -141,6 +141,34 @@ class ChatComposerController extends TextEditingController {
     return token;
   }
 
+  void _checkImageLimit(int incoming) {
+    final current = snapshot().attachments.values
+        .where((a) => a.isImage)
+        .length;
+    if (current + incoming > chatImageMaxCount) {
+      throw const ChatAttachmentException(
+        ChatAttachmentFailure.too_many_images,
+      );
+    }
+  }
+
+  /// 追加到草稿末尾，校验失败时保留原文、附件和选区。
+  void appendImage(XFile image, String caption) {
+    final attachment = ChatDraftAttachment(image);
+    if (!attachment.isImage) {
+      throw const ChatAttachmentException(ChatAttachmentFailure.unsupported);
+    }
+    _checkImageLimit(1);
+    final next = [
+      if (text.isNotEmpty) text,
+      '$caption ${register(attachment)}',
+    ].join('\n\n');
+    value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+  }
+
   void insertFiles(Iterable<XFile> files, {bool allowPathReferences = false}) {
     final selected = files.map((file) {
       final extension = p.extension(file.name).toLowerCase();
@@ -160,16 +188,7 @@ class ChatComposerController extends TextEditingController {
         throw const ChatAttachmentException(ChatAttachmentFailure.unsupported);
       }
     }
-    final existingCount = snapshot().attachments.values
-        .where((a) => a.isImage)
-        .length;
-    if (existingCount +
-            selected.where((item) => item.attachment.isImage).length >
-        chatImageMaxCount) {
-      throw const ChatAttachmentException(
-        ChatAttachmentFailure.too_many_images,
-      );
-    }
+    _checkImageLimit(selected.where((item) => item.attachment.isImage).length);
     final parts = [
       for (final item in selected)
         item.inline ? register(item.attachment) : item.attachment.file.path,

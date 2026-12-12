@@ -94,6 +94,16 @@ extension FVPControllerExtensions on VideoPlayerController {
     return _platform.snapshot(_getId(this), width: width, height: height);
   }
 
+  /// Rendered pixels and the source presentation timestamp in seconds.
+  Future<({Uint8List pixels, double? timestamp})?> snapshotWithTimestamp({
+    int? width,
+    int? height,
+  }) => _platform.snapshotWithTimestamp(
+    _getId(this),
+    width: width,
+    height: height,
+  );
+
   /// Set position range in milliseconds. Can be used by A-B loop.
   /// https://github.com/wang-bin/mdk-sdk/wiki/Player-APIs#void-setrangeint64_t-a-int64_t-b--int64_max
   void setRange({required int from, int to = -1}) {

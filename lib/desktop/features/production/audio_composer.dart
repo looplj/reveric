@@ -328,7 +328,12 @@ class _AudioForm extends HookConsumerWidget {
       final input = inputs.value.firstWhere((i) => i.id == id);
       final asset = await service.inputAsset(input);
       if (context.mounted) {
-        await previewProductionAsset(context, service, asset.id);
+        await previewProductionAsset(
+          context,
+          service,
+          asset.id,
+          nodeId: input.sourceNodeId,
+        );
       }
     });
     Future<void> attach(AssetRow asset, {bool reference = false}) async {

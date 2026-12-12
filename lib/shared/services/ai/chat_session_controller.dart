@@ -2312,6 +2312,7 @@ class ChatSessionController {
           }
         case AiContextReferenceKind.workspace:
         case AiContextReferenceKind.agent_rule:
+        case AiContextReferenceKind.editing:
         case AiContextReferenceKind.file:
         case AiContextReferenceKind.selection:
           break;

@@ -446,6 +446,16 @@ void main() {
           ],
         );
         const positions = [0, 7, 22, 23, 24, 25, 47];
+        final chatFrame = img.decodePng(
+          await renderer.frameAt(doc, 24, cancellation: MediaCancellation()),
+        )!;
+        expect(chatFrame.width, 1280);
+        expect(chatFrame.getPixel(640, 360).b, greaterThan(230));
+        expect(
+          chatFrame.any((pixel) => pixel.r > 200 && pixel.g > 200),
+          isTrue,
+          reason: 'The frame at the cut must include the subtitle.',
+        );
         final sheet = await renderer.frames(
           doc,
           positions,

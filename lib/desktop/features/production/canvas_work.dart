@@ -197,6 +197,15 @@ class CanvasWorkPage extends HookConsumerWidget {
       );
     }
 
+    void attachReference(AiContextReference reference) {
+      chatState.setOpen(true);
+      shortcut.value = AiChatShortcutDraft(
+        id: 'production_${DateTime.now().microsecondsSinceEpoch}',
+        text: '',
+        references: [reference],
+      );
+    }
+
     Future<void> uploadScript() async {
       chatState.setOpen(true);
       final files = await openFiles(
@@ -266,40 +275,50 @@ class CanvasWorkPage extends HookConsumerWidget {
                           viewportBuilder: directorViewportBuilder,
                           registerFlush: (value) => flush.value = value,
                           builder: (openDirector, registerDirector) =>
-                              CanvasEditingShell(
-                                novel: novel,
-                                registerFlush: registerDirector,
-                                builder: (registerCanvas) => ProductionTextAsk(
-                                  ask: ask,
-                                  child: ProductionCanvasRegion(
-                                    novel: novel,
-                                    episodeId: '',
-                                    registerFlush: (saveCanvas) =>
-                                        registerCanvas(
-                                          saveCanvas == null
-                                              ? null
-                                              : () async {
-                                                  await titleFlush.value
-                                                      ?.call();
-                                                  await saveCanvas();
-                                                },
+                              ProductionFrameChatScope(
+                                episodeId: '',
+                                onAdd: (reference, caption, image) {
+                                  chatState.setOpen(true);
+                                  return AiChatFrameDraft.append(
+                                    context,
+                                    shortcut,
+                                    reference,
+                                    caption,
+                                    image,
+                                  );
+                                },
+                                child: CanvasEditingShell(
+                                  novel: novel,
+                                  registerFlush: registerDirector,
+                                  builder: (registerCanvas) =>
+                                      ProductionTextAsk(
+                                        ask: ask,
+                                        child: ProductionCanvasRegion(
+                                          novel: novel,
+                                          episodeId: '',
+                                          registerFlush: (saveCanvas) =>
+                                              registerCanvas(
+                                                saveCanvas == null
+                                                    ? null
+                                                    : () async {
+                                                        await titleFlush.value
+                                                            ?.call();
+                                                        await saveCanvas();
+                                                      },
+                                              ),
+                                          sceneActions: ProductionSceneActions(
+                                            openDirector: (id, {canvas}) async {
+                                              await titleFlush.value?.call();
+                                              await openDirector(
+                                                id,
+                                                canvas: canvas,
+                                              );
+                                            },
+                                            uploadScript: uploadScript,
+                                            attachReference: attachReference,
+                                          ),
                                         ),
-                                    sceneActions: ProductionSceneActions(
-                                      openDirector: (id, {canvas}) async {
-                                        await titleFlush.value?.call();
-                                        await openDirector(id, canvas: canvas);
-                                      },
-                                      uploadScript: uploadScript,
-                                      attachReference: (reference) {
-                                        chatState.setOpen(true);
-                                        shortcut.value = AiChatShortcutDraft(
-                                          id: 'production_${DateTime.now().microsecondsSinceEpoch}',
-                                          text: '',
-                                          references: [reference],
-                                        );
-                                      },
-                                    ),
-                                  ),
+                                      ),
                                 ),
                               ),
                         ),

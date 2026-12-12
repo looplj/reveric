@@ -239,7 +239,7 @@ class WorkspaceSelection {
 
 /// 可拖放到 AI 输入框的上下文引用
 ///
-/// - workspace / agent_rule：内容类引用，发送时注入「请自行读取」提醒。
+/// - workspace / agent_rule / editing：内容类引用，发送时注入「请自行读取」提醒。
 /// - file：用户选择的本地文本附件，发送时直接把 [content] 注入本轮上下文。
 /// - selection：用户从编辑器主动选中的文本快照，同样只注入本轮上下文。
 /// - subagent / skill：由 `/` 命令面板选中生成的 chip。subagent 走软偏好提示；
@@ -247,6 +247,7 @@ class WorkspaceSelection {
 enum AiContextReferenceKind {
   workspace,
   agent_rule,
+  editing,
   file,
   selection,
   subagent,

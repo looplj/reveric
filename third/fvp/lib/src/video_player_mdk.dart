@@ -635,6 +635,17 @@ class MdkVideoPlayerPlatform extends VideoPlayerPlatform {
     return _players[playerId]?.snapshot(width: width, height: height);
   }
 
+  Future<({Uint8List pixels, double? timestamp})?> snapshotWithTimestamp(
+    int playerId, {
+    int? width,
+    int? height,
+  }) async {
+    return _players[playerId]?.snapshotWithTimestamp(
+      width: width,
+      height: height,
+    );
+  }
+
   void setRange(int playerId, {required int from, int to = -1}) {
     _players[playerId]?.setRange(from: from, to: to);
   }

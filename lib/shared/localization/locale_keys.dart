@@ -2476,6 +2476,12 @@ abstract final class LocaleKeys {
   static const mediaImportFailed = 'assets.media_import_failed';
   static const mediaLoadFailed = 'assets.media_load_failed';
   static const mediaPreviewFailed = 'assets.media_preview_failed';
+  static const mediaCopyCurrentFrame = 'assets.media_copy_current_frame';
+  static const mediaAddFrameToChatFailed =
+      'assets.media_add_frame_to_chat_failed';
+  static const mediaFrameCaption = 'assets.media_frame_caption';
+  static const mediaFrameCaptionWithoutNumber =
+      'assets.media_frame_caption_without_number';
   static const mediaVideoShortcuts = 'assets.media_video_shortcuts';
   static const mediaExportFailed = 'assets.media_export_failed';
   static const mediaDeleteConfirm = 'assets.media_delete_confirm';

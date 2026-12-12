@@ -4476,6 +4476,14 @@ class NovelEditorPage extends HookConsumerWidget {
                   },
                 );
 
+                void openProductionChat() {
+                  if (isChatFloating) {
+                    productionChatNotifier.setOpen(true);
+                  } else {
+                    aiPanelCollapsed.value = false;
+                  }
+                }
+
                 final workspaceContent = NovelWorkspacePanel(
                   productionChat: isChatFloating
                       ? FloatingAiChat(
@@ -4498,6 +4506,16 @@ class NovelEditorPage extends HookConsumerWidget {
                   },
                   novel: novel,
                   selection: selection.value,
+                  onAddProductionFrame: (reference, caption, image) {
+                    openProductionChat();
+                    return AiChatFrameDraft.append(
+                      context,
+                      pendingShortcutDraft,
+                      reference,
+                      caption,
+                      image,
+                    );
+                  },
                   onProductionPrompt:
                       (
                         prompt, {
@@ -4507,11 +4525,7 @@ class NovelEditorPage extends HookConsumerWidget {
                         effort,
                         references = const [],
                       }) {
-                        if (isChatFloating) {
-                          productionChatNotifier.setOpen(true);
-                        } else {
-                          aiPanelCollapsed.value = false;
-                        }
+                        openProductionChat();
                         // 文本节点输入框选了模型：用它新开对话并直接发送。
                         if (model != null) {
                           pendingHandoffDraft.value = AiChatHandoffDraft(

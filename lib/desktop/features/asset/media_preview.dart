@@ -1,4 +1,4 @@
-// 职责: 预览单个媒体资产，支持复制图片和键盘控制视频，并管理播放生命周期。
+// 职责: 预览单个媒体资产，支持复制图片和当前视频帧，并管理播放生命周期。
 // 关联文件:
 //   lib/desktop/features/asset/media_region.dart
 //   lib/desktop/features/asset/playback_controls.dart
@@ -10,6 +10,10 @@
 //   assets/translations/zh-CN/assets.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
+//   assets/translations/en/ai.json
+//   assets/translations/zh-CN/ai.json
+//   assets/translations/en/production.json
+//   assets/translations/zh-CN/production.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
@@ -18,13 +22,16 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'package:cross_file/cross_file.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:super_clipboard/super_clipboard.dart' as clip;
 import 'package:video_player/video_player.dart';
 import '../../../shared/components/dialog_feedback.dart';
+import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_placeholder.dart';
@@ -33,6 +40,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/providers/production_media.dart';
+import '../../../shared/services/ai/chat_attachments.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/image_clipboard.dart';
@@ -41,12 +49,18 @@ import 'playback_controls.dart';
 final _log = AppLogger.forModule('MediaPreview');
 const _seekStep = Duration(seconds: 5);
 
+typedef AddVideoFrameToChat =
+    Future<void> Function(String caption, XFile image);
+
+enum _PreviewAction { copyImage, copyFrame, attachFrame }
+
 class MediaPreviewDialog extends HookConsumerWidget {
   MediaPreviewDialog({
     super.key,
     required AssetRow asset,
     required this.pathResolver,
     this.clipboard,
+    this.onAddFrameToChat,
   }) : path = asset.path!,
        type = asset.type,
        name = asset.name,
@@ -61,6 +75,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
     this.autoplay = false,
     this.temporary = false,
     this.clipboard,
+    this.onAddFrameToChat,
   });
   final String path;
   final String type;
@@ -69,6 +84,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
 
   /// 缺省写入系统剪贴板；测试可传入替身。
   final clip.ClipboardWriter? clipboard;
+  final AddVideoFrameToChat? onAddFrameToChat;
 
   /// 应用自己生成的临时文件（如剪辑预览渲染），不在素材库内，直接按绝对路径打开。
   final bool temporary;
@@ -81,6 +97,8 @@ class MediaPreviewDialog extends HookConsumerWidget {
     final owner = useMemoized(() => Object().hashCode.toString(), const []);
     final ready = useState(false);
     final failed = useState(false);
+    final frameAction = useState<_PreviewAction?>(null);
+    final activeOwner = useValueListenable(playback.active);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     String resolveFilePath() =>
@@ -118,11 +136,10 @@ class MediaPreviewDialog extends HookConsumerWidget {
         unawaited(playback.release(owner));
       };
     }, [path, playback, pathResolver, owner, autoplay, temporary]);
+    final player = ready.value && activeOwner == owner ? playback.player : null;
     useOnAppLifecycleStateChange((previous, current) {
-      if (current != AppLifecycleState.resumed) {
-        if (ready.value) {
-          unawaited(playback.player.pause());
-        }
+      if (current != AppLifecycleState.resumed && player != null) {
+        unawaited(player.pause());
       }
     });
     final isImage = type == 'image';
@@ -150,7 +167,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
       return () => stream.removeListener(listener);
     }, [imageFile, storedAspect]);
     final isVideo = type == 'video';
-    final videoSize = ready.value ? playback.player.value.size : null;
+    final videoSize = player?.value.size;
     // Fit the stage to the media's own ratio so portrait clips are not
     // squeezed into a wide box with heavy letterboxing.
     final aspect =
@@ -159,9 +176,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
           decodedSize.value?.width.round(),
           decodedSize.value?.height.round(),
         ) ??
-        (ready.value
-            ? _aspect(videoSize?.width.round(), videoSize?.height.round())
-            : null) ??
+        _aspect(videoSize?.width.round(), videoSize?.height.round()) ??
         16 / 9;
     final screen = MediaQuery.sizeOf(context);
     final maxWidth = math.min(
@@ -195,12 +210,12 @@ class MediaPreviewDialog extends HookConsumerWidget {
         ? RevericPlaceholder.error(
             title: context.t(LocaleKeys.mediaPreviewFailed),
           )
-        : !ready.value
+        : player == null
         ? const Center(child: CircularProgressIndicator())
         : isVideo
         ? GestureDetector(
             onTap: playback.playOrPause,
-            child: VideoPlayer(playback.player),
+            child: VideoPlayer(player),
           )
         : Center(
             child: RevericIcon(
@@ -214,14 +229,67 @@ class MediaPreviewDialog extends HookConsumerWidget {
         width: stageWidth + RevericSpacing.x2l * 2,
         child: DialogFeedback.intrinsic(
           builder: (context) {
-            Future<void> copy() async {
+            Future<void> export(_PreviewAction action) async {
+              final frame = action != _PreviewAction.copyImage;
+              final attach = action == _PreviewAction.attachFrame;
+              if (frame &&
+                  (player == null ||
+                      frameAction.value != null ||
+                      playback.active.value != owner)) {
+                return;
+              }
+              if (frame) {
+                frameAction.value = action;
+              }
               try {
-                // 写入原文件，而不是对话框里按窗口缩小后的画面。
-                await copyImageToClipboard(
-                  File(resolveFilePath()),
-                  name: name,
-                  clipboard: clipboard,
-                );
+                if (frame) {
+                  final capture = await playback.captureFrame(owner);
+                  try {
+                    if (!context.mounted ||
+                        ModalRoute.isCurrentOf(context) != true ||
+                        playback.active.value != owner) {
+                      return;
+                    }
+                    if (attach) {
+                      final png = await encodeImagePng(capture.image);
+                      if (!context.mounted ||
+                          ModalRoute.isCurrentOf(context) != true ||
+                          playback.active.value != owner) {
+                        return;
+                      }
+                      await onAddFrameToChat!(
+                        _frameCaption(
+                          context,
+                          timestamp: capture.timestamp,
+                          frameNumber: capture.frameNumber,
+                        ),
+                        NamedChatFile.data(
+                          png,
+                          name:
+                              '${p.basenameWithoutExtension(name)}_frame_${capture.timestamp.inMilliseconds}.png',
+                        ),
+                      );
+                      if (context.mounted &&
+                          ModalRoute.isCurrentOf(context) == true) {
+                        Navigator.pop(context);
+                      }
+                      return;
+                    }
+                    await copyDecodedImageToClipboard(
+                      capture.image,
+                      name: name,
+                      clipboard: clipboard,
+                    );
+                  } finally {
+                    capture.image.dispose();
+                  }
+                } else {
+                  await copyImageToClipboard(
+                    File(resolveFilePath()),
+                    name: name,
+                    clipboard: clipboard,
+                  );
+                }
                 if (!context.mounted) {
                   return;
                 }
@@ -235,7 +303,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
                 );
               } catch (error, stackTrace) {
                 _log.error(
-                  'copy image failed path=$path',
+                  '${action.name} failed',
                   error: error,
                   stackTrace: stackTrace,
                 );
@@ -246,10 +314,22 @@ class MediaPreviewDialog extends HookConsumerWidget {
                   SnackBar(
                     content: DialogToast(
                       variant: DialogToastVariant.error,
-                      child: Text(context.t(LocaleKeys.commonCopyFailed)),
+                      child: Text(
+                        context.t(
+                          error is ChatAttachmentException
+                              ? error.messageKey
+                              : attach
+                              ? LocaleKeys.mediaAddFrameToChatFailed
+                              : LocaleKeys.commonCopyFailed,
+                        ),
+                      ),
                     ),
                   ),
                 );
+              } finally {
+                if (frame && context.mounted) {
+                  frameAction.value = null;
+                }
               }
             }
 
@@ -262,7 +342,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
                     RevericMenuItem(
                       icon: RevericIcons.copy,
                       label: context.t(LocaleKeys.commonCopy),
-                      onTap: () => unawaited(copy()),
+                      onTap: () => unawaited(export(_PreviewAction.copyImage)),
                     ),
                   ],
                 ),
@@ -270,12 +350,11 @@ class MediaPreviewDialog extends HookConsumerWidget {
             }
 
             Future<void> controlVideo([Duration? offset]) async {
-              if (!ready.value ||
+              if (player == null ||
                   failed.value ||
                   playback.active.value != owner) {
                 return;
               }
-              final player = playback.player;
               final value = player.value;
               if (value.hasError) {
                 return;
@@ -315,6 +394,8 @@ class MediaPreviewDialog extends HookConsumerWidget {
               }
             }
 
+            final canExportFrame =
+                player != null && !failed.value && frameAction.value == null;
             final content = Padding(
               padding: const EdgeInsets.fromLTRB(
                 RevericSpacing.x2l,
@@ -337,6 +418,35 @@ class MediaPreviewDialog extends HookConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: RevericSpacing.sm),
+                      if (isVideo) ...[
+                        RevericButton.secondary(
+                          icon: RevericIcons.copy,
+                          label: context.t(LocaleKeys.mediaCopyCurrentFrame),
+                          size: RevericButtonSize.compact,
+                          loading:
+                              frameAction.value == _PreviewAction.copyFrame,
+                          onPressed: canExportFrame
+                              ? () =>
+                                    unawaited(export(_PreviewAction.copyFrame))
+                              : null,
+                        ),
+                        const SizedBox(width: RevericSpacing.sm),
+                        if (onAddFrameToChat != null) ...[
+                          RevericButton.primary(
+                            icon: RevericIcons.add_comment_outlined,
+                            label: context.t(LocaleKeys.productionAddToChat),
+                            size: RevericButtonSize.compact,
+                            loading:
+                                frameAction.value == _PreviewAction.attachFrame,
+                            onPressed: canExportFrame
+                                ? () => unawaited(
+                                    export(_PreviewAction.attachFrame),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: RevericSpacing.sm),
+                        ],
+                      ],
                       RevericIconButton(
                         icon: RevericIcons.close,
                         tooltip: context.t(LocaleKeys.commonClose),
@@ -366,9 +476,9 @@ class MediaPreviewDialog extends HookConsumerWidget {
                       ),
                     ),
                   ),
-                  if (ready.value && !failed.value) ...[
+                  if (player != null && !failed.value) ...[
                     const SizedBox(height: RevericSpacing.sm),
-                    PlaybackControls(player: playback.player),
+                    PlaybackControls(player: player),
                     if (isVideo)
                       Text(
                         context.t(
@@ -409,3 +519,23 @@ double? _aspect(int? width, int? height) =>
     width != null && height != null && width > 0 && height > 0
     ? width / height
     : null;
+
+String _frameCaption(
+  BuildContext context, {
+  required Duration timestamp,
+  required int? frameNumber,
+}) {
+  final time =
+      '${timestamp.inMinutes.toString().padLeft(2, '0')}:'
+      '${(timestamp.inSeconds % 60).toString().padLeft(2, '0')}.'
+      '${(timestamp.inMilliseconds % 1000).toString().padLeft(3, '0')}';
+  return context.t(
+    frameNumber == null
+        ? LocaleKeys.mediaFrameCaptionWithoutNumber
+        : LocaleKeys.mediaFrameCaption,
+    namedArgs: {
+      'time': time,
+      if (frameNumber != null) 'number': '$frameNumber',
+    },
+  );
+}

@@ -993,6 +993,33 @@ class AiChatPanel extends HookConsumerWidget {
         if (!context.mounted) {
           return;
         }
+        void attachReferences() {
+          if (draft.references.isEmpty) {
+            return;
+          }
+          s.attachedReferences.value = {
+            ...s.attachedReferences.value,
+            ...draft.references,
+          }.toList();
+        }
+
+        if (draft is AiChatFrameDraft) {
+          runAfterComposing(s.composerController, () {
+            if (draft._added.isCompleted) {
+              return;
+            }
+            try {
+              s.composerController.appendImage(draft.image, draft.text);
+            } catch (error, stack) {
+              draft._added.completeError(error, stack);
+              return;
+            }
+            attachReferences();
+            draft._added.complete();
+            s.composerFocusNode.requestFocus();
+          });
+          return;
+        }
         final currentText = s.composerController.text;
         final nextText = draft.text.trim().isEmpty
             ? currentText
@@ -1007,17 +1034,7 @@ class AiChatPanel extends HookConsumerWidget {
             (_) => nextText,
           );
         }
-        if (draft.references.isNotEmpty) {
-          final references = <AiContextReference>[
-            ...s.attachedReferences.value,
-          ];
-          for (final reference in draft.references) {
-            if (!references.contains(reference)) {
-              references.add(reference);
-            }
-          }
-          s.attachedReferences.value = references;
-        }
+        attachReferences();
         onShortcutDraftConsumedRef.value?.call(draft.id);
         if (draft.autoSend && !runtimeState.isRequestInFlight) {
           s.userScrolledUp.value = false;

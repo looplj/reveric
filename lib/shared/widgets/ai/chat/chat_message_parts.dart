@@ -6,6 +6,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
+//   assets/translations/en/screenplay.json
+//   assets/translations/zh-CN/screenplay.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 import 'package:material_ui/material_ui.dart';
@@ -591,6 +593,11 @@ class SessionContinuationDraftChip extends StatelessWidget {
   }
 }
 
+String editingReferenceLabel(BuildContext context, String title) {
+  final type = context.t(LocaleKeys.editingTitle);
+  return title.trim().isEmpty || title == type ? type : '$type · $title';
+}
+
 /// 用户消息里的引用 chip（`<user-remind>`）。session 类型可点击回到会话。
 class UserRemindChip extends StatelessWidget {
   const UserRemindChip({
@@ -624,6 +631,7 @@ class UserRemindChip extends StatelessWidget {
       _ => type,
     };
     final icon = switch (type) {
+      'editing' => RevericIcons.movie_outlined,
       'agent_rule' => RevericIcons.rule_outlined,
       'file' => RevericIcons.description_outlined,
       'selection' => RevericIcons.format_quote,
@@ -651,7 +659,9 @@ class UserRemindChip extends StatelessWidget {
           const SizedBox(width: RevericSpacing.xs),
           Flexible(
             child: Text(
-              type == 'session' && reference.workId != null
+              type == 'editing'
+                  ? editingReferenceLabel(context, label)
+                  : type == 'session' && reference.workId != null
                   ? context.t(
                       LocaleKeys.aiChatContinuedFrom,
                       namedArgs: {'title': label},

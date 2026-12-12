@@ -114,12 +114,14 @@ class ProductionRegion extends HookConsumerWidget {
     required this.registerFlush,
     this.selectedClipId,
     this.onAsk,
+    this.onAddFrame,
     this.chat,
   });
   final Novel novel;
   final ValueChanged<Future<void> Function()?> registerFlush;
   final String? selectedClipId;
   final ProductionAsk? onAsk;
+  final AddProductionFrame? onAddFrame;
 
   /// 浮在画布、剪辑和导演台上方的聊天层，由宿主按当前视图决定是否提供。
   final Widget? chat;
@@ -248,7 +250,14 @@ class ProductionRegion extends HookConsumerWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        content,
+        if (onAddFrame == null)
+          content
+        else
+          ProductionFrameChatScope(
+            episodeId: workspace.episodeId!,
+            onAdd: onAddFrame!,
+            child: content,
+          ),
         // 放在两个子页面外，打开剪辑或导演台时不会随底层画布一起隐藏。
         if (chat != null)
           Positioned.fill(
@@ -1369,6 +1378,7 @@ class ProductionCanvasRegion extends HookConsumerWidget {
                                             context,
                                             service,
                                             previewTarget,
+                                            nodeId: selected.value!.id,
                                           ),
                                         ),
                                   onSource: selectedClip?.sceneId == null

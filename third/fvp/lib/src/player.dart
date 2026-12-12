@@ -106,14 +106,6 @@ class Player {
             }
             _seeked = null;
           }
-        case 7:
-          {
-            final data = message[1] as Uint8List; //null?
-            if (!(_snapshot?.isCompleted ?? true)) {
-              _snapshot?.complete(data.isEmpty ? null : data);
-            }
-            _snapshot = null;
-          }
         case 8:
           {
             final start = message[1] as double;
@@ -207,6 +199,7 @@ class Player {
     _statusCb.close();
     Libfvp.unregisterType(nativeHandle, 2);
 
+    _snapshotPort?.close();
     _receivePort.close();
 
     Libmdk.instance.mdkPlayerAPI_delete(_pp);
@@ -894,22 +887,51 @@ class Player {
   /// [width] snapshot width. if not set, result is `mediaInfo.video[current_track].codec.width`
   /// [height] snapshot height. if not set, result is `mediaInfo.video[current_track].codec.height`
   /// Return rgba data of image size [width]x[height], stride is `width*4`
-  Future<Uint8List?> snapshot({int? width, int? height}) {
-    if (!(_snapshot?.isCompleted ?? true)) {
-      _snapshot?.complete(null);
+  Future<Uint8List?> snapshot({int? width, int? height}) async {
+    return (await snapshotWithTimestamp(width: width, height: height))?.pixels;
+  }
+
+  Future<({Uint8List pixels, double? timestamp})?> snapshotWithTimestamp({
+    int? width,
+    int? height,
+  }) async {
+    if (_snapshotPort != null) {
+      return null;
     }
-    _snapshot = Completer<Uint8List?>();
-    if (!Libfvp.snapshot(
-      nativeHandle,
-      textureId.value ?? -1,
-      width ?? 0,
-      height ?? 0,
-      NativeApi.postCObject.cast(),
-      _receivePort.sendPort.nativePort,
-    )) {
-      _snapshot!.complete(null);
+    // MDK can skip a redraw. A dedicated port identifies each request so
+    // a late reply cannot complete a retry after the original port closes.
+    final replies = ReceivePort();
+    _snapshotPort = replies;
+    try {
+      if (!Libfvp.snapshot(
+        nativeHandle,
+        textureId.value ?? -1,
+        width ?? 0,
+        height ?? 0,
+        NativeApi.postCObject.cast(),
+        replies.sendPort.nativePort,
+      )) {
+        return null;
+      }
+      final messages = await replies
+          .take(1)
+          .toList()
+          .timeout(const Duration(seconds: 5));
+      if (messages.isEmpty) {
+        return null; // Player disposed.
+      }
+      final reply = messages.single as List;
+      final pixels = reply[1] as Uint8List;
+      if (pixels.isEmpty) {
+        return null;
+      }
+      // Native builds predating frame timestamps send only [type, pixels].
+      final timestamp = reply.length > 2 ? reply[2] as double : null;
+      return (pixels: pixels, timestamp: timestamp);
+    } finally {
+      replies.close();
+      _snapshotPort = null;
     }
-    return _snapshot!.future;
   }
   // callbacks
 
@@ -987,7 +1009,7 @@ class Player {
   bool _live = false;
   var _videoSize = Completer<ui.Size?>();
   var _prepared = Completer<int>();
-  Completer<Uint8List?>? _snapshot;
+  ReceivePort? _snapshotPort;
   Completer<int>? _seeked;
   final _receivePort = ReceivePort();
 

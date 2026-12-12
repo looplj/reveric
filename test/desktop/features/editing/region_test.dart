@@ -14,10 +14,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/editing/assets.dart';
+import 'package:reveric/desktop/features/production/support.dart'
+    show ProductionFrameChatScope;
 import 'package:reveric/desktop/features/editing/controller.dart';
 import 'package:reveric/desktop/features/editing/preview.dart';
 import 'package:reveric/desktop/features/editing/region.dart';
 import 'package:reveric/desktop/features/editing/session.dart';
+import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_more_menu_button.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -85,6 +88,20 @@ class _PreviewPlayback extends PlaybackService {
   final _video = _PreviewVideo();
 
   @override
+  Future<VideoFrameCapture> captureFrame(String owner) async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(16, 9);
+    picture.dispose();
+    return (
+      image: image,
+      timestamp: const Duration(seconds: 4),
+      frameNumber: 97,
+    );
+  }
+
+  @override
   VideoPlayerController get player =>
       active.value == null ? super.player : _video;
 
@@ -119,7 +136,14 @@ class _PreviewVideo extends VideoPlayerController {
   Future<void> seekTo(Duration position) async {}
 
   @override
-  Future<void> play() async {}
+  Future<void> play() async {
+    value = value.copyWith(isPlaying: true);
+  }
+
+  @override
+  Future<void> pause() async {
+    value = value.copyWith(isPlaying: false);
+  }
 }
 
 void main() {
@@ -135,7 +159,7 @@ void main() {
   });
 
   testWidgets(
-    'play reopens the preview after losing its player',
+    'chat uses the displayed frame at a cut and playback reopens after losing its player',
     (tester) async {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final app = AppDatabase.forTest(NativeDatabase.memory());
@@ -147,6 +171,7 @@ void main() {
       final session = EditingSession(projects, 'editing')..document = fixture();
       final controller = EditingController(session);
       final playback = _PreviewPlayback();
+      String? caption;
       try {
         await tester.pumpWidget(
           ProviderScope(
@@ -165,9 +190,16 @@ void main() {
                   home: RevericTheme(
                     data: RevericThemeData.reveric,
                     child: Scaffold(
-                      body: EditingPreview(
-                        controller: controller,
-                        renderer: _PreviewRenderer(projects, runner),
+                      body: ProductionFrameChatScope(
+                        episodeId: 'episode',
+                        onAdd: (reference, text, file) async {
+                          expect(reference.itemId, session.editingId);
+                          caption = text;
+                        },
+                        child: EditingPreview(
+                          controller: controller,
+                          renderer: _PreviewRenderer(projects, runner),
+                        ),
                       ),
                     ),
                   ),
@@ -181,6 +213,17 @@ void main() {
         await tester.tap(play);
         await tester.pumpAndSettle();
         expect(playback.opens, 1);
+        expect(controller.playhead.value, 0);
+        final add = tester.widget<RevericButton>(
+          find.widgetWithText(RevericButton, 'Add to chat'),
+        );
+        await tester.runAsync(() async {
+          await (add.onPressed! as Future<void> Function())();
+        });
+        await tester.pumpAndSettle();
+        expect(playback.player.value.isPlaying, isFalse);
+        expect(caption, '00:04.00');
+        expect(controller.playhead.value, 96);
 
         playback.active.value = null;
         await tester.tap(play);
@@ -315,12 +358,16 @@ void main() {
                       backgroundColor: RevericThemeData.reveric.colors.canvas,
                       body: RepaintBoundary(
                         key: boundary,
-                        child: EditingRegion(
-                          novelId: 'work',
-                          identity: (path: 'test', episodeId: 'episode'),
-                          editingId: 'editing',
-                          onClose: () {},
-                          registerFlush: (f) => flush = f,
+                        child: ProductionFrameChatScope(
+                          episodeId: 'episode',
+                          onAdd: (_, _, _) async {},
+                          child: EditingRegion(
+                            novelId: 'work',
+                            identity: (path: 'test', episodeId: 'episode'),
+                            editingId: 'editing',
+                            onClose: () {},
+                            registerFlush: (f) => flush = f,
+                          ),
                         ),
                       ),
                     ),
@@ -332,8 +379,25 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.byTooltip('Close'), findsOneWidget);
-        final titleTop = tester.getTopLeft(find.byTooltip('Close')).dy;
+        final back = find.byTooltip('Back to canvas');
+        expect(back, findsOneWidget);
+        void checkFrameAction(Finder action) {
+          final preview = find.byType(EditingPreview);
+          final clock = find.descendant(
+            of: preview,
+            matching: find.textContaining(' / ', findRichText: true),
+          );
+          final play = tester.getCenter(find.byTooltip('Play'));
+          expect(play.dx, closeTo(tester.getCenter(preview).dx, 1));
+          expect(tester.getTopLeft(action).dx, greaterThan(play.dx));
+          expect(
+            tester.getTopRight(action).dx,
+            lessThan(tester.getTopLeft(clock).dx),
+          );
+        }
+
+        checkFrameAction(find.widgetWithText(RevericButton, 'Add to chat'));
+        final titleTop = tester.getTopLeft(back).dy;
         // 剪辑名不在页内顶栏重复，交给工作区面包屑显示。
         expect(
           ProviderScope.containerOf(
@@ -519,7 +583,8 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(tester.getTopLeft(find.byTooltip('Close')).dy, titleTop);
+        expect(tester.getTopLeft(back).dy, titleTop);
+        checkFrameAction(find.byTooltip('Add to chat'));
         await tester.tap(find.text('Export'));
         await tester.pumpAndSettle();
         expect(

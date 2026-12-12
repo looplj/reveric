@@ -852,7 +852,12 @@ class ProductionBoard extends HookConsumerWidget {
                   }
                   return;
                 }
-                await previewProductionAsset(context, service, assetId);
+                await previewProductionAsset(
+                  context,
+                  service,
+                  assetId,
+                  nodeId: row.id,
+                );
               } finally {
                 previewing.value = false;
               }

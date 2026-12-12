@@ -30,14 +30,17 @@ void writeControllerTextAfterComposing(
   TextEditingController controller,
   String Function(String currentText) buildText,
 ) {
-  void apply() {
+  runAfterComposing(controller, () {
     final next = buildText(controller.text);
     controller.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
     );
-  }
+  });
+}
 
+/// 需要一起更新文本和附件时，等组词结束后再校验并应用整个操作。
+void runAfterComposing(TextEditingController controller, VoidCallback apply) {
   if (!isTextInputComposing(controller)) {
     apply();
     return;

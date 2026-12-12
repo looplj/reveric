@@ -37,6 +37,7 @@
 import '../../../shared/app_config.dart';
 
 import '../../features/production/region.dart';
+import '../../features/production/support.dart' show AddProductionFrame;
 import '../../features/production/status.dart';
 import 'dart:async';
 
@@ -189,6 +190,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
     this.databasePath,
     this.onRegisterScreenplaySceneFlush,
     this.onProductionPrompt,
+    this.onAddProductionFrame,
     this.productionChat,
     this.editorFontFamily = 'Georgia',
     this.editorFontSize = 16,
@@ -270,6 +272,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
   /// 剧本正文区挂载时交回它的落盘函数，宿主页在切走前调用；卸载时传 null。
   final ValueChanged<Future<void> Function()?>? onRegisterScreenplaySceneFlush;
   final ProductionAsk? onProductionPrompt;
+  final AddProductionFrame? onAddProductionFrame;
 
   /// 制片画布视图里浮在画布上的聊天层；不在画布视图时宿主传 null。
   final Widget? productionChat;
@@ -695,6 +698,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
           novel: novel,
           selectedClipId: selection.itemId,
           onAsk: onProductionPrompt,
+          onAddFrame: onAddProductionFrame,
           chat: productionChat,
           registerFlush: onRegisterScreenplaySceneFlush ?? (_) {},
         );

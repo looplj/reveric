@@ -10,6 +10,7 @@
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
 import 'dart:io';
+import 'package:cross_file/cross_file.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +19,9 @@ import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
+import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/models/video/request.dart';
+import '../../../shared/services/ai/media/nodes.dart' show productionNodePath;
 import '../../../shared/models/audio/exception.dart';
 import '../../../shared/models/production/media.dart';
 import '../../../shared/models/video/task_result.dart';
@@ -338,14 +341,72 @@ AssetRow? useProductionAsset(
   ),
 ).data;
 
+typedef AddProductionFrame =
+    Future<void> Function(
+      AiContextReference reference,
+      String caption,
+      XFile image,
+    );
+
+/// 同一份素材可以被多个节点复用，引用始终绑定打开预览的节点。
+class ProductionFrameChatScope extends InheritedWidget {
+  const ProductionFrameChatScope({
+    super.key,
+    required this.episodeId,
+    required this.onAdd,
+    required super.child,
+  });
+
+  final String episodeId;
+  final AddProductionFrame onAdd;
+
+  static AddVideoFrameToChat? forNode(
+    BuildContext context,
+    ProductionCanvasService service,
+    String? nodeId,
+  ) {
+    final scope = context
+        .getInheritedWidgetOfExactType<ProductionFrameChatScope>();
+    if (scope == null || nodeId == null) {
+      return null;
+    }
+    return (caption, image) async {
+      final title = (await service.nodeTitle(nodeId))?.trim();
+      if (!context.mounted) {
+        throw StateError('Video preview source is no longer available');
+      }
+      await scope.onAdd(
+        AiContextReference(
+          section: NovelWorkspaceSection.storyboard,
+          itemId: nodeId,
+          label: title == null || title.isEmpty ? nodeId : title,
+          path: productionNodePath(scope.episodeId, nodeId),
+        ),
+        caption,
+        image,
+      );
+    };
+  }
+
+  @override
+  bool updateShouldNotify(ProductionFrameChatScope oldWidget) =>
+      episodeId != oldWidget.episodeId || onAdd != oldWidget.onAdd;
+}
+
 Future<void> previewProductionAsset(
   BuildContext context,
   ProductionCanvasService service,
-  String assetId,
-) async {
+  String assetId, {
+  String? nodeId,
+}) async {
   final asset = await service.requireAsset(assetId);
   final file = await service.requireFile(asset.path!, type: asset.type);
   if (context.mounted) {
+    final onAddFrameToChat = ProductionFrameChatScope.forNode(
+      context,
+      service,
+      nodeId,
+    );
     await showDialog<void>(
       context: context,
       builder: (_) => MediaPreviewDialog.file(
@@ -354,6 +415,7 @@ Future<void> previewProductionAsset(
         name: file.name,
         autoplay: file.type == 'video',
         pathResolver: service.library,
+        onAddFrameToChat: onAddFrameToChat,
       ),
     );
   }

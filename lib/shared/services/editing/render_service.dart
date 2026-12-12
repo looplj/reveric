@@ -153,6 +153,13 @@ class EditingRenderService {
   Future<Uint8List> firstFrame(
     EditingDocument document, {
     required MediaCancellation cancellation,
+  }) => frameAt(document, 0, cancellation: cancellation, resolution: '480p');
+
+  Future<Uint8List> frameAt(
+    EditingDocument document,
+    int frame, {
+    required MediaCancellation cancellation,
+    String resolution = '720p',
   }) {
     final result = _tail.then((_) async {
       document.validate();
@@ -160,15 +167,21 @@ class EditingRenderService {
       if (document.totalFrames == 0) {
         throw StateError('Empty timeline');
       }
+      RangeError.checkValueInInterval(frame, 0, document.totalFrames - 1);
       await projects.verify(document, cancellation);
-      final size = ProductionSettings.dimensions(document.ratio, '480p');
+      final size = ProductionSettings.dimensions(document.ratio, resolution);
       final temporary = await Directory.systemTemp.createTemp(
         'reveric_editing_poster_',
       );
       try {
         await _block(
           document,
-          (start: 0, count: 1, size: size, subtitles: EditingSubtitles.burn),
+          (
+            start: frame,
+            count: 1,
+            size: size,
+            subtitles: EditingSubtitles.burn,
+          ),
           temporary,
           cancellation,
           (_, _) {},
@@ -177,12 +190,13 @@ class EditingRenderService {
         return await captureMediaFrame(
           runner,
           '${temporary.path}/video.mp4',
-          File('${temporary.path}/first.png'),
+          File('${temporary.path}/frame.png'),
           cancellation,
+          detailMaxSide: resolution == '480p' ? null : contactSheetMaxSide,
         );
       } catch (error, stack) {
         if (!cancellation.cancelled) {
-          _log.error('First frame failed', error: error, stackTrace: stack);
+          _log.error('Frame $frame failed', error: error, stackTrace: stack);
         }
         rethrow;
       } finally {

@@ -874,6 +874,8 @@ class _ReferenceChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final icon = switch (reference.section) {
+      _ when reference.kind == AiContextReferenceKind.editing =>
+        RevericIcons.movie_outlined,
       _ when reference.kind == AiContextReferenceKind.file =>
         RevericIcons.description_outlined,
       _ when reference.kind == AiContextReferenceKind.selection =>
@@ -896,6 +898,9 @@ class _ReferenceChip extends StatelessWidget {
       _ => RevericIcons.description_outlined,
     };
 
+    final label = reference.kind == AiContextReferenceKind.editing
+        ? editingReferenceLabel(context, reference.label)
+        : reference.label;
     return Container(
       padding: const EdgeInsets.only(
         left: RevericSpacing.sm,
@@ -916,9 +921,10 @@ class _ReferenceChip extends StatelessWidget {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 120),
             child: Tooltip(
-              message: reference.label,
+              message: label,
               child: Text(
-                reference.label,
+                label,
+                maxLines: 1,
                 style: typo.uiSmall.copyWith(color: colors.accent),
                 overflow: TextOverflow.ellipsis,
               ),

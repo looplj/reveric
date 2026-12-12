@@ -13,6 +13,7 @@
 //   .agents/rules/hooks.md
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -31,6 +32,7 @@ import '../../../shared/models/editing/document.dart';
 import '../../../shared/models/production/media.dart';
 import '../../../shared/theme/theme.dart';
 import 'controller.dart';
+import 'frame_chat.dart';
 import 'support.dart';
 
 final _log = AppLogger.forModule('EditingPreview');
@@ -221,6 +223,32 @@ class EditingPreview extends HookConsumerWidget {
     final ratio = document.ratio.split(':').map(double.parse).toList();
     final showing = (ready.value || frozen.value) && active == owner;
     final empty = document.totalFrames == 0;
+    Future<({ui.Image image, int frame})> capturePreview() async {
+      if (readyPlayer!.value.isPlaying) {
+        await readyPlayer.pause();
+      }
+      final before = playhead.value;
+      final snapshot = await player.captureFrame(owner);
+      // 播放头定期采样，暂停时让时间码与实际截到的画面对齐。期间手动拖动则保留新位置。
+      final frame =
+          (snapshot.timestamp.inMicroseconds *
+                  editingFps /
+                  Duration.microsecondsPerSecond)
+              .round()
+              .clamp(0, document.totalFrames - 1);
+      if (context.mounted &&
+          ready.value &&
+          player.active.value == owner &&
+          session.document == document &&
+          !readyPlayer.value.isPlaying &&
+          playhead.value == before) {
+        syncingPosition.value = true;
+        playhead.value = frame;
+        syncingPosition.value = false;
+      }
+      return (image: snapshot.image, frame: frame);
+    }
+
     return Column(
       children: [
         Expanded(
@@ -303,10 +331,19 @@ class EditingPreview extends HookConsumerWidget {
             ),
           ),
         ),
-        _Transport(
-          controller: controller,
-          player: readyPlayer,
-          onToggle: () => editingRun(context, toggle),
+        LayoutBuilder(
+          builder: (context, constraints) => _Transport(
+            controller: controller,
+            player: readyPlayer,
+            frameChat: EditingFrameChat(
+              controller: controller,
+              renderer: renderer,
+              preparing: busy.value,
+              capturePreview: readyPlayer == null ? null : capturePreview,
+              compact: constraints.maxWidth < 720,
+            ),
+            onToggle: () => editingRun(context, toggle),
+          ),
         ),
       ],
     );
@@ -439,10 +476,12 @@ class _Transport extends StatelessWidget {
   const _Transport({
     required this.controller,
     required this.player,
+    required this.frameChat,
     required this.onToggle,
   });
   final EditingController controller;
   final VideoPlayerController? player;
+  final Widget frameChat;
   final VoidCallback onToggle;
   @override
   Widget build(BuildContext context) {
@@ -520,21 +559,33 @@ class _Transport extends StatelessWidget {
                 onPressed: controller.nextCut,
               ),
               Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: editingTimecode(frame),
-                        style: typo.mono.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w600,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    frameChat,
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: editingTimecode(frame),
+                                style: typo.mono.copyWith(
+                                  color: colors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              TextSpan(
+                                text: ' / ${editingTimecode(doc.totalFrames)}',
+                              ),
+                            ],
+                          ),
+                          style: typo.mono.copyWith(color: colors.textSubtle),
                         ),
                       ),
-                      TextSpan(text: ' / ${editingTimecode(doc.totalFrames)}'),
-                    ],
-                  ),
-                  textAlign: TextAlign.right,
-                  style: typo.mono.copyWith(color: colors.textSubtle),
+                    ),
+                  ],
                 ),
               ),
             ],

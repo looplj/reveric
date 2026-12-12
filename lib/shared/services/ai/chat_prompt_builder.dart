@@ -250,6 +250,19 @@ class ChatPromptBuilder {
                 '<selection-content>$content</selection-content>'
                 '</user-remind>';
           }
+          if (ref.kind == AiContextReferenceKind.editing) {
+            final runInput = escapeXmlText(
+              jsonEncode({
+                'command': 'editing',
+                'subcommand': 'read',
+                'options': {'editing_id': ref.itemId},
+              }),
+            );
+            return "<user-remind type='editing' label='$label'>"
+                '请先使用 Run 工具执行 $runInput 读取剪辑工程。'
+                '图片旁的时间码格式为分:秒.帧，帧从 0 开始，帧率取工程的 fps。'
+                '</user-remind>';
+          }
           if (ref.kind == AiContextReferenceKind.agent_rule) {
             final runInput = escapeXmlAttribute(
               jsonEncode({
@@ -300,6 +313,9 @@ class ChatPromptBuilder {
     }
     if (ref.kind == AiContextReferenceKind.agent_rule) {
       return '智能体规则';
+    }
+    if (ref.kind == AiContextReferenceKind.editing) {
+      return '剪辑';
     }
     return sectionLabel(ref.section);
   }

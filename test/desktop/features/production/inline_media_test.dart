@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 // ignore: depend_on_referenced_packages
@@ -289,55 +290,65 @@ void main() {
                 () => service.addMedia(canvas.id, 'preview-asset'),
               ))!;
             }
-            await tester.pumpWidget(
-              ProviderScope(
-                overrides: [
-                  appBackgroundActiveProvider.overrideWithValue(false),
-                  aiSettingsProvider.overrideWithValue(AiSettings.defaults()),
-                  mediaLibraryServiceProvider.overrideWithValue(
-                    service.library,
-                  ),
-                  playbackServiceProvider.overrideWithValue(playback),
-                ],
-                child: directorTestApp(
-                  Builder(
-                    builder: (context) => ProductionBoard(
+            final previewApp = ProviderScope(
+              overrides: [
+                appBackgroundActiveProvider.overrideWithValue(false),
+                aiSettingsProvider.overrideWithValue(AiSettings.defaults()),
+                mediaLibraryServiceProvider.overrideWithValue(service.library),
+                playbackServiceProvider.overrideWithValue(playback),
+              ],
+              child: directorTestApp(
+                Builder(
+                  builder: (context) => ProductionBoard(
+                    service: service,
+                    canvasId: canvas.id,
+                    selected: node.id,
+                    segments: const [],
+                    segmentLabels: const {},
+                    sceneLabels: const {},
+                    camera: ProductionBoardCamera(),
+                    onSelect: (_) {},
+                    onClear: () {},
+                    onConnect: (_, _, _) {},
+                    onOpenDirector: (_) {},
+                    bar: ProductionNodeBar(
                       service: service,
-                      canvasId: canvas.id,
-                      selected: node.id,
-                      segments: const [],
+                      path: root.path,
+                      node: node,
+                      clip: clip,
                       segmentLabels: const {},
-                      sceneLabels: const {},
-                      camera: ProductionBoardCamera(),
-                      onSelect: (_) {},
-                      onClear: () {},
-                      onConnect: (_, _, _) {},
-                      onOpenDirector: (_) {},
-                      bar: ProductionNodeBar(
-                        service: service,
-                        path: root.path,
-                        node: node,
-                        clip: clip,
-                        segmentLabels: const {},
-                        onPreview: () => productionRun(
+                      onPreview: () => productionRun(
+                        context,
+                        () => previewProductionAsset(
                           context,
-                          () => previewProductionAsset(
-                            context,
-                            service,
-                            'preview-asset',
-                          ),
+                          service,
+                          'preview-asset',
+                          nodeId: node.id,
                         ),
-                        onSource: null,
-                        onToSegments: null,
-                        onCopy: null,
-                        onDelete: () {},
-                        onOpenDirector: (_) {},
-                        onSelectNode: (_) {},
-                        onExport: (_) async {},
                       ),
+                      onSource: null,
+                      onToSegments: null,
+                      onCopy: null,
+                      onDelete: () {},
+                      onOpenDirector: (_) {},
+                      onSelectNode: (_) {},
+                      onExport: (_) async {},
                     ),
                   ),
                 ),
+              ),
+            );
+            String? addedPath;
+            String? addedCaption;
+            await tester.pumpWidget(
+              ProductionFrameChatScope(
+                episodeId: episode,
+                onAdd: (reference, caption, image) async {
+                  expect(image.name, endsWith('_frame_1000.png'));
+                  addedPath = reference.path;
+                  addedCaption = caption;
+                },
+                child: previewApp,
               ),
             );
             await tester.pumpAndSettle();
@@ -406,6 +417,24 @@ void main() {
                 await tester.sendKeyEvent(LogicalKeyboardKey.space);
                 expect(playback.player.value.isPlaying, isTrue);
                 await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+              } else if (type == 'video') {
+                addedPath = null;
+                addedCaption = null;
+                await tester.tap(find.text('Add to chat'));
+                // PNG encoding completes on the engine thread.
+                for (var i = 0; i < 50 && addedPath == null; i++) {
+                  await tester.pump(const Duration(milliseconds: 20));
+                  await tester.runAsync(
+                    () =>
+                        Future<void>.delayed(const Duration(milliseconds: 10)),
+                  );
+                }
+                await tester.pumpAndSettle();
+                expect(
+                  addedPath,
+                  '/episodes/$episode/production/canvas/nodes/${node.id}',
+                );
+                expect(addedCaption, '00:01.000 · Approx. frame 31');
               } else {
                 await tester.tap(find.byTooltip('Close'));
               }
@@ -716,6 +745,23 @@ class _SavePanel extends FileSelectorPlatform {
 }
 
 class _Playback extends PlaybackService {
+  @override
+  Future<VideoFrameCapture> captureFrame(String owner) async {
+    expect(active.value, owner);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xff0000ff), ui.BlendMode.src);
+    final picture = recorder.endRecording();
+    try {
+      return (
+        image: picture.toImageSync(2, 2),
+        timestamp: const Duration(seconds: 1),
+        frameNumber: 31,
+      );
+    } finally {
+      picture.dispose();
+    }
+  }
+
   final opens = <String>[];
   Completer<void>? gate;
   String? owner;
