@@ -260,24 +260,12 @@ class NovelContentService {
     return _database.chapterDao.getPrevious(chapterId);
   }
 
-  Stream<List<Item>> watchItemsByType(String type) {
-    return _database.itemDao.watchByType(type);
-  }
-
   Future<List<Item>> getItemsByType(String type) {
     return _database.itemDao.getByType(type);
   }
 
   Future<Item?> getItemById(String entryId) {
     return _database.itemDao.getById(entryId);
-  }
-
-  Future<List<Item>> getItemsByIds(Set<String> ids) {
-    return _database.itemDao.getByIds(ids);
-  }
-
-  Future<Item?> getItemByTypeAndTitle(String type, String title) {
-    return _database.itemDao.getByTypeAndTitle(type, title);
   }
 
   Future<String> createItem({
@@ -287,7 +275,8 @@ class NovelContentService {
     String content = '',
     String status = itemEntryStatusActive,
     String category = '',
-  }) async {
+    List<String> photoIds = const [],
+  }) => _database.transaction(() async {
     final now = DateTime.now();
     final nextSortOrder = await _nextSortOrder(_database.items);
     final resolvedTitle =
@@ -310,6 +299,11 @@ class NovelContentService {
         'Item title must not contain "?" or "/" (AI path separators)',
       );
     }
+    if (resolvedTitle.isNotEmpty &&
+        await _database.itemDao.getByTypeAndTitle(type, resolvedTitle) !=
+            null) {
+      throw StateError('item.duplicate_title');
+    }
     try {
       return await insertWithShortEntityId(
         type: _itemIdType(type),
@@ -326,6 +320,11 @@ class NovelContentService {
                 content: Value(content),
                 status: Value(status),
                 category: Value(category),
+                photos: photoIds.isEmpty
+                    ? const Value.absent()
+                    : Value([
+                        for (final id in photoIds) SubjectPhoto(assetId: id),
+                      ]),
                 sortOrder: Value(nextSortOrder),
                 createdAt: Value(now),
                 updatedAt: Value(now),
@@ -340,56 +339,64 @@ class NovelContentService {
       );
       rethrow;
     }
-  }
+  });
 
   Future<void> updateItem({
     required String entryId,
-    required String title,
-    required String content,
-    String? category,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> content = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<String> status = const Optional.absent(),
+    bool restoreHistory = false,
   }) async {
-    if (nameHasAiPathStructuralChars(title)) {
-      throw ArgumentError.value(
-        title,
-        'title',
-        'Item title must not contain "?" or "/" (AI path separators)',
-      );
+    if (title case Present(:final value)) {
+      if (nameHasAiPathStructuralChars(value)) {
+        throw ArgumentError.value(
+          value,
+          'title',
+          'Item title must not contain "?" or "/" (AI path separators)',
+        );
+      }
     }
-    await (_database.update(
-      _database.items,
-    )..where((table) => table.id.equals(entryId))).write(
-      ItemsCompanion(
-        title: Value(title),
-        content: Value(content.trimRight()),
-        category: category == null ? const Value.absent() : Value(category),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
+    if (status case Present(:final value)) {
+      _assertAllowedStatus(value, itemEntryStatuses, fieldName: 'status');
+    }
+    try {
+      await _database.transaction(() async {
+        final current = await _database.itemDao.getById(entryId);
+        if (current == null) {
+          throw StateError('item.unavailable');
+        }
+        if (title case Present(:final value)) {
+          if (!restoreHistory &&
+              value != current.title &&
+              value.isNotEmpty &&
+              await _database.itemDao.getByTypeAndTitle(current.type, value) !=
+                  null) {
+            throw StateError('item.duplicate_title');
+          }
+        }
+        await (_database.update(
+          _database.items,
+        )..where((row) => row.id.equals(entryId))).write(
+          ItemsCompanion(
+            title: _fieldValue(title),
+            content: _fieldValue(content, (value) => value.trimRight()),
+            category: _fieldValue(category),
+            status: _fieldValue(status),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      });
+    } catch (error, stackTrace) {
+      _log.error(
+        '[DB] table=items operation=UPDATE id=$entryId',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
-
-  Future<void> updateItemStatus({
-    required String entryId,
-    required String status,
-  }) {
-    _assertAllowedStatus(status, itemEntryStatuses, fieldName: 'status');
-    return (_database.update(
-      _database.items,
-    )..where((table) => table.id.equals(entryId))).write(
-      ItemsCompanion(status: Value(status), updatedAt: Value(DateTime.now())),
-    );
-  }
-
-  /// [assetIds] 是界面上的照片顺序；已有照片的名称按资产保留。
-  Future<void> updateItemPhotos({
-    required String entryId,
-    required List<String> assetIds,
-  }) => _editItemPhotos(entryId, (photos) {
-    final names = {for (final photo in photos) photo.assetId: photo.name};
-    return [
-      for (final id in assetIds)
-        SubjectPhoto(assetId: id, name: names[id] ?? ''),
-    ];
-  });
 
   Future<void> addItemPhotos(String id, List<String> assetIds) =>
       _editItemPhotos(id, (photos) {
@@ -428,7 +435,7 @@ class NovelContentService {
   ) async {
     try {
       await _database.transaction(() async {
-        final item = await getItemById(id);
+        final item = await _database.itemDao.getById(id);
         if (item == null) {
           throw StateError('Compendium entry no longer exists');
         }
@@ -444,8 +451,8 @@ class NovelContentService {
     }
   }
 
-  Future<void> deleteItem(String entryId) async {
-    final item = await getItemById(entryId);
+  Future<void> deleteItem(String entryId) => _database.transaction(() async {
+    final item = await _database.itemDao.getById(entryId);
     if (item == null) {
       return;
     }
@@ -456,7 +463,7 @@ class NovelContentService {
           requireUnusedProductionSubject(_database, itemId: entryId),
       deleteEntityRow: () => _database.itemDao.softDelete(entryId),
     );
-  }
+  });
 
   Future<void> deleteEntityWithRelations({
     required String entityType,

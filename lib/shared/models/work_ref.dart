@@ -18,3 +18,4 @@ WorkRef localWorkRef(String workId) => (source: localSource, workId: workId);
 typedef SessionRef = ({WorkRef work, String sessionId});
 
 typedef CharacterRef = ({WorkRef work, String characterId});
+typedef ItemRef = ({WorkRef work, String itemId});

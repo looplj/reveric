@@ -16,6 +16,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../pages/entry_editor_page.dart';
@@ -60,9 +61,9 @@ class CompendiumEntryRow extends ConsumerWidget {
         if (!confirmed || !context.mounted) {
           return;
         }
-        await ref
-            .read(novelContentServiceProvider(databasePath))
-            .deleteItem(entry.id);
+        final work = localWorkRef(novelId);
+        final commands = await ref.read(itemCommandsProvider(work).future);
+        await commands.deleteItem((work: work, itemId: entry.id));
       },
       child: Row(
         children: [

@@ -1025,14 +1025,14 @@ mixin _AiToolManagerReadMixin
     final id = parsed.id;
     final field = parsed.field;
     if (id == null) {
-      final entries = await _contentService.getItemsByType(itemType);
+      final entries = await _itemQueries.getItems(_work, itemType);
       return {
         'type': 'listing',
         'entries': entries.map((e) => {'id': e.id, 'title': e.title}).toList(),
       };
     }
 
-    final entry = await _contentService.getItemById(id);
+    final entry = await _itemQueries.getItem((work: _work, itemId: id));
     if (entry == null) {
       return AiToolManager._structuredWriteError(
         path: '$collection/$id',
@@ -1228,7 +1228,7 @@ mixin _AiToolManagerReadMixin
         .map((r) => r.sourceType == entityTypeSkill ? r.sourceId : r.targetId)
         .toSet();
 
-    final skills = await _contentService.getItemsByIds(skillIds);
+    final skills = await _itemQueries.getItemsByIds(_work, skillIds);
     final skillById = {for (final s in skills) s.id: s};
 
     final result = <Map<String, dynamic>>[];

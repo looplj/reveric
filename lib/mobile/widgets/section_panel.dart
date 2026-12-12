@@ -23,6 +23,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../pages/entry_editor_page.dart';
@@ -71,7 +72,7 @@ class MobileSectionPanel extends ConsumerWidget {
     }
 
     final async = ref.watch(
-      itemsProvider(path: databasePath, type: section.typeValue),
+      itemsProvider((work: localWorkRef(novelId), type: section.typeValue)),
     );
     final entries = async.asData?.value
         .map(
@@ -102,11 +103,12 @@ class MobileSectionPanel extends ConsumerWidget {
         context,
         title: entry.title,
       );
-      if (!confirmed) {
+      if (!confirmed || !context.mounted) {
         return;
       }
-      final service = ref.read(novelContentServiceProvider(databasePath));
-      await service.deleteItem(entry.id);
+      final work = localWorkRef(novelId);
+      final commands = await ref.read(itemCommandsProvider(work).future);
+      await commands.deleteItem((work: work, itemId: entry.id));
     }
 
     return MobileSectionListScaffold(

@@ -351,6 +351,10 @@ class NovelEditorPage extends HookConsumerWidget {
     final characterEditorController = useMemoized(
       CharacterProfileEditorRegionController.new,
     );
+    final itemBaseline =
+        useRef<({String id, String title, String content, String category})?>(
+          null,
+        );
     final itemPhotos = useState<List<String>>(const <String>[]);
     final isAddingItemPhoto = useState(false);
     final foreshadowSetupController = useTextEditingController();
@@ -784,16 +788,22 @@ class NovelEditorPage extends HookConsumerWidget {
         : ref.watch(characterProfilesProvider(localWorkRef(novelId)));
     final skillsAsync = !secondaryReady
         ? const AsyncValue<List<Item>>.loading()
-        : ref.watch(itemsProvider(path: databasePath, type: 'skill'));
+        : ref.watch(
+            itemsProvider((work: localWorkRef(novelId), type: 'skill')),
+          );
     final itemsAsync = !secondaryReady
         ? const AsyncValue<List<Item>>.loading()
-        : ref.watch(itemsProvider(path: databasePath, type: 'item'));
+        : ref.watch(itemsProvider((work: localWorkRef(novelId), type: 'item')));
     final factionsAsync = !secondaryReady
         ? const AsyncValue<List<Item>>.loading()
-        : ref.watch(itemsProvider(path: databasePath, type: 'faction'));
+        : ref.watch(
+            itemsProvider((work: localWorkRef(novelId), type: 'faction')),
+          );
     final creaturesAsync = !secondaryReady
         ? const AsyncValue<List<Item>>.loading()
-        : ref.watch(itemsProvider(path: databasePath, type: 'creature'));
+        : ref.watch(
+            itemsProvider((work: localWorkRef(novelId), type: 'creature')),
+          );
     final foreshadowingsAsync = !secondaryReady
         ? const AsyncValue<List<Foreshadowing>>.loading()
         : ref.watch(foreshadowingsProvider(databasePath));
@@ -2298,18 +2308,19 @@ class NovelEditorPage extends HookConsumerWidget {
             entryTitleFocusNode.requestFocus();
             return false;
           }
-          newId = await service.createItem(
+          final work = localWorkRef(novelId);
+          final content = entryContentController.text;
+          final category = entryCategoryController.text;
+          final photoIds = itemPhotos.value;
+          final commands = await ref.read(itemCommandsProvider(work).future);
+          newId = await commands.createItem(
+            work,
             type: itemType,
             title: title,
-            content: entryContentController.text,
-            category: entryCategoryController.text,
+            content: content,
+            category: category,
+            photoIds: photoIds,
           );
-          if (itemPhotos.value.isNotEmpty) {
-            await service.updateItemPhotos(
-              entryId: newId,
-              assetIds: itemPhotos.value,
-            );
-          }
         default:
           return false;
       }
@@ -2524,27 +2535,22 @@ class NovelEditorPage extends HookConsumerWidget {
           case NovelWorkspaceSection.items:
           case NovelWorkspaceSection.factions:
           case NovelWorkspaceSection.creatures:
-            final existing = await service.getItemById(entryId);
-            if (existing == null) return;
-            final changeIds = <String>[];
-            final nextTitle = entryTitleController.text.trim();
-            final nextContent = entryContentController.text;
-            final nextCategory = entryCategoryController.text;
-            final resourcePathBase = switch (selection.value.section) {
-              NovelWorkspaceSection.lore => '/lore/$entryId',
-              NovelWorkspaceSection.outlines => '/outlines/$entryId',
-              NovelWorkspaceSection.materials => '/materials/$entryId',
-              NovelWorkspaceSection.skills => '/skills/$entryId',
-              NovelWorkspaceSection.items => '/items/$entryId',
-              NovelWorkspaceSection.factions => '/factions/$entryId',
-              NovelWorkspaceSection.creatures => '/creatures/$entryId',
-              _ => '',
-            };
-            if (existing.title != nextTitle) {
+            final baseline = itemBaseline.value;
+            if (baseline == null || baseline.id != entryId) {
+              return;
+            }
+            final work = localWorkRef(novelId);
+            final draft = (
+              id: entryId,
+              title: entryTitleController.text.trim(),
+              content: entryContentController.text,
+              category: entryCategoryController.text,
+            );
+            if (baseline.title != draft.title) {
               final duplicateError = await duplicateTitleFieldError(
                 service: service,
                 section: selection.value.section,
-                title: nextTitle,
+                title: draft.title,
                 excludeId: entryId,
               );
               if (duplicateError != null) {
@@ -2552,50 +2558,23 @@ class NovelEditorPage extends HookConsumerWidget {
                 entryTitleFocusNode.requestFocus();
                 return;
               }
-              final change = await overlay.stageTextChange(
-                resourcePath: '$resourcePathBase/title',
-                resourceType: selection.value.section.aiResourceType,
-                resourceId: entryId,
-                field: 'title',
-                oldText: existing.title,
-                newText: nextTitle,
-                source: workingChangeSourceManual,
-                summary: 'Update entry title',
-              );
-              changeIds.add(change.id);
             }
-            if (existing.content != nextContent) {
-              final change = await overlay.stageTextChange(
-                resourcePath: '$resourcePathBase/content',
-                resourceType: selection.value.section.aiResourceType,
-                resourceId: entryId,
-                field: 'content',
-                oldText: existing.content,
-                newText: nextContent,
-                source: workingChangeSourceManual,
-                summary: 'Update entry content',
+            if (baseline != draft) {
+              final commands = await ref.read(
+                itemCommandsProvider(work).future,
               );
-              changeIds.add(change.id);
-            }
-            if (existing.category != nextCategory) {
-              final change = await overlay.stageTextChange(
-                resourcePath: '$resourcePathBase/category',
-                resourceType: selection.value.section.aiResourceType,
-                resourceId: entryId,
-                field: 'category',
-                oldText: existing.category,
-                newText: nextCategory,
-                source: workingChangeSourceManual,
-                summary: 'Update entry category',
+              Optional<String> changed(String old, String next) => old == next
+                  ? const Optional.absent()
+                  : Optional.present(next);
+              await commands.saveItemChanges(
+                (work: work, itemId: entryId),
+                title: changed(baseline.title, draft.title),
+                content: changed(baseline.content, draft.content),
+                category: changed(baseline.category, draft.category),
               );
-              changeIds.add(change.id);
-            }
-            if (changeIds.isNotEmpty) {
-              await overlay.commitManualSave(
-                manualChangeIds: changeIds,
-                resourceScopes: [resourcePathBase],
-                manualMessage: 'history.commit_message.manual_entry_save',
-              );
+              if (context.mounted && itemBaseline.value == baseline) {
+                itemBaseline.value = draft;
+              }
             }
             if (showSuccess) {
               showSaveSuccess();
@@ -2774,22 +2753,9 @@ class NovelEditorPage extends HookConsumerWidget {
       }
     }
 
-    Future<void> saveItemPhotos(String itemId, List<String> photos) async {
-      final dbPath =
-          contentDatabasePath.value ??
-          novelAsync.asData?.value?.contentDatabasePath;
-      if (dbPath == null) return;
-      try {
-        await ref
-            .read(workContentServiceProvider((path: dbPath, novelId: novelId)))
-            .updateItemPhotos(entryId: itemId, assetIds: photos);
-      } catch (e, s) {
-        _log.error('saveItemPhotos FAILED: $e', error: e, stackTrace: s);
-      }
-    }
-
     Future<void> addItemPhoto() async {
       final itemId = selection.value.itemId;
+      final originalDraft = createDraft.value;
       if (itemId == null && !selection.value.isCreating) {
         return;
       }
@@ -2805,17 +2771,26 @@ class NovelEditorPage extends HookConsumerWidget {
 
       isAddingItemPhoto.value = true;
       try {
+        final added = <String>[];
+        final work = localWorkRef(novelId);
+        final commands = itemId == null
+            ? null
+            : await ref.read(itemCommandsProvider(work).future);
         for (final file in files) {
           final savedPath = await saveImageToNovelDir(
             file.path,
             kind: 'item_photo',
           );
           if (savedPath != null) {
-            itemPhotos.value = [...itemPhotos.value, savedPath];
+            added.add(savedPath);
           }
         }
-        if (itemId != null) {
-          await saveItemPhotos(itemId, itemPhotos.value);
+        if (itemId != null && commands != null) {
+          await commands.addPhotos((work: work, itemId: itemId), added);
+        } else if (context.mounted &&
+            selection.value.isCreating &&
+            identical(createDraft.value, originalDraft)) {
+          itemPhotos.value = [...itemPhotos.value, ...added];
         }
       } finally {
         if (context.mounted) {
@@ -2826,30 +2801,20 @@ class NovelEditorPage extends HookConsumerWidget {
 
     Future<void> removeItemPhoto(String path) async {
       final itemId = selection.value.itemId;
-      itemPhotos.value = itemPhotos.value.where((p) => p != path).toList();
-      // 只移除作品引用，图片资产保留在图片库中；物理清理由单独的清理任务处理。
-      if (itemId != null) {
-        await saveItemPhotos(itemId, itemPhotos.value);
+      if (itemId == null) {
+        itemPhotos.value = itemPhotos.value.where((p) => p != path).toList();
+        return;
       }
+      // 只移除条目引用，图片资产保留在图片库中。
+      final work = localWorkRef(novelId);
+      final commands = await ref.read(itemCommandsProvider(work).future);
+      await commands.removePhoto((work: work, itemId: itemId), path);
     }
 
     Future<void> addItemPhotoFromAsset(String assetId, String itemId) async {
-      final dbPath =
-          contentDatabasePath.value ??
-          novelAsync.asData?.value?.contentDatabasePath;
-      if (dbPath == null) {
-        throw StateError('Novel content database is unavailable');
-      }
-      final service = ref.read(
-        workContentServiceProvider((path: dbPath, novelId: novelId)),
-      );
-      await service.addItemPhotos(itemId, [assetId]);
-      if (selection.value.section == NovelWorkspaceSection.items &&
-          selection.value.itemId == itemId) {
-        itemPhotos.value = (await service.getItemById(
-          itemId,
-        ))!.photos!.map((photo) => photo.assetId).toList();
-      }
+      final work = localWorkRef(novelId);
+      final commands = await ref.read(itemCommandsProvider(work).future);
+      await commands.addPhotos((work: work, itemId: itemId), [assetId]);
     }
 
     Future<void> generateItemPhoto(String prompt, String itemId) async {
@@ -3936,6 +3901,27 @@ class NovelEditorPage extends HookConsumerWidget {
         }
         var didLoadWorkspaceTarget = false;
 
+        String syncField(
+          TextEditingController controller,
+          FocusNode focus,
+          String? saved,
+          String next,
+        ) {
+          if (!targetChanged &&
+              saved != null &&
+              controller.text != saved &&
+              controller.text != next) {
+            return saved;
+          }
+          syncControllerText(
+            controller,
+            next,
+            focusNode: focus,
+            force: targetChanged,
+          );
+          return controller.text;
+        }
+
         void syncEntryTextFields({
           required String title,
           required String content,
@@ -4006,11 +3992,30 @@ class NovelEditorPage extends HookConsumerWidget {
               .where((entry) => entry.id == itemId)
               .firstOrNull;
           if (item != null) {
-            syncEntryTextFields(
-              title: item.title,
-              content: item.content,
-              category: item.category,
+            // 外部快照只刷新未修改的字段，保留仍待保存的本地草稿。
+            final previous = itemBaseline.value;
+            itemBaseline.value = (
+              id: item.id,
+              title: syncField(
+                entryTitleController,
+                entryTitleFocusNode,
+                previous?.title,
+                item.title,
+              ),
+              content: syncField(
+                entryContentController,
+                entryContentFocusNode,
+                previous?.content,
+                item.content,
+              ),
+              category: syncField(
+                entryCategoryController,
+                entryCategoryFocusNode,
+                previous?.category,
+                item.category,
+              ),
             );
+            didLoadWorkspaceTarget = true;
             itemPhotos.value =
                 item.photos?.map((photo) => photo.assetId).toList() ??
                 const <String>[];
@@ -5473,7 +5478,14 @@ class NovelEditorPage extends HookConsumerWidget {
                                       case NovelWorkspaceSection.items:
                                       case NovelWorkspaceSection.factions:
                                       case NovelWorkspaceSection.creatures:
-                                        await service.deleteItem(itemId);
+                                        final work = localWorkRef(novelId);
+                                        final commands = await ref.read(
+                                          itemCommandsProvider(work).future,
+                                        );
+                                        await commands.deleteItem((
+                                          work: work,
+                                          itemId: itemId,
+                                        ));
                                         if (!context.mounted) {
                                           return;
                                         }

@@ -33,6 +33,8 @@ import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/utils/text_input_composing.dart';
+import '../../shared/models/optional.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/md/reveric_markdown_editor.dart';
@@ -139,7 +141,8 @@ class MobileEntryEditorPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final service = ref.watch(novelContentServiceProvider(databasePath));
+    final work = localWorkRef(novelId);
+    final container = ProviderScope.containerOf(context, listen: false);
 
     String? title;
     String? content;
@@ -159,7 +162,7 @@ class MobileEntryEditorPage extends ConsumerWidget {
       category = doc?.category ?? '';
     } else {
       final items = ref
-          .watch(itemsProvider(path: databasePath, type: section.typeValue))
+          .watch(itemsProvider((work: work, type: section.typeValue)))
           .asData
           ?.value;
       final item = items?.cast<Item?>().firstWhere(
@@ -177,7 +180,7 @@ class MobileEntryEditorPage extends ConsumerWidget {
     }
 
     return MobileEntryEditorView(
-      key: ValueKey(entryId),
+      key: ValueKey((work, entryId)),
       sectionLabel: context.t(section.labelKey),
       initialTitle: title,
       initialContent: content ?? '',
@@ -187,26 +190,30 @@ class MobileEntryEditorPage extends ConsumerWidget {
       categoryHint: context.t(section.categoryHintKey),
       photos: selectedItem == null
           ? null
-          : MobileCompendiumPhotos(
-              novelId: novelId,
-              databasePath: databasePath,
-              item: selectedItem,
-            ),
-      onSave: (t, c, cat) async {
+          : MobileCompendiumPhotos(novelId: novelId, item: selectedItem),
+      onSave: (previous, draft) async {
         try {
           if (section.isDocument) {
-            await service.documentsService.updateDocument(
-              id: entryId,
-              title: t,
-              content: c,
-              category: cat,
-            );
+            await container
+                .read(novelContentServiceProvider(databasePath))
+                .documentsService
+                .updateDocument(
+                  id: entryId,
+                  title: draft.title,
+                  content: draft.content,
+                  category: draft.category,
+                );
           } else {
-            await service.updateItem(
-              entryId: entryId,
-              title: t,
-              content: c,
-              category: cat,
+            final commands = await container.read(
+              itemCommandsProvider(work).future,
+            );
+            Optional<String> changed(String old, String next) =>
+                old == next ? const Optional.absent() : Optional.present(next);
+            await commands.updateItem(
+              (work: work, itemId: entryId),
+              title: changed(previous.title, draft.title),
+              content: changed(previous.content, draft.content),
+              category: changed(previous.category, draft.category),
             );
           }
         } catch (error, stackTrace) {
@@ -246,7 +253,10 @@ class MobileEntryEditorView extends HookWidget {
   final String contentHint;
   final String categoryHint;
   final Widget? photos;
-  final Future<void> Function(String title, String content, String category)
+  final Future<void> Function(
+    EntryEditorValues previous,
+    EntryEditorValues draft,
+  )
   onSave;
 
   @override

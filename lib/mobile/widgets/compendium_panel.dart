@@ -23,6 +23,7 @@ import '../../shared/components/reveric_search_field.dart';
 import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../pages/entry_editor_page.dart';
@@ -94,7 +95,7 @@ class MobileCompendiumPanel extends HookConsumerWidget {
     final states = {
       for (final section in _sections)
         section: ref.watch(
-          itemsProvider(path: databasePath, type: section.typeValue),
+          itemsProvider((work: localWorkRef(novelId), type: section.typeValue)),
         ),
     };
     final entries = {
@@ -211,10 +212,10 @@ class MobileCompendiumPanel extends HookConsumerWidget {
                             onPressed: () {
                               for (final section in _sections) {
                                 ref.invalidate(
-                                  itemsProvider(
-                                    path: databasePath,
+                                  itemsProvider((
+                                    work: localWorkRef(novelId),
                                     type: section.typeValue,
-                                  ),
+                                  )),
                                 );
                               }
                             },

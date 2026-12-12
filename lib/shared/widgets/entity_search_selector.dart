@@ -287,15 +287,25 @@ class EntitySearchSelector extends HookConsumerWidget {
       case entityTypeChapter:
         return ref.watch(chaptersProvider(databasePath));
       case entityTypeSkill:
-        return ref.watch(itemsProvider(path: databasePath, type: 'skill'));
+        return ref.watch(
+          itemsProvider((work: localWorkRef(novelId), type: 'skill')),
+        );
       case entityTypeItem:
-        return ref.watch(itemsProvider(path: databasePath, type: 'item'));
+        return ref.watch(
+          itemsProvider((work: localWorkRef(novelId), type: 'item')),
+        );
       case entityTypeFaction:
-        return ref.watch(itemsProvider(path: databasePath, type: 'faction'));
+        return ref.watch(
+          itemsProvider((work: localWorkRef(novelId), type: 'faction')),
+        );
       case entityTypeLocation:
-        return ref.watch(itemsProvider(path: databasePath, type: 'location'));
+        return ref.watch(
+          itemsProvider((work: localWorkRef(novelId), type: 'location')),
+        );
       case entityTypeCreature:
-        return ref.watch(itemsProvider(path: databasePath, type: 'creature'));
+        return ref.watch(
+          itemsProvider((work: localWorkRef(novelId), type: 'creature')),
+        );
       default:
         return AsyncValue.data([]);
     }

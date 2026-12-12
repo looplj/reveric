@@ -7,6 +7,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 
@@ -84,7 +85,10 @@ void main() {
 
         final id = await service.createItem(type: 'skill', title: '原名');
         await expectLater(
-          service.updateItem(entryId: id, title: '改成?什么', content: ''),
+          service.updateItem(
+            entryId: id,
+            title: const Optional.present('改成?什么'),
+          ),
           throwsA(isA<ArgumentError>()),
         );
       },

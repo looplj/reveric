@@ -1083,7 +1083,8 @@ mixin _AiToolManagerCreateMixin
     final category = fields['category'] as String? ?? '';
 
     final duplicateTitleError = await _validateItemTitleAvailable(
-      contentService: _contentService,
+      queries: _itemQueries,
+      work: _work,
       collection: collection,
       itemType: itemType,
       title: title,
@@ -1094,7 +1095,8 @@ mixin _AiToolManagerCreateMixin
       return duplicateTitleError;
     }
 
-    final newId = await _contentService.createItem(
+    final newId = await _itemCommands.createItem(
+      _work,
       type: itemType,
       title: title,
       content: itemContent,

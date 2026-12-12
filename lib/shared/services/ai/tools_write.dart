@@ -139,7 +139,8 @@ Future<Map<String, dynamic>?> _validateForeshadowingTitleAvailable({
 }
 
 Future<Map<String, dynamic>?> _validateItemTitleAvailable({
-  required NovelContentService contentService,
+  required ItemQueries queries,
+  required WorkRef work,
   required String collection,
   required String itemType,
   required String title,
@@ -147,14 +148,8 @@ Future<Map<String, dynamic>?> _validateItemTitleAvailable({
   required String operation,
   String? currentId,
 }) async {
-  for (final entry in await contentService.getItemsByType(itemType)) {
-    if (entry.id == currentId) {
-      continue;
-    }
-    if (entry.title != title) {
-      continue;
-    }
-
+  final entry = await queries.findByTitle(work, itemType, title);
+  if (entry != null && entry.id != currentId) {
     return AiToolManager._structuredWriteError(
       path: path,
       errorCode: ToolErrorCode.already_exists,
@@ -1126,7 +1121,10 @@ mixin _AiToolManagerWriteMixin
     final itemType = parsed._resource!.schema.itemType!;
     final id = parsed.id!;
     final field = parsed.field;
-    final resolvedExisting = await _contentService.getItemById(id);
+    final resolvedExisting = await _itemQueries.getItem((
+      work: _work,
+      itemId: id,
+    ));
     if (resolvedExisting == null) {
       return AiToolManager._structuredWriteError(
         path: '$collection/$id',
@@ -1141,65 +1139,49 @@ mixin _AiToolManagerWriteMixin
         message: 'Entry $id does not belong to $collection',
       );
     }
-    if (fields['photos'] case final List photos) {
-      if (await _photoAssetError('$collection/$id/photos', photos)
-          case final error?) {
-        return error;
-      }
-    }
-
-    final nextTitle = fields['title'] as String? ?? resolvedExisting.title;
-    final duplicateTitleError = await _validateItemTitleAvailable(
-      contentService: _contentService,
-      collection: collection,
-      itemType: itemType,
-      title: nextTitle,
-      path: field == 'title' ? '$collection/$id/title' : '$collection/$id',
-      operation: 'write',
-      currentId: resolvedExisting.id,
-    );
-    if (duplicateTitleError != null) {
-      return duplicateTitleError;
-    }
-
-    const photoConverter = SubjectPhotoListConverter();
-    final changes = <WorkingTextChangeRequest>[];
-    for (final fieldName in parsed._resource.schema.writeFields.where(
-      fields.containsKey,
-    )) {
-      final nextValue = fieldName == 'photos'
-          ? photoConverter.toSql(
-              _normalizeSubjectPhotos(fields['photos'] as List),
-            )
-          : fields[fieldName] as String? ?? '';
-      final currentValue = switch (fieldName) {
-        'title' => resolvedExisting.title,
-        'content' => resolvedExisting.content,
-        'category' => resolvedExisting.category,
-        'photos' => photoConverter.toSql(resolvedExisting.photos ?? const []),
-        _ => throw StateError('Unsupported normalized item field: $fieldName'),
-      };
-      if (currentValue == nextValue) {
-        continue;
-      }
-      changes.add(
-        WorkingTextChangeRequest(
-          resourcePath: '$collection/$id/$fieldName',
-          resourceType: collection,
-          resourceId: resolvedExisting.id,
-          field: fieldName,
-          oldText: currentValue,
-          newText: nextValue,
-          expectedCurrentText: fieldName == 'photos' ? currentValue : null,
-          summary: 'AI updated $collection $fieldName',
-        ),
+    if (fields['title'] case final String nextTitle) {
+      final duplicateTitleError = await _validateItemTitleAvailable(
+        queries: _itemQueries,
+        work: _work,
+        collection: collection,
+        itemType: itemType,
+        title: nextTitle,
+        path: field == 'title' ? '$collection/$id/title' : '$collection/$id',
+        operation: 'write',
+        currentId: resolvedExisting.id,
       );
+      if (duplicateTitleError != null) {
+        return duplicateTitleError;
+      }
     }
+
+    final List<WorkingChange> changes;
     try {
-      await _stageTextChangesAtomically(
-        changes: changes,
-        source: workingChangeSourceAi,
-        toolName: 'Write',
+      changes = await _itemCommands.saveItemChanges(
+        (work: _work, itemId: id),
+        title: Optional.ofNullable(fields['title'] as String?),
+        content: Optional.ofNullable(fields['content'] as String?),
+        category: Optional.ofNullable(fields['category'] as String?),
+        photos: fields.containsKey('photos')
+            ? Optional.present(
+                _normalizeSubjectPhotos(fields['photos'] as List),
+              )
+            : const Optional.absent(),
+        expectedPhotos: resolvedExisting.photos ?? const [],
+        agent: _itemEditSource('Write'),
+      );
+      for (final change in changes) {
+        _reportWorkingChange(change);
+      }
+    } on ArgumentError catch (error) {
+      if (error.name != 'assetId') {
+        rethrow;
+      }
+      return AiToolManager._structuredWriteError(
+        path: '$collection/$id/photos',
+        errorCode: ToolErrorCode.invalid_argument,
+        message: 'Photo image asset not found: ${error.invalidValue}',
+        operation: 'write',
       );
     } on WorkingOverlayConflictException catch (error) {
       return AiToolManager._structuredWriteError(

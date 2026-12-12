@@ -298,16 +298,16 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     );
     final locationsAsync = ref.watch(locationsProvider(databasePath));
     final skillsAsync = ref.watch(
-      itemsProvider(path: databasePath, type: 'skill'),
+      itemsProvider((work: localWorkRef(novel.id), type: 'skill')),
     );
     final itemsAsync = ref.watch(
-      itemsProvider(path: databasePath, type: 'item'),
+      itemsProvider((work: localWorkRef(novel.id), type: 'item')),
     );
     final creaturesAsync = ref.watch(
-      itemsProvider(path: databasePath, type: 'creature'),
+      itemsProvider((work: localWorkRef(novel.id), type: 'creature')),
     );
     final factionsAsync = ref.watch(
-      itemsProvider(path: databasePath, type: 'faction'),
+      itemsProvider((work: localWorkRef(novel.id), type: 'faction')),
     );
     final characters =
         charactersAsync.asData?.value ?? const <CharacterProfile>[];

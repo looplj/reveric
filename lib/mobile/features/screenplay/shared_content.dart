@@ -180,9 +180,13 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
           if (entrySection == null || !context.mounted) {
             return;
           }
-          final id = await service.createItem(
+          final work = localWorkRef(novel.id);
+          final defaultTitle = context.t(entrySection.newLabelKey);
+          final commands = await ref.read(itemCommandsProvider(work).future);
+          final id = await commands.createItem(
+            work,
             type: entrySection.typeValue,
-            defaultTitle: context.t(entrySection.newLabelKey),
+            defaultTitle: defaultTitle,
           );
           editor = MobileEntryEditorPage(
             novelId: novel.id,

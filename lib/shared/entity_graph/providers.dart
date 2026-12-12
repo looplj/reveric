@@ -85,8 +85,10 @@ Future<EntityGraphNodeDetail?> entityGraphNodeDetail(
     case entityTypeSkill:
     case entityTypeItem:
     case entityTypeCreature:
-      final item = await service.getItemById(entityId);
-      if (item == null) {
+      final work = localWorkRef(novelId);
+      final queries = await ref.watch(itemQueriesProvider(work).future);
+      final item = await queries.getItem((work: work, itemId: entityId));
+      if (item == null || item.type != entityType) {
         return null;
       }
       return EntityGraphNodeDetail(

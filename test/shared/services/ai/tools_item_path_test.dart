@@ -29,6 +29,7 @@ void main() {
     appDb = AppDatabase.forTest(NativeDatabase.memory());
     content = NovelContentService(
       db,
+      novelId: 'current',
       imageLibraryService: buildImageLibraryService(appDb),
     );
     overlay = WorkingOverlayService(

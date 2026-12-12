@@ -22,6 +22,7 @@ import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/item_photo_import_orchestrator.dart';
 import '../../shared/theme/theme.dart';
@@ -33,12 +34,10 @@ final _log = AppLogger.forModule('Photo');
 class MobileCompendiumPhotos extends HookConsumerWidget {
   const MobileCompendiumPhotos({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.item,
   });
 
-  final String databasePath;
   final String novelId;
   final Item item;
 
@@ -47,9 +46,8 @@ class MobileCompendiumPhotos extends HookConsumerWidget {
     final busy = useState(false);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final content = ref
-        .read(novelContentServiceProvider(databasePath))
-        .forNovel(novelId);
+    final target = (work: localWorkRef(novelId), itemId: item.id);
+    final commands = itemCommandsProvider(target.work).future;
 
     Future<void> run(Future<void> Function() action) async {
       if (busy.value) {
@@ -78,15 +76,16 @@ class MobileCompendiumPhotos extends HookConsumerWidget {
 
     Future<void> add() async {
       final library = ref.read(imageLibraryServiceProvider);
+      final writer = await ref.read(commands);
       // image_picker 返回应用缓存中的可读副本，与移动端地点照片入口一致。
       final selected = await ImagePicker().pickMultiImage();
       if (selected.isEmpty) {
         return;
       }
       await ItemPhotoImportOrchestrator().import(
-        content: content,
+        commands: writer,
         library: library,
-        itemId: item.id,
+        target: target,
         paths: selected.map((file) => file.path).toList(),
       );
     }
@@ -123,18 +122,18 @@ class MobileCompendiumPhotos extends HookConsumerWidget {
                     ),
                     SubjectPhotoName(
                       photo: photo,
-                      onRename: (name) =>
-                          content.renameItemPhoto(item.id, photo.assetId, name),
+                      onRename: (name) async => (await ref.read(
+                        commands,
+                      )).renamePhoto(target, photo.assetId, name),
                     ),
                     RevericButton.text(
                       label: context.t(LocaleKeys.commonRemove),
                       onPressed: busy.value
                           ? null
                           : () => run(
-                              () => content.removeItemPhoto(
-                                item.id,
-                                photo.assetId,
-                              ),
+                              () async => (await ref.read(
+                                commands,
+                              )).removePhoto(target, photo.assetId),
                             ),
                     ),
                   ],

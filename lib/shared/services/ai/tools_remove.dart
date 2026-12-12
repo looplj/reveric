@@ -149,7 +149,7 @@ mixin _AiToolManagerRemoveMixin
 
     if (schema.isItemCollection) {
       final id = parsed.id!;
-      final entry = await _contentService.getItemById(id);
+      final entry = await _itemQueries.getItem((work: _work, itemId: id));
       if (entry == null || entry.type != schema.itemType) {
         return _enrichNotFoundError(
           parsed,
@@ -164,7 +164,7 @@ mixin _AiToolManagerRemoveMixin
       resourceId = entry.id;
       resourcePath = parsed.displayPath;
 
-      await _contentService.deleteItem(resourceId);
+      await _itemCommands.deleteItem((work: _work, itemId: resourceId));
     } else if (schema.usesNamePath) {
       // Document collections (lore, outlines, materials)
       final documentType = schema.documentType!;

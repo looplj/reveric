@@ -413,7 +413,7 @@ mixin _AiToolManagerEditMixin
     final collection = parsed.collection;
     final id = parsed.id!;
     final field = parsed.field!;
-    final entry = await _contentService.getItemById(id);
+    final entry = await _itemQueries.getItem((work: _work, itemId: id));
     if (entry == null || entry.type != parsed._resource!.schema.itemType) {
       return AiToolManager._structuredWriteError(
         path: '$collection/$id',
@@ -434,17 +434,19 @@ mixin _AiToolManagerEditMixin
     if (updated.error != null) {
       return AiToolManager._replaceTextErrorResult(updated);
     }
-    await _stageTextChange(
-      resourcePath: '$collection/$id/$field',
-      resourceType: collection,
-      resourceId: id,
-      field: field,
-      oldText: current,
-      newText: updated.value!,
-      source: workingChangeSourceAi,
-      toolName: 'Edit',
-      summary: 'AI edited $collection $field',
+    final changes = await _itemCommands.saveItemChanges(
+      (work: _work, itemId: id),
+      title: field == 'title'
+          ? Optional.present(updated.value!)
+          : const Optional.absent(),
+      content: field == 'title'
+          ? const Optional.absent()
+          : Optional.present(updated.value!),
+      agent: _itemEditSource('Edit'),
     );
+    for (final change in changes) {
+      _reportWorkingChange(change);
+    }
     return {
       'id': id,
       'field': field,

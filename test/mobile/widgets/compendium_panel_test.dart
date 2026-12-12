@@ -12,6 +12,7 @@ import 'package:reveric/mobile/pages/entry_editor_page.dart';
 import 'package:reveric/mobile/widgets/compendium_panel.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -78,7 +79,7 @@ Widget _wrap() {
   return ProviderScope(
     overrides: [
       for (final type in ['faction', 'creature', 'item', 'skill'])
-        itemsProvider(path: 'test', type: type).overrideWith(
+        itemsProvider((work: localWorkRef('work'), type: type)).overrideWith(
           (ref) => Stream.value([
             Item(
               id: type,

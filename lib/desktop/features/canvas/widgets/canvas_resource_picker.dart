@@ -314,7 +314,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     ]) {
       final list =
           ref
-              .watch(itemsProvider(path: databasePath, type: type))
+              .watch(itemsProvider((work: localWorkRef(novelId), type: type)))
               .asData
               ?.value ??
           const <Item>[];

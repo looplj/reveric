@@ -22,11 +22,16 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/pages/entry_editor_page.dart';
 import 'package:reveric/mobile/pages/novel_editor_page.dart';
 import 'package:reveric/mobile/widgets/editor_app_bar.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/working_overlay.dart';
+import '../../helpers/novel_write_fixture.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -94,7 +99,10 @@ void main() {
       (tester) async {
         final db = NovelContentDatabase.forTest(NativeDatabase.memory());
         addTearDown(db.close);
-        final service = NovelContentService(db);
+        final app = AppDatabase.forTest(NativeDatabase.memory());
+        addTearDown(app.close);
+        final work = localWorkRef('work');
+        final service = NovelContentService(db, novelId: work.workId);
         await db
             .into(db.items)
             .insert(
@@ -107,30 +115,32 @@ void main() {
                 ]),
               ),
             );
-        final entries = await db.itemDao.getByType(section.typeValue);
         try {
           await tester.pumpWidget(
             _wrapEditor(
-              ProviderScope(
-                overrides: [
-                  novelContentServiceProvider(
-                    'test',
-                  ).overrideWithValue(service),
-                  itemsProvider(
-                    path: 'test',
-                    type: section.typeValue,
-                  ).overrideWith((ref) => Stream.value(entries)),
-                  mediaAssetFileProvider(
-                    'photo',
-                  ).overrideWith((ref) => Stream.value(null)),
-                ],
-                child: MobileEntryEditorPage(
-                  novelId: 'work',
-                  databasePath: 'test',
-                  section: section,
-                  entryId: 'entry',
-                ),
+              MobileEntryEditorPage(
+                novelId: 'work',
+                databasePath: 'test',
+                section: section,
+                entryId: 'entry',
               ),
+              overrides: [
+                resolvedWorkContentProvider(
+                  work,
+                ).overrideWith((ref) async => service),
+                resolvedWorkOverlayProvider(work).overrideWith(
+                  (ref) async => WorkingOverlayService(
+                    db,
+                    service,
+                    novelWriteService: buildNovelWriteService(app),
+                    readNovel: app.novelDao.get,
+                    novelId: work.workId,
+                  ),
+                ),
+                mediaAssetFileProvider(
+                  'photo',
+                ).overrideWith((ref) => Stream.value(null)),
+              ],
             ),
           );
           await tester.pumpAndSettle();
@@ -170,44 +180,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'failed autosave preserves the draft and exposes a safe error',
-    (tester) async {
-      var fail = true;
-      final saved = <String>[];
-      await tester.pumpWidget(
-        _wrapEditor(
-          _editor(
-            onSave: (title, content, category) async {
-              if (fail) {
-                throw ArgumentError('private database error');
-              }
-              saved.add(title);
-            },
-          ),
+  testWidgets('failed autosave preserves the draft and exposes a safe error', (
+    tester,
+  ) async {
+    var fail = true;
+    final saved = <String>[];
+    await tester.pumpWidget(
+      _wrapEditor(
+        _editor(
+          onSave: (title, content, category) async {
+            if (fail) {
+              throw ArgumentError('private database error');
+            }
+            saved.add(title);
+          },
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'Edited');
-      await tester.pump(const Duration(milliseconds: 800));
-      await tester.pump();
-      expect(find.text('保存失败'), findsOneWidget);
-      expect(find.textContaining('private database error'), findsNothing);
-      expect(
-        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-        'Edited',
-      );
-      fail = false;
-      await tester.enterText(find.byType(TextField).first, 'Corrected');
-      await tester.pump(const Duration(milliseconds: 800));
-      await tester.pump();
-      expect(saved, ['Corrected']);
-      expect(find.text('保存失败'), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Edited');
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    expect(find.text('保存失败'), findsOneWidget);
+    expect(find.textContaining('private database error'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      'Edited',
+    );
+    fail = false;
+    await tester.enterText(find.byType(TextField).first, 'Corrected');
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    expect(saved, ['Corrected']);
+    expect(find.text('保存失败'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets(
     'failed exit flush keeps the page open until the draft can save',
@@ -259,108 +267,100 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
-  testWidgets(
-    'composition delays persistence and prevents back navigation',
-    (tester) async {
-      final saved = <String>[];
-      await tester.pumpWidget(
-        _wrapEditor(
-          _editor(
-            onSave: (title, _, _) async {
-              saved.add(title);
-            },
-          ),
+  testWidgets('composition delays persistence and prevents back navigation', (
+    tester,
+  ) async {
+    final saved = <String>[];
+    await tester.pumpWidget(
+      _wrapEditor(
+        _editor(
+          onSave: (title, _, _) async {
+            saved.add(title);
+          },
         ),
-      );
-      await tester.pumpAndSettle();
-      final title = tester
-          .widget<TextField>(find.byType(TextField).first)
-          .controller!;
-      title.value = const TextEditingValue(
-        text: 'ni',
-        selection: TextSelection.collapsed(offset: 2),
-        composing: TextRange(start: 0, end: 2),
-      );
-      await tester.pump(const Duration(seconds: 1));
-      expect(saved, isEmpty);
-      expect(
-        tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop,
-        isFalse,
-      );
-      title.value = const TextEditingValue(
-        text: '你',
-        selection: TextSelection.collapsed(offset: 1),
-      );
-      await tester.pump(const Duration(milliseconds: 800));
-      await tester.pump();
-      expect(saved, ['你']);
-      expect(
-        tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop,
-        isTrue,
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = tester
+        .widget<TextField>(find.byType(TextField).first)
+        .controller!;
+    title.value = const TextEditingValue(
+      text: 'ni',
+      selection: TextSelection.collapsed(offset: 2),
+      composing: TextRange(start: 0, end: 2),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(saved, isEmpty);
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop,
+      isFalse,
+    );
+    title.value = const TextEditingValue(
+      text: '你',
+      selection: TextSelection.collapsed(offset: 1),
+    );
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    expect(saved, ['你']);
+    expect(
+      tester.widget<PopScope<void>>(find.byType(PopScope<void>)).canPop,
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
-  testWidgets(
-    'forced unmount handles a rejected final save',
-    (tester) async {
-      final pending = Completer<void>();
-      var saves = 0;
-      await tester.pumpWidget(
-        _wrapEditor(
-          _editor(
-            onSave: (_, _, _) {
-              saves++;
-              return pending.future;
-            },
-          ),
+  testWidgets('forced unmount handles a rejected final save', (tester) async {
+    final pending = Completer<void>();
+    var saves = 0;
+    await tester.pumpWidget(
+      _wrapEditor(
+        _editor(
+          onSave: (_, _, _) {
+            saves++;
+            return pending.future;
+          },
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'Unsaved');
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(saves, 1);
-      pending.completeError(ArgumentError('duplicate title'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Unsaved');
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(saves, 1);
+    pending.completeError(ArgumentError('duplicate title'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
-  testWidgets(
-    'unmount flushes the newest draft after an in-flight save',
-    (tester) async {
-      final first = Completer<void>();
-      final saved = <String>[];
-      await tester.pumpWidget(
-        _wrapEditor(
-          _editor(
-            onSave: (title, content, category) async {
-              saved.add(title);
-              if (saved.length == 1) {
-                await first.future;
-              }
-            },
-          ),
+  testWidgets('unmount flushes the newest draft after an in-flight save', (
+    tester,
+  ) async {
+    final first = Completer<void>();
+    final saved = <String>[];
+    await tester.pumpWidget(
+      _wrapEditor(
+        _editor(
+          onSave: (title, content, category) async {
+            saved.add(title);
+            if (saved.length == 1) {
+              await first.future;
+            }
+          },
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, 'First');
-      await tester.pump(const Duration(milliseconds: 800));
-      expect(saved, ['First']);
-      await tester.enterText(find.byType(TextField).first, 'Latest');
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(saved, ['First']);
-      first.complete();
-      await tester.pumpAndSettle();
-      expect(saved, ['First', 'Latest']);
-      expect(tester.takeException(), isNull);
-    },
-    timeout: const Timeout(Duration(seconds: 30)),
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'First');
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(saved, ['First']);
+    await tester.enterText(find.byType(TextField).first, 'Latest');
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(saved, ['First']);
+    first.complete();
+    await tester.pumpAndSettle();
+    expect(saved, ['First', 'Latest']);
+    expect(tester.takeException(), isNull);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }
 
 Widget _editor({Future<void> Function(String, String, String)? onSave}) {
@@ -372,11 +372,12 @@ Widget _editor({Future<void> Function(String, String, String)? onSave}) {
     titleHint: '标题',
     contentHint: '正文',
     categoryHint: '分类',
-    onSave: onSave ?? (_, _, _) async {},
+    onSave: (previous, draft) async =>
+        onSave?.call(draft.title, draft.content, draft.category),
   );
 }
 
-Widget _wrapEditor(Widget child) {
+Widget _wrapEditor(Widget child, {List<Override> overrides = const []}) {
   return EasyLocalization(
     supportedLocales: const [Locale('zh', 'CN')],
     path: 'assets/translations',
@@ -387,6 +388,7 @@ Widget _wrapEditor(Widget child) {
       builder: (context) {
         return ProviderScope(
           overrides: [
+            ...overrides,
             editorFontFamilyProvider.overrideWithValue('Georgia'),
             editorFontSizeProvider.overrideWithValue(16),
             editorLetterSpacingProvider.overrideWithValue(0),

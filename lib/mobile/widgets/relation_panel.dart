@@ -77,16 +77,28 @@ class _EntityPickerContent extends ConsumerWidget {
         ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
         const [],
     factions:
-        ref.watch(itemsProvider(path: databasePath, type: 'faction')).value ??
+        ref
+            .watch(
+              itemsProvider((work: localWorkRef(novelId), type: 'faction')),
+            )
+            .value ??
         const [],
     skills:
-        ref.watch(itemsProvider(path: databasePath, type: 'skill')).value ??
+        ref
+            .watch(itemsProvider((work: localWorkRef(novelId), type: 'skill')))
+            .value ??
         const [],
     items:
-        ref.watch(itemsProvider(path: databasePath, type: 'item')).value ??
+        ref
+            .watch(itemsProvider((work: localWorkRef(novelId), type: 'item')))
+            .value ??
         const [],
     creatures:
-        ref.watch(itemsProvider(path: databasePath, type: 'creature')).value ??
+        ref
+            .watch(
+              itemsProvider((work: localWorkRef(novelId), type: 'creature')),
+            )
+            .value ??
         const [],
     selectedEntityKey: null,
     onEntitySelected: onSelected,

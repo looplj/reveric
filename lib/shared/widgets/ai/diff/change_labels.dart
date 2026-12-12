@@ -94,7 +94,9 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
       case 'items':
       case 'factions':
       case 'creatures':
-        title = (await service.getItemById(id))?.title;
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(itemQueriesProvider(work).future);
+        title = (await queries.getItem((work: work, itemId: id)))?.title;
       case 'locations':
         title = (await service.locationsService.getLocationById(id))?.name;
       case 'production_clips':

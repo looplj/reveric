@@ -85,7 +85,12 @@ class CharacterRelationsOverview extends ConsumerWidget {
         type: {
           for (final item
               in ref
-                      .watch(itemsProvider(path: databasePath, type: type))
+                      .watch(
+                        itemsProvider((
+                          work: localWorkRef(novelId),
+                          type: type,
+                        )),
+                      )
                       .value ??
                   const [])
             item.id: item.title,

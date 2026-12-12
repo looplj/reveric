@@ -2020,7 +2020,7 @@ mixin _AiToolManagerRunMixin
   }
 
   Future<String?> _subjectItemName(String id) async {
-    final item = await _contentService.getItemById(id);
+    final item = await _itemQueries.getItem((work: _work, itemId: id));
     return item?.type == 'item' ? item!.title : null;
   }
 

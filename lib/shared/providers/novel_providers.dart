@@ -33,6 +33,7 @@ import 'ai_providers.dart' show AiChatCancelSource, aiChatRuntimeProvider;
 import 'mcp_server_providers.dart' show mcpServerServiceProvider;
 
 export 'character_providers.dart';
+export 'item_providers.dart';
 
 part 'novel_providers.g.dart';
 
@@ -311,16 +312,6 @@ Stream<Chapter?> lastWrittenChapter(Ref ref, String databasePath) {
 Stream<Chapter?> lastEditedChapter(Ref ref, String databasePath) {
   final service = ref.watch(novelContentServiceProvider(databasePath));
   return service.watchLastEditedChapter();
-}
-
-@riverpod
-Stream<List<Item>> items(
-  Ref ref, {
-  required String path,
-  required String type,
-}) {
-  final service = ref.watch(novelContentServiceProvider(path));
-  return service.watchItemsByType(type);
 }
 
 @riverpod

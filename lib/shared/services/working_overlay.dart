@@ -525,6 +525,85 @@ class WorkingOverlayService {
     return active;
   }
 
+  /// 在同一内容库事务里读取图鉴条目、计算变更并保存审阅记录。
+  Future<List<WorkingChange>> saveItemChanges(
+    String id, {
+    Optional<String> title = const Optional.absent(),
+    Optional<String> content = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<List<SubjectPhoto>> photos = const Optional.absent(),
+    List<SubjectPhoto>? expectedPhotos,
+    ({String? sessionId, String? turnId, String toolName})? agent,
+  }) => _writeWorkingChanges('items id=$id', () async {
+    final item = await _contentDatabase.itemDao.getById(id);
+    if (item == null) {
+      throw StateError('item.unavailable');
+    }
+    final collection = '${item.type}s';
+    final path = '/$collection/$id';
+    final staged = <WorkingChange>[];
+    Future<void> apply(
+      String field,
+      String previous,
+      String value, {
+      String? expected,
+    }) async {
+      if (previous == value && (expected == null || expected == previous)) {
+        return;
+      }
+      staged.add(
+        await stageTextChange(
+          resourcePath: '$path/$field',
+          resourceType: collection,
+          resourceId: id,
+          field: field,
+          oldText: previous,
+          newText: value,
+          expectedCurrentText: expected,
+          source: agent == null
+              ? workingChangeSourceManual
+              : workingChangeSourceAi,
+          sourceSessionId: agent?.sessionId,
+          sourceTurnId: agent?.turnId,
+          toolName: agent?.toolName,
+          summary: agent == null
+              ? 'Update entry $field'
+              : 'AI updated $collection $field',
+        ),
+      );
+    }
+
+    if (title case Present(:final value)) {
+      await apply('title', item.title, value);
+    }
+    if (content case Present(:final value)) {
+      await apply('content', item.content, value);
+    }
+    if (category case Present(:final value)) {
+      await apply('category', item.category, value);
+    }
+    if (photos case Present(:final value)) {
+      if (item.type != 'item' || expectedPhotos == null) {
+        throw ArgumentError('Item photo changes require a photo baseline.');
+      }
+      const converter = SubjectPhotoListConverter();
+      await apply(
+        'photos',
+        converter.toSql(item.photos ?? const []),
+        converter.toSql(value),
+        expected: converter.toSql(expectedPhotos),
+      );
+    }
+    if (agent == null && staged.isNotEmpty) {
+      await commitManualSave(
+        manualChangeIds: [for (final change in staged) change.id],
+        resourceScopes: [path],
+        manualMessage: 'history.commit_message.manual_entry_save',
+      );
+    }
+    return staged;
+  });
+
   /// 人物字段的历史基线在写事务内读取，手动保存与工具调用共用同一套字段映射。
   Future<List<WorkingChange>> saveCharacterChanges(
     String id,
@@ -1562,23 +1641,21 @@ class WorkingOverlayService {
       default:
         final id = row.resourceId;
         if (id == null || row.field == null) return false;
-        final existing = await _contentService.getItemById(id);
-        if (existing == null) return false;
-        if (!restoreHistory && row.field == 'title') {
-          for (final entry in await _contentService.getItemsByType(
-            existing.type,
-          )) {
-            if (entry.id == id) {
-              continue;
-            }
-            if (entry.title == value) {
-              return false;
-            }
-          }
+        final existing = await _contentDatabase.itemDao.getById(id);
+        if (existing == null) {
+          return false;
         }
-        if (row.field == 'status') {
-          await _contentService.updateItemStatus(entryId: id, status: value);
-        } else if (row.resourceType == 'items' && row.field == 'photos') {
+        if (!restoreHistory &&
+            row.field == 'title' &&
+            value != existing.title &&
+            await _contentDatabase.itemDao.getByTypeAndTitle(
+                  existing.type,
+                  value,
+                ) !=
+                null) {
+          return false;
+        }
+        if (row.resourceType == 'items' && row.field == 'photos') {
           if (existing.type != 'item') {
             return false;
           }
@@ -1594,11 +1671,16 @@ class WorkingOverlayService {
             rethrow;
           }
         } else {
+          Optional<String> change(String field) => row.field == field
+              ? Optional.present(value)
+              : const Optional.absent();
           await _contentService.updateItem(
             entryId: id,
-            title: row.field == 'title' ? value : existing.title,
-            content: row.field == 'content' ? value : existing.content,
-            category: row.field == 'category' ? value : existing.category,
+            title: change('title'),
+            content: change('content'),
+            category: change('category'),
+            status: change('status'),
+            restoreHistory: restoreHistory,
           );
         }
         return true;
@@ -2716,7 +2798,7 @@ class WorkingOverlayService {
           _ => null,
         };
       default:
-        final entry = await _contentService.getItemById(id);
+        final entry = await _contentDatabase.itemDao.getById(id);
         if (entry == null) {
           return null;
         }
@@ -2785,7 +2867,7 @@ class WorkingOverlayService {
       'production_clips' => await _storyboardService.getShot(id) != null,
       workingChangeResourceTypeScreenplayScenes =>
         await _contentDatabase.screenplayDao.getScene(id) != null,
-      _ => await _contentService.getItemById(id) != null,
+      _ => await _contentDatabase.itemDao.getById(id) != null,
     };
   }
 

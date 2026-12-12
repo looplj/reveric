@@ -76,22 +76,42 @@ class EntityGraphPanel extends HookConsumerWidget {
         const [];
     final factions =
         ref
-            .watch(itemsProvider(path: databasePath, type: entityTypeFaction))
+            .watch(
+              itemsProvider((
+                work: localWorkRef(novelId),
+                type: entityTypeFaction,
+              )),
+            )
             .value ??
         const [];
     final skills =
         ref
-            .watch(itemsProvider(path: databasePath, type: entityTypeSkill))
+            .watch(
+              itemsProvider((
+                work: localWorkRef(novelId),
+                type: entityTypeSkill,
+              )),
+            )
             .value ??
         const [];
     final items =
         ref
-            .watch(itemsProvider(path: databasePath, type: entityTypeItem))
+            .watch(
+              itemsProvider((
+                work: localWorkRef(novelId),
+                type: entityTypeItem,
+              )),
+            )
             .value ??
         const [];
     final creatures =
         ref
-            .watch(itemsProvider(path: databasePath, type: entityTypeCreature))
+            .watch(
+              itemsProvider((
+                work: localWorkRef(novelId),
+                type: entityTypeCreature,
+              )),
+            )
             .value ??
         const [];
     final chapters =

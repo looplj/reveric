@@ -53,10 +53,9 @@ Future<void> addGeneratedImageAsPhoto(
     );
     await commands.addCharacterPhotos(characterId, [assetId]);
   } else if (itemId != null && itemId.isNotEmpty) {
-    final service = await ref.read(
-      resolvedWorkContentProvider(localWorkRef(novelId)).future,
-    );
-    await service.addItemPhotos(itemId, [assetId]);
+    final work = localWorkRef(novelId);
+    final commands = await ref.read(itemCommandsProvider(work).future);
+    await commands.addPhotos((work: work, itemId: itemId), [assetId]);
   }
 });
 

@@ -83,6 +83,8 @@ import '../../models/agent_skill.dart';
 import '../../models/agent_skill_reference.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/type_converters.dart' show SubjectPhotoListConverter;
+import '../item_queries.dart';
+import '../item_commands.dart';
 import '../../models/optional.dart';
 import '../novel_write.dart';
 import '../novel_content.dart';
@@ -3629,6 +3631,20 @@ abstract class _AiToolManagerBase {
       _reportWorkingChange(change);
     }
   }
+
+  ItemQueries get _itemQueries =>
+      LocalItemQueries(_contentService.forNovel(_work.workId));
+
+  ItemCommands get _itemCommands => LocalItemCommands(
+    _contentService.forNovel(_work.workId),
+    workingOverlayService,
+  );
+
+  ItemEditSource _itemEditSource(String toolName) => (
+    sessionId: _currentToolExecutionContext?.sourceSessionId ?? sourceSessionId,
+    turnId: _currentToolExecutionContext?.sourceTurnId,
+    toolName: _currentStagingToolName ?? toolName,
+  );
 
   CrossWorkAccess? get crossWorkAccess;
   bool get allowCrossWorkMutation;

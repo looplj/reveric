@@ -619,7 +619,10 @@ class _EditorBody extends HookConsumerWidget {
           defaultTitle: defaultTitle,
         );
       } else {
-        id = await service.createItem(
+        final work = localWorkRef(novel.id);
+        final commands = await ref.read(itemCommandsProvider(work).future);
+        id = await commands.createItem(
+          work,
           type: section.typeValue,
           defaultTitle: defaultTitle,
         );

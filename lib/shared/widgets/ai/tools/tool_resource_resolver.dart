@@ -383,7 +383,9 @@ final toolResolvedResourceProvider =
       if (itemTypeByCollection.containsKey(parsed.collection) &&
           idOrName != null) {
         final itemType = itemTypeByCollection[parsed.collection]!;
-        final item = await service.getItemById(idOrName);
+        final work = localWorkRef(params.novelId);
+        final queries = await ref.watch(itemQueriesProvider(work).future);
+        final item = await queries.getItem((work: work, itemId: idOrName));
         if (item != null && item.type == itemType) {
           return AiToolResolvedResource(
             collection: parsed.collection,
@@ -868,7 +870,10 @@ Future<String?> resolveEntityDisplayName(
     case entityTypeSkill:
     case entityTypeItem:
     case entityTypeCreature:
-      return (await service.getItemById(trimmedId))?.title;
+      final work = localWorkRef(novelId);
+      final queries = await ref.watch(itemQueriesProvider(work).future);
+      final item = await queries.getItem((work: work, itemId: trimmedId));
+      return item?.type == entityType ? item?.title : null;
     default:
       return trimmedId;
   }

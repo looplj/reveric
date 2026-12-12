@@ -20,7 +20,8 @@ class EntryEditorSaveController extends ChangeNotifier {
   }) : _draft = initialValues,
        _saved = initialValues;
 
-  Future<void> Function(String title, String content, String category) onSave;
+  Future<void> Function(EntryEditorValues previous, EntryEditorValues draft)
+  onSave;
   EntryEditorValues _draft;
   EntryEditorValues _saved;
   Timer? _timer;
@@ -77,7 +78,7 @@ class EntryEditorSaveController extends ChangeNotifier {
     while (isDirty) {
       final saving = _draft;
       try {
-        await onSave(saving.title, saving.content, saving.category);
+        await onSave(_saved, saving);
         _saved = saving;
         savedAt = DateTime.now();
       } catch (error, stackTrace) {
