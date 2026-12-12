@@ -17,6 +17,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../pages/ai_providers_settings_page.dart';
+import 'sheet.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/ai_provider.dart';
@@ -49,16 +50,9 @@ Future<void> showAiModelEffortSheet(
   String? unsetLabel,
   VoidCallback? onUnset,
 }) {
-  final colors = RevericTheme.colorsOf(context);
-  return showModalBottomSheet<void>(
+  return showMobileSheet<void>(
     context: context,
-    backgroundColor: colors.surface,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(RevericRadius.x2l),
-      ),
-    ),
+    wide: true,
     builder: (sheetContext) => _ModelEffortSheet(
       title: title,
       subtitle: subtitle,
@@ -118,16 +112,9 @@ class _ModelEffortSheetState extends State<_ModelEffortSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
-        ),
-        child: _effortFor == null
-            ? _buildModelList(context, colors)
-            : _buildEffortList(context, colors, _effortFor!),
-      ),
-    );
+    return _effortFor == null
+        ? _buildModelList(context, colors)
+        : _buildEffortList(context, colors, _effortFor!);
   }
 
   // ── 第一级：模型列表 ──────────────────────────────────────────────
@@ -392,6 +379,8 @@ class _SheetHeader extends StatelessWidget {
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: typo.uiSemibold.copyWith(color: colors.textPrimary),
                 ),
                 const SizedBox(height: 1),

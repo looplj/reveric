@@ -9,8 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 abstract final class MobileTab {
   static const novels = 0;
   static const screenplays = 1;
-  static const assistant = 2;
-  static const settings = 3;
+  static const canvases = 2;
+  static const assistant = 3;
+  static const settings = 4;
 }
 
 class _MobileTabIndexNotifier extends Notifier<int> {

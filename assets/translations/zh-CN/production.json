@@ -157,7 +157,6 @@
   "production.import_canvas_created": "已新建画布",
   "production.import_canvas_styles": "已新建画布。{count} 处自定义风格在这台设备上不存在，已改为跟随作品风格。",
   "production.canvas_package_canvas_only": "只有画布作品可以导入或导出",
-  "production.canvas_desktop_only": "请在桌面端打开画布作品",
   "production.add_text_hint": "设定、台词、剧情说明",
   "production.text_ask_hint": "描述想写什么，发送后交给助手完成",
   "production.text_try_write": "自己编写内容",

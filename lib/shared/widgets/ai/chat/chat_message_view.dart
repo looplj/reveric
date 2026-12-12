@@ -585,7 +585,7 @@ class ChatMessageView extends ConsumerWidget {
         PendingAskUser? findLiveRequest() {
           final provider = aiChatRuntimeProvider(activeSessionId);
           // 历史 pending 卡片可能没有运行时；只查询已有实例，避免渲染创建它。
-          if (readOnly || !block.isPending || !ref.exists(provider)) {
+          if (readOnly || !block.isPending || !ref.read(provider.exists)) {
             return null;
           }
           final pending = ref

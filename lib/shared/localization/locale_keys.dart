@@ -568,6 +568,7 @@ abstract final class LocaleKeys {
   static const productionExportMissing = 'screenplay.production.exportMissing';
 
   static const productionTitle = 'screenplay.production.title';
+  static const productionOpenWorkspace = 'screenplay.production.openWorkspace';
   static const productionCanvas = 'screenplay.production.canvas';
   static const productionClips = 'screenplay.production.clips';
   static const productionDeleteNodeConfirm =
@@ -1893,6 +1894,9 @@ abstract final class LocaleKeys {
   static const commentStatusLabel = 'comment.status_label';
   static const commentTitle = 'comment.title';
   static const editingTitle = 'screenplay.editing.title';
+  static const editingMobileTrim = 'screenplay.editing.mobileTrim';
+  static const editingMobileEarlier = 'screenplay.editing.mobileEarlier';
+  static const editingMobileLater = 'screenplay.editing.mobileLater';
   static const editingUndo = 'screenplay.editing.undo';
   static const editingRedo = 'screenplay.editing.redo';
   static const editingSplit = 'screenplay.editing.split';
@@ -6876,7 +6880,6 @@ abstract final class LocaleKeys {
   static const productionImportCanvasStyles = 'production.import_canvas_styles';
   static const productionCanvasPackageCanvasOnly =
       'production.canvas_package_canvas_only';
-  static const productionCanvasDesktopOnly = 'production.canvas_desktop_only';
   static const libraryContentKindCanvas = 'library.content_kind_canvas';
   static const libraryCreateCanvas = 'library.create_canvas';
   static const libraryDefaultCanvasTitle = 'library.default_canvas_title';

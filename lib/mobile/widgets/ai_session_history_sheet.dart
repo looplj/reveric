@@ -64,7 +64,23 @@ Future<AiChatSession?> showAiSessionHistorySheet(
   Future<void> Function(AiChatSession session)? onDelete,
   Future<void> Function(AiChatSession session)? onContinue,
   String? databasePath,
+  bool useMobileSheet = false,
 }) {
+  Widget buildSheet(BuildContext context) => _AiSessionHistorySheet(
+    sessions: sessions,
+    currentSessionId: currentSessionId,
+    mode: mode,
+    modeLabel: modeLabel,
+    onDelete: onDelete,
+    onContinue: onContinue,
+    databasePath: databasePath,
+  );
+  if (useMobileSheet) {
+    return showMobileSheet<AiChatSession>(
+      context: context,
+      builder: buildSheet,
+    );
+  }
   return showModalBottomSheet<AiChatSession>(
     context: context,
     backgroundColor: RevericTheme.colorsOf(context).surface,
@@ -74,17 +90,12 @@ Future<AiChatSession?> showAiSessionHistorySheet(
         top: Radius.circular(RevericRadius.x2l),
       ),
     ),
-    builder: (sheetContext) {
-      return _AiSessionHistorySheet(
-        sessions: sessions,
-        currentSessionId: currentSessionId,
-        mode: mode,
-        modeLabel: modeLabel,
-        onDelete: onDelete,
-        onContinue: onContinue,
-        databasePath: databasePath,
-      );
-    },
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+      ),
+      child: buildSheet(context),
+    ),
   );
 }
 
@@ -149,61 +160,65 @@ class _AiSessionHistorySheet extends HookWidget {
     }
 
     return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-        ),
-        child: Column(
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                RevericSpacing.lg,
-                RevericSpacing.lg,
-                RevericSpacing.lg,
-                RevericSpacing.md,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: colors.surfaceDim,
-                      borderRadius: BorderRadius.circular(RevericRadius.large),
+            if (liveSessions.isEmpty ||
+                constraints.maxHeight >= RevericSizes.touchTargetSize * 4)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  RevericSpacing.lg,
+                  RevericSpacing.lg,
+                  RevericSpacing.lg,
+                  RevericSpacing.md,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceDim,
+                        borderRadius: BorderRadius.circular(
+                          RevericRadius.large,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: RevericIcon(
+                        RevericIcons.history_rounded,
+                        size: 18,
+                        color: colors.textMuted,
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: RevericIcon(
-                      RevericIcons.history_rounded,
-                      size: 18,
-                      color: colors.textMuted,
-                    ),
-                  ),
-                  const SizedBox(width: RevericSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.t(LocaleKeys.aiSessionHistoryTitle),
-                          style: typo.uiSemibold.copyWith(
-                            color: colors.textPrimary,
+                    const SizedBox(width: RevericSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.t(LocaleKeys.aiSessionHistoryTitle),
+                            style: typo.uiSemibold.copyWith(
+                              color: colors.textPrimary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: RevericSpacing.xxs),
-                        Text(
-                          subtitle,
-                          style: typo.uiSmall.copyWith(color: colors.textMuted),
-                        ),
-                      ],
+                          const SizedBox(height: RevericSpacing.xxs),
+                          Text(
+                            subtitle,
+                            style: typo.uiSmall.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             if (liveSessions.isNotEmpty)
               Padding(
+                key: const ValueKey('history-search'),
                 padding: const EdgeInsets.fromLTRB(
                   RevericSpacing.lg,
                   0,

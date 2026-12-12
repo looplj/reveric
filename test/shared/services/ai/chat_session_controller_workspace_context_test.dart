@@ -468,6 +468,39 @@ void main() {
       container.read(aiChatSessionProvider(sessionId).notifier).markLoaded();
     });
 
+    test('独立制片画布进入导演台后定位调度，返回后恢复画布路径', () async {
+      await ScreenplayService(contentDb).createCanvasStructure();
+      await contentDb.screenplayDao.createStaging('stage_canvas', '庭院');
+      final subscription = container.listen(
+        productionSubpageProvider(dbPath),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      final page = container.read(productionSubpageProvider(dbPath).notifier);
+      final client = FakeProviderClient();
+      final agent = FakeAgent.create(client: client);
+      container.read(aiChatRuntimeProvider(sessionId).notifier).agent = agent;
+      final chat = controller(
+        section: NovelWorkspaceSection.storyboard,
+        contentKind: contentKindCanvas,
+      );
+
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().single.content, contains("path='/production/canvas'"));
+      page.set((label: '庭院', stagingId: 'stage_canvas'));
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      await agent.process('调整当前布景').drain<void>();
+      final context = client.capturedStreamRequests.single.messages.lastWhere(
+        (message) => message.content.contains('current_workspace_context'),
+      );
+      expect(context.content, contains("staging_id='stage_canvas'"));
+      expect(context.content, isNot(contains('episode_id=')));
+      page.set(null);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().last.content, contains("path='/production/canvas'"));
+      expect(reminders().last.content, isNot(contains('staging_id=')));
+    });
+
     test('导演台发送真实 staging，切换后更新，关闭后恢复集上下文', () async {
       final initial = await ScreenplayService(
         contentDb,

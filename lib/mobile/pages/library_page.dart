@@ -1,4 +1,4 @@
-// 职责: 移动端小说 / 剧本作品页 — 问候与新建入口固定在顶，本类型的继续写、最近和作品库同屏滚动。
+// 职责: 移动端小说、剧本和画布作品页 — 在同一书架布局中浏览、创建和打开当前类型的作品。
 // 关联文件:
 //   lib/shared/widgets/confirm_dialog.dart
 //   lib/mobile/features/library/filters.dart
@@ -33,6 +33,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/components/reveric_button.dart';
 import '../../shared/components/reveric_icon_button.dart';
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/widgets/quick_start_idea.dart';
@@ -64,12 +65,14 @@ import 'workspace_editor_page.dart';
 import 'library_drafts_page.dart';
 import '../widgets/sheet.dart';
 import '../../shared/widgets/collections/location.dart';
+import '../../shared/widgets/collections/cover.dart';
 import '../../shared/widgets/collections/empty.dart';
 import '../../shared/widgets/collections/work_menu.dart';
 import '../../shared/components/reveric_search_field.dart';
 import '../../shared/logger/app_logger.dart';
 
 final _log = AppLogger.forModule('Library');
+const _canvasCoverAspectRatio = 16 / 10;
 
 void _openCreate(BuildContext context, String contentKind) {
   Navigator.of(context).push(
@@ -114,7 +117,7 @@ class MobileLibraryPage extends HookConsumerWidget {
     this.collectionId,
   });
 
-  /// 本页呈现的作品类型（[contentKindNovel] / [contentKindScreenplay]），小说和剧本各占一个底部 Tab。
+  /// 当前 Tab 呈现的作品类型。
   final String contentKind;
 
   /// 旧的集合路由落到书架并选中该集合。
@@ -135,7 +138,43 @@ class MobileLibraryPage extends HookConsumerWidget {
     final selectedCategory = useState<String?>(null);
     final sortOrder = useState(LibrarySortOrder.updated);
     final isScreenplay = contentKind == contentKindScreenplay;
+    final isCanvas = contentKind == contentKindCanvas;
     final isDeleting = useState(false);
+    final isCreatingCanvas = useState(false);
+
+    Future<void> createCanvas() async {
+      if (isCreatingCanvas.value) {
+        return;
+      }
+      final actions = ref.read(novelCommandsProvider(localSource));
+      final queries = ref.read(novelQueriesProvider(localSource));
+      isCreatingCanvas.value = true;
+      try {
+        final id = await actions.createCanvas(
+          defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
+        );
+        final work = await queries.getWork(localWorkRef(id));
+        if (work == null) {
+          throw StateError('Created canvas is unavailable');
+        }
+        if (context.mounted) {
+          _openEditor(context, work);
+        }
+      } catch (error, stack) {
+        _log.error('Create canvas failed', error: error, stackTrace: stack);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(context.t(LocaleKeys.editorSaveNovelFailed)),
+            ),
+          );
+        }
+      } finally {
+        if (context.mounted) {
+          isCreatingCanvas.value = false;
+        }
+      }
+    }
 
     Future<void> deleteNovel(Novel novel) async {
       if (isDeleting.value) {
@@ -481,11 +520,7 @@ class MobileLibraryPage extends HookConsumerWidget {
           ),
           data: (everything) {
             final allNovels = everything
-                .where(
-                  (n) =>
-                      n.contentKind != contentKindCanvas &&
-                      n.contentKind == contentKind,
-                )
+                .where((n) => n.contentKind == contentKind)
                 .toList();
             // 搜索时收起继续写和最近，结果直接顶到搜索框下面。
             final recent = allNovels.shelfVisible.sortedForShelf(
@@ -504,7 +539,16 @@ class MobileLibraryPage extends HookConsumerWidget {
                       ),
                     );
                   },
-                  onCreate: showCreateSheet,
+                  createLabel: context.t(
+                    isCanvas
+                        ? LocaleKeys.libraryCreateCanvas
+                        : LocaleKeys.commonCreate,
+                  ),
+                  onCreate: isCreatingCanvas.value
+                      ? null
+                      : isCanvas
+                      ? createCanvas
+                      : showCreateSheet,
                 ),
                 Expanded(
                   child: LibraryCollectionRegion(
@@ -531,8 +575,7 @@ class MobileLibraryPage extends HookConsumerWidget {
                           .toList()
                           .sortedForShelf(sortOrder.value);
 
-                      // 封面参考设计稿 3:4（竖版）。按实际格子宽度算出格子总高 =
-                      // 封面高(宽×4/3) + 文字区，避免随屏宽变化导致封面比例漂移。
+                      // 小说和剧本沿用竖版封面，画布沿用桌面的横版比例。
                       const horizontalPadding = RevericSpacing.x3l * 2;
                       const crossAxisSpacing = RevericSpacing.x2l;
                       const infoZone = 78.0; // 标题 + 字数 + 状态 chip + 间距 预留高度
@@ -542,7 +585,11 @@ class MobileLibraryPage extends HookConsumerWidget {
                               horizontalPadding -
                               crossAxisSpacing * (columnCount - 1)) /
                           columnCount;
-                      final gridItemExtent = cellWidth * 4 / 3 + infoZone;
+                      final coverAspectRatio = isCanvas
+                          ? _canvasCoverAspectRatio
+                          : 3 / 4;
+                      final gridItemExtent =
+                          cellWidth / coverAspectRatio + infoZone;
 
                       return CurrentCollectionScope(
                         collection: location.current,
@@ -631,15 +678,35 @@ class MobileLibraryPage extends HookConsumerWidget {
                             else if (filtered.isEmpty)
                               SliverFillRemaining(
                                 hasScrollBody: false,
-                                child: isScreenplay
-                                    ? Center(
-                                        child: Text(
-                                          context.t(
-                                            LocaleKeys.libraryNoScreenplays,
-                                          ),
+                                child: switch (contentKind) {
+                                  contentKindCanvas => Center(
+                                    child: RevericPlaceholder.empty(
+                                      icon: RevericIcons.flow_arrow,
+                                      title: context.t(
+                                        LocaleKeys.libraryCreateCanvas,
+                                      ),
+                                      description: context.t(
+                                        LocaleKeys.homeCreateCanvasCardSubtitle,
+                                      ),
+                                      action: RevericButton.primary(
+                                        label: context.t(
+                                          LocaleKeys.libraryCreateCanvas,
                                         ),
-                                      )
-                                    : _EmptyState(),
+                                        onPressed: isCreatingCanvas.value
+                                            ? null
+                                            : createCanvas,
+                                      ),
+                                    ),
+                                  ),
+                                  contentKindScreenplay => Center(
+                                    child: Text(
+                                      context.t(
+                                        LocaleKeys.libraryNoScreenplays,
+                                      ),
+                                    ),
+                                  ),
+                                  _ => _EmptyState(),
+                                },
                               )
                             else
                               SliverPadding(
@@ -828,12 +895,14 @@ class _Header extends ConsumerWidget {
   const _Header({
     required this.hasDrafts,
     required this.onOpenDrafts,
+    required this.createLabel,
     required this.onCreate,
   });
 
   final bool hasDrafts;
   final VoidCallback onOpenDrafts;
-  final VoidCallback onCreate;
+  final String createLabel;
+  final VoidCallback? onCreate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -884,9 +953,8 @@ class _Header extends ConsumerWidget {
               onPressed: onOpenDrafts,
             ),
           const SizedBox(width: RevericSpacing.xs),
-          // 新建、快速开书和导入都从这里进，弹出底部面板再选。
           IconButton.filled(
-            tooltip: context.t(LocaleKeys.commonCreate),
+            tooltip: createLabel,
             style: IconButton.styleFrom(
               backgroundColor: colors.accent,
               foregroundColor: colors.onAccent,
@@ -914,6 +982,7 @@ class _NovelGridItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final isCanvas = novel.contentKind == contentKindCanvas;
 
     return InkWell(
       onTap: () => _openEditor(context, novel),
@@ -923,12 +992,18 @@ class _NovelGridItem extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // width 撑满，避免无封面降级时 Stack 收缩成文字宽度的窄条。
-          Expanded(
-            child: SizedBox(
-              width: double.infinity,
-              child: MobileNovelCover(novel: novel, fontSize: 16),
+          if (isCanvas)
+            AspectRatio(
+              aspectRatio: _canvasCoverAspectRatio,
+              child: CollectionWorkCover(work: novel),
+            )
+          else
+            Expanded(
+              child: SizedBox(
+                width: double.infinity,
+                child: MobileNovelCover(novel: novel, fontSize: 16),
+              ),
             ),
-          ),
           const SizedBox(height: RevericSpacing.sm),
           Text(
             novel.title,
@@ -946,7 +1021,7 @@ class _NovelGridItem extends StatelessWidget {
                 Expanded(child: MobileScreenplayMetaLabel(novel: novel)),
               ],
             )
-          else
+          else if (!isCanvas)
             Text(
               formatHomeWordCountLabel(context, novel.wordCount),
               style: typo.uiTiny.copyWith(color: colors.textMuted),
@@ -1157,15 +1232,16 @@ void _showNovelActionsSheet({
                       onAdapt();
                     },
                   ),
-                _SheetItem(
-                  icon: RevericIcons.download,
-                  iconColor: colors.textSecondary,
-                  label: sheetContext.t(LocaleKeys.libraryExportNovel),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    showNovelExportSheet(context, novel);
-                  },
-                ),
+                if (!isCanvas)
+                  _SheetItem(
+                    icon: RevericIcons.download,
+                    iconColor: colors.textSecondary,
+                    label: sheetContext.t(LocaleKeys.libraryExportNovel),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      showNovelExportSheet(context, novel);
+                    },
+                  ),
                 ...collectionWorkMenuItems(context, novel, mobile: true).map(
                   (item) => _SheetItem(
                     icon: item.icon!,

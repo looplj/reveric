@@ -1474,11 +1474,17 @@ class _ChapterSurface extends ConsumerWidget {
     final mentioned = _dedupMentions(
       findChapterEntityMatches(bodyController.text, entityCatalog),
     );
+    final viewport = MediaQuery.sizeOf(context);
+    final compact =
+        viewport.width > viewport.height &&
+        viewport.height < RevericSizes.mobileSideSheetViewportHeight;
+    final fieldGap = compact ? RevericSpacing.xs : RevericSpacing.md;
+    final titleStyle = compact ? typo.heading2 : typo.display;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         RevericSpacing.x4l,
-        RevericSpacing.lg,
+        compact ? RevericSpacing.sm : RevericSpacing.lg,
         RevericSpacing.x4l,
         0,
       ),
@@ -1518,21 +1524,21 @@ class _ChapterSurface extends ConsumerWidget {
             onChanged: (_) => onChanged(_ChapterEditField.title),
             maxLines: 1,
             textInputAction: TextInputAction.next,
-            style: typo.display.copyWith(color: colors.textPrimary),
+            style: titleStyle.copyWith(color: colors.textPrimary),
             decoration: InputDecoration(
               isCollapsed: true,
               border: InputBorder.none,
               hintText: context.t(LocaleKeys.mobileEditorChapterTitleHint),
-              hintStyle: typo.display.copyWith(color: colors.textSubtle),
+              hintStyle: titleStyle.copyWith(color: colors.textSubtle),
             ),
           ),
-          const SizedBox(height: RevericSpacing.md),
+          SizedBox(height: fieldGap),
           _ChapterOutlineField(onTap: onOpenOutline),
           if (mentioned.isNotEmpty) ...[
-            const SizedBox(height: RevericSpacing.md),
+            SizedBox(height: fieldGap),
             _MentionedEntitiesRow(mentions: mentioned),
           ],
-          const SizedBox(height: RevericSpacing.md),
+          SizedBox(height: fieldGap),
           Expanded(
             child: _MobileChapterBodyField(
               chapterId: activeChapter.id,

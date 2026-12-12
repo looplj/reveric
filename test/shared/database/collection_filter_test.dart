@@ -62,38 +62,38 @@ void main() {
         CollectionFilter.fromRoot(condition),
         contentKind: 'novel',
       )).map((n) => n.id).toSet();
-  test(
-    'Android excludes canvas from collection queries and desktop includes it',
-    () async {
-      await db.novelDao.create(
-        id: 'canvas',
-        title: 'Canvas',
-        description: '',
+  test('explicit canvas collections work on Android and desktop', () async {
+    await db.novelDao.create(
+      id: 'canvas',
+      title: 'Canvas',
+      description: '',
+      contentKind: 'canvas',
+    );
+    final filter = CollectionFilter.fromRoot(
+      const CollectionCompare('novel.word_count', 'gte', 0),
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    expect(
+      (await db.novelCollectionDao.preview(filter)).map((row) => row.id),
+      isNot(contains('canvas')),
+    );
+    expect(
+      (await db.novelCollectionDao.preview(
+        filter,
         contentKind: 'canvas',
-      );
-      final filter = CollectionFilter.fromRoot(
-        const CollectionCompare('novel.word_count', 'gte', 0),
-      );
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      expect(
-        (await db.novelCollectionDao.preview(filter)).map((row) => row.id),
-        isNot(contains('canvas')),
-      );
-      expect(
-        await db.novelCollectionDao.preview(filter, contentKind: 'canvas'),
-        isEmpty,
-      );
-      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-      expect(
-        (await db.novelCollectionDao.preview(
-          filter,
-          contentKind: 'canvas',
-        )).single.id,
-        'canvas',
-      );
-    },
-  );
+      )).single.id,
+      'canvas',
+    );
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    expect(
+      (await db.novelCollectionDao.preview(
+        filter,
+        contentKind: 'canvas',
+      )).single.id,
+      'canvas',
+    );
+  });
 
   test('case-sensitive literal text and exact JSON array elements', () async {
     expect(

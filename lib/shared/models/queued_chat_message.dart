@@ -6,6 +6,8 @@
 //   lib/shared/models/novel_workspace.dart
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
+import 'package:cross_file/cross_file.dart';
+
 import '../agent/message.dart';
 import 'ai_message_block.dart';
 import 'novel_workspace.dart';
@@ -86,6 +88,7 @@ class PendingChatHandoff {
     required this.content,
     this.autoSend = false,
     this.references = const [],
+    this.files = const [],
     this.initialText,
     this.sourceSessionId,
     this.sourceMode,
@@ -98,6 +101,7 @@ class PendingChatHandoff {
   final String content;
   final bool autoSend;
   final List<AiContextReference> references;
+  final List<XFile> files;
   final String? initialText;
   final String? sourceSessionId;
   final AiSessionMode? sourceMode;

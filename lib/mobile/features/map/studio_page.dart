@@ -630,7 +630,7 @@ void _useStudioToast(
       );
       if (isError && mapId != null) {
         final provider = mapStudioControllerProvider(databasePath, mapId);
-        if (ref.exists(provider)) {
+        if (ref.read(provider.exists)) {
           ref.read(provider.notifier).clearError();
         }
       }

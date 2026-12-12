@@ -189,7 +189,7 @@ void main() {
         tester.element(find.byType(ChatMessageView).first),
       );
       expect(
-        container.exists(aiChatRuntimeProvider('historical_session')),
+        container.read(aiChatRuntimeProvider('historical_session').exists),
         isFalse,
       );
       expect(find.text('Interrupted'), findsOneWidget);

@@ -3,6 +3,7 @@
 //   lib/mobile/pages/library_page.dart
 //   lib/shared/widgets/novel/resume_point.dart
 //   lib/shared/widgets/novel/screenplay_kind_mark.dart
+//   lib/shared/widgets/collections/cover.dart
 //   lib/mobile/widgets/novel_cover.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/home.json
@@ -17,6 +18,7 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/widgets/collections/cover.dart';
 import '../../../shared/widgets/novel/library_shelf_labels.dart';
 import '../../../shared/widgets/novel/resume_point.dart';
 import '../../../shared/widgets/novel/screenplay_kind_mark.dart';
@@ -39,9 +41,7 @@ class MobileResumeCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    if (work.contentKind == contentKindCanvas) {
-      return const SizedBox.shrink();
-    }
+    final isCanvas = work.contentKind == contentKindCanvas;
     final resume = watchWorkResumePoint(context, ref, work);
     final where = resume.where;
     final excerpt = resume.excerpt;
@@ -67,8 +67,10 @@ class MobileResumeCard extends ConsumerWidget {
                   alignment: Alignment.topCenter,
                   child: SizedBox(
                     width: 72,
-                    height: 98,
-                    child: MobileNovelCover(novel: work, fontSize: 13),
+                    height: isCanvas ? 45 : 98,
+                    child: isCanvas
+                        ? CollectionWorkCover(work: work)
+                        : MobileNovelCover(novel: work, fontSize: 13),
                   ),
                 ),
                 const SizedBox(width: RevericSpacing.xl),
@@ -79,7 +81,9 @@ class MobileResumeCard extends ConsumerWidget {
                       Row(
                         children: [
                           RevericIcon(
-                            RevericIcons.schedule_outlined,
+                            isCanvas
+                                ? RevericIcons.flow_arrow
+                                : RevericIcons.schedule_outlined,
                             size: 13,
                             color: colors.accentWarm,
                           ),
@@ -87,13 +91,17 @@ class MobileResumeCard extends ConsumerWidget {
                           Flexible(
                             child: Text(
                               context.t(
-                                LocaleKeys.homeResumeLastWritten,
-                                namedArgs: {
-                                  'time': formatHomeNovelUpdatedAt(
-                                    context,
-                                    work.updatedAt,
-                                  ),
-                                },
+                                isCanvas
+                                    ? LocaleKeys.homeResumeEyebrowCanvas
+                                    : LocaleKeys.homeResumeLastWritten,
+                                namedArgs: isCanvas
+                                    ? null
+                                    : {
+                                        'time': formatHomeNovelUpdatedAt(
+                                          context,
+                                          work.updatedAt,
+                                        ),
+                                      },
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -154,9 +162,13 @@ class MobileResumeCard extends ConsumerWidget {
                       const SizedBox(height: RevericSpacing.md),
                       RevericButton.primary(
                         label: context.t(
-                          LocaleKeys.homeFeaturedContinueWriting,
+                          isCanvas
+                              ? LocaleKeys.homeResumeOpenCanvas
+                              : LocaleKeys.homeFeaturedContinueWriting,
                         ),
-                        icon: RevericIcons.pencil_simple,
+                        icon: isCanvas
+                            ? RevericIcons.flow_arrow
+                            : RevericIcons.pencil_simple,
                         size: RevericButtonSize.compact,
                         onPressed: open,
                       ),
@@ -185,32 +197,33 @@ class MobileRecentStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visible = works
-        .where((work) => work.contentKind != contentKindCanvas)
-        .toList();
+    final isCanvas = works.firstOrNull?.contentKind == contentKindCanvas;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     return SizedBox(
-      height: 146,
+      height: isCanvas ? 116 : 146,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.x3l),
-        itemCount: visible.length,
+        itemCount: works.length,
         separatorBuilder: (_, _) => const SizedBox(width: RevericSpacing.lg),
         itemBuilder: (context, index) {
-          final work = visible[index];
+          final work = works[index];
+          final width = isCanvas ? 112.0 : 76.0;
           return InkWell(
             onTap: () => onOpen(work),
             borderRadius: BorderRadius.circular(RevericRadius.large),
             child: SizedBox(
-              width: 76,
+              width: width,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    width: 76,
-                    height: 102,
-                    child: MobileNovelCover(novel: work, fontSize: 11),
+                    width: width,
+                    height: isCanvas ? 70 : 102,
+                    child: isCanvas
+                        ? CollectionWorkCover(work: work)
+                        : MobileNovelCover(novel: work, fontSize: 11),
                   ),
                   const SizedBox(height: RevericSpacing.xs),
                   Text(

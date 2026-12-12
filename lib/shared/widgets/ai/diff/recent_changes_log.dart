@@ -55,6 +55,7 @@ class RecentChangesLog extends ConsumerStatefulWidget {
     this.showRollbackAll = true,
     this.bounded = true,
     this.enableNavigation = false,
+    this.onNavigate,
   });
 
   final String databasePath;
@@ -63,8 +64,9 @@ class RecentChangesLog extends ConsumerStatefulWidget {
   final bool showRollbackAll;
   final bool bounded;
 
-  /// 仅桌面 host 开启：开启后点击条目跳转到工作区对应资源（写 [workspaceNavigationProvider]）。
+  /// 未提供局部导航回调时，可通过 [workspaceNavigationProvider] 通知工作区。
   final bool enableNavigation;
+  final ValueChanged<WorkspaceNavigationRequest>? onNavigate;
 
   @override
   ConsumerState<RecentChangesLog> createState() => _RecentChangesLogState();
@@ -298,13 +300,13 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
     );
   }
 
-  /// 计算条目点击跳转回调。仅在 [enableNavigation]、resourceType 可映射、且能定位到目标时返回非空。
+  /// 计算可定位条目的点击跳转回调。
   bool get _isMobilePlatform =>
       defaultTargetPlatform == TargetPlatform.iOS ||
       defaultTargetPlatform == TargetPlatform.android;
 
   VoidCallback? _navigationTap(_ResolvedWorkingChange item) {
-    if (!widget.enableNavigation) {
+    if (!widget.enableNavigation && widget.onNavigate == null) {
       return null;
     }
     final change = item.changes.first;
@@ -326,13 +328,15 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
     if (change.resourceType != 'novel' && (itemId == null || itemId.isEmpty)) {
       return null;
     }
-    return () {
-      ref
-          .read(workspaceNavigationProvider.notifier)
-          .request(
-            WorkspaceNavigationRequest(section: section, itemId: itemId),
-          );
-    };
+    final request = WorkspaceNavigationRequest(
+      section: section,
+      itemId: itemId,
+    );
+    if (widget.onNavigate case final navigate?) {
+      return () => navigate(request);
+    }
+    return () =>
+        ref.read(workspaceNavigationProvider.notifier).request(request);
   }
 
   Future<void> _rollbackAll(List<_ResolvedWorkingChange> items) {

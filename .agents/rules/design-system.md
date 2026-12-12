@@ -56,7 +56,14 @@ Container(color: Color(0xFFF5F0E8));
 
 - 互斥选项使用 `RevericSegmentedControl` / `RevericSegment`，不再在 feature 内复制滑块实现。调用方保证选项值唯一且选中值存在；页面导航 tabs 保持独立语义。
 - 通用空态与错误态使用 `RevericPlaceholder.empty` / `.error`，接收本地化文案及可选操作区域。组件只管内部排版；居中、滚动、背景、状态判断、创建和重试逻辑由调用方负责。操作区域使用标准 `RevericButton`。
-- 移动端通用弹层使用 `showMobileSheet` + `MobileSheetScaffold` / `MobileSheetHeader`（`lib/mobile/widgets/sheet.dart`）。有标题头时关闭 handle，无标题菜单显式开启框架 handle；高度上限 0.78、安全区和键盘 inset 只由外壳处理一次。内部内容自持滚动，关闭限制和返回值留在调用方；沉浸阅读的系统栏恢复外壳保持独立。
+- 移动端通用弹层使用 `showMobileSheet` + `MobileSheetScaffold` / `MobileSheetHeader`（`lib/mobile/widgets/sheet.dart`）。有标题头时关闭 handle，无标题菜单显式开启框架 handle；竖屏高度上限为视口的 0.78。安全区和键盘 inset 由外壳处理一次。内部内容自持滚动，关闭限制和返回值留在调用方；沉浸阅读的系统栏恢复外壳保持独立。
+
+### 移动横屏创作工作台
+
+- 独立画布与剧集制片从全屏路由进入。在同一个 `LandscapeScope` 下切换画布、3D 导演台和剪辑，保留系统导航并在离开工作台后恢复方向与系统栏。剧本制作标签保留竖屏入口。
+- 画布铺满工作区，使用共享 `CanvasGlass`、浮动工具簇和缩放控件。返回胶囊为节点工具条保留视口边距。触屏节点长按打开菜单，生成输入和放大文本由宽档左侧弹层承载。
+- `showMobileSheet` 在宽大于高且高度低于 520dp 时改为左侧弹层。标准档宽度为视口的 48%，上限 380dp。宽档宽度为视口的 70%，上限 560dp。内容自持滚动，外壳处理挖孔安全区和键盘顶起。菜单、导演台属性和剪辑素材走标准档，完整输入表单和导出走宽档。
+- `FloatingAiChat` 放在三块内容区域之上，切区和收起保留会话和草稿。矮横屏面板宽度为可用宽度的 52%，上限 420dp。展开时遇到软键盘，由浮层顶起并让出悬浮球空间，外层工作台保留完整视口。收起释放输入焦点。
 
 ## 操作菜单与选择控件
 
@@ -108,7 +115,7 @@ Container(color: Color(0xFFF5F0E8));
 | 应用框架 | `DesktopWindowFrame` + 标题栏 + `AppBackgroundLayer` 全局背景 | 无窗口框架、无全局背景；纯 `Scaffold(backgroundColor: colors.canvas)` |
 | 导航壳 | Rail + Sidebar + `contentSelection` 就地切换主区域 | 底部 `MobileTabBar`（4 tab）+ `IndexedStack` 保活 |
 | 打开页面 | 就地换区 / 内嵌面板 | 全屏 `Navigator.push(MaterialPageRoute)`，drill-down 栈 |
-| 弹出选择 | 锚定 `OverlayPortal` / popover、context menu | `showModalBottomSheet`（顶部圆角 + drag handle + SafeArea） |
+| 弹出选择 | 锚定 `OverlayPortal` / popover、context menu | `showMobileSheet`，竖屏底部弹层，矮横屏左侧弹层 |
 | 顶部栏 | 窗口标题栏 | 列表/编辑页自绘 header（`SafeArea(bottom:false)`）；仅表单页用 Material `AppBar` |
 | 内容布局 | 列表/表格、并排多栏、纵向 section 侧栏 | 2 列封面网格、长文本用分段 `TabBar`、section 用横向 chip strip |
 | 破坏性确认 | dialog | 仍用 `AlertDialog`（确认/删除保留 dialog，动作菜单走 sheet） |

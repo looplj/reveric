@@ -157,7 +157,6 @@
   "production.import_canvas_created": "New canvas created",
   "production.import_canvas_styles": "New canvas created. {count} custom styles aren't on this device and now follow the work style.",
   "production.canvas_package_canvas_only": "Only canvas works can be imported or exported",
-  "production.canvas_desktop_only": "Canvas works are available on desktop",
   "production.add_text_hint": "Settings, dialogue, and plot notes",
   "production.text_ask_hint": "Describe what to write; sending hands it to the assistant",
   "production.text_try_write": "Write it yourself",

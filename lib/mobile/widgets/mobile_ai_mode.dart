@@ -19,6 +19,7 @@ import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/ai_session_mode.dart';
 import '../../shared/models/content_kind.dart';
+import '../../shared/models/novel_workspace.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../features/council/page.dart';
@@ -44,6 +45,7 @@ class MobileAiNovelContext {
     this.currentSeasonId,
     this.currentEpisodeId,
     this.hasMultipleSeasons = false,
+    this.workspaceSection,
   });
 
   final String novelId;
@@ -61,6 +63,7 @@ class MobileAiNovelContext {
   final String? currentSeasonId;
   final String? currentEpisodeId;
   final bool hasMultipleSeasons;
+  final NovelWorkspaceSection? workspaceSection;
 }
 
 class MobileAiModeEntry {
@@ -141,7 +144,7 @@ String? resolveMobileAiModeTargetSessionId({
   return null;
 }
 
-/// 切换到目标模式页；同模式 no-op。默认 [pushReplacement] 避免栈上堆叠多个模式页。
+/// 切换到目标模式页；同模式 no-op。默认替换当前模式页，嵌入聊天以 `replace: false` 保留工作台。
 ///
 /// [seedText] 由 chat 的下一步建议带入，预填圆桌议题 / 小剧场场景；角色扮演的
 /// seed 语义是角色名（入口是「和谁演」而不是「演什么」），由目标页解析成角色卡。
@@ -160,6 +163,7 @@ Future<void> pushReplacementMobileAiModePage(
   bool restoreRemembered = true,
   bool useChatPreferredFallback = true,
   String? seedText,
+  bool replace = true,
 }) async {
   if (currentMode != null && currentMode == mode) {
     return;
@@ -237,9 +241,13 @@ Future<void> pushReplacementMobileAiModePage(
     seedText: seedText,
   );
 
-  Navigator.of(
-    context,
-  ).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
+  final navigator = Navigator.of(context);
+  final route = MaterialPageRoute<void>(builder: (_) => page);
+  if (replace) {
+    navigator.pushReplacement(route);
+  } else {
+    await navigator.push(route);
+  }
 }
 
 Widget _mobileAiModePage({
@@ -258,6 +266,7 @@ Widget _mobileAiModePage({
       currentSeasonId: novel.currentSeasonId,
       currentEpisodeId: novel.currentEpisodeId,
       hasMultipleSeasons: novel.hasMultipleSeasons,
+      workspaceSection: novel.workspaceSection,
       existingSessionId: sessionId,
     ),
     AiSessionMode.council => MobileCouncilPage(

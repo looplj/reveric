@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/mobile/pages/workspace_editor_page.dart
 //   lib/mobile/features/screenplay/script_page.dart
+//   lib/mobile/features/production/canvas_page.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/mobile/pages/novel_chat_page.dart
@@ -39,6 +40,8 @@ import '../../../shared/theme/theme.dart';
 import '../../pages/novel_chat_page.dart';
 import '../../widgets/section_chips.dart';
 import '../../widgets/workspace_header.dart';
+import '../production/workspace_page.dart';
+import 'production_entry.dart';
 import 'shared_content.dart';
 import 'episode_picker_sheet.dart';
 import 'outline_page.dart';
@@ -54,6 +57,7 @@ const mobileScreenplaySectionLabelKeys = <ScreenplayWorkspaceSection, String>{
   ScreenplayWorkspaceSection.characters: LocaleKeys.workspaceCharacters,
   ScreenplayWorkspaceSection.foreshadowings: LocaleKeys.workspaceForeshadowings,
   ScreenplayWorkspaceSection.scenes: LocaleKeys.screenplayScenes,
+  ScreenplayWorkspaceSection.video: LocaleKeys.productionTitle,
   ScreenplayWorkspaceSection.lore: LocaleKeys.workspaceLore,
   ScreenplayWorkspaceSection.outline: LocaleKeys.screenplayOutline,
   ScreenplayWorkspaceSection.compendium: LocaleKeys.workspaceSidebarCompendium,
@@ -182,6 +186,35 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
                 );
               }
 
+              Future<void> openProduction() async {
+                if (episode == null) return;
+                if (!await flush()) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(context.t(LocaleKeys.commonSaveFailed)),
+                      ),
+                    );
+                  }
+                  return;
+                }
+                if (!context.mounted ||
+                    ModalRoute.of(context)?.isCurrent != true ||
+                    ref.read(provider).episodeId != episode.id) {
+                  return;
+                }
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => MobileProductionWorkspacePage.episode(
+                      novel: novel,
+                      episodeId: episode.id,
+                      seasonId: episode.seasonId,
+                      hasMultipleSeasons: seasons.length > 1,
+                    ),
+                  ),
+                );
+              }
+
               final sections = mobileScreenplaySectionLabelKeys.keys.toList(
                 growable: false,
               );
@@ -190,6 +223,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
                 ScreenplayWorkspaceSection.script,
                 ScreenplayWorkspaceSection.outline,
                 ScreenplayWorkspaceSection.scenes,
+                ScreenplayWorkspaceSection.video,
               }.contains(workspace.section);
               final createLabelKey = mobileScreenplayCreateLabelKey(
                 workspace.section,
@@ -264,10 +298,11 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
                     child: _MobileScreenplayContent(
                       novel: novel,
                       screenplayId: screenplay.id,
-                      section: workspace.section,
+                      workspace: workspace,
                       registerFlush: (value) => flushRef.value = value,
                       registerCreate: registerCreate,
                       onOpenAssistant: openAssistant,
+                      onOpenProduction: openProduction,
                     ),
                   ),
                 ],
@@ -284,15 +319,16 @@ class _MobileScreenplayContent extends StatelessWidget {
   const _MobileScreenplayContent({
     required this.novel,
     required this.screenplayId,
-    required this.section,
+    required this.workspace,
     required this.registerFlush,
     required this.registerCreate,
     required this.onOpenAssistant,
+    required this.onOpenProduction,
   });
 
   final Novel novel;
   final String screenplayId;
-  final ScreenplayWorkspaceSection section;
+  final ScreenplayWorkspaceState workspace;
   final ValueChanged<Future<void> Function()?> registerFlush;
   final void Function(
     ScreenplayWorkspaceSection section,
@@ -300,9 +336,11 @@ class _MobileScreenplayContent extends StatelessWidget {
   )
   registerCreate;
   final VoidCallback onOpenAssistant;
+  final VoidCallback onOpenProduction;
 
   @override
   Widget build(BuildContext context) {
+    final section = workspace.section;
     return switch (section) {
       ScreenplayWorkspaceSection.overview => MobileScreenplayOverview(
         novel: novel,
@@ -320,6 +358,17 @@ class _MobileScreenplayContent extends StatelessWidget {
       ScreenplayWorkspaceSection.scenes => MobileScreenplayScenesPage(
         novel: novel,
       ),
+      ScreenplayWorkspaceSection.video => switch (workspace.episodeId) {
+        final episodeId? => MobileEpisodeProductionEntry(
+          databasePath: novel.contentDatabasePath!,
+          episodeId: episodeId,
+          onOpen: onOpenProduction,
+        ),
+        null when !workspace.isHydrated => const Center(
+          child: CircularProgressIndicator(),
+        ),
+        null => Center(child: Text(context.t(LocaleKeys.storyboardNoEpisode))),
+      },
       ScreenplayWorkspaceSection.foreshadowings ||
       ScreenplayWorkspaceSection.characters ||
       ScreenplayWorkspaceSection.lore ||

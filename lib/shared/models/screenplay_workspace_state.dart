@@ -16,6 +16,7 @@ enum ScreenplayWorkspaceSection {
   materials,
   entity_graph,
   story_progress,
+  video,
 }
 
 class ScreenplayWorkspaceState {

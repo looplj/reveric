@@ -1,7 +1,9 @@
-// 职责: 验证小说 / 剧本作品页各自独立（作品、继续写、草稿、新建入口），以及剧本的筛选、统计、导出和工作台入口。
+// 职责: 验证移动端独立书架、画布操作及分集剪辑入口。
 // 关联文件:
+//   lib/mobile/app.dart
 //   lib/mobile/pages/library_page.dart
 //   lib/mobile/features/screenplay/library_meta.dart
+//   lib/mobile/features/editing/page.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -17,6 +19,8 @@ import 'package:reveric/shared/database/novel_content_database.dart'
     show NovelContentDatabase;
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
+import 'package:reveric/mobile/app.dart';
+import 'package:reveric/mobile/features/production/canvas_page.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/features/screenplay/library_meta.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -28,14 +32,30 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/pages/library_page.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/mobile/pages/novel_create_page.dart';
+import 'package:reveric/mobile/widgets/section_chips.dart';
+import 'package:reveric/mobile/widgets/tab_bar.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
+import 'package:reveric/shared/models/editing/document.dart';
+import 'package:reveric/shared/widgets/editing/clip.dart';
+import 'package:reveric/shared/widgets/editing/region.dart';
+import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
+import 'package:reveric/shared/widgets/production/node_bar.dart';
+import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/library_service.dart';
+import 'package:reveric/shared/services/production/media_service.dart';
+import 'package:reveric/shared/services/storyboard/service.dart';
+import 'package:reveric/shared/widgets/production/editing_node.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/initialization/collection_seeds.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
+import 'package:reveric/shared/widgets/guide/trigger.dart';
+import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
@@ -56,29 +76,214 @@ void main() {
       }
     }
   });
-  setUp(() => rootBundle.clear());
+  const systemUi = MethodChannel('reveric/system_ui');
+  setUp(() {
+    rootBundle.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(systemUi, (_) async => null);
+  });
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(systemUi, null);
+  });
 
-  testWidgets('canvas direct mobile route never enters a novel editor', (
+  testWidgets('mobile canvas route saves a text node in the shared canvas', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(800, 380);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    addTearDown(app.close);
+    addTearDown(db.close);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    final temporary = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('mobile-canvas-'),
+    );
+    messenger.setMockMethodCallHandler(
+      pathProvider,
+      (_) async => temporary!.path,
+    );
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(pathProvider, null);
+      await temporary!.delete(recursive: true);
+    });
+    await tester.runAsync(() => RevericPaths.initialize());
+    const path = 'memory:mobile_canvas';
+    final work = _novel(
+      id: 'canvas',
+      title: 'Phone canvas',
+      kind: contentKindCanvas,
+      path: path,
+    );
+    await app.into(app.novels).insert(work.toCompanion(true));
+    await ScreenplayService(db).createCanvasStructure();
     await tester.pumpWidget(
-      _wrap(
-        MobileWorkspaceEditorPage(
-          novel: _novel(
-            id: 'canvas',
-            title: 'Hidden canvas',
-            kind: contentKindCanvas,
-          ),
-        ),
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(app),
+          novelContentDatabaseProvider(path).overrideWithValue(db),
+        ],
+        child: _wrap(MobileWorkspaceEditorPage(novel: work)),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Canvas works are available on desktop'), findsOneWidget);
+    expect(find.byType(MobileProductionCanvasPage), findsOneWidget);
+    await tester.tap(find.byTooltip('Add node'));
+    await tester.pumpAndSettle();
+    final addText = find.widgetWithText(ListTile, 'Text');
+    final sheet = find.byKey(const ValueKey('mobile-side-sheet'));
+    final menu = find.descendant(of: sheet, matching: find.byType(Scrollable));
+    await tester.scrollUntilVisible(addText, 160, scrollable: menu);
+    await tester.pumpAndSettle();
+    await tester.tap(addText);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ProductionNodeBar),
+        matching: find.text('View'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester
+            .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+            .controller
+            .text =
+        'Start with a wide view.';
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    final node = await db.select(db.canvasNodes).getSingle();
+    expect(node.content, 'Start with a wide view.');
+    expect(find.byType(flow.NodeFlowEditor<String, String>), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Add node'));
+    await tester.pumpAndSettle();
+    final addEditing = find.widgetWithText(ListTile, 'Editing');
+    await tester.scrollUntilVisible(addEditing, 160, scrollable: menu);
+    await tester.pumpAndSettle();
+    await tester.tap(addEditing);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditingRegion), findsOneWidget);
+    final editing = await db.select(db.videoEditings).getSingle();
+    expect(editing.document.clips, isEmpty);
     expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
-  testWidgets('each page shelves only its own kind and opens screenplay '
-      'workspaces', (tester) async {
+  testWidgets('mobile episode opens a saved timeline and persists a split', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    addTearDown(app.close);
+    addTearDown(db.close);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    final temporary = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('mobile-editing-'),
+    ))!;
+    messenger.setMockMethodCallHandler(
+      pathProvider,
+      (_) async => temporary.path,
+    );
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(pathProvider, null);
+      await temporary.delete(recursive: true);
+    });
+    await tester.runAsync(() => RevericPaths.initialize());
+
+    const path = 'memory:mobile_editing';
+    final work = _novel(
+      id: 'screenplay',
+      title: 'Phone screenplay',
+      kind: contentKindScreenplay,
+      path: path,
+    );
+    await app.into(app.novels).insert(work.toCompanion(true));
+    final episode = await ScreenplayService(db).createInitialStructure();
+    final service = ProductionCanvasService(
+      StoryboardService(db),
+      MediaLibraryService(app, MediaService(FfmpegRunner()), temporary),
+      work.id,
+    );
+    final canvas = await service.ensureCanvas(episode.episodeId);
+    final node = await service.addEditing(canvas.id, title: 'Opening sequence');
+    final current = await service.requireEditingNode(node.id);
+    await db.editingDao.save(
+      current.id,
+      expectedRevision: current.revision,
+      document: current.document.copyWith(
+        clips: [
+          const EditingClip(
+            id: 'opening-card',
+            trackId: 'T1',
+            name: 'Opening card',
+            startFrame: 0,
+            durationFrames: 48,
+            content: EditingTextContent(text: 'A cold open'),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(app),
+          novelContentDatabaseProvider(path).overrideWithValue(db),
+        ],
+        child: _wrap(MobileScreenplayEditorPage(novel: work)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tabs = find.byType(MobileSectionChips);
+    final videoTab = find.descendant(of: tabs, matching: find.text('Video'));
+    await tester.scrollUntilVisible(
+      videoTab,
+      160,
+      scrollable: find.descendant(of: tabs, matching: find.byType(Scrollable)),
+    );
+    await tester.tap(videoTab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open Production Canvas'));
+    tester.view.physicalSize = const Size(800, 380);
+    await tester.pumpAndSettle();
+    final project = find.byType(ProductionEditingNode);
+    await tester.tap(project);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(project);
+    await tester.pumpAndSettle();
+    final clip = find.byKey(const ValueKey('opening-card'));
+    await tester.ensureVisible(clip);
+    await tester.tap(clip);
+    final ruler = find.byKey(const ValueKey('editing-timeline-ruler'));
+    final framePx = tester.widget<EditingTimelineClip>(clip).framePx;
+    await tester.ensureVisible(ruler);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(ruler) + Offset(framePx * 24, 17));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Split'));
+    await tester.pumpAndSettle();
+    final saved = await db.select(db.videoEditings).getSingle();
+    expect(saved.id, current.id);
+    expect(saved.document.clips.map((clip) => clip.durationFrames), [24, 24]);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('work tabs show only their own kind and open workspaces', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(320, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -101,7 +306,7 @@ void main() {
     final novel = _novel(tags: ['Novel tag']);
     final canvas = _novel(
       id: 'canvas',
-      title: 'Hidden canvas',
+      title: 'Canvas example',
       kind: contentKindCanvas,
     );
     // 书架按集合取作品，集合结果来自数据库，作品和默认集合都得真的落库。
@@ -124,32 +329,40 @@ void main() {
           novelsProvider(
             localSource,
           ).overrideWith((ref) => Stream.value([novel, script, canvas])),
+          guideTourAutoTriggerProvider.overrideWithValue(false),
         ],
-        child: _wrap(const MobileLibraryPage(contentKind: contentKindNovel)),
+        child: _wrap(const MobileApp()),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Hidden canvas'), findsNothing);
+    expect(_inGrid('Canvas example'), findsNothing);
     // 小说页里没有剧本。
     expect(_inGrid('Compact test novel'), findsWidgets);
     expect(find.byType(MobileScreenplayMetaLabel), findsNothing);
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(appDb),
-          novelContentDatabaseProvider(path).overrideWithValue(contentDb),
-          novelsProvider(
-            localSource,
-          ).overrideWith((ref) => Stream.value([novel, script, canvas])),
-        ],
-        child: _wrap(
-          const MobileLibraryPage(contentKind: contentKindScreenplay),
-        ),
-      ),
+    Finder tab(String label) => find.descendant(
+      of: find.byType(MobileTabBar),
+      matching: find.text(label),
     );
+
+    await tester.tap(tab('Canvas'));
     await tester.pumpAndSettle();
-    expect(find.text('Compact test novel'), findsNothing);
+    expect(_inGrid('Canvas example'), findsOneWidget);
+    expect(_inGrid('Compact test novel'), findsNothing);
+    expect(_inGrid('Screenplay example'), findsNothing);
+    expect(find.byTooltip('New canvas'), findsOneWidget);
+    await tester.tap(_inGrid('Canvas example'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileProductionCanvasPage), findsOneWidget);
+    expect(find.byType(MobileTabBar), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(_inGrid('Canvas example'), findsOneWidget);
+
+    await tester.tap(tab('Screenplays'));
+    await tester.pumpAndSettle();
+    expect(_inGrid('Compact test novel'), findsNothing);
+    expect(_inGrid('Canvas example'), findsNothing);
     expect(find.byType(MobileScreenplayMetaLabel), findsOneWidget);
     expect(find.text('1 eps · 1 scenes'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'absent');

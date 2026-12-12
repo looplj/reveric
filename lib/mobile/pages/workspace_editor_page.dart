@@ -5,9 +5,7 @@
 //   lib/shared/models/content_kind.dart
 //   lib/shared/database/app_database.dart
 //   lib/mobile/pages/novel_chat_page.dart
-//   lib/shared/localization/locale_keys.dart
-//   assets/translations/en/production.json
-//   assets/translations/zh-CN/production.json
+//   lib/mobile/features/production/canvas_page.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 
@@ -20,8 +18,7 @@ import '../../shared/models/queued_chat_message.dart';
 import '../features/screenplay/editor_page.dart';
 import 'novel_editor_page.dart';
 import 'novel_chat_page.dart';
-import '../../shared/localization/app_localization.dart';
-import '../../shared/localization/locale_keys.dart';
+import '../features/production/canvas_page.dart';
 
 class MobileWorkspaceEditorPage extends HookWidget {
   const MobileWorkspaceEditorPage({
@@ -44,12 +41,14 @@ class MobileWorkspaceEditorPage extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final isScreenplay = novel.contentKind == contentKindScreenplay;
+    final isCanvas = novel.contentKind == contentKindCanvas;
     final path = novel.contentDatabasePath;
     final kickoffPrompt = initialChatKickoffPrompt?.trim();
     final hasKickoff = kickoffPrompt != null && kickoffPrompt.isNotEmpty;
     final shouldOpenChat =
-        initialChatHandoff != null ||
-        (isScreenplay && (openChatOnEntry || hasKickoff));
+        !isCanvas &&
+        (initialChatHandoff != null ||
+            (isScreenplay && (openChatOnEntry || hasKickoff)));
     useEffect(() {
       if (!shouldOpenChat || path == null || path.isEmpty) {
         return null;
@@ -80,13 +79,19 @@ class MobileWorkspaceEditorPage extends HookWidget {
       return null;
     }, [novel.id, path, shouldOpenChat, kickoffPrompt, initialChatHandoff]);
 
-    if (novel.contentKind == contentKindCanvas) {
-      return Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: Text(context.t(LocaleKeys.productionCanvasDesktopOnly)),
-          ),
-        ),
+    if (isCanvas) {
+      return MobileProductionCanvasPage(
+        novel: novel,
+        openChatOnEntry: openChatOnEntry,
+        initialChatHandoff:
+            initialChatHandoff ??
+            (hasKickoff
+                ? PendingChatHandoff(
+                    label: initialChatKickoffTitle ?? '',
+                    content: kickoffPrompt,
+                    initialText: kickoffPrompt,
+                  )
+                : null),
       );
     }
     if (isScreenplay) {

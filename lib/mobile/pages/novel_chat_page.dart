@@ -72,6 +72,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/widgets/novel_open_boundary.dart';
 import '../../shared/agent/agent.dart';
+import '../../shared/components/reveric_icon_button.dart';
 import '../../shared/components/reveric_search_field.dart';
 import '../../shared/components/reveric_surfaces.dart';
 import '../../shared/database/app_database.dart' show AiChatSession, Novel;
@@ -96,10 +97,12 @@ import '../../shared/providers/ai_providers.dart' hide AiChatSession;
 import '../../shared/providers/chat_continue_offer_provider.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/production_view.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/providers/subagent_providers.dart';
 import '../../shared/providers/prompt_template_provider.dart';
 import '../../shared/services/ai/chat_session_controller.dart';
+import '../../shared/services/ai/chat_attachments.dart';
 import '../../shared/services/ai/handoff_service.dart';
 import 'workspace_editor_page.dart';
 import '../../shared/widgets/ai/chat/chat_message_parts.dart';
@@ -139,6 +142,7 @@ import '../features/cover_studio/studio_page.dart';
 import '../features/map/draft_navigation.dart';
 import '../features/map/studio_page.dart';
 import '../widgets/ai_session_history_sheet.dart';
+import '../widgets/sheet.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_image_actions.dart';
 import '../widgets/model_effort_sheet.dart';
@@ -216,8 +220,27 @@ void _syncMobilePersistedContextState(
 
 /// 作品内聊天页：从编辑器「AI 助手」进入。新会话先使用临时 session ID，
 /// 首次发送时由 [ChatSessionController] 物化并切换为持久化会话。
-class MobileNovelChatPage extends HookConsumerWidget {
+class MobileNovelChatPage extends MobileNovelChatPanel {
   const MobileNovelChatPage({
+    super.key,
+    required super.novelId,
+    required super.databasePath,
+    super.chapterId,
+    super.chapterTitle,
+    super.chapterNumber,
+    super.handoff,
+    super.existingSessionId,
+    super.currentSeasonId,
+    super.currentEpisodeId,
+    super.hasMultipleSeasons,
+    super.returnMapDraftTarget,
+    super.workspaceSection,
+  });
+}
+
+/// 共用作品聊天正文；传入 [onCollapse] 时挂在工作台内并保留当前路由。
+class MobileNovelChatPanel extends HookConsumerWidget {
+  const MobileNovelChatPanel({
     super.key,
     required this.novelId,
     required this.databasePath,
@@ -230,10 +253,18 @@ class MobileNovelChatPage extends HookConsumerWidget {
     this.currentEpisodeId,
     this.hasMultipleSeasons = false,
     this.returnMapDraftTarget = false,
+    this.onCollapse,
+    this.onSessionIdChanged,
+    this.visible = true,
+    this.workspaceSection,
   });
 
   final String novelId;
   final String databasePath;
+  final VoidCallback? onCollapse;
+  final ValueChanged<String>? onSessionIdChanged;
+  final bool visible;
+  final NovelWorkspaceSection? workspaceSection;
 
   /// 从地图工作台「让 Agent 设计」进入时为 true：Agent 提交制图草案、这一轮说完后
   /// 关掉本页，把草案所属地点 id 作为返回值交回工作台；否则在本页之上打开那张地图。
@@ -291,24 +322,27 @@ class MobileNovelChatPage extends HookConsumerWidget {
   }
 
   Widget _buildWorkLoadingState(BuildContext context, {String? message}) {
-    return Scaffold(
-      backgroundColor: RevericTheme.colorsOf(context).canvas,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (message == null)
-              const CircularProgressIndicator()
-            else
-              Text(message),
-            TextButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              child: Text(context.t(LocaleKeys.commonCancel)),
-            ),
-          ],
-        ),
+    final body = Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (message == null)
+            const CircularProgressIndicator()
+          else
+            Text(message),
+          TextButton(
+            onPressed: onCollapse ?? () => Navigator.of(context).maybePop(),
+            child: Text(context.t(LocaleKeys.commonCancel)),
+          ),
+        ],
       ),
     );
+    return onCollapse != null
+        ? body
+        : Scaffold(
+            backgroundColor: RevericTheme.colorsOf(context).canvas,
+            body: body,
+          );
   }
 
   Widget _buildContent(BuildContext context, WidgetRef ref, Novel novel) {
@@ -317,6 +351,12 @@ class MobileNovelChatPage extends HookConsumerWidget {
       [novelId, existingSessionId],
     );
     final sessionId = useState(initialSessionId);
+    final history = useState(existingSessionId != null);
+    final bodyGeneration = useState(0);
+    final localHandoff = useState<PendingChatHandoff?>(null);
+    final ignoredHandoff = useRef<PendingChatHandoff?>(null);
+    final sessionChanged = useRef(onSessionIdChanged)
+      ..value = onSessionIdChanged;
     final sessionProcessing = ref.watch(
       aiSessionProcessingProvider(
         mode: AiSessionMode.chat,
@@ -335,20 +375,16 @@ class MobileNovelChatPage extends HookConsumerWidget {
       ),
     );
 
-    // 「最近改动」点击条目 → 关闭 sheet 并 push 对应 id 化编辑页（返回即回到本聊天页）。
-    ref.listen(workspaceNavigationProvider, (previous, next) {
-      if (next == null) {
-        return;
-      }
-      ref.read(workspaceNavigationProvider.notifier).clear();
-      // Agent 提交制图草案会发一条 maps 导航，指向草案所属地点；
-      // 草案在那张地图的制图师抽屉里审阅，跳转等这一轮结束（useMapDraftNavigation）。
-      if (next.section == NovelWorkspaceSection.maps) {
+    if (onCollapse == null) {
+      // 独立页处理 Agent 提交的制图草案，等本轮结束后再跳到制图工作台。
+      ref.listen(workspaceNavigationProvider, (previous, next) {
+        if (next == null || next.section != NovelWorkspaceSection.maps) {
+          return;
+        }
+        ref.read(workspaceNavigationProvider.notifier).clear();
         pendingMapTarget.value = next.itemId;
-        return;
-      }
-      _openWorkspaceResource(context, ref, databasePath, novelId, next);
-    });
+      });
+    }
 
     useEffect(
       () {
@@ -368,6 +404,11 @@ class MobileNovelChatPage extends HookConsumerWidget {
                   hasMultipleSeasons: hasMultipleSeasons,
                   chapterId: chapterId,
                   chapterTitle: chapterTitle,
+                  workspaceType: workspaceSection == null
+                      ? null
+                      : ChatPromptBuilder(
+                          workspaceSection: workspaceSection,
+                        ).workspaceTypeLabel(),
                 ).withWork(novel),
               );
         });
@@ -381,10 +422,19 @@ class MobileNovelChatPage extends HookConsumerWidget {
         hasMultipleSeasons,
         chapterId,
         chapterTitle,
+        workspaceSection,
       ],
     );
 
     final id = sessionId.value;
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && sessionId.value == id) {
+          sessionChanged.value?.call(id);
+        }
+      });
+      return null;
+    }, [id]);
     final novelContext = MobileAiNovelContext(
       novelId: novel.id,
       novelName: novel.title,
@@ -398,14 +448,29 @@ class MobileNovelChatPage extends HookConsumerWidget {
       currentSeasonId: currentSeasonId,
       currentEpisodeId: currentEpisodeId,
       hasMultipleSeasons: hasMultipleSeasons,
+      workspaceSection: workspaceSection,
     );
+    void switchEmbeddedSession(String? existing, PendingChatHandoff? draft) {
+      history.value = existing != null;
+      ignoredHandoff.value = handoff;
+      localHandoff.value = draft;
+      bodyGeneration.value++;
+      sessionId.value =
+          existing ?? '__new__${buildRandomId('mobile_chat_draft')}';
+    }
+
     return _MobileNovelChatBody(
+      key: ValueKey(bodyGeneration.value),
       sessionId: id,
       novel: novel,
       novelContext: novelContext,
-      handoff: handoff,
-      loadFromHistory: existingSessionId != null,
-
+      handoff: identical(ignoredHandoff.value, handoff)
+          ? localHandoff.value
+          : handoff,
+      loadFromHistory: history.value,
+      onCollapse: onCollapse,
+      visible: visible,
+      switchEmbeddedSession: onCollapse == null ? null : switchEmbeddedSession,
       onSessionIdChanged: (nextSessionId) {
         sessionId.value = nextSessionId;
       },
@@ -415,12 +480,16 @@ class MobileNovelChatPage extends HookConsumerWidget {
 
 class _MobileNovelChatBody extends HookConsumerWidget {
   const _MobileNovelChatBody({
+    super.key,
     required this.sessionId,
     required this.novel,
     required this.novelContext,
     required this.handoff,
     required this.loadFromHistory,
     required this.onSessionIdChanged,
+    required this.onCollapse,
+    required this.visible,
+    required this.switchEmbeddedSession,
   });
 
   final String sessionId;
@@ -428,6 +497,14 @@ class _MobileNovelChatBody extends HookConsumerWidget {
   final MobileAiNovelContext novelContext;
   final PendingChatHandoff? handoff;
   final ValueChanged<String> onSessionIdChanged;
+  final VoidCallback? onCollapse;
+  final bool visible;
+  final void Function(String? existingSessionId, PendingChatHandoff? handoff)?
+  switchEmbeddedSession;
+  bool get embedded => onCollapse != null;
+  bool get compact =>
+      embedded ||
+      novelContext.workspaceSection == NovelWorkspaceSection.storyboard;
 
   /// 从「助手」历史列表进入：需从持久化加载该会话历史消息注入 provider。
   final bool loadFromHistory;
@@ -444,6 +521,24 @@ class _MobileNovelChatBody extends HookConsumerWidget {
   String? get currentSeasonId => novelContext.currentSeasonId;
   String? get currentEpisodeId => novelContext.currentEpisodeId;
   bool get hasMultipleSeasons => novelContext.hasMultipleSeasons;
+
+  void _openChatSession(BuildContext context, String? sessionId) {
+    if (switchEmbeddedSession case final switchSession?) {
+      switchSession(sessionId, null);
+      return;
+    }
+    unawaited(
+      pushReplacementMobileAiModePage(
+        context,
+        mode: AiSessionMode.chat,
+        novel: novelContext,
+        existingSessionId: sessionId,
+        rememberCurrent: false,
+        restoreRemembered: false,
+        useChatPreferredFallback: false,
+      ),
+    );
+  }
 
   /// 把当前会话截止到（含）[cutAtSourceId] 这条消息分叉为一条新 chat session，
   /// 并替换当前页打开它。失败时弹 snackbar，不透出底层异常。
@@ -476,17 +571,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       ref
           .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
           .remember(AiSessionMode.chat, forkedId);
-      unawaited(
-        pushReplacementMobileAiModePage(
-          context,
-          mode: AiSessionMode.chat,
-          novel: novelContext,
-          existingSessionId: forkedId,
-          rememberCurrent: false,
-          restoreRemembered: false,
-          useChatPreferredFallback: false,
-        ),
-      );
+      _openChatSession(context, forkedId);
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -507,7 +592,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
 
     // 前台会话追踪：让处理中徽章/通知在本页显示期间归属当前 chat 会话。
     useEffect(() {
-      if (sessionId.isEmpty) {
+      if (sessionId.isEmpty || !visible) {
         return null;
       }
       final tracker = ref.read(aiModeProcessingTrackerProvider.notifier);
@@ -523,7 +608,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           foreground: false,
         );
       };
-    }, [sessionId]);
+    }, [sessionId, visible]);
 
     final isSessionProcessing = ref.watch(
       aiSessionProcessingProvider(
@@ -571,7 +656,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       ),
       [attachedReferences, pendingHandoff, queuedMessage],
     );
-    final consumedIncomingHandoff = useRef(false);
+    final consumedIncomingHandoff = useRef<PendingChatHandoff?>(null);
     final pendingAutoSend = useState(false);
 
     // 页面卸载时：若普通排队尚未 stage 且 agent 仍在跑，提升为下一轮（与桌面面板卸载一致）。
@@ -592,19 +677,47 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     // 进入时若带 handoff，seed 引用/composer/pendingHandoff；autoSend 等会话就绪后触发。
     useEffect(() {
       final incoming = handoff;
-      if (incoming == null || consumedIncomingHandoff.value) {
+      if (incoming == null ||
+          identical(consumedIncomingHandoff.value, incoming)) {
         return null;
       }
-      consumedIncomingHandoff.value = true;
+      consumedIncomingHandoff.value = incoming;
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) {
+        if (!context.mounted ||
+            !identical(consumedIncomingHandoff.value, incoming)) {
           return;
+        }
+        if (embedded &&
+            !incoming.autoSend &&
+            incoming.content.isEmpty &&
+            incoming.initialText == null &&
+            incoming.files.isEmpty &&
+            incoming.references.isNotEmpty) {
+          attachedReferences.value = {
+            ...attachedReferences.value,
+            ...incoming.references,
+          }.toList();
+          composerFocusNode.requestFocus();
+          return;
+        }
+        if (onCollapse != null &&
+            (loadFromHistory ||
+                ref.read(aiChatSessionProvider(sessionId)).isLoaded) &&
+            incoming.providerId != null &&
+            incoming.model != null) {
+          pendingModelSelection.value = PendingChatModelSelection(
+            providerId: incoming.providerId!,
+            model: incoming.model!,
+            reasoningEffort: incoming.reasoningEffort,
+          );
         }
         if (incoming.references.isNotEmpty) {
           attachedReferences.value = incoming.references;
         }
-        if (incoming.references.isNotEmpty || incoming.initialText != null) {
+        if (incoming.references.isNotEmpty ||
+            incoming.files.isNotEmpty ||
+            incoming.initialText != null) {
           final handoffBody = incoming.content.trim();
           final seededComposer = incoming.initialText?.trim() ?? '';
           final composerAlreadyHasHandoffBody =
@@ -617,7 +730,13 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           } else {
             pendingHandoff.value = null;
           }
-          final initialText = incoming.initialText ?? '';
+          final attachments = incoming.files
+              .map(
+                (file) =>
+                    composerController.register(ChatDraftAttachment(file)),
+              )
+              .join();
+          final initialText = '$attachments${incoming.initialText ?? ''}';
           writeControllerTextAfterComposing(
             composerController,
             (_) => initialText,
@@ -634,7 +753,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         }
       });
       return null;
-    }, [sessionId]);
+    }, [sessionId, handoff]);
 
     // 会话落库接线（移动端无桌面 panel 的元数据/消息落库监听）：
     // 1) 准备内存态会话：从历史进入时拉取持久化消息注入 provider（可继续对话）；
@@ -746,7 +865,10 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     // Slash 建议：输入 / 时匹配的 subagent + skill 条目。
     final slashMatches = useState<List<SlashEntry>>(const []);
 
-    final promptBuilder = useMemoized(ChatPromptBuilder.new);
+    final promptBuilder = useMemoized(
+      () => ChatPromptBuilder(workspaceSection: novelContext.workspaceSection),
+      [novelContext.workspaceSection],
+    );
     final aiPromptService = ref.read(aiPromptServiceProvider);
     final mergedSubAgents = ref.watch(mergedSubAgentsProvider);
     final availableSubAgents = mergedSubAgents
@@ -855,7 +977,10 @@ class _MobileNovelChatBody extends HookConsumerWidget {
             .copyWith(
               chapterId: chapterId,
               chapterTitle: chapterTitle,
-              workspaceTitle: chapterTitle,
+              workspaceTitle: chapterTitle ?? (embedded ? novelName : null),
+              workspaceType: novelContext.workspaceSection == null
+                  ? null
+                  : promptBuilder.workspaceTypeLabel(),
               workspaceContent: promptBuilder.buildWorkspaceSeedContent(),
               username: settings?.username ?? '',
               userRules: agentRules.formatForPrompt(),
@@ -895,16 +1020,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       ref
           .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
           .clear(AiSessionMode.chat);
-      unawaited(
-        pushReplacementMobileAiModePage(
-          context,
-          mode: AiSessionMode.chat,
-          novel: novelContext,
-          rememberCurrent: false,
-          restoreRemembered: false,
-          useChatPreferredFallback: false,
-        ),
-      );
+      _openChatSession(context, null);
     }
 
     Future<void> continueSession(String sourceId) async {
@@ -956,12 +1072,17 @@ class _MobileNovelChatBody extends HookConsumerWidget {
                 sessionReasoningEffort,
           ),
         );
+        if (switchEmbeddedSession case final switchSession?) {
+          switchSession(null, draft);
+          return;
+        }
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => MobileNovelChatPage(
               novelId: novelId,
               databasePath: databasePath,
               handoff: draft,
+              workspaceSection: novelContext.workspaceSection,
               chapterId: chapterId,
               chapterTitle: chapterTitle,
               chapterNumber: chapterNumber,
@@ -1021,6 +1142,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         await pushReplacementMobileAiModePage(
           context,
           mode: sourceMode,
+          replace: !embedded,
           novel: novelContext,
           existingSessionId: sourceId,
           rememberCurrent: false,
@@ -1040,6 +1162,26 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       );
     }
 
+    final pending = pendingModelSelection.value;
+    final displayedModelId = pending == null
+        ? resolvedModelId
+        : '${pending.providerId}::${pending.model}';
+    final displayedEffort = pending == null
+        ? sessionReasoningEffort
+        : pending.reasoningEffort;
+
+    Future<void> chooseModel() async {
+      final selection = await _showModelSelector(
+        context,
+        availableModels,
+        displayedModelId,
+        displayedEffort,
+      );
+      if (context.mounted && selection != null) {
+        pendingModelSelection.value = selection;
+      }
+    }
+
     // 共享发送编排：移动端与桌面共用同一份 ChatSessionController。新会话首轮发送
     // 会把临时 id 物化为真实会话；日期、剧本季集上下文由共享发送链路投递。
     // 引用接力仅创建草稿，首次发送由共享控制器落库。
@@ -1051,6 +1193,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           activeSessionId: sessionId,
           novel: novel,
           databasePath: databasePath,
+          workspaceSection: novelContext.workspaceSection,
         ),
         host: ChatHost(
           encodeComposerBlocks: composerController.encodeBlocks,
@@ -1060,12 +1203,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
             }
           },
           focusComposer: composerFocusNode.requestFocus,
-          openModelSelector: () async {
-            final selection = await _showModelSelector(context, ref, sessionId);
-            if (selection != null) {
-              pendingModelSelection.value = selection;
-            }
-          },
+          openModelSelector: chooseModel,
           resetScroll: () => userScrolledUp.value = false,
           isMounted: () => context.mounted,
           onActiveSessionIdChanged: (nextSessionId) async {
@@ -1180,6 +1318,10 @@ class _MobileNovelChatBody extends HookConsumerWidget {
                         pendingModelSelection.value?.reasoningEffort ??
                         sessionReasoningEffort,
                   );
+            if (switchEmbeddedSession case final switchSession?) {
+              switchSession(null, draft);
+              return;
+            }
             unawaited(
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -1187,6 +1329,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
                     novelId: novelId,
                     databasePath: databasePath,
                     handoff: draft,
+                    workspaceSection: novelContext.workspaceSection,
                     chapterId: chapterId,
                     chapterTitle: chapterTitle,
                     chapterNumber: chapterNumber,
@@ -1218,6 +1361,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
                     _ => AiSessionMode.roleplay,
                   },
                   novel: novelContext,
+                  replace: !embedded,
                   currentMode: AiSessionMode.chat,
                   currentSessionId: sessionId,
                   restoreRemembered: false,
@@ -1283,12 +1427,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           return;
         }
         pendingAutoSend.value = false;
-        await composerController.submit(
-          () => buildController().send(
-            composerController.text,
-            draft: composerController.snapshot(),
-          ),
-        );
+        await send();
       });
       return null;
     }, [isSessionLoaded, pendingAutoSend.value]);
@@ -1336,6 +1475,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         currentSessionId: sessionId,
         mode: AiSessionMode.chat,
         modeLabel: mobileAiModeLabel(context, AiSessionMode.chat),
+        useMobileSheet: compact,
         databasePath: databasePath,
         onContinue: (source) => continueSession(source.id),
         onDelete: (session) async {
@@ -1357,17 +1497,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       ref
           .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
           .remember(AiSessionMode.chat, picked.id);
-      unawaited(
-        pushReplacementMobileAiModePage(
-          context,
-          mode: AiSessionMode.chat,
-          novel: novelContext,
-          existingSessionId: picked.id,
-          rememberCurrent: false,
-          restoreRemembered: false,
-          useChatPreferredFallback: false,
-        ),
-      );
+      _openChatSession(context, picked.id);
     }
 
     Future<_AiProcessingExitDecision?> showAiProcessingExitDialog() {
@@ -1424,19 +1554,242 @@ class _MobileNovelChatBody extends HookConsumerWidget {
                   ?.value ??
               const <WorkingChange>[]);
 
-    void openRecentChangesSheet() {
-      showModalBottomSheet<void>(
+    Future<void> openRecentChangesSheet() async {
+      final request = await showMobileSheet<WorkspaceNavigationRequest>(
         context: context,
-        isScrollControlled: true,
-        backgroundColor: RevericTheme.colorsOf(context).surface,
-        showDragHandle: true,
+        wide: true,
         builder: (sheetContext) => _RecentChangesSheet(
           novelId: novelId,
           databasePath: databasePath,
           sessionId: sessionId,
         ),
       );
+      if (request != null &&
+          context.mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        await _openWorkspaceResource(
+          context,
+          ref,
+          databasePath,
+          novelId,
+          request,
+        );
+      }
     }
+
+    final openPermissions = toolApprovalEnabled && novelId.isNotEmpty
+        ? () => unawaited(
+            showToolPermissionEditor(
+              context,
+              ToolPermissionContext(workId: novelId, sessionId: sessionId),
+            ),
+          )
+        : null;
+    final todo = TodoPanel(
+      initialExpanded: false,
+      sessionId: sessionId,
+      maxListHeight: TodoPanel.inlineMaxListHeight,
+    );
+    final messages = _MobileChatMessageList(
+      sessionId: sessionId,
+      novelId: novelId,
+      databasePath: databasePath,
+      compact: compact,
+      userScrolledUp: userScrolledUp,
+      onFork: (sourceId) => _forkFromMessage(context, ref, sourceId),
+      onOpenSessionReference: openSource,
+      onRollbackTurn: rollbackTurnAndRedraft,
+      emptyStateActions: emptyStateActions(nextActionEnv),
+      onEmptyStateAction: (action) {
+        final prompt = resolveNextActionPrompt(context, action);
+        if (prompt.isEmpty) {
+          handleNextAction(action);
+          return;
+        }
+        // 空态提示词卡沿用旧行为：填入后立刻发送。
+        composerWarning.value = null;
+        composerController.value = TextEditingValue(
+          text: prompt,
+          selection: TextSelection.collapsed(offset: prompt.length),
+        );
+        userScrolledUp.value = false;
+        unawaited(send());
+      },
+    );
+    final composerArea = <Widget>[
+      // 输入条正上方。无建议时 NextActionBar 自己返回 SizedBox.shrink()。
+      SessionNextActionBar(
+        sessionId: sessionId,
+        enabled: suggestionsEnabled,
+        onPick: handleNextAction,
+      ),
+      ToolOperationStrip(
+        key: ValueKey('tool_operations_$sessionId'),
+        sessionId: sessionId,
+      ),
+      BackgroundAgents(
+        key: ValueKey('background_agents_$sessionId'),
+        sessionId: sessionId,
+        novelId: novelId,
+        databasePath: databasePath,
+      ),
+      if (pendingHandoff.value?.isSessionContinuation == true)
+        SessionContinuationDraftChip(
+          title: pendingHandoff.value!.label,
+          onRemove: () => composerStore.pendingHandoff = null,
+          onOpen: () => unawaited(
+            openSource(
+              pendingHandoff.value!.sourceSessionId!,
+              pendingHandoff.value!.sourceMode ?? AiSessionMode.chat,
+            ),
+          ),
+        )
+      else if (pendingHandoff.value != null)
+        _PendingHandoffChip(
+          label: pendingHandoff.value!.label,
+          onClear: () => composerStore.pendingHandoff = null,
+        ),
+      if (attachedReferences.value.isNotEmpty)
+        _AttachedReferencesBar(
+          references: attachedReferences.value,
+          onRemove: (reference) {
+            attachedReferences.value = [...attachedReferences.value]
+              ..remove(reference);
+          },
+        ),
+      if (queuedMessage.value != null)
+        _QueuedMessagePreview(
+          queuedMessage: queuedMessage.value!,
+          onSendNow: () {
+            composerWarning.value = null;
+            buildController().sendQueuedMessageNow();
+          },
+          onClear: () {
+            buildController().clearQueuedMessage(restoreToComposer: true);
+          },
+        ),
+      if (slashMatches.value.isNotEmpty)
+        _SlashSuggestions(
+          matches: slashMatches.value,
+          onSelect: (entry) {
+            // 选中 → 落成 chip（去重），清空 `/` token。
+            final reference = entry.toReference();
+            final current = attachedReferences.value;
+            if (!current.contains(reference)) {
+              attachedReferences.value = [...current, reference];
+            }
+            composerController.clear();
+            slashMatches.value = const [];
+            composerFocusNode.requestFocus();
+          },
+        ),
+      if (sessionChanges.isNotEmpty)
+        _RecentChangesBar(
+          count: countChangeGroups(sessionChanges),
+          onTap: openRecentChangesSheet,
+        ),
+
+      if (composerWarning.value != null)
+        MobileChatComposerNotice(
+          message: composerWarning.value!,
+          onDismiss: () => composerWarning.value = null,
+        ),
+      // 点「新对话」后的一次性提议，5 秒后自动隐藏。
+      ContinueSessionOfferBar(
+        novelId: novelId,
+        onAccept: (sourceId) => unawaited(continueSession(sourceId)),
+      ),
+      MobileChatComposer(
+        controller: composerController,
+        focusNode: composerFocusNode,
+        compact: compact,
+        isBusy: isBusy,
+
+        queueOccupied:
+            queuedMessage.value != null || runtime.isPreparingQueuedMessage,
+        hasPendingHandoff: pendingHandoff.value != null,
+        modelSelector: !isBusy && queuedMessage.value == null
+            ? MobileModelSelector.pill(
+                models: availableModels,
+                selectedId: displayedModelId,
+                selectedEffort: displayedEffort,
+                onTap: chooseModel,
+              )
+            : null,
+        onSend: () {
+          send();
+        },
+        onStop: stop,
+        onAttach: () =>
+            _showReferencePicker(context, databasePath, attachedReferences),
+        onAttachFile: () => pickChatAttachments(context, composerController),
+      ),
+    ];
+
+    final directorLabel =
+        novelContext.workspaceSection == NovelWorkspaceSection.storyboard
+        ? ref.watch(
+            productionSubpageProvider(
+              databasePath,
+            ).select((page) => page?.stagingId == null ? null : page!.label),
+          )
+        : null;
+    final compactBody = compact
+        ? _EmbeddedChatLayout(
+            header: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RevericSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: RevericSpacing.sm),
+                      child: Tooltip(
+                        message: directorLabel ?? novelName,
+                        child: Text(
+                          directorLabel ?? novelName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: RevericTheme.typographyOf(context).uiSemibold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (openPermissions != null)
+                    RevericIconButton(
+                      icon: RevericIcons.shield_check,
+                      tooltip: context.t(LocaleKeys.aiPermissionsTitle),
+                      onPressed: openPermissions,
+                    ),
+                  RevericIconButton(
+                    icon: RevericIcons.history_outlined,
+                    tooltip: context.t(LocaleKeys.aiSessionHistoryTitle),
+                    onPressed: openHistory,
+                  ),
+                  RevericIconButton(
+                    icon: RevericIcons.add,
+                    tooltip: context.t(LocaleKeys.aiNewSession),
+                    onPressed: startNewSession,
+                  ),
+                  RevericIconButton(
+                    icon: RevericIcons.close,
+                    tooltip: context.t(
+                      embedded
+                          ? LocaleKeys.aiChatFloatCollapse
+                          : LocaleKeys.commonClose,
+                    ),
+                    onPressed:
+                        onCollapse ?? () => Navigator.of(context).maybePop(),
+                  ),
+                ],
+              ),
+            ),
+            messages: messages,
+            composer: Column(children: [todo, ...composerArea]),
+          )
+        : null;
+    if (embedded) return compactBody!;
 
     final canPop = allowLeaveWithRunningAgent.value || !isSessionProcessing;
 
@@ -1448,184 +1801,70 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         }
         unawaited(handleProcessingExit());
       },
-      child: MobileAiSessionScaffold(
-        title: novelName,
-        currentMode: AiSessionMode.chat,
-        novelContext: novelContext,
-        currentSessionId: sessionId,
-        historyTooltip: context.t(LocaleKeys.aiSessionHistoryTitle),
-        newSessionTooltip: context.t(LocaleKeys.aiNewSession),
-        onHistory: openHistory,
-        onNew: startNewSession,
-        onPermissions: toolApprovalEnabled && novelId.isNotEmpty
-            ? () => unawaited(
-                showToolPermissionEditor(
-                  context,
-                  ToolPermissionContext(workId: novelId, sessionId: sessionId),
-                ),
-              )
-            : null,
-        body: Column(
+      child: compactBody != null
+          ? Scaffold(
+              backgroundColor: RevericTheme.colorsOf(context).canvas,
+              body: SafeArea(child: compactBody),
+            )
+          : MobileAiSessionScaffold(
+              title: novelName,
+              currentMode: AiSessionMode.chat,
+              novelContext: novelContext,
+              currentSessionId: sessionId,
+              historyTooltip: context.t(LocaleKeys.aiSessionHistoryTitle),
+              newSessionTooltip: context.t(LocaleKeys.aiNewSession),
+              onHistory: openHistory,
+              onNew: startNewSession,
+              onPermissions: openPermissions,
+              body: Column(
+                children: [
+                  todo,
+                  Expanded(child: messages),
+                  ...composerArea,
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+/// 为会话滚动区和输入区分配键盘上方的可用空间。
+class _EmbeddedChatLayout extends StatelessWidget {
+  const _EmbeddedChatLayout({
+    required this.header,
+    required this.messages,
+    required this.composer,
+  });
+
+  final Widget header;
+  final Widget messages;
+  final Widget composer;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final headerHeight = constraints.maxHeight.clamp(
+          0.0,
+          RevericSizes.touchTargetSize,
+        );
+        return Column(
           children: [
-            TodoPanel(
-              initialExpanded: false,
-              sessionId: sessionId,
-              maxListHeight: TodoPanel.inlineMaxListHeight,
-            ),
-            Expanded(
-              child: _MobileChatMessageList(
-                sessionId: sessionId,
-                novelId: novelId,
-                databasePath: databasePath,
-                userScrolledUp: userScrolledUp,
-                onFork: (sourceId) => _forkFromMessage(context, ref, sourceId),
-                onOpenSessionReference: openSource,
-                onRollbackTurn: rollbackTurnAndRedraft,
-                emptyStateActions: emptyStateActions(nextActionEnv),
-                onEmptyStateAction: (action) {
-                  final prompt = resolveNextActionPrompt(context, action);
-                  if (prompt.isEmpty) {
-                    handleNextAction(action);
-                    return;
-                  }
-                  // 空态提示词卡沿用旧行为：填入后立刻发送。
-                  composerWarning.value = null;
-                  composerController.value = TextEditingValue(
-                    text: prompt,
-                    selection: TextSelection.collapsed(offset: prompt.length),
-                  );
-                  userScrolledUp.value = false;
-                  unawaited(send());
-                },
+            SizedBox(height: headerHeight, child: header),
+            Expanded(child: messages),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: (constraints.maxHeight - headerHeight) * .85,
               ),
-            ),
-            // 输入条正上方。无建议时 NextActionBar 自己返回 SizedBox.shrink()。
-            SessionNextActionBar(
-              sessionId: sessionId,
-              enabled: suggestionsEnabled,
-              onPick: handleNextAction,
-            ),
-            ToolOperationStrip(
-              key: ValueKey('tool_operations_$sessionId'),
-              sessionId: sessionId,
-            ),
-            BackgroundAgents(
-              key: ValueKey('background_agents_$sessionId'),
-              sessionId: sessionId,
-              novelId: novelId,
-              databasePath: databasePath,
-            ),
-            if (pendingHandoff.value?.isSessionContinuation == true)
-              SessionContinuationDraftChip(
-                title: pendingHandoff.value!.label,
-                onRemove: () => composerStore.pendingHandoff = null,
-                onOpen: () => unawaited(
-                  openSource(
-                    pendingHandoff.value!.sourceSessionId!,
-                    pendingHandoff.value!.sourceMode ?? AiSessionMode.chat,
-                  ),
-                ),
-              )
-            else if (pendingHandoff.value != null)
-              _PendingHandoffChip(
-                label: pendingHandoff.value!.label,
-                onClear: () => composerStore.pendingHandoff = null,
+              child: SingleChildScrollView(
+                primary: false,
+                reverse: true,
+                child: composer,
               ),
-            if (attachedReferences.value.isNotEmpty)
-              _AttachedReferencesBar(
-                references: attachedReferences.value,
-                onRemove: (reference) {
-                  attachedReferences.value = [...attachedReferences.value]
-                    ..remove(reference);
-                },
-              ),
-            if (queuedMessage.value != null)
-              _QueuedMessagePreview(
-                queuedMessage: queuedMessage.value!,
-                onSendNow: () {
-                  composerWarning.value = null;
-                  buildController().sendQueuedMessageNow();
-                },
-                onClear: () {
-                  buildController().clearQueuedMessage(restoreToComposer: true);
-                },
-              ),
-            if (slashMatches.value.isNotEmpty)
-              _SlashSuggestions(
-                matches: slashMatches.value,
-                onSelect: (entry) {
-                  // 选中 → 落成 chip（去重），清空 `/` token。
-                  final reference = entry.toReference();
-                  final current = attachedReferences.value;
-                  if (!current.contains(reference)) {
-                    attachedReferences.value = [...current, reference];
-                  }
-                  composerController.clear();
-                  slashMatches.value = const [];
-                  composerFocusNode.requestFocus();
-                },
-              ),
-            if (sessionChanges.isNotEmpty)
-              _RecentChangesBar(
-                count: countChangeGroups(sessionChanges),
-                onTap: openRecentChangesSheet,
-              ),
-
-            if (composerWarning.value != null)
-              MobileChatComposerNotice(
-                message: composerWarning.value!,
-                onDismiss: () => composerWarning.value = null,
-              ),
-            // 点「新对话」后的一次性提议，5 秒后自动隐藏。
-            ContinueSessionOfferBar(
-              novelId: novelId,
-              onAccept: (sourceId) => unawaited(continueSession(sourceId)),
-            ),
-            MobileChatComposer(
-              controller: composerController,
-              focusNode: composerFocusNode,
-              isBusy: isBusy,
-
-              queueOccupied:
-                  queuedMessage.value != null ||
-                  runtime.isPreparingQueuedMessage,
-              hasPendingHandoff: pendingHandoff.value != null,
-              modelSelector: !isBusy && queuedMessage.value == null
-                  ? MobileModelSelector.pill(
-                      models: availableModels,
-                      selectedId: pendingModelSelection.value != null
-                          ? '${pendingModelSelection.value!.providerId}::${pendingModelSelection.value!.model}'
-                          : resolvedModelId,
-                      selectedEffort:
-                          pendingModelSelection.value?.reasoningEffort ??
-                          sessionReasoningEffort,
-                      onTap: () async {
-                        final selection = await _showModelSelector(
-                          context,
-                          ref,
-                          sessionId,
-                        );
-                        if (selection != null) {
-                          pendingModelSelection.value = selection;
-                        }
-                      },
-                    )
-                  : null,
-              onSend: () {
-                send();
-              },
-              onStop: stop,
-              onAttach: () => _showReferencePicker(
-                context,
-                databasePath,
-                attachedReferences,
-              ),
-              onAttachFile: () =>
-                  pickChatAttachments(context, composerController),
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -1638,6 +1877,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
     required this.sessionId,
     required this.novelId,
     required this.databasePath,
+    required this.compact,
     required this.userScrolledUp,
     required this.onFork,
     required this.onOpenSessionReference,
@@ -1649,6 +1889,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
   final String sessionId;
   final String novelId;
   final String databasePath;
+  final bool compact;
   final ObjectRef<bool> userScrolledUp;
 
   /// 以消息的 sourceId 为切点分叉会话。
@@ -1704,7 +1945,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
       return AssistantEmptyState(
         actions: emptyStateActions,
         onActionTap: onEmptyStateAction,
-        illustrationHeight: 140,
+        illustrationHeight: compact ? 64 : 140,
       );
     }
     return NotificationListener<ScrollNotification>(
@@ -1890,7 +2131,7 @@ class _RecentChangesBar extends StatelessWidget {
   }
 }
 
-/// 最近改动 review sheet：全屏底部弹层，内嵌共享 [RecentChangesLog] 逐条/全部回退。
+/// 最近改动弹层，内嵌共享 [RecentChangesLog] 逐条/全部回退。
 /// 直接 watch [sessionChangesProvider]，回退后列表实时更新（已回退项即时消失），
 /// 避免用 sheet 打开时的快照导致「已回退仍可点击」。
 class _RecentChangesSheet extends ConsumerWidget {
@@ -1957,7 +2198,11 @@ class _RecentChangesSheet extends ConsumerWidget {
                   databasePath: databasePath,
                   changes: changes,
                   bounded: false,
-                  enableNavigation: true,
+                  onNavigate: (request) {
+                    if (ModalRoute.of(context)?.isCurrent == true) {
+                      Navigator.of(context).pop(request);
+                    }
+                  },
                 ),
             ],
           ),
@@ -2172,13 +2417,18 @@ class _AttachedReferencesBar extends StatelessWidget {
                   ),
                   const SizedBox(width: RevericSpacing.xxs),
                   Flexible(
-                    child: Text(
-                      reference.kind == AiContextReferenceKind.editing
-                          ? editingReferenceLabel(context, reference.label)
-                          : reference.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: typo.uiTiny.copyWith(color: colors.textSecondary),
+                    child: Tooltip(
+                      message: reference.label,
+                      child: Text(
+                        reference.kind == AiContextReferenceKind.editing
+                            ? editingReferenceLabel(context, reference.label)
+                            : reference.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.uiTiny.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: RevericSpacing.xxs),
@@ -2200,22 +2450,15 @@ class _AttachedReferencesBar extends StatelessWidget {
   }
 }
 
-/// 引用资源选择底部弹窗：列出章节/人物，点选切换附加状态。
+/// 引用资源选择弹层：列出章节/人物，点选切换附加状态。
 Future<void> _showReferencePicker(
   BuildContext context,
   String databasePath,
   ValueNotifier<List<AiContextReference>> attached,
 ) {
-  final colors = RevericTheme.colorsOf(context);
-  return showModalBottomSheet<void>(
+  return showMobileSheet<void>(
     context: context,
-    backgroundColor: colors.surface,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(RevericRadius.x2l),
-      ),
-    ),
+    wide: true,
     builder: (_) =>
         _ReferencePickerSheet(databasePath: databasePath, attached: attached),
   );
@@ -2275,13 +2518,11 @@ class _ReferencePickerSheet extends HookConsumerWidget {
     final filteredChapters = filtered(chapterRefs);
     final filteredCharacters = filtered(characterRefs);
 
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.7,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final short = constraints.maxHeight < RevericSizes.touchTargetSize * 4;
+        return SizedBox(
+          height: constraints.maxHeight,
           child: ValueListenableBuilder<List<AiContextReference>>(
             valueListenable: attached,
             builder: (context, current, _) {
@@ -2335,21 +2576,23 @@ class _ReferencePickerSheet extends HookConsumerWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      RevericSpacing.lg,
-                      RevericSpacing.lg,
-                      RevericSpacing.lg,
-                      RevericSpacing.sm,
-                    ),
-                    child: Text(
-                      context.t(LocaleKeys.mobileChatReferenceTitle),
-                      style: typo.uiSemibold.copyWith(
-                        color: colors.textPrimary,
+                  if (!short)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        RevericSpacing.lg,
+                        RevericSpacing.lg,
+                        RevericSpacing.lg,
+                        RevericSpacing.sm,
+                      ),
+                      child: Text(
+                        context.t(LocaleKeys.mobileChatReferenceTitle),
+                        style: typo.uiSemibold.copyWith(
+                          color: colors.textPrimary,
+                        ),
                       ),
                     ),
-                  ),
                   Padding(
+                    key: const ValueKey('reference-search'),
                     padding: const EdgeInsets.symmetric(
                       horizontal: RevericSpacing.lg,
                     ),
@@ -2359,7 +2602,7 @@ class _ReferencePickerSheet extends HookConsumerWidget {
                       height: RevericSizes.fieldHeight,
                     ),
                   ),
-                  const SizedBox(height: RevericSpacing.sm),
+                  if (!short) const SizedBox(height: RevericSpacing.sm),
                   TabBar(
                     controller: tabController,
                     labelColor: colors.textPrimary,
@@ -2368,10 +2611,12 @@ class _ReferencePickerSheet extends HookConsumerWidget {
                     labelStyle: typo.uiSmallSemibold,
                     tabs: [
                       Tab(
+                        height: short ? RevericSizes.fieldHeightSm : null,
                         text:
                             '${context.t(LocaleKeys.workspaceChapters)} (${filteredChapters.length})',
                       ),
                       Tab(
+                        height: short ? RevericSizes.fieldHeightSm : null,
                         text:
                             '${context.t(LocaleKeys.workspaceCharacters)} (${filteredCharacters.length})',
                       ),
@@ -2390,8 +2635,8 @@ class _ReferencePickerSheet extends HookConsumerWidget {
               );
             },
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -2516,26 +2761,20 @@ class _SlashSuggestionsSection extends StatelessWidget {
   }
 }
 
-/// 模型选择底部弹窗：列出可用模型，点选写回当前会话。
+/// 选择下次发送的模型，再次打开时优先展示尚未提交的选择。
 Future<PendingChatModelSelection?> _showModelSelector(
   BuildContext context,
-  WidgetRef ref,
-  String sessionId,
+  List<AiModelOption> models,
+  String? selectedId,
+  String? selectedEffort,
 ) async {
-  final models = ref.read(availableAiModelsProvider);
   if (models.isEmpty) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
-    await showModalBottomSheet<void>(
+    await showMobileSheet<void>(
       context: context,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(RevericRadius.x2l),
-        ),
-      ),
-      builder: (sheetContext) => SafeArea(
+      builder: (sheetContext) => SingleChildScrollView(
         child: Padding(
           padding: const EdgeInsets.all(RevericSpacing.lg),
           child: Column(
@@ -2560,20 +2799,6 @@ Future<PendingChatModelSelection?> _showModelSelector(
     return null;
   }
 
-  final current = ref.read(aiChatSessionProvider(sessionId));
-
-  const disabledModelIds = <String>{};
-  AiModelOption? selected;
-  if (current.providerId != null && current.model != null) {
-    for (final option in models) {
-      if (option.providerId == current.providerId &&
-          option.model == current.model) {
-        selected = option;
-        break;
-      }
-    }
-  }
-
   PendingChatModelSelection? pendingSelection;
 
   // 两级弹窗：模型列表 → 推理模型下钻推理强度。选择暂存，下一次发送时才真正切换。
@@ -2582,10 +2807,9 @@ Future<PendingChatModelSelection?> _showModelSelector(
     title: context.t(LocaleKeys.mobileChatModelTitle),
     subtitle: context.t(LocaleKeys.mobileChatModelSubtitle),
     models: models,
-    selectedId: selected?.id,
-    selectedEffort: current.reasoningEffort,
-    disabledModelIds: disabledModelIds,
-
+    selectedId: selectedId,
+    selectedEffort: selectedEffort,
+    disabledModelIds: const {},
     onSelectModel: (option) {
       pendingSelection = PendingChatModelSelection(
         providerId: option.providerId,
@@ -2640,7 +2864,7 @@ Future<void> _openNextActionWork(
   );
 }
 
-/// 「最近改动」点击条目后的工作区跳转：关掉 sheet，按 section push 对应 id 化编辑页。
+/// 「最近改动」弹层返回条目后，按 section 打开对应的编辑页。
 /// push 在本聊天页之上，返回即回到聊天页。移动端无落点的 section（作品简介/地图等）忽略。
 Future<void> _openWorkspaceResource(
   BuildContext context,
@@ -2650,8 +2874,6 @@ Future<void> _openWorkspaceResource(
   WorkspaceNavigationRequest request,
 ) async {
   final navigator = Navigator.of(context);
-  // 条目点击从「最近改动」sheet 内触发，sheet 必在栈顶，先关掉它。
-  navigator.pop();
 
   final id = request.itemId;
   Widget? page;
@@ -2739,7 +2961,7 @@ Future<void> _openWorkspaceResource(
         try {
           await ref.read(provider.notifier).openEpisodeOutline(id);
           if (context.mounted) {
-            navigator.pop();
+            popIfRouteCurrent(context);
           }
         } catch (error, stackTrace) {
           _log.error(
@@ -2770,11 +2992,11 @@ Future<void> _openWorkspaceResource(
                     clearSceneId: id == null,
                   ),
           );
-      navigator.pop();
+      popIfRouteCurrent(context);
       return;
   }
 
-  if (!context.mounted) {
+  if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
     return;
   }
   await navigator.push(MaterialPageRoute<void>(builder: (_) => page!));

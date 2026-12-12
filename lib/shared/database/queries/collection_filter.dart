@@ -86,11 +86,10 @@ class CollectionFilterCompiler {
       CollectionCompare() => compare(condition),
     };
     var sql = 'n.deleted_at = 0 AND n.draft = 0';
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      sql += ' AND n.content_kind <> ${bind(contentKindCanvas)}';
-    }
     if (contentKind != null) {
       sql += ' AND n.content_kind = ${bind(contentKind)}';
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      sql += ' AND n.content_kind <> ${bind(contentKindCanvas)}';
     }
     if (manualId != null) {
       sql +=
