@@ -2124,6 +2124,14 @@ packages:
       relative: true
     source: path
     version: "2.14.1"
+  video_player_android:
+    dependency: transitive
+    description:
+      name: video_player_android
+      sha256: dbae03b7d74b30f2265f0d0c97849b26d2763811bbe6440b93ccd2281041c03a
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.13.0"
   video_player_platform_interface:
     dependency: transitive
     description:

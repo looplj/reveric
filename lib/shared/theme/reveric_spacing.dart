@@ -149,12 +149,19 @@ class RevericSizes {
   /// 移动弹层的屏幕高度上限。
   static const double mobileSheetMaxHeightFactor = 0.78;
 
+  /// 横屏矮视口的侧边弹层与两档宽度上限。
+  static const double mobileSideSheetViewportHeight = 520;
+  static const double mobileSideSheetWidth = 380;
+  static const double mobileWideSideSheetWidth = 560;
+  static const double editingTouchTrackHeadWidth = 96;
+
   /// 首页侧边栏宽度（单列导航）。
   static const double sidebarWidth = 280;
 
   /// 小说编辑页左侧栏总宽度（rail + panel）。
   static const double editorSidebarWidth = 340;
   static const double chatPanelWidth = 360;
+  static const double mobileLandscapeChatPanelWidth = 420;
   static const double editorMinimapWidth = 112;
   static const double editorMinimapMinimumViewportHeight = 28;
   static const double dividerThickness = 1;

@@ -44,6 +44,7 @@ Widget _launcher(
   WidgetBuilder builder, {
   bool locked = false,
   bool handle = false,
+  bool wide = false,
   ValueChanged<int?>? onResult,
 }) {
   return Builder(
@@ -55,6 +56,7 @@ Widget _launcher(
           isDismissible: !locked,
           enableDrag: !locked,
           showDragHandle: handle,
+          wide: wide,
         );
         onResult?.call(result);
       },
@@ -70,11 +72,18 @@ void main() {
   });
   setUp(() => rootBundle.clear());
 
-  for (final size in [const Size(375, 667), const Size(667, 375)]) {
+  for (final size in [const Size(390, 844), const Size(800, 380)]) {
     testWidgets('form stays reachable with keyboard at $size', (tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
-      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 34);
+      final landscape = size.width > size.height;
+      final padding = FakeViewPadding(
+        left: landscape ? 28 : 0,
+        top: 24,
+        bottom: 34,
+      );
+      tester.view.viewPadding = padding;
+      tester.view.padding = padding;
       addTearDown(tester.view.reset);
       int? saved;
       await tester.pumpWidget(
@@ -109,19 +118,25 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       final sheet = find.byType(MobileSheetScaffold);
-      expect(
-        tester.getSize(sheet).height,
-        lessThanOrEqualTo(size.height * .78),
-      );
-      expect(
-        tester.widget<BottomSheet>(find.byType(BottomSheet)).showDragHandle,
-        isFalse,
-      );
+      if (landscape) {
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(tester.getRect(sheet), const Rect.fromLTRB(28, 24, 380, 346));
+      } else {
+        expect(
+          tester.getSize(sheet).height,
+          lessThanOrEqualTo(size.height * .78),
+        );
+        expect(
+          tester.widget<BottomSheet>(find.byType(BottomSheet)).showDragHandle,
+          isFalse,
+        );
+      }
       await tester.ensureVisible(find.byKey(const ValueKey('last-field')));
       await tester.tap(find.byType(TextField));
       tester.view.viewInsets = FakeViewPadding(
         bottom: size.height > 400 ? 300 : 140,
       );
+      tester.view.padding = FakeViewPadding(left: padding.left, top: 24);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const ValueKey('last-field')));
       await tester.pumpAndSettle();
@@ -142,9 +157,42 @@ void main() {
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(saved, 42);
-      expect(find.byType(BottomSheet), findsNothing);
+      expect(sheet, findsNothing);
     });
   }
+
+  testWidgets('wide side sheet closes by swipe, barrier and system back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 380);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const panelKey = ValueKey('panel');
+    final panel = find.byKey(panelKey);
+    await tester.pumpWidget(
+      _wrap(_launcher((_) => const SizedBox.expand(key: panelKey), wide: true)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(panel), const Rect.fromLTWH(0, 0, 560, 380));
+    await tester.drag(panel, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(780, 40));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+  });
 
   testWidgets('short menus shrink and long menus count the framework handle', (
     tester,

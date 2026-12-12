@@ -2289,6 +2289,7 @@ abstract final class LocaleKeys {
   static const commonRole = 'common.role';
   static const commonRootDirectory = 'common.root_directory';
   static const commonSave = 'common.save';
+  static const commonShare = 'common.share';
   static const commonSaveFailed = 'common.save_failed';
   static const commonDone = 'common.done';
   static const commonSaved = 'common.saved';

@@ -16,6 +16,13 @@ dependencies:
   html: ^0.15.0
   material_ui: ^1.12.0
   video_player_platform_interface: ^6.9.0
+  video_player_android: 2.13.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        default_package: video_player_android
 
 dev_dependencies:
   flutter_test:

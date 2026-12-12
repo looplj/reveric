@@ -26,7 +26,47 @@ Future<T?> showMobileSheet<T>({
   bool showDragHandle = false,
   bool isDismissible = true,
   bool enableDrag = true,
+  bool wide = false,
+  double? barrierOpacity,
 }) {
+  final size = MediaQuery.sizeOf(context);
+  final barrier =
+      Theme.of(context).bottomSheetTheme.modalBarrierColor ?? Colors.black54;
+  if (size.width > size.height &&
+      size.height < RevericSizes.mobileSideSheetViewportHeight) {
+    final navigator = Navigator.of(context);
+    final themes = InheritedTheme.capture(from: context, to: navigator.context);
+    final colors = RevericTheme.colorsOf(context);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    return showGeneralDialog<T>(
+      context: context,
+      useRootNavigator: false,
+      barrierDismissible: isDismissible,
+      barrierLabel: MaterialLocalizations.of(context).scrimLabel,
+      barrierColor: barrier.withValues(alpha: barrierOpacity ?? .12),
+      transitionDuration: duration,
+      transitionBuilder: (context, animation, _, child) => SlideTransition(
+        position: animation.drive(
+          Tween(
+            begin: const Offset(-1, 0),
+            end: Offset.zero,
+          ).chain(CurveTween(curve: Curves.easeOutCubic)),
+        ),
+        child: child,
+      ),
+      pageBuilder: (context, _, _) => themes.wrap(
+        _MobileSideSheet(
+          colors: colors,
+          wide: wide,
+          enableDrag: enableDrag,
+          keyboardDuration: duration,
+          builder: builder,
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -34,6 +74,9 @@ Future<T?> showMobileSheet<T>({
     showDragHandle: showDragHandle,
     isDismissible: isDismissible,
     enableDrag: enableDrag,
+    barrierColor: barrierOpacity == null
+        ? null
+        : barrier.withValues(alpha: barrierOpacity),
     backgroundColor: RevericTheme.colorsOf(context).surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
@@ -76,6 +119,83 @@ Future<T?> showMobileSheet<T>({
       },
     ),
   );
+}
+
+class _MobileSideSheet extends StatelessWidget {
+  const _MobileSideSheet({
+    required this.colors,
+    required this.wide,
+    required this.enableDrag,
+    required this.keyboardDuration,
+    required this.builder,
+  });
+
+  final RevericColors colors;
+  final bool wide;
+  final bool enableDrag;
+  final Duration keyboardDuration;
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final width = math.min(
+      wide
+          ? RevericSizes.mobileWideSideSheetWidth
+          : RevericSizes.mobileSideSheetWidth,
+      media.size.width * (wide ? .70 : .48),
+    );
+    const radius = BorderRadius.horizontal(
+      right: Radius.circular(RevericRadius.card),
+    );
+    final surface = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: revericCardShadows(colors),
+      ),
+      child: Material(
+        color: colors.surface,
+        shape: const RoundedRectangleBorder(borderRadius: radius),
+        clipBehavior: Clip.antiAlias,
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: true,
+          child: SafeArea(right: false, child: Builder(builder: builder)),
+        ),
+      ),
+    );
+    return AnimatedPadding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      duration: keyboardDuration,
+      curve: Curves.easeOutCubic,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          width: width,
+          height: double.infinity,
+          child: enableDrag
+              ? Dismissible(
+                  key: const ValueKey('mobile-side-sheet'),
+                  direction: Directionality.of(context) == TextDirection.ltr
+                      ? DismissDirection.endToStart
+                      : DismissDirection.startToEnd,
+                  resizeDuration: null,
+                  confirmDismiss: (_) async {
+                    if (ModalRoute.of(context)?.popDisposition ==
+                        RoutePopDisposition.pop) {
+                      return true;
+                    }
+                    await Navigator.of(context).maybePop();
+                    return false;
+                  },
+                  onDismissed: (_) => Navigator.of(context).pop(),
+                  child: surface,
+                )
+              : surface,
+        ),
+      ),
+    );
+  }
 }
 
 /// 内容自己决定如何滚动；表单默认收缩，长列表可通过 expand 占满可用高度。

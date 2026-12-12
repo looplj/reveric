@@ -88,7 +88,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_UI_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "setFullscreen" -> {
+                    "setFullscreen", "setStatusBarHidden" -> {
                         val enabled = call.argument<Boolean>("enabled")
                         if (enabled == null) {
                             result.error(
@@ -99,7 +99,12 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
 
-                        setFullscreen(enabled)
+                        val barTypes = if (call.method == "setStatusBarHidden") {
+                            WindowInsetsCompat.Type.statusBars()
+                        } else {
+                            WindowInsetsCompat.Type.systemBars()
+                        }
+                        setSystemBarsHidden(enabled, barTypes)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -699,15 +704,15 @@ class MainActivity : FlutterActivity() {
     )
 
 
-    private fun setFullscreen(enabled: Boolean) {
+    private fun setSystemBarsHidden(enabled: Boolean, barTypes: Int) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (enabled) {
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.hide(barTypes)
             return
         }
-        controller.show(WindowInsetsCompat.Type.systemBars())
+        controller.show(barTypes)
     }
 
     private fun installApk(path: String): Boolean {

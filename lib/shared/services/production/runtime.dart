@@ -23,13 +23,17 @@ const _ffmpegAbi = {
 Future<void> initializeMediaRuntime() => _initialization ??= _initialize();
 
 Future<void> _initialize() async {
+  if (Platform.isAndroid) {
+    await _startFfmpegKit();
+    return;
+  }
   if (Platform.isLinux) {
     await _initializeLinux();
     return;
   }
   if (!Platform.isMacOS && !Platform.isWindows) {
     throw UnsupportedError(
-      'Production playback requires Windows, macOS, or Linux',
+      'Production playback requires Android, Windows, macOS, or Linux',
     );
   }
   final directory = p.dirname(Platform.resolvedExecutable);
