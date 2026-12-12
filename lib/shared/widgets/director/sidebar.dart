@@ -23,6 +23,9 @@ import 'panels/objects.dart';
 import 'panels/props.dart';
 import 'strings.dart';
 
+typedef DirectorPanelPresenter =
+    void Function(BuildContext context, String title, WidgetBuilder builder);
+
 class DirectorSidebar extends HookWidget {
   const DirectorSidebar({
     super.key,
@@ -30,6 +33,7 @@ class DirectorSidebar extends HookWidget {
     required this.onAddCameraFromView,
     required this.actorCatalog,
     this.onRecognizeImage,
+    this.presentPanel,
   });
   final DirectorSession session;
   final DirectorActorCatalogController actorCatalog;
@@ -37,12 +41,13 @@ class DirectorSidebar extends HookWidget {
 
   /// 「AI 识图」入口；宿主不支持时为 null，rail 不显示该项。
   final VoidCallback? onRecognizeImage;
+  final DirectorPanelPresenter? presentPanel;
 
   @override
   Widget build(BuildContext context) {
     useListenable(session);
     final colors = RevericTheme.colorsOf(context);
-    if (session.readOnly) {
+    if (session.readOnly && presentPanel == null) {
       return ColoredBox(
         color: colors.surfaceDim,
         child: SingleChildScrollView(
@@ -53,73 +58,89 @@ class DirectorSidebar extends HookWidget {
     }
     final categories = [
       ('objects', RevericIcons.account_tree),
-      ('actors', RevericIcons.person),
-      ('props', RevericIcons.cube),
-      ('cameras', RevericIcons.video_camera),
-      ('moves', RevericIcons.alt_route_outlined),
+      if (!session.readOnly) ...[
+        ('actors', RevericIcons.person),
+        ('props', RevericIcons.cube),
+        ('cameras', RevericIcons.video_camera),
+        ('moves', RevericIcons.alt_route_outlined),
+      ],
     ];
     final tab = categories.any((category) => category.$1 == session.panel)
         ? session.panel
         : 'objects';
+    Widget panel(String category) => SingleChildScrollView(
+      padding: const EdgeInsets.all(RevericSpacing.lg),
+      child: switch (category) {
+        'actors' => DirectorActorsPanel(
+          session: session,
+          catalog: actorCatalog,
+        ),
+        'props' => DirectorPropsPanel(session: session),
+        'cameras' => DirectorCamerasPanel(
+          session: session,
+          onAlignToView: onAddCameraFromView,
+        ),
+        'moves' => DirectorMovesPanel(session: session),
+        _ => DirectorObjectsPanel(session: session),
+      },
+    );
+    void open(String category) {
+      session.setPanel(category);
+      presentPanel?.call(
+        context,
+        tr(context, 'tab_$category'),
+        (context) => ListenableBuilder(
+          listenable: session,
+          builder: (context, _) => panel(category),
+        ),
+      );
+    }
+
+    final rail = SizedBox(
+      width: RevericSizes.directorRailWidth,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: RevericSpacing.sm),
+        child: Column(
+          children: [
+            for (final c in categories)
+              _RailButton(
+                key: ValueKey('director-tab:${c.$1}'),
+                icon: c.$2,
+                label: tr(context, 'tab_${c.$1}'),
+                selected: tab == c.$1,
+                onTap: () => open(c.$1),
+              ),
+            if (onRecognizeImage != null) ...[
+              Divider(
+                height: RevericSpacing.md,
+                indent: RevericSpacing.sm,
+                endIndent: RevericSpacing.sm,
+                color: colors.borderSubtle,
+              ),
+              _RailButton(
+                key: const ValueKey('director-recognize-image'),
+                icon: RevericIcons.auto_awesome,
+                label: tr(context, 'recognize_image'),
+                selected: false,
+                onTap: onRecognizeImage!,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
     return ColoredBox(
       color: colors.surfaceDim,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: RevericSizes.directorRailWidth,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(vertical: RevericSpacing.sm),
-              child: Column(
-                children: [
-                  for (final c in categories)
-                    _RailButton(
-                      key: ValueKey('director-tab:${c.$1}'),
-                      icon: c.$2,
-                      label: tr(context, 'tab_${c.$1}'),
-                      selected: tab == c.$1,
-                      onTap: () => session.setPanel(c.$1),
-                    ),
-                  if (onRecognizeImage != null) ...[
-                    Divider(
-                      height: RevericSpacing.md,
-                      indent: RevericSpacing.sm,
-                      endIndent: RevericSpacing.sm,
-                      color: colors.borderSubtle,
-                    ),
-                    _RailButton(
-                      key: const ValueKey('director-recognize-image'),
-                      icon: RevericIcons.auto_awesome,
-                      label: tr(context, 'recognize_image'),
-                      selected: false,
-                      onTap: onRecognizeImage!,
-                    ),
-                  ],
-                ],
-              ),
+      child: presentPanel != null
+          ? rail
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                rail,
+                VerticalDivider(width: 1, color: colors.borderSubtle),
+                Expanded(child: panel(tab)),
+              ],
             ),
-          ),
-          VerticalDivider(width: 1, color: colors.borderSubtle),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(RevericSpacing.lg),
-              child: switch (tab) {
-                'actors' => DirectorActorsPanel(
-                  session: session,
-                  catalog: actorCatalog,
-                ),
-                'props' => DirectorPropsPanel(session: session),
-                'cameras' => DirectorCamerasPanel(
-                  session: session,
-                  onAlignToView: onAddCameraFromView,
-                ),
-                'moves' => DirectorMovesPanel(session: session),
-                _ => DirectorObjectsPanel(session: session),
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

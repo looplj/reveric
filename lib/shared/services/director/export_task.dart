@@ -127,6 +127,7 @@ class ExportTaskOrchestrator extends ChangeNotifier {
             : singleFrame + 1;
     total = end - start;
     final frames = <Json>[];
+    Directory? stagingDirectory;
     try {
       choice(cameraMode, 'camera_mode', ['sequence', 'fixed']);
       if (cameraMode == 'fixed'
@@ -227,6 +228,7 @@ class ExportTaskOrchestrator extends ChangeNotifier {
       final completed = Directory('${workspace.root.path}/completed');
       await completed.create(recursive: true);
       final staging = Directory('${completed.path}/$id.staging');
+      stagingDirectory = staging;
       await staging.create(recursive: true);
       for (final entity in temp.listSync().whereType<File>()) {
         await _checkpoint();
@@ -270,15 +272,21 @@ class ExportTaskOrchestrator extends ChangeNotifier {
         OutputState.cancelled,
         OutputState.failed,
       ].contains(state)) {
-        try {
-          if (await temp.exists()) {
-            await temp.delete(recursive: true);
+        for (final directory in [
+          temp,
+          if (state != OutputState.completed) ...[?stagingDirectory, ?result],
+        ]) {
+          try {
+            if (await directory.exists()) {
+              await directory.delete(recursive: true);
+            }
+          } catch (cleanupError) {
+            debugPrint(
+              'director temporary cleanup failed: ${cleanupError.runtimeType}',
+            );
           }
-        } catch (cleanupError) {
-          debugPrint(
-            'director temporary cleanup failed: ${cleanupError.runtimeType}',
-          );
         }
+        if (state != OutputState.completed) result = null;
       }
       notifyListeners();
     }

@@ -19,6 +19,7 @@ import '../../models/director/actor_catalog.dart';
 import '../../providers/novel_providers.dart';
 import '../../services/director/session.dart';
 import '../director/session_host.dart';
+import '../director/sidebar.dart';
 import '../director/strings.dart';
 import '../director/viewport.dart';
 import 'director_export.dart';
@@ -36,6 +37,8 @@ class ScreenplayDirectorHost extends StatelessWidget {
     this.canvas,
     this.recognize,
     this.viewportBuilder,
+    this.presentPanel,
+    this.exportPresentation,
   }) : host = null;
 
   /// 使用外部宿主（如画廊只读沙箱）加载导演台，不访问全局作品 Provider。
@@ -46,10 +49,12 @@ class ScreenplayDirectorHost extends StatelessWidget {
     this.registerFlush,
     this.recognize,
     this.viewportBuilder,
+    this.presentPanel,
   }) : novelId = null,
        databasePath = null,
        stagingId = null,
-       canvas = null;
+       canvas = null,
+       exportPresentation = null;
 
   final DirectorWorkspaceHost? host;
   final String? novelId;
@@ -57,6 +62,8 @@ class ScreenplayDirectorHost extends StatelessWidget {
   final String? stagingId;
   final ScreenplayDirectorCanvas? canvas;
   final ScreenplayDirectorRecognize? recognize;
+  final DirectorPanelPresenter? presentPanel;
+  final DirectorExportPresentation? exportPresentation;
 
   /// 自定义 viewport 自主管理渲染依赖；默认视口仍由此宿主准备 GPU 资源。
   @visibleForTesting
@@ -73,6 +80,7 @@ class ScreenplayDirectorHost extends StatelessWidget {
         registerFlush: registerFlush,
         recognize: recognize,
         viewportBuilder: viewportBuilder,
+        presentPanel: presentPanel,
       );
     }
     return _WorkDirectorHost(
@@ -80,10 +88,12 @@ class ScreenplayDirectorHost extends StatelessWidget {
       databasePath: databasePath!,
       stagingId: stagingId!,
       canvas: canvas,
+      exportPresentation: exportPresentation,
       onClose: onClose,
       registerFlush: registerFlush,
       recognize: recognize,
       viewportBuilder: viewportBuilder,
+      presentPanel: presentPanel,
     );
   }
 }
@@ -98,6 +108,8 @@ class _WorkDirectorHost extends HookConsumerWidget {
     this.registerFlush,
     this.recognize,
     this.viewportBuilder,
+    this.presentPanel,
+    this.exportPresentation,
   });
 
   final String novelId;
@@ -108,6 +120,8 @@ class _WorkDirectorHost extends HookConsumerWidget {
   final ValueChanged<Future<void> Function()?>? registerFlush;
   final ScreenplayDirectorRecognize? recognize;
   final Widget Function(DirectorSession, ViewState)? viewportBuilder;
+  final DirectorPanelPresenter? presentPanel;
+  final DirectorExportPresentation? exportPresentation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -119,8 +133,17 @@ class _WorkDirectorHost extends HookConsumerWidget {
         novelId: novelId,
         stagingId: stagingId,
         canvas: canvas,
+        exportPresentation: exportPresentation,
       ),
-      [database, databasePath, stagingId, novelId, viewportBuilder],
+      [
+        database,
+        databasePath,
+        stagingId,
+        novelId,
+        canvas,
+        exportPresentation,
+        viewportBuilder,
+      ],
     );
     useEffect(
       () => () {
@@ -134,6 +157,7 @@ class _WorkDirectorHost extends HookConsumerWidget {
       registerFlush: registerFlush,
       recognize: recognize,
       viewportBuilder: viewportBuilder,
+      presentPanel: presentPanel,
     );
   }
 }
@@ -145,6 +169,7 @@ class _HostedDirectorHost extends HookWidget {
     this.registerFlush,
     this.recognize,
     this.viewportBuilder,
+    this.presentPanel,
   });
 
   final DirectorWorkspaceHost host;
@@ -152,6 +177,7 @@ class _HostedDirectorHost extends HookWidget {
   final ValueChanged<Future<void> Function()?>? registerFlush;
   final ScreenplayDirectorRecognize? recognize;
   final Widget Function(DirectorSession, ViewState)? viewportBuilder;
+  final DirectorPanelPresenter? presentPanel;
 
   @override
   Widget build(BuildContext context) {
@@ -182,6 +208,7 @@ class _HostedDirectorHost extends HookWidget {
         registerFlush: registerFlush,
         recognize: recognize,
         viewportBuilder: viewportBuilder,
+        presentPanel: presentPanel,
       ),
     );
   }

@@ -14,23 +14,26 @@ Future<void> initializeDirectorTest() async {
   await EasyLocalization.ensureInitialized();
 }
 
-Widget directorTestApp(Widget child, {Locale locale = const Locale('en')}) =>
-    EasyLocalization(
-      supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
-      path: 'assets/translations',
-      assetLoader: const MergingAssetLoader(),
-      startLocale: locale,
-      fallbackLocale: const Locale('en'),
-      saveLocale: false,
-      child: Builder(
-        builder: (context) => MaterialApp(
-          localizationsDelegates: context.revericLocalizationDelegates,
-          supportedLocales: context.supportedLocales,
-          locale: context.locale,
-          theme: RevericThemeData.reveric.toThemeData(),
-          builder: (context, child) =>
-              RevericTheme(data: RevericThemeData.reveric, child: child!),
-          home: Scaffold(body: child),
-        ),
-      ),
-    );
+Widget directorTestApp(
+  Widget child, {
+  Locale locale = const Locale('en'),
+  TargetPlatform? platform,
+}) => EasyLocalization(
+  supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
+  path: 'assets/translations',
+  assetLoader: const MergingAssetLoader(),
+  startLocale: locale,
+  fallbackLocale: const Locale('en'),
+  saveLocale: false,
+  child: Builder(
+    builder: (context) => MaterialApp(
+      localizationsDelegates: context.revericLocalizationDelegates,
+      supportedLocales: context.supportedLocales,
+      locale: context.locale,
+      theme: RevericThemeData.reveric.toThemeData().copyWith(platform: platform),
+      builder: (context, child) =>
+          RevericTheme(data: RevericThemeData.reveric, child: child!),
+      home: Scaffold(body: child),
+    ),
+  ),
+);

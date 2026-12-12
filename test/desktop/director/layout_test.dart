@@ -38,11 +38,49 @@ void main() {
   });
   setUp(() => rootBundle.clear());
 
+  testWidgets(
+    'desktop director switches to the three columns at 900dp',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(899, 700);
+      addTearDown(tester.view.reset);
+      final session = DirectorSession(
+        DirectorDocument.blank('Scene', camera: 'Camera'),
+      );
+      addTearDown(session.dispose);
+      final inspector = find.byKey(const ValueKey('director-inspector'));
+      await tester.pumpWidget(
+        directorTestApp(
+          Material(
+            child: DirectorWorkspace(
+              session: session,
+              viewportBuilder: (_, _) => const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(inspector.hitTestable(), findsNothing);
+
+      tester.view.physicalSize = const Size(900, 700);
+      await tester.pumpAndSettle();
+      expect(inspector.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    }),
+  );
+
   for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
     for (final size in [
       const Size(1440, 900),
       const Size(1024, 768),
       const Size(375, 812),
+      const Size(320, 640),
     ]) {
       testWidgets('director regions remain usable at $locale $size', (
         tester,
@@ -116,6 +154,7 @@ void main() {
               ),
             ),
             locale: locale,
+            platform: size.width == 320 ? TargetPlatform.android : null,
           ),
         );
         await tester.pumpAndSettle();

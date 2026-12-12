@@ -8,6 +8,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../../services/director/session.dart';
 import '../director/viewport.dart';
+import '../director/sidebar.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../production/canvas_overlay.dart';
 import 'director_export.dart';
@@ -34,10 +35,14 @@ class ScreenplayDirectorShell extends HookWidget {
     required this.builder,
     this.recognize,
     this.viewportBuilder,
+    this.presentPanel,
+    this.exportPresentation,
   });
   final String novelId;
   final String databasePath;
   final ScreenplayDirectorRecognize? recognize;
+  final DirectorPanelPresenter? presentPanel;
+  final DirectorExportPresentation? exportPresentation;
   @visibleForTesting
   final Widget Function(DirectorSession, ViewState)? viewportBuilder;
   final Object? navigationTarget;
@@ -106,6 +111,8 @@ class ScreenplayDirectorShell extends HookWidget {
             registerFlush: (flush) => directorFlush.value = flush,
             recognize: recognize,
             viewportBuilder: viewportBuilder,
+            presentPanel: presentPanel,
+            exportPresentation: exportPresentation,
           ),
       ],
     );

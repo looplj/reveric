@@ -24,6 +24,8 @@ import '../../components/reveric_context_menu.dart';
 import '../../components/reveric_dialog.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../database/app_database.dart';
+import '../../localization/app_localization.dart';
+import '../../localization/locale_keys.dart';
 import '../../services/director/export_task.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/staging_export_orchestrator.dart';
@@ -37,15 +39,29 @@ typedef ScreenplayDirectorCanvas = ({
   String nodeId,
 });
 
+/// 平台宿主可提供菜单、进度面板与媒体组件。
+abstract interface class DirectorExportPresentation {
+  Future<bool?> chooseStill(BuildContext context);
+  Future<void> showExport(
+    BuildContext context,
+    String title,
+    WidgetBuilder body,
+  );
+  Widget videoPreview(String path);
+  Future<void> share(String path, AssetRow asset);
+}
+
 class DirectorExportButton extends StatelessWidget {
   const DirectorExportButton({
     super.key,
     required this.binding,
     required this.canvas,
     this.compact = false,
+    this.presentation,
   });
   final VideoStagingBinding binding;
   final ScreenplayDirectorCanvas canvas;
+  final DirectorExportPresentation? presentation;
 
   /// 只显示图标。
   final bool compact;
@@ -59,22 +75,41 @@ class DirectorExportButton extends StatelessWidget {
       if (!context.mounted) {
         return;
       }
-      await showRevericDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _DirectorExportDialog(
-          binding: binding,
-          canvas: canvas,
-          still: still,
-          frame: session.frame.value,
-          cameraId: session.cameraMode == 'sequence'
-              ? null
-              : session.viewCameraId,
-        ),
+      Widget body(BuildContext context) => _DirectorExportDialog(
+        binding: binding,
+        canvas: canvas,
+        still: still,
+        frame: session.frame.value,
+        cameraId: session.cameraMode == 'sequence'
+            ? null
+            : session.viewCameraId,
+        presentation: presentation,
       );
+      final mobile = presentation;
+      if (mobile != null) {
+        await mobile.showExport(
+          context,
+          tr(context, still ? 'export_still' : 'export_video'),
+          body,
+        );
+      } else {
+        await showRevericDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: body,
+        );
+      }
     });
 
     void showMenu() {
+      final mobile = presentation;
+      if (mobile != null) {
+        unawaited(() async {
+          final still = await mobile.chooseStill(context);
+          if (context.mounted && still != null) open(still: still);
+        }());
+        return;
+      }
       final box = context.findRenderObject()! as RenderBox;
       unawaited(
         showRevericContextMenu(
@@ -124,10 +159,12 @@ class _DirectorExportDialog extends HookWidget {
     required this.still,
     required this.frame,
     required this.cameraId,
+    required this.presentation,
   });
   final VideoStagingBinding binding;
   final ScreenplayDirectorCanvas canvas;
   final bool still;
+  final DirectorExportPresentation? presentation;
 
   /// 截图导出的帧和机位；为空机位时按切镜序列取机位。视频按切镜序列导出整段。
   final int frame;
@@ -149,7 +186,7 @@ class _DirectorExportDialog extends HookWidget {
     Future<void> render() async {
       failed.value = false;
       try {
-        asset.value = await StagingExportOrchestrator().render(
+        final exported = await StagingExportOrchestrator().render(
           canvas: canvas.service,
           stagingId: binding.stagingId,
           document: document,
@@ -158,6 +195,8 @@ class _DirectorExportDialog extends HookWidget {
           cameraId: still ? cameraId : null,
           savedRevisionId: '${binding.version}',
         );
+        if (!context.mounted) return;
+        asset.value = exported;
         binding.session.exportsRevision.value++;
       } catch (error, stack) {
         if (!context.mounted) {
@@ -201,7 +240,9 @@ class _DirectorExportDialog extends HookWidget {
         ? Center(
             child: failed.value
                 ? Text(
-                    tr(context, 'export_failed'),
+                    task.errorCode == 'storage_full'
+                        ? context.t(LocaleKeys.editingDiskFull)
+                        : tr(context, 'export_failed'),
                     style: typo.uiSmall.copyWith(color: colors.error),
                   )
                 : Padding(
@@ -236,71 +277,97 @@ class _DirectorExportDialog extends HookWidget {
             File(canvas.service.library.resolve(result)),
             fit: BoxFit.contain,
           )
-        : _VideoPreview(path: canvas.service.library.resolve(result));
+        : presentation?.videoPreview(canvas.service.library.resolve(result)) ??
+              _VideoPreview(path: canvas.service.library.resolve(result));
 
-    return PopScope(
-      canPop: !running,
-      child: RevericDialog.panel(
-        width: 560,
-        title: Text(
-          tr(context, still ? 'export_still' : 'export_video'),
-          style: typo.uiSemibold.copyWith(fontSize: typo.body.fontSize),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(RevericRadius.medium),
-              child: ColoredBox(
-                color: colors.surfaceContainer,
-                child: AspectRatio(
-                  aspectRatio: document.width / document.height,
-                  child: preview,
-                ),
+    final mobile = presentation;
+    final previewPanel = ClipRRect(
+      borderRadius: BorderRadius.circular(RevericRadius.medium),
+      child: ColoredBox(color: colors.surfaceContainer, child: preview),
+    );
+    final actions = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: RevericSpacing.sm,
+      runSpacing: RevericSpacing.sm,
+      children: [
+        if (running)
+          RevericButton.secondary(
+            label: tr(context, 'cancel'),
+            onPressed: task.state == OutputState.cancelling
+                ? null
+                : task.cancel,
+          )
+        else ...[
+          RevericButton.secondary(
+            label: tr(context, 'close'),
+            onPressed: adding.value ? null : () => Navigator.pop(context),
+          ),
+          if (mobile != null && result != null)
+            RevericButton.secondary(
+              label: context.t(LocaleKeys.commonShare),
+              onPressed: adding.value
+                  ? null
+                  : () => binding.session.attempt(() async {
+                      adding.value = true;
+                      try {
+                        await mobile.share(
+                          canvas.service.library.resolve(result),
+                          result,
+                        );
+                      } finally {
+                        if (context.mounted) adding.value = false;
+                      }
+                    }),
+            ),
+          if (failed.value)
+            RevericButton.primary(
+              label: tr(context, 'retry'),
+              onPressed: render,
+            )
+          else
+            RevericButton.primary(
+              key: const ValueKey('director-export-add'),
+              icon: added.value ? RevericIcons.check : null,
+              label: tr(
+                context,
+                added.value ? 'added_to_canvas' : 'add_to_canvas',
               ),
+              loading: adding.value,
+              onPressed: added.value || adding.value ? null : addToCanvas,
             ),
-            const SizedBox(height: RevericSpacing.lg),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (running)
-                  RevericButton.secondary(
-                    label: tr(context, 'cancel'),
-                    onPressed: task.state == OutputState.cancelling
-                        ? null
-                        : task.cancel,
-                  )
-                else ...[
-                  RevericButton.secondary(
-                    label: tr(context, 'close'),
-                    onPressed: adding.value
-                        ? null
-                        : () => Navigator.pop(context),
-                  ),
-                  const SizedBox(width: RevericSpacing.sm),
-                  if (failed.value)
-                    RevericButton.primary(
-                      label: tr(context, 'retry'),
-                      onPressed: render,
-                    )
-                  else
-                    RevericButton.primary(
-                      key: const ValueKey('director-export-add'),
-                      icon: added.value ? RevericIcons.check : null,
-                      label: tr(
-                        context,
-                        added.value ? 'added_to_canvas' : 'add_to_canvas',
-                      ),
-                      loading: adding.value,
-                      onPressed: added.value ? null : addToCanvas,
-                    ),
-                ],
-              ],
+        ],
+      ],
+    );
+    final content = Column(
+      mainAxisSize: mobile == null ? MainAxisSize.min : MainAxisSize.max,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (mobile == null)
+          AspectRatio(
+            aspectRatio: document.width / document.height,
+            child: previewPanel,
+          )
+        else
+          Expanded(child: previewPanel),
+        const SizedBox(height: RevericSpacing.lg),
+        actions,
+      ],
+    );
+    return PopScope(
+      canPop: !running && !adding.value,
+      child: mobile != null
+          ? Padding(
+              padding: const EdgeInsets.all(RevericSpacing.md),
+              child: content,
+            )
+          : RevericDialog.panel(
+              width: 560,
+              title: Text(
+                tr(context, still ? 'export_still' : 'export_video'),
+                style: typo.uiSemibold.copyWith(fontSize: typo.body.fontSize),
+              ),
+              content: content,
             ),
-          ],
-        ),
-      ),
     );
   }
 }

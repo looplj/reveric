@@ -34,6 +34,7 @@ class DirectorStage extends HookWidget {
     this.viewportBuilder,
     this.showPreview = true,
     this.showViewMode = true,
+    this.touchLayout = false,
   });
   final DirectorSession session;
   final ViewState view;
@@ -43,6 +44,7 @@ class DirectorStage extends HookWidget {
 
   /// 没有顶栏承载视角下拉时，悬浮在视口顶部居中。
   final bool showViewMode;
+  final bool touchLayout;
   final Widget Function(DirectorSession, ViewState)? viewportBuilder;
 
   @override
@@ -63,6 +65,8 @@ class DirectorStage extends HookWidget {
     final historyOpen = useState(false);
     final measured = useRef<(DirectorSession, Size)?>(null);
     final colors = RevericTheme.colorsOf(context);
+    final touch =
+        touchLayout || Theme.of(context).platform == TargetPlatform.android;
     Widget stage(Size size) => ColoredBox(
       color: colors.canvas,
       child: Stack(
@@ -103,7 +107,17 @@ class DirectorStage extends HookWidget {
                 viewportBuilder: viewportBuilder,
               ),
             ),
-          if (!view.output)
+          if (!view.output && touch)
+            Positioned(
+              right: RevericSpacing.sm,
+              top: RevericSpacing.sm,
+              child: RevericIconButton(
+                icon: RevericIcons.arrow_counter_clockwise,
+                tooltip: tr(context, 'reset_view'),
+                onPressed: view.home,
+              ),
+            ),
+          if (!view.output && !touch)
             Positioned(
               right: RevericSpacing.lg,
               bottom: RevericSpacing.lg,
@@ -141,7 +155,7 @@ class DirectorStage extends HookWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _Dock(session: session),
+                        _Dock(session: session, touch: touch),
                         if (session.versions != null) ...[
                           const SizedBox(width: RevericSpacing.sm),
                           _RoundButton(
@@ -180,14 +194,17 @@ class DirectorStage extends HookWidget {
 }
 
 class _Dock extends StatelessWidget {
-  const _Dock({required this.session});
+  const _Dock({required this.session, required this.touch});
   final DirectorSession session;
+  final bool touch;
 
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     return Container(
-      height: RevericSizes.directorDockHeight,
+      height: touch
+          ? kMinInteractiveDimension + 2 * RevericSpacing.xxs
+          : RevericSizes.directorDockHeight,
       padding: const EdgeInsets.all(RevericSpacing.xxs),
       decoration: BoxDecoration(
         color: colors.surface,

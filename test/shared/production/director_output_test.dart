@@ -195,6 +195,17 @@ void main() {
       );
       expect(first.state, OutputState.failed);
       expect(await db.assetDao.watchAssets().first, isEmpty);
+      expect(first.result, isNull);
+      final failedOutput = DirectorOutputOrchestrator.outputPath(
+        first.operationId!,
+        novelId: 'work',
+        single: false,
+      );
+      final folder = Directory(
+        p.dirname(p.join(library.root.path, failedOutput)),
+      );
+      expect(await folder.list().toList(), isEmpty);
+
       runner.frameCount = 120;
       final second = ExportTaskOrchestrator(), renderer = Frames();
       addTearDown(second.dispose);

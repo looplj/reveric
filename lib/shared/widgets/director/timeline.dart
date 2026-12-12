@@ -94,7 +94,14 @@ class _Lane {
 
 class DirectorTimeline extends HookWidget {
   final DirectorSession session;
-  const DirectorTimeline({super.key, required this.session});
+  final double maxLaneHeight;
+  final bool touchLayout;
+  const DirectorTimeline({
+    super.key,
+    required this.session,
+    this.maxLaneHeight = RevericSizes.directorTimelineMaxHeight,
+    this.touchLayout = false,
+  });
   @override
   Widget build(BuildContext context) {
     useListenable(session);
@@ -593,6 +600,7 @@ class DirectorTimeline extends HookWidget {
               session: session,
               zoom: zoom.value,
               compact: compact,
+              touchLayout: touchLayout,
               onJump: jump,
               onZoom: (value) => zoom.value = value.clamp(
                 DirectorTimelineBar.minZoom,
@@ -610,10 +618,7 @@ class DirectorTimeline extends HookWidget {
                 bar,
                 Divider(height: 1, color: colors.borderSubtle),
                 SizedBox(
-                  height: math.min(
-                    contentHeight,
-                    RevericSizes.directorTimelineMaxHeight,
-                  ),
+                  height: math.min(contentHeight, maxLaneHeight),
                   child: SingleChildScrollView(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

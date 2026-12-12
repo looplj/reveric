@@ -30,6 +30,7 @@ class DirectorHeader extends StatelessWidget {
     this.title,
     this.center,
     this.trailing,
+    this.onInspect,
     this.leadingInset = 0,
     this.trailingInset = 0,
     this.barExtent = 0,
@@ -45,6 +46,7 @@ class DirectorHeader extends StatelessWidget {
 
   /// 顶栏右侧的宿主操作（导出）；[compact] 时只放图标。
   final Widget? Function(bool compact)? trailing;
+  final VoidCallback? onInspect;
 
   /// 画布作品里贴住窗口标题栏时，让开红绿灯、系统窗口按钮，并铺满标题栏高度。
   final double leadingInset;
@@ -57,8 +59,10 @@ class DirectorHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
-      builder: (context, constraints) =>
-          _build(context, compact: constraints.maxWidth < _compactWidth),
+      builder: (context, constraints) => _build(
+        context,
+        compact: onInspect != null || constraints.maxWidth < _compactWidth,
+      ),
     );
   }
 
@@ -70,6 +74,65 @@ class DirectorHeader extends StatelessWidget {
     final extent = barExtent > RevericSizes.directorHeaderHeight
         ? barExtent
         : RevericSizes.directorHeaderHeight;
+    if (onInspect == null &&
+        Theme.of(context).platform == TargetPlatform.android &&
+        compact) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainer,
+          border: Border(bottom: BorderSide(color: colors.border)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                RevericIconButton(
+                  icon: RevericIcons.arrow_back,
+                  tooltip: tr(context, 'back'),
+                  onPressed: onBack,
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        resolvedTitle.isEmpty
+                            ? tr(context, 'title')
+                            : resolvedTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.uiSemibold,
+                      ),
+                      Text(
+                        readOnly
+                            ? context.t(LocaleKeys.commonReadOnly)
+                            : tr(
+                                context,
+                                session.history.dirty || session.hasPendingInput
+                                    ? 'unsaved'
+                                    : 'saved',
+                              ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.uiTiny.copyWith(color: colors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                DirectorAspectButton(session: session, compact: true),
+                if (!readOnly) ?trailing?.call(true),
+              ],
+            ),
+            if (center != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: RevericSpacing.xs),
+                child: center!,
+              ),
+          ],
+        ),
+      );
+    }
     return Container(
       constraints: BoxConstraints(minHeight: extent),
       decoration: BoxDecoration(
@@ -139,7 +202,20 @@ class DirectorHeader extends StatelessWidget {
             Expanded(
               child: Align(
                 alignment: Alignment.centerRight,
-                child: readOnly ? null : trailing?.call(compact),
+                child: onInspect == null
+                    ? (readOnly ? null : trailing?.call(compact))
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RevericIconButton(
+                            key: const ValueKey('director-open-inspector'),
+                            icon: RevericIcons.tune,
+                            tooltip: tr(context, 'properties'),
+                            onPressed: onInspect,
+                          ),
+                          if (!readOnly) ?trailing?.call(compact),
+                        ],
+                      ),
               ),
             ),
           ],

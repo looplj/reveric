@@ -1,0 +1,178 @@
+// 职责: 验证手机横屏导演台的舞台手势、时间轴和抽屉中的属性编辑。
+// 关联文件:
+//   lib/shared/widgets/director/workspace.dart
+//   lib/mobile/features/director/page.dart
+//   lib/mobile/widgets/sheet.dart
+
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:reveric/mobile/features/director/page.dart';
+import 'package:reveric/mobile/widgets/sheet.dart';
+import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/services/director/session.dart';
+import 'package:reveric/shared/widgets/director/header.dart';
+import 'package:reveric/shared/widgets/director/timeline.dart';
+import 'package:reveric/shared/widgets/director/workspace.dart';
+
+import '../../../desktop/director/harness.dart';
+
+const _stage = ValueKey('test-stage');
+const _openInspector = ValueKey('director-open-inspector');
+
+DirectorSession _session() => DirectorSession(
+  DirectorDocument.parse(
+    File('test/fixtures/director/scene.director.json').readAsStringSync(),
+  ),
+);
+
+Widget _app(DirectorSession session, {GestureDragUpdateCallback? onPanUpdate}) {
+  DirectorHeader header(Widget viewMode, [VoidCallback? onInspect]) =>
+      DirectorHeader(
+        session: session,
+        onBack: () {},
+        center: viewMode,
+        onInspect: onInspect,
+      );
+
+  return directorTestApp(
+    Material(
+      child: DirectorWorkspace(
+        session: session,
+        header: header,
+        landscapeHeader: header,
+        presentPanel: showMobileDirectorPanel,
+        viewportBuilder: (_, _) => GestureDetector(
+          key: _stage,
+          behavior: HitTestBehavior.opaque,
+          onPanUpdate: onPanUpdate,
+          child: const SizedBox.expand(),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  setUpAll(initializeDirectorTest);
+  setUp(() => rootBundle.clear());
+
+  for (final size in [
+    const Size(800, 380),
+    const Size(640, 320),
+    const Size(568, 320),
+    const Size(1024, 420),
+  ]) {
+    testWidgets(
+      'landscape stage and timeline stay operable at $size',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.25;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        final session = _session();
+        addTearDown(session.dispose);
+        var stagePans = 0;
+        await tester.pumpWidget(_app(session, onPanUpdate: (_) => stagePans++));
+        await tester.pumpAndSettle();
+
+        final stage = find.byKey(_stage);
+        final expandedHeight = tester.getSize(stage).height;
+        final mode = find.byKey(const ValueKey('director-view-mode'));
+        expect(tester.getSize(mode).height, greaterThanOrEqualTo(44));
+        expect(tester.getTopLeft(stage).dx, 56);
+        expect(tester.getTopRight(stage).dx, size.width);
+        expect(expandedHeight, greaterThan(size.height / 2 - 10));
+        expect(
+          tester.getSize(find.byType(DirectorTimeline)).height,
+          lessThanOrEqualTo(size.height * .35 + 1),
+        );
+        expect(
+          find.byKey(const ValueKey('director-timeline-zoom')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.ancestor(
+            of: stage,
+            matching: find.byType(SingleChildScrollView),
+          ),
+          findsNothing,
+        );
+        await tester.drag(stage, const Offset(0, -40));
+        expect(stagePans, greaterThan(0));
+
+        await tester.tap(find.byKey(const ValueKey('director-show-timeline')));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(stage).height, greaterThan(expandedHeight));
+
+        final objects = find.byKey(const ValueKey('director-tab:objects'));
+        await tester.tap(objects);
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsNothing);
+        final panel = find.byType(MobileSheetScaffold);
+        expect(tester.getTopLeft(panel).dx, 0);
+        expect(tester.getTopRight(panel).dx, lessThan(size.width / 2));
+        expect(stage, findsOneWidget);
+
+        final camera = session.history.document.activeCameras.last;
+        final cameraRow = find.byKey(
+          ValueKey('director-object:${camera['id']}'),
+        );
+        await tester.ensureVisible(cameraRow);
+        await tester.tap(cameraRow);
+        await tester.pumpAndSettle();
+        expect(session.selected, camera['id']);
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
+
+  testWidgets(
+    'inspector keeps invalid input and commits a valid edit on close',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 380);
+      addTearDown(tester.view.reset);
+      final session = _session();
+      addTearDown(session.dispose);
+      final cameraId =
+          session.history.document.activeCameras.last['id'] as String;
+      session.select(cameraId);
+
+      await tester.pumpWidget(_app(session));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_openInspector));
+      await tester.pumpAndSettle();
+
+      final focalLength = find.byKey(
+        const ValueKey('director-field:focal_length_mm'),
+      );
+      await tester.ensureVisible(focalLength);
+      await tester.enterText(focalLength, 'bad');
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(760, 30));
+      await tester.pumpAndSettle();
+      expect(focalLength, findsOneWidget);
+      expect(session.hasPendingInput, isTrue);
+
+      await tester.enterText(focalLength, '42');
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(760, 30));
+      await tester.pumpAndSettle();
+      expect(focalLength, findsNothing);
+      expect(session.hasPendingInput, isFalse);
+      expect(session.history.document.camera(cameraId)!['focal_length_mm'], 42);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

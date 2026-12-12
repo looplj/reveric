@@ -34,6 +34,7 @@ import '../../services/system_tray_service.dart';
 import '../production/canvas_overlay.dart';
 import '../director/error_status.dart';
 import '../director/header.dart';
+import '../director/sidebar.dart';
 import '../director/strings.dart';
 import '../director/viewport.dart';
 import '../director/workspace.dart';
@@ -58,6 +59,7 @@ class ScreenplayDirectorWorkspace extends HookWidget {
     this.actorCatalog,
     this.canvas,
     this.recognize,
+    this.presentPanel,
   }) : host = null,
        session = null;
 
@@ -70,6 +72,7 @@ class ScreenplayDirectorWorkspace extends HookWidget {
     this.viewportBuilder,
     this.actorCatalog,
     this.recognize,
+    this.presentPanel,
   }) : databasePath = null,
        binding = null,
        canvas = null;
@@ -82,6 +85,7 @@ class ScreenplayDirectorWorkspace extends HookWidget {
 
   final DirectorActorCatalog? actorCatalog;
   final ScreenplayDirectorRecognize? recognize;
+  final DirectorPanelPresenter? presentPanel;
   final VoidCallback onClose;
   final ValueChanged<Future<void> Function()?>? registerFlush;
   @visibleForTesting
@@ -238,6 +242,24 @@ class ScreenplayDirectorWorkspace extends HookWidget {
       );
     }
 
+    Widget buildHeader(Widget viewMode, [VoidCallback? onInspect]) {
+      final window = CanvasWorkOverlayScope.maybeOf(context);
+      return KeyedSubtree(
+        key: window?.directorChromeKey,
+        child: DirectorHeader(
+          session: activeSession,
+          title: activeSession.history.document.title,
+          onBack: leave,
+          center: viewMode,
+          trailing: readOnly ? null : buildTrailing,
+          onInspect: onInspect,
+          leadingInset: window?.leadingInset ?? 0,
+          trailingInset: window?.trailingInset ?? 0,
+          barExtent: window?.captionExtent ?? 0,
+        ),
+      );
+    }
+
     final workspace = DirectorWorkspace(
       session: activeSession,
       actorCatalog: actorCatalog,
@@ -264,25 +286,24 @@ class ScreenplayDirectorWorkspace extends HookWidget {
               );
             },
       viewportBuilder: viewportBuilder,
-      header: (viewMode) {
-        final window = CanvasWorkOverlayScope.maybeOf(context);
-        return KeyedSubtree(
-          key: window?.directorChromeKey,
-          child: DirectorHeader(
-            session: activeSession,
-            title: activeSession.history.document.title,
-            onBack: leave,
-            center: viewMode,
-            trailing: readOnly ? null : buildTrailing,
-            leadingInset: window?.leadingInset ?? 0,
-            trailingInset: window?.trailingInset ?? 0,
-            barExtent: window?.captionExtent ?? 0,
-          ),
-        );
-      },
+      header: buildHeader,
+      landscapeHeader: buildHeader,
+      presentPanel: presentPanel,
       footer: DirectorErrorStatus(session: activeSession),
     );
 
+    final body = subpagePath == null
+        ? workspace
+        : _DirectorSubpageReporter(
+            databasePath: subpagePath,
+            label:
+                '${tr(context, 'title')} · ${activeSession.history.document.title}',
+            stagingId: stagingId,
+            child: workspace,
+          );
+    if (overlay?.handlesRoutePop == true) {
+      return body;
+    }
     return PopScope(
       canPop: allowPop.value,
       onPopInvokedWithResult: (didPop, _) {
@@ -290,15 +311,7 @@ class ScreenplayDirectorWorkspace extends HookWidget {
           unawaited(leave());
         }
       },
-      child: subpagePath == null
-          ? workspace
-          : _DirectorSubpageReporter(
-              databasePath: subpagePath,
-              label:
-                  '${tr(context, 'title')} · ${activeSession.history.document.title}',
-              stagingId: stagingId,
-              child: workspace,
-            ),
+      child: body,
     );
   }
 }

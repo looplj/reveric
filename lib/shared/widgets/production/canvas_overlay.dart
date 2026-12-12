@@ -3,8 +3,8 @@
 //   lib/desktop/features/production/canvas_work.dart
 //   lib/desktop/features/production/canvas_work_header.dart
 //   lib/shared/widgets/screenplay/director_shell.dart
-//   lib/desktop/features/editing/canvas_shell.dart
-//   lib/desktop/features/editing/region.dart
+//   lib/shared/widgets/editing/canvas_shell.dart
+//   lib/shared/widgets/editing/region.dart
 // 注意事项:
 // 盖住画布后作品顶栏整行卸下，剪辑和导演台自己的顶栏贴到窗口标题栏里。
 // 世代号用来丢掉已经关闭的子页迟到注册。
@@ -15,6 +15,9 @@ import 'package:flutter/widgets.dart';
 ///
 /// 顶栏只看 [returnsToCanvas]；真正返回时调用最近一次登记的离开动作。
 class CanvasWorkOverlayBus extends ChangeNotifier {
+  CanvasWorkOverlayBus({this.handlesRoutePop = false});
+
+  final bool handlesRoutePop;
   final editingChromeKey = GlobalKey();
   final directorChromeKey = GlobalKey();
   double leadingInset = 0;
@@ -121,6 +124,7 @@ class CanvasWorkOverlayBus extends ChangeNotifier {
 
 class CanvasWorkOverlayScope extends InheritedNotifier<CanvasWorkOverlayBus> {
   const CanvasWorkOverlayScope({
+    super.key,
     required CanvasWorkOverlayBus bus,
     required super.child,
   }) : super(notifier: bus);

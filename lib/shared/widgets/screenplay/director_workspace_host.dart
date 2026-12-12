@@ -68,12 +68,14 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
     required this.novelId,
     required this.stagingId,
     this.canvas,
+    this.exportPresentation,
   }) : binding = VideoStagingBinding(database.screenplayDao, stagingId);
 
   final NovelContentDatabase database;
   final String databasePath;
   final String novelId;
   final ScreenplayDirectorCanvas? canvas;
+  final DirectorExportPresentation? exportPresentation;
   final VideoStagingBinding binding;
 
   DirectorFileOutput? _output;
@@ -139,6 +141,7 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
       binding: binding,
       canvas: canvas!,
       compact: compact,
+      presentation: exportPresentation,
     );
   }
 
