@@ -1,4 +1,52 @@
 {
+  "0.11.3": {
+    "summary": {
+      "zh": "桌面端可直接在制片列表生成素材，在分集画布上管理多个剪辑版本",
+      "en": "On desktop, generate media from the production list and manage multiple edits on each episode’s canvas"
+    },
+    "added": [
+      {
+        "zh": "桌面端可在制片列表中直接生成图像、视频和音频，并查看任务状态。",
+        "en": "On desktop, generate images, video, and audio directly from the production list and check each task’s status."
+      },
+      {
+        "zh": "桌面端可在分集的制片画布上添加多个剪辑节点，每个版本都有独立的时间线，导出的视频会关联到对应节点。",
+        "en": "On desktop, add multiple editing nodes to an episode’s production canvas. Each version has its own timeline, and exported videos link back to the corresponding node."
+      },
+      {
+        "zh": "桌面端预览视频时可复制当前帧，也可从制片画布或剪辑台把当前帧加入 AI 聊天。",
+        "en": "On desktop, copy the current frame from a video preview or add it to AI chat from the production canvas or video editor."
+      },
+      {
+        "zh": "桌面端本地 MCP 服务可开启密钥验证，在设置中复制或重置密钥。",
+        "en": "The local MCP server on desktop now supports API key authentication. Copy or reset the key in Settings."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面端生成视频时，点击「停止等待」后即可重新生成。供应商仍可能继续处理原任务并计费。",
+        "en": "On desktop, you can generate a video again after selecting “Stop waiting”. The provider may still complete and charge for the original task."
+      },
+      {
+        "zh": "制片审查会在生成前检查提示词和镜头衔接，生成后再独立检查关键帧和视频画面。",
+        "en": "Production Review checks prompts and shot continuity before generation, then independently reviews the resulting keyframes and videos."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复视频任务暂停后同一分镜无法重新生成的问题。现在可根据任务状态重新获取结果、下载或保存视频。",
+        "en": "Fixed paused video tasks blocking new attempts for the same shot. Depending on the task status, you can fetch the result again or retry the download or save."
+      },
+      {
+        "zh": "修复 AI 无法读取或更新物品照片集的问题。",
+        "en": "Fixed an issue that prevented the AI from reading or updating item photos."
+      },
+      {
+        "zh": "修复 Windows 升级时应用仍在后台运行，导致安装程序无法替换文件的问题。",
+        "en": "Fixed a Windows upgrade issue where the app kept running in the background and prevented the installer from replacing files."
+      }
+    ]
+  },
   "0.11.2": {
     "summary": {
       "zh": "新增优云智算和小米 MiMo，并可用 Nano Banana 3 生图",
