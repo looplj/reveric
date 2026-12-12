@@ -285,7 +285,10 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }
 
     final foreshadowings =
-        ref.watch(foreshadowingsProvider(databasePath)).asData?.value ??
+        ref
+            .watch(foreshadowingsProvider(localWorkRef(novelId)))
+            .asData
+            ?.value ??
         const <Foreshadowing>[];
     for (final f in foreshadowings) {
       add(entityTypeForeshadowing, f.id, f.title);

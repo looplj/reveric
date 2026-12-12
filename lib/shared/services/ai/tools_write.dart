@@ -113,13 +113,14 @@ Map<String, dynamic> _skippedReadOnlyWriteResult({
 }
 
 Future<Map<String, dynamic>?> _validateForeshadowingTitleAvailable({
-  required NovelContentService contentService,
+  required ForeshadowingQueries queries,
+  required WorkRef work,
   required String title,
   required String path,
   required String operation,
   String? currentId,
 }) async {
-  for (final entry in await contentService.getForeshadowings()) {
+  for (final entry in await queries.getAll(work)) {
     if (entry.id == currentId) {
       continue;
     }
@@ -897,7 +898,10 @@ mixin _AiToolManagerWriteMixin
   ) async {
     final id = parsed.id!;
     final field = parsed.field;
-    final existing = await _contentService.getForeshadowingById(id);
+    final existing = await _foreshadowingQueries.get((
+      work: _work,
+      foreshadowingId: id,
+    ));
     if (existing == null) {
       return AiToolManager._structuredWriteError(
         path: 'foreshadowing/$id',
@@ -908,7 +912,8 @@ mixin _AiToolManagerWriteMixin
 
     final nextTitle = fields['title'] as String? ?? existing.title;
     final duplicateTitleError = await _validateForeshadowingTitleAvailable(
-      contentService: _contentService,
+      queries: _foreshadowingQueries,
+      work: _work,
       title: nextTitle,
       path: field == 'title' ? 'foreshadowing/$id/title' : 'foreshadowing/$id',
       operation: 'write',
@@ -921,31 +926,20 @@ mixin _AiToolManagerWriteMixin
     final changedFields = <String>[];
     try {
       await _withWorkingChangeTransaction(() async {
-        final changes = <WorkingTextChangeRequest>[];
-        final current = _foreshadowingValues(existing);
-        for (final entry in fields.entries) {
-          if ((current[entry.key] ?? '') == (entry.value ?? '')) {
-            continue;
-          }
-          changedFields.add(entry.key);
-          changes.add(
-            WorkingTextChangeRequest(
-              resourcePath: 'foreshadowing/$id/${entry.key}',
-              resourceType: 'foreshadowing',
-              resourceId: id,
-              field: entry.key,
-              // 未设置的位置字段与 overlay 读取口径一致记为空串，null 会让回滚跳过。
-              oldText: current[entry.key] as String? ?? '',
-              newText: entry.value as String? ?? '',
-              summary: 'AI updated foreshadowing ${entry.key}',
-            ),
-          );
-        }
-        await _stageTextChangesAtomically(
-          changes: changes,
-          source: workingChangeSourceAi,
-          toolName: 'Write',
+        final context = _currentToolExecutionContext;
+        final staged = await _foreshadowingCommands.saveChanges(
+          (work: _work, foreshadowingId: id),
+          ForeshadowingEdit.fromFields(fields.cast<String, String?>()),
+          agent: (
+            sessionId: context?.sourceSessionId ?? sourceSessionId,
+            turnId: context?.sourceTurnId,
+            toolName: _currentStagingToolName ?? 'Write',
+          ),
         );
+        for (final change in staged) {
+          _reportWorkingChange(change);
+          changedFields.add(change.field!);
+        }
       });
     } on FormatException catch (error) {
       return AiToolManager._structuredWriteError(

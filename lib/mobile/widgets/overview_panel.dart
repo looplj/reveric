@@ -167,7 +167,10 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
             .toList() ??
         const <Document>[];
     final foreshadowings =
-        ref.watch(foreshadowingsProvider(widget.databasePath)).asData?.value ??
+        ref
+            .watch(foreshadowingsProvider(localWorkRef(widget.novel.id)))
+            .asData
+            ?.value ??
         const <Foreshadowing>[];
     final canOpenCoverStudio = ref.watch(canOpenCoverStudioProvider);
 

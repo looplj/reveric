@@ -21,6 +21,7 @@ import '../models/chapter_comment.dart';
 import '../models/character_patch.dart';
 import '../models/content_status.dart';
 import '../models/optional.dart';
+import '../models/foreshadowing_edit.dart';
 import '../models/screenplay.dart';
 import '../utils/ai_path_name_check.dart';
 import '../utils/chapter_highlight_anchor.dart';
@@ -496,10 +497,6 @@ class NovelContentService {
 
   Future<CharacterProfile?> getCharacterProfileById(String entryId) {
     return _database.characterProfileDao.getById(entryId);
-  }
-
-  Stream<List<Foreshadowing>> watchForeshadowings() {
-    return _database.foreshadowingDao.watchAll();
   }
 
   Future<List<Foreshadowing>> getForeshadowings() {
@@ -1327,20 +1324,24 @@ class NovelContentService {
     String? payoffSceneId,
   }) async {
     final now = DateTime.now();
-    final nextSortOrder = await _nextSortOrder(_database.foreshadowings);
-    final resolvedTitle =
-        title ??
-        (defaultTitle == null
-            ? ''
-            : buildUniqueDisplayName(
-                baseName: defaultTitle,
-                existingNames: (await getForeshadowings()).map((foreshadowing) {
-                  return foreshadowing.title;
-                }),
-              ));
     _assertAllowedStatus(status, foreshadowingStatuses, fieldName: 'status');
     try {
       return await _database.transaction(() async {
+        final nextSortOrder = await _nextSortOrder(_database.foreshadowings);
+        final titles = (await _database.foreshadowingDao.getAll()).map(
+          (entry) => entry.title,
+        );
+        final resolvedTitle =
+            title ??
+            (defaultTitle == null
+                ? ''
+                : buildUniqueDisplayName(
+                    baseName: defaultTitle,
+                    existingNames: titles,
+                  ));
+        if (titles.contains(resolvedTitle)) {
+          throw const FormatException('Foreshadowing title already exists.');
+        }
         await _validateForeshadowingPositions({
           'setup_chapter_id': setupChapterId,
           'payoff_chapter_id': payoffChapterId,
@@ -1384,58 +1385,61 @@ class NovelContentService {
 
   Future<void> updateForeshadowing({
     required String entryId,
-    required String title,
-    required String setup,
-    required String payoff,
-    required String status,
-  }) {
-    _assertAllowedStatus(status, foreshadowingStatuses, fieldName: 'status');
-    return (_database.update(
-      _database.foreshadowings,
-    )..where((table) => table.id.equals(entryId))).write(
-      ForeshadowingsCompanion(
-        title: Value(title),
-        setup: Value(setup.trimRight()),
-        payoff: Value(payoff.trimRight()),
-        status: Value(status),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
-  }
-
-  Future<void> updateForeshadowingPositions({
-    required String entryId,
-    required Map<String, String?> fields,
+    required ForeshadowingEdit edit,
+    bool restoreHistory = false,
   }) async {
+    if (edit.fields.isEmpty) {
+      return;
+    }
     try {
       await _database.transaction(() async {
-        final current = await getForeshadowingById(entryId);
+        final current = await _database.foreshadowingDao.getById(entryId);
         if (current == null) {
           throw const FormatException('Foreshadowing was not found.');
         }
-        final positions = <String, String?>{
-          'setup_chapter_id': current.setupChapterId,
-          'payoff_chapter_id': current.payoffChapterId,
-          'setup_scene_id': current.setupSceneId,
-          'payoff_scene_id': current.payoffSceneId,
-        };
-        if (fields.keys.any((key) => !positions.containsKey(key))) {
-          throw const FormatException('Unknown foreshadowing position field.');
+        if (edit.status case Present(:final value)) {
+          _assertAllowedStatus(
+            value,
+            foreshadowingStatuses,
+            fieldName: 'status',
+          );
         }
-        final changed = {
-          for (final entry in fields.entries)
-            if (entry.value != positions[entry.key]) entry.key,
-        };
-        positions.addAll(fields);
-        await _validateForeshadowingPositions(positions, changed: changed);
+        if (!restoreHistory && edit.title.isPresent) {
+          final title = edit.title.orElse(current.title);
+          if (title != current.title &&
+              (await _database.foreshadowingDao.getAll()).any(
+                (row) => row.id != entryId && row.title == title,
+              )) {
+            throw const FormatException('Foreshadowing title already exists.');
+          }
+        }
+        final fields = edit.positions;
+        if (fields.isNotEmpty) {
+          final positions = <String, String?>{
+            'setup_chapter_id': current.setupChapterId,
+            'payoff_chapter_id': current.payoffChapterId,
+            'setup_scene_id': current.setupSceneId,
+            'payoff_scene_id': current.payoffSceneId,
+          };
+          final changed = {
+            for (final entry in fields.entries)
+              if (entry.value != positions[entry.key]) entry.key,
+          };
+          positions.addAll(fields);
+          await _validateForeshadowingPositions(positions, changed: changed);
+        }
         await (_database.update(
           _database.foreshadowings,
         )..where((row) => row.id.equals(entryId))).write(
           ForeshadowingsCompanion(
-            setupChapterId: Value(positions['setup_chapter_id']),
-            payoffChapterId: Value(positions['payoff_chapter_id']),
-            setupSceneId: Value(positions['setup_scene_id']),
-            payoffSceneId: Value(positions['payoff_scene_id']),
+            title: _fieldValue(edit.title),
+            setup: _fieldValue(edit.setup, (value) => value.trimRight()),
+            payoff: _fieldValue(edit.payoff, (value) => value.trimRight()),
+            status: _fieldValue(edit.status),
+            setupChapterId: _fieldValue(edit.setupChapterId),
+            payoffChapterId: _fieldValue(edit.payoffChapterId),
+            setupSceneId: _fieldValue(edit.setupSceneId),
+            payoffSceneId: _fieldValue(edit.payoffSceneId),
             updatedAt: Value(DateTime.now()),
           ),
         );

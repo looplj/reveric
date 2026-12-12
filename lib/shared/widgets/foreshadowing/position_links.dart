@@ -147,16 +147,6 @@ ForeshadowingPositionIds foreshadowingPositionIdsOf(Foreshadowing entry) => (
   payoffSceneId: entry.payoffSceneId,
 );
 
-/// 按列名展开，供 overlay 暂存（列名与 `updateForeshadowingPositions` 一致）。
-Map<String, String?> foreshadowingPositionFields(
-  ForeshadowingPositionIds ids,
-) => {
-  'setup_chapter_id': ids.setupChapterId,
-  'payoff_chapter_id': ids.payoffChapterId,
-  'setup_scene_id': ids.setupSceneId,
-  'payoff_scene_id': ids.payoffSceneId,
-};
-
 String? _positionIdOf(ForeshadowingPositionIds ids, {required bool setup}) =>
     setup
     ? ids.setupSceneId ?? ids.setupChapterId

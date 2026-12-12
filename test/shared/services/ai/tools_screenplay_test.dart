@@ -18,6 +18,7 @@ import 'package:reveric/shared/models/screenplay.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
+import 'package:reveric/shared/models/foreshadowing_edit.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -3206,22 +3207,24 @@ void main() {
         chapter,
       );
       await expectLater(
-        contentService.updateForeshadowingPositions(
+        contentService.updateForeshadowing(
           entryId: id,
-          fields: {'setup_chapter_id': volume},
+          edit: ForeshadowingEdit.fromFields({'setup_chapter_id': volume}),
         ),
         throwsFormatException,
       );
       await expectLater(
-        contentService.updateForeshadowingPositions(
+        contentService.updateForeshadowing(
           entryId: id,
-          fields: {'payoff_scene_id': 'scene_other'},
+          edit: ForeshadowingEdit.fromFields({
+            'payoff_scene_id': 'scene_other',
+          }),
         ),
         throwsFormatException,
       );
-      await contentService.updateForeshadowingPositions(
+      await contentService.updateForeshadowing(
         entryId: id,
-        fields: {'setup_chapter_id': null},
+        edit: ForeshadowingEdit.fromFields({'setup_chapter_id': null}),
       );
       expect(
         (await contentService.getForeshadowingById(id))!.setupChapterId,

@@ -178,6 +178,7 @@ import '../../shared/providers/maps_providers.dart'
 import '../../shared/models/novel_cover_input.dart';
 import '../../shared/models/optional.dart';
 import '../../shared/models/work_ref.dart';
+import '../../shared/models/foreshadowing_edit.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_workspace_state_provider.dart';
 import '../../shared/providers/settings_providers.dart';
@@ -371,6 +372,7 @@ class NovelEditorPage extends HookConsumerWidget {
     final foreshadowPayoffFocusNode = useFocusNode();
 
     final selectedStatus = useState(foreshadowingStatusPending);
+    final savedForeshadowing = useRef<ForeshadowingDraft?>(null);
     final foreshadowPositions = useState(emptyForeshadowingPositionIds);
     final outlineDraft = useState<OutlineDraft?>(null);
     final pendingOutlineDraft = useRef<OutlineDraft?>(null);
@@ -806,7 +808,7 @@ class NovelEditorPage extends HookConsumerWidget {
           );
     final foreshadowingsAsync = !secondaryReady
         ? const AsyncValue<List<Foreshadowing>>.loading()
-        : ref.watch(foreshadowingsProvider(databasePath));
+        : ref.watch(foreshadowingsProvider(localWorkRef(novelId)));
     final mapsAsync = !secondaryReady
         ? const AsyncValue<List<NovelMap>>.loading()
         : ref.watch(mapsProvider(databasePath));
@@ -2241,7 +2243,12 @@ class NovelEditorPage extends HookConsumerWidget {
             return false;
           }
           final positions = foreshadowPositions.value;
-          newId = await service.createForeshadowing(
+          final work = localWorkRef(novelId);
+          final commands = await ref.read(
+            foreshadowingCommandsProvider(work).future,
+          );
+          newId = await commands.create(
+            work,
             title: title,
             setup: foreshadowSetupController.text,
             payoff: foreshadowPayoffController.text,
@@ -2583,68 +2590,44 @@ class NovelEditorPage extends HookConsumerWidget {
           case NovelWorkspaceSection.characters:
             return;
           case NovelWorkspaceSection.foreshadowings:
-            final existing = await service.getForeshadowingById(entryId);
-            if (existing == null) return;
-            final changeIds = <String>[];
-            final title = entryTitleController.text.trim();
-            final setup = foreshadowSetupController.text;
-            final payoff = foreshadowPayoffController.text;
-            final status = selectedStatus.value;
-            final existingPositions = foreshadowingPositionFields(
-              foreshadowingPositionIdsOf(existing),
-            );
-            final nextPositions = foreshadowingPositionFields(
-              foreshadowPositions.value,
-            );
-            final specs = [
-              ('title', existing.title, title),
-              ('setup', existing.setup, setup),
-              ('payoff', existing.payoff, payoff),
-              ('status', existing.status, status),
-              // overlay 逐字段回放位置；先清后设，避免章节 / 场次短暂同时存在。
-              for (final clearing in [true, false])
-                for (final field in nextPositions.keys)
-                  if ((nextPositions[field] == null) == clearing)
-                    (
-                      field,
-                      existingPositions[field] ?? '',
-                      nextPositions[field] ?? '',
-                    ),
-            ];
-            for (final spec in specs) {
-              if (spec.$2 == spec.$3) continue;
-              if (spec.$1 == 'title') {
-                final duplicateError = await duplicateTitleFieldError(
-                  service: service,
-                  section: selection.value.section,
-                  title: title,
-                  excludeId: entryId,
-                );
-                if (duplicateError != null) {
-                  entryTitleFieldError.value = duplicateError;
-                  foreshadowTitleFocusNode.requestFocus();
-                  return;
-                }
-              }
-              final change = await overlay.stageTextChange(
-                resourcePath: '/foreshadowing/$entryId/${spec.$1}',
-                resourceType: 'foreshadowing',
-                resourceId: entryId,
-                field: spec.$1,
-                oldText: spec.$2,
-                newText: spec.$3,
-                source: workingChangeSourceManual,
-                summary: 'Update foreshadowing ${spec.$1}',
-              );
-              changeIds.add(change.id);
+            final before = savedForeshadowing.value;
+            if (before == null || loadedWorkspaceItemId.value != entryId) {
+              return;
             }
-            if (changeIds.isNotEmpty) {
-              await overlay.commitManualSave(
-                manualChangeIds: changeIds,
-                resourceScopes: ['/foreshadowing/$entryId'],
-                manualMessage:
-                    'history.commit_message.manual_foreshadowing_save',
+            final positions = foreshadowPositions.value;
+            final next = (
+              title: entryTitleController.text.trim(),
+              setup: foreshadowSetupController.text,
+              payoff: foreshadowPayoffController.text,
+              status: selectedStatus.value,
+              setupChapterId: positions.setupChapterId,
+              payoffChapterId: positions.payoffChapterId,
+              setupSceneId: positions.setupSceneId,
+              payoffSceneId: positions.payoffSceneId,
+            );
+            if (before.title != next.title) {
+              final error = await duplicateTitleFieldError(
+                service: service,
+                section: NovelWorkspaceSection.foreshadowings,
+                title: next.title,
+                excludeId: entryId,
               );
+              if (error != null) {
+                entryTitleFieldError.value = error;
+                foreshadowTitleFocusNode.requestFocus();
+                return;
+              }
+            }
+            final work = localWorkRef(novelId);
+            final commands = await ref.read(
+              foreshadowingCommandsProvider(work).future,
+            );
+            await commands.saveChanges((
+              work: work,
+              foreshadowingId: entryId,
+            ), ForeshadowingEdit.between(before, next));
+            if (loadedWorkspaceItemId.value == entryId) {
+              savedForeshadowing.value = next;
             }
             if (showSuccess) {
               showSaveSuccess();
@@ -4025,26 +4008,55 @@ class NovelEditorPage extends HookConsumerWidget {
               .where((entry) => entry.id == itemId)
               .firstOrNull;
           if (item != null) {
-            syncControllerText(
-              entryTitleController,
-              item.title,
-              focusNode: foreshadowTitleFocusNode,
-              force: targetChanged,
+            final previous = savedForeshadowing.value;
+            final latest = foreshadowingPositionIdsOf(item);
+            final original = previous == null
+                ? null
+                : (
+                    setupChapterId: previous.setupChapterId,
+                    payoffChapterId: previous.payoffChapterId,
+                    setupSceneId: previous.setupSceneId,
+                    payoffSceneId: previous.payoffSceneId,
+                  );
+            if (targetChanged ||
+                previous == null ||
+                selectedStatus.value == previous.status) {
+              selectedStatus.value = item.status;
+            }
+            final baselinePositions =
+                targetChanged ||
+                    original == null ||
+                    foreshadowPositions.value == original
+                ? latest
+                : original;
+            if (baselinePositions == latest) {
+              foreshadowPositions.value = latest;
+            }
+            savedForeshadowing.value = (
+              title: syncField(
+                entryTitleController,
+                foreshadowTitleFocusNode,
+                previous?.title,
+                item.title,
+              ),
+              setup: syncField(
+                foreshadowSetupController,
+                foreshadowSetupFocusNode,
+                previous?.setup,
+                item.setup,
+              ),
+              payoff: syncField(
+                foreshadowPayoffController,
+                foreshadowPayoffFocusNode,
+                previous?.payoff,
+                item.payoff,
+              ),
+              status: item.status,
+              setupChapterId: baselinePositions.setupChapterId,
+              payoffChapterId: baselinePositions.payoffChapterId,
+              setupSceneId: baselinePositions.setupSceneId,
+              payoffSceneId: baselinePositions.payoffSceneId,
             );
-            syncControllerText(
-              foreshadowSetupController,
-              item.setup,
-              focusNode: foreshadowSetupFocusNode,
-              force: targetChanged,
-            );
-            syncControllerText(
-              foreshadowPayoffController,
-              item.payoff,
-              focusNode: foreshadowPayoffFocusNode,
-              force: targetChanged,
-            );
-            selectedStatus.value = item.status;
-            foreshadowPositions.value = foreshadowingPositionIdsOf(item);
             didLoadWorkspaceTarget = true;
           }
         }
@@ -5463,9 +5475,16 @@ class NovelEditorPage extends HookConsumerWidget {
                                           );
                                         }
                                       case NovelWorkspaceSection.foreshadowings:
-                                        await service.deleteForeshadowing(
-                                          itemId,
+                                        final work = localWorkRef(novelId);
+                                        final commands = await ref.read(
+                                          foreshadowingCommandsProvider(
+                                            work,
+                                          ).future,
                                         );
+                                        await commands.delete((
+                                          work: work,
+                                          foreshadowingId: itemId,
+                                        ));
                                         if (!context.mounted) {
                                           return;
                                         }

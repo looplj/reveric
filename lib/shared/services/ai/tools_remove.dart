@@ -278,9 +278,10 @@ mixin _AiToolManagerRemoveMixin
           }
           await _characterCommands.deleteCharacterProfile(resourceId);
         case 'foreshadowing':
-          final foreshadowing = await _contentService.getForeshadowingById(
-            resourceId,
-          );
+          final foreshadowing = await _foreshadowingQueries.get((
+            work: _work,
+            foreshadowingId: resourceId,
+          ));
           if (foreshadowing == null) {
             return _removeNotFound(
               parsed: parsed,
@@ -289,7 +290,10 @@ mixin _AiToolManagerRemoveMixin
               force: force,
             );
           }
-          await _contentService.deleteForeshadowing(resourceId);
+          await _foreshadowingCommands.delete((
+            work: _work,
+            foreshadowingId: resourceId,
+          ));
         case 'locations':
           final location = await _contentService.locationsService
               .getLocationById(resourceId);

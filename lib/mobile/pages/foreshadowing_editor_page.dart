@@ -33,6 +33,7 @@ import '../../shared/widgets/foreshadowing/position_links.dart';
 import '../features/screenplay/scene_editor.dart';
 import 'chapter_editor_page.dart';
 import '../../shared/models/foreshadowing.dart';
+import '../../shared/models/foreshadowing_edit.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/md/reveric_markdown_editor.dart';
@@ -56,7 +57,7 @@ class MobileForeshadowingEditorPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(foreshadowingsProvider(databasePath)).value;
+    final list = ref.watch(foreshadowingsProvider(localWorkRef(novelId))).value;
     final foreshadowing = list?.cast<Foreshadowing?>().firstWhere(
       (f) => f?.id == foreshadowingId,
       orElse: () => null,
@@ -104,53 +105,66 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
     final status = useState<String>(foreshadowing.normalizedStatus);
     final positions = useState(foreshadowingPositionIdsOf(foreshadowing));
     // 最近一次落库的位置；未变时不重复校验/写入。
-    final savedPositions = useRef(foreshadowingPositionIdsOf(foreshadowing));
+    final savedDraft = useRef(foreshadowingDraft(foreshadowing));
     final dirty = useRef(false);
+    final revision = useRef(0);
     final autoSaveTimer = useRef<Timer?>(null);
     final saveState = useState<(bool, DateTime?)>((
       false,
       foreshadowing.updatedAt,
     ));
 
-    final service = ref.watch(novelContentServiceProvider(databasePath));
+    final target = (
+      work: localWorkRef(novelId),
+      foreshadowingId: foreshadowing.id,
+    );
+    final commands = ref.watch(
+      foreshadowingCommandsProvider(target.work).future,
+    );
     // 位置跳转要用它构造目标页。这里必须 watch：只在回调里 read(...future) 时
     // 没有监听者，autoDispose provider 会在 loading 中被释放，future 抛异常，
     // 点击表现为毫无反应。
     final work = ref.watch(novelProvider(localWorkRef(novelId))).value;
 
     Future<void> write() async {
-      await service.updateForeshadowing(
-        entryId: foreshadowing.id,
+      final next = (
         title: titleController.text.trim(),
         setup: setupController.text,
         payoff: payoffController.text,
         status: status.value,
+        setupChapterId: positions.value.setupChapterId,
+        payoffChapterId: positions.value.payoffChapterId,
+        setupSceneId: positions.value.setupSceneId,
+        payoffSceneId: positions.value.payoffSceneId,
       );
-      final nextPositions = positions.value;
-      if (nextPositions != savedPositions.value) {
-        await service.updateForeshadowingPositions(
-          entryId: foreshadowing.id,
-          fields: foreshadowingPositionFields(nextPositions),
-        );
-        savedPositions.value = nextPositions;
-      }
+      final edit = ForeshadowingEdit.between(savedDraft.value, next);
+      await (await commands).update(target, edit);
+      savedDraft.value = next;
     }
 
     Future<void> persist() async {
       autoSaveTimer.value?.cancel();
       if (!dirty.value) return;
       saveState.value = (true, saveState.value.$2);
+      final submitted = revision.value;
       try {
         await write();
+        if (!context.mounted || revision.value != submitted) {
+          return;
+        }
         dirty.value = false;
         saveState.value = (false, DateTime.now());
       } catch (_) {
+        if (!context.mounted) {
+          return;
+        }
         // service 已记录 [DB] 日志；UI 仅回到非保存中状态。
         saveState.value = (false, saveState.value.$2);
       }
     }
 
     void scheduleSave() {
+      revision.value++;
       dirty.value = true;
       autoSaveTimer.value?.cancel();
       autoSaveTimer.value = Timer(const Duration(milliseconds: 800), persist);

@@ -340,7 +340,12 @@ final toolResolvedResourceProvider =
       }
 
       if (parsed.collection == 'foreshadowing' && idOrName != null) {
-        final foreshadowing = await service.getForeshadowingById(idOrName);
+        final foreshadowing = await ref.watch(
+          foreshadowingProvider((
+            work: localWorkRef(params.novelId),
+            foreshadowingId: idOrName,
+          )).future,
+        );
         if (foreshadowing != null) {
           return AiToolResolvedResource(
             collection: parsed.collection,
@@ -863,7 +868,12 @@ Future<String?> resolveEntityDisplayName(
       final chapterTitle = (chapter.title ?? '').trim();
       return chapterTitle.isNotEmpty ? chapterTitle : trimmedId;
     case entityTypeForeshadowing:
-      return (await service.getForeshadowingById(trimmedId))?.title;
+      return (await ref.watch(
+        foreshadowingProvider((
+          work: localWorkRef(novelId),
+          foreshadowingId: trimmedId,
+        )).future,
+      ))?.title;
     case entityTypeLocation:
       return (await service.locationsService.getLocationById(trimmedId))?.name;
     case entityTypeFaction:

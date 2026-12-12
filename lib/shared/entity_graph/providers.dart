@@ -111,7 +111,12 @@ Future<EntityGraphNodeDetail?> entityGraphNodeDetail(
         metaValue: '${chapter.wordCount}',
       );
     case entityTypeForeshadowing:
-      final foreshadowing = await service.getForeshadowingById(entityId);
+      final foreshadowing = await ref.watch(
+        foreshadowingProvider((
+          work: localWorkRef(novelId),
+          foreshadowingId: entityId,
+        )).future,
+      );
       if (foreshadowing == null) {
         return null;
       }

@@ -137,7 +137,6 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
           await handler();
           return;
         }
-        final service = ref.read(novelContentServiceProvider(path));
         final Widget editor;
         if (section == ScreenplayWorkspaceSection.characters) {
           final defaultName = context.t(LocaleKeys.workspaceNewCharacter);
@@ -152,9 +151,12 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
             isScreenplay: true,
           );
         } else if (section == ScreenplayWorkspaceSection.foreshadowings) {
-          final id = await service.createForeshadowing(
-            defaultTitle: context.t(LocaleKeys.workspaceNewForeshadowing),
+          final work = localWorkRef(novel.id);
+          final defaultTitle = context.t(LocaleKeys.workspaceNewForeshadowing);
+          final commands = await ref.read(
+            foreshadowingCommandsProvider(work).future,
           );
+          final id = await commands.create(work, defaultTitle: defaultTitle);
           editor = MobileForeshadowingEditorPage(
             novelId: novel.id,
             databasePath: path,

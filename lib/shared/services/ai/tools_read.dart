@@ -860,14 +860,17 @@ mixin _AiToolManagerReadMixin
     final id = parsed.id;
     final field = parsed.field;
     if (id == null) {
-      final entries = await _contentService.getForeshadowings();
+      final entries = await _foreshadowingQueries.getAll(_work);
       return {
         'type': 'listing',
         'entries': entries.map((e) => {'id': e.id, 'title': e.title}).toList(),
       };
     }
 
-    final entry = await _contentService.getForeshadowingById(id);
+    final entry = await _foreshadowingQueries.get((
+      work: _work,
+      foreshadowingId: id,
+    ));
     if (entry == null) {
       return AiToolManager._structuredWriteError(
         path: 'foreshadowing/$id',

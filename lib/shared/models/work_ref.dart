@@ -19,3 +19,4 @@ typedef SessionRef = ({WorkRef work, String sessionId});
 
 typedef CharacterRef = ({WorkRef work, String characterId});
 typedef ItemRef = ({WorkRef work, String itemId});
+typedef ForeshadowingRef = ({WorkRef work, String foreshadowingId});

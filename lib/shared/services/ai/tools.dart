@@ -68,6 +68,9 @@ import '../../models/canvas_layout.dart';
 import '../../models/content_status.dart';
 import '../../models/content_kind.dart';
 import '../../models/work_ref.dart';
+import '../../models/foreshadowing_edit.dart';
+import '../foreshadowing_queries.dart';
+import '../foreshadowing_commands.dart';
 import '../../models/novel_type.dart';
 import '../../models/map_agent.dart';
 import '../../models/screenplay.dart';
@@ -3562,6 +3565,15 @@ abstract class _AiToolManagerBase {
     }
     return localWorkRef(targetId);
   }
+
+  ForeshadowingQueries get _foreshadowingQueries =>
+      LocalForeshadowingQueries(_contentService.forNovel(_work.workId));
+
+  ForeshadowingCommands get _foreshadowingCommands =>
+      LocalForeshadowingCommands(
+        _contentService.forNovel(_work.workId),
+        workingOverlayService,
+      );
 
   CharacterQueries get _characterQueries =>
       LocalCharacterQueries(_work, _contentService.forNovel(_work.workId));

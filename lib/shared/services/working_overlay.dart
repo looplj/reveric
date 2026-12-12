@@ -17,6 +17,7 @@ import '../database/novel_content_daos/working_change_dao.dart';
 import '../database/type_converters.dart';
 import '../models/optional.dart';
 import '../models/outline.dart';
+import '../models/foreshadowing_edit.dart';
 import '../models/screenplay_element.dart';
 import '../models/screenplay_element_render.dart';
 import '../utils/line_accept.dart';
@@ -603,6 +604,65 @@ class WorkingOverlayService {
     }
     return staged;
   });
+
+  /// 只为本次编辑的字段生成历史。以事务内读到的值为回滚基线。
+  Future<List<WorkingChange>> saveForeshadowingChanges(
+    String id,
+    ForeshadowingEdit edit, {
+    ({String? sessionId, String? turnId, String toolName})? agent,
+  }) async {
+    final manual = agent == null;
+    return _writeWorkingChanges('foreshadowing id=$id', () async {
+      final pending = <WorkingTextChangeRequest>[];
+      final fields = edit.fields;
+      // 先解除旧位置再建立新关联，回放中不能同时指向章节和场次。
+      for (final field in [
+        ...fields.keys.where((key) => fields[key] == null),
+        ...fields.keys.where((key) => fields[key] != null),
+      ]) {
+        final previous = await _readResourceFieldText(
+          resourceType: 'foreshadowing',
+          resourceId: id,
+          resourceField: field,
+        );
+        if (previous == null) {
+          throw const FormatException('Foreshadowing was not found.');
+        }
+        final next = fields[field] ?? '';
+        if (previous == next) {
+          continue;
+        }
+        pending.add(
+          WorkingTextChangeRequest(
+            resourcePath: "${manual ? '/' : ''}foreshadowing/$id/$field",
+            resourceType: 'foreshadowing',
+            resourceId: id,
+            field: field,
+            oldText: previous,
+            newText: next,
+            summary: manual
+                ? 'Update foreshadowing $field'
+                : 'AI updated foreshadowing $field',
+          ),
+        );
+      }
+      final staged = await stageTextChangesAtomically(
+        changes: pending,
+        source: manual ? workingChangeSourceManual : workingChangeSourceAi,
+        sourceSessionId: agent?.sessionId,
+        sourceTurnId: agent?.turnId,
+        toolName: agent?.toolName,
+      );
+      if (manual && staged.isNotEmpty) {
+        await commitManualSave(
+          manualChangeIds: staged.map((change) => change.id).toList(),
+          resourceScopes: ['/foreshadowing/$id'],
+          manualMessage: 'history.commit_message.manual_foreshadowing_save',
+        );
+      }
+      return staged;
+    });
+  }
 
   /// 人物字段的历史基线在写事务内读取，手动保存与工具调用共用同一套字段映射。
   Future<List<WorkingChange>> saveCharacterChanges(
@@ -1410,40 +1470,27 @@ class WorkingOverlayService {
         return true;
       case 'foreshadowing':
         final id = row.resourceId;
-        if (id == null || row.field == null) return false;
-        final existing = await _contentService.getForeshadowingById(id);
-        if (existing == null) return false;
-        if (const [
-          'setup_chapter_id',
-          'payoff_chapter_id',
-          'setup_scene_id',
-          'payoff_scene_id',
-        ].contains(row.field)) {
-          await _contentService.updateForeshadowingPositions(
-            entryId: id,
-            fields: {row.field!: value.isEmpty ? null : value},
-          );
-          return true;
-        }
-        if (!const ['title', 'setup', 'payoff', 'status'].contains(row.field)) {
+        final field = row.field;
+        if (id == null ||
+            field == null ||
+            await _contentDatabase.foreshadowingDao.getById(id) == null) {
           return false;
         }
-        if (!restoreHistory && row.field == 'title') {
-          for (final entry in await _contentService.getForeshadowings()) {
-            if (entry.id == id) {
-              continue;
-            }
-            if (entry.title == value) {
-              return false;
-            }
-          }
+        final edit = ForeshadowingEdit.fromFields({field: value});
+        if (edit.fields.isEmpty) {
+          return false;
+        }
+        if (!restoreHistory &&
+            field == 'title' &&
+            (await _contentDatabase.foreshadowingDao.getAll()).any(
+              (entry) => entry.id != id && entry.title == value,
+            )) {
+          return false;
         }
         await _contentService.updateForeshadowing(
           entryId: id,
-          title: row.field == 'title' ? value : existing.title,
-          setup: row.field == 'setup' ? value : existing.setup,
-          payoff: row.field == 'payoff' ? value : existing.payoff,
-          status: row.field == 'status' ? value : existing.status,
+          edit: edit,
+          restoreHistory: restoreHistory,
         );
         return true;
       case 'locations':
@@ -2733,7 +2780,9 @@ class WorkingOverlayService {
           _ => null,
         };
       case 'foreshadowing':
-        final foreshadowing = await _contentService.getForeshadowingById(id);
+        final foreshadowing = await _contentDatabase.foreshadowingDao.getById(
+          id,
+        );
         if (foreshadowing == null) {
           return null;
         }
@@ -2856,7 +2905,8 @@ class WorkingOverlayService {
         await _contentDatabase.characterProfileDao.getById(id) != null,
       'locations' =>
         await _contentService.locationsService.getLocationById(id) != null,
-      'foreshadowing' => await _contentService.getForeshadowingById(id) != null,
+      'foreshadowing' =>
+        await _contentDatabase.foreshadowingDao.getById(id) != null,
       'outlines' =>
         await _contentService.outlineService.getByDocumentId(id) != null,
       'lore' || 'worldbuilding' || 'materials' =>

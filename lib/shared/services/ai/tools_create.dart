@@ -964,7 +964,8 @@ mixin _AiToolManagerCreateMixin
     final setupChapterId = position('setup_chapter_id');
     final payoffChapterId = position('payoff_chapter_id');
     final duplicateTitleError = await _validateForeshadowingTitleAvailable(
-      contentService: _contentService,
+      queries: _foreshadowingQueries,
+      work: _work,
       title: title,
       path: 'foreshadowing',
       operation: 'create',
@@ -975,7 +976,8 @@ mixin _AiToolManagerCreateMixin
 
     try {
       return await _withWorkingChangeTransaction(() async {
-        final newId = await _contentService.createForeshadowing(
+        final newId = await _foreshadowingCommands.create(
+          _work,
           title: title,
           setup: setup,
           payoff: payoff,

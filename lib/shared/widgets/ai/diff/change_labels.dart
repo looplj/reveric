@@ -83,7 +83,11 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
         );
         title = (await queries.getProfile(id))?.name;
       case 'foreshadowing':
-        title = (await service.getForeshadowingById(id))?.title;
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          foreshadowingQueriesProvider(work).future,
+        );
+        title = (await queries.get((work: work, foreshadowingId: id)))?.title;
       case 'outlines':
         title = (await service.outlineService.getByDocumentId(id))?.title;
       case 'lore':

@@ -573,9 +573,12 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createForeshadowing() async {
-      final id = await service.createForeshadowing(
-        defaultTitle: context.t(LocaleKeys.workspaceNewForeshadowing),
+      final work = localWorkRef(novel.id);
+      final defaultTitle = context.t(LocaleKeys.workspaceNewForeshadowing);
+      final commands = await ref.read(
+        foreshadowingCommandsProvider(work).future,
       );
+      final id = await commands.create(work, defaultTitle: defaultTitle);
       if (!context.mounted) {
         return;
       }

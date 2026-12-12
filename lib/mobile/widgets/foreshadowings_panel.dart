@@ -23,6 +23,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/foreshadowing.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/foreshadowing/position_links.dart';
@@ -46,7 +47,7 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(foreshadowingsProvider(databasePath));
+    final async = ref.watch(foreshadowingsProvider(localWorkRef(novelId)));
     final foreshadowings = async.asData?.value ?? const <Foreshadowing>[];
     final enabled = foreshadowings.enabled.sorted;
 
@@ -71,8 +72,11 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
       if (!confirmed) {
         return;
       }
-      final service = ref.read(novelContentServiceProvider(databasePath));
-      await service.deleteForeshadowing(f.id);
+      final work = localWorkRef(novelId);
+      final commands = await ref.read(
+        foreshadowingCommandsProvider(work).future,
+      );
+      await commands.delete((work: work, foreshadowingId: f.id));
     }
 
     // 位置候选按作品解析一次，卡片只查表；每张卡片各自解析会把季 / 集 / 场次
