@@ -1,6 +1,6 @@
 # 官网（reveric.app）
 
-基于 Astro 静态输出（`output: 'static'`）与 [cineview](https://www.npmjs.com/package/cineview) 构建，部署在 Cloudflare Pages。
+基于 Astro 静态输出（`output: 'static'`）构建，动效使用原生 CSS 和 IntersectionObserver，部署在 Cloudflare Pages。
 
 ## 目录
 
@@ -38,6 +38,10 @@ npm run preview
 ## 修改文案
 
 改 `site/src/` 下的页面或数据文件。如果新增了字体子集里没有的汉字，`npm run build` 会列出缺少的字，此时运行 `make site-fonts` 重新生成字体子集（首次运行会把源字体和 fonttools 缓存到 `site/.cache/`）。
+
+## 片头
+
+`public/assets/moonrise` 和 `moonrise-mobile` 分别为横版与竖版片头，使用静音 H.264 MP4 和首帧 WebP 封面。修改时保持视频和封面构图一致。片头素材随站点部署，下方画廊的完整成片仍从 R2 加载。
 
 ## 更新截图
 

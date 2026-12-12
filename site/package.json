@@ -10,9 +10,8 @@
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.6",
-    "astro": "^5.12.0",
-    "cineview": "^2.0.3"
+    "@astrojs/sitemap": "^3.7.8",
+    "astro": "^7.5.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.4",

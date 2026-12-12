@@ -1,10 +1,16 @@
 <header class="topbar">
-  <a class="brand" href="/#top"><img src="/assets/icon-180.png" alt="" width="40" height="40" />幻界 Reveric</a>
-  <nav class="topnav">
-    <a href="/#gallery">画布画廊</a>
-    <a href="/#run">工作方式</a>
-    <a href="/#models">模型</a>
-    <a href="/#download">下载</a>
+  <a class="brand" href="/#top"><img src="/assets/icon-180.png" alt="" width="40" height="40" />幻界 <span>Reveric</span></a>
+  <a class="nav-download" href="/#download">下载</a>
+  <button type="button" class="menu-toggle" aria-label="导航菜单" aria-controls="site-nav" aria-expanded="false">
+    <span></span><span></span>
+  </button>
+  <nav class="topnav" id="site-nav" aria-label="主导航">
+    <div class="nav-scenes">
+      <a href="/#gallery">画布画廊</a>
+      <a href="/#run">工作方式</a>
+      <a href="/#studio">工作台</a>
+      <a href="/#models">模型接入</a>
+    </div>
     <span class="comm-nav" data-comm-nav="qq">
       <button class="nav-btn" type="button" data-open-community="qq" aria-haspopup="dialog">
         <svg class="nav-ico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
@@ -31,3 +37,32 @@
     </a>
   </nav>
 </header>
+
+<script>
+  const bar = document.querySelector<HTMLElement>('.topbar')!;
+  const toggle = bar.querySelector<HTMLButtonElement>('.menu-toggle')!;
+  const collapse = () => toggle.setAttribute('aria-expanded', 'false');
+
+  toggle.addEventListener('click', () => {
+    toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+  });
+  document.addEventListener('click', (event) => {
+    if (event.target instanceof Element && !toggle.contains(event.target)) collapse();
+  });
+  bar.addEventListener('focusout', (event) => {
+    if (!bar.contains(event.relatedTarget as Node)) collapse();
+  });
+  bar.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      collapse();
+      toggle.focus();
+    }
+  });
+
+  const cover = document.getElementById('top');
+  if (cover) {
+    new IntersectionObserver(([entry]) => {
+      bar.classList.toggle('over-cover', entry.intersectionRatio > 0.94);
+    }, { threshold: 0.94 }).observe(cover);
+  }
+</script>
