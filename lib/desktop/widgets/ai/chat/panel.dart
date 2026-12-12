@@ -47,6 +47,8 @@ import '../../../../shared/services/ai/prompts/ai_prompt_service.dart';
 import '../../../../shared/providers/settings_providers.dart';
 import '../../../../shared/heuristic/chat_next_action.dart';
 import '../../../../shared/models/feature_id.dart';
+import '../../../../shared/models/work_ref.dart';
+import '../../../../shared/providers/session_access.dart';
 import '../../../../shared/providers/novel_providers.dart';
 import '../../../../shared/providers/subagent_providers.dart';
 import '../../../../shared/providers/agent_skill_providers.dart';
@@ -288,7 +290,13 @@ class AiChatPanel extends HookConsumerWidget {
       isLoaded: sessionChrome.isLoaded,
     );
     final runtimeSessionId = sessionState.sessionId ?? activeSessionId;
-    final runtimeState = ref.watch(aiChatRuntimeProvider(runtimeSessionId));
+    final runtime = ref.watch(
+      chatPanelRuntimeProvider((
+        work: localWorkRef(novelId),
+        sessionId: runtimeSessionId,
+      )),
+    );
+    final runtimeState = runtime.value;
     // messages 的订阅已下沉到 _ChatMessageListArea：streaming delta 到达时
     // 只重建消息列表区，header / TodoPanel / composer 不再逐 delta 陪跑。
     useEffect(() {
@@ -373,7 +381,7 @@ class AiChatPanel extends HookConsumerWidget {
       ref: ref,
       databasePath: databasePath,
       pendingAiChanges: pendingAiChanges,
-      isAgentTurnActive: runtimeState.isEditing,
+      isAgentTurnActive: runtimeState?.isEditing ?? false,
       composerFocusNode: composerFocusNode,
     );
     // 窗口重获焦点时重建文本输入连接，恢复被 embedder 静默卡死的中文输入法。
@@ -382,31 +390,6 @@ class AiChatPanel extends HookConsumerWidget {
       controller: s.composerController,
     );
     final providerContainer = ProviderScope.containerOf(context, listen: false);
-    useEffect(
-      () {
-        final runtime = providerContainer.read(
-          aiChatRuntimeProvider(runtimeSessionId).notifier,
-        );
-        final stagedMessage = runtime.pendingNextTurnMessage;
-        final visibleMessage = s.queuedMessages.forSession(runtimeSessionId);
-        if (stagedMessage != null) {
-          // 侧栏与展开聊天会在切换时重建；队列的真源在 session runtime，重建后的
-          // panel 据此恢复横幅，不能把「下一轮发送」悄悄变成后台操作。
-          s.queuedMessages.setForSession(runtimeSessionId, stagedMessage);
-        } else if (visibleMessage?.sendOnNextTurn == true) {
-          // Agent 已消费/取消 staged 消息时，旧 panel 的回调可能已经卸载；由当前
-          // panel 观察 runtime 状态完成横幅收尾。
-          s.queuedMessages.setForSession(runtimeSessionId, null);
-        }
-        return null;
-      },
-      [
-        providerContainer,
-        runtimeSessionId,
-        runtimeState.hasPendingNextTurnMessage,
-        s.queuedMessages,
-      ],
-    );
     final onEditingStateChangedRef = useRef(onEditingStateChanged);
     onEditingStateChangedRef.value = onEditingStateChanged;
     final onSessionRestoredRef = useRef(onSessionRestored);
@@ -897,13 +880,16 @@ class AiChatPanel extends HookConsumerWidget {
     );
 
     useEffect(() {
-      final isEditing = runtimeState.isEditing;
+      final isEditing = runtimeState?.isEditing;
+      if (isEditing == null) {
+        return null;
+      }
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!context.mounted) return;
         onEditingStateChangedRef.value?.call(isEditing);
       });
       return null;
-    }, [runtimeState.isEditing]);
+    }, [runtimeState?.isEditing]);
 
     useEffect(() {
       return () {
@@ -914,21 +900,11 @@ class AiChatPanel extends HookConsumerWidget {
       };
     }, const []);
 
-    // 面板卸载（折叠 / 返回离开编辑器）时：普通排队随 UI 状态销毁；若所属会话的
-    // agent 仍在跑，提升为下一轮 stage，由 keepAlive 的 turn 续发（与「立即发送」同路）。
-    // s / providerContainer 在面板生命周期内稳定，const [] cleanup 可安全捕获。
+    // 面板离开时，只提升这个面板提交且仍在排队的输入。
+    final origin = s.composerOrigin;
     useEffect(() {
-      final panelState = s;
-      final container = providerContainer;
-      return () {
-        for (final queued in panelState.queuedMessages.all) {
-          promoteQueuedMessageForSurvivingTurn(
-            container: container,
-            queued: queued,
-          );
-        }
-      };
-    }, const []);
+      return () => origin.detach(providerContainer);
+    }, [origin, providerContainer]);
 
     useEffect(() {
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -1036,7 +1012,7 @@ class AiChatPanel extends HookConsumerWidget {
         }
         attachReferences();
         onShortcutDraftConsumedRef.value?.call(draft.id);
-        if (draft.autoSend && !runtimeState.isRequestInFlight) {
+        if (draft.autoSend && runtimeState?.isRequestInFlight != true) {
           s.userScrolledUp.value = false;
           _handleSendMessage(
             context,
@@ -1217,7 +1193,7 @@ class AiChatPanel extends HookConsumerWidget {
         defaultChatModelOptionId,
         sessionState.providerId,
         sessionState.model,
-        runtimeState.isRequestInFlight,
+        runtimeState?.isRequestInFlight,
       ],
     );
 
@@ -1449,7 +1425,7 @@ class AiChatPanel extends HookConsumerWidget {
                       // 空态卡片的提示词类沿用旧行为：填入后立刻发送。
                       final prompt = resolveNextActionPrompt(context, action);
                       if (prompt.isNotEmpty) {
-                        if (runtimeState.isRequestInFlight) {
+                        if (runtimeState?.isRequestInFlight == true) {
                           return;
                         }
                         s.composerController.value = TextEditingValue(
@@ -1499,7 +1475,7 @@ class AiChatPanel extends HookConsumerWidget {
                 // 展开模式由右侧面板展示；agent turn 未完成时（请求在途或工具
                 // 执行中）不展示待处理变更摘要。
                 if (!isExpanded &&
-                    !runtimeState.isEditing &&
+                    runtimeState?.isEditing == false &&
                     pendingAiChanges.isNotEmpty &&
                     databasePath != null)
                   PendingChangesSummaryCard(
@@ -1513,113 +1489,121 @@ class AiChatPanel extends HookConsumerWidget {
                   onAccept: (sourceId) =>
                       unawaited(_continueSession(context, ref, s, sourceId)),
                 ),
-                ChatComposer(
-                  state: s,
-                  sessionId: activeSessionId,
-                  isConfigured: isConfigured,
-                  sessionState: sessionState,
-                  runtimeState: runtimeState,
-                  availableModels: availableModels,
-                  availableSubAgents: availableSubAgents,
-                  promptBuilder: promptBuilder,
-                  databasePath: databasePath,
-                  composerHint: composerHint,
-
-                  onRequestNewSession: requestNewSession,
-                  onSendMessage: (text) {
-                    s.userScrolledUp.value = false;
-                    _handleSendMessage(
-                      context,
-                      ref,
-                      text,
-                      state: s,
-                      availableSubAgents: availableSubAgents,
-                      promptContext: promptContext,
-                      promptBuilder: promptBuilder,
-                      aiPromptService: aiPromptService,
-                    );
-                  },
-                  onCancelRequest: () => _cancelActiveRequest(
-                    context,
-                    providerContainer,
-                    runtimeSessionId: runtimeSessionId,
+                if (runtime.hasError)
+                  Text(context.t(LocaleKeys.aiChatSessionUnavailable))
+                else if (runtimeState == null)
+                  const CircularProgressIndicator()
+                else
+                  ChatComposer(
                     state: s,
+                    isConfigured: isConfigured,
+                    sessionState: sessionState,
+                    runtimeState: runtimeState,
+                    availableModels: availableModels,
                     availableSubAgents: availableSubAgents,
-                    aiPromptService: aiPromptService,
-                    promptContext: promptContext,
                     promptBuilder: promptBuilder,
+                    databasePath: databasePath,
+                    composerHint: composerHint,
+
+                    onRequestNewSession: requestNewSession,
+                    onSendMessage: (text) {
+                      s.userScrolledUp.value = false;
+                      _handleSendMessage(
+                        context,
+                        ref,
+                        text,
+                        state: s,
+                        availableSubAgents: availableSubAgents,
+                        promptContext: promptContext,
+                        promptBuilder: promptBuilder,
+                        aiPromptService: aiPromptService,
+                      );
+                    },
+                    onCancelRequest: () => _cancelActiveRequest(
+                      context,
+                      providerContainer,
+                      runtimeSessionId: runtimeSessionId,
+                      state: s,
+                      availableSubAgents: availableSubAgents,
+                      aiPromptService: aiPromptService,
+                      promptContext: promptContext,
+                      promptBuilder: promptBuilder,
+                    ),
+                    onSelectModel: (option) {
+                      s.composerNotice.value = null;
+                      final current = ref.read(
+                        aiChatSessionProvider(activeSessionId),
+                      );
+                      final selection = PendingChatModelSelection(
+                        providerId: option.providerId,
+                        model: option.model,
+                        reasoningEffort: option.defaultReasoningEffort,
+                      );
+                      s.pendingModelSelection.value =
+                          selection.hasSameModelAs(current) &&
+                              selection.reasoningEffort ==
+                                  current.reasoningEffort
+                          ? null
+                          : selection;
+                    },
+                    onSelectModelWithEffort: (option, effort) {
+                      s.composerNotice.value = null;
+                      final current = ref.read(
+                        aiChatSessionProvider(activeSessionId),
+                      );
+                      final selection = PendingChatModelSelection(
+                        providerId: option.providerId,
+                        model: option.model,
+                        reasoningEffort: effort,
+                      );
+                      s.pendingModelSelection.value =
+                          selection.hasSameModelAs(current) &&
+                              selection.reasoningEffort ==
+                                  current.reasoningEffort
+                          ? null
+                          : selection;
+                    },
+                    onRemoveReference: (ref) {
+                      s.attachedReferences.value = [
+                        ...s.attachedReferences.value,
+                      ]..remove(ref);
+                    },
+                    onOpenHandoff:
+                        s.pendingHandoff.value?.sourceSessionId == null
+                        ? null
+                        : () {
+                            final pending = s.pendingHandoff.value!;
+                            unawaited(
+                              onOpenSessionReference?.call(
+                                pending.sourceSessionId!,
+                                pending.sourceMode ?? AiSessionMode.chat,
+                              ),
+                            );
+                          },
+                    onClearHandoff: () {
+                      s.pendingHandoff.value = null;
+                    },
+                    onSendQueuedMessageNow: () {
+                      _sendQueuedMessageNow(
+                        context,
+                        state: s,
+                        availableSubAgents: availableSubAgents,
+                        promptContext: promptContext,
+                        promptBuilder: promptBuilder,
+                        aiPromptService: aiPromptService,
+                      );
+                    },
+                    onClearQueuedMessage: () {
+                      _clearQueuedMessage(
+                        context,
+                        state: s,
+                        availableSubAgents: availableSubAgents,
+                        promptContext: promptContext,
+                        promptBuilder: promptBuilder,
+                        aiPromptService: aiPromptService,
+                      );
+                    },
                   ),
-                  onSelectModel: (option) {
-                    s.composerNotice.value = null;
-                    final current = ref.read(
-                      aiChatSessionProvider(activeSessionId),
-                    );
-                    final selection = PendingChatModelSelection(
-                      providerId: option.providerId,
-                      model: option.model,
-                      reasoningEffort: option.defaultReasoningEffort,
-                    );
-                    s.pendingModelSelection.value =
-                        selection.hasSameModelAs(current) &&
-                            selection.reasoningEffort == current.reasoningEffort
-                        ? null
-                        : selection;
-                  },
-                  onSelectModelWithEffort: (option, effort) {
-                    s.composerNotice.value = null;
-                    final current = ref.read(
-                      aiChatSessionProvider(activeSessionId),
-                    );
-                    final selection = PendingChatModelSelection(
-                      providerId: option.providerId,
-                      model: option.model,
-                      reasoningEffort: effort,
-                    );
-                    s.pendingModelSelection.value =
-                        selection.hasSameModelAs(current) &&
-                            selection.reasoningEffort == current.reasoningEffort
-                        ? null
-                        : selection;
-                  },
-                  onRemoveReference: (ref) {
-                    s.attachedReferences.value = [...s.attachedReferences.value]
-                      ..remove(ref);
-                  },
-                  onOpenHandoff: s.pendingHandoff.value?.sourceSessionId == null
-                      ? null
-                      : () {
-                          final pending = s.pendingHandoff.value!;
-                          unawaited(
-                            onOpenSessionReference?.call(
-                              pending.sourceSessionId!,
-                              pending.sourceMode ?? AiSessionMode.chat,
-                            ),
-                          );
-                        },
-                  onClearHandoff: () {
-                    s.pendingHandoff.value = null;
-                  },
-                  onSendQueuedMessageNow: () {
-                    _sendQueuedMessageNow(
-                      context,
-                      state: s,
-                      availableSubAgents: availableSubAgents,
-                      promptContext: promptContext,
-                      promptBuilder: promptBuilder,
-                      aiPromptService: aiPromptService,
-                    );
-                  },
-                  onClearQueuedMessage: () {
-                    _clearQueuedMessage(
-                      context,
-                      state: s,
-                      availableSubAgents: availableSubAgents,
-                      promptContext: promptContext,
-                      promptBuilder: promptBuilder,
-                      aiPromptService: aiPromptService,
-                    );
-                  },
-                ),
               ],
             ],
           ),

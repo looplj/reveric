@@ -122,7 +122,8 @@ class QueuedChatMessage {
     required this.agentText,
     this.blocks = const [],
     this.modelBlocks = const [],
-    this.userMessageId,
+    required this.inputId,
+    required this.originId,
     required this.references,
     this.sessionId,
     this.handoff,
@@ -133,7 +134,12 @@ class QueuedChatMessage {
   final String agentText;
   final List<AiMessageBlock> blocks;
   final List<MessageBlock> modelBlocks;
-  final String? userMessageId;
+
+  /// 从排队回执到用户消息使用同一 ID。
+  final String inputId;
+
+  /// 发起排队的面板实例，停止或清空时只向它恢复输入。
+  final String originId;
   final List<AiContextReference> references;
 
   /// 排队时所属的会话 id，避免切换会话后消息误发到当前会话。
@@ -150,7 +156,8 @@ class QueuedChatMessage {
       agentText: agentText,
       blocks: blocks,
       modelBlocks: modelBlocks,
-      userMessageId: userMessageId,
+      inputId: inputId,
+      originId: originId,
       references: references,
       sessionId: sessionId,
       handoff: handoff,

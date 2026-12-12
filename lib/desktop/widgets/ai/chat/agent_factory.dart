@@ -6,12 +6,12 @@
 part of 'panel.dart';
 
 /// 适配 panel-scoped 的 [AiChatPanelState] notifier 到共享 [ChatComposerStore]。
-/// 队列按发起会话隔离，避免面板切换会话时覆盖仍在后台运行的 Agent 的待发送消息。
 class _PanelComposerStore implements ChatComposerStore {
-  _PanelComposerStore(this.state, this.sessionId);
+  _PanelComposerStore(this.state);
 
   final AiChatPanelState state;
-  final String? sessionId;
+  @override
+  ChatComposerOrigin get origin => state.composerOrigin;
 
   @override
   List<AiContextReference> get attachedReferences =>
@@ -25,25 +25,6 @@ class _PanelComposerStore implements ChatComposerStore {
   @override
   set pendingHandoff(PendingChatHandoff? value) =>
       state.pendingHandoff.value = value;
-
-  @override
-  QueuedChatMessage? get queuedMessage =>
-      state.queuedMessages.forSession(sessionId);
-  @override
-  set queuedMessage(QueuedChatMessage? value) =>
-      state.queuedMessages.setForSession(sessionId, value);
-
-  @override
-  QueuedChatMessage? queuedMessageForSession(String? targetSessionId) =>
-      state.queuedMessages.forSession(targetSessionId);
-
-  @override
-  void setQueuedMessageForSession(
-    String? targetSessionId,
-    QueuedChatMessage? message,
-  ) {
-    state.queuedMessages.setForSession(targetSessionId, message);
-  }
 
   @override
   DateTime? get sendGuardUntil => state.sendGuardUntil.value;
@@ -117,7 +98,7 @@ extension _AiChatPanelAgentFactory on AiChatPanel {
         onContextSettled: (agent) =>
             _syncPersistedContextState(container, agent),
       ),
-      store: _PanelComposerStore(state, activeSessionId),
+      store: _PanelComposerStore(state),
       promptBuilder: promptBuilder,
       availableSubAgents: availableSubAgents,
       aiPromptService: aiPromptService,

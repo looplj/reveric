@@ -9,6 +9,19 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:reveric/shared/agent/tool_approval.dart';
+import 'package:reveric/shared/database/daos/todo_dao.dart';
+import 'package:reveric/shared/models/ask_user_models.dart';
+import 'package:reveric/shared/models/tool_permission.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/providers/todo_providers.dart';
+import 'package:reveric/shared/services/ai/chat_attachments.dart';
+import 'package:reveric/shared/services/ai/prompt_template.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
+import 'package:reveric/shared/services/ai/session_commands.dart'
+    show DecisionOutcome;
 import 'package:reveric/shared/agent/agent.dart';
 import 'package:reveric/shared/agent/fake_agent.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -111,6 +124,8 @@ void main() {
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(appDb),
+        appSettingsDatabaseProvider.overrideWithValue(appDb),
+        todoDaoProvider.overrideWith((ref) => TodoDao(appDb)),
         agentSkillAppDatabaseProvider.overrideWithValue(appDb),
         agentSkillFileStoreProvider.overrideWithValue(skillStore),
         novelWriteServiceProvider.overrideWithValue(
@@ -235,6 +250,268 @@ void main() {
           novelName: 'Test Novel',
         ),
       );
+  final target = (work: localWorkRef(novelId), sessionId: 'source');
+
+  test(
+    'frozen session input survives loss of file access and draft edits',
+    () async {
+      final file = File('$databasePath.md');
+      await file.writeAsString('original');
+      final references = <AiContextReference>[
+        const AiContextReference.file(
+          itemId: 'file',
+          label: 'test',
+          content: 'original',
+        ),
+      ];
+      final input = await SessionInput.freeze(
+        originId: 'client',
+        draft: ChatDraft('\ue000', {
+          '\ue000': ChatDraftAttachment(
+            NamedChatFile.path(file.path, name: 'file.md'),
+          ),
+        }),
+        references: references,
+      );
+      references.clear();
+      await file.writeAsString('changed');
+      expect(input.references.single.itemId, 'file');
+      expect(
+        await input.draft.attachments.values.single.file.readAsString(),
+        'original',
+      );
+    },
+  );
+
+  test('cold submit without a watcher returns before the model replies', () async {
+    await PromptTemplateService.loadAll();
+    await appDb.aiChatSessionDao.upsert(
+      id: 'source',
+      novelId: novelId,
+      title: 'No page',
+      model: _materializationModel,
+      provider: _materializationProvider.id,
+      agentSlug: 'orchestrator',
+    );
+    final input = await SessionInput.freeze(
+      originId: 'client',
+      draft: ChatDraft('Continue', {}),
+    );
+    final commands = container.read(sessionCommandsProvider(target.work));
+    final body = Completer<String>();
+    final reply = Completer<void>();
+    http.Client clientFactory() => MockClient((request) async {
+      if (!request.url.path.endsWith('/responses')) {
+        return http.Response('{"data":[]}', 200);
+      }
+      if (!body.isCompleted) {
+        body.complete(request.body);
+      }
+      await reply.future;
+      return http.Response(
+        'event: response.output_text.delta\n'
+        'data: {"type":"response.output_text.delta","sequence_number":1,'
+        '"item_id":"message_1","output_index":0,"content_index":0,"delta":"Reply"}\n\n'
+        'event: response.completed\n'
+        'data: {"type":"response.completed","sequence_number":2,'
+        '"response":{"id":"response_1","object":"response","status":"completed","output":[]}}\n\n',
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      );
+    });
+    try {
+      final results = await http
+          .runWithClient(
+            () => Future.wait([
+              commands.submit(target, input),
+              commands.submit(target, input),
+              commands.submit(target, input),
+            ]),
+            clientFactory,
+          )
+          .timeout(const Duration(seconds: 10));
+      final receipt = results.first;
+      expect(receipt, isA<SubmitStarted>());
+      final queued = results[1] as SubmitQueued;
+      expect(results.last, isA<SubmitQueueFull>());
+      expect(
+        await body.future.timeout(const Duration(seconds: 10)),
+        contains('Continue'),
+      );
+      final runtime = container.read(
+        aiChatRuntimeProvider(target.sessionId).notifier,
+      );
+      final complete = runtime.waitForActiveRequests();
+      final queries = container.read(sessionQueriesProvider(target.work));
+      expect(
+        (await queries.watchRuntime(target).first).phase,
+        SessionPhase.running,
+      );
+      await container.pump();
+      expect(runtime.hasActiveRequest, isTrue);
+      final snapshot = await queries.watchRuntime(target).first;
+      expect(snapshot.queued?.inputId, queued.inputId);
+      expect(snapshot.queued?.originId, 'client');
+      expect((await commands.clearQueue(target))?.inputId, queued.inputId);
+      expect(await commands.clearQueue(target), isNull);
+      reply.complete();
+      await complete.timeout(const Duration(seconds: 10));
+      final stored = await container
+          .read(novelContentDatabaseProvider(databasePath))
+          .aiChatMessageDao
+          .getBySession(target.sessionId);
+      expect(
+        stored.where((m) => m.id == (receipt as SubmitStarted).turnId),
+        hasLength(1),
+      );
+      expect(
+        stored.any((message) => message.content.contains('Reply')),
+        isTrue,
+      );
+      await container.pump();
+      expect(
+        container.read(aiChatRuntimeProvider(target.sessionId).exists),
+        isFalse,
+      );
+    } finally {
+      if (!reply.isCompleted) {
+        reply.complete();
+      }
+    }
+  });
+
+  test(
+    'panel subscriptions use the complete work identity and release the observer',
+    () async {
+      final remote = (
+        work: (source: (sourceId: 'another'), workId: novelId),
+        sessionId: target.sessionId,
+      );
+      final proxy = _SessionProjection();
+      final scoped = ProviderContainer.test(
+        overrides: [
+          sessionQueriesProvider(remote.work).overrideWithValue(proxy),
+        ],
+      );
+      final view = chatPanelRuntimeProvider(remote);
+      final first = scoped.listen(view, (_, _) {});
+      final other = scoped.listen(view, (_, _) {});
+      expect(
+        (await scoped.read(sessionRuntimeProvider(remote).future)).phase,
+        SessionPhase.running,
+      );
+      expect(first.read().requireValue.phase, SessionPhase.running);
+      expect(proxy.requests, [remote]);
+      first.close();
+      await scoped.pump();
+      expect(proxy.closed, isFalse);
+      other.close();
+      await scoped.pump();
+      await scoped.pump();
+      expect(proxy.closed, isTrue);
+    },
+  );
+
+  test(
+    'questions and approvals are visible, scoped, and decided only once',
+    () async {
+      final commands = container.read(sessionCommandsProvider(target.work));
+      final queries = container.read(sessionQueriesProvider(target.work));
+      final wrong = (work: localWorkRef('wrong'), sessionId: target.sessionId);
+      final input = await SessionInput.freeze(
+        originId: 'client',
+        draft: ChatDraft('Continue', {}),
+      );
+      expect(await commands.submit(wrong, input), isA<SubmitRejected>());
+      await expectLater(queries.watchRuntime(wrong).first, throwsStateError);
+      final session = container.listen(
+        aiChatSessionProvider(target.sessionId),
+        (_, _) {},
+      );
+      addTearDown(session.close);
+      final runtime = container.read(
+        aiChatRuntimeProvider(target.sessionId).notifier,
+      );
+      final run = runtime.startRequest();
+      final pending = runtime.registerAskUser(
+        const AskUserRequest(
+          callId: 'ask',
+          questions: [AskUserQuestion(id: 'q', question: 'Keep this?')],
+        ),
+      );
+      final broker = container.read(aiToolApprovalControllerProvider);
+      final decision = broker.request(
+        AiToolApprovalRequest(
+          ownerSessionId: target.sessionId,
+          approvalId: 'approval',
+          callId: 'tool',
+          toolName: 'Read',
+          action: 'files.read',
+          permissionContext: const ToolPermissionContext(workId: novelId),
+          targetPath: 'test',
+          arguments: const {},
+          saveRule: (_, _) async => fail('no permission rule'),
+        ),
+      );
+      final snapshot = await queries.watchRuntime(target).first;
+      final question = snapshot.questions.single.ref;
+      final approval = snapshot.approvals.single.ref;
+      expect(question.instanceId, pending.instanceId);
+      final changes = queries
+          .watchRuntime(target)
+          .firstWhere((s) => s.questions.isEmpty && s.approvals.isEmpty);
+      expect(
+        await commands.approve((
+          session: wrong,
+          approvalId: 'approval',
+        ), allow: true),
+        DecisionOutcome.not_found,
+      );
+      expect(
+        await commands.approve(approval, allow: false),
+        DecisionOutcome.applied,
+      );
+      expect(
+        await commands.approve(approval, allow: true),
+        DecisionOutcome.already_resolved,
+      );
+      expect(await decision, ToolApprovalOutcome.denied);
+      const answers = [AskUserAnswer(questionId: 'q', answer: 'Yes')];
+      expect(
+        await commands.answer((
+          session: target,
+          runId: run,
+          instanceId: 'stale',
+          callId: 'ask',
+        ), answers),
+        DecisionOutcome.not_found,
+      );
+      expect(pending.isCompleted, isFalse);
+      await expectLater(
+        commands.answer(question, const []),
+        throwsArgumentError,
+      );
+      expect(pending.isCompleted, isFalse);
+      expect(await commands.answer(question, answers), DecisionOutcome.applied);
+      expect(
+        await commands.answer(question, answers),
+        DecisionOutcome.already_resolved,
+      );
+      expect((await pending.future).answers?.single.answer, 'Yes');
+      await changes.timeout(const Duration(seconds: 5));
+      expect(await commands.stop(target), isNull);
+      expect(
+        (await queries.watchRuntime(target).first).phase,
+        SessionPhase.cancelling,
+      );
+      runtime.markRequestIdle(run, notifyOnComplete: false);
+      expect(
+        (await queries.watchRuntime(target).first).phase,
+        SessionPhase.idle,
+      );
+    },
+  );
+
   test(
     'draft is read only; source-only first send creates an independent top-level chat',
     () async {
@@ -363,7 +640,8 @@ void main() {
     'failed adoption retains draft and retry adopts the already materialized B',
     () async {
       rejectAdoption = true;
-      await controller().send(composer);
+      final rejected = await controller().send(composer);
+      expect((rejected as SubmitRejected).code, 'session_open_failed');
       expect(warnings, [LocaleKeys.aiChatSessionOpenFailed]);
       expect(composer, 'Work on the next scene');
       expect(store.pendingHandoff!.sourceSessionId, 'source');
@@ -439,7 +717,8 @@ void main() {
         client: client,
         toolManager: FakeAgentToolDispatcher(),
       );
-      await controller().send(composer);
+      final accepted = await controller().send(composer);
+      expect(accepted, isA<SubmitStarted>());
       final targetId = activeId;
       expect(composer, 'Work on the next scene');
       expect(store.pendingHandoff!.sourceSessionId, 'source');
@@ -501,6 +780,21 @@ void main() {
         expect(runtime.hasActiveRequest, isFalse);
       },
     );
+  }
+}
+
+class _SessionProjection implements SessionQueries {
+  final requests = <SessionRef>[];
+  bool closed = false;
+
+  @override
+  Stream<SessionRuntimeSnapshot> watchRuntime(SessionRef target) {
+    requests.add(target);
+    final stream = StreamController<SessionRuntimeSnapshot>(
+      onCancel: () => closed = true,
+    );
+    stream.add(const SessionRuntimeSnapshot(phase: SessionPhase.running));
+    return stream.stream;
   }
 }
 

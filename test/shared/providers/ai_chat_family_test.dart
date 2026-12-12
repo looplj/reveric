@@ -52,7 +52,7 @@ void main() {
         );
         await entered.future;
         await container.pump();
-        expect(container.exists(provider), true);
+        expect(container.read(provider.exists), true);
         final request = runtime.startRequest();
         runtime.cancelRequest(request);
         runtime.markRequestIdle(request, notifyOnComplete: false);
@@ -64,12 +64,15 @@ void main() {
           'running',
         );
         finish.complete({'ok': true});
-        await runtime.operations.wait(receipt['run_id'] as String, context);
+        // wait() 会直接消费结果。这里让操作自行结束，验证无人接收的通知能保活会话。
+        await Future<void>.delayed(Duration.zero);
         await container.pump();
-        expect(container.exists(provider), true);
-        runtime.operations.takeCompletion(receipt['run_id'] as String);
+        expect(container.read(provider.exists), true);
+        final id = receipt['run_id'] as String;
+        expect(runtime.operations.state.pending.single.record.runId, id);
+        expect(runtime.operations.takeCompletion(id), isNotNull);
         await container.pump();
-        expect(container.exists(provider), false);
+        expect(container.read(provider.exists), false);
       },
     );
 
@@ -115,7 +118,7 @@ void main() {
         );
         await saving.future;
         await container.pump();
-        expect(container.exists(provider), true);
+        expect(container.read(provider.exists), true);
         expect(runtime.operations.state.pending, isEmpty);
         saved.complete();
         await Future<void>.delayed(Duration.zero);
@@ -124,7 +127,7 @@ void main() {
         await delivered.future;
         await container.pump();
         expect(deliveries, 1);
-        expect(container.exists(provider), false);
+        expect(container.read(provider.exists), false);
       },
     );
 
@@ -138,12 +141,12 @@ void main() {
         final request = runtime.startRequest();
         runtime.cancelRequest(request);
         await container.pump();
-        expect(container.exists(provider), isTrue);
+        expect(container.read(provider.exists), isTrue);
         expect(container.read(provider.notifier), same(runtime));
         runtime.cancelRequest(request);
         runtime.markRequestIdle(request, notifyOnComplete: false);
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 
@@ -159,10 +162,10 @@ void main() {
         final second = runtime.startRequest();
         runtime.markRequestIdle(second, notifyOnComplete: false);
         await container.pump();
-        expect(container.exists(provider), isTrue);
+        expect(container.read(provider.exists), isTrue);
         runtime.markRequestIdle(first, notifyOnComplete: false);
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 
@@ -180,7 +183,7 @@ void main() {
       expect(container.read(provider).isRequestInFlight, isTrue);
       runtime.markRequestIdle(second, notifyOnComplete: false);
       await container.pump();
-      expect(container.exists(provider), isFalse);
+      expect(container.read(provider.exists), isFalse);
     });
 
     test(
@@ -200,7 +203,7 @@ void main() {
         expect(container.read(provider).isRequestInFlight, isTrue);
         runtime.markRequestIdle(second, notifyOnComplete: false);
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 
@@ -214,11 +217,11 @@ void main() {
         expect(runtime.tryBeginSessionMutation(), isTrue);
         runtime.cancel(source: AiChatCancelSource.modelSwitch);
         await container.pump();
-        expect(container.exists(provider), isTrue);
+        expect(container.read(provider.exists), isTrue);
         expect(runtime.tryBeginSessionMutation(), isFalse);
         runtime.endSessionMutation();
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 

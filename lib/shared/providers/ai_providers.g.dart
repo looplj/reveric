@@ -116,7 +116,7 @@ final class AiChatRuntimeProvider
   }
 }
 
-String _$aiChatRuntimeHash() => r'5d378f71b9630f32725358a8a6da8f12ac79d40b';
+String _$aiChatRuntimeHash() => r'e9ec24c6de061c4164dd450e83ba8619c20d9fc0';
 
 final class AiChatRuntimeFamily extends $Family
     with

@@ -1195,8 +1195,10 @@ void main() {
               sameOrigin = await finishChild('origin');
               otherOrigin = await finishChild('current');
               if (acceptUser) {
-                runtime.stagePendingNextTurnMessage(
+                runtime.enqueueMessage(
                   const QueuedChatMessage(
+                    inputId: 'queued_turn',
+                    originId: 'test',
                     text: 'Accepted user instruction',
                     agentText: 'Accepted user instruction',
                     references: [],
@@ -2044,8 +2046,10 @@ void main() {
             );
             container
                 .read(aiChatRuntimeProvider(sessionId).notifier)
-                .stagePendingNextTurnMessage(
+                .enqueueMessage(
                   const QueuedChatMessage(
+                    inputId: 'queued_turn',
+                    originId: 'test',
                     text: 'second turn',
                     agentText: 'second turn',
                     references: [],

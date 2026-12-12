@@ -94,6 +94,18 @@ class ChatDraftAttachment {
   ChatDraftAttachment withImageNumber(int number) =>
       ChatDraftAttachment(file, name: _name, imageNumber: number);
   String get name => _name ?? file.name;
+  Future<Uint8List> readBytes() async {
+    final sizeLimit = isImage ? 32 * 1024 * 1024 : 400003;
+    if (await file.length() > sizeLimit) {
+      throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
+    }
+    final bytes = await file.readAsBytes();
+    if (bytes.length > sizeLimit) {
+      throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
+    }
+    return bytes;
+  }
+
   bool get isImage => const [
     '.png',
     '.jpg',
@@ -151,14 +163,7 @@ class ChatAttachmentOrchestrator {
             ChatAttachmentFailure.unsupported,
           );
         }
-        final sizeLimit = attachment.isImage ? 32 * 1024 * 1024 : 400003;
-        if (await attachment.file.length() > sizeLimit) {
-          throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
-        }
-        var bytes = await attachment.file.readAsBytes();
-        if (bytes.length > sizeLimit) {
-          throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
-        }
+        var bytes = await attachment.readBytes();
         var outputExtension = extension;
         var mime = 'text/plain';
         if (attachment.isImage) {

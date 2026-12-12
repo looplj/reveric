@@ -29,33 +29,6 @@ class ComposerNotice {
   final String message;
 }
 
-/// 桌面聊天面板内按会话隔离的待发送消息。
-///
-/// 面板可在多个会话之间切换，而旧会话的 Agent 仍可能在后台运行；队列必须按
-/// session 保存，不能因查看其它会话而覆盖或丢弃。
-class SessionQueuedMessageStore {
-  SessionQueuedMessageStore(this._messages);
-
-  final ValueNotifier<Map<String?, QueuedChatMessage>> _messages;
-
-  ValueNotifier<Map<String?, QueuedChatMessage>> get notifier => _messages;
-
-  QueuedChatMessage? forSession(String? sessionId) =>
-      _messages.value[sessionId];
-
-  Iterable<QueuedChatMessage> get all => _messages.value.values;
-
-  void setForSession(String? sessionId, QueuedChatMessage? message) {
-    final next = Map<String?, QueuedChatMessage>.from(_messages.value);
-    if (message == null) {
-      next.remove(sessionId);
-    } else {
-      next[sessionId] = message;
-    }
-    _messages.value = next;
-  }
-}
-
 class AiChatPanelState {
   AiChatPanelState({
     required this.composerController,
@@ -63,7 +36,7 @@ class AiChatPanelState {
     required this.sendGuardUntil,
     required this.attachedReferences,
     required this.pendingHandoff,
-    required this.queuedMessages,
+    required this.composerOrigin,
     required this.composerNotice,
     required this.slashMatches,
     required this.slashIndex,
@@ -84,7 +57,7 @@ class AiChatPanelState {
   final ObjectRef<DateTime?> sendGuardUntil;
   final ValueNotifier<List<AiContextReference>> attachedReferences;
   final ValueNotifier<PendingChatHandoff?> pendingHandoff;
-  final SessionQueuedMessageStore queuedMessages;
+  final ChatComposerOrigin composerOrigin;
   final ValueNotifier<ComposerNotice?> composerNotice;
   final ValueNotifier<List<SlashEntry>> slashMatches;
   final ValueNotifier<int> slashIndex;
@@ -124,11 +97,7 @@ AiChatPanelState useAiChatPanelState({
   final sendGuardUntil = useRef<DateTime?>(null);
   final attachedReferences = useState(<AiContextReference>[]);
   final pendingHandoff = useState<PendingChatHandoff?>(null);
-  final queuedMessages = useState(<String?, QueuedChatMessage>{});
-  final queuedMessageStore = useMemoized(
-    () => SessionQueuedMessageStore(queuedMessages),
-    [queuedMessages],
-  );
+  final composerOrigin = useMemoized(ChatComposerOrigin.new);
   final composerNotice = useState<ComposerNotice?>(null);
   final slashMatches = useState<List<SlashEntry>>(const []);
   final slashIndex = useState(0);
@@ -170,7 +139,7 @@ AiChatPanelState useAiChatPanelState({
       sendGuardUntil: sendGuardUntil,
       attachedReferences: attachedReferences,
       pendingHandoff: pendingHandoff,
-      queuedMessages: queuedMessageStore,
+      composerOrigin: composerOrigin,
       composerNotice: composerNotice,
       slashMatches: slashMatches,
       slashIndex: slashIndex,
@@ -191,7 +160,7 @@ AiChatPanelState useAiChatPanelState({
       sendGuardUntil,
       attachedReferences,
       pendingHandoff,
-      queuedMessageStore,
+      composerOrigin,
       composerNotice,
       slashMatches,
       slashIndex,

@@ -16,8 +16,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/models/ai_provider.dart';
-import '../../../../shared/providers/ai_providers.dart'
-    show AiChatRuntimeState, AiChatSessionState;
+import '../../../../shared/providers/ai_providers.dart' show AiChatSessionState;
+import '../../../../shared/services/ai/session_queries.dart';
 import '../../../../shared/providers/settings_providers.dart';
 import '../../../../shared/theme/theme.dart';
 import '../../../../shared/widgets/ai/ai_avatar.dart';
@@ -49,7 +49,7 @@ class ChatHeader extends ConsumerWidget {
   });
 
   final AiChatSessionState sessionState;
-  final AiChatRuntimeState runtimeState;
+  final SessionRuntimeSnapshot? runtimeState;
   final VoidCallback? onRequestNewSession;
   final ValueChanged<String>? onContinueSession;
   final VoidCallback? onClose;
@@ -260,9 +260,9 @@ class ChatHeader extends ConsumerWidget {
                       onClose: onClose,
                       isRequestInFlight:
                           !readOnly &&
-                          (runtimeState.isRequestInFlight ||
-                              runtimeState.isSessionMutationInFlight),
-                      newTooltip: runtimeState.isRequestInFlight
+                          (runtimeState?.isRequestInFlight == true ||
+                              runtimeState?.isSessionMutationInFlight == true),
+                      newTooltip: runtimeState?.isRequestInFlight == true
                           ? context.t(LocaleKeys.aiCancelFirst)
                           : context.t(LocaleKeys.aiChatNewConversation),
                       expandTooltip: context.t(LocaleKeys.aiChatExpand),

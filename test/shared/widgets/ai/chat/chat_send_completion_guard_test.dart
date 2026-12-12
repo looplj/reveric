@@ -8,11 +8,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/services/ai/session_commands.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_send_completion_guard.dart';
 
 void main() {
   testWidgets('发送期间宿主卸载后跳过 UI 收尾', (tester) async {
-    final sendCompleter = Completer<void>();
+    final sendCompleter = Completer<SubmitOutcome>();
     late BuildContext hostContext;
     var mountedCompletionCalled = false;
     var unmountedCompletionCalled = false;
@@ -30,10 +31,21 @@ void main() {
 
     await runChatSendWithMountedCompletion(
       context: hostContext,
-      send: () => Future<void>.value(),
+      send: () async => const SubmitStarted('turn'),
       onMounted: () => mountedCompletionCalled = true,
     );
     expect(mountedCompletionCalled, isTrue, reason: '宿主存活时仍须执行模型选择等发送收尾');
+
+    for (final outcome in const [
+      SubmitQueueFull(),
+      SubmitRejected('model_unavailable'),
+    ]) {
+      await runChatSendWithMountedCompletion(
+        context: hostContext,
+        send: () async => outcome,
+        onMounted: () => fail('未接收输入时应保留暂存的模型选择'),
+      );
+    }
 
     final completion = runChatSendWithMountedCompletion(
       context: hostContext,
@@ -42,7 +54,7 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox.shrink());
-    sendCompleter.complete();
+    sendCompleter.complete(const SubmitQueued('queued'));
     await completion;
 
     expect(

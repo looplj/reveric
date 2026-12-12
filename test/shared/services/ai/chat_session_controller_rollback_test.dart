@@ -243,59 +243,13 @@ class _DisposedChatComposerStore implements ChatComposerStore {
   }
 
   @override
-  QueuedChatMessage? get queuedMessage => null;
-  @override
-  set queuedMessage(QueuedChatMessage? value) {
-    throw StateError('disposed composer store was written');
-  }
-
-  @override
-  QueuedChatMessage? queuedMessageForSession(String? sessionId) => null;
-
-  @override
-  void setQueuedMessageForSession(
-    String? sessionId,
-    QueuedChatMessage? message,
-  ) {
-    throw StateError('disposed composer store was written');
-  }
+  final origin = ChatComposerOrigin();
 
   @override
   DateTime? get sendGuardUntil => null;
   @override
   set sendGuardUntil(DateTime? value) {
     throw StateError('disposed composer store was written');
-  }
-}
-
-/// 模拟桌面面板：controller 可能仍绑定临时 session，但队列已经归属真实 session。
-class _SessionScopedChatComposerStore extends DefaultChatComposerStore {
-  _SessionScopedChatComposerStore(this.boundSessionId);
-
-  final String? boundSessionId;
-  final Map<String?, QueuedChatMessage> queues = {};
-
-  @override
-  QueuedChatMessage? get queuedMessage => queues[boundSessionId];
-
-  @override
-  set queuedMessage(QueuedChatMessage? value) =>
-      setQueuedMessageForSession(boundSessionId, value);
-
-  @override
-  QueuedChatMessage? queuedMessageForSession(String? sessionId) =>
-      queues[sessionId];
-
-  @override
-  void setQueuedMessageForSession(
-    String? sessionId,
-    QueuedChatMessage? message,
-  ) {
-    if (message == null) {
-      queues.remove(sessionId);
-    } else {
-      queues[sessionId] = message;
-    }
   }
 }
 
@@ -1161,7 +1115,7 @@ void main() {
         );
         // 没有 watcher，任务与通知收尾后 runtime 可释放；重新加载不会重新唤醒。
         await container.pump();
-        expect(container.exists(aiChatRuntimeProvider('parent')), isFalse);
+        expect(container.read(aiChatRuntimeProvider('parent').exists), isFalse);
         final freshRuntime = container.read(
           aiChatRuntimeProvider('parent').notifier,
         );
@@ -1509,7 +1463,7 @@ void main() {
         expect(runtime.pendingAskUserRequests['ask1'], isNotNull);
         expect(client.streamCallCount, 1);
         await controller.send('Use the confirmed ending');
-        expect(store.queuedMessage?.text, 'Use the confirmed ending');
+        expect(runtime.queuedMessage?.text, 'Use the confirmed ending');
         expect(
           container
               .read(aiChatSessionProvider('parent'))
@@ -1520,8 +1474,8 @@ void main() {
           isEmpty,
         );
         // 消费为下一轮用户输入，使用新的真实用户消息 ID。
-        final queued = store.queuedMessage!.copyWith(sendOnNextTurn: true);
-        runtime.stagePendingNextTurnMessage(queued);
+        runtime.stagePendingNextTurnMessage();
+        final queued = runtime.queuedMessage!;
         runtime.agent!.stageNextTurn(
           'queued_chat',
           AgentMessage.user(id: 'queued_chat', content: queued.agentText),
@@ -1534,7 +1488,10 @@ void main() {
         );
         await settle();
         expect(turnIds, ['origin']);
-        expect(store.queuedMessage, isNull);
+        expect(
+          container.read(aiChatRuntimeProvider('parent')).queuedMessage,
+          isNull,
+        );
         expect(
           container
               .read(aiChatSessionProvider('parent'))
@@ -1820,7 +1777,8 @@ void main() {
     );
 
     expect(runtime.tryBeginSessionMutation(), isTrue);
-    await controller.send('must wait for rollback');
+    final result = await controller.send('must wait for rollback');
+    expect((result as SubmitRejected).code, 'session_mutation');
 
     expect(runtime.agent, isNotNull);
     expect(
@@ -1842,25 +1800,73 @@ void main() {
       sessionId: sessionId,
     );
     final store = DefaultChatComposerStore();
+    final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
+    var draft = 'queued request';
     final controller = _buildController(
       container,
       sessionId: sessionId,
       store: store,
+      clearComposer: () => draft = '',
     );
 
-    await controller.send('queued request');
-    await controller.send('ignored replacement');
-    expect(store.queuedMessage?.text, 'queued request');
+    final first = controller.send(draft);
+    final simultaneous = controller.send('racing input');
+    expect(await simultaneous, isA<SubmitQueueFull>());
+    final receipt = await first as SubmitQueued;
+    expect(receipt.inputId, isNotEmpty);
+    expect(receipt.inputId, runtime.queuedMessage?.inputId);
+    expect(draft, isEmpty);
+
+    draft = 'ignored replacement';
+    const handoff = PendingChatHandoff(label: 'next', content: 'context');
+    store.pendingHandoff = handoff;
+    expect(await controller.send(draft), isA<SubmitQueueFull>());
+    expect(draft, 'ignored replacement');
+    expect(store.pendingHandoff, same(handoff));
+    expect(runtime.queuedMessage?.text, 'queued request');
     controller.clearQueuedMessage();
     controller.clearQueuedMessage();
 
-    expect(store.queuedMessage, isNull);
+    expect(runtime.queuedMessage, isNull);
     expect(
       container.read(aiChatRuntimeProvider(sessionId).notifier).queuedMessage,
       isNull,
     );
     fixture.releaseTool.complete();
     await fixture.processFuture;
+  });
+
+  test('only the submitting panel restores a cleared input', () async {
+    final container = ProviderContainer.test();
+    const id = 'shared_session';
+    final runtime = container.read(aiChatRuntimeProvider(id).notifier);
+    final request = runtime.startRequest();
+    final restored = <String>[];
+    final other = <String>[];
+    final first = _buildController(
+      container,
+      sessionId: id,
+      store: DefaultChatComposerStore(),
+      restoreComposerText: restored.add,
+    );
+    final second = _buildController(
+      container,
+      sessionId: id,
+      store: DefaultChatComposerStore(),
+      restoreComposerText: other.add,
+    );
+    final preparing = first.send('cancel before enqueue');
+    second.clearQueuedMessage(restoreToComposer: true);
+    expect(await preparing, isA<SubmitRejected>());
+    expect(runtime.queuedMessage, isNull);
+    expect(await first.send('kept'), isA<SubmitQueued>());
+    expect(await second.send('cannot replace'), isA<SubmitQueueFull>());
+    second.clearQueuedMessage(restoreToComposer: true);
+    second.clearQueuedMessage(restoreToComposer: true);
+    expect(restored, ['kept']);
+    expect(other, isEmpty);
+    expect(runtime.queuedMessage, isNull);
+    runtime.markRequestIdle(request, notifyOnComplete: false);
   });
 
   test('in-flight queue: defer, clear, and staged remind', () async {
@@ -1905,7 +1911,10 @@ void main() {
       queueSecondRequest.indexWhere((message) => message.id == 'queued_chat'),
       -1,
     );
-    expect(composerStore.queuedMessage?.text, 'queued request');
+    expect(
+      container.read(aiChatRuntimeProvider(queueSessionId)).queuedMessage?.text,
+      'queued request',
+    );
     expect(
       container
           .read(aiChatSessionProvider(queueSessionId))
@@ -1928,9 +1937,21 @@ void main() {
       store: occupiedStore,
     );
     await occupiedController.send('first queued');
-    expect(occupiedStore.queuedMessage?.text, 'first queued');
+    expect(
+      container
+          .read(aiChatRuntimeProvider(occupiedSessionId))
+          .queuedMessage
+          ?.text,
+      'first queued',
+    );
     await occupiedController.send('should not overwrite');
-    expect(occupiedStore.queuedMessage?.text, 'first queued');
+    expect(
+      container
+          .read(aiChatRuntimeProvider(occupiedSessionId))
+          .queuedMessage
+          ?.text,
+      'first queued',
+    );
     occupiedController.clearQueuedMessage();
     occupiedFixture.releaseTool.complete();
     await occupiedFixture.processFuture;
@@ -1994,7 +2015,10 @@ void main() {
 
     await clearController.send('queued request');
     clearController.clearQueuedMessage(restoreToComposer: true);
-    expect(clearStore.queuedMessage, isNull);
+    expect(
+      container.read(aiChatRuntimeProvider(clearSessionId)).queuedMessage,
+      isNull,
+    );
     expect(restored, ['queued request']);
 
     clearFixture.releaseTool.complete();
@@ -2008,7 +2032,7 @@ void main() {
     );
   });
 
-  test('cancelling the request restores a staged send-now message', () {
+  test('cancelling the request restores a staged send-now message', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
@@ -2025,20 +2049,12 @@ void main() {
     // 进入 in-flight，并模拟已点「立即发送」：staged 到 runtime 的下一轮 + UI 标记。
     final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
     runtime.startRequest();
-    const queuedMessage = QueuedChatMessage(
-      text: 'queued request',
-      agentText: 'queued request',
-      references: [],
-      sessionId: sessionId,
-      sendOnNextTurn: true,
-    );
-    runtime.stagePendingNextTurnMessage(queuedMessage);
-    store.queuedMessage = queuedMessage;
-
+    await controller.send('queued request');
+    runtime.stagePendingNextTurnMessage();
     // 取消整次请求：用户以为「立即发送」的内容尚未送达，应恢复到输入框而非静默丢弃。
     controller.cancel(sessionId);
 
-    expect(store.queuedMessage, isNull);
+    expect(runtime.queuedMessage, isNull);
     expect(restored, ['queued request'], reason: '取消时 staged 的立即发送消息应恢复到输入框');
     expect(
       runtime.takePendingNextTurnMessage(),
@@ -2072,7 +2088,7 @@ void main() {
     expect(container.read(aiChatSessionProvider(sessionId)).messages, isEmpty);
   });
 
-  test('cancelling the request restores an ordinary queued message', () {
+  test('cancelling the request restores an ordinary queued message', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
@@ -2089,18 +2105,11 @@ void main() {
     // 进入 in-flight，并模拟用户在忙碌期排队（尚未点「立即发送」）的下一条消息。
     final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
     runtime.startRequest();
-    const queuedMessage = QueuedChatMessage(
-      text: 'queued request',
-      agentText: 'queued request',
-      references: [],
-      sessionId: sessionId,
-    );
-    store.queuedMessage = queuedMessage;
-
+    await controller.send('queued request');
     // 取消整次请求：普通排队消息同样应恢复到输入框，而不是随硬取消静默丢弃。
     controller.cancel(sessionId);
 
-    expect(store.queuedMessage, isNull);
+    expect(runtime.queuedMessage, isNull);
     expect(restored, ['queued request'], reason: '取消时普通排队消息应恢复到输入框');
   });
 
@@ -2112,15 +2121,7 @@ void main() {
 
       const temporarySessionId = '__new__temporary';
       const realSessionId = 'ai_session_real';
-      final store = _SessionScopedChatComposerStore(temporarySessionId);
-      const queued = QueuedChatMessage(
-        text: 'send in the next turn',
-        agentText: 'send in the next turn',
-        references: [],
-        sessionId: realSessionId,
-        sendOnNextTurn: true,
-      );
-      store.setQueuedMessageForSession(realSessionId, queued);
+      final store = DefaultChatComposerStore();
       final runtime = container.read(
         aiChatRuntimeProvider(realSessionId).notifier,
       );
@@ -2132,13 +2133,23 @@ void main() {
         store: store,
       );
 
+      await controller.send(
+        'send in the next turn',
+        sessionIdOverride: realSessionId,
+      );
+      runtime.stagePendingNextTurnMessage();
+      expect(runtime.queuedMessage?.sessionId, realSessionId);
+      expect(
+        container.read(aiChatRuntimeProvider(temporarySessionId)).queuedMessage,
+        isNull,
+      );
       await controller.flushQueuedMessageAfterRequestForTest(
         realSessionId,
         requestId,
       );
 
       expect(
-        store.queuedMessageForSession(realSessionId),
+        runtime.queuedMessage,
         isNull,
         reason: '临时 session 创建真实会话后，完成回调必须清理真实会话的队列横幅',
       );
@@ -2161,7 +2172,8 @@ void main() {
         text: 'queued after leave',
         agentText: 'queued after leave',
         references: [],
-        userMessageId: 'saved_image_turn',
+        inputId: 'saved_image_turn',
+        originId: 'test',
         modelBlocks: [
           TextBlock('before'),
           ImageBlock(data: 'AAA=', mimeType: 'image/png'),
@@ -2170,11 +2182,10 @@ void main() {
         sessionId: sessionId,
       );
 
+      final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
+      runtime.enqueueMessage(queued);
       expect(
-        promoteQueuedMessageForSurvivingTurn(
-          container: container,
-          queued: queued,
-        ),
+        promoteQueuedMessageForSurvivingTurn(runtime),
         isTrue,
         reason: 'UI 卸载时普通排队应 stage 到仍在跑的 agent',
       );
@@ -2190,7 +2201,7 @@ void main() {
           .takePendingNextTurnMessage();
       expect(stagedMessage?.text, queued.text);
       expect(stagedMessage?.modelBlocks, queued.modelBlocks);
-      expect(stagedMessage?.userMessageId, 'saved_image_turn');
+      expect(stagedMessage?.inputId, 'saved_image_turn');
       expect(stagedMessage?.sendOnNextTurn, isTrue);
       expect(
         container
@@ -2201,13 +2212,7 @@ void main() {
       );
 
       // 已 sendOnNextTurn / agent 已停 → no-op
-      expect(
-        promoteQueuedMessageForSurvivingTurn(
-          container: container,
-          queued: queued.copyWith(sendOnNextTurn: true),
-        ),
-        isFalse,
-      );
+      expect(promoteQueuedMessageForSurvivingTurn(runtime), isFalse);
 
       fixture.releaseTool.complete();
       await fixture.processFuture;
@@ -2221,11 +2226,9 @@ void main() {
       expect(applied.content, isEmpty);
       expect(applied.blocks, queued.modelBlocks);
 
+      runtime.enqueueMessage(queued);
       expect(
-        promoteQueuedMessageForSurvivingTurn(
-          container: container,
-          queued: queued,
-        ),
+        promoteQueuedMessageForSurvivingTurn(runtime),
         isFalse,
         reason: 'agent 停后不再 stage，避免把消息塞进已结束的 turn',
       );
@@ -2249,6 +2252,8 @@ void main() {
         content: 'create cover',
       );
       final queued = QueuedChatMessage(
+        inputId: 'test_input',
+        originId: 'test',
         text: 'queued after leave',
         agentText: '<handoff>queued after leave</handoff>',
         references: [reference],
@@ -2258,7 +2263,7 @@ void main() {
       );
       final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
       final requestId = runtime.startRequest();
-      runtime.stagePendingNextTurnMessage(queued);
+      runtime.enqueueMessage(queued);
       final controller = _buildController(
         container,
         sessionId: sessionId,
@@ -2289,13 +2294,15 @@ void main() {
       final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
       final staleRequestId = runtime.startRequest();
       const queued = QueuedChatMessage(
+        inputId: 'test_input',
+        originId: 'test',
         text: 'send with newer request',
         agentText: 'send with newer request',
         references: [],
         sessionId: sessionId,
         sendOnNextTurn: true,
       );
-      runtime.stagePendingNextTurnMessage(queued);
+      runtime.enqueueMessage(queued);
       runtime.startRequest();
 
       final controller = _buildController(
@@ -2322,6 +2329,8 @@ void main() {
 
     const sessionId = 'sess_unmounted_flush_uses_detached_store';
     const queued = QueuedChatMessage(
+      inputId: 'test_input',
+      originId: 'test',
       text: 'queued after dispose',
       agentText: 'queued after dispose',
       references: [],
@@ -2330,7 +2339,7 @@ void main() {
     );
     final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
     final requestId = runtime.startRequest();
-    runtime.stagePendingNextTurnMessage(queued);
+    runtime.enqueueMessage(queued);
     final controller = _buildController(
       container,
       sessionId: sessionId,
@@ -2368,6 +2377,7 @@ void main() {
         store: store,
       );
 
+      final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
       await controller.send(
         'queued while the first turn is running',
         pendingModelSelection: const PendingChatModelSelection(
@@ -2377,7 +2387,7 @@ void main() {
       );
 
       expect(
-        store.queuedMessage?.text,
+        runtime.queuedMessage?.text,
         'queued while the first turn is running',
       );
       expect(fixture.agent.isProcessing, isTrue);
@@ -2387,48 +2397,48 @@ void main() {
     },
   );
 
-  test('cancelling queue restores the queued message original references', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+  test(
+    'cancelling queue restores the queued message original references',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
 
-    const sessionId = 'sess_queue_ref_restore';
-    final store = DefaultChatComposerStore();
-    final restored = <String>[];
-    final controller = _buildController(
-      container,
-      sessionId: sessionId,
-      store: store,
-      restoreComposerText: restored.add,
-    );
+      const sessionId = 'sess_queue_ref_restore';
+      final store = DefaultChatComposerStore();
+      final restored = <String>[];
+      final controller = _buildController(
+        container,
+        sessionId: sessionId,
+        store: store,
+        restoreComposerText: restored.add,
+      );
 
-    const refA = AiContextReference.file(
-      itemId: 'file_a',
-      label: 'notes.md',
-      content: 'attached context',
-    );
-    final refB = AiContextReference(
-      section: NovelWorkspaceSection.chapters,
-      itemId: 'chapter_b',
-      label: 'Chapter B',
-    );
+      const refA = AiContextReference.file(
+        itemId: 'file_a',
+        label: 'notes.md',
+        content: 'attached context',
+      );
+      final refB = AiContextReference(
+        section: NovelWorkspaceSection.chapters,
+        itemId: 'chapter_b',
+        label: 'Chapter B',
+      );
 
-    store.queuedMessage = QueuedChatMessage(
-      text: 'queued with ref',
-      agentText: 'queued with ref',
-      references: [refA],
-      sessionId: sessionId,
-    );
-    // 排队后用户又新增 refB。
-    store.attachedReferences = [refB];
+      container.read(aiChatRuntimeProvider(sessionId).notifier).startRequest();
+      store.attachedReferences = [refA];
+      await controller.send('queued with ref');
+      // 排队后用户又新增 refB。
+      store.attachedReferences = [refB];
 
-    // 取消排队恢复：文案 + 其原始引用 refA 回填，覆盖排队后新增的 refB。
-    controller.clearQueuedMessage(restoreToComposer: true);
+      // 取消排队恢复：文案 + 其原始引用 refA 回填，覆盖排队后新增的 refB。
+      controller.clearQueuedMessage(restoreToComposer: true);
 
-    expect(restored, ['queued with ref']);
-    expect(store.attachedReferences, [
-      refA,
-    ], reason: '恢复出的文案应与其原始引用配对，不带排队后新增的引用');
-  });
+      expect(restored, ['queued with ref']);
+      expect(store.attachedReferences, [
+        refA,
+      ], reason: '恢复出的文案应与其原始引用配对，不带排队后新增的引用');
+    },
+  );
 
   test(
     'temporary session materializes before runner and tool execution',
@@ -2727,8 +2737,8 @@ void main() {
       );
       try {
         await oldRequestStarted.future.timeout(const Duration(seconds: 5));
-        await controller.send('Queued request');
-        expect(store.queuedMessage?.text, 'Queued request');
+        final queued = await controller.send('Queued request') as SubmitQueued;
+        expect(runtime.queuedMessage?.text, 'Queued request');
         const draftHandoff = PendingChatHandoff(
           label: 'Draft handoff',
           content: 'Unsent draft context',
@@ -2737,18 +2747,28 @@ void main() {
 
         await controller.sendQueuedMessageNow();
         expect(oldClient.cancelCallCount, 1);
-        await initialTurn.timeout(const Duration(seconds: 5));
+        final started =
+            await initialTurn.timeout(const Duration(seconds: 5))
+                as SubmitStarted;
 
         expect(oldClient.streamCallCount, 1);
         expect(oldResponse.isCompleted, isFalse);
         expect(sentRequests.single, contains('Queued request'));
-        expect(store.queuedMessage, isNull);
+        expect(runtime.queuedMessage, isNull);
         expect(store.pendingHandoff, same(draftHandoff));
         expect(composerClears, 2);
         final messages = container.read(session).messages;
         expect(
           messages.where((m) => m.effectiveText == 'Queued request'),
           hasLength(1),
+        );
+        expect(
+          messages.singleWhere((m) => m.id == started.turnId).effectiveText,
+          'Initial request',
+        );
+        expect(
+          messages.singleWhere((m) => m.id == queued.inputId).effectiveText,
+          'Queued request',
         );
         expect(messages.last.effectiveText, 'New reply');
       } finally {
@@ -2883,12 +2903,18 @@ void main() {
                   foreground: true,
                 );
             if (activatedSessionIds.length == 1) {
-              store.queuedMessage = QueuedChatMessage(
-                text: 'queued request',
-                agentText: 'queued request',
-                references: [],
-                sessionId: sessionId,
-              );
+              container
+                  .read(aiChatRuntimeProvider(sessionId).notifier)
+                  .enqueueMessage(
+                    QueuedChatMessage(
+                      inputId: 'queued_input',
+                      originId: store.origin.id,
+                      text: 'queued request',
+                      agentText: 'queued request',
+                      references: [],
+                      sessionId: sessionId,
+                    ),
+                  );
             }
           },
         ),
@@ -2905,7 +2931,12 @@ void main() {
       await controller.send('initial request');
 
       expect(activatedSessionIds, hasLength(1));
-      expect(store.queuedMessage, isNull);
+      expect(
+        container
+            .read(aiChatRuntimeProvider(activatedSessionIds.single))
+            .queuedMessage,
+        isNull,
+      );
       expect(
         container
             .read(aiChatSessionProvider(activatedSessionIds.single))

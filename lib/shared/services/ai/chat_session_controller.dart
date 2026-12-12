@@ -49,11 +49,13 @@ import 'chat.dart';
 import 'chat_prompt_builder.dart';
 import 'chat_turn_outcome.dart';
 import 'chat_turn_runner.dart';
+import 'session_input.dart';
 import 'agent_message_mapping.dart';
 import 'prompts/ai_prompt_service.dart';
 import 'xml_utils.dart';
 import 'handoff_service.dart' show sessionContinuationInstruction;
 
+export 'session_input.dart';
 export '../../models/queued_chat_message.dart'
     show PendingChatHandoff, QueuedChatMessage;
 
@@ -83,40 +85,46 @@ List<String> rollbackTurnIdsForTruncatedMessages(
   return turnIds;
 }
 
-/// 聊天 UI 卸载时把尚未 stage 的普通排队提升为下一轮消费。
-///
-/// 桌面折叠面板 / 返回离开、移动端 pop 都会销毁 panel-scoped 的
-/// [QueuedChatMessage]；若该会话 agent 仍在跑，本函数把它 stage 进
-/// runtime（processing 期间 keepAlive），避免普通排队随 UI 卸载静默丢失。
-/// 已 `sendOnNextTurn`、无 agent、或 agent 已停则 no-op。
-///
-/// 返回 true 表示已成功 stage。
-bool promoteQueuedMessageForSurvivingTurn({
-  required ProviderContainer container,
-  required QueuedChatMessage? queued,
-}) {
-  if (queued == null || queued.sendOnNextTurn) {
-    return false;
+/// 同一面板的临时控制器共享提交方身份。这里只记录离页时需要通知的会话，
+/// 消息内容和是否仍待发送均以会话 runtime 为准。
+final class ChatComposerOrigin {
+  ChatComposerOrigin({String? id}) : id = id ?? buildRandomId('composer');
+  final String id;
+  final _sessions = <String?>{};
+
+  void detach(ProviderContainer container) {
+    for (final sessionId in _sessions.toList()) {
+      if (!container.read(aiChatRuntimeProvider(sessionId).exists)) {
+        continue;
+      }
+      final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
+      if (runtime.queuedMessage?.originId == id) {
+        promoteQueuedMessageForSurvivingTurn(runtime);
+      }
+    }
+    _sessions.clear();
   }
-  final sessionId = queued.sessionId;
-  if (sessionId == null || sessionId.isEmpty) {
-    return false;
-  }
-  final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
+}
+
+/// 聊天界面卸载后，由仍在执行的 Agent 在下一轮消费当前排队输入。
+bool promoteQueuedMessageForSurvivingTurn(AiChatRuntime runtime) {
+  final queued = runtime.queuedMessage;
   final agent = runtime.agent;
-  if (agent == null || !agent.isProcessing) {
+  if (queued == null ||
+      queued.sendOnNextTurn ||
+      agent == null ||
+      !agent.isProcessing) {
     return false;
   }
-  final stagedMessage = queued.copyWith(sendOnNextTurn: true);
   agent.stageNextTurn(
     'queued_chat',
     AgentMessage.user(
       id: 'queued_chat',
-      content: stagedMessage.modelBlocks.isEmpty ? stagedMessage.agentText : '',
-      blocks: stagedMessage.modelBlocks,
+      content: queued.modelBlocks.isEmpty ? queued.agentText : '',
+      blocks: queued.modelBlocks,
     ),
   );
-  runtime.stagePendingNextTurnMessage(stagedMessage);
+  runtime.stagePendingNextTurnMessage();
   return true;
 }
 
@@ -320,57 +328,25 @@ class ChatHost {
   final void Function(Agent agent)? onContextSettled;
 }
 
-/// 跨发送存活的编排输入态访问（不规定存储位置）。
-///
-/// 桌面用适配器包住 panel-scoped 的 `AiChatPanelState` notifier（存储不迁移）；
-/// 移动端用 [DefaultChatComposerStore]（普通字段）。
+/// 仅持有提交方身份与本地草稿，排队输入由会话持有。
 abstract class ChatComposerStore {
+  ChatComposerOrigin get origin;
+
   List<AiContextReference> get attachedReferences;
   set attachedReferences(List<AiContextReference> value);
 
   PendingChatHandoff? get pendingHandoff;
   set pendingHandoff(PendingChatHandoff? value);
 
-  QueuedChatMessage? get queuedMessage;
-  set queuedMessage(QueuedChatMessage? value);
-
-  /// 按运行中的会话读取队列。默认实现适用于只有单一会话视图的移动端。
-  QueuedChatMessage? queuedMessageForSession(String? sessionId) =>
-      queuedMessage;
-
-  /// 按运行中的会话更新队列。桌面面板覆盖此方法以保留各会话独立的队列。
-  void setQueuedMessageForSession(
-    String? sessionId,
-    QueuedChatMessage? message,
-  ) {
-    queuedMessage = message;
-  }
-
   DateTime? get sendGuardUntil;
   set sendGuardUntil(DateTime? value);
 }
 
-/// 用户已选择、等待随下一条消息应用的会话模型。
-///
-/// 切换不能发生在选择时：只有真正发送时才释放旧 runtime、清理旧 provider 的私有
-/// 推理状态并写回新的模型配置。
-class PendingChatModelSelection {
-  const PendingChatModelSelection({
-    required this.providerId,
-    required this.model,
-    this.reasoningEffort,
-  });
-
-  final String providerId;
-  final String model;
-  final String? reasoningEffort;
-
-  bool hasSameModelAs(AiChatSessionState session) =>
-      providerId == session.providerId && model == session.model;
-}
-
-/// 普通字段实现，供移动端等不需要 UI 观察这些状态的场景使用。
+/// 普通字段实现，无页面执行不依赖任何 Widget 或 Hook。
 class DefaultChatComposerStore implements ChatComposerStore {
+  DefaultChatComposerStore({String? originId})
+    : origin = ChatComposerOrigin(id: originId);
+
   @override
   List<AiContextReference> attachedReferences = const [];
 
@@ -378,19 +354,7 @@ class DefaultChatComposerStore implements ChatComposerStore {
   PendingChatHandoff? pendingHandoff;
 
   @override
-  QueuedChatMessage? queuedMessage;
-
-  @override
-  QueuedChatMessage? queuedMessageForSession(String? sessionId) =>
-      queuedMessage;
-
-  @override
-  void setQueuedMessageForSession(
-    String? sessionId,
-    QueuedChatMessage? message,
-  ) {
-    queuedMessage = message;
-  }
+  final ChatComposerOrigin origin;
 
   @override
   DateTime? sendGuardUntil;
@@ -476,11 +440,13 @@ class ChatSessionController {
 
   /// 发送一条消息（含 in-flight 排队、临时→持久会话迁移、模型兜底、references/handoff
   /// 拼装、slash）。行为与原桌面 `_handleSendMessageWithReferences` 一致。
-  Future<void> send(
+  Future<SubmitOutcome> send(
     String text, {
     ChatDraft? draft,
     List<AiMessageBlock> attachmentBlocks = const [],
     String? sessionIdOverride,
+    String? inputId,
+    void Function(SubmitStarted)? onStarted,
     List<AiContextReference>? overrideReferences,
     PendingChatHandoff? overrideHandoff,
     PendingChatModelSelection? pendingModelSelection,
@@ -490,11 +456,13 @@ class ChatSessionController {
     final release = runtime.retainSessionEntry();
     enableCompletionDelivery(sessionId);
     try {
-      await _send(
+      return await _send(
         text,
         draft: draft,
         attachmentBlocks: attachmentBlocks,
         sessionIdOverride: sessionIdOverride,
+        inputId: inputId,
+        onStarted: onStarted,
         overrideReferences: overrideReferences,
         overrideHandoff: overrideHandoff,
         pendingModelSelection: pendingModelSelection,
@@ -573,11 +541,13 @@ class ChatSessionController {
     }
   }
 
-  Future<void> _send(
+  Future<SubmitOutcome> _send(
     String text, {
     ChatDraft? draft,
     List<AiMessageBlock> attachmentBlocks = const [],
     String? sessionIdOverride,
+    String? inputId,
+    void Function(SubmitStarted)? onStarted,
     List<AiContextReference>? overrideReferences,
     PendingChatHandoff? overrideHandoff,
     PendingChatModelSelection? pendingModelSelection,
@@ -605,7 +575,7 @@ class ChatSessionController {
         'send ignored while session history mutation is in progress '
         'sessionId=$targetSessionId',
       );
-      return;
+      return const SubmitRejected('session_mutation');
     }
     // 队列接力使用排队时的引用和交接信息，输入框可能已有新草稿。
     final fromQueue = overrideReferences != null;
@@ -627,19 +597,11 @@ class ChatSessionController {
         final guardUntil = store.sendGuardUntil;
         if (guardUntil != null && DateTime.now().isBefore(guardUntil)) {
           _log.info('send guard active, ignoring empty send');
-          return;
+          return const SubmitRejected('send_guard');
         }
         _log.info('empty send while in-flight, cancelling active request');
         cancel(targetSessionId);
-        return;
-      }
-
-      // 同时只允许一条排队消息；已有队列或附件准备中时拒绝，由 UI 禁用发送。
-      if (runtime.isPreparingQueuedMessage ||
-          runtime.queuedMessage != null ||
-          store.queuedMessage != null) {
-        _log.info('queue occupied, ignoring send while in-flight');
-        return;
+        return const SubmitRejected('cancelled');
       }
 
       final refs = List<AiContextReference>.from(
@@ -656,7 +618,12 @@ class ChatSessionController {
       );
       List<AiMessageBlock>? blocks;
       List<MessageBlock> modelBlocks;
-      runtime.isPreparingQueuedMessage = true;
+      final queuedId = inputId ?? buildRandomId('msg');
+      final origin = store.origin;
+      if (!runtime.reserveQueuedInput(queuedId)) {
+        return const SubmitQueueFull();
+      }
+      bool reserved;
       try {
         blocks = await _prepareAttachments(
           targetSessionId,
@@ -665,68 +632,72 @@ class ChatSessionController {
           attachmentBlocks,
         );
         if (blocks == null) {
-          return;
+          return const SubmitRejected('attachment_failed');
         }
         modelBlocks = blocks.isEmpty
             ? <MessageBlock>[]
             : await hydrateChatBlocks(blocks, strict: true);
       } on ChatAttachmentException catch (error) {
         host.onComposerWarning?.call(tr(error.messageKey));
-        return;
+        return const SubmitRejected('attachment_failed');
       } finally {
-        runtime.isPreparingQueuedMessage = false;
+        reserved = runtime.releaseQueuedInput(queuedId);
         logSendTiming('queued_attachments_prepared');
+      }
+      if (!reserved) {
+        return const SubmitRejected('cancelled');
       }
       // The active turn can finish while the file is being decoded/copied.
       // In that case dispatch directly; there is no future queue-flush callback.
       if (!runtime.hasActiveRequest) {
-        await _send(
+        return _send(
           text,
           attachmentBlocks: blocks,
           sessionIdOverride: targetSessionId,
+          inputId: inputId,
+          onStarted: onStarted,
           overrideReferences: overrideReferences,
           overrideHandoff: overrideHandoff,
         );
-        return;
-      }
-      if (host.isMounted() && !fromQueue) {
-        store.attachedReferences = [];
-      }
-      if (host.isMounted() && !fromQueue && overrideHandoff == null) {
-        store.pendingHandoff = null;
       }
       final queued = QueuedChatMessage(
         text: blocks.isEmpty ? trimmedText : chatBlocksText(blocks),
         agentText: blocks.isEmpty ? queuedAgentText : chatBlocksText(blocks),
         blocks: blocks,
         modelBlocks: modelBlocks,
-        userMessageId: buildRandomId('msg'),
+        inputId: queuedId,
+        originId: origin.id,
         references: refs,
         sessionId: targetSessionId,
         handoff: pendingHandoff,
       );
-      runtime.queuedMessage = queued;
-      if (host.isMounted()) {
-        store.queuedMessage = queued;
-      }
-      runtime.onQueuedMessageTaken = () {
-        if (host.isMounted()) {
-          store.setQueuedMessageForSession(targetSessionId, null);
-        }
-      };
+      origin._sessions.add(targetSessionId);
+      runtime.enqueueMessage(
+        queued,
+        onRemoved: (message, restore) {
+          origin._sessions.remove(message.sessionId);
+          if (restore && message.originId == origin.id && host.isMounted()) {
+            _restoreQueuedDraft(message);
+          }
+        },
+      );
       // workspace system-remind 只随用户主动发出的 turn 一起投递；
       // 排队阶段不单独注入，等 finally 里真正 send 时再带上。
       if (host.isMounted() && !fromQueue) {
+        store.attachedReferences = [];
+        if (overrideHandoff == null) {
+          store.pendingHandoff = null;
+        }
         host.clearComposer();
         host.focusComposer();
       }
-      return;
+      return SubmitQueued(queuedId);
     }
     if (trimmedText.isEmpty && pendingHandoff == null) {
       _log.info(
         'send: early return text="$text" pendingHandoff=$pendingHandoff',
       );
-      return;
+      return const SubmitRejected('empty_input');
     }
     final proposedModel =
         pendingModelSelection?.model ??
@@ -745,7 +716,7 @@ class ChatSessionController {
                   m.blocks.whereType<AiAttachmentBlock>().any((b) => b.isImage),
             ))) {
       host.onComposerWarning?.call(tr(LocaleKeys.aiAttachmentModelUnsupported));
-      return;
+      return const SubmitRejected('image_unsupported');
     }
     logSendTiming('image_model_checked');
     var currentSession = await _applyPendingModelSelection(
@@ -753,11 +724,11 @@ class ChatSessionController {
       pending: pendingModelSelection,
     );
     if (currentSession == null) {
-      return;
+      return const SubmitRejected('model_switch_failed');
     }
     currentSession = await _ensureSendModelSelection(targetSessionId);
     if (currentSession == null) {
-      return;
+      return const SubmitRejected('model_not_selected');
     }
 
     logSendTiming('model_and_auth_checked');
@@ -766,7 +737,7 @@ class ChatSessionController {
       draft: currentSession,
     );
     if (materialized == null) {
-      return;
+      return const SubmitRejected('session_unavailable');
     }
     logSendTiming('session_materialized');
     targetSessionId = materialized.sessionId;
@@ -776,22 +747,23 @@ class ChatSessionController {
     runtimeState = container.read(aiChatRuntimeProvider(targetSessionId));
     if (runtime.hasActiveRequest && !runtimeState.isSessionMutationInFlight) {
       // 准备期间另一条用户发送取得了执行入口；保留本条消息并走同一排队路径。
-      await _send(
+      return _send(
         text,
         draft: draft,
         attachmentBlocks: attachmentBlocks,
         sessionIdOverride: targetSessionId,
+        inputId: inputId,
+        onStarted: onStarted,
         overrideReferences: overrideReferences,
         overrideHandoff: overrideHandoff,
       );
-      return;
     }
     if (runtime.hasActiveRequest || runtimeState.isSessionMutationInFlight) {
       _log.info(
         'session became busy while materializing; '
         'ignoring concurrent send sessionId=$targetSessionId',
       );
-      return;
+      return const SubmitRejected('session_mutation');
     }
 
     final refs = overrideReferences ?? store.attachedReferences;
@@ -835,7 +807,7 @@ class ChatSessionController {
         runtime.markRequestIdle(requestId, notifyOnComplete: false);
         scopeLifetime.close();
         sessionKeepAlive.close();
-        return;
+        return const SubmitRejected('session_open_failed');
       }
     }
     store.sendGuardUntil = DateTime.now().add(
@@ -857,11 +829,11 @@ class ChatSessionController {
           runtime.cancelledRequestIds.contains(requestId)) {
         aiService?.dispose();
         aiService = null;
-        return;
+        return const SubmitRejected('cancelled');
       }
       if (aiService == null) {
         _notifySendBlocked(currentSession, resolution.block!);
-        return;
+        return SubmitRejected(resolution.block!.name);
       }
 
       logSendTiming('ai_service_resolved');
@@ -885,11 +857,11 @@ class ChatSessionController {
         attachmentBlocks,
       );
       if (runtime.cancelledRequestIds.contains(requestId)) {
-        return;
+        return const SubmitRejected('cancelled');
       }
       if (blocks == null) {
         notifyOnComplete = false;
-        return;
+        return const SubmitRejected('attachment_failed');
       }
       logSendTiming('attachments_prepared', ' blocks=${blocks.length}');
       sentBlocks = blocks;
@@ -897,7 +869,7 @@ class ChatSessionController {
         sessionId: targetSessionId,
       );
       if (runtime.cancelledRequestIds.contains(requestId)) {
-        return;
+        return const SubmitRejected('cancelled');
       }
       logSendTiming('agent_ready');
       if (agent == null) {
@@ -907,14 +879,14 @@ class ChatSessionController {
               serviceUnavailableText,
               type: AiMessageType.text,
             );
-        return;
+        return const SubmitRejected('service_unavailable');
       }
 
       // agent 已确认可用，先投递 system-remind（持久化 + warm context），
       // 再落用户消息，保证 remind 在 agent history 中先于本轮输入。
       await _deliverCurrentContextReminds(targetSessionId);
       if (runtime.cancelledRequestIds.contains(requestId)) {
-        return;
+        return const SubmitRejected('cancelled');
       }
       _deliverNovelDraftRemind(targetSessionId);
       final slashRemind = _buildSlashCommandRemind(slashCommand);
@@ -927,7 +899,7 @@ class ChatSessionController {
       }
       await _deliverSlashChipReminds(targetSessionId, refs);
       if (runtime.cancelledRequestIds.contains(requestId)) {
-        return;
+        return const SubmitRejected('cancelled');
       }
       logSendTiming('reminds_delivered');
 
@@ -936,6 +908,7 @@ class ChatSessionController {
           .read(aiChatSessionProvider(targetSessionId).notifier)
           .addUserMessage(
             blocks.isEmpty ? userMessageText : chatBlocksText(blocks),
+            id: inputId,
             blocks: blocks,
             metadata: slashChipsMetadataFromReferences(refs),
           );
@@ -969,6 +942,8 @@ class ChatSessionController {
       }
 
       turnStarted = true;
+      final receipt = SubmitStarted(userMessage.id);
+      onStarted?.call(receipt);
       final outcome = await runner.runTurn(
         userMessage.content,
         requestId: requestId,
@@ -988,6 +963,7 @@ class ChatSessionController {
           host.onComposerWarning?.call(outcome.error!.safeMessage);
         }
       }
+      return receipt;
     } catch (error) {
       restoreContinuation = turnStarted;
 
@@ -1527,18 +1503,27 @@ class ChatSessionController {
   }
 
   /// 取消指定会话当前在途请求。行为与原桌面 `_cancelActiveRequest` 一致。
-  void cancel(
+  QueuedChatMessage? cancel(
     String? runtimeSessionId, {
     AiChatCancelSource source = AiChatCancelSource.stopButton,
   }) {
-    if (!_cancelActiveRequest(runtimeSessionId, source: source)) {
-      return;
-    }
-    // 停止回复时，把尚未送达的排队消息恢复到输入框。
-    clearQueuedMessage(restoreToComposer: store.queuedMessage != null);
+    return stopSession(container, runtimeSessionId, source: source);
   }
 
-  bool _cancelActiveRequest(
+  static QueuedChatMessage? stopSession(
+    ProviderContainer container,
+    String? runtimeSessionId, {
+    AiChatCancelSource source = AiChatCancelSource.stopButton,
+  }) {
+    _cancelActiveRequest(container, runtimeSessionId, source: source);
+    // 停止回复时，把尚未送达的排队消息恢复到输入框。
+    return container
+        .read(aiChatRuntimeProvider(runtimeSessionId).notifier)
+        .clearQueuedMessage(restore: true);
+  }
+
+  static bool _cancelActiveRequest(
+    ProviderContainer container,
     String? runtimeSessionId, {
     required AiChatCancelSource source,
   }) {
@@ -1636,13 +1621,13 @@ class ChatSessionController {
   /// 取消待发送队列，并取消已 stage 的 `queued_chat`。
   ///
   /// [restoreToComposer] 为 true 时把文案追加回输入框，并恢复原始引用。
-  void clearQueuedMessage({bool restoreToComposer = false}) {
-    final queued = store.queuedMessage;
-    store.queuedMessage = null;
-    _unstageQueuedChat(queued?.sessionId ?? scope.activeSessionId);
-    if (!restoreToComposer || queued == null) {
-      return;
-    }
+  QueuedChatMessage? clearQueuedMessage({bool restoreToComposer = false}) {
+    return container
+        .read(aiChatRuntimeProvider(scope.activeSessionId).notifier)
+        .clearQueuedMessage(restore: restoreToComposer);
+  }
+
+  void _restoreQueuedDraft(QueuedChatMessage queued) {
     if (queued.text.isNotEmpty) {
       host.restoreComposerText?.call(_queuedDraftText(queued));
     }
@@ -1657,13 +1642,12 @@ class ChatSessionController {
 
   /// 中断当前回复，等取消清理完成后用同一会话的普通发送入口接力。
   Future<void> sendQueuedMessageNow() async {
-    final queued = store.queuedMessage;
+    final sessionId = scope.activeSessionId;
+    final runtimeState = container.read(aiChatRuntimeProvider(sessionId));
+    final queued = runtimeState.queuedMessage;
     if (queued == null || queued.sendOnNextTurn) {
       return;
     }
-    // 归属会话优先取排队时记录的 session，避免切到别的会话后误发到当前 active 会话。
-    final sessionId = queued.sessionId ?? scope.activeSessionId;
-    final runtimeState = container.read(aiChatRuntimeProvider(sessionId));
     if (runtimeState.isSessionMutationInFlight) {
       _log.info(
         'send queued-now ignored while session history mutation is in progress '
@@ -1684,6 +1668,7 @@ class ChatSessionController {
     );
     try {
       if (!_cancelActiveRequest(
+        container,
         sessionId,
         source: AiChatCancelSource.sendQueuedMessageNow,
       )) {
@@ -1699,13 +1684,6 @@ class ChatSessionController {
       sessionLease.close();
       release();
     }
-  }
-
-  void _unstageQueuedChat(String? sessionId) {
-    container.read(aiChatRuntimeProvider(sessionId).notifier)
-      ..takeQueuedMessage()
-      ..agent?.stageNextTurn('queued_chat', null)
-      ..clearPendingNextTurnMessage();
   }
 
   /// 请求结束后接力发送排队消息，包含「立刻发送」触发的取消收尾。
@@ -1728,47 +1706,25 @@ class ChatSessionController {
       return;
     }
     final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
-    final unconsumedStagedMessage = runtime.takePendingNextTurnMessage();
-    if (unconsumedStagedMessage != null) {
-      runtime.agent?.stageNextTurn('queued_chat', null);
+    final pending = runtime.queuedMessage;
+    if (pending == null) {
+      return;
     }
-    final queuedMessage =
-        runtime.takeQueuedMessage() ??
-        (host.isMounted() ? store.queuedMessageForSession(sessionId) : null);
+    if (pending.sendOnNextTurn &&
+        host.isMounted() &&
+        pending.originId == store.origin.id) {
+      runtime.clearQueuedMessage(restore: true);
+      return;
+    }
+    final queuedMessage = runtime.clearQueuedMessage()!;
     if (!host.isMounted()) {
-      final detachedMessage = unconsumedStagedMessage ?? queuedMessage;
-      if (detachedMessage != null &&
-          (unconsumedStagedMessage != null ||
-              !detachedMessage.sendOnNextTurn)) {
-        await _sendDetachedQueuedMessage(sessionId, detachedMessage);
-      }
-      return;
-    }
-    if (queuedMessage == null) {
-      return;
-    }
-    store.setQueuedMessageForSession(sessionId, null);
-    if (unconsumedStagedMessage != null) {
-      // staged 的消息未送达：恢复文案和原始引用到输入框。
-      if (queuedMessage.text.isNotEmpty) {
-        host.restoreComposerText?.call(_queuedDraftText(queuedMessage));
-      }
-      store.attachedReferences = List<AiContextReference>.from(
-        queuedMessage.references,
-      );
-      if (queuedMessage.handoff != null && store.pendingHandoff == null) {
-        store.pendingHandoff = queuedMessage.handoff;
-      }
-      host.focusComposer();
-      return;
-    }
-    if (queuedMessage.sendOnNextTurn) {
-      // 已被成功消费的 staged 消息（runtime pending 已清空）：无需重发。
+      await _sendDetachedQueuedMessage(sessionId, queuedMessage);
       return;
     }
     await send(
       queuedMessage.text,
       sessionIdOverride: sessionId,
+      inputId: queuedMessage.inputId,
       attachmentBlocks: queuedMessage.blocks,
       overrideReferences: queuedMessage.references,
       overrideHandoff: queuedMessage.handoff,
@@ -1814,6 +1770,7 @@ class ChatSessionController {
     ).send(
       message.text,
       sessionIdOverride: sessionId,
+      inputId: message.inputId,
       attachmentBlocks: message.blocks,
       overrideReferences: message.references,
       overrideHandoff: message.handoff,
@@ -2379,25 +2336,9 @@ class ChatSessionController {
           host.onComposerWarning?.call(message);
         }
       },
-      takeQueuedMessage: (turnSessionId) {
-        final queuedMessage = container
-            .read(aiChatRuntimeProvider(turnSessionId).notifier)
-            .takePendingNextTurnMessage();
-        if (queuedMessage == null) {
-          return null;
-        }
-        container
-            .read(aiChatRuntimeProvider(turnSessionId).notifier)
-            .takeQueuedMessage();
-        // 消费成功：清掉 UI 排队横幅（面板卸载后 store 不可写，用 isMounted 守卫）。
-        if (host.isMounted()) {
-          store.setQueuedMessageForSession(
-            queuedMessage.sessionId ?? turnSessionId,
-            null,
-          );
-        }
-        return queuedMessage;
-      },
+      takeQueuedMessage: (turnSessionId) => container
+          .read(aiChatRuntimeProvider(turnSessionId).notifier)
+          .takePendingNextTurnMessage(),
       onAgentContextCompacted: host.onContextCompacted,
       onAgentContextSettled: host.onContextSettled,
 

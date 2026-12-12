@@ -96,6 +96,7 @@ import '../../shared/providers/ai_mode_processing.dart';
 import '../../shared/providers/ai_providers.dart' hide AiChatSession;
 import '../../shared/providers/chat_continue_offer_provider.dart';
 import '../../shared/models/work_ref.dart';
+import '../../shared/providers/session_access.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/production_view.dart';
 import '../../shared/providers/settings_providers.dart';
@@ -636,43 +637,39 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     final resolvedModelId = (sessionProviderId != null && sessionModel != null)
         ? '$sessionProviderId::$sessionModel'
         : null;
-    final runtime = ref.watch(aiChatRuntimeProvider(sessionId));
-    final isBusy = runtime.isEditing;
+    final runtimeAsync = ref.watch(
+      chatPanelRuntimeProvider((
+        work: localWorkRef(novelId),
+        sessionId: sessionId,
+      )),
+    );
+    final runtime = runtimeAsync.value;
+    final isBusy = runtime?.isEditing ?? true;
 
     final composerController = useChatComposerController();
     final composerFocusNode = useFocusNode();
     final userScrolledUp = useRef(false);
-    // 可观察的编排输入态：refs/handoff/队列用 useState（UI 响应），sendGuard 用普通字段。
+    // 可观察的编排输入态：refs/handoff 用 useState（UI 响应），sendGuard 用普通字段。
     final attachedReferences = useState<List<AiContextReference>>(const []);
     final pendingHandoff = useState<PendingChatHandoff?>(null);
-    final queuedMessage = useState<QueuedChatMessage?>(null);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final queuedMessage = runtime?.queued;
     final pendingModelSelection = useState<PendingChatModelSelection?>(null);
     final composerWarning = useState<String?>(null);
     final composerStore = useMemoized(
       () => _MobileComposerStore(
         references: attachedReferences,
         handoff: pendingHandoff,
-        queued: queuedMessage,
       ),
-      [attachedReferences, pendingHandoff, queuedMessage],
+      [attachedReferences, pendingHandoff],
     );
     final consumedIncomingHandoff = useRef<PendingChatHandoff?>(null);
     final pendingAutoSend = useState(false);
 
     // 页面卸载时：若普通排队尚未 stage 且 agent 仍在跑，提升为下一轮（与桌面面板卸载一致）。
     useEffect(() {
-      final queuedNotifier = queuedMessage;
-      final providerContainer = ProviderScope.containerOf(
-        context,
-        listen: false,
-      );
-      return () {
-        promoteQueuedMessageForSurvivingTurn(
-          container: providerContainer,
-          queued: queuedNotifier.value,
-        );
-      };
-    }, const []);
+      return () => composerStore.origin.detach(container);
+    }, [composerStore, container]);
 
     // 进入时若带 handoff，seed 引用/composer/pendingHandoff；autoSend 等会话就绪后触发。
     useEffect(() {
@@ -986,7 +983,6 @@ class _MobileNovelChatBody extends HookConsumerWidget {
               userRules: agentRules.formatForPrompt(),
               novelChatSessionCount: novelChatSessionCount,
             );
-    final container = ProviderScope.containerOf(context, listen: false);
 
     // ── 下一步建议 ──────────────────────────────────────────────────────
     // 建议来自模型的 SuggestNextAction 调用；模型没挂就什么都不显示。
@@ -1657,9 +1653,9 @@ class _MobileNovelChatBody extends HookConsumerWidget {
               ..remove(reference);
           },
         ),
-      if (queuedMessage.value != null)
+      if (queuedMessage != null)
         _QueuedMessagePreview(
-          queuedMessage: queuedMessage.value!,
+          queuedMessage: queuedMessage,
           onSendNow: () {
             composerWarning.value = null;
             buildController().sendQueuedMessageNow();
@@ -1699,31 +1695,36 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         novelId: novelId,
         onAccept: (sourceId) => unawaited(continueSession(sourceId)),
       ),
-      MobileChatComposer(
-        controller: composerController,
-        focusNode: composerFocusNode,
-        compact: compact,
-        isBusy: isBusy,
+      if (runtimeAsync.hasError)
+        Text(context.t(LocaleKeys.aiChatSessionUnavailable))
+      else if (runtime == null)
+        const CircularProgressIndicator()
+      else
+        MobileChatComposer(
+          controller: composerController,
+          focusNode: composerFocusNode,
+          compact: compact,
+          isBusy: isBusy,
 
-        queueOccupied:
-            queuedMessage.value != null || runtime.isPreparingQueuedMessage,
-        hasPendingHandoff: pendingHandoff.value != null,
-        modelSelector: !isBusy && queuedMessage.value == null
-            ? MobileModelSelector.pill(
-                models: availableModels,
-                selectedId: displayedModelId,
-                selectedEffort: displayedEffort,
-                onTap: chooseModel,
-              )
-            : null,
-        onSend: () {
-          send();
-        },
-        onStop: stop,
-        onAttach: () =>
-            _showReferencePicker(context, databasePath, attachedReferences),
-        onAttachFile: () => pickChatAttachments(context, composerController),
-      ),
+          queueOccupied:
+              queuedMessage != null || runtime.isPreparingQueuedMessage,
+          hasPendingHandoff: pendingHandoff.value != null,
+          modelSelector: !isBusy && queuedMessage == null
+              ? MobileModelSelector.pill(
+                  models: availableModels,
+                  selectedId: displayedModelId,
+                  selectedEffort: displayedEffort,
+                  onTap: chooseModel,
+                )
+              : null,
+          onSend: () {
+            send();
+          },
+          onStop: stop,
+          onAttach: () =>
+              _showReferencePicker(context, databasePath, attachedReferences),
+          onAttachFile: () => pickChatAttachments(context, composerController),
+        ),
     ];
 
     final directorLabel =
@@ -2018,18 +2019,15 @@ class _MobileChatMessageList extends HookConsumerWidget {
   }
 }
 
-/// 适配 hooks 的 ValueNotifier 到共享 [ChatComposerStore]。refs/handoff/队列可观察
+/// 适配 hooks 的 ValueNotifier 到共享 [ChatComposerStore]。refs/handoff 可观察
 /// （useState ⇒ UI 响应），sendGuard 不需观察用普通字段（adapter 被 memo 稳定持有）。
 class _MobileComposerStore implements ChatComposerStore {
-  _MobileComposerStore({
-    required this.references,
-    required this.handoff,
-    required this.queued,
-  });
+  _MobileComposerStore({required this.references, required this.handoff});
 
   final ValueNotifier<List<AiContextReference>> references;
   final ValueNotifier<PendingChatHandoff?> handoff;
-  final ValueNotifier<QueuedChatMessage?> queued;
+  @override
+  final origin = ChatComposerOrigin();
   DateTime? _sendGuardUntil;
 
   @override
@@ -2042,22 +2040,6 @@ class _MobileComposerStore implements ChatComposerStore {
   PendingChatHandoff? get pendingHandoff => handoff.value;
   @override
   set pendingHandoff(PendingChatHandoff? value) => handoff.value = value;
-
-  @override
-  QueuedChatMessage? get queuedMessage => queued.value;
-  @override
-  set queuedMessage(QueuedChatMessage? value) => queued.value = value;
-
-  @override
-  QueuedChatMessage? queuedMessageForSession(String? sessionId) => queued.value;
-
-  @override
-  void setQueuedMessageForSession(
-    String? sessionId,
-    QueuedChatMessage? message,
-  ) {
-    queued.value = message;
-  }
 
   @override
   DateTime? get sendGuardUntil => _sendGuardUntil;
@@ -2220,7 +2202,7 @@ class _QueuedMessagePreview extends StatelessWidget {
     required this.onClear,
   });
 
-  final QueuedChatMessage queuedMessage;
+  final SessionQueuedInput queuedMessage;
   final VoidCallback onSendNow;
   final VoidCallback onClear;
 

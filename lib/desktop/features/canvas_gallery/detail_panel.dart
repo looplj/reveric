@@ -36,7 +36,7 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/audio/settings.dart';
 import '../../../shared/models/video/request.dart';
 import '../../../shared/providers/ai_providers.dart'
-    show AiChatRuntimeState, AiChatSessionState;
+    show AiChatSessionState;
 import '../../../shared/services/production/canvas_package.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
@@ -127,7 +127,7 @@ class GalleryFloatingChatPanel extends HookConsumerWidget {
               model: summary.model,
               agentSlug: summary.agentSlug,
             ),
-            runtimeState: const AiChatRuntimeState(),
+            runtimeState: null,
             readOnly: true,
             readOnlySessions: switcherItems,
             activeSessionId: summary.id,

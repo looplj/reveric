@@ -45,6 +45,10 @@ class AiToolApprovalRequest {
 class AiToolApprovalController {
   final _changes = StreamController<List<AiToolApprovalRequest>>.broadcast();
   final _pending = <(String, String), AiToolApprovalRequest>{};
+  // 保留有限的终态身份，区分重复决策、过期和从未存在的审批。
+  final _finished = <(String, String), ToolApprovalOutcome>{};
+  ToolApprovalOutcome? finished(String sessionId, String approvalId) =>
+      _finished[(sessionId, approvalId)];
   final _ruleRevisions = <String, int>{};
   bool _disposed = false;
   List<AiToolApprovalRequest> get pending => List.unmodifiable(_pending.values);
@@ -69,6 +73,7 @@ class AiToolApprovalController {
     if (_pending.containsKey(key)) {
       throw StateError('Approval ${req.approvalId} is already pending.');
     }
+    _finished.remove(key);
     _pending[key] = req;
     _publish();
     return req.decision;
@@ -129,7 +134,12 @@ class AiToolApprovalController {
     if (!_owns(req)) {
       return;
     }
-    _pending.remove((req.ownerSessionId, req.approvalId));
+    final key = (req.ownerSessionId, req.approvalId);
+    _pending.remove(key);
+    _finished[key] = outcome;
+    if (_finished.length > 128) {
+      _finished.remove(_finished.keys.first);
+    }
     if (!req.isResolved) {
       req._completer.complete(outcome);
     }
@@ -157,6 +167,7 @@ class AiToolApprovalController {
       cancel(req);
     }
     _disposed = true;
+    _finished.clear();
     _ruleRevisions.clear();
     unawaited(_changes.close());
   }

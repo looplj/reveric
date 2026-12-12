@@ -2543,7 +2543,7 @@ class ChatTurnRunner {
               final queuedUserMessage = sessionNotifier.addUserMessage(
                 queuedMessage.agentText,
                 blocks: queuedMessage.blocks,
-                id: queuedMessage.userMessageId,
+                id: queuedMessage.inputId,
                 metadata: slashChipsMetadataFromReferences(
                   queuedMessage.references,
                 ),

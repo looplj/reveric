@@ -25,7 +25,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/providers/ai_providers.dart'
-    show AiChatRuntimeState, AiChatSessionState;
+    show AiChatSessionState;
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -170,7 +170,7 @@ void main() {
                       sessionId: 's1',
                       title: 'Chapter 422',
                     ),
-                    runtimeState: const AiChatRuntimeState(),
+                    runtimeState: null,
                     avoidWindowCaption: !isExpanded,
                     clearWindowCaptionTrailing: isExpanded,
                     actionsGestureExclusionKey: actionsKey,
