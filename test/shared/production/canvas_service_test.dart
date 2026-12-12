@@ -3745,8 +3745,8 @@ void main() {
       ]);
       expect(
         compiled.prompt,
-        'Move from @Image2\n'
         '以 @Image2 作为视频起始画面，延续其构图、人物姿态和场景状态。\n'
+        'Move from @Image2\n'
         '视频结束画面应呈现 @Image3 所示的构图、人物姿态和场景状态。',
       );
       expect(compiled.originalPrompt, raw.prompt);
@@ -3770,7 +3770,11 @@ void main() {
       expect(reordered.prompt, contains('视频结束画面应呈现 @Image1'));
       expect(reordered.prompt, contains('以 @Image2 作为视频起始画面'));
       final removed = compileForTest(provider, raw, [video, first]);
-      expect(removed.prompt, startsWith('Move from @Image1\n以 @Image1'));
+      expect(
+        removed.prompt,
+        '以 @Image1 作为视频起始画面，延续其构图、人物姿态和场景状态。\n'
+        'Move from @Image1',
+      );
       expect(removed.prompt, isNot(contains('视频结束画面')));
       final changed = compileForTest(provider, raw, [
         first.withRole(VideoInputRole.last_frame),
@@ -4022,7 +4026,10 @@ void main() {
         final token = model == 'kwaivgi/kling-v4.0' ? '@image_' : '@Image';
         expect(
           reference.request.prompt,
-          startsWith('${token}3 ${token}4 ${token}2 ${token}1'),
+          startsWith(
+            '以 ${token}3 作为视频起始画面，延续其构图、人物姿态和场景状态。\n'
+            '${token}3 ${token}4 ${token}2 ${token}1',
+          ),
         );
         expect(
           reference.request.prompt,

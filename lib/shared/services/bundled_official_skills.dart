@@ -169,11 +169,11 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
       'assets/official_skills/screenplay-writing/references/review.md',
       'assets/official_skills/screenplay-writing/references/scene-writing.md',
     ],
-    version: 3,
+    version: 4,
     contentHash:
-        '8860e7da186e009c9574e80637789cf522bd20613bfcd2bad0775f7de5178998',
+        '5d017a2b0e696bfbc13c8f0dd7e2c4e173d749304ea7f1873f8d14be28ffbfe3',
     sortOrder: 10,
-    updatedAt: '2026-11-12T01:32:00+08:00',
+    updatedAt: '2026-12-12T00:18:00+08:00',
   ),
   BundledOfficialSkillSpec(
     name: '地图设计指南',
@@ -223,11 +223,11 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
       'assets/official_skills/screenplay-production/references/video-prompts.md',
       'assets/official_skills/screenplay-production/references/wan-prompts.md',
     ],
-    version: 10,
+    version: 11,
     contentHash:
-        '7a23be19657331a57708fa5ff81cecf2294cbf6980a845ee15a86e57db1e09ed',
+        '77d2ccef59ae857eeb4d1a7987c5ec97924f845e88a8ecb6bc507b2bce6a95b0',
     sortOrder: 12,
-    updatedAt: '2026-12-09T18:00:00+08:00',
+    updatedAt: '2026-12-12T14:55:00+08:00',
   ),
 ];
 

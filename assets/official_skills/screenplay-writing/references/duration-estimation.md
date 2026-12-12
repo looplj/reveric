@@ -12,7 +12,7 @@
 
 优先使用同一版本、相近语言和表演方式的试读或录音。已含句内停顿的整句实测直接使用，不再另加同一停顿；用净发声语速换算时才单列必要停顿。现有样本可校准不同人物或场景，单次测量不代表所有表演方式；制作新的试读或音频仍按用户授权执行。
 
-没有实测时，使用用户或项目声明的语速范围。仍无依据时，可暂以中文每秒 4～5 个可发声字做敏感性估算，并明确这是假设而非通用标准；特殊语气、语言或复杂读法不适用时保留未知项。
+没有实测时，使用用户或项目声明的语速范围。仍无依据时，按题材选用中文参考区间并标明假设：日常口语、轻喜剧或快节奏短视频可暂按 **5.5～7 字/秒**，沉稳叙事或慢节奏对白可暂按 **4～5 字/秒**；特殊语气、语言或复杂读法另行注明。
 
 若可发声字数为 N，语速范围为 r慢～r快，则净发声区间为：
 
@@ -42,86 +42,7 @@
 | 说话并走近 | 36 个可发声字，4～5 字/秒，无额外句内停顿；走近需 3～4 秒，二者同时开始，都完成后才继续 | max(7.2～9, 3～4) = 7.2～9 秒 |
 | 对方接收后的反应 | 必须等话说完，独占 | 1～2 秒 |
 
-合计 **9～12.2 秒**。若改为说完才走近，则改算为 **12～16.2 秒**。差别来自行动顺序，不能通过拆段或换行改变总时长。
-
-## Codemode 参考 JS
-
-下面的代码可直接作为 Codemode 的 `code` 内容执行，最后用 `return` 返回对象；不需要模块或外部依赖。示例数字均为假设，替换为已读取正文的实际范围与依据后再报告估算结果。
-
-区间统一用 `[最短秒数, 最长秒数]`。`sequence` 表示顺序完成，`parallel` 表示同时开始且全部完成后才继续；`timeline` 的起点是相对本段开始的确定秒数，至少有一项从 0 开始，初始等待应另列顺序段。起点依赖前一个不确定动作完成时，用 `sequence` 组合，不能拿其中点冒充确定起点。
-
-```js
-function range(value) {
-  if (!Array.isArray(value) || value.length !== 2 ||
-      !value.every(Number.isFinite) || value[0] < 0 || value[1] < value[0]) {
-    throw new Error("需要有效区间 [min, max]，满足 0 <= min <= max；未知项不能填 0");
-  }
-  return value;
-}
-
-function sequence(...durations) {
-  if (!durations.length) throw new Error("顺序段不能为空");
-  return range(durations.map(range).reduce(
-    (total, d) => [total[0] + d[0], total[1] + d[1]], [0, 0]
-  ));
-}
-
-function timeline(...events) {
-  if (!events.length) throw new Error("时间段不能为空");
-  const ends = events.map(event => {
-    const { startSeconds, duration } = event;
-    if (!Number.isFinite(startSeconds) || startSeconds < 0) {
-      throw new Error("起点须为非负的确定秒数");
-    }
-    return sequence([startSeconds, startSeconds], range(duration));
-  });
-  if (!events.some(event => event.startSeconds === 0)) {
-    throw new Error("本段至少有一项从 0 开始；初始等待请单独计入");
-  }
-  return range([
-    Math.max(...ends.map(d => d[0])),
-    Math.max(...ends.map(d => d[1]))
-  ]);
-}
-
-function parallel(...durations) {
-  return timeline(...durations.map(duration => ({ startSeconds: 0, duration })));
-}
-
-function speech(spokenUnits, rate, pauses = [0, 0]) {
-  // 先按实际读法统计发声单位；不把标点、人物名、括注计成台词。
-  // rate = [慢速, 快速]，单位须与 spokenUnits 一致。
-  if (!Number.isInteger(spokenUnits) || spokenUnits < 0) {
-    throw new Error("发声单位数须为非负整数");
-  }
-  const [slow, fast] = range(rate);
-  if (slow === 0) throw new Error("语速必须大于 0");
-  return sequence([spokenUnits / fast, spokenUnits / slow], pauses);
-}
-
-const dialogue = speech(36, [4, 5]); // 示例：36 个发声字，无额外句内停顿
-const walking = [3, 4];
-const waiting = [0.8, 1.2];
-const reaction = [1, 2];
-// 四舍五入仅用于最后展示，中间计算保留精度。
-const display = d => d.map(n => Math.round(n * 100) / 100);
-
-return {
-  basis: "文本估算示例；语速与动作时间均为假设，非实测",
-  unit: "seconds",
-  parallelScene: display(sequence(waiting, parallel(dialogue, walking), reaction)),
-  sequentialScene: display(sequence(waiting, dialogue, walking, reaction)),
-  // 假设走近从本段开始，2 秒后开口；本段只算两项全部完成的跨度。
-  delayedSpeech: display(timeline(
-    { startSeconds: 0, duration: walking },
-    { startSeconds: 2, duration: dialogue }
-  ))
-};
-```
-
-示例输出：`parallelScene = [9, 12.2]`，`sequentialScene = [12, 16.2]`，`delayedSpeech = [9.2, 11]`。已有整句实测时直接使用对应秒数区间替代 `speech(...)`，避免重复计入停顿。
-
-这段 JS 只汇总已提供的估时与关系，不解析剧本、判断动作能否并行或补全未知时间。有缺口时停止相关整场／整集汇总，单独列出未估部分；不要用 `[0, 0]` 代替未知项，或将局部结果称为完整时长。
+合计 **9～12.2 秒**。若改为说完才走近，则改算为 **12～16.2 秒**。差别来自行动顺序，不能通过拆段或换行改变总时长。场次较多或区间繁琐时，可用 Codemode 直接累加各段 `[最短, 最长]` 区间（顺序相加、并行取最大值），缺口项单列不填 0。
 
 ## 汇总与调整
 

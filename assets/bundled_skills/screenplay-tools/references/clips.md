@@ -41,8 +41,8 @@
 
 已有输入沿用 `id`，新增输入分配新的唯一身份；`ref_id` 必须来自实际读取。两个 `reference_mode` 的选用时机与提交边界如下：
 
-- **首尾帧模式（`first_last_frame`）**：当当前模型仅支持首帧／首尾帧，或所需视觉元素已在定稿关键帧中成立且**不需要普通参考图、参考视频、参考音频或角色音色**时选用，适合段间严格衔接、起止定格转场或直接锁定起止构图。走模型原生帧约束（无 `last_frame`/`middle_frame` 时自动按 `first_frame` 提交），只发送 `first_frame`、`middle_frame`、`last_frame`（以模型 `reference_roles` 中支持的帧角色为准）；其余普通参考图、参考视频和 `reference_audio` 保留但不发送，**绑定角色音色会报 `voice_mode` 错误**；若模型 `frames_require_adaptive_ratio=true`，`ratio` 须设为 `adaptive`。
-- **全参考模式（`reference`）**：当模型支持且需要**角色音色、参考音频、参考视频**，或需要**多项参考图并用**时选用。可同时发送 `reference_image`、`reference_video`、`reference_audio` 和角色音色，无媒体输入时按纯文本模式提交，且可按模型枚举自选 `ratio`；**承担首帧、尾帧或中间帧位置的图片仍应直接设为 `first_frame` / `last_frame` / `middle_frame` role**（界面显示为首帧/尾帧/中间帧参考），应用提交时会自动转为参考图并在提示词末尾自动追加起止画面指令，无需为此改用 `reference_image`。
+- **全参考模式（`reference`，模型支持时优先选用）**：可同时发送 `reference_image`、`reference_video`、`reference_audio` 和角色音色，无媒体输入时按纯文本模式提交，且可按模型枚举自选 `ratio`。需要锁定起始、结束或中间画面时，直接把对应图片设为 `first_frame` / `last_frame` / `middle_frame` role（无需切到 `first_last_frame`，也不必拆掉音色或其他参考）——应用提交时会自动将帧角色转为参考图，并把 `first_frame` 起始指令置于提示词最前、将 `middle_frame`/`last_frame` 指令附于提示词末尾。**该方式属于软首帧约束**：绑入首帧后必须实看像素，确保 Shot 1 起始构图与景别同该帧兼容，不靠首帧硬扭大跨度换景别或换画风。
+- **首尾帧模式（`first_last_frame`）**：仅当当前模型只支持原生首帧／首尾帧，或定稿关键帧已锁定全部视觉元素且**不需要**普通参考图、参考视频、参考音频与角色音色时选用。走模型原生帧约束（无 `last_frame`/`middle_frame` 时自动按 `first_frame` 提交），只发送 `first_frame`、`middle_frame`、`last_frame`（以模型 `reference_roles` 中支持的帧角色为准）；其余普通参考保留但不发送，绑定角色音色会报 `voice_mode` 错误；若模型 `frames_require_adaptive_ratio=true`，`ratio` 须设为 `adaptive`。
 
 切换模式后核对实际发送的输入，不静默丢弃用户期待保留的参考，不建立循环依赖。需要从现有视频获取正式帧、派生图片或切分宫格素材时，读取 [制作画布](production-canvas.md)；取得派生素材后仍须按本附件绑定 inputs。Write 片段的 `inputs` 更新输入关系；连线是这些关系的展示，不向只读 edges 集合写入。
 
@@ -83,11 +83,11 @@
 
 ## 生成与结果采用
 
-生成前先根据用户要求和分镜衔接方案确定提交顺序。需要用上一镜尾帧作为下一镜首帧时，规划阶段就排定依赖，即使上一镜尚未生成、下一镜的 `inputs` 尚未绑定首帧。读取 `inputs` 是为了核对衔接帧是否就绪。
+生成前按实际画面依赖排定提交顺序：需继承前段实拍出点帧（直连作同机位首帧，或经图片生成／派生转为下段新机位关键帧）的片段串行推进，读取 `inputs` 只用于核对就绪状态、不凭未绑首帧倒推可并发；已完成各自定稿首帧关键帧且不依赖前段实拍结果的片段（含独立机位硬切与跨场片段），输入齐全后可并行提交。
 
-有依赖时，先提交上一镜，等生成完成并确认采用结果，再取衔接帧、绑定为下一镜的 `first_frame`，然后提交下一镜。已有可用的采用结果时可直接取帧。衔接方案中独立生成的分镜在输入就绪后可并行提交。
+串行承接时：先提交前段并验收采用结果，再按需截出清晰出点帧直连或先转生下段目标机位关键帧，将最终首帧写入下一段的 `first_frame`（支持全参考时保持 `reference_mode: reference` 保留音色与其他参考），实看首帧并同步对齐起始提示词后再提交下一段。已有可用采用结果时可直接取帧。
 
-用户要求生成时，保存本次片段配置与输入的变更，再调用与 `kind` 对应的 `Run production generate-image`、`generate-video` 或 `generate-audio`。options 必填 `clip_id`。视频生成还支持下述草稿参数；图片和音频不接收这些参数。例如：
+用户要求生成时，先保存本次片段配置与输入的变更。若当前流程或已启用的审查机制要求生成前审查（且用户未要求跳过），须在保存后先完成该片段的开工前审查并等待放行结论，有硬伤先修订复审，通过后再调用与 `kind` 对应的 `Run production generate-image`、`generate-video` 或 `generate-audio`；严禁对同一片段把开工前审查与生成并行提交，也不得先提交生成再事后补审。options 必填 `clip_id`。视频生成还支持下述草稿参数；图片和音频不接收这些参数。例如：
 
 ```json
 {"command":"production","subcommand":"generate-video","options":{"clip_id":"{clip_id}"}}

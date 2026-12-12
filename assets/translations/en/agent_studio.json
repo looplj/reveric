@@ -17,7 +17,7 @@
   "agent_studio.image": "Image",
   "agent_studio.image_description": "Generates character, scene, cover, and other image assets.",
   "agent_studio.production_review": "Production Review",
-  "agent_studio.production_review_description": "Reviews prompt logic and production readiness after image or video prompts are completed or substantially revised. Read-only.",
+  "agent_studio.production_review_description": "Reviews pre-production readiness and prompt logic, and runs independent blind visual checks on generated keyframes and videos. Read-only.",
   "agent_studio.review": "Content Review",
   "agent_studio.review_description": "Verifies plot logic, character consistency, world rules, and compliance with custom rules.",
   "agent_studio.search_experts": "Search subagents",

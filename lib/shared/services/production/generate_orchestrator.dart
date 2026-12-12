@@ -249,19 +249,29 @@ VideoRequest compileProductionPrompt(
     for (final input in inputs)
       if (input.role == VideoInputRole.middle_frame) input.id,
   ];
-  final frameInstructions = <String>[
-    for (final (index, input) in inputs.indexed)
-      if (productionSubmitRole(raw.mode, input.role) != input.role)
-        switch (input.role) {
-          VideoInputRole.first_frame =>
-            '以 ${slots[index].slot} 作为视频起始画面，延续其构图、人物姿态和场景状态。',
-          VideoInputRole.last_frame =>
-            '视频结束画面应呈现 ${slots[index].slot} 所示的构图、人物姿态和场景状态。',
-          VideoInputRole.middle_frame =>
-            '以 ${slots[index].slot} 作为第 ${middleFrameIds.indexOf(input.id) + 1} 个中间过程的画面参考。',
-          _ => throw StateError('Unexpected converted production role'),
-        },
-  ];
+  final leadingFrameInstructions = <String>[];
+  final trailingFrameInstructions = <String>[];
+  for (final (index, input) in inputs.indexed) {
+    if (productionSubmitRole(raw.mode, input.role) == input.role) {
+      continue;
+    }
+    switch (input.role) {
+      case VideoInputRole.first_frame:
+        leadingFrameInstructions.add(
+          '以 ${slots[index].slot} 作为视频起始画面，延续其构图、人物姿态和场景状态。',
+        );
+      case VideoInputRole.last_frame:
+        trailingFrameInstructions.add(
+          '视频结束画面应呈现 ${slots[index].slot} 所示的构图、人物姿态和场景状态。',
+        );
+      case VideoInputRole.middle_frame:
+        trailingFrameInstructions.add(
+          '以 ${slots[index].slot} 作为第 ${middleFrameIds.indexOf(input.id) + 1} 个中间过程的画面参考。',
+        );
+      default:
+        throw StateError('Unexpected converted production role');
+    }
+  }
   final voiceInstructions = <String>[];
   for (final input in inputs) {
     if (input.input.voiceAssetId == null) {
@@ -282,8 +292,9 @@ VideoRequest compileProductionPrompt(
   return VideoRequest(
     modelId: raw.modelId,
     prompt: [
+      ...leadingFrameInstructions,
       text,
-      ...frameInstructions,
+      ...trailingFrameInstructions,
       ...voiceInstructions,
     ].where((s) => s.isNotEmpty).join('\n'),
     mode: raw.mode,
