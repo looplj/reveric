@@ -26,7 +26,7 @@ import 'package:reveric/shared/services/ai/codemode/scheduler.dart';
 import 'package:reveric/shared/services/mcp/settings_service.dart';
 import 'package:reveric/shared/services/mcp/settings_orchestrator.dart';
 import 'package:reveric/shared/services/novel_content.dart';
-import 'package:reveric/shared/services/novel_write.dart';
+import '../test/helpers/novel_write_fixture.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import '../test/shared/services/mcp/execution_test.dart'
     show ExecutionConnection;
@@ -91,7 +91,8 @@ void main() {
           workingOverlayService: WorkingOverlayService(
             db,
             content,
-            novelWriteService: NovelWriteService(app),
+            novelWriteService: buildNovelWriteService(app),
+            readNovel: app.novelDao.get,
           ),
         )..registerAllTools();
         final connection = EvaluationConnection();
