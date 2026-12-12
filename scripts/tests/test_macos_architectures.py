@@ -1,5 +1,6 @@
 """Exercise the packaging architecture check with real Mach-O binaries."""
 
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -56,6 +57,31 @@ class ArchitectureTests(unittest.TestCase):
         result = self.run_check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("x86_64", result.stderr)
+
+    def test_depth_ad_hoc_signing_with_system_bash(self):
+        # Supply the install tree directly so the test needs no ONNX SDK.
+        depth = self.app / "Contents/Resources/depth"
+        (depth / "lib").mkdir(parents=True)
+        (depth / "bin").mkdir()
+        library = depth / "lib/libonnxruntime.dylib"
+        executable = depth / "bin/reveric-depth-native"
+        shutil.copy2(self.library, library)
+        shutil.copy2(self.root / "Runner", executable)
+        (depth / "bin/cmake").symlink_to("/usr/bin/true")
+        for binary in (library, executable):
+            subprocess.run(["codesign", "--remove-signature", binary], check=True)
+
+        result = subprocess.run([
+            "/bin/bash", ROOT / "third/depth-native/embed-macos.sh", depth,
+        ], env={
+            **os.environ,
+            "PATH": f"{depth}/bin:{os.environ['PATH']}",
+            "DEPTH_ORT_ROOT": str(depth),
+            "EXPANDED_CODE_SIGN_IDENTITY": "-",
+        }, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for binary in (library, executable):
+            subprocess.run(["codesign", "--verify", "--strict", binary], check=True)
 
     def test_preparation_thins_and_signs_then_verification_passes(self):
         executable = self.app / "Contents/MacOS/Runner"
