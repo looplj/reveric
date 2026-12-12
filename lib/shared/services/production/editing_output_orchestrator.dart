@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/editing/service.dart
-//   lib/desktop/features/editing/export_dialog.dart
+//   lib/shared/widgets/editing/export_dialog.dart
 import 'dart:io';
 import '../../database/novel_content_database.dart';
 import '../../models/asset_purpose.dart';

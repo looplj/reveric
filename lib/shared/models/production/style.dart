@@ -3,7 +3,7 @@
 //   lib/shared/models/production/style_presets.dart
 //   lib/shared/database/daos/production_style_dao.dart
 //   lib/shared/services/production/canvas_service.dart
-//   lib/desktop/features/production/style_picker.dart
+//   lib/shared/widgets/production/style_picker.dart
 import 'style_presets.dart';
 
 /// 风格引用里指向内置预设的前缀，后接预设 slug。

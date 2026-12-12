@@ -1,7 +1,7 @@
 // 职责: 制片子页面挂载期间上报名称与调度 ID，切换和卸载时清除对应上下文。
 // 关联文件:
 //   lib/shared/providers/production_view.dart
-//   lib/desktop/features/editing/region.dart
+//   lib/shared/widgets/editing/region.dart
 //   lib/shared/widgets/screenplay/director_workspace.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md

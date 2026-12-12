@@ -1,11 +1,11 @@
 // 职责: 验证运镜库按类别展示新增模板并返回可插入的提示词。
 // 关联文件:
-//   lib/desktop/features/production/camera_picker.dart
+//   lib/shared/widgets/production/camera_picker.dart
 //   test/desktop/director/harness.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/camera_picker.dart';
+import 'package:reveric/shared/widgets/production/camera_picker.dart';
 import 'package:reveric/shared/components/reveric_filter_chip.dart';
 import '../../director/harness.dart';
 

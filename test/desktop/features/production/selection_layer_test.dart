@@ -1,6 +1,6 @@
 // 职责: 验证多选外框在负坐标、缩放和平移后的实际绘制范围。
 // 关联文件:
-//   lib/desktop/features/production/selection_layer.dart
+//   lib/shared/widgets/production/selection_layer.dart
 //   lib/third/flow/vyuh_node_flow/lib/src/editor/unbounded_widgets.dart
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -8,7 +8,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/selection_layer.dart';
+import 'package:reveric/shared/widgets/production/selection_layer.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 

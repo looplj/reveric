@@ -1,7 +1,7 @@
 // 职责: 验证制作画布关联连线的选择高亮、流光限帧、重绘隔离及停止恢复。
 // 关联文件:
-//   lib/desktop/features/production/connection_flow.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/connection_flow.dart
+//   lib/shared/widgets/production/board.dart
 //   lib/third/flow/vyuh_node_flow/lib/src/editor/layers/interaction_layer.dart
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -9,7 +9,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/connection_flow.dart';
+import 'package:reveric/shared/widgets/production/connection_flow.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/editor/layers/interaction_layer.dart';

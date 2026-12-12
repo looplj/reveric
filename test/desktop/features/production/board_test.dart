@@ -1,7 +1,7 @@
 // 职责: 验证制作画布的框选、组拖动保存与鼠标和触摸板导航。
 // 关联文件:
-//   lib/desktop/features/production/board.dart
-//   lib/desktop/features/production/interaction.dart
+//   lib/shared/widgets/production/board.dart
+//   lib/shared/widgets/production/interaction.dart
 //   lib/shared/services/production/canvas_service.dart
 import 'dart:io';
 import 'package:reveric/shared/models/content_kind.dart';
@@ -14,8 +14,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/widgets/confirm_dialog.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;

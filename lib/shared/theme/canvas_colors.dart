@@ -2,7 +2,7 @@
 //       画布与导出预览 SVG 共用。
 // 关联文件:
 //   lib/shared/theme/reveric_colors.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/services/canvas_export/svg.dart
 // 遵循的 Rules:
 //   .agents/rules/design-system.md

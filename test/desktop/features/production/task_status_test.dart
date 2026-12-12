@@ -1,7 +1,7 @@
 // 职责: 验证制作节点的生成状态和失败提醒，以及历史中的总耗时。
 // 关联文件:
-//   lib/desktop/features/production/task_status.dart
-//   lib/desktop/features/production/history.dart
+//   lib/shared/widgets/production/task_status.dart
+//   lib/shared/widgets/production/history.dart
 //   lib/shared/services/storyboard/service.dart
 //   lib/shared/services/production/image_service.dart
 import 'dart:io';
@@ -14,8 +14,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:reveric/desktop/features/production/history.dart';
-import 'package:reveric/desktop/features/production/task_status.dart';
+import 'package:reveric/shared/widgets/production/history.dart';
+import 'package:reveric/shared/widgets/production/task_status.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';

@@ -1,7 +1,7 @@
 // 职责: 验证制作列表发起分镜生成、隔离重复点击并显示任务状态。
 // 关联文件:
-//   lib/desktop/features/production/grid.dart
-//   lib/desktop/features/production/grid_generate_button.dart
+//   lib/shared/widgets/production/grid.dart
+//   lib/shared/widgets/production/grid_generate_button.dart
 //   lib/desktop/features/production/region.dart
 //   lib/shared/services/ai/video/task_service.dart
 
@@ -13,10 +13,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/edit_session.dart';
-import 'package:reveric/desktop/features/production/grid.dart';
-import 'package:reveric/desktop/features/production/history_region.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/edit_session.dart';
+import 'package:reveric/shared/widgets/production/grid.dart';
+import 'package:reveric/shared/widgets/production/history_region.dart';
 import 'package:reveric/desktop/features/production/region.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/database/app_database.dart';

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/production/panorama/controller.dart
 //   lib/shared/services/production/canvas_service.dart
-//   lib/desktop/features/production/view/panorama_node.dart
+//   lib/shared/widgets/production/view/panorama_node.dart
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../models/production/panorama.dart';
 import '../services/production/canvas_service.dart';

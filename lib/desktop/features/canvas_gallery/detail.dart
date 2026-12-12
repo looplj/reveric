@@ -2,9 +2,9 @@
 // 关联文件:
 //   lib/desktop/features/canvas_gallery/gallery_frame.dart
 //   lib/desktop/features/canvas_gallery/detail_panel.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 //   lib/desktop/features/production/package_actions.dart
-//   lib/desktop/widgets/ai/chat/floating.dart
+//   lib/shared/widgets/ai/chat/floating.dart
 //   lib/shared/services/canvas_gallery/orchestrator.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
@@ -18,6 +18,9 @@
 //   .agents/rules/icons.md
 //   .agents/rules/widget-decomposition.md
 
+import '../../../shared/widgets/production/platform_adapter.dart';
+import '../production/platform.dart';
+import '../editing/platform.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -46,14 +49,14 @@ import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../../../shared/widgets/screenplay/director_host.dart';
 import '../../../shared/widgets/screenplay/director_workspace_host.dart';
-import '../../widgets/ai/chat/floating.dart';
-import '../editing/canvas_shell.dart';
-import '../editing/host.dart';
-import '../editing/region.dart';
-import '../production/board.dart';
+import '../../../shared/widgets/ai/chat/floating.dart';
+import '../../../shared/widgets/editing/canvas_shell.dart';
+import '../../../shared/widgets/editing/host.dart';
+import '../../../shared/widgets/editing/region.dart';
+import '../../../shared/widgets/production/board.dart';
 import '../production/package_actions.dart';
-import '../production/spec_panel.dart';
-import '../production/style_button.dart';
+import '../../../shared/widgets/production/spec_panel.dart';
+import '../../../shared/widgets/production/style_button.dart';
 import 'detail_panel.dart';
 import 'gallery_frame.dart';
 
@@ -421,108 +424,112 @@ class _ReadOnlyCanvasStage extends HookWidget {
     final subpageOpen =
         openedEditingId.value != null || openedStagingId.value != null;
 
-    return CanvasEditingScope(
-      open: openEditing,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ExcludeFocus(
-            excluding: subpageOpen,
-            child: TickerMode(
-              enabled: !subpageOpen,
-              child: Offstage(
-                offstage: subpageOpen,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final panelWidth = math.max(
-                      0.0,
-                      math.min(
-                        RevericSizes.chatPanelWidth,
-                        constraints.maxWidth - RevericSpacing.x2l * 2,
-                      ),
-                    );
-                    final trailingInset = hasConversations && chatOpen.value
-                        ? panelWidth + RevericSpacing.x2l
-                        : 0.0;
-
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ProductionBoard(
-                          service: service,
-                          canvasId: canvasId,
-                          readOnly: true,
-                          selected: selected?.id,
-                          segments: const [],
-                          segmentLabels: const {},
-                          sceneLabels: const {},
-                          camera: camera,
-                          composerTrailingInset: trailingInset,
-                          onSelect: (node) => selectedNode.value = node,
-                          onClear: () => selectedNode.value = null,
-                          onConnect: (_, _, _) {},
-                          onOpenDirector: openDirector,
-                          onPreviewText: (node) =>
-                              unawaited(_showReadOnlyTextDialog(context, node)),
-                          bar: selected == null
-                              ? null
-                              : GallerySelectedNodeBar(
-                                  service: service,
-                                  node: selected,
-                                  clip: selectedClip,
-                                  onPreviewText: (node) => unawaited(
-                                    _showReadOnlyTextDialog(context, node),
-                                  ),
-                                  onOpenDirector: openDirector,
-                                ),
-                          composer:
-                              selected != null && selected.isGenerationNode
-                              ? GalleryReadOnlyComposer(
-                                  service: service,
-                                  node: selected,
-                                  clip: selectedClip,
-                                  generation: selectedGeneration,
-                                  onPreviewText: (node) => unawaited(
-                                    _showReadOnlyTextDialog(context, node),
-                                  ),
-                                )
-                              : null,
+    return ProductionPlatformScope(
+      adapter: desktopProductionPlatform,
+      child: CanvasEditingScope(
+        open: openEditing,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ExcludeFocus(
+              excluding: subpageOpen,
+              child: TickerMode(
+                enabled: !subpageOpen,
+                child: Offstage(
+                  offstage: subpageOpen,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final panelWidth = math.max(
+                        0.0,
+                        math.min(
+                          RevericSizes.chatPanelWidth,
+                          constraints.maxWidth - RevericSpacing.x2l * 2,
                         ),
-                        if (hasConversations)
-                          Positioned.fill(
-                            child: FloatingAiChat(
-                              open: chatOpen.value,
-                              onOpenChanged: (open) => chatOpen.value = open,
-                              sessionId: null,
-                              readOnly: true,
-                              panel: GalleryFloatingChatPanel(
-                                conversations: preview.conversations,
-                                onClose: () => chatOpen.value = false,
+                      );
+                      final trailingInset = hasConversations && chatOpen.value
+                          ? panelWidth + RevericSpacing.x2l
+                          : 0.0;
+
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ProductionBoard(
+                            service: service,
+                            canvasId: canvasId,
+                            readOnly: true,
+                            selected: selected?.id,
+                            segments: const [],
+                            segmentLabels: const {},
+                            sceneLabels: const {},
+                            camera: camera,
+                            composerTrailingInset: trailingInset,
+                            onSelect: (node) => selectedNode.value = node,
+                            onClear: () => selectedNode.value = null,
+                            onConnect: (_, _, _) {},
+                            onOpenDirector: openDirector,
+                            onPreviewText: (node) => unawaited(
+                              _showReadOnlyTextDialog(context, node),
+                            ),
+                            bar: selected == null
+                                ? null
+                                : GallerySelectedNodeBar(
+                                    service: service,
+                                    node: selected,
+                                    clip: selectedClip,
+                                    onPreviewText: (node) => unawaited(
+                                      _showReadOnlyTextDialog(context, node),
+                                    ),
+                                    onOpenDirector: openDirector,
+                                  ),
+                            composer:
+                                selected != null && selected.isGenerationNode
+                                ? GalleryReadOnlyComposer(
+                                    service: service,
+                                    node: selected,
+                                    clip: selectedClip,
+                                    generation: selectedGeneration,
+                                    onPreviewText: (node) => unawaited(
+                                      _showReadOnlyTextDialog(context, node),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          if (hasConversations)
+                            Positioned.fill(
+                              child: FloatingAiChat(
+                                open: chatOpen.value,
+                                onOpenChanged: (open) => chatOpen.value = open,
+                                sessionId: null,
+                                readOnly: true,
+                                panel: GalleryFloatingChatPanel(
+                                  conversations: preview.conversations,
+                                  onClose: () => chatOpen.value = false,
+                                ),
                               ),
                             ),
-                          ),
-                      ],
-                    );
-                  },
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
-          ),
-          if (openedEditingId.value case final editingId?)
-            _ReadOnlyEditingOverlay(
-              key: ValueKey((service, editingId)),
-              service: service,
-              editingId: editingId,
-              onClose: () => openedEditingId.value = null,
-            ),
-          if (openedStagingId.value case final stagingId?)
-            _ReadOnlyDirectorOverlay(
-              key: ValueKey((service, stagingId)),
-              service: service,
-              stagingId: stagingId,
-              onClose: () => openedStagingId.value = null,
-            ),
-        ],
+            if (openedEditingId.value case final editingId?)
+              _ReadOnlyEditingOverlay(
+                key: ValueKey((service, editingId)),
+                service: service,
+                editingId: editingId,
+                onClose: () => openedEditingId.value = null,
+              ),
+            if (openedStagingId.value case final stagingId?)
+              _ReadOnlyDirectorOverlay(
+                key: ValueKey((service, stagingId)),
+                service: service,
+                stagingId: stagingId,
+                onClose: () => openedStagingId.value = null,
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -570,7 +577,11 @@ class _ReadOnlyEditingOverlay extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final host = useMemoized(() => GalleryEditingHost(service), [service]);
+    final host = useMemoized(
+      () =>
+          GalleryEditingHost(service, platform: const DesktopEditingPlatform()),
+      [service],
+    );
     useEffect(
       () => () {
         unawaited(host.dispose());

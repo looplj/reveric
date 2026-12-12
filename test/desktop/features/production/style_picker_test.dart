@@ -1,7 +1,7 @@
 // 职责: 验证风格库弹层的边界适配、分类、搜索、选择与新建，以及风格 chip 的宽度与写回。
 // 关联文件:
-//   lib/desktop/features/production/style_picker.dart
-//   lib/desktop/features/production/style_button.dart
+//   lib/shared/widgets/production/style_picker.dart
+//   lib/shared/widgets/production/style_button.dart
 //   lib/shared/models/production/style.dart
 //   lib/shared/services/production/canvas_service.dart
 import 'dart:io';
@@ -11,11 +11,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/popover.dart';
-import 'package:reveric/desktop/features/production/style_button.dart';
-import 'package:reveric/desktop/features/production/style_editor.dart';
-import 'package:reveric/desktop/features/production/style_picker.dart';
-import 'package:reveric/desktop/features/production/style_thumb.dart';
+import 'package:reveric/shared/widgets/production/popover.dart';
+import 'package:reveric/shared/widgets/production/style_button.dart';
+import 'package:reveric/shared/widgets/production/style_editor.dart';
+import 'package:reveric/shared/widgets/production/style_picker.dart';
+import 'package:reveric/shared/widgets/production/style_thumb.dart';
 import 'package:reveric/shared/components/reveric_popover.dart';
 import 'package:reveric/shared/components/reveric_search_field.dart';
 import 'package:reveric/shared/database/app_database.dart';

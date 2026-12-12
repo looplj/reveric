@@ -1,7 +1,7 @@
 // 职责: 验证草稿保存与音视频生成错误按实际原因给出本地化处理建议。
 // 关联文件:
-//   lib/desktop/features/production/composer.dart
-//   lib/desktop/features/production/support.dart
+//   lib/shared/widgets/production/composer.dart
+//   lib/shared/widgets/production/support.dart
 //   lib/shared/services/ai/video/agnes.dart
 //   lib/shared/localization/merging_asset_loader.dart
 //   lib/shared/localization/locale_keys.dart
@@ -23,8 +23,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:reveric/desktop/features/production/support.dart';
-import 'package:reveric/desktop/features/production/composer.dart';
+import 'package:reveric/shared/widgets/production/support.dart';
+import 'package:reveric/shared/widgets/production/composer.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/video/capabilities.dart';
 import 'package:reveric/shared/models/ai_provider.dart';

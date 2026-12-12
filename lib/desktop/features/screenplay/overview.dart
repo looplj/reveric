@@ -1,7 +1,7 @@
 // 职责: 桌面剧本概览区域 — 组合页头、继续写作、故事简介与分集看板或各季摘要。
 // 关联文件:
 //   lib/desktop/widgets/workspace/novel_workspace_panel.dart
-//   lib/desktop/features/screenplay/chrome.dart
+//   lib/shared/widgets/screenplay/chrome.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/shared/localization/locale_keys.dart
@@ -28,7 +28,7 @@ import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
 import 'chips.dart';
-import 'chrome.dart';
+import '../../../shared/widgets/screenplay/chrome.dart';
 import 'overview_cards.dart';
 import 'support.dart';
 

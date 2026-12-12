@@ -1,8 +1,8 @@
 // 职责: 锚定在触发器上方或下方的桌面弹层，放不下时翻转并收回窗口内，点外部关闭。
 // 关联文件:
-//   lib/desktop/features/production/popover.dart
-//   lib/desktop/features/production/spec_panel.dart
-//   lib/desktop/features/canvas/widgets/zoom_control.dart
+//   lib/shared/widgets/production/popover.dart
+//   lib/shared/widgets/production/spec_panel.dart
+//   lib/shared/widgets/canvas/zoom_control.dart
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 

@@ -1,8 +1,8 @@
 // 职责: 验证制作画布撤销按钮、跨桌面快捷键与输入焦点的隔离。
 // 关联文件:
-//   lib/desktop/features/production/history_actions.dart
-//   lib/desktop/features/production/history_region.dart
-//   lib/desktop/features/production/canvas_controls.dart
+//   lib/shared/widgets/production/history_actions.dart
+//   lib/shared/widgets/production/history_region.dart
+//   lib/shared/widgets/production/canvas_controls.dart
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -12,10 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
 import 'package:reveric/shared/providers/production_media.dart';
-import 'package:reveric/desktop/features/production/history_region.dart';
-import 'package:reveric/desktop/features/production/history_actions.dart';
-import 'package:reveric/desktop/features/production/canvas_controls.dart';
-import 'package:reveric/desktop/features/canvas/widgets/floating_cluster.dart';
+import 'package:reveric/shared/widgets/production/history_region.dart';
+import 'package:reveric/shared/widgets/production/history_actions.dart';
+import 'package:reveric/shared/widgets/production/canvas_controls.dart';
+import 'package:reveric/shared/widgets/canvas/floating_cluster.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';

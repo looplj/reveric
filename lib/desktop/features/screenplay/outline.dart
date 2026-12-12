@@ -31,7 +31,7 @@ import '../../../shared/services/document_save_coordinator.dart';
 import '../../../shared/services/screenplay_outline_save.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/md/reveric_markdown_editor.dart';
-import 'chrome.dart';
+import '../../../shared/widgets/screenplay/chrome.dart';
 
 class ScreenplayOutlineRegion extends HookConsumerWidget {
   const ScreenplayOutlineRegion({

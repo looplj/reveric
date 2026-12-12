@@ -1,15 +1,15 @@
 // 职责: 验证宫格选格、计数、自定义规格和退出时清理本地会话。
 // 关联文件:
-//   lib/desktop/features/production/grid/session.dart
-//   lib/desktop/features/production/grid/split_overlay.dart
-//   lib/desktop/features/production/grid/spec_picker.dart
+//   lib/shared/widgets/production/grid/session.dart
+//   lib/shared/widgets/production/grid/split_overlay.dart
+//   lib/shared/widgets/production/grid/spec_picker.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/grid/session.dart';
-import 'package:reveric/desktop/features/production/grid/split_bar.dart';
-import 'package:reveric/desktop/features/production/grid/split_overlay.dart';
-import 'package:reveric/desktop/features/production/grid/spec_picker.dart';
+import 'package:reveric/shared/widgets/production/grid/session.dart';
+import 'package:reveric/shared/widgets/production/grid/split_bar.dart';
+import 'package:reveric/shared/widgets/production/grid/split_overlay.dart';
+import 'package:reveric/shared/widgets/production/grid/spec_picker.dart';
 import '../../director/harness.dart';
 
 void main() {

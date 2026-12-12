@@ -3,7 +3,7 @@
 // 关联文件:
 //   lib/desktop/features/canvas/export_button.dart
 //   lib/desktop/features/canvas/widgets/canvas_node_widget.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/models/canvas_export_preview.dart
 //   lib/shared/services/canvas_export/svg.dart
 // 遵循的 Rules:
@@ -20,7 +20,7 @@ import '../../../shared/models/canvas_export_preview.dart';
 import '../../../shared/models/canvas_scene_reference.dart';
 import '../../../shared/theme/canvas_card_metrics.dart';
 import '../../../shared/theme/theme.dart';
-import 'canvas_palette.dart';
+import '../../../shared/widgets/canvas/canvas_palette.dart';
 import 'widgets/canvas_node_widget.dart';
 
 /// 卡片文字的省略号，与 [TextOverflow.ellipsis] 一致。

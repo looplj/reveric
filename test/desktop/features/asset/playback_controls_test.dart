@@ -1,6 +1,6 @@
 // 职责: 验证媒体播放结束时的进度显示及重新定位后的状态恢复。
 // 关联文件:
-//   lib/desktop/features/asset/playback_controls.dart
+//   lib/shared/widgets/production/playback_controls.dart
 //   test/desktop/director/harness.dart
 
 import 'dart:io';
@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player/video_player.dart';
-import 'package:reveric/desktop/features/asset/playback_controls.dart';
+import 'package:reveric/shared/widgets/production/playback_controls.dart';
 
 import '../../director/harness.dart';
 

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/canvas_work.dart
 //   lib/desktop/features/production/region.dart
-//   lib/desktop/features/editing/canvas_shell.dart
+//   lib/shared/widgets/editing/canvas_shell.dart
 import 'dart:io';
 // Use file_selector's locked platform test interface.
 // ignore: depend_on_referenced_packages
@@ -17,19 +17,19 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:reveric/desktop/pages/workspace_editor_page.dart';
-import 'package:reveric/desktop/features/production/support.dart';
+import 'package:reveric/shared/widgets/production/support.dart';
 import 'package:reveric/shared/services/ai/chat_attachments.dart';
-import 'package:reveric/desktop/features/production/editing_node.dart';
-import 'package:reveric/desktop/features/production/spec_panel.dart';
-import 'package:reveric/desktop/features/production/style_button.dart';
+import 'package:reveric/shared/widgets/production/editing_node.dart';
+import 'package:reveric/shared/widgets/production/spec_panel.dart';
+import 'package:reveric/shared/widgets/production/style_button.dart';
 import 'package:reveric/desktop/widgets/desktop_window_frame.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/features/production/canvas_work.dart';
-import 'package:reveric/desktop/features/production/text_composer.dart';
+import 'package:reveric/shared/widgets/production/text_composer.dart';
 import 'package:reveric/shared/components/reveric_dialog.dart';
-import 'package:reveric/desktop/features/production/node_title.dart';
+import 'package:reveric/shared/widgets/production/node_title.dart';
 import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:reveric/desktop/widgets/ai/chat/panel.dart';
 import 'package:reveric/desktop/widgets/ai/chat/composer.dart';
@@ -38,15 +38,15 @@ import 'package:reveric/shared/widgets/ai/chat/composer_controller.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
-import 'package:reveric/desktop/features/production/canvas_empty.dart';
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
-import 'package:reveric/desktop/features/production/prompt_field.dart';
-import 'package:reveric/desktop/features/editing/region.dart';
-import 'package:reveric/desktop/features/editing/preview.dart';
+import 'package:reveric/shared/widgets/production/canvas_empty.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/prompt_field.dart';
+import 'package:reveric/shared/widgets/editing/region.dart';
+import 'package:reveric/shared/widgets/editing/preview.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
-import 'package:reveric/desktop/features/editing/export_dialog.dart';
+import 'package:reveric/shared/widgets/editing/export_dialog.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/providers/editing.dart';

@@ -1,7 +1,7 @@
 // 职责: 桌面剧本概览的三块区域 — 继续写作、故事简介与规模统计、分集看板。
 // 关联文件:
 //   lib/desktop/features/screenplay/overview.dart
-//   lib/desktop/features/screenplay/chrome.dart
+//   lib/shared/widgets/screenplay/chrome.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/storyboard.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
@@ -35,7 +35,7 @@ import '../../../shared/widgets/collections/cover.dart';
 import '../../../shared/widgets/screenplay/inline_stat.dart';
 import '../../../shared/widgets/screenplay/scene_stage_cells.dart';
 import 'chips.dart';
-import 'chrome.dart';
+import '../../../shared/widgets/screenplay/chrome.dart';
 import 'support.dart';
 
 /// 选中某集（可选某场）后切到剧本。概览没有正文编辑器，不需要先 flush。

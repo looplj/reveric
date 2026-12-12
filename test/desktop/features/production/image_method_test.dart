@@ -1,7 +1,7 @@
 // 职责: 验证切换和移除预设始终保留用户输入。
 // 关联文件:
-//   lib/desktop/features/production/view/method.dart
-//   lib/desktop/features/production/prompt_field.dart
+//   lib/shared/widgets/production/view/method.dart
+//   lib/shared/widgets/production/prompt_field.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
@@ -11,11 +11,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/popover.dart';
-import 'package:reveric/desktop/features/production/view/method.dart';
-import 'package:reveric/desktop/features/production/prompt_field.dart';
-import 'package:reveric/desktop/features/production/prompt_controller.dart';
-import 'package:reveric/desktop/features/storyboard/edit_form.dart';
+import 'package:reveric/shared/widgets/production/popover.dart';
+import 'package:reveric/shared/widgets/production/view/method.dart';
+import 'package:reveric/shared/widgets/production/prompt_field.dart';
+import 'package:reveric/shared/widgets/production/prompt_controller.dart';
+import 'package:reveric/shared/widgets/screenplay/storyboard_edit_form.dart';
 import 'package:reveric/shared/form/form.dart';
 import 'package:reveric/shared/models/production/view_presets.dart';
 import '../../director/harness.dart';

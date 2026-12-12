@@ -1,6 +1,6 @@
 // 职责: 展示画布引用与便签卡片，并实时投影场次标题、季集场号及失效状态。
 // 关联文件:
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/desktop/features/canvas/widgets/canvas_flow_adapter.dart
 //   lib/desktop/features/canvas/scene_reference.dart
 //   lib/shared/database/novel_content_database.dart
@@ -29,7 +29,7 @@ import '../../../../shared/models/canvas_scene_reference.dart';
 import '../../../../shared/providers/canvas_providers.dart';
 import '../../../../shared/theme/canvas_card_metrics.dart';
 import '../../../../shared/theme/theme.dart';
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 import '../scene_reference.dart';
 import 'canvas_flow_adapter.dart';
 

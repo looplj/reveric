@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/pages/novel_editor.dart
 //   lib/desktop/widgets/ai/chat/panel.dart
-//   lib/desktop/widgets/ai/chat/floating.dart
+//   lib/shared/widgets/ai/chat/floating.dart
 //   lib/shared/services/ai/chat_session_controller.dart
 //   lib/desktop/features/cover_studio/studio_page.dart
 part of 'novel_editor.dart';

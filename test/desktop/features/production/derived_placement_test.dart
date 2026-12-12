@@ -1,13 +1,13 @@
 // 职责: 验证视频处理产物的落点：放在源节点右侧，挡路的节点（场次整场）整体右移，连续产物往下排。
 // 关联文件:
 //   lib/shared/services/production/derived_placement.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/services/production/derived_placement.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
 
 void main() {
   const size = Size(260, 146);

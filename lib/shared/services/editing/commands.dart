@@ -1,7 +1,7 @@
 // 职责: 将剪辑操作转成经过锁定、源区间和主轨磁吸校验的不可变工程快照。
 // 关联文件:
 //   lib/shared/models/editing/document.dart
-//   lib/desktop/features/editing/session.dart
+//   lib/shared/services/editing/session.dart
 import 'dart:math' as math;
 import 'package:collection/collection.dart';
 import 'package:uuid/uuid.dart';

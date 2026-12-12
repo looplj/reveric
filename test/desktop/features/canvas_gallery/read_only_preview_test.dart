@@ -17,7 +17,7 @@ import 'package:image/image.dart' as image;
 import 'package:path/path.dart' as p;
 import 'package:reveric/desktop/features/asset/media_preview.dart';
 import 'package:reveric/desktop/features/canvas_gallery/detail_panel.dart';
-import 'package:reveric/desktop/widgets/ai/chat/floating.dart';
+import 'package:reveric/shared/widgets/ai/chat/floating.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';

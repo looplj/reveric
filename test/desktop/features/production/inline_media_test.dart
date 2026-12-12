@@ -1,10 +1,12 @@
 // 职责: 验证画布媒体的内联播放、转录入口、弹窗快捷键和视频文件导出。
 // 关联文件:
-//   lib/desktop/features/production/inline_media.dart
-//   lib/desktop/features/production/transcription_action.dart
+//   lib/shared/widgets/production/inline_media.dart
+//   lib/shared/widgets/production/transcription_action.dart
 //   lib/shared/services/production/playback_service.dart
 //   test/desktop/director/harness.dart
 
+import 'package:reveric/desktop/features/production/platform.dart';
+import 'package:reveric/shared/widgets/production/platform_adapter.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -19,12 +21,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:video_player/video_player.dart';
-import 'package:reveric/desktop/features/production/inline_media.dart';
+import 'package:reveric/shared/widgets/production/inline_media.dart';
 import 'package:reveric/desktop/features/asset/media_preview.dart';
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/node_bar.dart';
-import 'package:reveric/desktop/features/production/support.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/node_bar.dart';
+import 'package:reveric/shared/widgets/production/support.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
@@ -45,6 +47,10 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 import '../../director/harness.dart';
+
+Widget _desktopProductionApp(Widget child) => directorTestApp(
+  ProductionPlatformScope(adapter: desktopProductionPlatform, child: child),
+);
 
 void main() {
   late AppDatabase assets;
@@ -80,7 +86,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [playbackServiceProvider.overrideWithValue(playback)],
-        child: directorTestApp(
+        child: _desktopProductionApp(
           Center(
             child: SizedBox(
               width: 320,
@@ -168,7 +174,7 @@ void main() {
                 aiSettingsProvider.overrideWithValue(const AiSettings()),
                 settingsNavigationProvider.overrideWithValue(navigation),
               ],
-              child: directorTestApp(
+              child: _desktopProductionApp(
                 Center(
                   child: ProductionNodeBar(
                     service: service,
@@ -297,7 +303,7 @@ void main() {
                 mediaLibraryServiceProvider.overrideWithValue(service.library),
                 playbackServiceProvider.overrideWithValue(playback),
               ],
-              child: directorTestApp(
+              child: _desktopProductionApp(
                 Builder(
                   builder: (context) => ProductionBoard(
                     service: service,
@@ -627,7 +633,7 @@ void main() {
         });
         Widget buildInline(String path) => ProviderScope(
           overrides: [playbackServiceProvider.overrideWithValue(playback)],
-          child: directorTestApp(
+          child: _desktopProductionApp(
             Center(
               child: SizedBox(
                 width: 320,

@@ -32,7 +32,7 @@ import '../../../shared/providers/canvas_gallery_providers.dart';
 import '../../../shared/services/canvas_gallery/service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/app_background.dart';
-import '../canvas/widgets/glass.dart';
+import '../../../shared/widgets/canvas/glass.dart';
 import 'detail.dart';
 import 'gallery_frame.dart';
 

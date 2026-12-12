@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/region.dart
 //   lib/desktop/pages/novel_editor.dart
-//   lib/desktop/widgets/ai/chat/floating.dart
+//   lib/shared/widgets/ai/chat/floating.dart
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 

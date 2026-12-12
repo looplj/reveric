@@ -204,7 +204,7 @@ import '../widgets/agent_management/agent_rule_edit_panel.dart';
 import '../widgets/agent_management/agent_rules_grid_page.dart';
 import '../widgets/ai/chat/panel.dart';
 import '../widgets/ai/chat/expanded_chat_area.dart';
-import '../widgets/ai/chat/floating.dart';
+import '../../shared/widgets/ai/chat/floating.dart';
 import '../../shared/providers/production_chat.dart';
 import '../../shared/providers/production_view.dart';
 import '../features/cover_studio/studio_page.dart';

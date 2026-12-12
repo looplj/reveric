@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/editing/commands.dart
 //   lib/shared/services/editing/service.dart
-//   lib/desktop/features/editing/region.dart
+//   lib/shared/widgets/editing/region.dart
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../models/editing/document.dart';

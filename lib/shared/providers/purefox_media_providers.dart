@@ -3,7 +3,7 @@
 //   lib/shared/services/ai/purefox_media.dart
 //   lib/shared/providers/settings_providers.dart
 //   lib/main.dart
-//   lib/desktop/features/production/composer.dart
+//   lib/shared/widgets/production/composer.dart
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 import 'package:flutter_riverpod/flutter_riverpod.dart';

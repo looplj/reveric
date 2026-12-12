@@ -1,6 +1,6 @@
 // 职责: 在片段行内编辑提示词，并保护尚未保存的提示词输入。
 // 关联文件:
-//   lib/desktop/features/production/edit_session.dart
+//   lib/shared/widgets/production/edit_session.dart
 //   lib/shared/providers/storyboard.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -22,9 +22,9 @@ import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/storyboard.dart';
 import '../../../shared/services/storyboard/edit_orchestrator.dart';
 import '../../../shared/theme/theme.dart';
-import '../production/edit_session.dart';
-import '../production/prompt_controller.dart';
-import '../production/prompt_field.dart';
+import '../../../shared/widgets/production/edit_session.dart';
+import '../../../shared/widgets/production/prompt_controller.dart';
+import '../../../shared/widgets/production/prompt_field.dart';
 
 final _log = AppLogger.forModule('Storyboard');
 

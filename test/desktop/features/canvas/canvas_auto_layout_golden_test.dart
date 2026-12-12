@@ -1,7 +1,7 @@
 // 职责: 自动重排前后对比 golden — 用真实伏笔地图数据确认长横线被压短、连线不再糊成一团
 // 关联文件:
 //   lib/shared/models/canvas_auto_layout.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/desktop/features/canvas/widgets/canvas_flow_adapter.dart
 //   lib/desktop/features/canvas/widgets/canvas_node_widget.dart
 
@@ -11,7 +11,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/canvas/canvas_palette.dart';
+import 'package:reveric/shared/widgets/canvas/canvas_palette.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_flow_adapter.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_node_widget.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';

@@ -28,7 +28,7 @@ import '../../../shared/services/canvas_export/save.dart';
 import '../../../shared/theme/theme.dart';
 import 'edit_session.dart';
 import 'export_preview.dart';
-import 'widgets/floating_cluster.dart';
+import '../../../shared/widgets/canvas/floating_cluster.dart';
 
 final _log = AppLogger.forModule('CanvasExportButton');
 typedef CanvasExportSource = ({

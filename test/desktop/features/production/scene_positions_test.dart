@@ -1,12 +1,12 @@
 // 职责: 验证制作画布按场竖排片段时，场与场的色带不会互相压住。
 // 关联文件:
-//   lib/desktop/features/production/board.dart
-//   lib/desktop/features/production/node_card.dart
+//   lib/shared/widgets/production/board.dart
+//   lib/shared/widgets/production/node_card.dart
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/production/derived_placement.dart'
     show productionSceneAnchorRect, productionSceneFooterExtent;

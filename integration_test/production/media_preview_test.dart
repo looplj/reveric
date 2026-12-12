@@ -1,7 +1,7 @@
 // 职责: 在桌面宿主验证无音轨视频的预览、播放、定位、帧复制和重新打开。
 // 关联文件:
 //   lib/desktop/features/asset/media_preview.dart
-//   lib/desktop/features/asset/playback_controls.dart
+//   lib/shared/widgets/production/playback_controls.dart
 //   lib/shared/services/production/playback_service.dart
 //   lib/shared/utils/image_clipboard.dart
 //   test/desktop/director/harness.dart

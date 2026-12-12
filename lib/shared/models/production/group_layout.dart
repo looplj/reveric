@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/group_service.dart
 //   lib/shared/models/production/settings.dart
-//   lib/desktop/features/production/node_card.dart
+//   lib/shared/widgets/production/node_card.dart
 import 'dart:math' as math;
 import 'dart:ui';
 

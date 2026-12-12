@@ -473,6 +473,22 @@ class EditingDocument {
   EditingTrack track(String id) => tracks.singleWhere((t) => t.id == id);
   EditingTrack get mainTrack => tracks.singleWhere((t) => t.main);
 
+  /// 自上而下排列字幕、视频叠层、主轨和音轨。
+  List<EditingTrack> get timelineTracks {
+    int rank(EditingTrack track) => switch (track.kind) {
+      'text' => 0,
+      'video' => 1,
+      _ => 2,
+    };
+    return tracks.toList()..sort((a, b) {
+      final byKind = rank(a).compareTo(rank(b));
+      if (byKind != 0) return byKind;
+      return a.kind == 'video'
+          ? b.order.compareTo(a.order)
+          : a.order.compareTo(b.order);
+    });
+  }
+
   /// 主轨片段按时间先后排列；磁吸保证它们从 0 起首尾相接。
   List<EditingClip> get mainClips =>
       clips.where((c) => c.trackId == mainTrack.id).toList()

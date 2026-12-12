@@ -1,6 +1,6 @@
 // 职责: 验证制作画布资产选择器的跨作品确认、取消和放置重试。
 // 关联文件:
-//   lib/desktop/features/production/asset_picker.dart
+//   lib/shared/widgets/production/asset_picker.dart
 //   lib/shared/services/production/share_asset_orchestrator.dart
 //   test/desktop/director/harness.dart
 
@@ -14,7 +14,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
-import 'package:reveric/desktop/features/production/support.dart';
+import 'package:reveric/shared/widgets/production/support.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';

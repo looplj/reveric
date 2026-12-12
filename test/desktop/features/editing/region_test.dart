@@ -1,7 +1,8 @@
 // 职责: 验证剪辑区域在桌面各平台的布局、主轨磁吸拖动、自由轨拖动、撤销与保存保护。
 // 关联文件:
-//   lib/desktop/features/editing/region.dart
+//   lib/shared/widgets/editing/region.dart
 //   lib/shared/providers/editing.dart
+import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:drift/drift.dart' show Value;
@@ -13,13 +14,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/editing/assets.dart';
-import 'package:reveric/desktop/features/production/support.dart'
+import 'package:reveric/shared/widgets/editing/assets.dart';
+import 'package:reveric/shared/widgets/production/support.dart'
     show ProductionFrameChatScope;
-import 'package:reveric/desktop/features/editing/controller.dart';
-import 'package:reveric/desktop/features/editing/preview.dart';
-import 'package:reveric/desktop/features/editing/region.dart';
-import 'package:reveric/desktop/features/editing/session.dart';
+import 'package:reveric/shared/widgets/editing/controller.dart';
+import 'package:reveric/shared/widgets/editing/preview.dart';
+import 'package:reveric/shared/widgets/editing/region.dart';
+import 'package:reveric/shared/services/editing/session.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_more_menu_button.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -362,6 +363,7 @@ void main() {
                           episodeId: 'episode',
                           onAdd: (_, _, _) async {},
                           child: EditingRegion(
+                            platform: const DesktopEditingPlatform(),
                             novelId: 'work',
                             identity: (path: 'test', episodeId: 'episode'),
                             editingId: 'editing',

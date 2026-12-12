@@ -1,6 +1,6 @@
 // 职责: 将原尺寸图片编码为 PNG 并写入系统图片剪贴板，供外部应用粘贴。
 // 关联文件:
-//   lib/desktop/features/production/node_bar.dart
+//   lib/shared/widgets/production/node_bar.dart
 //   lib/desktop/features/asset/media_preview.dart
 //   lib/shared/widgets/ai/chat/attachment_input.dart
 import 'dart:io';

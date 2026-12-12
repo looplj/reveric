@@ -14,15 +14,14 @@ void paintPanorama(
   ui.Image image,
   PanoramaView view,
 ) {
+  shader.getUniformVec2('uSize').set(size.width, size.height);
+  shader.getUniformFloat('uYaw').set(view.displayYaw);
+  shader.getUniformFloat('uPitch').set(view.pitch);
+  shader.getUniformFloat('uFov').set(view.fov);
   shader
-    ..setFloat(0, size.width)
-    ..setFloat(1, size.height)
-    ..setFloat(2, view.displayYaw)
-    ..setFloat(3, view.pitch)
-    ..setFloat(4, view.fov)
-    ..setFloat(5, image.width.toDouble())
-    ..setFloat(6, image.height.toDouble())
-    ..setImageSampler(0, image);
+      .getUniformVec2('uTextureSize')
+      .set(image.width.toDouble(), image.height.toDouble());
+  shader.setImageSampler(0, image);
   canvas.drawRect(ui.Offset.zero & size, ui.Paint()..shader = shader);
 }
 

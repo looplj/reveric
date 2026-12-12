@@ -1,12 +1,12 @@
 // 职责: 验证派生面板跨桌面布局、参数提交、重置和模型筛选。
 // 关联文件:
-//   lib/desktop/features/production/view/panel.dart
-//   lib/desktop/features/production/view/models.dart
+//   lib/shared/widgets/production/view/panel.dart
+//   lib/shared/widgets/production/view/models.dart
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/view/panel.dart';
-import 'package:reveric/desktop/features/production/view/models.dart';
+import 'package:reveric/shared/widgets/production/view/panel.dart';
+import 'package:reveric/shared/widgets/production/view/models.dart';
 import 'package:reveric/shared/models/production/view_presets.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import '../../director/harness.dart';

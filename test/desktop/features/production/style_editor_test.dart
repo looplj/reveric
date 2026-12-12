@@ -1,6 +1,6 @@
 // 职责: 验证风格编辑失败保留输入，补全后保存为自定义风格。
 // 关联文件:
-//   lib/desktop/features/production/style_editor.dart
+//   lib/shared/widgets/production/style_editor.dart
 //   lib/shared/providers/production_media.dart
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:drift/native.dart';
@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/style_editor.dart';
+import 'package:reveric/shared/widgets/production/style_editor.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/production/style.dart';
 import 'package:reveric/shared/providers/production_media.dart';

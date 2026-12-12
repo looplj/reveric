@@ -1,6 +1,6 @@
 // 职责: 画布多方向连线 golden 测试 — 验证垂直/斜向连接也采用边界落点
 // 关联文件:
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/desktop/features/canvas/widgets/canvas_flow_adapter.dart
 //   lib/desktop/features/canvas/widgets/canvas_node_widget.dart
 
@@ -10,7 +10,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/canvas/canvas_palette.dart';
+import 'package:reveric/shared/widgets/canvas/canvas_palette.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_flow_adapter.dart';
 import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_node_widget.dart';

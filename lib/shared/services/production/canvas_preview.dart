@@ -4,7 +4,7 @@
 //   lib/shared/services/production/derived_placement.dart
 //   lib/shared/services/production/library_service.dart
 //   lib/shared/services/ai/media/production.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 

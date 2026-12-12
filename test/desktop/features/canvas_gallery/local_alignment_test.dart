@@ -1,10 +1,10 @@
 // 职责: 验证画廊画布对齐本地画布的只读能力：全景只读观察与禁写、顶栏默认画风与规格、文本节点双击预览。
 // 关联文件:
 //   lib/shared/providers/production_panorama.dart
-//   lib/desktop/features/production/view/panorama_actions.dart
-//   lib/desktop/features/production/style_button.dart
-//   lib/desktop/features/production/spec_panel.dart
-//   lib/desktop/features/production/text_node.dart
+//   lib/shared/widgets/production/view/panorama_actions.dart
+//   lib/shared/widgets/production/style_button.dart
+//   lib/shared/widgets/production/spec_panel.dart
+//   lib/shared/widgets/production/text_node.dart
 //   lib/desktop/features/canvas_gallery/detail_panel.dart
 //   lib/desktop/features/canvas_gallery/gallery_frame.dart
 // 遵循的 Rules:
@@ -24,12 +24,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/desktop/features/canvas_gallery/detail_panel.dart';
 import 'package:reveric/desktop/features/canvas_gallery/gallery_frame.dart';
-import 'package:reveric/desktop/features/production/popover.dart';
-import 'package:reveric/desktop/features/production/spec_panel.dart';
-import 'package:reveric/desktop/features/production/style_button.dart';
-import 'package:reveric/desktop/features/production/style_picker.dart';
-import 'package:reveric/desktop/features/production/text_node.dart';
-import 'package:reveric/desktop/features/production/view/panorama_actions.dart';
+import 'package:reveric/shared/widgets/production/popover.dart';
+import 'package:reveric/shared/widgets/production/spec_panel.dart';
+import 'package:reveric/shared/widgets/production/style_button.dart';
+import 'package:reveric/shared/widgets/production/style_picker.dart';
+import 'package:reveric/shared/widgets/production/text_node.dart';
+import 'package:reveric/shared/widgets/production/view/panorama_actions.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';

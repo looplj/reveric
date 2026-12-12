@@ -18,7 +18,7 @@ import '../../../../shared/components/reveric_color_picker_dialog.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/theme/theme.dart';
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 import 'canvas_node_widget.dart';
 
 const double _swatchSize = 18;

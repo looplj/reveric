@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/grid_split.dart
 //   lib/shared/services/production/canvas_service.dart
-//   lib/desktop/features/production/grid/split_bar.dart
+//   lib/shared/widgets/production/grid/split_bar.dart
 // 遵循的 Rules:
 //   .agents/rules/service-naming.md
 //   .agents/rules/file-access.md

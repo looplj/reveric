@@ -1,0 +1,115 @@
+// 职责: 展示应用内置音色，就地试听，选定后直接返回全局共享内置音频资产。
+// 关联文件:
+//   lib/shared/models/production/builtin_voices.dart
+//   lib/shared/services/production/builtin_voice_orchestrator.dart
+//   lib/shared/widgets/production/asset_picker.dart
+//   lib/shared/widgets/production/voice_row.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/screenplay.json
+//   assets/translations/zh-CN/screenplay.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
+// 遵循的 Rules:
+//   .agents/rules/hooks.md
+//   .agents/rules/design-system.md
+import 'platform_adapter.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import '../../components/reveric_button.dart';
+import 'panel.dart';
+import '../../database/app_database.dart' show AssetRow;
+import '../../localization/app_localization.dart';
+import '../../localization/locale_keys.dart';
+import '../../models/production/builtin_voices.dart';
+import '../../services/production/builtin_voice_orchestrator.dart';
+import '../../services/production/canvas_service.dart';
+import 'package:video_player/video_player.dart';
+import 'support.dart';
+import 'voice_preview.dart';
+import 'voice_row.dart';
+
+Future<AssetRow?> pickProductionBuiltinVoice(
+  BuildContext context,
+  ProductionCanvasService service,
+) => showProductionPanel<AssetRow>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => ProductionBuiltinVoicesPicker(service: service),
+);
+
+class ProductionBuiltinVoicesPicker extends HookWidget {
+  const ProductionBuiltinVoicesPicker({super.key, required this.service});
+  final ProductionCanvasService service;
+
+  @override
+  Widget build(BuildContext context) {
+    final picked = useState<BuiltinVoice?>(null);
+    final busy = useState(false);
+    final preview = useVoicePreview();
+    Future<void> confirm() async {
+      final voice = picked.value;
+      if (voice == null || busy.value) {
+        return;
+      }
+      busy.value = true;
+      try {
+        await productionRun(context, () async {
+          final asset = await BuiltinVoiceOrchestrator().ensureVoice(
+            database: service.library.database,
+            root: service.library.root,
+            voice: voice,
+          );
+          if (context.mounted) {
+            Navigator.of(context).pop(asset);
+          }
+        });
+      } finally {
+        if (context.mounted) {
+          busy.value = false;
+        }
+      }
+    }
+
+    return PopScope(
+      canPop: !busy.value,
+      child: ProductionPanel(
+        width: 420,
+        title: Text(context.t(LocaleKeys.productionBuiltinVoices)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final voice in productionBuiltinVoices)
+                ProductionVoiceRow(
+                  key: ValueKey('builtin-voice-${voice.id}'),
+                  name: context.t(voice.nameKey),
+                  detail: '${(voice.durationMs / 1000).toStringAsFixed(1)}s',
+                  playing: preview.playing == voice.id,
+                  selected: picked.value == voice,
+                  onPlay: () => productionRun(
+                    context,
+                    () => preview.toggle(
+                      voice.id,
+                      () async => VideoPlayerController.asset(voice.bundlePath),
+                    ),
+                  ),
+                  onTap: busy.value ? null : () => picked.value = voice,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          RevericButton.text(
+            label: context.t(LocaleKeys.commonCancel),
+            onPressed: busy.value ? null : () => Navigator.of(context).pop(),
+          ),
+          RevericButton.primary(
+            label: context.t(LocaleKeys.commonConfirm),
+            loading: busy.value,
+            onPressed: picked.value == null ? null : confirm,
+          ),
+        ],
+      ),
+    );
+  }
+}

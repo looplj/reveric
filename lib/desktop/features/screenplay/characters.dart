@@ -1,7 +1,7 @@
 // 职责: 剧本角色出场视图 — 角色名单、当前集出场矩阵与角色关系，挂在场次区域第三个视图下。
 // 关联文件:
 //   lib/desktop/features/screenplay/scenes.dart
-//   lib/desktop/features/screenplay/chrome.dart
+//   lib/shared/widgets/screenplay/chrome.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/localization/locale_keys.dart
@@ -35,7 +35,7 @@ import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/providers/workspace_navigation_provider.dart';
 import '../../../shared/theme/theme.dart';
 import 'chips.dart';
-import 'chrome.dart';
+import '../../../shared/widgets/screenplay/chrome.dart';
 import 'support.dart';
 import '../../../shared/providers/maps_providers.dart';
 

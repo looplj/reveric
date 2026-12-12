@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/models/canvas_layout.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/desktop/features/canvas/widgets/canvas_board.dart
 //   lib/third/flow/vyuh_node_flow.dart
 // 遵循的 Rules:
@@ -18,7 +18,7 @@ import '../../../../shared/models/canvas_layout.dart';
 import '../../../../shared/models/canvas_tree_layout.dart';
 import '../../../../shared/theme/theme.dart';
 import '../../../../third/flow/vyuh_node_flow.dart' as flow;
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 
 /// 画布节点 anchor port 的 id 集合。
 ///

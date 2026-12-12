@@ -19,7 +19,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/desktop/features/canvas/edit_session.dart';
 import 'package:reveric/desktop/features/canvas/export_button.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_sticky_editor.dart';
-import 'package:reveric/desktop/features/canvas/widgets/floating_cluster.dart';
+import 'package:reveric/shared/widgets/canvas/floating_cluster.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/canvas_export.dart';

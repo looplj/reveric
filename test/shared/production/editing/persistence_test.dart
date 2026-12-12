@@ -1,7 +1,7 @@
 // 职责: 验证剪辑持久化、修订竞争、保存失败保留修改及历史素材备份。
 // 关联文件:
 //   lib/shared/services/editing/service.dart
-//   lib/desktop/features/editing/session.dart
+//   lib/shared/services/editing/session.dart
 //   lib/shared/services/production/backup_media.dart
 //   test/helpers/backup_fixture.dart
 import 'dart:io';
@@ -16,7 +16,7 @@ import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/backup_media.dart';
-import 'package:reveric/desktop/features/editing/session.dart';
+import 'package:reveric/shared/services/editing/session.dart';
 import '../../../helpers/backup_fixture.dart';
 import 'commands_test.dart' show fixture;
 

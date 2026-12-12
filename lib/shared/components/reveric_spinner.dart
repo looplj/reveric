@@ -3,7 +3,7 @@
 //   lib/shared/components/status_animation_clock.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/tools/tool_card_common.dart
-//   lib/desktop/widgets/ai/chat/floating.dart
+//   lib/shared/widgets/ai/chat/floating.dart
 // 遵循的 Rules:
 //   .agents/rules/performance.md
 

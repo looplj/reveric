@@ -1,15 +1,15 @@
 // 职责: 验证样片在「比例 · 分辨率」里与分辨率互斥选择，pill 和发送按钮如实反映这次提交。
 // 关联文件:
-//   lib/desktop/features/production/spec_panel.dart
-//   lib/desktop/features/production/generate_button.dart
+//   lib/shared/widgets/production/spec_panel.dart
+//   lib/shared/widgets/production/generate_button.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/generate_button.dart';
-import 'package:reveric/desktop/features/production/spec_panel.dart';
+import 'package:reveric/shared/widgets/production/generate_button.dart';
+import 'package:reveric/shared/widgets/production/spec_panel.dart';
 import '../../director/harness.dart';
 
 void main() {

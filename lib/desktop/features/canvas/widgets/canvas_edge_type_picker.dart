@@ -1,6 +1,6 @@
 // 职责: 画布边类型选择列表与线型色板 — 落点弹层与连线原地编辑共用的选择控件
 // 关联文件:
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/desktop/features/canvas/widgets/canvas_node_widget.dart
 //   lib/desktop/features/canvas/widgets/canvas_detail_layer.dart
 //   lib/shared/database/novel_content_database.dart
@@ -18,7 +18,7 @@ import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/theme/theme.dart';
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 import 'canvas_node_widget.dart';
 
 /// 边类型的线型色板：用一小段线预览该类型的颜色与虚实,

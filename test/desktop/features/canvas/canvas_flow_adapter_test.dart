@@ -1,7 +1,7 @@
 // 职责: Canvas Flow Adapter 测试 — 验证 DB↔flow 双向转换逻辑(节点类型、anchor port、边过滤、位置回写、边视觉语义)
 // 关联文件:
 //   lib/desktop/features/canvas/widgets/canvas_flow_adapter.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/database/novel_content_database.dart
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
@@ -10,7 +10,7 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobx/mobx.dart';
-import 'package:reveric/desktop/features/canvas/canvas_palette.dart';
+import 'package:reveric/shared/widgets/canvas/canvas_palette.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_flow_adapter.dart';
 import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/shared/models/canvas_tree_layout.dart';

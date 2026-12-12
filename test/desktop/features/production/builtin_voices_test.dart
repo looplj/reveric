@@ -1,14 +1,14 @@
 // 职责: 验证桌面内置音色的完整列表、取消和选择返回全局共享内置资产路径。
 // 关联文件:
-//   lib/desktop/features/production/builtin_voices.dart
-//   lib/desktop/features/production/asset_picker.dart
+//   lib/shared/widgets/production/builtin_voices.dart
+//   lib/shared/widgets/production/asset_picker.dart
 //   lib/shared/services/production/builtin_voice_orchestrator.dart
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/builtin_voices.dart';
+import 'package:reveric/shared/widgets/production/builtin_voices.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/builtin_voices.dart';

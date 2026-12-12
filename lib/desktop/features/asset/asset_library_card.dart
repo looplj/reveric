@@ -1,7 +1,7 @@
 // 职责: 渲染资产库单条媒体卡片与缩略图（图片/视频首帧/音频占位），并提供右键与更多菜单动作。
 // 关联文件:
 //   lib/desktop/features/asset/asset_library_view.dart
-//   lib/desktop/features/production/video_thumb.dart
+//   lib/shared/widgets/production/video_thumb.dart
 //   lib/shared/services/production/library_service.dart
 //   lib/shared/database/app_database.dart
 //   lib/shared/localization/locale_keys.dart
@@ -34,8 +34,8 @@ import '../../../shared/models/production/media.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/theme/theme.dart';
-import '../production/video_thumb.dart';
-import 'library_menu_item.dart';
+import '../../../shared/widgets/production/video_thumb.dart';
+import '../../../shared/widgets/production/library_menu_item.dart';
 
 final _log = AppLogger.forModule('AssetLibraryCard');
 

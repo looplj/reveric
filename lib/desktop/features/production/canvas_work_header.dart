@@ -1,7 +1,7 @@
 // 职责: 展示画布作品标题、返回操作与作品默认制作设置，独立提交标题编辑。
 // 关联文件:
 //   lib/desktop/features/production/canvas_work.dart
-//   lib/desktop/features/production/history_region.dart
+//   lib/shared/widgets/production/history_region.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
@@ -29,10 +29,10 @@ import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/services/novel_write.dart';
 import '../../../shared/theme/theme.dart';
 import '../../widgets/desktop_window_frame.dart';
-import 'history_region.dart';
-import 'spec_panel.dart';
-import 'style_button.dart';
-import 'support.dart';
+import '../../../shared/widgets/production/history_region.dart';
+import '../../../shared/widgets/production/spec_panel.dart';
+import '../../../shared/widgets/production/style_button.dart';
+import '../../../shared/widgets/production/support.dart';
 
 class CanvasWorkHeader extends HookConsumerWidget {
   const CanvasWorkHeader({

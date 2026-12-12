@@ -1,7 +1,7 @@
 // 职责: 登记应用随附的角色参考音频及其完整性指纹。
 // 关联文件:
 //   lib/shared/services/production/builtin_voice_orchestrator.dart
-//   lib/desktop/features/production/builtin_voices.dart
+//   lib/shared/widgets/production/builtin_voices.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json

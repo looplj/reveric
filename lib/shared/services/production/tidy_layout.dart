@@ -1,7 +1,7 @@
 // 职责: 计算制作画布「整理画布」的落点：参考在左、各场按成片顺序各占一列、产物贴在来源场次右侧，无连线的单位在下方网格排开。
 // 关联文件:
 //   lib/shared/services/production/derived_placement.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 
 import 'dart:math' as math;
 import 'dart:ui';

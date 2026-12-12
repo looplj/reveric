@@ -1,7 +1,7 @@
 // 职责: 验证制作分组的拖动、缩放回退、真实框选删除和重开持久化。
 // 关联文件:
-//   lib/desktop/features/production/board.dart
-//   lib/desktop/features/production/interaction.dart
+//   lib/shared/widgets/production/board.dart
+//   lib/shared/widgets/production/interaction.dart
 //   lib/shared/services/production/canvas_service.dart
 import 'dart:io';
 
@@ -13,13 +13,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/history_region.dart';
-import 'package:reveric/desktop/features/production/grid/group_node.dart';
-import 'package:reveric/desktop/features/production/grid/group_bar.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/history_region.dart';
+import 'package:reveric/shared/widgets/production/grid/group_node.dart';
+import 'package:reveric/shared/widgets/production/grid/group_bar.dart';
 import 'package:reveric/shared/components/reveric_checkbox.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';

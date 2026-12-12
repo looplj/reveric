@@ -1,6 +1,6 @@
 // 职责: 验证浮动工具条在窄面板下保留导航、展开工具并保持内容起点。
 // 关联文件:
-//   lib/desktop/features/screenplay/chrome.dart
+//   lib/shared/widgets/screenplay/chrome.dart
 //   lib/shared/components/reveric_popover.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
@@ -14,7 +14,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/screenplay/chrome.dart';
+import 'package:reveric/shared/widgets/screenplay/chrome.dart';
 import 'package:reveric/shared/components/reveric_icon_button.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';

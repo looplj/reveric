@@ -1,11 +1,11 @@
 // 职责: 验证制作画布的反向连线直接走曲线，拖线预览与落线遵循相同路径规则。
 // 关联文件:
-//   lib/desktop/features/production/connection_style.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/connection_style.dart
+//   lib/shared/widgets/production/board.dart
 
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/connection_style.dart';
+import 'package:reveric/shared/widgets/production/connection_style.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 
 void main() {

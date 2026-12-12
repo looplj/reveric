@@ -29,7 +29,7 @@ import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../widgets/desktop_window_frame.dart';
 import '../../widgets/home/novel_home_helpers.dart';
-import '../canvas/widgets/glass.dart';
+import '../../../shared/widgets/canvas/glass.dart';
 
 class GalleryFrame extends HookConsumerWidget {
   const GalleryFrame({

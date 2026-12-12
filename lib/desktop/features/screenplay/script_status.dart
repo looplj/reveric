@@ -1,7 +1,7 @@
 // 职责: 为桌面工作区底栏提供当前集的剧本字数统计。
 // 关联文件:
 //   lib/desktop/features/screenplay/script.dart
-//   lib/desktop/features/screenplay/chrome.dart
+//   lib/shared/widgets/screenplay/chrome.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -21,7 +21,7 @@ import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/number_format.dart';
 import '../../../shared/utils/text_unit_count.dart';
-import 'chrome.dart';
+import '../../../shared/widgets/screenplay/chrome.dart';
 
 class ScreenplayScriptStatusItems extends ConsumerWidget {
   const ScreenplayScriptStatusItems({super.key, required this.novel});

@@ -1,9 +1,9 @@
 // 职责: 按场次组织当前集片段，提供编辑、排序、跨场移动、复制、软删除及 AI 拆片段入口。
 // 关联文件:
-//   lib/desktop/features/storyboard/edit_form.dart
+//   lib/shared/widgets/screenplay/storyboard_edit_form.dart
 //   lib/desktop/features/storyboard/shot_row.dart
 //   lib/shared/providers/storyboard.dart
-//   lib/desktop/features/production/ai_mark.dart
+//   lib/shared/widgets/production/ai_mark.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -35,13 +35,13 @@ import '../../../shared/services/storyboard/edit_orchestrator.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/labels.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
-import 'edit_form.dart';
+import '../../../shared/widgets/screenplay/storyboard_edit_form.dart';
 import 'shot_row.dart';
 import 'inline_editor.dart';
-import '../production/ai_mark.dart';
-import '../production/edit_session.dart';
-import '../production/task_status.dart';
-import 'support.dart';
+import '../../../shared/widgets/production/ai_mark.dart';
+import '../../../shared/widgets/production/edit_session.dart';
+import '../../../shared/widgets/production/task_status.dart';
+import '../../../shared/widgets/screenplay/storyboard_support.dart';
 
 final _log = AppLogger.forModule('Storyboard');
 

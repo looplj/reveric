@@ -38,7 +38,7 @@ import '../../../shared/theme/theme.dart';
 import 'board.dart';
 import 'characters.dart';
 import 'chips.dart';
-import 'chrome.dart';
+import '../../../shared/widgets/screenplay/chrome.dart';
 import 'scene_dialog.dart';
 import '../../../shared/widgets/screenplay/emotion_badges.dart';
 import 'scene_list.dart';

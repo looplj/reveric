@@ -1,7 +1,7 @@
 // 职责: 便签原地编辑 — 标题/正文 debounce 自动保存、颜色切换、「…」菜单删除,IME 组词期不触发上层 rebuild
 // 关联文件:
 //   lib/desktop/features/canvas/widgets/canvas_detail_layer.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/desktop/features/canvas/edit_session.dart
 //   lib/desktop/features/canvas/widgets/canvas_node_color_picker.dart
 //   lib/shared/components/reveric_more_menu_button.dart
@@ -30,7 +30,7 @@ import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/theme/theme.dart';
 import '../../../../shared/utils/text_input_composing.dart';
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 import '../edit_session.dart';
 import 'canvas_node_color_picker.dart';
 

@@ -1,10 +1,10 @@
 // 职责: 验证场次在单击编辑、框选及组拖动中保持整体选择、等距移动和取消回退。
 // 关联文件:
-//   lib/desktop/features/production/interaction.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/interaction.dart
+//   lib/shared/widgets/production/board.dart
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/interaction.dart';
+import 'package:reveric/shared/widgets/production/interaction.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
 
 void main() {

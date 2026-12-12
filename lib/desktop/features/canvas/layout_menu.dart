@@ -24,7 +24,7 @@ import '../../../shared/models/canvas_layout.dart';
 import '../../../shared/providers/canvas_providers.dart';
 import '../../../shared/theme/theme.dart';
 import 'edit_session.dart';
-import 'widgets/floating_cluster.dart';
+import '../../../shared/widgets/canvas/floating_cluster.dart';
 
 class CanvasLayoutMenu extends ConsumerWidget {
   const CanvasLayoutMenu({

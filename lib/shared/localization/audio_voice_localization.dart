@@ -1,7 +1,7 @@
 // 职责: 将供应商预设音色 ID 转为本地化声线描述，未命名预设使用编号，自定义值保持原样。
 // 关联文件:
 //   lib/desktop/features/narration/voice.dart
-//   lib/desktop/features/production/speech_options.dart
+//   lib/shared/widgets/production/speech_options.dart
 //   lib/shared/models/audio/catalog.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/audio.json

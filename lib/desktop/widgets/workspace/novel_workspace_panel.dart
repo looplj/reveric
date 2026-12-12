@@ -37,8 +37,9 @@
 import '../../../shared/app_config.dart';
 
 import '../../features/production/region.dart';
-import '../../features/production/support.dart' show AddProductionFrame;
-import '../../features/production/status.dart';
+import '../../../shared/widgets/production/support.dart'
+    show AddProductionFrame;
+import '../../../shared/widgets/production/status.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';

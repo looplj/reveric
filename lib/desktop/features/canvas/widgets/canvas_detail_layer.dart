@@ -4,7 +4,7 @@
 //   lib/desktop/features/canvas/widgets/canvas_flow_adapter.dart
 //   lib/desktop/features/canvas/widgets/canvas_sticky_editor.dart
 //   lib/desktop/features/canvas/edit_session.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/canvas.json
 //   assets/translations/zh-CN/canvas.json
@@ -29,7 +29,7 @@ import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/theme/theme.dart';
 import '../../../../third/flow/vyuh_node_flow.dart' as flow;
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 import '../scene_reference.dart';
 import '../edit_session.dart';
 import '../../../../shared/utils/text_input_composing.dart';

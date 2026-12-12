@@ -1,11 +1,13 @@
 // 职责: 验证制作节点卡片、参考素材缩略图、主体选择与资料弹窗的展示和交互。
 // 关联文件:
-//   lib/desktop/features/production/node_card.dart
-//   lib/desktop/features/production/input_preview.dart
-//   lib/desktop/features/production/image_node.dart
+//   lib/shared/widgets/production/node_card.dart
+//   lib/shared/widgets/production/input_preview.dart
+//   lib/shared/widgets/production/image_node.dart
 //   lib/shared/services/production/canvas_service.dart
+import 'package:reveric/desktop/features/production/platform.dart';
+import 'package:reveric/shared/widgets/production/platform_adapter.dart';
 import 'dart:io';
-import 'package:reveric/desktop/features/production/voices.dart';
+import 'package:reveric/shared/widgets/production/voices.dart';
 import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:reveric/shared/models/production/asset_content.dart';
@@ -17,17 +19,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:reveric/desktop/features/production/node_card.dart';
-import 'package:reveric/desktop/features/production/node_bar.dart';
-import 'package:reveric/desktop/features/editing/export_dialog.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/node_bar.dart';
+import 'package:reveric/shared/widgets/editing/export_dialog.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
-import 'package:reveric/desktop/features/production/history_region.dart';
-import 'package:reveric/desktop/features/production/edit_session.dart';
-import 'package:reveric/desktop/features/editing/canvas_shell.dart';
-import 'package:reveric/desktop/features/production/editing_node.dart';
+import 'package:reveric/shared/widgets/production/history_region.dart';
+import 'package:reveric/shared/widgets/production/edit_session.dart';
+import 'package:reveric/shared/widgets/editing/canvas_shell.dart';
+import 'package:reveric/shared/widgets/production/editing_node.dart';
 import 'package:reveric/shared/models/content_kind.dart';
-import 'package:reveric/desktop/features/production/input_preview.dart';
-import 'package:reveric/desktop/features/production/subject_picker.dart';
+import 'package:reveric/shared/widgets/production/input_preview.dart';
+import 'package:reveric/shared/widgets/production/subject_picker.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -35,7 +37,7 @@ import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/desktop/features/production/node_title.dart';
+import 'package:reveric/shared/widgets/production/node_title.dart';
 import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -61,6 +63,10 @@ Widget _wrap(Widget child, {TargetPlatform? platform}) => EasyLocalization(
       theme: RevericThemeData.reveric.toThemeData().copyWith(
         platform: platform,
       ),
+      builder: (context, child) => ProductionPlatformScope(
+        adapter: desktopProductionPlatform,
+        child: child!,
+      ),
       home: RevericTheme(
         data: RevericThemeData.reveric,
         child: Scaffold(body: child),
@@ -78,6 +84,81 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
+  });
+
+  testWidgets('desktop episode segments keep the source and locate actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    final main = app.AppDatabase.forTest(NativeDatabase.memory());
+    final screenplay = ScreenplayService(db);
+    try {
+      final created = await screenplay.createInitialStructure();
+      final screenplayId = (await db.screenplayDao.getRoot())!.id;
+      final scene = await screenplay.createScene(
+        screenplayId: screenplayId,
+        episodeId: created.episodeId,
+        title: 'Opening scene',
+      );
+      final shots = StoryboardService(db);
+      final shot = await shots.create(
+        scene,
+        values: {'title': 'Opening segment'},
+      );
+      final service = ProductionCanvasService(
+        shots,
+        MediaLibraryService(
+          main,
+          MediaService(FfmpegRunner()),
+          Directory.systemTemp,
+        ),
+        'work',
+      );
+      final node = await service.ensureShotNode(shot.id);
+      var sourceCalls = 0;
+      var locateCalls = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(main),
+            appSettingsDatabaseProvider.overrideWithValue(main),
+          ],
+          child: _wrap(
+            Center(
+              child: ProductionNodeBar(
+                service: service,
+                path: db.filePath,
+                node: node,
+                clip: shot,
+                segmentLabels: const {},
+                onPreview: null,
+                onSource: () => sourceCalls++,
+                onToSegments: () => locateCalls++,
+                onCopy: null,
+                onDelete: () {},
+                onOpenDirector: (_) {},
+                onSelectNode: (_) {},
+                onExport: (_) async {},
+              ),
+            ),
+            platform: TargetPlatform.macOS,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View source'));
+      await tester.tap(find.text('Locate in segments'));
+      expect((sourceCalls, locateCalls), (1, 1));
+      expect(tester.takeException(), isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await db.close();
+      await main.close();
+    }
   });
 
   testWidgets(

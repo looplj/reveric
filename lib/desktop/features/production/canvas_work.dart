@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/region.dart
 //   lib/desktop/features/production/canvas_work_header.dart
-//   lib/desktop/features/editing/canvas_shell.dart
+//   lib/shared/widgets/editing/canvas_shell.dart
 //   lib/shared/widgets/production/canvas_overlay.dart
 //   lib/desktop/widgets/ai/chat/panel.dart
 //   lib/shared/localization/locale_keys.dart
@@ -14,6 +14,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/desktop-window-frame.md
 //   .agents/rules/file-access.md
+import '../editing/platform.dart';
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,14 +38,14 @@ import '../../../shared/widgets/screenplay/director_shell.dart';
 import '../../pages/workspace_editor_page.dart';
 import '../../widgets/desktop_window_frame.dart';
 import '../../widgets/ai/chat/panel.dart';
-import '../../widgets/ai/chat/floating.dart';
-import '../editing/canvas_shell.dart';
+import '../../../shared/widgets/ai/chat/floating.dart';
+import '../../../shared/widgets/editing/canvas_shell.dart';
 import 'canvas_work_header.dart';
-import 'edit_session.dart';
-import 'history_region.dart';
+import '../../../shared/widgets/production/edit_session.dart';
+import '../../../shared/widgets/production/history_region.dart';
 import 'region.dart';
-import 'support.dart';
-import 'text_node.dart';
+import '../../../shared/widgets/production/support.dart';
+import '../../../shared/widgets/production/text_node.dart';
 
 class CanvasWorkPage extends HookConsumerWidget {
   const CanvasWorkPage({
@@ -288,6 +289,11 @@ class CanvasWorkPage extends HookConsumerWidget {
                                   );
                                 },
                                 child: CanvasEditingShell(
+                                  platform: const DesktopEditingPlatform(),
+                                  readCanvasService: (context) =>
+                                      ProductionHistoryScope.of(
+                                        context,
+                                      ).service,
                                   novel: novel,
                                   registerFlush: registerDirector,
                                   builder: (registerCanvas) =>

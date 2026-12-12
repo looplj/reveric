@@ -13,12 +13,9 @@ import 'package:super_clipboard/super_clipboard.dart' as clip;
 import '../../../shared/database/app_database.dart' show AssetRow;
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/logger/app_logger.dart';
-import '../../../shared/models/asset_purpose.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/services/production/canvas_history.dart';
-import '../../../shared/services/production/derived_placement.dart';
-import '../../../shared/services/production/ffmpeg_runner.dart';
-import '../../../shared/theme/theme.dart' show RevericSpacing;
+import '../../../shared/widgets/production/media_import.dart';
 
 final _log = AppLogger.forModule('ProductionCanvasImport');
 
@@ -30,7 +27,7 @@ const _imageFormats = {
 
 const _dropFileFormats = {..._imageFormats, clip.Formats.plainTextFile: '.txt'};
 
-class ProductionDropOrchestrator {
+class ProductionDropOrchestrator extends ProductionCanvasMediaImport {
   static final List<clip.DataFormat> formats = List.unmodifiable([
     clip.Formats.fileUri,
     ..._dropFileFormats.keys,
@@ -146,18 +143,6 @@ class ProductionDropOrchestrator {
     );
   }
 
-  Future<AssetRow> importMedia(
-    File file, {
-    required ProductionCanvasService service,
-    String? name,
-  }) => service.library.importFile(
-    file,
-    name: name ?? p.basename(file.path),
-    novelId: service.novelId,
-    purpose: AssetPurpose.production_upload,
-    cancellation: MediaCancellation(),
-  );
-
   Future<AssetRow?> pasteImage({
     required clip.DataReader reader,
     required ProductionCanvasService service,
@@ -221,43 +206,6 @@ class ProductionDropOrchestrator {
       _log.debug('Desktop staging directory removed');
     }
   }
-
-  Future<List<CanvasNode>> placeMedia({
-    required List<AssetRow> assets,
-    required ProductionCanvasService service,
-    required String canvasId,
-    required Offset? center,
-    required CanvasHistory history,
-  }) => withCanvasHistory(
-    history,
-    service.shots,
-    'importMedia',
-    const [],
-    () async {
-      final nodes = <CanvasNode>[];
-      final positions = <String, ({double x, double y})>{};
-      Offset? right;
-      for (final asset in assets) {
-        final node = await service.addMedia(canvasId, asset.id);
-        nodes.add(node);
-        if (center != null) {
-          final size = productionNodeSize(
-            node,
-            mediaType: asset.type,
-            aspect: productionMediaAspect(asset.content),
-          );
-          final position =
-              right ?? center - Offset(size.width / 2, size.height / 2);
-          positions[node.id] = (x: position.dx, y: position.dy);
-          right = position + Offset(size.width + RevericSpacing.x2l, 0);
-        }
-      }
-      if (positions.isNotEmpty) {
-        await service.moveNodes(canvasId, positions);
-      }
-      return nodes;
-    },
-  );
 
   Future<CanvasNode> _place(
     ProductionCanvasService service,

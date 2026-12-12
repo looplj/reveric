@@ -1,6 +1,6 @@
 // 职责: 验证原声分离按钮的锁定、内容类型、持久化与单步撤销，文字锚点九宫格的定位提交，以及倍速滑块的提交。
 // 关联文件:
-//   lib/desktop/features/editing/inspector.dart
+//   lib/shared/widgets/editing/inspector.dart
 //   lib/shared/services/editing/session.dart
 //   lib/shared/services/editing/commands.dart
 //   lib/shared/localization/locale_keys.dart
@@ -13,8 +13,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:reveric/desktop/features/editing/controller.dart';
-import 'package:reveric/desktop/features/editing/inspector.dart';
+import 'package:reveric/shared/widgets/editing/controller.dart';
+import 'package:reveric/shared/widgets/editing/inspector.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';

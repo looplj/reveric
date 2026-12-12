@@ -1,6 +1,6 @@
 // 职责: 验证导演台识图弹窗的来源筛选、选图与插入／覆盖选择结果。
 // 关联文件:
-//   lib/desktop/features/production/scene_recognition.dart
+//   lib/shared/widgets/production/scene_recognition.dart
 //   lib/shared/services/production/canvas_service.dart
 import 'dart:io';
 import 'package:reveric/shared/models/asset_purpose.dart';
@@ -9,7 +9,7 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/scene_recognition.dart';
+import 'package:reveric/shared/widgets/production/scene_recognition.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';

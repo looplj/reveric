@@ -1,10 +1,11 @@
 // 职责: 验证 GalleryEditingHost 只读剪辑宿主的隔离访问、只读界面裁剪、写操作拦截与画廊节点打开入口。
 // 关联文件:
-//   lib/desktop/features/editing/host.dart
-//   lib/desktop/features/editing/region.dart
+//   lib/shared/widgets/editing/host.dart
+//   lib/shared/widgets/editing/region.dart
 //   lib/desktop/features/canvas_gallery/detail_panel.dart
 //   lib/shared/services/editing/session.dart
 
+import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -15,10 +16,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/features/canvas_gallery/detail_panel.dart';
-import 'package:reveric/desktop/features/editing/canvas_shell.dart';
-import 'package:reveric/desktop/features/editing/host.dart';
-import 'package:reveric/desktop/features/editing/region.dart';
-import 'package:reveric/desktop/features/editing/timeline.dart';
+import 'package:reveric/shared/widgets/editing/canvas_shell.dart';
+import 'package:reveric/shared/widgets/editing/host.dart';
+import 'package:reveric/shared/widgets/editing/region.dart';
+import 'package:reveric/shared/widgets/editing/timeline.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -103,6 +104,7 @@ void main() {
 
       final host = GalleryEditingHost(
         canvasService,
+        platform: const DesktopEditingPlatform(),
         projects: _NoVerifyEditingService(
           db,
           library,
@@ -249,6 +251,7 @@ void main() {
       );
       final host = GalleryEditingHost(
         canvasService,
+        platform: const DesktopEditingPlatform(),
         projects: _NoVerifyEditingService(db, library),
       );
       try {

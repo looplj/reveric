@@ -1,6 +1,6 @@
 // 职责: 画布调色板测试 — 边色在所有主题下可辨且达对比度下限、便签正文可读、纸色 key 解析
 // 关联文件:
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/theme/reveric_colors.dart
 //   lib/shared/database/novel_content_database.dart
 // 遵循的 Rules:
@@ -9,7 +9,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/canvas/canvas_palette.dart';
+import 'package:reveric/shared/widgets/canvas/canvas_palette.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/theme/theme.dart';
 

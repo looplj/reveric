@@ -1,7 +1,7 @@
 // 职责: 剧本场次板 — 把当前集场次铺成一条 flow 画布时间轴，可平移缩放、禁拖拽
 // 关联文件:
 //   lib/desktop/features/screenplay/scenes.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/widgets/app_background.dart
 //   lib/shared/theme/theme.dart
 //   lib/third/flow/vyuh_node_flow.dart
@@ -18,7 +18,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../third/flow/vyuh_node_flow.dart' as flow;
-import '../canvas/canvas_palette.dart';
+import '../../../shared/widgets/canvas/canvas_palette.dart';
 
 /// 场次板上的一张卡。
 ///

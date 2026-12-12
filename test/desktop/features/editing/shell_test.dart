@@ -1,9 +1,10 @@
 // 职责: 验证制作画布按节点切换独立剪辑工程并导入采用素材。
 // 关联文件:
-//   lib/desktop/features/editing/canvas_shell.dart
+//   lib/shared/widgets/editing/canvas_shell.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
+import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -12,10 +13,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/editing/canvas_shell.dart';
-import 'package:reveric/desktop/features/editing/region.dart';
-import 'package:reveric/desktop/features/editing/timeline.dart';
-import 'package:reveric/desktop/features/production/history_region.dart';
+import 'package:reveric/shared/widgets/editing/canvas_shell.dart';
+import 'package:reveric/shared/widgets/editing/region.dart';
+import 'package:reveric/shared/widgets/editing/timeline.dart';
+import 'package:reveric/shared/widgets/production/history_region.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
@@ -157,6 +158,9 @@ void main() {
                           canvas: canvas,
                           history: history,
                           child: CanvasEditingShell(
+                            platform: const DesktopEditingPlatform(),
+                            readCanvasService: (context) =>
+                                ProductionHistoryScope.of(context).service,
                             novel: novel,
                             episodeId: episodeId.isEmpty ? null : episodeId,
                             registerFlush: (value) => flush = value,

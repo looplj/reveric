@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/production/region.dart
 //   lib/desktop/widgets/sidebar/rail.dart
-//   lib/desktop/features/editing/region.dart
+//   lib/shared/widgets/editing/region.dart
 //   lib/shared/widgets/screenplay/director_workspace.dart
 //   lib/desktop/widgets/workspace/novel_workspace_panel.dart
 // 遵循的 Rules:

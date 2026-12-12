@@ -1,11 +1,12 @@
 // 职责: 验证采用片段导入不会覆盖并发编辑、离页状态或现有轨道配置。
 // 关联文件:
-//   lib/desktop/features/editing/region.dart
-//   lib/desktop/features/editing/controller.dart
+//   lib/shared/widgets/editing/region.dart
+//   lib/shared/widgets/editing/controller.dart
 //   lib/shared/services/editing/service.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
+import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:drift/native.dart';
@@ -14,8 +15,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/editing/region.dart';
-import 'package:reveric/desktop/features/editing/timeline.dart';
+import 'package:reveric/shared/widgets/editing/region.dart';
+import 'package:reveric/shared/widgets/editing/timeline.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -103,6 +104,7 @@ void main() {
                 data: RevericThemeData.reveric,
                 child: Scaffold(
                   body: EditingRegion(
+                    platform: const DesktopEditingPlatform(),
                     novelId: 'work',
                     identity: (path: 'test', episodeId: 'episode'),
                     editingId: 'editing',

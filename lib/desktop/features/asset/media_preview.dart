@@ -1,7 +1,7 @@
 // 职责: 预览单个媒体资产，支持复制图片和当前视频帧，并管理播放生命周期。
 // 关联文件:
 //   lib/desktop/features/asset/media_region.dart
-//   lib/desktop/features/asset/playback_controls.dart
+//   lib/shared/widgets/production/playback_controls.dart
 //   lib/shared/providers/production_media.dart
 //   lib/shared/utils/image_clipboard.dart
 //   lib/shared/components/dialog_feedback.dart
@@ -22,7 +22,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'package:cross_file/cross_file.dart';
+import '../../../shared/widgets/production/platform_adapter.dart'
+    show AddVideoFrameToChat;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -44,13 +45,13 @@ import '../../../shared/services/ai/chat_attachments.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/image_clipboard.dart';
-import 'playback_controls.dart';
+import '../../../shared/widgets/production/playback_controls.dart';
+
+export '../../../shared/widgets/production/platform_adapter.dart'
+    show AddVideoFrameToChat;
 
 final _log = AppLogger.forModule('MediaPreview');
 const _seekStep = Duration(seconds: 5);
-
-typedef AddVideoFrameToChat =
-    Future<void> Function(String caption, XFile image);
 
 enum _PreviewAction { copyImage, copyFrame, attachFrame }
 

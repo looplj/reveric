@@ -1,7 +1,7 @@
 // 职责: 验证「整理画布」的落点：按连线从左到右分列，场次和分组整体移动，无连线的排在下方，选区只动选中的单位。
 // 关联文件:
 //   lib/shared/services/production/tidy_layout.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';

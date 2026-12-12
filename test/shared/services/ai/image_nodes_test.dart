@@ -4,7 +4,7 @@
 //   lib/shared/services/production/grid_orchestrator.dart
 //   lib/shared/services/production/view_derive_orchestrator.dart
 //   lib/shared/services/production/derived_placement.dart
-//   lib/desktop/features/production/grid/group_bar.dart
+//   lib/shared/widgets/production/grid/group_bar.dart
 import 'dart:async';
 import 'dart:io';
 import 'package:reveric/shared/services/production/derived_placement.dart';
@@ -14,7 +14,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:reveric/desktop/features/production/grid/group_bar.dart';
+import 'package:reveric/shared/widgets/production/grid/group_bar.dart';
 import 'package:reveric/shared/agent/tool_approval.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';

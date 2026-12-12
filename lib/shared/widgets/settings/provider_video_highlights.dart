@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/models/video/channels.dart
 //   lib/shared/widgets/settings/provider_video_models.dart
-//   lib/desktop/features/production/composer.dart
+//   lib/shared/widgets/production/composer.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/provider.json
 //   assets/translations/zh-CN/provider.json

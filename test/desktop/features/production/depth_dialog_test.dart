@@ -1,6 +1,6 @@
 // 职责: 验证深度下载确认、就绪直启、完成自动关闭与后台任务查看不会重复执行。
 // 关联文件:
-//   lib/desktop/features/production/depth_dialog.dart
+//   lib/shared/widgets/production/depth_dialog.dart
 //   lib/shared/services/depth/task_controller.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -15,7 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:reveric/desktop/features/production/depth_dialog.dart';
+import 'package:reveric/shared/widgets/production/depth_dialog.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_dialog.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';

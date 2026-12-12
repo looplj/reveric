@@ -2,7 +2,7 @@
 //       连线样式选择，以及不依赖 widget 树、直接走 vyuh_node_flow 同一条管线算出的路径段。
 // 关联文件:
 //   lib/desktop/features/canvas/widgets/canvas_flow_adapter.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/services/canvas_export/svg.dart
 //   lib/shared/components/waypoint_connection_style.dart
 

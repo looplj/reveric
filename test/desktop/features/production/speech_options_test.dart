@@ -1,15 +1,15 @@
 // 职责: 验证预设与自定义音色写入同一保存字段，演绎说明与台词保持分离。
 // 关联文件:
-//   lib/desktop/features/production/speech_options.dart
-//   lib/desktop/features/storyboard/edit_form.dart
+//   lib/shared/widgets/production/speech_options.dart
+//   lib/shared/widgets/screenplay/storyboard_edit_form.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/desktop/features/production/speech_options.dart';
-import 'package:reveric/desktop/features/storyboard/edit_form.dart';
+import 'package:reveric/shared/widgets/production/speech_options.dart';
+import 'package:reveric/shared/widgets/screenplay/storyboard_edit_form.dart';
 import 'package:reveric/shared/form/form.dart';
 import 'package:reveric/shared/models/audio/speech.dart';
 import '../../director/harness.dart';

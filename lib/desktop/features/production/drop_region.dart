@@ -1,8 +1,8 @@
 // 职责: 为制作画布提供原生拖放入口、拖入反馈和素材导入进度。
 // 关联文件:
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 //   lib/desktop/features/production/drop_orchestrator.dart
-//   lib/desktop/features/production/support.dart
+//   lib/shared/widgets/production/support.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -16,8 +16,8 @@ import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../third/flow/vyuh_node_flow.dart' as flow;
 import 'drop_orchestrator.dart';
-import 'history_region.dart';
-import 'support.dart';
+import '../../../shared/widgets/production/history_region.dart';
+import '../../../shared/widgets/production/support.dart';
 
 class ProductionDropRegion extends StatefulWidget {
   const ProductionDropRegion({

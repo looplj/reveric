@@ -15,6 +15,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
+import 'desktop/features/production/platform.dart';
+import 'shared/widgets/production/platform_adapter.dart';
 import 'shared/providers/plugin_providers.dart';
 import 'shared/providers/mcp_providers.dart';
 import 'shared/providers/mcp_server_providers.dart';
@@ -675,7 +677,13 @@ class MyApp extends ConsumerWidget {
                   },
                   child: Stack(
                     children: [
-                      ?child,
+                      if (child != null)
+                        _isDesktopPlatform
+                            ? ProductionPlatformScope(
+                                adapter: desktopProductionPlatform,
+                                child: child,
+                              )
+                            : child,
                       const AppLifecycleWatcher(),
                       SettingsNavigationHost(
                         navigatorKey: SystemTrayService().navigatorKey,

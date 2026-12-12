@@ -1,7 +1,7 @@
 // 职责: 画布节点卡片黄金图 — 用真实字体渲染引用型/便签型节点，人工目检截断与对齐
 // 关联文件:
 //   lib/desktop/features/canvas/widgets/canvas_node_widget.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/database/novel_content_database.dart
 
 import 'dart:io';

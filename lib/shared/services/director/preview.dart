@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/director/file_output.dart
 //   lib/shared/services/director/storage.dart
-//   lib/desktop/features/production/node_card.dart
+//   lib/shared/widgets/production/node_card.dart
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 //   .agents/rules/error-handling.md

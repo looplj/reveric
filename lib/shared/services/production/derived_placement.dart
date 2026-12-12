@@ -1,6 +1,6 @@
 // 职责: 共用制作派生产物的落点和让位算法，为交互坐标与持久画布提供一致布局。
 // 关联文件:
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/board.dart
 //   lib/shared/services/production/grid_orchestrator.dart
 //   lib/shared/models/production/group_layout.dart
 //   lib/shared/services/production/canvas_service.dart

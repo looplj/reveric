@@ -1,8 +1,8 @@
 // 职责: 通过真实节点工具栏验证进入、关闭切分及点击创建后选中新分组。
 // 关联文件:
-//   lib/desktop/features/production/node_bar.dart
-//   lib/desktop/features/production/grid/split_bar.dart
-//   lib/desktop/features/production/board.dart
+//   lib/shared/widgets/production/node_bar.dart
+//   lib/shared/widgets/production/grid/split_bar.dart
+//   lib/shared/widgets/production/board.dart
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,10 +10,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:reveric/desktop/features/production/board.dart';
-import 'package:reveric/desktop/features/production/node_bar.dart';
-import 'package:reveric/desktop/features/production/grid/session.dart';
-import 'package:reveric/desktop/features/production/grid/split_bar.dart';
+import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/node_bar.dart';
+import 'package:reveric/shared/widgets/production/grid/session.dart';
+import 'package:reveric/shared/widgets/production/grid/split_bar.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';

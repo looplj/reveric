@@ -7,7 +7,7 @@
 //   lib/desktop/features/canvas/widgets/canvas_edge_flow_highlight.dart
 //   lib/desktop/features/canvas/widgets/canvas_ai_focus_layer.dart
 //   lib/desktop/features/canvas/canvas_ai_director.dart
-//   lib/desktop/features/canvas/canvas_palette.dart
+//   lib/shared/widgets/canvas/canvas_palette.dart
 //   lib/shared/services/canvas_service.dart
 //   lib/shared/providers/canvas_providers.dart
 //   lib/shared/widgets/app_background.dart
@@ -38,7 +38,7 @@ import '../../../../shared/theme/theme.dart';
 import '../../../../shared/widgets/app_background.dart';
 import '../../../../third/flow/vyuh_node_flow.dart' as flow;
 import '../canvas_ai_director.dart';
-import '../canvas_palette.dart';
+import '../../../../shared/widgets/canvas/canvas_palette.dart';
 import '../edit_session.dart';
 import '../layout_menu.dart';
 import 'canvas_ai_focus_layer.dart';
@@ -48,8 +48,8 @@ import 'canvas_edge_flow_highlight.dart';
 import 'canvas_edge_grow_effect.dart';
 import 'canvas_flow_adapter.dart';
 import 'canvas_node_widget.dart';
-import 'floating_cluster.dart';
-import 'zoom_control.dart';
+import '../../../../shared/widgets/canvas/floating_cluster.dart';
+import '../../../../shared/widgets/canvas/zoom_control.dart';
 
 /// 画布工作区：DB 是唯一真相源，flow Controller 是 UI 状态。
 ///

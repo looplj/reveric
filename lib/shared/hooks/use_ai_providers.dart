@@ -1,9 +1,9 @@
 // 职责: 订阅供应商配置，让制作输入框在设置变更后保留草稿并更新模型候选。
 // 关联文件:
 //   lib/shared/database/daos/ai_provider_dao.dart
-//   lib/desktop/features/production/audio_composer.dart
-//   lib/desktop/features/production/image_composer.dart
-//   lib/desktop/features/production/composer.dart
+//   lib/shared/widgets/production/audio_composer.dart
+//   lib/shared/widgets/production/image_composer.dart
+//   lib/shared/widgets/production/composer.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import 'package:flutter/widgets.dart';
