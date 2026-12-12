@@ -8,6 +8,7 @@
 import 'package:reveric/shared/models/generation/task.dart';
 import 'package:drift/drift.dart';
 import '../../database/app_database.dart' as app;
+import '../../database/daos/generation_task_dao.dart';
 import '../../database/novel_content_database.dart';
 import '../../logger/app_logger.dart';
 import '../storyboard/service.dart';
@@ -115,6 +116,34 @@ class ProductionResultService {
       await release?.call(service);
     }
   }
+
+  static bool canStopVideoWait(app.GenerationTask task) =>
+      handles(task.sourceType) &&
+      task.kind == GenerationKind.video &&
+      task.status == GenerationTaskStatus.running &&
+      task.providerTaskId != null &&
+      GenerationTaskDao.canRequestCancellation(task);
+
+  /// 断网时可能没有下一次轮询。立即释放节点，并通知正在查询的客户端停止。
+  Future<bool> stopVideoWait(String taskId) => database.transaction(() async {
+    final tasks = database.generationTaskDao;
+    final task = await tasks.getById(taskId);
+    if (task == null || !canStopVideoWait(task)) {
+      return false;
+    }
+    return tasks.transition(
+      taskId,
+      {GenerationTaskStatus.running},
+      app.GenerationTasksCompanion(
+        status: const Value(GenerationTaskStatus.action_required),
+        cancelRequestedAt: Value(DateTime.now()),
+        nextPollAt: const Value(null),
+        errorCode: const Value('local_wait_cancelled'),
+        errorMessage: const Value(null),
+        errorDetail: const Value(null),
+      ),
+    );
+  });
 
   /// Uses the same source transaction as automatic adoption, so a completed
   /// adoption and a cancellation request have one observable order.

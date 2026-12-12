@@ -43,6 +43,7 @@ import '../../../shared/providers/purefox_media_providers.dart';
 import '../../../shared/providers/video_tasks.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/services/production/generate_orchestrator.dart';
+import '../../../shared/services/production/result_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../canvas/widgets/glass.dart';
 import 'storage_dialog.dart';
@@ -290,8 +291,12 @@ class _ComposerForm extends HookConsumerWidget {
         ),
         [service, node.id, node.clipId],
       ),
+      preserveState: false,
     );
-    final sourceBusy = tasks.data?.any(GenerationTaskDao.blocksSource) ?? false;
+    final active = tasks.data
+        ?.where(GenerationTaskDao.blocksSource)
+        .firstOrNull;
+    final sourceBusy = active != null;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final overlay = ref.watch(workingOverlayServiceProvider(path));
@@ -1076,6 +1081,13 @@ class _ComposerForm extends HookConsumerWidget {
                         draft: draft,
                         repeat: tasks.data?.isNotEmpty ?? false,
                         onGenerate: () => generate(draft: draft),
+                        onStopWaiting:
+                            active != null &&
+                                ProductionResultService.canStopVideoWait(active)
+                            ? () => ref
+                                  .read(productionResultServiceProvider)
+                                  .stopVideoWait(active.id)
+                            : null,
                       );
                     },
                   ),

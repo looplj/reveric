@@ -349,6 +349,57 @@ void main() {
   );
 
   test(
+    'stop waiting frees the clip before a pending query returns and survives restart',
+    () async {
+      final entered = Completer<void>();
+      final pending = Completer<http.Response>();
+      final service = make(
+        respond: (r) async {
+          if (r.method == 'POST') {
+            return http.Response('{"id":"original"}', 200);
+          }
+          entered.complete();
+          return pending.future;
+        },
+      );
+      final id = await service.create(
+        providerId: provider.id,
+        novelId: 'work',
+        sourceType: 'production_clip',
+        sourceId: 'clip',
+        request: request,
+      );
+      final results = ProductionResultService(db, (_) async => null);
+      await service.submit(id);
+      final polling = service.refresh(id);
+      await entered.future;
+      try {
+        expect(await results.stopVideoWait(id), isTrue);
+        final stopped = (await service.getTask(id))!;
+        expect(GenerationTaskDao.blocksSource(stopped), isFalse);
+        expect(stopped.cancelRequestedAt, isNotNull);
+        expect(stopped.nextPollAt, isNull);
+      } finally {
+        pending.complete(http.Response('{"status":"running"}', 200));
+        await polling;
+      }
+      service.dispose();
+      final restarted = make();
+      await restarted.start();
+      final stopped = (await restarted.getTask(id))!;
+      expect(stopped.status, GenerationTaskStatus.action_required);
+      expect(stopped.errorCode, 'local_wait_cancelled');
+      expect(stopped.providerTaskId, 'original');
+      expect(queries, 1);
+      await restarted.resumeAfterConfigurationFixed(id);
+      final completed = (await restarted.getTask(id))!;
+      expect(completed.status, GenerationTaskStatus.completed);
+      expect(completed.cancelRequestedAt, isNull);
+      expect(posts, 1);
+    },
+  );
+
+  test(
     'video download rejects cancellation and still registers its result',
     () async {
       final entered = Completer<void>();
@@ -374,6 +425,8 @@ void main() {
           (await service.getTask(id))!.status,
           GenerationTaskStatus.saving,
         );
+        final results = ProductionResultService(db, (_) async => null);
+        expect(await results.stopVideoWait(id), isFalse);
         expect(await db.generationTaskDao.requestCancellation(id), isFalse);
         expect((await service.getTask(id))!.cancelRequestedAt, isNull);
       } finally {

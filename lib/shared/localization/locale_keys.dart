@@ -577,6 +577,13 @@ abstract final class LocaleKeys {
   static const productionFreeVideo = 'screenplay.production.freeVideo';
   static const productionAddInput = 'screenplay.production.addInput';
   static const productionGenerateBusy = 'screenplay.production.generateBusy';
+  static const productionStopWaiting = 'screenplay.production.stopWaiting';
+  static const productionStopWaitingTitle =
+      'screenplay.production.stopWaitingTitle';
+  static const productionStopWaitingMessage =
+      'screenplay.production.stopWaitingMessage';
+  static const productionKeepWaiting = 'screenplay.production.keepWaiting';
+  static const productionWaitEnded = 'screenplay.production.waitEnded';
   static const productionGenerateChecking =
       'screenplay.production.generateChecking';
   static const productionGenerateModelRequired =

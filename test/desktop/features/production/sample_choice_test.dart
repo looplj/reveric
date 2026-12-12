@@ -104,6 +104,42 @@ void main() {
     },
   );
 
+  testWidgets('the send button only stops waiting after confirmation', (
+    tester,
+  ) async {
+    var stops = 0;
+    await tester.pumpWidget(
+      directorTestApp(
+        Center(
+          child: ProductionGenerateButton(
+            onGenerate: () => fail('Unexpected generation'),
+            blocked: 'Busy',
+            draft: false,
+            repeat: true,
+            onStopWaiting: () async {
+              stops++;
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Stop waiting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stop waiting for this video?'), findsOneWidget);
+    await tester.tap(find.text('Keep waiting'));
+    await tester.pumpAndSettle();
+    expect(stops, 0);
+    await tester.tap(find.byTooltip('Stop waiting'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop waiting'));
+    await tester.pumpAndSettle();
+    expect(stops, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('send button names the sample and explains blocked reasons', (
     tester,
   ) async {
