@@ -1,0 +1,175 @@
+<!doctype html>
+<!-- @dsCard group="UI Kit — Mobile App" name="Assistant-first Studio · Mobile" subtitle="全局助理 · 多话题 · 跨作品编辑与制片" viewport="412x880" -->
+<html lang="zh-CN">
+  <head>
+    <base href="../desktop/" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reveric — Assistant-first Studio（移动端原型）</title>
+    <link rel="icon" href="data:," />
+    <script src="../theme.js"></script>
+    <link rel="stylesheet" href="colors_and_type.css" />
+    <link rel="stylesheet" href="kit.css" />
+    <link rel="stylesheet" href="chat_studio.css" />
+    <style>
+      .stage {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px 16px;
+        background: radial-gradient(
+          120% 120% at 50% 0%,
+          color-mix(in srgb, var(--surface-dim) 96%, var(--shadow-base)) 0%,
+          color-mix(in srgb, var(--surface-dim) 85%, var(--shadow-base)) 100%
+        );
+      }
+      .device {
+        position: relative;
+        width: 390px;
+        height: 844px;
+        flex: 0 0 auto;
+        background: var(--canvas);
+        border-radius: 54px;
+        box-shadow:
+          0 0 0 12px #16191f,
+          0 0 0 14px #262a33,
+          0 30px 70px color-mix(in srgb, var(--shadow-base) 40%, transparent);
+        overflow: hidden;
+      }
+      .notch {
+        position: absolute;
+        top: 11px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 120px;
+        height: 34px;
+        background: #0f1217;
+        border-radius: 20px;
+        z-index: 60;
+      }
+      .statusbar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 54px;
+        z-index: 55;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 30px 0;
+        pointer-events: none;
+        color: var(--text-primary);
+      }
+      .statusbar .clock {
+        font-weight: 600;
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+      }
+      .statusbar .sb-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .screen {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--canvas);
+      }
+      .viewport {
+        flex: 1;
+        overflow-y: auto;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+      }
+      .viewport::-webkit-scrollbar {
+        width: 0;
+        display: none;
+      }
+
+      @media (max-width: 440px) {
+        .stage {
+          padding: 0;
+          background: var(--canvas);
+        }
+        .device {
+          width: 100vw;
+          height: 100vh;
+          height: 100dvh;
+          border-radius: 0;
+          box-shadow: none;
+        }
+        .notch {
+          display: none;
+        }
+        .statusbar {
+          height: env(safe-area-inset-top, 44px);
+          min-height: 44px;
+          padding-top: 0;
+          align-items: flex-end;
+          padding-bottom: 6px;
+        }
+      }
+
+      .sb-right {
+        display: flex;
+        gap: 6px;
+      }
+      .device .studio {
+        height: 100%;
+        padding-top: 50px;
+      }
+      @media (max-width: 520px), (max-height: 720px) {
+        .stage {
+          padding: 0;
+        }
+        .device {
+          width: 100vw;
+          height: 100dvh;
+          border-radius: 0;
+          box-shadow: none;
+        }
+        .notch {
+          display: none;
+        }
+      }
+      @media (orientation: landscape) and (max-height: 520px) {
+        .statusbar {
+          display: none;
+        }
+        .device .studio {
+          padding-top: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script
+      src="https://unpkg.com/react@18.3.1/umd/react.development.js"
+      integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"
+      integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"
+      integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y"
+      crossorigin="anonymous"
+    ></script>
+
+    <script type="text/babel" src="Icon.jsx"></script>
+    <script type="text/babel" src="Avatar.jsx"></script>
+    <script type="text/babel" src="../mobile/m_kit.jsx"></script>
+    <script type="text/babel" src="canvas/board.jsx"></script>
+    <script type="text/babel" src="chat_studio.jsx"></script>
+    <script type="text/babel" src="../mobile/m_chat_studio.jsx"></script>
+  </body>
+</html>
