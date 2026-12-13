@@ -19,6 +19,7 @@ import '../../models/ai_chat_models.dart';
 import '../../models/agent_rule.dart';
 import '../../models/ai_provider.dart';
 import '../../models/ai_session_mode.dart';
+import '../../models/work_ref.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/prompt_template_provider.dart';
@@ -483,8 +484,9 @@ Future<HeadlessRunResult> startHeadlessRun(
   }
 
   // 2. 校验 novel + content database
-  final appDb = container.read(appDatabaseProvider);
-  final novel = await appDb.novelDao.get(novelId);
+  final novel = await container
+      .read(novelQueriesProvider(localSource))
+      .getWork(localWorkRef(novelId));
   final databasePath = novel?.contentDatabasePath;
   if (novel == null || databasePath == null || databasePath.isEmpty) {
     _log.error(

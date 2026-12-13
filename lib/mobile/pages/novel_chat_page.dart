@@ -2876,7 +2876,9 @@ Future<void> _openWorkspaceResource(
         return;
       }
       // 用稳定主键 novelId 一次性直查，避免 StreamProvider.future 冷读未完成导致静默不跳转。
-      final novel = await ref.read(appDatabaseProvider).novelDao.get(novelId);
+      final novel = await ref
+          .read(novelQueriesProvider(localSource))
+          .getWork(localWorkRef(novelId));
       if (novel == null) {
         return;
       }

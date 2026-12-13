@@ -21,6 +21,9 @@ import 'package:reveric/shared/models/asset_purpose.dart';
 import 'platform_adapter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../models/work_ref.dart';
+import '../../providers/novel_providers.dart';
 import '../../models/production/builtin_voices.dart';
 import '../../components/reveric_button.dart';
 import 'panel.dart';
@@ -53,7 +56,7 @@ const _mediaExtensions = {
   'audio': ['mp3', 'wav', 'm4a'],
 };
 
-class ProductionAssetPicker extends HookWidget {
+class ProductionAssetPicker extends HookConsumerWidget {
   const ProductionAssetPicker({
     super.key,
     required this.service,
@@ -73,7 +76,7 @@ class ProductionAssetPicker extends HookWidget {
   static const double _cardHeight = 164;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final showSources = addToCanvas != null;
@@ -99,12 +102,9 @@ class ProductionAssetPicker extends HookWidget {
         [database, service.novelId, showSources, types.join('|')],
       ),
     );
-    final works = useStream(
-      useMemoized(() => showSources ? database.novelDao.watchAll() : null, [
-        database,
-        showSources,
-      ]),
-    );
+    final works = showSources
+        ? ref.watch(novelsProvider(localSource))
+        : const AsyncData(<Novel>[]);
     final rows = assets.data ?? const <AssetRow>[];
     final visible = rows
         .where(
@@ -120,7 +120,7 @@ class ProductionAssetPicker extends HookWidget {
           }
         : const <String?>{};
     final otherWorks = [
-      for (final work in works.data ?? const <Novel>[])
+      for (final work in works.value ?? const <Novel>[])
         if (work.id != service.novelId && owners.contains(work.id)) work,
     ];
     final loadFailed = assets.hasError || works.hasError;
@@ -275,7 +275,7 @@ class ProductionAssetPicker extends HookWidget {
     final touch = ProductionPlatformAdapter.maybeOf(context)?.touch == true;
     final grid = loadFailed
         ? Center(child: Text(context.t(LocaleKeys.productionAssetLoadFailed)))
-        : !assets.hasData || (showSources && !works.hasData)
+        : !assets.hasData || (showSources && !works.hasValue)
         ? const Center(child: CircularProgressIndicator())
         : visible.isEmpty
         ? Center(

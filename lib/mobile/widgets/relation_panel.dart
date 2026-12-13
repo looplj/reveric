@@ -186,7 +186,9 @@ Future<void> _openEvidence(
   String kind,
   String id,
 ) async {
-  final novel = await ref.read(appDatabaseProvider).novelDao.get(novelId);
+  final novel = await ref
+      .read(novelQueriesProvider(localSource))
+      .getWork(localWorkRef(novelId));
   if (!context.mounted) {
     return;
   }

@@ -12,7 +12,11 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image/image.dart' as img;
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/shared/widgets/production/support.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -75,25 +79,32 @@ void main() {
     late Completer<AssetRow> initialAttempt;
     final placements = <AssetRow>[];
     await tester.pumpWidget(
-      directorTestApp(
-        Builder(
-          builder: (context) {
-            return TextButton(
-              onPressed: () => pickProductionAsset(
-                context,
-                service,
-                types: const {'image'},
-                addToCanvas: (asset) async {
-                  placements.add(asset);
-                  if (placements.length == 1) {
-                    initialAttempt.complete(asset);
-                    throw StateError('Canvas write failed');
-                  }
-                },
-              ),
-              child: const Text('Open picker'),
-            );
-          },
+      ProviderScope(
+        overrides: [
+          novelQueriesProvider(
+            localSource,
+          ).overrideWithValue(LocalNovelQueries(app)),
+        ],
+        child: directorTestApp(
+          Builder(
+            builder: (context) {
+              return TextButton(
+                onPressed: () => pickProductionAsset(
+                  context,
+                  service,
+                  types: const {'image'},
+                  addToCanvas: (asset) async {
+                    placements.add(asset);
+                    if (placements.length == 1) {
+                      initialAttempt.complete(asset);
+                      throw StateError('Canvas write failed');
+                    }
+                  },
+                ),
+                child: const Text('Open picker'),
+              );
+            },
+          ),
         ),
       ),
     );

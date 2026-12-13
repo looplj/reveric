@@ -9,7 +9,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:reveric/shared/providers/remote_bridge_providers.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 
@@ -19,7 +21,14 @@ void main() {
   test('list_novels excludes quick-start drafts', () async {
     final database = AppDatabase.forTest(NativeDatabase.memory());
     final container = ProviderContainer(
-      overrides: [appDatabaseProvider.overrideWithValue(database)],
+      overrides: [
+        novelQueriesProvider(
+          localSource,
+        ).overrideWithValue(LocalNovelQueries(database)),
+        appDatabaseProvider.overrideWith(
+          (ref) => throw StateError('unexpected local read'),
+        ),
+      ],
     );
     addTearDown(() async {
       container.dispose();

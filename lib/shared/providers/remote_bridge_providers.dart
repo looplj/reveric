@@ -452,10 +452,10 @@ List<String> _recentAssistantTexts(List<AiMessage> messages) {
 /// 为 Assistant 的 `list_novels` 工具提供书架可见作品。
 final assistantNovelListCallbackProvider =
     Provider<Future<List<Map<String, dynamic>>> Function()>((ref) {
-      final database = ref.watch(appDatabaseProvider);
+      final queries = ref.watch(novelQueriesProvider(localSource));
       return () async {
         try {
-          final novels = await database.novelDao.watchAll().first;
+          final novels = await queries.watchWorks(localSource).first;
           return novels.shelfVisible
               .map(
                 (novel) => <String, dynamic>{
@@ -591,8 +591,9 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
 
   Future<Map<String, dynamic>> listChapters(String novelId) async {
     try {
-      final db = ref.read(appDatabaseProvider);
-      final novel = await db.novelDao.get(novelId);
+      final novel = await ref
+          .read(novelQueriesProvider(localSource))
+          .getWork(localWorkRef(novelId));
       if (novel == null) {
         return {'ok': false, 'error': 'novel not found: $novelId'};
       }
@@ -838,7 +839,9 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
         return {'ok': false, 'error': 'job session not found in database'};
       }
       final novelId = sessionRow.novelId;
-      final novel = await appDb.novelDao.get(novelId);
+      final novel = await container
+          .read(novelQueriesProvider(localSource))
+          .getWork(localWorkRef(novelId));
       final databasePath = novel?.contentDatabasePath;
       if (novel == null || databasePath == null || databasePath.isEmpty) {
         return {
