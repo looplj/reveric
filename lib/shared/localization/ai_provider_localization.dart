@@ -61,6 +61,7 @@ String localizedProviderTypeDescription(
   AiProviderType type,
 ) {
   final key = switch (type) {
+    AiProviderType.comfyui => LocaleKeys.providerComfyDescription,
     AiProviderType.openai => LocaleKeys.providerDescriptionOpenai,
     AiProviderType.codex => LocaleKeys.providerDescriptionCodex,
     AiProviderType.openai_compatible =>

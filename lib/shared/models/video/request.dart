@@ -4,6 +4,7 @@
 //   lib/shared/services/ai/video/client.dart
 
 enum VideoProtocol {
+  comfyui,
   ark_video,
   minimax_video_v2,
   wan_video,

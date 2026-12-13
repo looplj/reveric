@@ -298,7 +298,7 @@ class ReferenceStorageService {
       }
       inputs = pending;
     }
-    if (provider != null && await _hasUpload(provider)) {
+    if (provider != null && (provider.isComfy || await _hasUpload(provider))) {
       return true;
     }
     if (await _storageTarget() != null) {
@@ -368,7 +368,7 @@ class ReferenceStorageService {
     return result;
   }
 
-  /// 按输入顺序准备视频参考；认证、渠道上传、对象存储、内联只选择一次。
+  /// 按输入顺序准备视频参考。ComfyUI 用文件句柄直接上传到当前实例，跳过对象存储和内联限制。
   Future<List<Map<String, dynamic>>> prepareVideos(
     List<(VideoInput, File, VideoMediaInfo)> inputs, {
     required AiProvider provider,
@@ -403,7 +403,7 @@ class ReferenceStorageService {
     }
     final pending = certified.length != inputs.length;
     final channel = pending && await _hasUpload(provider);
-    final target = pending && !channel
+    final target = pending && !channel && !provider.isComfy
         ? await _storageTarget(cancellation: cancellation)
         : null;
     var encodedSize = 0;
@@ -420,7 +420,7 @@ class ReferenceStorageService {
       }
       if (channel) {
         _validateUpload(provider, input.mimeType, size);
-      } else if (target == null) {
+      } else if (target == null && !provider.isComfy) {
         if (!_canInline(input, provider)) {
           throw _storageRequired();
         }

@@ -26,6 +26,17 @@ ImageModelSpec? resolveImageModel(AiProvider provider, String? modelId) {
   if (modelId == null) {
     return null;
   }
+  if (provider.isComfy) {
+    final workflow = provider.providerConfig.workflows[modelId];
+    if (workflow == null || workflow.video || !workflow.valid) {
+      return null;
+    }
+    return (
+      capabilities: workflow.imageCapabilities,
+      requestDefaults: const ImageRequestDefaults(),
+      rawDefaults: workflow.defaults,
+    );
+  }
   if (provider.isPluginProvider) {
     final model = pluginProviderModels.find(
       provider,
@@ -57,6 +68,17 @@ ImageModelSpec? resolveImageModel(AiProvider provider, String? modelId) {
 VideoModelSpec? resolveVideoModel(AiProvider provider, String? modelId) {
   if (modelId == null) {
     return null;
+  }
+  if (provider.isComfy) {
+    final workflow = provider.providerConfig.workflows[modelId];
+    if (workflow == null || !workflow.video || !workflow.valid) {
+      return null;
+    }
+    return (
+      capabilities: workflow.videoCapabilities,
+      requestDefaults: workflow.videoDefaults,
+      rawDefaults: workflow.defaults,
+    );
   }
   if (provider.isPluginProvider) {
     final model = pluginProviderModels.find(

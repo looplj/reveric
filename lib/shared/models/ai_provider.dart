@@ -69,6 +69,7 @@ enum AiProviderType {
   purefox_media,
   moss,
   mimo,
+  comfyui,
 }
 
 enum ReasoningEffort { none, low, medium, high }
@@ -145,6 +146,12 @@ class AiProviderTypeConfig {
 const Set<AiModelKind> _chatOnlyKinds = {AiModelKind.chat};
 
 final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
+  'comfyui': AiProviderTypeConfig(
+    displayName: 'ComfyUI',
+    modelIdSource: ModelIdSource.registered,
+    imageProtocol: ImageProtocol.comfyui,
+    videoProtocol: VideoProtocol.comfyui,
+  ),
   'mimo': AiProviderTypeConfig(
     displayName: 'Xiaomi MiMo',
     modelIdSource: ModelIdSource.registered,
@@ -981,6 +988,7 @@ extension AiProviderX on AiProvider {
 
   bool get canDelete => true;
 
+  bool get isComfy => type == AiProviderType.comfyui.name;
   bool get isCodex => type == AiProviderType.codex.name;
 
   bool get isPlatformSupported =>
@@ -988,6 +996,7 @@ extension AiProviderX on AiProvider {
 
   /// 本机认证在每次请求前读取；配置校验只检查平台与必填设置。
   bool get hasCredentialConfiguration =>
+      isComfy ||
       isPluginProvider ||
       (isCodex ? CodexCredentials.supportedPlatform : hasApiKey);
 

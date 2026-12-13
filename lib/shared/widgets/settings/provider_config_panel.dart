@@ -49,6 +49,7 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import 'provider_overview.dart';
+import 'comfy_models.dart';
 import 'provider_logo.dart';
 import '../../models/ai_provider.dart';
 import '../../services/ai/new_api.dart';
@@ -479,7 +480,11 @@ class ProviderConfigForm extends HookWidget {
                     Expanded(
                       child: _buildTextField(
                         context: context,
-                        label: context.t(LocaleKeys.settingsAiApiKey),
+                        label: context.t(
+                          config.isComfy
+                              ? LocaleKeys.providerComfyKey
+                              : LocaleKeys.settingsAiApiKey,
+                        ),
                         hint: context.t(LocaleKeys.settingsAiApiKeyHint),
                         controller: apiKeyController,
                         obscureText: true,
@@ -487,7 +492,7 @@ class ProviderConfigForm extends HookWidget {
                     ),
                   ],
                 ),
-              if (!config.isCodex && !config.hasApiKey) ...[
+              if (!config.isCodex && !config.isComfy && !config.hasApiKey) ...[
                 const SizedBox(height: RevericSpacing.xs),
                 Text(
                   context.t(LocaleKeys.providerConfigNeedApiKey),
@@ -497,110 +502,122 @@ class ProviderConfigForm extends HookWidget {
             ],
           ),
           const SizedBox(height: RevericSpacing.lg),
-          Column(
-            key: guideKeys?.models,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (config.supportsModelKind(AiModelKind.chat))
-                ProviderModelsEditor(
-                  label: context.t(LocaleKeys.providerChatModelsLabel),
-                  hint: context.t(LocaleKeys.providerChatModelsHint),
-                  models: config.availableModels,
-                  onChanged: (models) =>
-                      saveChange((current) => current.copyWith(models: models)),
-                  fetchButton: _buildFetchButton(
-                    context,
-                    config,
-                    config.availableModels,
-                    (models) => saveChange(
+          if (config.isComfy)
+            ComfyModels(
+              key: ValueKey((
+                config.id,
+                config.effectiveBaseUrl,
+                config.apiKey.hashCode,
+              )),
+              provider: config,
+              save: saveChange,
+            )
+          else
+            Column(
+              key: guideKeys?.models,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (config.supportsModelKind(AiModelKind.chat))
+                  ProviderModelsEditor(
+                    label: context.t(LocaleKeys.providerChatModelsLabel),
+                    hint: context.t(LocaleKeys.providerChatModelsHint),
+                    models: config.availableModels,
+                    onChanged: (models) => saveChange(
                       (current) => current.copyWith(models: models),
                     ),
+                    fetchButton: _buildFetchButton(
+                      context,
+                      config,
+                      config.availableModels,
+                      (models) => saveChange(
+                        (current) => current.copyWith(models: models),
+                      ),
+                    ),
                   ),
-                ),
-              if (!config.hasModels) ...[
-                const SizedBox(height: RevericSpacing.xs),
-                Text(
-                  context.t(LocaleKeys.providerConfigNeedModels),
-                  style: typo.uiSmall.copyWith(color: colors.textMuted),
-                ),
-              ],
-              if (config.supportsModelKind(AiModelKind.video)) ...[
-                const SizedBox(height: RevericSpacing.lg),
-                ProviderVideoModels(
-                  config: config,
-                  onChanged: (models) => saveChange(
-                    (current) => current.copyWith(videoModels: models),
+                if (!config.hasModels) ...[
+                  const SizedBox(height: RevericSpacing.xs),
+                  Text(
+                    context.t(LocaleKeys.providerConfigNeedModels),
+                    style: typo.uiSmall.copyWith(color: colors.textMuted),
                   ),
-                  fetchButton: _buildFetchButton(
-                    context,
-                    config,
-                    config.availableVideoModels,
-                    (models) => saveChange(
+                ],
+                if (config.supportsModelKind(AiModelKind.video)) ...[
+                  const SizedBox(height: RevericSpacing.lg),
+                  ProviderVideoModels(
+                    config: config,
+                    onChanged: (models) => saveChange(
                       (current) => current.copyWith(videoModels: models),
                     ),
-                    kind: AiModelKind.video,
+                    fetchButton: _buildFetchButton(
+                      context,
+                      config,
+                      config.availableVideoModels,
+                      (models) => saveChange(
+                        (current) => current.copyWith(videoModels: models),
+                      ),
+                      kind: AiModelKind.video,
+                    ),
                   ),
-                ),
-              ],
-              if (config.supportsModelKind(AiModelKind.audio)) ...[
-                const SizedBox(height: RevericSpacing.lg),
-                ProviderAudioModels(
-                  config: config,
-                  onChanged: (models) => saveChange(
-                    (current) => current.copyWith(audioModels: models),
-                  ),
-                  fetchButton: _buildFetchButton(
-                    context,
-                    config,
-                    config.availableAudioModels,
-                    (models) => saveChange(
+                ],
+                if (config.supportsModelKind(AiModelKind.audio)) ...[
+                  const SizedBox(height: RevericSpacing.lg),
+                  ProviderAudioModels(
+                    config: config,
+                    onChanged: (models) => saveChange(
                       (current) => current.copyWith(audioModels: models),
                     ),
-                    kind: AiModelKind.audio,
+                    fetchButton: _buildFetchButton(
+                      context,
+                      config,
+                      config.availableAudioModels,
+                      (models) => saveChange(
+                        (current) => current.copyWith(audioModels: models),
+                      ),
+                      kind: AiModelKind.audio,
+                    ),
                   ),
-                ),
-              ],
-              if (config.supportsModelKind(AiModelKind.asr)) ...[
-                const SizedBox(height: RevericSpacing.lg),
-                ProviderTranscriptionSettings(
-                  key: ValueKey(config.id),
-                  provider: config,
-                  onModelsChanged: (models) => saveChange(
-                    (current) => current.copyWith(asrModels: models),
-                  ),
-                  fetchButton: _buildFetchButton(
-                    context,
-                    config,
-                    config.availableAsrModels,
-                    (models) => saveChange(
+                ],
+                if (config.supportsModelKind(AiModelKind.asr)) ...[
+                  const SizedBox(height: RevericSpacing.lg),
+                  ProviderTranscriptionSettings(
+                    key: ValueKey(config.id),
+                    provider: config,
+                    onModelsChanged: (models) => saveChange(
                       (current) => current.copyWith(asrModels: models),
                     ),
-                    kind: AiModelKind.asr,
+                    fetchButton: _buildFetchButton(
+                      context,
+                      config,
+                      config.availableAsrModels,
+                      (models) => saveChange(
+                        (current) => current.copyWith(asrModels: models),
+                      ),
+                      kind: AiModelKind.asr,
+                    ),
                   ),
-                ),
-              ],
-              if (config.supportsModelKind(AiModelKind.image)) ...[
-                const SizedBox(height: RevericSpacing.lg),
-                ProviderModelsEditor(
-                  label: context.t(LocaleKeys.providerImageModelsLabel),
-                  hint: context.t(LocaleKeys.providerImageModelsHint),
-                  models: config.availableImageModels,
-                  onChanged: (models) => saveChange(
-                    (current) => current.copyWith(imageModels: models),
-                  ),
-                  fetchButton: _buildFetchButton(
-                    context,
-                    config,
-                    config.availableImageModels,
-                    (models) => saveChange(
+                ],
+                if (config.supportsModelKind(AiModelKind.image)) ...[
+                  const SizedBox(height: RevericSpacing.lg),
+                  ProviderModelsEditor(
+                    label: context.t(LocaleKeys.providerImageModelsLabel),
+                    hint: context.t(LocaleKeys.providerImageModelsHint),
+                    models: config.availableImageModels,
+                    onChanged: (models) => saveChange(
                       (current) => current.copyWith(imageModels: models),
                     ),
-                    kind: AiModelKind.image,
+                    fetchButton: _buildFetchButton(
+                      context,
+                      config,
+                      config.availableImageModels,
+                      (models) => saveChange(
+                        (current) => current.copyWith(imageModels: models),
+                      ),
+                      kind: AiModelKind.image,
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
+            ),
           if (!config.isCodex &&
               config.supportsModelKind(AiModelKind.chat)) ...[
             const SizedBox(height: RevericSpacing.lg),

@@ -17,6 +17,7 @@ String videoProviderType(VideoProtocol protocol) => switch (protocol) {
   VideoProtocol.openrouter_video => 'openrouter',
   VideoProtocol.atlascloud_video => 'atlascloud',
   VideoProtocol.bach_video => 'bach',
+  VideoProtocol.comfyui => 'comfyui',
   VideoProtocol.purefox_media => 'purefox_media',
 };
 
@@ -44,6 +45,7 @@ String imageProviderType(ImageProtocol protocol) => switch (protocol) {
   ImageProtocol.openai_images => 'openai_compatible',
   ImageProtocol.codex_image => 'codex',
   ImageProtocol.gemini_image => 'gemini',
+  ImageProtocol.comfyui => 'comfyui',
   ImageProtocol.purefox_media => 'purefox_media',
   ImageProtocol.minimax_image => 'minimax',
 };

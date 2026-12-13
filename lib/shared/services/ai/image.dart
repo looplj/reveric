@@ -39,6 +39,7 @@ import 'image/moss.dart';
 import 'image/ark.dart';
 import 'image/atlascloud.dart';
 import 'image/midjourney.dart';
+import 'image/comfy.dart';
 import 'image/client.dart';
 import 'image/codex.dart';
 import 'image/gemini.dart';
@@ -445,6 +446,7 @@ class AiImageGenerationService {
       );
     }
     return switch (_config.typeConfig.imageProtocol) {
+      ImageProtocol.comfyui => ComfyImageClient(_config),
       ImageProtocol.compshare_image => CompShareImageClient(_config),
       ImageProtocol.moss_image => MossImageClient(_config),
       ImageProtocol.agnes_image => AgnesImageClient(_config),

@@ -77,7 +77,7 @@ class VideoCapabilities {
   void validateParameters(VideoRequest request, List<VideoInputRole> roles) {
     final channel = _model(request.modelId);
     if (channel == null) {
-      if (providerType.startsWith('plugin:')) {
+      if (providerType == 'comfyui' || providerType.startsWith('plugin:')) {
         throw const VideoException(
           VideoErrorCode.configuration_required,
           field: 'model',

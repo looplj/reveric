@@ -13,6 +13,7 @@
 //   .agents/rules/service-naming.md
 //   .agents/rules/error-handling.md
 import '../../models/provider_model.dart';
+import '../../models/comfy_workflow.dart';
 import '../../agent/agent_tool_dispatcher.dart';
 import '../plugins/host.dart';
 import 'dart:io';
@@ -219,6 +220,17 @@ class ImageTaskService {
     return _track(future);
   }
 
+  ProductionImageRequest _freeze(ProductionImageRequest request, String id) {
+    final defaults = request.requestDefaults;
+    if (defaults?['comfyui'] == null) {
+      return request;
+    }
+    return request.withModelSnapshot(
+      request.capabilities,
+      freezeComfyDefaults(defaults, id),
+    );
+  }
+
   Future<String> _submit(
     String novelId,
     String sourceType,
@@ -247,7 +259,7 @@ class ImageTaskService {
             existing.sourceId != sourceId ||
             !const DeepCollectionEquality().equals(
               existing.requestJson.toJson(),
-              ImageGenerationRequest(request).toJson(),
+              ImageGenerationRequest(_freeze(request, taskId)).toJson(),
             )) {
           throw const StoryboardException('request_conflict');
         }
@@ -287,7 +299,7 @@ class ImageTaskService {
       providerId: provider.id,
       providerType: provider.type,
       modelId: request.modelId,
-      requestJson: ImageGenerationRequest(request),
+      requestJson: ImageGenerationRequest(_freeze(request, id)),
       status: GenerationTaskStatus.prepared,
     );
     final id =
@@ -345,7 +357,7 @@ class ImageTaskService {
         await operation.run(
           this,
           id,
-          request,
+          _freeze(request, id),
           provider,
           onFailure: reportFailure,
         );
@@ -1065,7 +1077,7 @@ class ImageTaskService {
           existing.sourceId != preview.sourceId ||
           !const DeepCollectionEquality().equals(
             existing.requestJson.toJson(),
-            ImageGenerationRequest(preview.request).toJson(),
+            ImageGenerationRequest(_freeze(preview.request, taskId)).toJson(),
           )) {
         throw const StoryboardException('request_conflict');
       }

@@ -149,7 +149,7 @@ class ProductionImageCapabilities {
   ImageModelCapabilities? get _capabilities =>
       _snapshot ??
       _spec?.capabilities ??
-      (provider.isPluginProvider
+      ((provider.isPluginProvider || provider.isComfy)
           ? null
           : ImageModelCapabilities(
               ratios: _unlistedImageRatios,
@@ -169,7 +169,8 @@ class ProductionImageCapabilities {
 
   /// 插件声明必须仍可用；内置未登记型号保留服务端参数校验。
   bool get isSupported =>
-      supports(provider) && (!provider.isPluginProvider || _spec != null);
+      supports(provider) &&
+      (!(provider.isPluginProvider || provider.isComfy) || _spec != null);
   ImageModelCapabilities get effectiveCapabilities =>
       _capabilities ??
       (throw const FormatException(

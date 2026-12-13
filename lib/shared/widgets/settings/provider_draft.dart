@@ -56,7 +56,9 @@ AiProvider newProviderDraft(BuildContext context, String type) => _applyType(
 );
 
 AiProvider _applyType(AiProvider draft, String type) => draft.copyWith(
-  baseUrl: aiProviderTypeConfigs[type]?.fixedBaseUrl == true
+  baseUrl: type == 'comfyui'
+      ? 'http://127.0.0.1:8188'
+      : aiProviderTypeConfigs[type]?.fixedBaseUrl == true
       ? aiProviderFixedBaseUrl(AiProviderType.values.byName(type))
       : '',
   models: type == 'mimo' ? mimoPresetChatModels : const [],

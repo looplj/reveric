@@ -17,6 +17,7 @@ import 'catalog.dart';
 export 'catalog.dart';
 
 enum ImageProtocol {
+  comfyui,
   compshare_image,
   moss_image,
   agnes_image,

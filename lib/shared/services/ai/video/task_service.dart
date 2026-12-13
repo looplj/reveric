@@ -34,6 +34,8 @@ import '../../../models/ai_provider.dart';
 import '../../../models/provider_asset.dart';
 import '../../../models/video/config.dart';
 import '../../../models/provider_model.dart';
+import '../../../models/comfy_workflow.dart';
+import 'comfy.dart';
 import '../../../models/video/request.dart';
 import '../../../models/video/task_result.dart';
 import '../../../utils/short_entity_id.dart';
@@ -273,7 +275,7 @@ class VideoTaskService {
       throw const VideoException(VideoErrorCode.configuration_required);
     }
     final modelSpec = resolveVideoModel(provider, request.modelId);
-    if (provider.isPluginProvider && modelSpec == null) {
+    if ((provider.isPluginProvider || provider.isComfy) && modelSpec == null) {
       throw const VideoException(
         VideoErrorCode.configuration_required,
         field: 'model',
@@ -320,7 +322,9 @@ class VideoTaskService {
           request,
           inputs: inputs,
           capabilities: modelSpec?.capabilities,
-          requestDefaults: modelSpec?.rawDefaults,
+          requestDefaults: provider.isComfy
+              ? freezeComfyDefaults(modelSpec?.rawDefaults, id)
+              : modelSpec?.rawDefaults,
         ),
       ),
     );
@@ -1537,6 +1541,11 @@ class VideoTaskService {
     final endpoint = Uri.parse(provider.effectiveBaseUrl);
     final apiKey = provider.effectiveApiKey;
     return switch (aiProviderTypeConfigFor(type)?.videoProtocol) {
+      VideoProtocol.comfyui => ComfyVideoClient(
+        provider,
+        taskId,
+        httpClient: transport,
+      ),
       VideoProtocol.bach_video => BachVideoClient(
         httpClient: transport,
         providerType: type,

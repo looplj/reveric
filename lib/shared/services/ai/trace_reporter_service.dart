@@ -274,7 +274,8 @@ class TraceReporterService {
         eventId: event == MediaGenerationEvent.attempted
             ? taskKey
             : '$taskKey:${event.eventType}',
-        model: task.modelId,
+        // ComfyUI 的模型 ID 是用户命名的工作流路径，不能作为匿名型号上报。
+        model: task.providerType == 'comfyui' ? 'comfyui' : task.modelId,
         providerId: task.providerId,
         providerType: task.providerType,
         sessionMode: 'production',

@@ -453,6 +453,15 @@ class _ComposerForm extends HookConsumerWidget {
                       (modelConfig?.capabilities.maxMiddleFrames ?? 0) > 0),
             )
             .where((role) {
+              if (selectedProvider?.isComfy == true) {
+                final workflow = selectedProvider
+                    ?.providerConfig
+                    .workflows[modelSelection?.$2];
+                final mode = VideoMode.values.byName(value(ShotField.mode));
+                return (workflow?.slots(productionSubmitRole(mode, role)) ??
+                        0) >
+                    0;
+              }
               if (selectedProvider?.isPluginProvider != true) {
                 return true;
               }

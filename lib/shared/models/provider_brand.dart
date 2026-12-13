@@ -70,6 +70,7 @@ const providerLogoAssets = <String, String>{
   'compshare': 'assets/icons/providers/compshare.png',
   'purefox': 'assets/icons/providers/purefox.png',
   'purefox_media': 'assets/icons/providers/purefox_media.png',
+  'comfyui': 'assets/icons/providers/comfyui.svg',
 };
 
 String? providerLogoAsset(String type) =>

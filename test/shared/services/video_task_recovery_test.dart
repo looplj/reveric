@@ -38,6 +38,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/ai_provider_config.dart';
+import 'package:reveric/shared/services/ai/comfy_graph.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/provider_asset.dart';
 import 'package:reveric/shared/models/video/request.dart';
@@ -162,6 +164,146 @@ void main() {
   }
 
   test(
+    'ComfyUI persists frame bindings, uploads directly and resumes by prompt ID',
+    () async {
+      const name = 'wan.json';
+      final raw = <String, dynamic>{
+        '1': {
+          'class_type': 'LoadImage',
+          'inputs': {'image': 'old.png'},
+        },
+        '2': {
+          'class_type': 'CLIPTextEncode',
+          'inputs': {'text': 'hello'},
+        },
+        '3': {
+          'class_type': 'WanImageToVideo',
+          'inputs': {
+            'start_image': ['1', 0],
+            'positive': ['2', 0],
+            'width': 640,
+            'height': 640,
+            'length': 41,
+          },
+        },
+        '4': {
+          'class_type': 'KSampler',
+          'inputs': {
+            'latent_image': ['3', 0],
+            'noise_seed': 12,
+          },
+        },
+        '5': {
+          'class_type': 'VHS_VideoCombine',
+          'inputs': {
+            'frame_rate': 16,
+            'images': ['4', 0],
+          },
+        },
+      };
+      final graph = ComfyGraph(raw, {});
+      provider = provider.copyWith(
+        type: 'comfyui',
+        apiKey: '',
+        baseUrl: 'http://local.test:8188',
+        videoModels: [name],
+        config: Value(AiProviderConfig(workflows: {name: graph.inferred})),
+      );
+      await db.aiProviderDao.upsert(provider);
+      final file = File('${root.path}/media/hero.png')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      await db
+          .into(db.assets)
+          .insert(
+            AssetsCompanion.insert(
+              id: 'hero',
+              type: 'image',
+              purpose: 'production_output',
+              path: const Value('media/hero.png'),
+              deletedAt: Value(notDeletedSentinel),
+            ),
+          );
+      final calls = <String>[];
+      Map? graphSent;
+      final tasks = make(
+        respond: (r) async {
+          calls.add(r.url.path);
+          expect(r.headers.containsKey('Authorization'), isFalse);
+          if (r.url.path.startsWith('/api/userdata/')) {
+            return http.Response(jsonEncode(raw), 200);
+          }
+          if (r.url.path == '/api/object_info') {
+            return http.Response('{}', 200);
+          }
+          if (r.url.path == '/api/upload/image') {
+            expect(r.headers['content-type'], contains('multipart/form-data'));
+            return http.Response(
+              '{"name":"server.png","subfolder":"reveric"}',
+              200,
+            );
+          }
+          graphSent = jsonDecode(r.body)['prompt'] as Map;
+          return http.Response('{"prompt_id":"job"}', 200);
+        },
+      );
+      final id = await tasks.create(
+        providerId: provider.id,
+        novelId: 'work',
+        sourceType: 'production_clip',
+        sourceId: 'clip',
+        request: const VideoRequest(
+          modelId: name,
+          prompt: 'bird',
+          mode: VideoMode.first_frame,
+          resolution: '720p',
+          ratio: '16:9',
+        ),
+        inputs: [
+          VideoSourceInput(
+            file: file,
+            assetId: 'hero',
+            role: VideoInputRole.first_frame,
+            mimeType: 'image/png',
+          ),
+        ],
+      );
+      final before = (await tasks.getTask(id))!;
+      final seed = before.requestJson
+          .toJson()['requestDefaults']['comfySeeds']['4.noise_seed'];
+      await tasks.submit(id, acknowledgeReferenceUpload: true);
+      expect(uploads, isEmpty);
+      expect(calls.last, '/api/prompt');
+      expect(graphSent!['1']['inputs']['image'], 'reveric/server.png');
+      expect(graphSent!['2']['inputs']['text'], 'bird');
+      expect(graphSent!['3']['inputs']['length'], 81);
+      expect(graphSent!['3']['inputs']['width'], 1280);
+      expect(graphSent!['4']['inputs']['noise_seed'], seed);
+      tasks.dispose();
+      final recovered = make(
+        respond: (r) async {
+          expect(r.url.path, '/api/history/job');
+          return http.Response(
+            '{"job":{"outputs":{"5":{"gifs":[{"filename":"out.mp4"}]}}}}',
+            200,
+          );
+        },
+        download: (r) async {
+          expect(r.url.path, '/api/view');
+          expect(r.url.queryParameters['filename'], 'out.mp4');
+          return http.Response.bytes([1, 2, 3, 4], 200);
+        },
+      );
+      await recovered.refresh(id);
+      expect(
+        (await recovered.getTask(id))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(posts, 2);
+    },
+  );
+
+  test(
     'rejected video generation fails and a resumed paused task creates no new trace',
     () async {
       SharedPreferences.setMockInitialValues({'device_id': 'test-device'});
@@ -206,10 +348,7 @@ void main() {
         ),
       );
       await expectLater(tasks.submit(id), rejection);
-      expect(
-        (await tasks.getTask(id))!.status,
-        GenerationTaskStatus.failed,
-      );
+      expect((await tasks.getTask(id))!.status, GenerationTaskStatus.failed);
       await outbox.flush();
       final event = sent.single;
       expect(event['event_type'], 'media_generation_attempted');
@@ -242,6 +381,19 @@ void main() {
       expect(posts, 2);
       await outbox.flush();
       expect(sent, hasLength(2));
+
+      final comfy = (await tasks.getTask(id))!.copyWith(
+        id: 'other',
+        providerType: 'comfyui',
+        modelId: 'private/project.json',
+      );
+      await reporter.onMediaGenerationEvent(
+        comfy,
+        MediaGenerationEvent.attempted,
+      );
+      await outbox.flush();
+      expect(sent.last['model'], 'comfyui');
+      expect(jsonEncode(sent.last), isNot(contains('private/project')));
     },
   );
 
@@ -2300,7 +2452,10 @@ void main() {
         providerId: provider.id,
         request: request,
       );
-      expect((await service.getTask(replacement))!.status, GenerationTaskStatus.prepared);
+      expect(
+        (await service.getTask(replacement))!.status,
+        GenerationTaskStatus.prepared,
+      );
       expect(
         (await service.getTask('stopped-wait'))!.status,
         GenerationTaskStatus.action_required,

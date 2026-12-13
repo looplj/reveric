@@ -129,6 +129,8 @@ class AiProviderInitializer {
       );
     }
     switch (_config.typeEnum) {
+      case AiProviderType.comfyui:
+        throw UnsupportedError('ComfyUI only supports media generation');
       case AiProviderType.purefox_media:
         throw UnsupportedError(
           'PureFox Media is configured for image and video generation only',

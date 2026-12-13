@@ -155,6 +155,9 @@ VideoClient client(VideoProtocol protocol, http.Client transport) =>
         endpoint: Uri.parse('https://example.com/proxy'),
         apiKey: 'secret',
       ),
+      VideoProtocol.comfyui => throw UnsupportedError(
+        'ComfyUI uses workflow fixtures',
+      ),
       // PureFox 走 NDJSON 流，回执不是 JSON，专项用例在 purefox_test.dart。
       VideoProtocol.purefox_media => PurefoxVideoClient(
         httpClient: transport,
@@ -185,6 +188,9 @@ Map<String, dynamic> receipt(VideoProtocol protocol) => switch (protocol) {
   VideoProtocol.wan_video => {
     'output': {'task_id': 'task-1', 'task_status': 'PENDING'},
   },
+  VideoProtocol.comfyui => throw UnsupportedError(
+    'ComfyUI uses workflow fixtures',
+  ),
   VideoProtocol.purefox_media => throw UnimplementedError(
     'PureFox receipts are NDJSON frames, covered by purefox_test.dart',
   ),
@@ -256,6 +262,9 @@ Map<String, dynamic> result(
       if (withUrl) 'video_url': 'https://result.example/movie.mp4',
     },
   },
+  VideoProtocol.comfyui => throw UnsupportedError(
+    'ComfyUI uses workflow fixtures',
+  ),
   VideoProtocol.purefox_media => throw UnimplementedError(
     'PureFox results are NDJSON frames, covered by purefox_test.dart',
   ),
@@ -831,8 +840,10 @@ void main() {
     },
   );
   for (final protocol in VideoProtocol.values.where(
-    // PureFox 的型号目录由 /v1/models 运行时登记，NDJSON 协议在 purefox_test.dart 覆盖。
-    (protocol) => protocol != VideoProtocol.purefox_media,
+    // PureFox 使用 NDJSON，ComfyUI 使用工作流历史，分别在专项测试覆盖。
+    (protocol) =>
+        protocol != VideoProtocol.purefox_media &&
+        protocol != VideoProtocol.comfyui,
   )) {
     test(
       '$protocol preserves output review failure on a successful poll',
