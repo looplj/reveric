@@ -55,8 +55,120 @@ String _stopReasonStream(String stopReason) {
       _sseEvent('message_stop', {'type': 'message_stop'});
 }
 
+Future<Map<String, dynamic>> _requestBody(
+  String model,
+  AgentConfig options,
+  bool streaming,
+) async {
+  late Map<String, dynamic> body;
+  final client = AnthropicClient(
+    apiKey: 'test',
+    model: model,
+    httpClient: MockClient((request) async {
+      body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        streaming
+            ? _stopReasonStream('end_turn')
+            : jsonEncode({
+                'id': 'msg_test',
+                'type': 'message',
+                'role': 'assistant',
+                'model': model,
+                'content': [],
+                'stop_reason': 'end_turn',
+                'usage': {'input_tokens': 1, 'output_tokens': 1},
+              }),
+        200,
+        headers: {
+          'content-type': streaming ? 'text/event-stream' : 'application/json',
+        },
+      );
+    }),
+  );
+  final messages = [AgentMessage.user(id: 'u', content: 'hi')];
+  if (streaming) {
+    await client.chatStream(messages: messages, options: options).toList();
+  } else {
+    await client.chat(messages: messages, options: options);
+  }
+  return body;
+}
+
 void main() {
   for (final streaming in [false, true]) {
+    for (final (model, effort) in [
+      for (final level in ['low', 'medium', 'high', 'xhigh', 'max'])
+        ('claude-sonnet-5-5', level),
+      ('anthropic/CLAUDE-OPUS-5-5:fast', 'high'),
+      ('claude-haiku-5-5', 'medium'),
+      ('claude-fable-5-2', 'max'),
+      ('claude-mythos-5-2', 'xhigh'),
+      ('claude-opus-4-8', 'high'),
+      ('claude-opus-4-7', 'low'),
+      ('vendor/CLAUDE-SONNET-6.2-preview:fast', 'max'),
+      ('claude-opus-4-9', 'high'),
+      ('claude-next-10-1', 'medium'),
+    ]) {
+      test(
+        'adaptive thinking $model effort=$effort stream=$streaming',
+        () async {
+          final body = await _requestBody(
+            model,
+            AgentConfig(reasoningEffort: effort, enableTemperature: true),
+            streaming,
+          );
+          expect(body['thinking'], {
+            'type': 'adaptive',
+            'display': 'summarized',
+          });
+          expect(body['output_config'], {'effort': effort});
+          expect(body, isNot(contains('temperature')));
+        },
+      );
+    }
+
+    for (final effort in [null, 'none', 'on']) {
+      test(
+        'Sonnet 5.5 uses provider defaults for $effort stream=$streaming',
+        () async {
+          final body = await _requestBody(
+            'claude-sonnet-5-5',
+            AgentConfig(reasoningEffort: effort),
+            streaming,
+          );
+          expect(body, isNot(contains('thinking')));
+          expect(body, isNot(contains('output_config')));
+        },
+      );
+    }
+
+    test(
+      'adaptive thinking never sends a manual budget stream=$streaming',
+      () async {
+        final body = await _requestBody(
+          'claude-sonnet-5-5',
+          const AgentConfig(reasoningBudget: 5000),
+          streaming,
+        );
+        expect(body['thinking'], {'type': 'adaptive', 'display': 'summarized'});
+        expect(body, isNot(contains('output_config')));
+      },
+    );
+
+    test('legacy thinking keeps its token budget stream=$streaming', () async {
+      final body = await _requestBody(
+        'claude-sonnet-4-5',
+        const AgentConfig(reasoningEffort: 'low'),
+        streaming,
+      );
+      expect(body['thinking'], {
+        'type': 'enabled',
+        'budget_tokens': 5000,
+        'display': 'summarized',
+      });
+      expect(body, isNot(contains('output_config')));
+    });
+
     for (final (model, enabled, effort, expected) in [
       ('claude-opus-4-7', true, null, null),
       ('claude-opus-4-8', true, 'none', null),
@@ -67,48 +179,14 @@ void main() {
       test(
         'temperature wire $model enabled=$enabled effort=$effort stream=$streaming',
         () async {
-          Map<String, dynamic>? body;
-          final client = AnthropicClient(
-            apiKey: 'test',
-            model: model,
-            httpClient: MockClient((request) async {
-              body = jsonDecode(request.body) as Map<String, dynamic>;
-              return http.Response(
-                streaming
-                    ? _stopReasonStream('end_turn')
-                    : jsonEncode({
-                        'id': 'msg_test',
-                        'type': 'message',
-                        'role': 'assistant',
-                        'model': model,
-                        'content': [],
-                        'stop_reason': 'end_turn',
-                        'usage': {'input_tokens': 1, 'output_tokens': 1},
-                      }),
-                200,
-                headers: {
-                  'content-type': streaming
-                      ? 'text/event-stream'
-                      : 'application/json',
-                },
-              );
-            }),
-          );
-          final messages = [AgentMessage.user(id: 'u', content: 'hi')];
           final options = AgentConfig(
             enableTemperature: enabled,
             temperature: 0.3,
             reasoningEffort: effort,
           );
-          if (streaming) {
-            await client
-                .chatStream(messages: messages, options: options)
-                .toList();
-          } else {
-            await client.chat(messages: messages, options: options);
-          }
-          expect(body!.containsKey('temperature'), expected != null);
-          expect(body!['temperature'], expected);
+          final body = await _requestBody(model, options, streaming);
+          expect(body.containsKey('temperature'), expected != null);
+          expect(body['temperature'], expected);
         },
       );
     }

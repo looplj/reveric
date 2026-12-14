@@ -27,7 +27,8 @@ import '../message.dart'
         ToolCallBlock,
         ToolResultBlock;
 import '../../agent/agent_tool_dispatcher.dart' show ToolDef;
-import '../agent_config.dart' show AgentConfig;
+import '../../models/models_catalog.dart' show useAdaptiveThinking;
+import '../agent_config.dart' show AgentConfig, resolveReasoningEffort;
 import '_partial_json.dart' show parseStreamingJson, tryDecodeJsonObject;
 import '_sanitize.dart' show sanitizeSurrogates;
 import 'json_schema.dart' show toolDefToJsonSchema;
@@ -288,18 +289,35 @@ class AnthropicClient implements ProviderClient {
     );
   }
 
-  @override
-  Future<ChatResponse> chat({
-    required List<AgentMessage> messages,
+  anthropic.MessageCreateRequest _buildRequest(
+    List<AgentMessage> messages,
     List<ToolDef>? tools,
-    AgentConfig? options,
-  }) async {
-    _cancelled = false;
+    AgentConfig opts,
+  ) {
     final systemMsgs = messages.where((m) => m.role == AgentMessageRole.system);
     final systemText = systemMsgs.map((m) => m.content).join('\n');
-    final opts = options ?? const AgentConfig();
+    anthropic.ThinkingConfig? thinking;
+    anthropic.OutputConfig? outputConfig;
+    if (useAdaptiveThinking(model)) {
+      final effort = resolveReasoningEffort(
+        opts.reasoningEffort,
+        modelId: model,
+      );
+      if (effort != null || opts.reasoningBudget != null) {
+        thinking = anthropic.ThinkingConfig.adaptive(
+          display: anthropic.ThinkingDisplayMode.summarized,
+        );
+      }
+      if (effort != null) {
+        outputConfig = anthropic.OutputConfig(
+          effort: anthropic.EffortLevel.fromJson(effort),
+        );
+      }
+    } else {
+      thinking = _resolveLegacyThinking(opts);
+    }
 
-    final request = anthropic.MessageCreateRequest(
+    return anthropic.MessageCreateRequest(
       model: model ?? '',
       maxTokens: opts.maxTokens,
       messages: convertMessages(messages),
@@ -308,13 +326,27 @@ class AnthropicClient implements ProviderClient {
           : null,
       tools: tools?.map(_toAnthropicTool).toList(),
       temperature: opts.requestTemperature(model),
-      thinking: _resolveThinking(opts),
+      thinking: thinking,
+      outputConfig: outputConfig,
       metadata: _cacheKeyUserId != null
           ? anthropic.Metadata(userId: _cacheKeyUserId)
           : null,
       cacheControl: _automaticCache,
     );
+  }
 
+  @override
+  Future<ChatResponse> chat({
+    required List<AgentMessage> messages,
+    List<ToolDef>? tools,
+    AgentConfig? options,
+  }) async {
+    _cancelled = false;
+    final request = _buildRequest(
+      messages,
+      tools,
+      options ?? const AgentConfig(),
+    );
     final response = await _client.messages.create(request);
     return _parseAnthropicResponse(response);
   }
@@ -350,11 +382,11 @@ class AnthropicClient implements ProviderClient {
     );
   }
 
-  /// 解析 thinking 配置：
+  /// 仅用于支持手动思考预算的模型。
   /// - none → `thinking:{type:"disabled"}`（关闭推理）
   /// - low/medium/high → `thinking:{type:"enabled", budget_tokens}`（5000/15000/30000）
   /// - 默认（无 effort）且无 reasoningBudget → 不设 thinking
-  anthropic.ThinkingConfig? _resolveThinking(AgentConfig opts) {
+  anthropic.ThinkingConfig? _resolveLegacyThinking(AgentConfig opts) {
     final effort = opts.reasoningEffort;
     if (effort == null) {
       if (opts.reasoningBudget == null) return null;
@@ -404,26 +436,11 @@ class AnthropicClient implements ProviderClient {
   }) async* {
     _cancelled = false;
     _abortCompleter = Completer<void>();
-    final systemMsgs = messages.where((m) => m.role == AgentMessageRole.system);
-    final systemText = systemMsgs.map((m) => m.content).join('\n');
-    final opts = options ?? const AgentConfig();
-
-    final request = anthropic.MessageCreateRequest(
-      model: model ?? '',
-      maxTokens: opts.maxTokens,
-      messages: convertMessages(messages),
-      system: systemText.isNotEmpty
-          ? anthropic.SystemPrompt.text(sanitizeSurrogates(systemText))
-          : null,
-      tools: tools?.map(_toAnthropicTool).toList(),
-      temperature: opts.requestTemperature(model),
-      thinking: _resolveThinking(opts),
-      metadata: _cacheKeyUserId != null
-          ? anthropic.Metadata(userId: _cacheKeyUserId)
-          : null,
-      cacheControl: _automaticCache,
+    final request = _buildRequest(
+      messages,
+      tools,
+      options ?? const AgentConfig(),
     );
-
     final stream = _client.messages.createStream(
       request,
       abortTrigger: _abortCompleter?.future,

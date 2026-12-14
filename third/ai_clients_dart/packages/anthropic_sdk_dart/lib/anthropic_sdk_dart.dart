@@ -9,6 +9,8 @@ export 'src/auth/auth_provider.dart';
 export 'src/client/anthropic_client.dart';
 export 'src/client/config.dart';
 export 'src/errors/exceptions.dart';
+export 'src/models/beta/config/output_config.dart'
+    show EffortLevel, OutputConfig;
 export 'src/models/content/content_block.dart';
 export 'src/models/content/input_content_block.dart';
 export 'src/models/messages/input_message.dart';

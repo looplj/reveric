@@ -242,6 +242,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   // ── Anthropic / Claude ────────────────────────────────────────────────────
   // https://platform.claude.com/docs/en/models/overview
   // https://platform.claude.com/docs/en/build-with-claude/effort
+  // https://platform.claude.com/docs/en/build-with-claude/thinking
   'claude-opus-5': ModelCatalogEntry(
     temperatureSupport: ModelTemperatureSupport.fixed,
     matches: ['claude-opus-5-*'],
@@ -902,8 +903,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
 };
 
-/// 从 [modelsCatalog] 中查找模型 [modelId] 的 reasoningEfforts。
-/// 本地精确匹配优先，再匹配条目显式声明的通配规则。
+/// 本地精确匹配和通配规则优先，未收录的新版 Claude 沿用自适应思考档位。
 List<String>? lookupCatalogReasoningEfforts(String modelId) {
   final entry = _catalogEntry(modelId);
   return entry?.reasoningEfforts;
@@ -966,9 +966,41 @@ int _reasoningEffortRank(String effort) {
 
 final _localCatalog = ModelCatalogMatcher(modelsCatalog);
 
-/// 本地精确匹配优先于通配规则。
+/// 专用配置优先。未收录的新版 Claude 仅推算请求参数，不推算上下文长度。
 ModelCatalogEntry? _catalogEntry(String modelId) =>
-    _localCatalog.lookup(modelId);
+    _localCatalog.lookup(modelId) ??
+    (useAdaptiveThinking(modelId) ? _adaptiveClaudeDefaults : null);
+
+const _adaptiveClaudeDefaults = ModelCatalogEntry(
+  temperatureSupport: ModelTemperatureSupport.fixed,
+  reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+);
+
+// 限制版本位数，避免把 opus-4-20250514 的日期当成版本。
+final _claudeMajorVersion = RegExp(
+  r'^(?:claude-(?:[a-z]+-)?|(?:opus|sonnet|haiku|fable|mythos)-)(\d{1,2})(?:[.-]|$)',
+);
+final _opus4MinorVersion = RegExp(
+  r'^(?:claude-)?opus-4[.-](\d{1,2})(?:[.-]|$)',
+);
+
+/// Claude 5+ 和 Opus 4.7+ 使用 adaptive thinking 与 output_config.effort。
+bool useAdaptiveThinking(String? modelId) {
+  if (modelId == null) {
+    return false;
+  }
+  final id = modelId.toLowerCase().split('/').last.split(':').first;
+  final match = _claudeMajorVersion.firstMatch(id);
+  if (match == null) {
+    return false;
+  }
+  final major = int.parse(match.group(1)!);
+  if (major != 4) {
+    return major >= 5;
+  }
+  final minor = _opus4MinorVersion.firstMatch(id);
+  return minor != null && int.parse(minor.group(1)!) >= 7;
+}
 
 /// 若模型使用 budget_tokens 模式，将 effort 级别映射到 token 预算值。
 /// 返回 null 表示该模型无需 budget_tokens 映射（直接用原生 effort 模式）。
@@ -1005,7 +1037,7 @@ double? resolveRequestTemperature({
   };
 }
 
-/// 未收录的自定义模型保持可调，避免误伤兼容网关。
+/// 未匹配目录或版本规则的自定义模型保持可调，避免误伤兼容网关。
 ModelTemperatureSupport lookupTemperatureSupport(String? modelId) =>
     (modelId == null ? null : _catalogEntry(modelId)?.temperatureSupport) ??
     ModelTemperatureSupport.adjustable;

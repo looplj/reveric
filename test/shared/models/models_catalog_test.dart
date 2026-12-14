@@ -66,43 +66,52 @@ void main() {
     },
   );
 
-  test('Gemini 4 shares limits and modalities while Hydrogen and Neon add xhigh', () {
-    final matcher = ModelCatalogMatcher(modelsCatalog);
-    final carbon = matcher.lookup('gemini-4-carbon')!;
-    final hydrogen = matcher.lookup('gemini-4-hydrogen')!;
-    expect(matcher.lookup('google/gemini-4-argon-preview:free'), same(carbon));
-    expect(matcher.lookup('google/gemini-4-neon-preview:free'), same(hydrogen));
-    for (final id in [
-      'gemini-4-hydrogen',
-      'GOOGLE/GEMINI-4-HYDROGEN-PREVIEW:free',
-      'gemini-4-neon',
-    ]) {
-      final hydrogen = matcher.lookup(id)!;
-      expect(hydrogen.limit, same(carbon.limit));
-      expect(hydrogen.modalities, same(carbon.modalities));
-      expect(lookupCatalogReasoningEfforts(id), [
-        'low',
-        'medium',
-        'high',
-        'xhigh',
-      ]);
-      expect(useThinkingLevel(id), isTrue);
-      expect(supportsMultimodalToolResults(id), isTrue);
-      expect(resolveReasoningBudget(id, 'high'), isNull);
-      expect(resolveAgentMaxTokens(id), 48000);
-    }
-    expect(carbon.reasoningEfforts, ['low', 'medium', 'high']);
-    expect(useThinkingLevel('gemini-3.8-flash'), isTrue);
-    expect(useThinkingLevel('gemini-2.5-pro'), isFalse);
-    expect(supportsMultimodalToolResults('gemini-3.8-flash'), isTrue);
-    expect(supportsMultimodalToolResults('gemini-2.5-pro'), isFalse);
-    expect(useThinkingLevel('claude-fable-5'), isFalse);
-    expect(lookupCatalogReasoningEfforts('gemini-4-unknown'), isNull);
-    expect(
-      aiProviderBuiltinDefaults.firstWhere((p) => p.id == 'gemini').models,
-      containsAll(['gemini-4-hydrogen', 'gemini-4-neon']),
-    );
-  });
+  test(
+    'Gemini 4 shares limits and modalities while Hydrogen and Neon add xhigh',
+    () {
+      final matcher = ModelCatalogMatcher(modelsCatalog);
+      final carbon = matcher.lookup('gemini-4-carbon')!;
+      final hydrogen = matcher.lookup('gemini-4-hydrogen')!;
+      expect(
+        matcher.lookup('google/gemini-4-argon-preview:free'),
+        same(carbon),
+      );
+      expect(
+        matcher.lookup('google/gemini-4-neon-preview:free'),
+        same(hydrogen),
+      );
+      for (final id in [
+        'gemini-4-hydrogen',
+        'GOOGLE/GEMINI-4-HYDROGEN-PREVIEW:free',
+        'gemini-4-neon',
+      ]) {
+        final hydrogen = matcher.lookup(id)!;
+        expect(hydrogen.limit, same(carbon.limit));
+        expect(hydrogen.modalities, same(carbon.modalities));
+        expect(lookupCatalogReasoningEfforts(id), [
+          'low',
+          'medium',
+          'high',
+          'xhigh',
+        ]);
+        expect(useThinkingLevel(id), isTrue);
+        expect(supportsMultimodalToolResults(id), isTrue);
+        expect(resolveReasoningBudget(id, 'high'), isNull);
+        expect(resolveAgentMaxTokens(id), 48000);
+      }
+      expect(carbon.reasoningEfforts, ['low', 'medium', 'high']);
+      expect(useThinkingLevel('gemini-3.8-flash'), isTrue);
+      expect(useThinkingLevel('gemini-2.5-pro'), isFalse);
+      expect(supportsMultimodalToolResults('gemini-3.8-flash'), isTrue);
+      expect(supportsMultimodalToolResults('gemini-2.5-pro'), isFalse);
+      expect(useThinkingLevel('claude-fable-5'), isFalse);
+      expect(lookupCatalogReasoningEfforts('gemini-4-unknown'), isNull);
+      expect(
+        aiProviderBuiltinDefaults.firstWhere((p) => p.id == 'gemini').models,
+        containsAll(['gemini-4-hydrogen', 'gemini-4-neon']),
+      );
+    },
+  );
 
   group('ModelCatalogMatcher', () {
     const family = ModelCatalogEntry(
@@ -534,6 +543,47 @@ void main() {
       expect(lookupCatalogLimit('gpt-60ish'), isNull);
     },
   );
+
+  test('Claude 按版本推算思考参数，保留目录中明确声明的能力', () {
+    for (final id in [
+      'claude-sonnet-5-5',
+      'anthropic/CLAUDE-OPUS-4.7:fast',
+      'opus-4-10',
+      'claude-haiku-6',
+      'sonnet-10.2-preview',
+      'claude-next-7-1',
+      'claude-6-sonnet',
+    ]) {
+      expect(useAdaptiveThinking(id), isTrue, reason: id);
+      expect(lookupCatalogReasoningEfforts(id), [
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max',
+      ], reason: id);
+      expect(
+        lookupTemperatureSupport(id),
+        ModelTemperatureSupport.fixed,
+        reason: id,
+      );
+    }
+    expect(lookupCatalogLimit('claude-sonnet-5-5')?.context, 1000000);
+    expect(lookupCatalogLimit('claude-next-7-1'), isNull);
+    for (final id in [
+      'claude-3-5-sonnet',
+      'claude-opus-4-20250514',
+      'claude-instant-20250514',
+      'claude-opus-4-6',
+      'claude-sonnet-4-5',
+      'claude-sonnet-5ish',
+      'my-claude-sonnet-6',
+      'custom-6',
+      'gpt-6.2-sol',
+    ]) {
+      expect(useAdaptiveThinking(id), isFalse, reason: id);
+    }
+  });
 
   test('new model entries have rounded limits and supported effort levels', () {
     const cases = [
