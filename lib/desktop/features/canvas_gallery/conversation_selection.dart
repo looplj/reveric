@@ -1,7 +1,7 @@
-// 职责: 选择要随画布归档的已保存会话，发布与本机导出共用。
+// 职责: 选择要随画布发布到画廊的已保存会话。
 // 关联文件:
 //   lib/desktop/features/canvas_gallery/publish_dialog.dart
-//   lib/desktop/features/production/package_actions.dart
+//   lib/desktop/features/canvas_gallery/gallery_frame.dart
 //   lib/shared/services/production/canvas_package.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
@@ -10,22 +10,16 @@
 //   assets/translations/zh-CN/production.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
-//   .agents/rules/hooks.md
 //   .agents/rules/icons.md
 
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../shared/components/reveric_badge.dart';
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_checkbox.dart';
-import '../../../shared/components/reveric_dialog.dart';
 import '../../../shared/components/reveric_placeholder.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
-import '../../../shared/logger/app_logger.dart';
 import '../../../shared/services/production/canvas_package.dart';
 import '../../../shared/theme/theme.dart';
 import 'gallery_frame.dart';
@@ -252,87 +246,6 @@ class _ConversationOptionCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-final _log = AppLogger.forModule('CanvasConversationSelection');
-
-Future<Set<String>?> showCanvasConversationSelection(
-  BuildContext context, {
-  required Future<List<ProductionCanvasPackageConversation>> Function() load,
-}) async {
-  final sessions = await load()
-      .then<List<ProductionCanvasPackageConversation>?>(
-        (sessions) => sessions,
-        onError: (Object error, StackTrace stackTrace) {
-          _log.error(
-            'Could not load conversations for local export',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          return null;
-        },
-      );
-  if (!context.mounted) {
-    return null;
-  }
-  if (sessions?.isEmpty ?? false) {
-    return {};
-  }
-  return showRevericDialog<Set<String>>(
-    context: context,
-    builder: (_) => _LocalSelectionDialog(sessions: sessions),
-  );
-}
-
-class _LocalSelectionDialog extends HookWidget {
-  const _LocalSelectionDialog({required this.sessions});
-
-  final List<ProductionCanvasPackageConversation>? sessions;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = useState<Set<String>>({});
-    final sessions = this.sessions;
-    final maxHeight = math.min(
-      460.0,
-      math.max(240.0, MediaQuery.sizeOf(context).height - 200),
-    );
-
-    return RevericDialog.panel(
-      title: Text(context.t(LocaleKeys.commonExport)),
-      width: RevericSizes.productionTrimDialogWidth,
-      content: sessions == null
-          ? GalleryNoticeBanner(
-              message: context.t(LocaleKeys.productionGallerySessionsFailed),
-            )
-          : SizedBox(
-              height: maxHeight,
-              child: CanvasConversationSelection(
-                sessions: sessions,
-                selected: selected.value,
-                scrollable: true,
-                onChanged: (id, checked) {
-                  selected.value = toggleCanvasConversation(
-                    selected.value,
-                    id,
-                    checked,
-                  );
-                },
-                onReplace: (next) => selected.value = next,
-              ),
-            ),
-      actions: [
-        RevericButton.secondary(
-          label: context.t(LocaleKeys.commonCancel),
-          onPressed: Navigator.of(context).pop,
-        ),
-        RevericButton.primary(
-          label: context.t(LocaleKeys.commonExport),
-          onPressed: () => Navigator.of(context).pop(selected.value),
-        ),
-      ],
     );
   }
 }

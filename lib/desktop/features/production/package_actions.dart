@@ -4,7 +4,6 @@
 //   lib/desktop/widgets/novel_list.dart
 //   lib/desktop/features/production/canvas_package_file.dart
 //   lib/shared/services/production/canvas_package.dart
-//   lib/desktop/features/canvas_gallery/conversation_selection.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
@@ -33,7 +32,6 @@ import '../../../shared/services/production/canvas_package.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../pages/workspace_editor_page.dart';
-import '../canvas_gallery/conversation_selection.dart';
 import 'canvas_package_file.dart';
 
 final _log = AppLogger.forModule('ProductionCanvasPackageActions');
@@ -169,22 +167,6 @@ Future<void> exportCanvasFromShelf(BuildContext context, Novel novel) async {
     container.read(mediaLibraryServiceProvider),
     novel.id,
   );
-  final persistence = container.read(
-    aiSessionPersistenceServiceProvider(
-      novelId: novel.id,
-      databasePath: databasePath,
-    ),
-  );
-  final selected = await showCanvasConversationSelection(
-    context,
-    load: () => listProductionCanvasPackageConversations(
-      sessionPersistence: persistence,
-      novelDatabase: service.shots.database,
-    ),
-  );
-  if (!context.mounted || selected == null) {
-    return;
-  }
   final result = await showRevericDialog<_CanvasExportOutcome>(
     context: context,
     barrierDismissible: false,
@@ -196,8 +178,6 @@ Future<void> exportCanvasFromShelf(BuildContext context, Novel novel) async {
               canvas: service,
               canvasId: canvas.id,
               title: title,
-              sessionPersistence: persistence,
-              conversationIds: selected.toList(),
               onProgress: (value) => report(value * 0.85),
             );
         try {

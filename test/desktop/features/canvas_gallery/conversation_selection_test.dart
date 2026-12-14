@@ -1,4 +1,4 @@
-// 职责: 验证发布和本机导出共用的会话选择器可按行独立多选。
+// 职责: 验证画廊发布的会话选择器可按行独立多选。
 // 关联文件:
 //   lib/desktop/features/canvas_gallery/conversation_selection.dart
 //   lib/shared/services/production/canvas_package.dart
