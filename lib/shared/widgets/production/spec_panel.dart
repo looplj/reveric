@@ -34,8 +34,8 @@ typedef ProductionSpecChange =
 String productionRatioLabel(BuildContext context, String ratio) =>
     ratio == 'adaptive' ? context.t(LocaleKeys.directorAspectAuto) : ratio;
 
-/// 存储和模型能力用小写（720p），界面统一显示大写（720P）。
-String productionResolutionLabel(String resolution) => resolution.toUpperCase();
+String productionResolutionLabel(String resolution) =>
+    ProductionSettings.resolutionLabel(resolution);
 
 String productionComplexityLabel(BuildContext context, String level) =>
     switch (imageComplexityLabelKey(level)) {

@@ -111,7 +111,7 @@ class EditingRenderService {
     EditingDocument document, {
     required MediaCancellation cancellation,
     required EditingProgress progress,
-    String resolution = '720p',
+    String resolution = ProductionSettings.defaultResolution,
     String subtitles = EditingSubtitles.burn,
     EditingWatermarkCorner? watermark,
     bool preview = false,

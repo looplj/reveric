@@ -65,7 +65,7 @@ class EditingExportDialog extends HookWidget {
     final typo = RevericTheme.typographyOf(context);
     final token = useRef(MediaCancellation());
     final phase = useState(_Phase.form);
-    final res = useState('720p');
+    final res = useState(ProductionSettings.defaultResolution);
     final subtitles = useState(EditingSubtitles.burn);
     final watermark = useState<EditingWatermarkCorner?>(null);
     final name = useTextEditingController(
@@ -265,13 +265,16 @@ class EditingExportDialog extends HookWidget {
             },
           ),
           trailing: SizedBox(
-            width: 160,
+            width: touch ? 300 : 264,
             child: RevericSegmentedControl<String>(
               selected: res.value,
               height: 28,
-              segments: const [
-                RevericSegment(value: '720p', label: '720P'),
-                RevericSegment(value: '1080p', label: '1080P'),
+              segments: [
+                for (final value in ProductionSettings.resolutions)
+                  RevericSegment(
+                    value: value,
+                    label: ProductionSettings.resolutionLabel(value),
+                  ),
               ],
               onChanged: (v) => res.value = v,
             ),

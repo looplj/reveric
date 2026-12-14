@@ -982,6 +982,28 @@ void main() {
     expect((await service.getShot(shot.id))!.title, 'Original');
   });
 
+  test('screenplay accepts 2K and 4K in portrait orientation', () async {
+    for (final (resolution, width, height) in [
+      ('1440p', 1440, 2560),
+      ('2160p', 2160, 3840),
+    ]) {
+      final result = await tools.executeTool(
+        name: 'Write',
+        input: {
+          'path': 'screenplay',
+          'fields': {'ratio': '9:16', 'resolution': resolution},
+        },
+      );
+      expect(result['ok'], isTrue, reason: '$result');
+      final read = await tools.executeTool(
+        name: 'Read',
+        input: {'path': 'screenplay'},
+      );
+      expect(read['resolution'], resolution);
+      expect((read['width'], read['height']), (width, height));
+    }
+  });
+
   test(
     'manual settings save updates flat fields without change history',
     () async {

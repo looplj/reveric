@@ -88,6 +88,59 @@ class _NativeRunner extends FfmpegRunner {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'editing exports 2K and 4K MP4s in the timeline orientation',
+    () async {
+      final root = await Directory.systemTemp.createTemp('editing-resolution-');
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final runner = _NativeRunner();
+      final library = MediaLibraryService(app, MediaService(runner), root);
+      final renderer = EditingRenderService(
+        EditingService(db, library),
+        runner,
+      );
+      addTearDown(() async {
+        await renderer.dispose();
+        await db.close();
+        await app.close();
+        await root.delete(recursive: true);
+      });
+      for (final (ratio, resolution, width, height) in [
+        ('16:9', '1440p', 2560, 1440),
+        ('9:16', '1440p', 1440, 2560),
+        ('16:9', '2160p', 3840, 2160),
+        ('9:16', '2160p', 2160, 3840),
+      ]) {
+        final doc = EditingDocument.empty(ratio).copyWith(
+          clips: const [
+            EditingClip(
+              id: 'caption',
+              trackId: 'T1',
+              startFrame: 0,
+              durationFrames: 6,
+              content: EditingTextContent(text: '剪辑'),
+            ),
+          ],
+        );
+        final output = await renderer.render(
+          doc,
+          resolution: resolution,
+          cancellation: MediaCancellation(),
+          progress: (_, _) {},
+        );
+        try {
+          expect((output.info.width, output.info.height), (width, height));
+        } finally {
+          await output.dispose();
+        }
+      }
+    },
+    skip: _binary.isEmpty
+        ? 'Set FFMPEG_TEST_BIN for native editing checks.'
+        : false,
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+  test(
     'inspect_audio measures a one-frame cut over music without writing session files',
     () async {
       final root = await Directory.systemTemp.createTemp('audio-inspect-');

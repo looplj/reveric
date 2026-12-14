@@ -423,6 +423,14 @@ void main() {
         throwsFormatException,
       );
       await expectLater(
+        run('export', {
+          'editing_id': id,
+          'expected_revision': 0,
+          'resolution': '4320p',
+        }),
+        throwsFormatException,
+      );
+      await expectLater(
         run('preview', {'editing_id': id}),
         throwsFormatException,
       );
@@ -609,19 +617,30 @@ void main() {
           'expected_revision': 0,
         });
         expect(staleEditing['error_code'], 'conflict', reason: '$staleEditing');
-        runner
-          ..width = 1280
-          ..height = 720
-          ..frameCount = changed['total_frames'] as int
-          ..withAudio = true;
-        await expectOutput(
-          run('export', {
-            'editing_id': id,
-            'expected_revision': changed['revision'],
-          }),
-          editing,
-          canvasEdgeTypeDerivedOutput,
-        );
+        for (final (resolution, width, height) in [
+          (null, 1280, 720),
+          ('480p', 854, 480),
+          ('1080p', 1920, 1080),
+          ('1440p', 2560, 1440),
+          ('2160p', 3840, 2160),
+          ('2K', 2560, 1440),
+          ('4k', 3840, 2160),
+        ]) {
+          runner
+            ..width = width
+            ..height = height
+            ..frameCount = changed['total_frames'] as int
+            ..withAudio = true;
+          await expectOutput(
+            run('export', {
+              'editing_id': id,
+              'expected_revision': changed['revision'],
+              'resolution': ?resolution,
+            }),
+            editing,
+            canvasEdgeTypeDerivedOutput,
+          );
+        }
       },
     );
   }

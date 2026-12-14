@@ -50,6 +50,7 @@ class _SavePanel extends FileSelectorPlatform {
 class _Renderer implements EditingRenderService {
   _Renderer(this.output);
   final EncodedMedia output;
+  final resolutions = <String>[];
   final watermarks = <EditingWatermarkCorner?>[];
   @override
   Future<EncodedMedia> render(
@@ -61,6 +62,7 @@ class _Renderer implements EditingRenderService {
     EditingWatermarkCorner? watermark,
     bool preview = false,
   }) async {
+    resolutions.add(resolution);
     watermarks.add(watermark);
     return output;
   }
@@ -215,6 +217,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Save SRT'), findsNothing);
+      expect(find.textContaining('1280×720'), findsWidgets);
+      await tester.tap(find.text('4K'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('3840×2160'), findsWidgets);
       final watermarkPicker = find.byType(
         RevericSelect<EditingWatermarkCorner?>,
       );
@@ -247,6 +253,7 @@ void main() {
       pending.complete();
       await _until(tester, find.text('Video node added to the canvas.'));
       expect(renderer.watermarks, [EditingWatermarkCorner.bottom_right]);
+      expect(renderer.resolutions, ['2160p']);
       expect(find.widgetWithText(RevericButton, 'Retry'), findsNothing);
       expect(panel.suggestedName, isNull);
       expect(tester.takeException(), isNull);
@@ -278,11 +285,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.text('2K'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2560×1440'), findsWidgets);
       await tester.tap(find.text('Save SRT'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(RevericButton, 'Export'));
       await _until(tester, find.widgetWithText(RevericButton, 'Save'));
       expect(renderer.watermarks, [null]);
+      expect(renderer.resolutions, ['1440p']);
 
       // A cancelled system panel must not write either file.
       await tester.tap(find.widgetWithText(RevericButton, 'Save'));

@@ -331,7 +331,10 @@ class ShotEditForm extends HookConsumerWidget {
                       LocaleKeys.storyboardResolution,
                       [
                         for (final value in ProductionSettings.resolutions)
-                          RevericSelectItem(value: value, label: value),
+                          RevericSelectItem(
+                            value: value,
+                            label: ProductionSettings.resolutionLabel(value),
+                          ),
                       ],
                     ),
                   ] else ...[

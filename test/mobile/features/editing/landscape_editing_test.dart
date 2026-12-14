@@ -311,6 +311,17 @@ void main() {
         await tester.pumpAndSettle();
         final form = find.byType(EditingExportDialog);
         expect(tester.getSize(form).width, closeTo(size.width * .70, 1));
+        for (final (label, shortSide) in [('2K', '1440'), ('4K', '2160')]) {
+          final option = find.descendant(of: form, matching: find.text(label));
+          await tester.ensureVisible(option);
+          await tester.pumpAndSettle();
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: form, matching: find.textContaining(shortSide)),
+            findsWidgets,
+          );
+        }
         tester.view.viewInsets = const FakeViewPadding(bottom: 150);
         await tester.pumpAndSettle();
         expect(tester.getBottomLeft(form).dy, closeTo(size.height - 150, 1));

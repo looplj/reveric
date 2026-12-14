@@ -14,6 +14,7 @@ import '../../../database/novel_content_database.dart';
 import '../../../models/editing/document.dart';
 import '../../../models/tool_permission.dart';
 import '../../../models/production/media.dart';
+import '../../../models/production/settings.dart';
 import '../../editing/service.dart';
 import '../../editing/agent_commands.dart';
 import '../../editing/render_service.dart';
@@ -394,10 +395,18 @@ class EditingToolHost {
       }
       final frozen = session.document!;
       final exporting = action == 'export';
-      final resolution = options['resolution'] ?? '720p';
-      if (exporting && !{'720p', '1080p'}.contains(resolution)) {
-        throw const FormatException('resolution must be 720p or 1080p.');
-      }
+      final requested =
+          options['resolution'] ?? ProductionSettings.defaultResolution;
+      final resolution = ProductionSettings.resolutions.firstWhere(
+        (value) =>
+            requested == value ||
+            (requested is String &&
+                requested.toUpperCase() ==
+                    ProductionSettings.resolutionLabel(value)),
+        orElse: () => throw FormatException(
+          'resolution must be one of ${ProductionSettings.resolutions.join(', ')}.',
+        ),
+      );
       if (exporting && frozen.totalFrames == 0) {
         throw const ToolOperationException(
           'failed_precondition',
@@ -528,7 +537,7 @@ class EditingToolHost {
               progress: (stage, progress) => operation.report(
                 progress: {'stage': stage, 'progress': progress},
               ),
-              resolution: resolution as String,
+              resolution: resolution,
               preview: !exporting,
             );
             try {

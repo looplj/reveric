@@ -31,6 +31,7 @@ import '../production/canvas_overlay.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
+import '../../models/production/settings.dart';
 import '../../providers/editing.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/storyboard.dart';
@@ -219,7 +220,8 @@ class _EditingWorkspace extends HookWidget {
     final title = session.title;
     final spec = [
       ?(doc?.ratio ?? ratio),
-      ?settings?.resolution?.toUpperCase(),
+      if (settings?.resolution case final value?)
+        ProductionSettings.resolutionLabel(value),
       '$editingFps fps',
     ].join(' · ');
 

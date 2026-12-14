@@ -13,6 +13,19 @@ void main() {
   final text = File(
     'test/fixtures/director/scene.director.json',
   ).readAsStringSync();
+  test('fixed output accepts 2K and 4K dimensions', () {
+    final document = DirectorDocument.parse(text);
+    for (final (width, height) in [(2560, 1440), (3840, 2160)]) {
+      final updated = document.mutate((json) {
+        json['output'] = {
+          'width': width,
+          'height': height,
+          'background': '#000000',
+        };
+      });
+      expect((updated.width, updated.height), (width, height));
+    }
+  });
   test('fixtures round trip without losing identity', () {
     for (final name in ['scene', 'motion']) {
       final d = DirectorDocument.parse(

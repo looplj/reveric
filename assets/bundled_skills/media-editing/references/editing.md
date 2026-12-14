@@ -140,7 +140,7 @@ frames 必须包含 1..16 个整数帧号，范围是 0 到 total_frames - 1，�
 
 cleanup 只删除该已结束预览任务记录的会话视频及其副本；不接受任意文件路径，不删除原素材、已采用资产、其他任务的输出或时间线。重复清理安全，removed 列出本次删除的文件，missing 列出已不存在的文件；失败时如实说明并重试清理，不声称文件已删除。
 
-需要把成片留在画布继续使用时，用 `Run editing export`，传剪辑工程的 `editing_id` 和最新 `expected_revision`。可选 `resolution` 为 `720p`（默认）或 `1080p`，字幕烧录进视频。读取本附件的后台任务流程，用返回的 `run_id` 等待完成，并用终态 `result.output.node_id` 或 `result.output.node_path` 引用新节点。从剪辑编辑界面可以另存本地文件。
+需要把成片留在画布继续使用时，用 `Run editing export`，传剪辑工程的 `editing_id` 和最新 `expected_revision`。可选 `resolution` 为 `480p`、`720p`（默认）、`1080p`、`1440p`（2K）或 `2160p`（4K）。分辨率指定短边像素数，画幅沿用剪辑工程，字幕烧录进视频。读取本附件的后台任务流程，用返回的 `run_id` 等待完成，并用终态 `result.output.node_id` 或 `result.output.node_path` 引用新节点。从剪辑编辑界面可以另存本地文件。
 
 ### 添加水印
 
