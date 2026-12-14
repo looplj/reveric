@@ -34,17 +34,23 @@ Future<void> reportAppLaunch({
 }
 
 Future<void> reportProviderLinkClick({
+  required DeviceIdService deviceIdService,
   required AnonymousOutboxService outbox,
   required String providerType,
   required DateTime occurredAt,
-}) => _enqueueActivity(
-  outbox: outbox,
-  eventType: 'provider_link_click',
-  providerType: providerType,
-  // 协议要求 device_id，供应商点击统一用固定值，避免关联真实设备。
-  deviceId: 'anonymous-provider-link-click',
-  occurredAt: occurredAt.toUtc(),
-);
+}) async {
+  if (!outbox.canEnqueue) {
+    return;
+  }
+  final deviceId = await deviceIdService.getOrCreate();
+  await _enqueueActivity(
+    outbox: outbox,
+    eventType: 'provider_link_click',
+    providerType: providerType,
+    deviceId: deviceId,
+    occurredAt: occurredAt.toUtc(),
+  );
+}
 
 Future<void> _enqueueActivity({
   required AnonymousOutboxService outbox,

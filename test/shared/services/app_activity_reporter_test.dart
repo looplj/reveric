@@ -58,7 +58,7 @@ void main() {
   );
 
   test(
-    'each provider link click sends a distinct event without a device ID',
+    'distinct link clicks use the same anonymous device ID as app launch',
     () async {
       final database = AppDatabase.forTest(NativeDatabase.memory());
       final requests = <http.Request>[];
@@ -80,8 +80,15 @@ void main() {
       });
 
       final occurredAt = DateTime.utc(2026, 11, 24, 10);
+      final deviceIdService = _TestDeviceIdService();
+      await reportAppLaunch(
+        deviceIdService: deviceIdService,
+        outbox: outbox,
+        now: () => occurredAt,
+      );
       for (final type in ['api88', 'token91', 'token91']) {
         await reportProviderLinkClick(
+          deviceIdService: deviceIdService,
           outbox: outbox,
           providerType: type,
           occurredAt: occurredAt,
@@ -93,14 +100,18 @@ void main() {
       expect(request.method, 'POST');
       expect(request.url.path, '/v1/analysis/activity/events');
       final events = (jsonDecode(request.body) as Map)['events'] as List;
-      expect(events, hasLength(3));
-      expect(events.map((event) => event['event_id']).toSet(), hasLength(3));
+      expect(events, hasLength(4));
+      expect(events.map((event) => event['event_id']).toSet(), hasLength(4));
+      expect(events.first['event_type'], appLaunchEventType);
+      expect(events.map((event) => event['device_id']).toSet(), {
+        _TestDeviceIdService.id,
+      });
       for (final (index, type) in ['api88', 'token91', 'token91'].indexed) {
-        expect(events[index], {
+        expect(events[index + 1], {
           'event_type': 'provider_link_click',
           'provider_type': type,
           'event_id': isNotEmpty,
-          'device_id': 'anonymous-provider-link-click',
+          'device_id': _TestDeviceIdService.id,
           'app_version': appVersion,
           'platform': isNotEmpty,
           'occurred_at': occurredAt.toIso8601String(),
@@ -108,6 +119,13 @@ void main() {
       }
     },
   );
+}
+
+class _TestDeviceIdService extends DeviceIdService {
+  static const id = 'anonymous-test-device';
+
+  @override
+  Future<String> getOrCreate() async => id;
 }
 
 class _UnusedClient extends http.BaseClient {

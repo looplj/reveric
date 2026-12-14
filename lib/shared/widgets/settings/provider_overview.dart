@@ -24,6 +24,7 @@ import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/provider_brand.dart';
 import '../../providers/anonymous_reporting_providers.dart';
+import '../../providers/device_id_providers.dart';
 import '../../services/app_activity_reporter.dart';
 import '../../theme/theme.dart';
 import 'providers/registry.dart';
@@ -139,6 +140,7 @@ Future<void> _reportChannelClick(
       return;
     }
     await reportProviderLinkClick(
+      deviceIdService: container.read(deviceIdServiceProvider),
       outbox: container.read(anonymousOutboxServiceProvider),
       providerType: providerType,
       occurredAt: occurredAt,

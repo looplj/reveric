@@ -22,8 +22,10 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/audio/channels.dart';
 import 'package:reveric/shared/models/provider_brand.dart';
 import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
+import 'package:reveric/shared/providers/device_id_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
+import 'package:reveric/shared/services/device_id_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/guide/trigger.dart';
 import 'package:reveric/shared/widgets/settings/ai_providers_section.dart';
@@ -70,15 +72,26 @@ class _EnabledReportingConsent extends AnonymousReportingConsent {
 }
 
 class _ClickOutbox extends Fake implements AnonymousOutboxService {
-  final events = <(String, String?)>[];
+  final events = <(String, String?, String)>[];
+
+  @override
+  bool get canEnqueue => true;
 
   @override
   Future<void> enqueue(AnonymousOutboxEventInput input) async {
     events.add((
       input.payload['event_type'] as String,
       input.payload['provider_type'] as String?,
+      input.deviceId,
     ));
   }
+}
+
+class _TestDeviceIdService extends DeviceIdService {
+  static const id = 'anonymous-test-device';
+
+  @override
+  Future<String> getOrCreate() async => id;
 }
 
 void main() {
@@ -555,6 +568,9 @@ void main() {
                   anonymousReportingConsentProvider.overrideWith(
                     _EnabledReportingConsent.new,
                   ),
+                  deviceIdServiceProvider.overrideWith(
+                    (_) => _TestDeviceIdService(),
+                  ),
                   anonymousOutboxServiceProvider.overrideWithValue(outbox),
                 ],
                 child: _wrap(
@@ -618,7 +634,11 @@ void main() {
             ]);
             expect(
               outbox.events,
-              List.filled(2, ('provider_link_click', type)),
+              List.filled(2, (
+                'provider_link_click',
+                type,
+                _TestDeviceIdService.id,
+              )),
             );
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox.shrink());
@@ -1125,6 +1145,7 @@ void _draftFlowTests() {
             anonymousReportingConsentProvider.overrideWith(
               _EnabledReportingConsent.new,
             ),
+            deviceIdServiceProvider.overrideWith((_) => _TestDeviceIdService()),
             anonymousOutboxServiceProvider.overrideWithValue(outbox),
           ];
           await tester.pumpWidget(
@@ -1233,8 +1254,8 @@ void _draftFlowTests() {
           ]);
           expect(launched.first, 'https://purefox.org/keys');
           expect(outbox.events, [
-            ('provider_link_click', 'purefox'),
-            ('provider_link_click', 'purefox_media'),
+            ('provider_link_click', 'purefox', _TestDeviceIdService.id),
+            ('provider_link_click', 'purefox_media', _TestDeviceIdService.id),
           ]);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -1276,6 +1297,7 @@ void _draftFlowTests() {
             anonymousReportingConsentProvider.overrideWith(
               _EnabledReportingConsent.new,
             ),
+            deviceIdServiceProvider.overrideWith((_) => _TestDeviceIdService()),
             anonymousOutboxServiceProvider.overrideWithValue(outbox),
           ];
           await tester.pumpWidget(
@@ -1340,7 +1362,9 @@ void _draftFlowTests() {
           await tester.tap(cta);
           await tester.pumpAndSettle();
           expect(launched, [providerChannelUrls['compshare']]);
-          expect(outbox.events, [('provider_link_click', 'compshare')]);
+          expect(outbox.events, [
+            ('provider_link_click', 'compshare', _TestDeviceIdService.id),
+          ]);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpAndSettle();
