@@ -36,6 +36,7 @@ import '../../services/production/audio_generate_orchestrator.dart';
 import '../../models/video/request.dart';
 import '../../providers/novel_providers.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/prompt_preview.dart';
 import '../../theme/theme.dart';
 import '../canvas/glass.dart';
 import '../screenplay/storyboard_edit_form.dart' show ShotField;
@@ -47,6 +48,7 @@ import 'input_preview.dart';
 import 'prompt_controller.dart';
 import 'composer_toolbar.dart';
 import 'prompt_field.dart';
+import 'prompt_preview.dart';
 import 'support.dart';
 import 'upload.dart';
 import 'popover.dart';
@@ -475,6 +477,15 @@ class _AudioForm extends HookConsumerWidget {
                                     .supportsAudioReferencePlaceholders)
                         ? null
                         : () => productionRun(context, reference),
+                  ),
+                  ProductionViewPromptButton(
+                    load: () => previewAudioPrompt(
+                      service,
+                      prompt.source,
+                      inputs.value,
+                      capability,
+                      instructions: instructions,
+                    ),
                   ),
                 ],
               ),

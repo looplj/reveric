@@ -10,6 +10,11 @@ import '../../../models/audio/request.dart';
 import '../../../models/audio/exception.dart';
 import 'client.dart';
 
+String geminiAudioPrompt(String prompt, String? instruction) => [
+  if (instruction != null && instruction.isNotEmpty) instruction,
+  prompt,
+].join('\n\n');
+
 class GeminiAudioClient extends AudioClient {
   GeminiAudioClient(
     super.client,
@@ -44,17 +49,16 @@ class GeminiAudioClient extends AudioClient {
         request.parameters.voice?.isNotEmpty != true) {
       throw const AudioException('invalid_config');
     }
-    final instruction = request.parameters.instructions;
     return {
       'contents': [
         {
           'role': 'user',
           'parts': [
             {
-              'text': [
-                if (instruction != null && instruction.isNotEmpty) instruction,
+              'text': geminiAudioPrompt(
                 request.prompt,
-              ].join('\n\n'),
+                request.parameters.instructions,
+              ),
             },
           ],
         },

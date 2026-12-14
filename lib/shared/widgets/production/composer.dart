@@ -42,6 +42,7 @@ import '../../providers/novel_providers.dart';
 import '../../providers/purefox_media_providers.dart';
 import '../../providers/video_tasks.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/prompt_preview.dart';
 import '../../services/production/generate_orchestrator.dart';
 import '../../theme/theme.dart';
 import '../canvas/glass.dart';
@@ -55,6 +56,7 @@ import 'edit_session.dart';
 import 'history_region.dart';
 import 'text_inputs.dart';
 import 'prompt_field.dart';
+import 'prompt_preview.dart';
 import 'support.dart';
 import 'style_button.dart';
 import 'camera_picker.dart';
@@ -333,24 +335,25 @@ class _ComposerForm extends HookConsumerWidget {
           saved.value == signature(),
       reload: onExternalChange,
     );
+    VideoRequest draftRequest(String modelId) => VideoRequest(
+      modelId: modelId,
+      prompt: prompt.source,
+      mode: VideoMode.values.byName(value(ShotField.mode)),
+      resolution: value(ShotField.resolution),
+      ratio: value(ShotField.ratio),
+      durationSeconds: int.tryParse(value(ShotField.duration)) ?? 0,
+      audio: form.getValue<bool>(ShotField.generateAudio),
+    );
+
     Future<bool> persist() async {
       final model = form.getValue<(String, String)>(ShotField.model)!;
-      final duration = int.tryParse(value(ShotField.duration)) ?? 0;
       final signed = signature();
       try {
         await service.save(
           nodeId: node.id,
           title: value(ShotField.title),
           providerId: model.$1.isEmpty ? null : model.$1,
-          request: VideoRequest(
-            modelId: model.$2,
-            prompt: prompt.source,
-            mode: VideoMode.values.byName(value(ShotField.mode)),
-            resolution: value(ShotField.resolution),
-            ratio: value(ShotField.ratio),
-            durationSeconds: duration,
-            audio: form.getValue<bool>(ShotField.generateAudio),
-          ),
+          request: draftRequest(model.$2),
           inputs: inputs.value,
           overlay: overlay,
         );
@@ -771,32 +774,15 @@ class _ComposerForm extends HookConsumerWidget {
       }
       try {
         VideoCapabilities.forProvider(provider).validateParameters(
-          compileProductionPrompt(
+          compileProductionVideoRequest(
             provider,
-            VideoRequest(
-              modelId: model!.$2,
-              prompt: prompt.source,
-              mode: productionSubmitMode(
-                mode,
-                roles,
-                explicit: provider.isPluginProvider,
-              ),
-              resolution: draft
-                  ? modelConfig!.capabilities.draft!.resolution
-                  : value(ShotField.resolution),
-              ratio: value(ShotField.ratio),
-              durationSeconds: int.tryParse(value(ShotField.duration)) ?? 0,
-              audio: modelConfig?.requiresAudio == true
-                  ? form.getValue<bool>(ShotField.generateAudio) ??
-                        modelConfig?.requestDefaults.audio
-                  : null,
-              promptExtend: modelConfig?.requestDefaults.promptExtend,
-            ),
+            draftRequest(model!.$2),
             [
               for (final input in activeInputs)
                 ResolvedProductionInput(input, input.refId),
             ],
-            textInputs: textInputs,
+            textInputs,
+            draft: draft,
           ),
           roles,
         );
@@ -951,6 +937,15 @@ class _ComposerForm extends HookConsumerWidget {
                       onTap: busy.value
                           ? null
                           : () => productionRun(context, insertCamera),
+                    ),
+                    ProductionViewPromptButton(
+                      load: () => previewVideoPrompt(
+                        service,
+                        node.clipId!,
+                        draftRequest(modelSelection!.$2),
+                        inputs.value,
+                        selectedProvider,
+                      ),
                     ),
                   ],
                 ),

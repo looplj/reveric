@@ -49,6 +49,7 @@ import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/services/storyboard/edit_orchestrator.dart';
 import 'package:reveric/shared/services/subjects.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/prompt_preview.dart';
 import 'package:reveric/shared/services/production/result_service.dart';
 import 'package:reveric/shared/services/production/generate_orchestrator.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -3875,6 +3876,16 @@ void main() {
         everyElement(VideoInputRole.reference_image),
       );
       expect(reference.request.prompt, contains('以 @Image2 作为视频起始画面'));
+      expect(
+        await previewVideoPrompt(
+          service,
+          shot.id,
+          shotVideoRequest((await service.shots.getShot(shot.id))!),
+          inputs,
+          await appDb.aiProviderDao.getById('video'),
+        ),
+        reference.request.prompt,
+      );
       expect((await service.shots.getShot(shot.id))!.prompt, 'Move');
       expect(
         (await service.inputs(node.id)).map((i) => i.role),

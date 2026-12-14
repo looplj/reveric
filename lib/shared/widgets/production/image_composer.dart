@@ -38,6 +38,7 @@ import '../../models/production/view_presets.dart';
 import '../../models/video/request.dart';
 import '../../providers/novel_providers.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/prompt_preview.dart';
 import '../../theme/theme.dart';
 import '../canvas/glass.dart';
 import '../screenplay/storyboard_edit_form.dart' show ShotField;
@@ -49,6 +50,7 @@ import 'prompt_controller.dart';
 import 'popover.dart';
 import 'composer_toolbar.dart';
 import 'prompt_field.dart';
+import 'prompt_preview.dart';
 import 'style_button.dart';
 import 'spec_panel.dart';
 import 'support.dart';
@@ -205,21 +207,25 @@ class _ImageForm extends HookConsumerWidget {
           saved.value == signature(),
       reload: onExternalChange,
     );
+    ProductionImageDraft currentDraft() {
+      final selection = form.getValue<(String, String)>(ShotField.model)!;
+      return ProductionImageDraft(
+        title: value(ShotField.title),
+        providerId: selection.$1.isEmpty ? null : selection.$1,
+        modelId: selection.$2,
+        prompt: prompt.source,
+        resolution: value(ShotField.resolution),
+        ratio: value(ShotField.ratio),
+        preset: form.getValue<ImageGenerationPreset>(ShotField.imagePreset),
+      );
+    }
+
     Future<bool> persist() async {
       final version = signature();
       try {
-        final selection = form.getValue<(String, String)>(ShotField.model)!;
         await service.saveImage(
           nodeId: node.id,
-          draft: ProductionImageDraft(
-            title: value(ShotField.title),
-            providerId: selection.$1.isEmpty ? null : selection.$1,
-            modelId: selection.$2,
-            prompt: prompt.source,
-            resolution: value(ShotField.resolution),
-            ratio: value(ShotField.ratio),
-            preset: form.getValue<ImageGenerationPreset>(ShotField.imagePreset),
-          ),
+          draft: currentDraft(),
           inputs: inputs.value,
           overlay: overlay,
         );
@@ -405,6 +411,15 @@ class _ImageForm extends HookConsumerWidget {
                     onTap: () => productionRun(context, reference),
                   ),
                   const ProductionImageMethodButton(),
+                  ProductionViewPromptButton(
+                    load: () => previewImagePrompt(
+                      service,
+                      node.clipId!,
+                      currentDraft(),
+                      inputs.value,
+                      provider,
+                    ),
+                  ),
                 ],
               ),
               if (inputs.value.isNotEmpty) ...[

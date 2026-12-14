@@ -84,6 +84,9 @@ void main() {
         content: 'Opening shot',
       );
       final image = await service.addImage(canvas.id);
+      await service.shots.restoreInputs(image.clipId!, [
+        ProductionInput.text(notes.id).toJson(),
+      ]);
       await service.move(notes.id, 20, 220);
       await service.move(image.id, 384, 220);
 
@@ -184,6 +187,19 @@ void main() {
         expect(composer, findsOneWidget);
         expect(tester.getTopLeft(composer).dx, 0);
         expect(tester.getTopRight(composer).dx, lessThan(size.width));
+        await tester.tap(find.text('View prompt'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is SelectableText && widget.data == 'Opening shot',
+          ),
+          findsOneWidget,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(composer, findsOneWidget);
+        expect(await main.select(main.generationTasks).get(), isEmpty);
         tester.view.viewInsets = const FakeViewPadding(bottom: 140);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

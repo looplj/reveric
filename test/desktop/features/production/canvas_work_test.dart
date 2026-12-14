@@ -253,13 +253,50 @@ void main() {
     expect(await db.select(db.screenplayEpisodes).get(), isEmpty);
     expect(tester.takeException(), isNull);
     final boardElement = tester.element(find.byType(ProductionBoard));
+    final prompt = List.filled(40, 'Saved before editing').join('\n');
     await tester.enterText(
       find.descendant(
         of: find.byType(ProductionPromptField),
         matching: find.byType(TextField),
       ),
-      'Saved before editing',
+      prompt,
     );
+    await tester.tap(find.text('View prompt'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(RevericDialog);
+    final viewport = find.descendant(
+      of: dialog,
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(tester.getSize(viewport).width, greaterThan(700));
+    expect(tester.getSize(viewport).height, lessThanOrEqualTo(360));
+    final text = find.descendant(
+      of: dialog,
+      matching: find.byType(SelectableText),
+    );
+    final before = tester.getTopLeft(text).dy;
+    await tester.drag(viewport, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(text).dy, lessThan(before));
+    expect(tester.widget<SelectableText>(text).data, prompt);
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Copy')));
+    await tester.pumpAndSettle();
+    expect(copied, prompt);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductionPromptField), findsOneWidget);
+    expect(await app.select(app.generationTasks).get(), isEmpty);
     await tester.tap(find.byTooltip('Add node'));
     await tester.pumpAndSettle();
     expect(find.text('Character'), findsOneWidget);
@@ -276,10 +313,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Editing').last);
     await tester.pumpAndSettle();
-    expect(
-      (await db.select(db.productionClips).get()).single.prompt,
-      'Saved before editing',
-    );
+    expect((await db.select(db.productionClips).get()).single.prompt, prompt);
     expect(await db.editingDao.list(), hasLength(1));
     await tester.tap(find.byType(ProductionEditingNode));
     await tester.pump(const Duration(milliseconds: 100));

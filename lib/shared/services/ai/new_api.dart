@@ -31,6 +31,11 @@ import 'video/new_api.dart';
 
 final _log = AppLogger.forModule('NewApiModels');
 
+bool usesGeminiAudio(String providerType, String model) =>
+    (lookupAudioChannelModel(providerType, model)?.catalogId ?? model).contains(
+      'gemini-',
+    );
+
 class NewApiClient {
   const NewApiClient(this.config);
   final AiProvider config;
@@ -190,9 +195,7 @@ class NewApiClient {
 
   NewApiImageClient image() => NewApiImageClient(config);
   AudioClient audio(http.Client transport, String model) {
-    final catalogId =
-        lookupAudioChannelModel(config.type, model)?.catalogId ?? model;
-    if (catalogId.contains('gemini-')) {
+    if (usesGeminiAudio(config.type, model)) {
       return GeminiAudioClient(
         transport,
         config.effectiveApiKey,

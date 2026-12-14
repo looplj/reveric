@@ -26,6 +26,34 @@ import 'image_service.dart';
 
 final _log = AppLogger.forModule('ProductionImage');
 
+/// 预设和引用编号仅依赖输入顺序，查看提示词时无需读取图片文件。
+({String prompt, String originalPrompt}) compileImagePrompt(
+  String source,
+  ImageGenerationPreset preset,
+  List<String> imageIds,
+  Map<String, String> textInputs,
+) {
+  final originalPrompt = preset.assemble(source, imageIds.firstOrNull);
+  final parsed = StoryboardPrompt.parse(originalPrompt);
+  final text = parsed.render(
+    textInputs: textInputs,
+    reference: (part) {
+      final index = imageIds.indexOf(part.identity);
+      if (index < 0) {
+        throw const StoryboardException('invalid_reference');
+      }
+      return '图片${index + 1}';
+    },
+  );
+  return (
+    prompt: text,
+    originalPrompt: parsed.render(
+      textInputs: textInputs,
+      reference: (part) => part.text,
+    ),
+  );
+}
+
 class ProductionImagePreview {
   const ProductionImagePreview(
     this.novelId,
@@ -113,20 +141,14 @@ class ProductionImageGenerateOrchestrator {
       _logPreviewRejection(clip, provider, 'invalid_panorama_ratio');
       throw const StoryboardException('invalid_config');
     }
-    final originalPrompt = preset.assemble(clip.prompt, draft.firstOrNull?.id);
-    final parsed = StoryboardPrompt.parse(originalPrompt);
-    final text = parsed.render(
-      textInputs: textInputs,
-      reference: (part) {
-        final index = references.indexWhere((r) => r.inputId == part.inputId);
-        if (index < 0) {
-          throw const StoryboardException('invalid_reference');
-        }
-        return '图片${index + 1}';
-      },
+    final compiled = compileImagePrompt(
+      clip.prompt,
+      preset,
+      draft.map((input) => input.id).toList(),
+      textInputs,
     );
     final style = await service.effectiveStyle(clip);
-    final prompt = style?.assemble(text) ?? text;
+    final prompt = style?.assemble(compiled.prompt) ?? compiled.prompt;
     final capabilities = ProductionImageCapabilities(provider, modelId);
     try {
       capabilities.validate(
@@ -155,10 +177,7 @@ class ProductionImageGenerateOrchestrator {
       ProductionImageRequest(
         providerId: provider.id,
         modelId: modelId,
-        originalPrompt: parsed.render(
-          textInputs: textInputs,
-          reference: (part) => part.text,
-        ),
+        originalPrompt: compiled.originalPrompt,
         prompt: prompt,
         ratio: clip.ratio,
         resolution: clip.resolution,

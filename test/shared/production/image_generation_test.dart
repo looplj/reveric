@@ -46,6 +46,7 @@ import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/prompt_preview.dart';
 import 'package:reveric/shared/services/production/image_generate_orchestrator.dart';
 import 'package:reveric/shared/services/production/image_service.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -989,6 +990,24 @@ void main() {
     },
   );
 
+  test('view prompt reflects Midjourney channel flags before saving', () async {
+    final provider = (await appDb.aiProviderDao.getById('image'))!;
+    Future<String> show(String type, String model) => previewImagePrompt(
+      canvas,
+      node.clipId!,
+      ProductionImageDraft(
+        prompt: 'city --ar 1:1 --s 250',
+        modelId: model,
+        ratio: '16:9',
+        resolution: '2K',
+      ),
+      const [],
+      provider.copyWith(type: type),
+    );
+    expect(await show('api88', 'midjourney-v8.2'), 'city --s 250 --ar 16:9');
+    expect(await show('atlascloud', 'youchuan/v8.2/text-to-image'), 'city');
+  });
+
   test(
     'generation combines preset and user prompt only when previewing submission',
     () async {
@@ -1000,6 +1019,27 @@ void main() {
       );
       final initial = (await canvas.shots.getShot(created.clipId!))!;
       const user = '保持红色屏风，增加薄雾。';
+      await canvas.setScreenplayStyle('preset:eastern-ink-decorative');
+      final shown = await previewImagePrompt(
+        canvas,
+        initial.id,
+        ProductionImageDraft(
+          prompt: user,
+          modelId: 'gpt-image-2',
+          ratio: '1:1',
+          resolution: '2K',
+          preset: ImageGenerationPreset.fromStyle(created.style),
+        ),
+        initial.inputs,
+        await appDb.aiProviderDao.getById('image'),
+      );
+      expect((await canvas.shots.getShot(initial.id))!.prompt, initial.prompt);
+      expect(
+        shown,
+        contains(
+          productionStylePreset('eastern-ink-decorative')!.prompt.before,
+        ),
+      );
       await canvas.shots.apply(initial.id, {
         ...canvas.shots.snapshot(initial),
         'prompt': user,
@@ -1012,6 +1052,7 @@ void main() {
         canvas,
         created.id,
       );
+      expect(shown, preview.request.prompt);
       expect(preview.request.originalPrompt, contains('<ref'));
       expect(
         preview.request.prompt,

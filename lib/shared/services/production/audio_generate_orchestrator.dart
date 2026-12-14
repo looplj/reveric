@@ -364,17 +364,28 @@ String compileAudioPrompt(
   List<AudioReference> references, {
   bool placeholders = true,
   Map<String, String> textInputs = const {},
+}) => renderAudioPrompt(
+  source,
+  [for (final ref in references) (id: ref.inputId, kind: ref.kind)],
+  placeholders: placeholders,
+  textInputs: textInputs,
+);
+
+String renderAudioPrompt(
+  String source,
+  List<({String? id, String kind})> references, {
+  required bool placeholders,
+  required Map<String, String> textInputs,
 }) {
   final parsed = StoryboardPrompt.parse(source);
-  final text = parsed.render(
+  return parsed.render(
     textInputs: textInputs,
     reference: (part) {
-      final index = references.indexWhere((r) => r.inputId == part.inputId);
+      final index = references.indexWhere((r) => r.id == part.inputId);
       if (index < 0 || references[index].kind != 'audio') {
         throw const AudioException('invalid_reference');
       }
       return placeholders ? '@Audio${index + 1}' : '';
     },
   );
-  return text;
 }

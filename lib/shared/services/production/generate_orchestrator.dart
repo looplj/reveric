@@ -311,6 +311,56 @@ VideoRequest compileProductionPrompt(
   );
 }
 
+/// 查看提示词和提交按相同的模式过滤输入、展开角色音色。
+Iterable<ProductionInput> productionVideoInputs(
+  AiProvider provider,
+  VideoRequest raw,
+  List<ProductionInput> inputs,
+) {
+  final allowed = productionRoles(
+    raw.mode,
+    supportsExtensionReferences:
+        resolveVideoModel(
+          provider,
+          raw.modelId,
+        )?.capabilities.supportsExtensionReferences ==
+        true,
+  );
+  return productionInputsWithVoices(
+    inputs,
+  ).where((input) => allowed.contains(input.role));
+}
+
+VideoRequest compileProductionVideoRequest(
+  AiProvider provider,
+  VideoRequest raw,
+  List<ResolvedProductionInput> ordered,
+  Map<String, String> textInputs, {
+  bool draft = false,
+}) {
+  final model = resolveVideoModel(provider, raw.modelId);
+  return compileProductionPrompt(
+    provider,
+    VideoRequest(
+      modelId: raw.modelId,
+      prompt: raw.prompt,
+      mode: productionSubmitMode(
+        raw.mode,
+        ordered.map((i) => i.role),
+        explicit: provider.isPluginProvider,
+      ),
+      resolution: draft
+          ? model!.capabilities.draft!.resolution
+          : raw.resolution,
+      ratio: raw.ratio,
+      durationSeconds: raw.durationSeconds,
+      audio: model?.requiresAudio == true ? raw.audio : null,
+    ),
+    ordered,
+    textInputs: textInputs,
+  );
+}
+
 class ProductionPreview {
   ProductionPreview(
     this.node,
@@ -414,19 +464,7 @@ class ProductionGenerateOrchestrator {
     final ordered = <ResolvedProductionInput>[];
     final inputs = <VideoSourceInput>[];
     final references = <VideoReference>[];
-    final allowed = productionRoles(
-      raw.mode,
-      supportsExtensionReferences:
-          resolveVideoModel(
-            provider,
-            raw.modelId,
-          )?.capabilities.supportsExtensionReferences ==
-          true,
-    );
-    for (final input in productionInputsWithVoices(savedInputs)) {
-      if (!allowed.contains(input.role)) {
-        continue;
-      }
+    for (final input in productionVideoInputs(provider, raw, savedInputs)) {
       final role = productionSubmitRole(raw.mode, input.role);
       if (input.sourceNodeId != null) {
         await service.requireAcyclic(
@@ -466,30 +504,12 @@ class ProductionGenerateOrchestrator {
         ),
       );
     }
-    final compiled = compileProductionPrompt(
+    final compiled = compileProductionVideoRequest(
       provider,
-      VideoRequest(
-        modelId: raw.modelId,
-        prompt: raw.prompt,
-        mode: productionSubmitMode(
-          raw.mode,
-          ordered.map((i) => i.role),
-          explicit: provider.isPluginProvider,
-        ),
-        resolution: draft
-            ? resolveVideoModel(
-                provider,
-                raw.modelId,
-              )!.capabilities.draft!.resolution
-            : raw.resolution,
-        ratio: raw.ratio,
-        durationSeconds: raw.durationSeconds,
-        audio: resolveVideoModel(provider, raw.modelId)?.requiresAudio == true
-            ? raw.audio
-            : null,
-      ),
+      raw,
       ordered,
-      textInputs: textInputs,
+      textInputs,
+      draft: draft,
     );
     final style = await service.effectiveStyle(shot);
     final request = compiled.withPrompt(

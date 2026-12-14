@@ -393,6 +393,7 @@
   "screenplay.production.moveScene": "Drag to move the whole scene",
   "screenplay.production.tidyCanvas": "Tidy Canvas",
   "screenplay.production.reference": "Reference an input (@)",
+  "screenplay.production.viewPrompt": "View prompt",
   "screenplay.production.mention": "Mention",
   "screenplay.production_style_custom": "Custom",
   "screenplay.production_style_custom_prompt": "Custom style prompt",

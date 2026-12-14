@@ -32,6 +32,15 @@ Uri qwenAudioEndpoint(String configuredBaseUrl, {String? modelId}) {
   return base.replace(path: '$path/api/v1/services/$service');
 }
 
+String qwenAudioPrompt(String prompt, int referenceCount) =>
+    prompt.replaceAllMapped(RegExp(r'@(?:Audio|音频|voice)(\d+)'), (match) {
+      final ordinal = int.parse(match.group(1)!);
+      if (ordinal < 1 || ordinal > referenceCount) {
+        throw const AudioException('invalid_reference');
+      }
+      return '@voice$ordinal';
+    });
+
 class QwenAudioClient extends AudioClient {
   QwenAudioClient(
     super.client,
@@ -89,16 +98,7 @@ class QwenAudioClient extends AudioClient {
             if (request.parameters.instructions?.isNotEmpty == true)
               'instruction': request.parameters.instructions,
           } else ...{
-            'text_prompt': request.prompt.replaceAllMapped(
-              RegExp(r'@(?:Audio|音频|voice)(\d+)'),
-              (match) {
-                final ordinal = int.parse(match.group(1)!);
-                if (ordinal < 1 || ordinal > references.length) {
-                  throw const AudioException('invalid_reference');
-                }
-                return '@voice$ordinal';
-              },
-            ),
+            'text_prompt': qwenAudioPrompt(request.prompt, references.length),
             if (references.isNotEmpty)
               'references': [
                 for (var i = 0; i < references.length; i++)

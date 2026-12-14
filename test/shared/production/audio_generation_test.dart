@@ -38,6 +38,7 @@ import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/audio_generate_orchestrator.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/prompt_preview.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -831,6 +832,57 @@ void main() {
   }
 
   test(
+    'view prompt includes inline Gemini directions and Qwen voice slots',
+    () async {
+      expect(
+        await previewAudioPrompt(
+          canvas,
+          'Hello',
+          const [],
+          const AudioCapabilities(
+            'gemini-3.8-flash-tts',
+            providerType: 'api88',
+          ),
+          instructions: ' Speak softly ',
+        ),
+        'Speak softly\n\nHello',
+      );
+      final actor = ProductionInput.asset(
+        'actor',
+        VideoInputRole.reference_audio,
+      );
+      expect(
+        await previewAudioPrompt(
+          canvas,
+          StoryboardPrompt.reference(actor.id, 'Actor'),
+          [actor],
+          const AudioCapabilities(
+            'qwen-audio-3.1-tts-next',
+            providerType: 'qwen',
+          ),
+        ),
+        '@voice1',
+      );
+      await expectLater(
+        previewAudioPrompt(
+          canvas,
+          StoryboardPrompt.reference(actor.id, 'Actor'),
+          const [],
+          null,
+        ),
+        throwsA(
+          isA<AudioException>().having(
+            (e) => e.code,
+            'code',
+            'invalid_reference',
+          ),
+        ),
+      );
+      expect(await appDb.select(appDb.generationTasks).get(), isEmpty);
+    },
+  );
+
+  test(
     'audio references freeze paths and numbering across reorder and upstream replacement',
     () async {
       final first = await source('one', 'audio');
@@ -845,6 +897,17 @@ void main() {
       });
       final frozen = await preview();
       expect(frozen.request.prompt, 'Use @Audio1 then @Audio2');
+      final edited = (await canvas.shots.getShot(clip.id))!;
+      final displayed = await previewAudioPrompt(
+        canvas,
+        edited.prompt,
+        edited.inputs.reversed.toList(),
+        AudioCapabilities.forProvider(
+          edited.modelId!,
+          (await appDb.aiProviderDao.getById('audio'))!,
+        ),
+      );
+      expect(displayed, 'Use @Audio2 then @Audio1');
       expect(frozen.request.references.map((r) => r.assetId), [
         'one',
         'second',
@@ -853,7 +916,7 @@ void main() {
         node.clipId!,
         (await canvas.inputs(node.id)).reversed.map((i) => i.toJson()).toList(),
       );
-      expect((await preview()).request.prompt, 'Use @Audio2 then @Audio1');
+      expect((await preview()).request.prompt, displayed);
       await canvas.adopt(first.id, 'second');
       expect(frozen.request.references.first.assetId, 'one');
       final client = SeedAudioClient(
@@ -1113,6 +1176,14 @@ void main() {
         'other-voice',
       ]);
       expect(frozen.request.prompt, contains('图片1 中的角色使用 音频2 的音色'));
+      expect(
+        await previewVideoPrompt(canvas, video.id, shotVideoRequest(video), [
+          music,
+          first,
+          second,
+        ], await appDb.aiProviderDao.getById('video')),
+        frozen.request.prompt,
+      );
       expect(frozen.request.prompt, contains('图片2 中的角色使用 音频3 的音色'));
       final reordered = await videoPreview([second, first, music]);
       expect(reordered.request.prompt, contains('图片1 中的角色使用 音频1 的音色'));
