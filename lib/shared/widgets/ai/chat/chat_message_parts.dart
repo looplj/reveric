@@ -339,6 +339,7 @@ class CollapsibleTextBlock extends StatefulWidget {
     required this.textStyle,
     this.selectable = true,
     this.loadInlineImages = true,
+    this.imageScope,
   });
 
   final String content;
@@ -347,6 +348,7 @@ class CollapsibleTextBlock extends StatefulWidget {
   /// false 时内容不可选中（内容仍在流式增长的阶段）。
   final bool selectable;
   final bool loadInlineImages;
+  final ChatImageScope? imageScope;
 
   @override
   State<CollapsibleTextBlock> createState() => _CollapsibleTextBlockState();
@@ -389,6 +391,7 @@ class _CollapsibleTextBlockState extends State<CollapsibleTextBlock> {
               content,
               selectable: widget.selectable,
               loadInlineImages: widget.loadInlineImages,
+              imageScope: widget.imageScope,
               style: typo.ui
                   .merge(widget.textStyle)
                   .copyWith(color: colors.textPrimary, height: 1.6),

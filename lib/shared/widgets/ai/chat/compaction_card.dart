@@ -55,6 +55,7 @@ class CompactionCard extends StatefulWidget {
   final Map<String, dynamic>? metadata;
   final bool initiallyExpanded;
   final bool loadInlineImages;
+  final ChatImageScope? imageScope;
 
   const CompactionCard({
     super.key,
@@ -62,6 +63,7 @@ class CompactionCard extends StatefulWidget {
     this.metadata,
     this.initiallyExpanded = false,
     this.loadInlineImages = true,
+    this.imageScope,
   });
 
   @override
@@ -166,6 +168,7 @@ class _CompactionCardState extends State<CompactionCard> {
               child: AiMarkdownText(
                 widget.summary,
                 loadInlineImages: widget.loadInlineImages,
+                imageScope: widget.imageScope,
                 style: typo.uiSmall.copyWith(
                   color: colors.textSecondary,
                   height: 1.55,

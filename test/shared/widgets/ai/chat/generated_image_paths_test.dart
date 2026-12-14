@@ -1,5 +1,6 @@
-// 职责: 验证生成图片的存储路径能够显示，并以已有资产 ID 应用为头像或照片。
+// 职责: 验证聊天会话图片的显示、预览与隔离，以及生成图片按资产 ID 应用为头像或照片。
 // 关联文件:
+//   lib/shared/widgets/ai/chat/inline_image.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/tools/character_image_tool_card.dart
 //   lib/shared/services/image_library_service.dart
@@ -7,6 +8,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/workspace.json
 //   assets/translations/zh-CN/workspace.json
 import 'dart:async';
@@ -68,6 +71,129 @@ void main() {
         .setMockMethodCallHandler(channel, null);
     await root.delete(recursive: true);
   });
+
+  Widget markdown(String content, {bool readOnly = false}) => _wrap(
+    ChatMessageView(
+      novelId: 'work',
+      activeSessionId: 'ai_session_current',
+      readOnly: readOnly,
+      message: UIMessage(
+        id: 'reply',
+        role: AiMessageRole.assistant,
+        type: AiMessageType.text,
+        content: content,
+        blocks: [AiTextBlock(id: 'text', text: content)],
+        isStreaming: false,
+        isStreamingTail: false,
+        sourceIds: const ['reply'],
+      ),
+    ),
+  );
+
+  Future<void> waitForImages(
+    WidgetTester tester,
+    Finder finder,
+    int count,
+  ) async {
+    // 文件系统 IO 由真实事件循环完成，pumpAndSettle 只能等待渲染帧。
+    for (var i = 0; i < 100 && finder.evaluate().length < count; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(finder, findsNWidgets(count));
+  }
+
+  testWidgets(
+    'assistant Markdown displays a session frame from the configured workspace',
+    (tester) async {
+      const path = 'sessions/ai_session_current/file_frame.png';
+      final workspace = Directory(p.join(root.path, 'custom'));
+      final frame = File(p.join(workspace.path, 'file_workspaces/work', path));
+      frame.parent.createSync(recursive: true);
+      source.copySync(frame.path);
+      await tester.runAsync(
+        () => RevericPaths.initialize(fileWorkspaceParent: workspace.path),
+      );
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      final image = FileImage(File(frame.resolveSymbolicLinksSync()));
+      await tester.runAsync(
+        () => precacheImage(image, tester.element(find.byType(SizedBox).first)),
+      );
+      const remote = NetworkImage('https://example.com/remote.png');
+      final bitmap = (await tester.runAsync(() => createTestImage()))!;
+      imageCache.putIfAbsent(
+        remote,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: bitmap)),
+        ),
+      );
+      const content =
+          '第 35 秒\n\n![接缝检查]($path)\n\n![对照](https://example.com/remote.png)';
+      await tester.pumpWidget(markdown(content));
+      await tester.pumpAndSettle();
+      await waitForImages(tester, find.image(image), 1);
+      expect(find.image(remote), findsOneWidget);
+      expect(
+        tester
+            .widget<RawImage>(
+              find.descendant(
+                of: find.image(image),
+                matching: find.byType(RawImage),
+              ),
+            )
+            .image,
+        isNotNull,
+      );
+      await tester.tap(find.image(image));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.image(image), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsNothing);
+      await tester.pumpWidget(markdown(content, readOnly: true));
+      await tester.pumpAndSettle();
+      expect(find.image(image), findsNothing);
+      expect(find.image(remote), findsNothing);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    'assistant Markdown rejects other sessions, traversal and missing images',
+    (tester) async {
+      final other = File(
+        p.join(root.path, 'file_workspaces/work/sessions/other/frame.png'),
+      );
+      other.parent.createSync(recursive: true);
+      source.copySync(other.path);
+      await tester.pumpWidget(
+        markdown(
+          '![](file_workspaces/other/sessions/ai_session_current/frame.png)\n\n'
+          '![](file:///tmp/frame.png)\n\n'
+          '![](sessions/other/frame.png)\n\n'
+          '![](sessions/ai_session_current/../other/frame.png)\n\n'
+          '![](sessions/ai_session_current/missing.jpg)',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await waitForImages(tester, find.text('File unavailable'), 5);
+      expect(
+        find.image(FileImage(File(other.resolveSymbolicLinksSync()))),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   for (final platform in [
     TargetPlatform.windows,

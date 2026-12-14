@@ -44,6 +44,7 @@ import '../tools/todo_tool_card.dart';
 import 'chat_message_parts.dart';
 import 'attachment_body.dart';
 import 'compaction_card.dart';
+import 'inline_image.dart';
 import 'typing_indicator.dart';
 import 'ui_message.dart';
 
@@ -80,6 +81,15 @@ class ChatMessageView extends ConsumerWidget {
   final String? databasePath;
   final String? novelId;
   final bool readOnly;
+
+  ChatImageScope? get _imageScope {
+    final work = novelId;
+    final session = activeSessionId;
+    if (readOnly || work == null || session == null) {
+      return null;
+    }
+    return (novelId: work, sessionId: session);
+  }
 
   /// 无 blocks 的 assistant 纯文本消息可重试时由宿主注入;为 null 不显示重试。
   final VoidCallback? onRetry;
@@ -124,6 +134,7 @@ class ChatMessageView extends ConsumerWidget {
         summary: message.content,
         metadata: message.metadata,
         loadInlineImages: !readOnly,
+        imageScope: _imageScope,
       );
     }
     final isSentByMe = message.role == AiMessageRole.user;
@@ -767,6 +778,7 @@ class ChatMessageView extends ConsumerWidget {
               textStyle: typo.ui,
               selectable: selectable,
               loadInlineImages: !readOnly,
+              imageScope: _imageScope,
             ),
             Positioned(
               top: RevericSpacing.xs,
