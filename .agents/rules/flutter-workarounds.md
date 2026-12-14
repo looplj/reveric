@@ -20,6 +20,14 @@
 - **位置。** [StableSelectionArea](../../lib/shared/widgets/stable_selection_area.dart)
 - **复核。** 在流式回复中执行选区相关操作，检查内容增长期间及结束后的选择行为。[选区回归测试](../../test/shared/widgets/stable_selection_area_test.dart)
 
+## Flutter #13238：iOS 解除横屏锁后界面不跟随设备方向
+
+- **问题。** 画布等横屏工作台退出时，`SystemChrome.setPreferredOrientations([])` 在 iOS 16+ 会把方向掩码恢复成全部允许，再调用 `requestGeometryUpdate`。新掩码仍包含当前横屏，系统不旋转。手机已经竖过来时，作品列表会停在横屏布局里。
+- **上游。** [问题 #13238](https://github.com/flutter/flutter/issues/13238)。引擎在 `FlutterViewController.performOrientationUpdate` 里按整份掩码请求几何更新，锁定的 Flutter SDK（`.fvmrc`）仍是这个实现。
+- **规避。** 偏好恢复之后，iOS 再通过 `reveric/system_ui` 的 `snapToDeviceOrientation` 按 `UIDevice` 方向请求一次单一方向的几何更新。iPhone 不支持倒置竖屏，读到倒置时回落到正竖屏。Android 的 `SCREEN_ORIENTATION_UNSPECIFIED` 会按传感器回正，不走这条路径。
+- **位置。** [SystemUiService](../../lib/shared/services/system_ui_service.dart)、[AppDelegate](../../ios/Runner/AppDelegate.swift)
+- **复核。** iPhone 竖持打开画布再返回，作品列表应转回竖屏；手机仍横持时保持横屏，转回竖持后跟随。模拟器需完整重启才能加载原生通道。[横屏锁测试](../../test/shared/components/landscape_scope_test.dart)确认 iOS 在清空方向偏好之后才请求这次对齐，Android 和 macOS 不请求。
+
 ## Flutter #103811 / #105014：Windows 下 CJK 回退字体飘移与 `w600` 按钮命中第三方字体
 
 - **问题。** Windows 默认 `Segoe UI` 无中文字形，微软雅黑仅提供 `w300` / `w400` / `w700` 字重；当按钮主题（`FilledButton`、`OutlinedButton` 等）或局部 `DefaultTextStyle` 传入 `fontFamily == null` 且字重为 `w500` / `w600` 的 `TextStyle` 时，会覆盖外层 `DefaultTextStyle`，使 Skia/DirectWrite 在用户本机全部字体中自由回退，出现异体字、字重不均，甚至命中第三方「简转繁」字体把简体文案渲染成繁体。

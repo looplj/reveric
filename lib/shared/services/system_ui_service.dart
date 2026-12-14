@@ -3,6 +3,7 @@
 //   lib/shared/components/fullscreen_system_ui.dart
 //   lib/shared/components/landscape_scope.dart
 //   android/app/src/main/kotlin/ai/reveric/MainActivity.kt
+//   ios/Runner/AppDelegate.swift
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -78,6 +79,13 @@ class SystemUiService {
                 : SystemUiOverlay.values,
           ),
       ]);
+      // Flutter #13238：iOS 16+ 用 requestGeometryUpdate 应用新掩码。掩码仍包含
+      // 当前横屏时不会转回设备方向，画布页退出后界面会停在横屏。
+      // 偏好恢复之后再按设备方向请求一次单一方向的几何更新。
+      // .agents/rules/flutter-workarounds.md
+      if (!enabled && defaultTargetPlatform == TargetPlatform.iOS) {
+        await _channel.invokeMethod<void>('snapToDeviceOrientation');
+      }
     }
 
     // A quick pop must wait for the preceding lock before restoring the UI.

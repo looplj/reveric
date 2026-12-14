@@ -24,12 +24,14 @@ void main() {
   final orientationCalls = <List<Object?>>[];
   final overlayCalls = <List<Object?>>[];
   final statusBarCalls = <bool>[];
+  final snapAfterOrientationCount = <int>[];
   Completer<void>? pendingLock;
 
   setUp(() {
     orientationCalls.clear();
     overlayCalls.clear();
     statusBarCalls.clear();
+    snapAfterOrientationCount.clear();
     pendingLock = null;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'SystemChrome.setPreferredOrientations') {
@@ -44,6 +46,10 @@ void main() {
       return null;
     });
     messenger.setMockMethodCallHandler(_systemUi, (call) async {
+      if (call.method == 'snapToDeviceOrientation') {
+        snapAfterOrientationCount.add(orientationCalls.length);
+        return null;
+      }
       expect(call.method, 'setStatusBarHidden');
       final arguments = call.arguments as Map<Object?, Object?>;
       statusBarCalls.add(arguments['enabled']! as bool);
@@ -76,6 +82,7 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: empty));
     expect(orientationCalls, [_landscape, <Object?>[]]);
     expect(statusBarCalls, [true, false]);
+    expect(snapAfterOrientationCount, isEmpty);
   });
 
   testWidgets('an immediate exit waits for the platform to finish locking', (
@@ -95,34 +102,40 @@ void main() {
     expect(statusBarCalls, [true, false]);
   });
 
-  testWidgets('desktop mounting and disposal leave system UI untouched', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const ProviderScope(child: LandscapeScope(child: SizedBox.shrink())),
-    );
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(orientationCalls, isEmpty);
-    expect(statusBarCalls, isEmpty);
-    expect(overlayCalls, isEmpty);
-  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
+  testWidgets(
+    'desktop mounting and disposal leave system UI untouched',
+    (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(child: LandscapeScope(child: SizedBox.shrink())),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(orientationCalls, isEmpty);
+      expect(statusBarCalls, isEmpty);
+      expect(overlayCalls, isEmpty);
+      expect(snapAfterOrientationCount, isEmpty);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.macOS}),
+  );
 
-  testWidgets('iOS keeps the home indicator and restores its status bar', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const ProviderScope(child: LandscapeScope(child: SizedBox.shrink())),
-    );
-    expect(orientationCalls, [_landscape]);
-    expect(overlayCalls, [
-      ['SystemUiOverlay.bottom'],
-    ]);
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(orientationCalls, [_landscape, <Object?>[]]);
-    expect(overlayCalls.last, [
-      'SystemUiOverlay.top',
-      'SystemUiOverlay.bottom',
-    ]);
-    expect(statusBarCalls, isEmpty);
-  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+  testWidgets(
+    'iOS keeps the home indicator and restores its status bar',
+    (tester) async {
+      await tester.pumpWidget(
+        const ProviderScope(child: LandscapeScope(child: SizedBox.shrink())),
+      );
+      expect(orientationCalls, [_landscape]);
+      expect(overlayCalls, [
+        ['SystemUiOverlay.bottom'],
+      ]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(orientationCalls, [_landscape, <Object?>[]]);
+      expect(overlayCalls.last, [
+        'SystemUiOverlay.top',
+        'SystemUiOverlay.bottom',
+      ]);
+      expect(statusBarCalls, isEmpty);
+      expect(snapAfterOrientationCount, [2]);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS}),
+  );
 }
