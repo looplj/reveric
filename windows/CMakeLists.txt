@@ -76,8 +76,13 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 set(DEPTH_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/depth-native/product-windows")
-if(NOT EXISTS "${DEPTH_RUNTIME_DIR}/bin/reveric-depth-native.exe")
-  message(FATAL_ERROR "Depth runtime missing: run third/depth-native/prepare-product-windows.ps1")
+set(DEPTH_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third/depth-native")
+execute_process(
+  COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+          "${DEPTH_SOURCE_DIR}/prepare-product-windows.ps1"
+  RESULT_VARIABLE DEPTH_RESULT)
+if(NOT "${DEPTH_RESULT}" STREQUAL "0")
+  message(FATAL_ERROR "Depth runtime preparation failed: ${DEPTH_RESULT}")
 endif()
 install(CODE "file(REMOVE \"\${CMAKE_INSTALL_PREFIX}/depth/bin/depth-native.exe\")"
   COMPONENT Runtime)

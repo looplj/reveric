@@ -23,8 +23,8 @@
 - 许可证：MIT；构建时从官方 SDK 复制 `LICENSE` 和 `ThirdPartyNotices.txt`，随应用分发。
 
 macOS ARM64 使用算子清单、CPU 后端与 LTO 自行构建，最低部署目标为 macOS 12。
-Windows x64 使用校验 SHA-256 的官方 CPU SDK。下载地址与校验值位于对应准备脚本。
-上游源码、SDK、模型、编译产物和性能测试视频均留在 Git 忽略的 `build/depth-native/`。
+Windows x64 从准备脚本指定的源码构建裁剪库，构建前校验源码树。
+构建目录为 `build/depth-native/`。SDK 另存一份到 Git 忽略的 `third/depth-native/Binaries/`，机器缓存和校验规则见[构建说明](depth-native/README.md#构建)。
 
 升级模型或运行库时，重新核对 `required_operators.config`，覆盖优化器生成的融合算子，
 运行原生测试、数值比较和桌面媒体集成测试，再检查各平台打包与动态库加载。

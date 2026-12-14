@@ -12,6 +12,7 @@
 | `depth_io.cpp` / `depth_io.h` | 分批百分位计算与全片灰度映射 |
 | `main.cpp` | 独立进程入口、JSONL 进度、宿主退出检测 |
 | `CMakeLists.txt` / `depth_io_test.cpp` | 构建、安装与原生 IO 回归测试 |
+| `sdk.py` | 校验和恢复项目及机器缓存，缺失时调用源码构建 |
 | `prepare-product-macos.sh` / `prepare-product-windows.ps1` | 准备桌面 CPU 运行包 |
 | `build-reduced-macos.sh` / `package_reduced.py` | 构建 CPU 裁剪库、签名与体积测量 |
 | `embed-macos.sh` | Xcode 阶段编译、嵌入和签名 |
@@ -36,7 +37,9 @@
 
 ## 构建
 
-所有命令从项目根目录运行。产物、依赖和验证数据都在 `build/depth-native/`，不进入源码目录。
+所有命令从项目根目录运行。Xcode 和 Windows CMake 构建时自动准备 SDK，也可以手动运行下面的准备脚本。构建目录仍是 `build/depth-native/`。`flutter clean` 后，SDK 从 `third/depth-native/Binaries/<平台和架构>/` 恢复。
+
+准备脚本按平台、架构、工具链和构建配方选择缓存，并校验文件清单与 SHA-256。机器缓存默认位于 macOS 的 `~/Library/Caches/reveric/depth/` 或 Windows 的 `%LOCALAPPDATA%\reveric\depth`，可用 `REVERIC_DEPTH_CACHE` 指定。准备成功后，同一平台和架构只保留本次使用的版本。macOS 设置 `DEPTH_ORT_ROOT` 时，嵌入脚本直接使用指定 SDK，跳过自动准备。
 
 macOS ARM64：
 
@@ -57,7 +60,7 @@ Windows x64：
 fvm flutter build windows
 ```
 
-Windows 使用校验过的官方 CPU SDK，将 DLL 与进程放在同一 `bin/` 目录。
+Windows 从固定版本源码构建裁剪后的 CPU SDK，将 DLL 与进程放在同一 `bin/` 目录。
 Android 不注册此能力，也不打包这些原生文件。Windows 实际构建与运行仍需 Windows 环境验收。
 
 ## 模型与进程合同

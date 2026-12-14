@@ -167,14 +167,19 @@ jobs:
         run: bash third/fjs/tool/build_runtime.sh
       - name: Prepare trimmed MDK for SwiftPM
         run: bash third/fvp/macos/setup.sh
+      - name: Identify Depth SDK
+        id: depth-sdk
+        shell: bash
+        run: |
+          key=$(python third/depth-native/sdk.py --key)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
       - name: Restore macOS ONNX Runtime SDK
         id: macos-ort-cache
         uses: actions/cache/restore@v4
         with:
           path: build/depth-native/ort-reduced-1.31.0/dist
-          key: ${{ runner.os }}-${{ runner.arch }}-onnxruntime-${{ hashFiles('third/depth-native/prepare-product-macos.sh', 'third/depth-native/build-reduced-macos.sh', 'third/depth-native/package_reduced.py', 'third/depth-native/required_operators.config') }}
-      - name: Build CPU depth runtime
-        if: steps.macos-ort-cache.outputs.cache-hit != 'true'
+          key: ${{ steps.depth-sdk.outputs.key }}
+      - name: Prepare CPU depth runtime
         shell: bash
         run: bash third/depth-native/prepare-product-macos.sh
       - name: Verify macOS ONNX Runtime SDK
@@ -333,12 +338,18 @@ jobs:
         shell: bash
         run: rm -rf .dart_tool/hooks_runner/sqlite3
       - run: flutter pub get
+      - name: Identify Depth SDK
+        id: depth-sdk
+        shell: bash
+        run: |
+          key=$(python third/depth-native/sdk.py --key)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
       - name: Restore Windows ONNX Runtime SDK
         id: windows-ort-cache
         uses: actions/cache/restore@v4
         with:
           path: build/depth-native/ort-sdk-windows-x64
-          key: ${{ runner.os }}-x64-onnxruntime-${{ hashFiles('third/depth-native/prepare-product-windows.ps1', 'third/depth-native/required_operators.config') }}
+          key: ${{ steps.depth-sdk.outputs.key }}
       - name: Build CPU depth runtime
         run: ./third/depth-native/prepare-product-windows.ps1
       - name: Save Windows ONNX Runtime SDK

@@ -1,19 +1,11 @@
-param([string]$Destination = "")
+param([string]$Destination = "", [switch]$BuildSdkOnly)
 $ErrorActionPreference = "Stop"
 $depthRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $depthWork = Join-Path $depthRoot "build/depth-native"
 New-Item -ItemType Directory -Force $depthWork | Out-Null
 $ortSdk = Join-Path $depthWork "ort-sdk-windows-x64"
-$ortStamp = Join-Path $ortSdk "recipe.sha256"
-$requiredOperators = Join-Path $PSScriptRoot "required_operators.config"
-$ortRecipe = (Get-FileHash -LiteralPath $PSCommandPath, $requiredOperators -Algorithm SHA256).Hash -join ":"
-$missingSdkFiles = @("recipe.sha256", "include/onnxruntime_cxx_api.h", "lib/onnxruntime.lib",
-  "lib/onnxruntime.dll", "LICENSE", "ThirdPartyNotices.txt") | Where-Object {
-  !(Test-Path -LiteralPath (Join-Path $ortSdk $_) -PathType Leaf)
-}
-if (!$missingSdkFiles -and (Get-Content -LiteralPath $ortStamp -Raw).Trim() -eq $ortRecipe) {
-  Write-Output "Reusing reduced Windows ONNX Runtime SDK: $ortSdk"
-} else {
+if ($BuildSdkOnly) {
+  $requiredOperators = Join-Path $PSScriptRoot "required_operators.config"
   $ortVersion = "1.31.0-build.1"
   $ortWork = Join-Path $depthWork "ort-reduced-win-$ortVersion"
   $ortSource = Join-Path $ortWork "source"
@@ -77,8 +69,11 @@ if (!$missingSdkFiles -and (Get-Content -LiteralPath $ortStamp -Raw).Trim() -eq 
 
   Copy-Item "$ortSdk/include/onnxruntime/*" "$ortSdk/include" -Force
   Copy-Item "$ortSource/LICENSE", "$ortSource/ThirdPartyNotices.txt" $ortSdk -Force
-  Set-Content -LiteralPath $ortStamp -Value $ortRecipe
+  return
 }
+
+& python "$PSScriptRoot/sdk.py"
+if ($LASTEXITCODE -ne 0) { throw "Depth SDK preparation failed" }
 
 if (!$Destination) { $Destination = Join-Path $depthWork "product-windows" }
 cmake -S $PSScriptRoot -B "$depthWork/native-windows" -A x64 -DBUILD_TESTING=OFF "-DORT_ROOT=$ortSdk"

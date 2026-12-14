@@ -70,6 +70,7 @@ dist/
 /third/fjs/libfjs/target/
 /third/fjs/build/
 /third/fjs/darwin/fjs/Binaries/
+/third/depth-native/Binaries/
 
 # Local FVM SDK links and generated machine configuration
 /.fvm/

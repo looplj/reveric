@@ -66,7 +66,7 @@ rustup target add --toolchain 1.99.1 aarch64-apple-darwin aarch64-apple-ios aarc
 
 虽然应用当前不发布 iOS 版本，FJS 的本地 XCFramework 仍包含 macOS、iOS 真机和模拟器三个切片，因此三个 Rust target 和对应 SDK 都需要准备。
 
-首次构建、清理 `build/` 后，或更新深度估计原生依赖后，先准备 CPU 运行时。此步骤会下载并编译裁剪后的 ONNX Runtime，首次耗时较长。
+Xcode 构建时自动准备深度估计 SDK。`fvm flutter clean` 后会从项目副本恢复。首次没有可用缓存时会下载源码并编译裁剪后的 ONNX Runtime，耗时较长。也可以先单独准备。
 
 ```sh
 bash third/depth-native/prepare-product-macos.sh
@@ -95,6 +95,8 @@ bash third/fjs/tool/build_runtime.sh --verify
 bash third/fjs/tool/build_runtime.sh --verify-app build/macos/Build/Products/Debug/Reveric.app
 ```
 
+FJS 和 Depth 分别将产物存入 Git 忽略的 `third/fjs/darwin/fjs/Binaries/` 和 `third/depth-native/Binaries/`。项目副本缺失或校验失败时，准备脚本会尝试从 `~/Library/Caches/reveric/` 下的 `codemode/` 或 `depth/` 恢复。两者各自按平台和架构保留最近一次成功准备的版本。切换 worktree 不会删除其他项目副本。
+
 项目禁用了上游 FJS 预编译包下载，归档从当前源码生成，并校验源码、工具链和校验和。原生构建失败时应处理实际错误，不要换用上游二进制绕过。
 
 ### 打包 DMG 与 ZIP
@@ -120,9 +122,11 @@ rustup target add --toolchain 1.99.1 x86_64-pc-windows-msvc
 fvm flutter doctor -v
 fvm flutter devices
 
-# 首次构建或清理 build/ 后准备深度估计运行时
+# CMake 自动准备深度估计运行时，也可以单独执行
 .\third\depth-native\prepare-product-windows.ps1
 ```
+
+Windows 的 Depth SDK 也会保留项目副本，机器缓存位于 `%LOCALAPPDATA%\reveric\depth`。
 
 当前锁定的 rquickjs 在宿主与目标一致、已有对应绑定且未启用 `update-bindings` 时，直接复制绑定文件并跳过 bindgen。Windows x64 原生构建满足这些条件，因此无需为 FJS 单独安装 LLVM。交叉编译或主动重新生成绑定时，再按 bindgen 要求准备 libclang。[rquickjs 构建逻辑](https://github.com/DelSkayn/rquickjs/blob/3d5ecfc94e3f9ea3a9769422ca718a7dd063e00f/sys/build.rs)
 
@@ -238,7 +242,7 @@ python3 -m unittest discover -s third/fjs/tool -p artifact_test.py
 - **Rust 报 E0463 或 `mis-aligned LINKEDIT string pool`**：确认构建使用 `1.99.1`，而非旧版本。macOS 27 上该错误可能来自 LLVM 剥离符号时的对齐缺陷，见 [Rust #157750](https://github.com/rust-lang/rust/issues/157750)。更新工具链后重新执行 FJS 构建脚本。
 - **缺少 Apple target 或 SDK**：核对 `rustup target list --installed --toolchain 1.99.1` 和上面的 `xcrun` 命令。只安装 macOS target 无法生成当前 FJS 归档。
 - **bindgen 提示找不到 libclang**：先确认是否在交叉编译、重新生成绑定或使用了不同依赖版本。确需生成绑定时，按 bindgen 环境说明安装 LLVM，并配置可由宿主机加载的 libclang。Android 构建由 CargoKit 设置 NDK 的 Clang 和 sysroot，不要在未核对实际报错前用全局 LLVM 环境变量覆盖这些配置。
-- **提示 `Depth SDK missing` 或 `Depth runtime missing`**：执行对应平台的 `prepare-product-*` 脚本。`make clean` 或 `fvm flutter clean` 清理 `build/` 后也需要重新准备。
+- **深度估计 SDK 准备失败**时，单独执行对应平台的 `prepare-product-*` 脚本查看构建错误。macOS 若指定了 `DEPTH_ORT_ROOT`，请检查该目录的 SDK 是否完整，或取消该变量以恢复自动准备。
 - **Flutter 版本不一致**：检查 `fvm flutter --version`、IDE SDK 路径和 `.fvmrc`。CI 不使用 FVM，由工作流安装同一个提交并直接调用 Flutter。
 - **测试后出现无关依赖变更**：检查 `pubspec.lock` 的 diff，尤其是本地镜像源 URL 和自动解析的依赖版本；不要将无关变化混入功能提交。
 

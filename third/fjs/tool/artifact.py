@@ -2,6 +2,7 @@
 """Bind ignored FJS archives to source, targets and installed build tools."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -11,6 +12,9 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from native_cache import cache_lock, prune, publish
+
 BINARIES = ROOT / 'third/fjs/darwin/fjs/Binaries'
 ARCHIVE = BINARIES / 'fjs.xcframework.zip'
 RECORD = BINARIES / 'reveric-build.json'
@@ -45,12 +49,58 @@ def identity():
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest(), value
 
 
-def verify(key):
-    if not RECORD.is_file() or not ARCHIVE.is_file():
+ARTIFACTS = (ARCHIVE.name, ARCHIVE.name + '.checksum', RECORD.name)
+
+
+def verify(key, directory=BINARIES):
+    try:
+        if directory.is_symlink() or any((directory / name).is_symlink() for name in ARTIFACTS):
+            return False
+        record = json.loads((directory / RECORD.name).read_text())
+        checksum = (directory / ARTIFACTS[1]).read_text().strip()
+        return (record['key'] == key
+                and record['archive_sha256'] == digest(directory / ARCHIVE.name) == checksum)
+    except (OSError, ValueError, KeyError, TypeError):
         return False
-    record = json.loads(RECORD.read_text())
-    checksum = ARCHIVE.with_suffix('.zip.checksum').read_text().strip()
-    return record['key'] == key and record['archive_sha256'] == digest(ARCHIVE) == checksum
+
+
+def same_host_entry(entry, tools):
+    if {p.name for p in entry.iterdir()} != set(ARTIFACTS):
+        return False
+    try:
+        record = json.loads((entry / RECORD.name).read_text())
+        old = record['source']['toolchain']
+        return (entry.name == 'fjs-' + record['key']
+                and all(old[k] == tools[k] for k in ('host', 'architecture')))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def prepare_archive(key, tools, cache):
+    entry = cache / ('fjs-' + key)
+    with cache_lock(cache):
+        if not verify(key, BINARIES):
+            if verify(key, entry):
+                BINARIES.mkdir(parents=True, exist_ok=True)
+                for name in ARTIFACTS:
+                    target = BINARIES / name
+                    if target.is_symlink() or BINARIES.is_symlink():
+                        raise RuntimeError(f'Refusing to overwrite symlink: {target}')
+                    shutil.copyfile(entry / name, target)
+            else:
+                subprocess.run(['sh', 'third/fjs/tool/build_fjs_xcframework.sh'],
+                               cwd=ROOT, check=True)
+                subprocess.run([sys.executable, __file__, 'record', entry.name],
+                               cwd=ROOT, check=True)
+        if not verify(key, BINARIES):
+            raise RuntimeError('FJS archive verification failed')
+        if not verify(key, entry):
+            def copy_archive(staged):
+                staged.mkdir()
+                for name in ARTIFACTS:
+                    shutil.copyfile(BINARIES / name, staged / name)
+            publish(entry, copy_archive, lambda path: verify(key, path))
+        prune(entry, 'fjs-', lambda path: same_host_entry(path, tools))
 
 
 def binary_uuids(binary):
@@ -126,6 +176,11 @@ def main():
     key, value = identity()
     if command == 'key':
         print('fjs-' + key)
+    elif command == 'build':
+        cache = Path(os.environ.get('REVERIC_CODEMODE_CACHE') or
+                     Path.home() / 'Library/Caches/reveric/codemode')
+        prepare_archive(key, value['toolchain'], cache)
+        prepare_swiftpm(archive_uuids())
     elif command == 'verify':
         if not verify(key):
             raise SystemExit('FJS archive missing or source/toolchain/checksum mismatch')

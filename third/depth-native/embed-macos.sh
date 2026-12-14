@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 depth_root=$(cd "$(dirname "$0")/../.." && pwd)
-depth_sdk="${DEPTH_ORT_ROOT:-$depth_root/build/depth-native/ort-reduced-1.31.0/dist}"
+depth_sdk="${DEPTH_ORT_ROOT:-}"
+if [[ -z "$depth_sdk" ]]; then
+  bash "$depth_root/third/depth-native/prepare-product-macos.sh"
+  depth_sdk="$depth_root/build/depth-native/ort-reduced-1.31.0/dist"
+fi
 if [ ! -f "$depth_sdk/lib/libonnxruntime.dylib" ]; then
   echo 'Depth SDK missing. Run bash third/depth-native/prepare-product-macos.sh before building.' >&2
   exit 1

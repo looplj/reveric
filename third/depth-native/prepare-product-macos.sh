@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 depth_root=$(cd "$(dirname "$0")/../.." && pwd)
+if [[ "${1:-}" != --build-local ]]; then
+  exec python3 "$depth_root/third/depth-native/sdk.py"
+fi
 depth_work="$depth_root/build/depth-native"
 mkdir -p "$depth_work"
 # The NuGet package supplies architecture-independent headers and licenses;
