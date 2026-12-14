@@ -1,4 +1,4 @@
-// 职责: 展示秘塔科技 MiniMax H3 的介绍卡片、价格要点和渠道入口。
+// 职责: 展示秘塔科技 MiniMax H3 与 HappyWan 的介绍卡片、价格要点和渠道入口。
 // 关联文件:
 //   lib/shared/widgets/settings/providers/registry.dart
 //   lib/shared/widgets/settings/provider_overview.dart
@@ -166,6 +166,8 @@ class _MetasoCard extends StatelessWidget {
                   ),
                 ),
               ),
+              divider,
+              _HappyWanOffer(wide: wide),
               divider,
               Flex(
                 direction: footerWide ? Axis.horizontal : Axis.vertical,
@@ -383,6 +385,77 @@ class _Feature extends StatelessWidget {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _HappyWanOffer extends StatelessWidget {
+  const _HappyWanOffer({required this.wide});
+
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: RevericSpacing.sm,
+          runSpacing: RevericSpacing.xxs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'HappyWan',
+              style: typo.uiSemibold.copyWith(color: colors.textPrimary),
+            ),
+            RevericBadge(
+              label: context.t(LocaleKeys.providerMetasoHappywanBadge),
+              color: colors.success,
+            ),
+          ],
+        ),
+        const SizedBox(height: RevericSpacing.xxs),
+        Text(
+          context.t(LocaleKeys.providerMetasoHappywanDescription),
+          style: typo.uiTiny.copyWith(color: colors.textSecondary),
+        ),
+      ],
+    );
+    final offer = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(
+          context.t(LocaleKeys.providerMetasoHappywanDiscountValue),
+          style: typo.heading2.copyWith(color: colors.textPrimary),
+        ),
+        const SizedBox(width: RevericSpacing.xs),
+        Text(
+          context.t(LocaleKeys.providerMetasoHappywanDiscountUnit),
+          style: typo.uiSmall.copyWith(color: colors.textSecondary),
+        ),
+      ],
+    );
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          details,
+          const SizedBox(height: RevericSpacing.sm),
+          offer,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(child: details),
+        const SizedBox(width: RevericSpacing.x3l),
+        offer,
       ],
     );
   }

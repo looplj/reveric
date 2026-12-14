@@ -2934,6 +2934,43 @@ final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
       ],
       notices: [VideoModelNotice.priority_billing],
     ),
+    // https://metaso.cn/minimax-h3/api-docs/llms.txt#happywan-video
+    'happywan': const VideoChannelModel(
+      catalogId: 'happywan',
+      capabilities: VideoModelCapabilities(
+        modes: VideoMode.generationModes,
+        resolutions: {'480p', '720p', '1080p'},
+        maxPromptCharacters: ConfigValue(25000),
+        references: {
+          VideoMediaKind.image: VideoReferenceLimits(
+            maxSizeMb: ConfigValue(30),
+            minDimension: ConfigValue(240),
+            maxDimension: ConfigValue(8000),
+            minRatio: ConfigValue(0.125),
+            maxRatio: ConfigValue(8),
+          ),
+          VideoMediaKind.video: VideoReferenceLimits(
+            maxSizeMb: ConfigValue(200),
+            minDimension: ConfigValue(240),
+            maxDimension: ConfigValue(4096),
+            minRatio: ConfigValue(0.125),
+            maxRatio: ConfigValue(8),
+            minDurationMs: ConfigValue(2000),
+            maxDurationMs: ConfigValue(45000),
+            maxTotalDurationMs: ConfigValue(45000),
+            minFrameRate: ConfigValue(24),
+            maxFrameRate: ConfigValue(60),
+          ),
+          VideoMediaKind.audio: VideoReferenceLimits(
+            maxSizeMb: ConfigValue(15),
+            minDurationMs: ConfigValue(2000),
+            maxDurationMs: ConfigValue(45000),
+            maxTotalDurationMs: ConfigValue(45000),
+          ),
+        },
+      ),
+      highlights: [VideoModelHighlight.max_duration],
+    ),
     'seedance-2.0': VideoChannelModel(
       catalogId: 'doubao-seedance-2-0-260128',
       requestDefaults: VideoRequestDefaults(audio: ConfigValue(null)),

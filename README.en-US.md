@@ -50,12 +50,13 @@ Thanks to the teams below for supporting Reveric.
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
         <img src=".github/images/metaso-banner.png" alt="METASO" height="60"/>
         <br/>
-        <strong>METASO · MiniMax H3 API</strong>
+        <strong>METASO · Video Generation API</strong>
       </a>
-      <p align="left">Cost-effective MiniMax H3 video generation backed by 8,000 GPUs: <strong>768P from CNY 0.01/s and 1080P from CNY 0.016/s</strong>. Supports direct 30-second video generation, an <strong>OpenAI-compatible API</strong>, and <strong>ComfyUI</strong> at a lower cost than self-hosting.</p>
+      <p align="left">MiniMax H3 video generation backed by 8,000 GPUs: <strong>768P from CNY 0.01/s and 1080P from CNY 0.016/s</strong>. Supports direct 30s clips, an <strong>OpenAI-compatible API</strong>, and <strong>ComfyUI</strong> at a lower cost than self-hosting. <strong>HappyWan</strong> is a limited-time <strong>42% off</strong>.</p>
       <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Sign up through the Reveric referral link</a> for bonus credits and exclusive offers.</p>
       <p align="left">
-        Website: <a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a>
+        Website: <a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
+        Docs: <a href="https://metaso.cn/minimax-h3/api-docs">METASO API Reference</a>
       </p>
     </td>
     <td width="33.3%" align="center" valign="top">
@@ -255,7 +256,7 @@ Reveric integrates major video generation models into short drama production and
 | Model / Family | Key Models | Core Capabilities | Integration Channels |
 | :--- | :--- | :--- | :--- |
 | **ByteDance Seedance** | Doubao Seedance 2.5 / 2.5 Flash / 2.0 (Fast/Mini) | First/last frame control, multimodal references (up to 50 assets, 30 images), up to 30s, synced audio | Volcengine Ark / AtlasCloud / OpenRouter / 88API / METASO |
-| **Alibaba Wan (HappyWan / Wan)** | HappyWan / HappyWan Prime, Wan 3.0 / 3.0 Prime, Wan 2.7 / 2.6, HappyHorse 1.1 | Up to 45s (HappyWan), video editing & extension, multimodal references (up to 70 assets), synced audio | Qwen / Alibaba DashScope / AtlasCloud / 88API |
+| **Alibaba Wan (HappyWan / Wan)** | HappyWan / HappyWan Prime, Wan 3.0 / 3.0 Prime, Wan 2.7 / 2.6, HappyHorse 1.1 | Up to 45s (HappyWan), video editing & extension, multimodal references (up to 70 assets), synced audio | Qwen / Alibaba DashScope / AtlasCloud / 88API / METASO |
 | **Bach** | Bach-1.0-Pro, Bach-1.0-Pro-Ads | 1080P / 4K output, 5–16s, first/last frame, multimodal references (up to 12), video editing & native audio | Bach official API |
 | **Sand AI (MAGI-2)** | MAGI-2 | 1080P, 4–30s, first/last frame, multimodal references (up to 20 image/video/audio assets), native synced audio | Sand AI official API / AtlasCloud / 88API |
 | **MiniMax Hailuo (H3 / Hailuo)** | MiniMax H3 (Max/Fast), Hailuo 2.3 | Native 2K & 4K upscaling, up to 30s, synced audio, first/last frame & multimodal references (up to 12) | MiniMax official API / METASO / UCloud CompShare / AtlasCloud / OpenRouter |

@@ -182,6 +182,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Up to 30s'), findsNWidgets(2));
+      expect(find.text('Up to 45s'), findsOneWidget);
       expect(find.text('Priority'), findsOneWidget);
       Finder tooltipWithMessage(String message) => find.byWidgetPredicate(
         (widget) => widget is Tooltip && widget.message == message,
@@ -194,6 +195,7 @@ void main() {
         findsNWidgets(2),
       );
       expect(tooltipWithMessage('Up to 30s'), findsNWidgets(2));
+      expect(tooltipWithMessage('Up to 45s'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

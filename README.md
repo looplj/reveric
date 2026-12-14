@@ -50,12 +50,13 @@
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
         <img src=".github/images/metaso-banner.png" alt="秘塔科技" height="60"/>
         <br/>
-        <strong>秘塔科技 · MiniMax H3 API</strong>
+        <strong>秘塔科技 · 视频生成 API</strong>
       </a>
-      <p align="left">高性价比 MiniMax H3 视频生成，8000 张 GPU 支撑：<strong>768P 低至 0.01 元/秒，1080P 低至 0.016 元/秒</strong>。支持直出 30 秒视频，API 兼容 <strong>OpenAI 协议</strong>与 <strong>ComfyUI</strong>，比本地部署还便宜。</p>
+      <p align="left">8000 张 GPU 支撑 MiniMax H3：<strong>768P 低至 0.01 元/秒，1080P 低至 0.016 元/秒</strong>，直出 30 秒，兼容 <strong>OpenAI 协议</strong>与 <strong>ComfyUI</strong>；<strong>HappyWan</strong> 限时 <strong>5.8 折</strong>。</p>
       <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">通过 Reveric 专属链接注册</a>，即可领取赠送额度及专属优惠。</p>
       <p align="left">
-        官网：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a>
+        官网：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
+        文档：<a href="https://metaso.cn/minimax-h3/api-docs">秘塔 API 文档</a>
       </p>
     </td>
     <td width="33.3%" align="center" valign="top">
@@ -256,7 +257,7 @@ Reveric 为短剧制片与无限画布深度集成了主流视频生成大模型
 | 视频模型 / 厂商 | 代表型号 | 核心控制能力 | 接入方式 |
 | :--- | :--- | :--- | :--- |
 | **字节豆包 / 即梦 (Seedance)** | Doubao Seedance 2.5 / 2.5 Flash / 2.0 (Fast/Mini) | 首尾帧驱动、多模态参考（最高 50 个素材，含最多 30 图）、最长 30 秒、音画同步 | 火山引擎 Ark 官方渠道 / AtlasCloud / OpenRouter / 88API / 秘塔科技 |
-| **阿里通义万相 (HappyWan / Wan)** | HappyWan / HappyWan Prime, Wan 3.0 / 3.0 Prime, Wan 2.7 / 2.6, HappyHorse 1.1 | 最长 45 秒（HappyWan）、视频编辑与视频续写、多模态参考（最高 70 个素材）、音画同步 | 千问 / 阿里云百炼 (DashScope) / AtlasCloud / 88API |
+| **阿里通义万相 (HappyWan / Wan)** | HappyWan / HappyWan Prime, Wan 3.0 / 3.0 Prime, Wan 2.7 / 2.6, HappyHorse 1.1 | 最长 45 秒（HappyWan）、视频编辑与视频续写、多模态参考（最高 70 个素材）、音画同步 | 千问 / 阿里云百炼 (DashScope) / AtlasCloud / 88API / 秘塔科技 |
 | **Bach** | Bach-1.0-Pro, Bach-1.0-Pro-Ads | 1080P / 4K 超清、5–16 秒、首尾帧、多模态参考（最多 12 个）、视频编辑与原生音画同步 | Bach 官方 API |
 | **Sand AI (MAGI-2)** | MAGI-2 | 1080P、4–30 秒、首尾帧、多模态参考（最多 20 个图/视频/音频）、原生音画同步 | Sand AI 官方 API / AtlasCloud / 88API |
 | **MiniMax 海螺 (H3 / Hailuo)** | MiniMax H3 (Max/Fast), Hailuo 2.3 | 原生 2K 与 4K 超分、最长 30 秒、音画同步、首尾帧与多模态参考（最多 12 个） | MiniMax 官方 API / 秘塔科技 / 优云智算 / AtlasCloud / OpenRouter |

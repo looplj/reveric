@@ -115,6 +115,11 @@ void main() {
         lookupVideoChannelModel('atlascloud', 'alibaba/happywan')?.model,
         same(catalog),
       );
+      expect(
+        lookupVideoChannelModel('metaso', 'happywan')?.model,
+        same(catalog),
+      );
+      expect(lookupVideoChannelModel('metaso', model), isNull);
       expect(lookupVideoChannelModel('api88', model), isNull);
       expect(lookupVideoChannelModel('token91', 'happywan'), isNull);
       expect(lookupVideoChannelModel('openrouter', 'alibaba/happywan'), isNull);

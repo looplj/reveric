@@ -76,6 +76,8 @@ class MinimaxVideoClient extends VideoClient {
   ) {
     final priority =
         providerType == 'metaso' && request.modelId == 'MiniMax-H3-priority';
+    final metasoHappyWan =
+        providerType == 'metaso' && request.modelId == 'happywan';
     return {
       'model': priority ? 'MiniMax-H3' : request.modelId,
       if (priority) 'fast_mode': true,
@@ -83,6 +85,8 @@ class MinimaxVideoClient extends VideoClient {
       'resolution': request.resolution,
       'duration': request.durationSeconds,
       'ratio': request.ratio,
+      if (metasoHappyWan && request.audio != null)
+        'model_parameters': {'generate_audio': request.audio},
       if (providerType == 'compshare') ...{
         if (request.audio case final audio?) 'mute_audio': !audio,
         'use_context_ir': ?request.promptExtend,

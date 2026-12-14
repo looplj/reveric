@@ -4088,6 +4088,13 @@ abstract final class LocaleKeys {
       'provider.metaso_openai_compatible';
   static const providerMetasoCanvas = 'provider.metaso_canvas';
   static const providerMetasoNoGpu = 'provider.metaso_no_gpu';
+  static const providerMetasoHappywanBadge = 'provider.metaso_happywan_badge';
+  static const providerMetasoHappywanDescription =
+      'provider.metaso_happywan_description';
+  static const providerMetasoHappywanDiscountValue =
+      'provider.metaso_happywan_discount_value';
+  static const providerMetasoHappywanDiscountUnit =
+      'provider.metaso_happywan_discount_unit';
   static const providerMetasoPricingNote = 'provider.metaso_pricing_note';
   static const providerMetasoListTagline = 'provider.metaso_list_tagline';
   static const providerCompshareCategory = 'provider.compshare_category';

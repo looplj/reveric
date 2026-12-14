@@ -9,11 +9,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/storyboard/prompt.dart';
 import 'package:reveric/shared/models/video/channels.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/ai/video/minimax.dart';
 import 'package:reveric/shared/services/ai/provider_resources.dart';
+import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/generate_orchestrator.dart';
 
 void main() {
   final provider = aiProviderBuiltinById('openai')!.copyWith(
@@ -44,6 +47,7 @@ void main() {
     expect(videoModelsForProvider('metaso'), [
       'MiniMax-H3',
       'MiniMax-H3-priority',
+      'happywan',
       'seedance-2.0',
       'seedance-2.0-mini',
     ]);
@@ -381,6 +385,292 @@ void main() {
         lookupVideoChannelModel('metaso', 'seedance-2.0-priority'),
         isNull,
       );
+    },
+  );
+
+  test(
+    'HappyWan submits with model_parameters.generate_audio and supports 2-45s, last-frame-only, and audio-only references',
+    () async {
+      final submittedBodies = <Map<String, dynamic>>[];
+      final transport = MockClient((r) async {
+        expect(r.headers['Authorization'], 'Bearer metaso-key');
+        if (r.method == 'POST') {
+          expect(r.url.path, '/api/minimax/v2/video_generation');
+          submittedBodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+          return http.Response(
+            '{"task_id":"2130563439135961088","base_resp":{"status_code":0,"status_msg":"success"}}',
+            200,
+          );
+        }
+        expect(
+          r.url.path,
+          '/api/minimax/v2/query/video_generation/2130563439135961088',
+        );
+        return http.Response(
+          '{"task":{"id":"2130563439135961088","status":"succeeded","content":{"url":"https://cdn.example/happywan.mp4"}}}',
+          200,
+        );
+      });
+      addTearDown(transport.close);
+      final client = MinimaxVideoClient(
+        httpClient: transport,
+        providerType: 'metaso',
+        endpoint: Uri.parse(provider.effectiveBaseUrl),
+        apiKey: provider.apiKey,
+      );
+
+      final channel = lookupVideoChannelModel('metaso', 'happywan')!;
+      expect(channel.resolutions, {'480p', '720p', '1080p'});
+      expect(channel.minDurationSeconds, 2);
+      expect(channel.maxDurationSeconds, 45);
+      expect(channel.requiresAudio, isTrue);
+      expect(channel.requestDefaults.audio, isTrue);
+      expect(channel.supportsAdaptiveTextRatio, isTrue);
+      expect(channel.capabilities.supportsLastFrameOnly, isTrue);
+      expect(channel.capabilities.supportsAudioOnlyReference, isTrue);
+      expect(channel.capabilities.framesRequireAdaptiveRatio, isFalse);
+      expect(channel.capabilities.modes, VideoMode.generationModes);
+      expect(channel.highlights, [VideoModelHighlight.max_duration]);
+
+      // Text-to-video with muted audio and 45s duration.
+      final submission = await client.submitNative(
+        const VideoRequest(
+          modelId: 'happywan',
+          prompt: 'Morning mist over a calm lake',
+          mode: VideoMode.text,
+          resolution: '720p',
+          ratio: 'adaptive',
+          durationSeconds: 45,
+          audio: false,
+        ),
+        [],
+      );
+      expect(
+        (await client.queryNative(submission)).videoUrl.toString(),
+        'https://cdn.example/happywan.mp4',
+      );
+      expect(submittedBodies.single, {
+        'model': 'happywan',
+        'content': [
+          {'type': 'text', 'text': 'Morning mist over a calm lake'},
+        ],
+        'resolution': '720p',
+        'duration': 45,
+        'ratio': 'adaptive',
+        'model_parameters': {'generate_audio': false},
+      });
+
+      // Single last-frame with fixed ratio and mm_file:// reference.
+      final lastFrameBody = client.encodeSubmission(
+        const VideoRequest(
+          modelId: 'happywan',
+          prompt: 'Flower blooming slowly',
+          mode: VideoMode.first_last_frame,
+          resolution: '1080p',
+          ratio: '16:9',
+          durationSeconds: 2,
+          audio: true,
+        ),
+        [
+          const VideoReference(
+            role: VideoInputRole.last_frame,
+            url: 'mm_file://file_last_frame_1',
+            mimeType: 'image/jpeg',
+            fileSize: 1024,
+            mediaInfo: VideoMediaInfo(width: 1280, height: 720),
+          ),
+        ],
+      );
+      expect(lastFrameBody['model_parameters'], {'generate_audio': true});
+      expect((lastFrameBody['content'] as List).last, {
+        'type': 'image_url',
+        'image_url': {'url': 'mm_file://file_last_frame_1'},
+        'role': 'last_frame',
+      });
+
+      // Audio-only reference mode with 45s audio clip.
+      final audioBody = client.encodeSubmission(
+        const VideoRequest(
+          modelId: 'happywan',
+          prompt: 'Follow the rhythm of 音频1',
+          mode: VideoMode.reference,
+          resolution: '480p',
+          ratio: '9:16',
+          durationSeconds: 12,
+          audio: true,
+        ),
+        [
+          const VideoReference(
+            role: VideoInputRole.reference_audio,
+            url: 'https://cdn.example/bgm.mp3',
+            mimeType: 'audio/mpeg',
+            fileSize: 2048,
+            mediaInfo: VideoMediaInfo(durationMs: 45000),
+          ),
+        ],
+      );
+      expect((audioBody['content'] as List).last, {
+        'type': 'audio_url',
+        'audio_url': {'url': 'https://cdn.example/bgm.mp3'},
+        'role': 'reference_audio',
+      });
+    },
+  );
+
+  test(
+    'HappyWan rejects invalid resolution, duration, audio, modes, and media limits before billing',
+    () {
+      final transport = MockClient((_) => throw StateError('must not send'));
+      addTearDown(transport.close);
+      final client = MinimaxVideoClient(
+        httpClient: transport,
+        providerType: 'metaso',
+        endpoint: Uri.parse(provider.effectiveBaseUrl),
+        apiKey: provider.apiKey,
+      );
+      VideoRequest happywan({
+        String resolution = '720p',
+        int duration = 5,
+        bool? audio = true,
+        VideoMode mode = VideoMode.text,
+        String ratio = '16:9',
+      }) => VideoRequest(
+        modelId: 'happywan',
+        prompt: 'A quiet scene',
+        mode: mode,
+        resolution: resolution,
+        ratio: ratio,
+        durationSeconds: duration,
+        audio: audio,
+      );
+
+      expect(
+        () => client.encodeSubmission(happywan(resolution: '720P'), []),
+        throwsA(
+          isA<VideoException>().having((e) => e.field, 'field', 'resolution'),
+        ),
+      );
+      for (final invalidDuration in [1, 46]) {
+        expect(
+          () =>
+              client.encodeSubmission(happywan(duration: invalidDuration), []),
+          throwsA(
+            isA<VideoException>().having((e) => e.field, 'field', 'duration'),
+          ),
+        );
+      }
+      expect(
+        () => client.encodeSubmission(happywan(audio: null), []),
+        throwsA(isA<VideoException>().having((e) => e.field, 'field', 'audio')),
+      );
+      for (final unsupportedMode in [
+        VideoMode.video_edit,
+        VideoMode.video_extend,
+      ]) {
+        expect(
+          () => client.encodeSubmission(
+            happywan(mode: unsupportedMode, ratio: 'adaptive'),
+            [
+              const VideoReference(
+                role: VideoInputRole.reference_video,
+                url: 'https://cdn.example/clip.mp4',
+                mimeType: 'video/mp4',
+                fileSize: 4096,
+                mediaInfo: VideoMediaInfo(
+                  width: 1280,
+                  height: 720,
+                  durationMs: 5000,
+                  frameRate: 24,
+                ),
+              ),
+            ],
+          ),
+          throwsA(
+            isA<VideoException>().having((e) => e.field, 'field', 'references'),
+          ),
+        );
+      }
+      expect(
+        () => client.encodeSubmission(happywan(mode: VideoMode.reference), [
+          const VideoReference(
+            role: VideoInputRole.reference_video,
+            url: 'https://cdn.example/clip.mp4',
+            mimeType: 'video/mp4',
+            fileSize: 4096,
+            mediaInfo: VideoMediaInfo(
+              width: 1280,
+              height: 720,
+              durationMs: 46000,
+              frameRate: 24,
+            ),
+          ),
+        ]),
+        throwsA(
+          isA<VideoException>().having(
+            (e) => e.field,
+            'field',
+            'input_duration',
+          ),
+        ),
+      );
+      expect(
+        () => client.encodeSubmission(happywan(mode: VideoMode.reference), [
+          const VideoReference(
+            role: VideoInputRole.reference_video,
+            url: 'https://cdn.example/clip.mp4',
+            mimeType: 'video/mp4',
+            fileSize: 4096,
+            mediaInfo: VideoMediaInfo(
+              width: 1280,
+              height: 720,
+              durationMs: 5000,
+              frameRate: 15,
+            ),
+          ),
+        ]),
+        throwsA(
+          isA<VideoException>().having((e) => e.field, 'field', 'frame_rate'),
+        ),
+      );
+    },
+  );
+
+  test(
+    'HappyWan on METASO compiles multimodal reference placeholders as 图1/视频1/音频1',
+    () {
+      final image = ProductionInput.asset(
+        'img-1',
+        VideoInputRole.reference_image,
+      );
+      final video = ProductionInput.asset(
+        'vid-1',
+        VideoInputRole.reference_video,
+      );
+      final audio = ProductionInput.asset(
+        'aud-1',
+        VideoInputRole.reference_audio,
+      );
+      final compiled = compileProductionPrompt(
+        provider.copyWith(videoModels: ['happywan']),
+        VideoRequest(
+          modelId: 'happywan',
+          prompt:
+              '参考${StoryboardPrompt.reference(image.id, 'image')}、'
+              '${StoryboardPrompt.reference(video.id, 'video')}与'
+              '${StoryboardPrompt.reference(audio.id, 'audio')}',
+          mode: VideoMode.reference,
+          resolution: '720p',
+          ratio: 'adaptive',
+          durationSeconds: 10,
+          audio: true,
+        ),
+        [
+          ResolvedProductionInput(image, 'img-1'),
+          ResolvedProductionInput(video, 'vid-1'),
+          ResolvedProductionInput(audio, 'aud-1'),
+        ],
+      );
+      expect(compiled.prompt, '参考图1、视频1与音频1');
     },
   );
 }

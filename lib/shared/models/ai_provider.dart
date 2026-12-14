@@ -530,6 +530,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
     videoModels: const [
       'MiniMax-H3',
       'MiniMax-H3-priority',
+      'happywan',
       'seedance-2.0',
       'seedance-2.0-mini',
     ],

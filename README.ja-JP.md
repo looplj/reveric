@@ -50,12 +50,13 @@ Revericを支援してくださるスポンサーの皆さまに感謝します�
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
         <img src=".github/images/metaso-banner.png" alt="METASO" height="60"/>
         <br/>
-        <strong>METASO · MiniMax H3 API</strong>
+        <strong>METASO · 動画生成 API</strong>
       </a>
-      <p align="left">8,000 基の GPU で支える高コスパな MiniMax H3 動画生成：<strong>768P は 1 秒あたり 0.01 元から、1080P は 0.016 元から</strong>。最長 30 秒の動画出力、<strong>OpenAI互換API</strong>、<strong>ComfyUI</strong> に対応し、ローカル構築より低コストで利用できます。</p>
+      <p align="left">8,000 基の GPU で支える高コスパな MiniMax H3 動画生成：<strong>768P は 1 秒あたり 0.01 元から、1080P は 0.016 元から</strong>。最長 30 秒の動画出力、<strong>OpenAI互換API</strong>、<strong>ComfyUI</strong> に対応し、ローカル構築より低コストで利用できます。<strong>HappyWan</strong> は期間限定 <strong>42% OFF</strong>。</p>
       <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">Revericの専用リンクから登録</a>すると、ボーナスクレジットと限定特典を受け取れます。</p>
       <p align="left">
-        公式サイト：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a>
+        公式サイト：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
+        ドキュメント：<a href="https://metaso.cn/minimax-h3/api-docs">METASO API ドキュメント</a>
       </p>
     </td>
     <td width="33.3%" align="center" valign="top">
@@ -255,7 +256,7 @@ Reveric は主要な動画生成モデルをショートドラマの制作と無
 | モデル / ファミリー | 主なモデル | 主な機能 | 連携チャネル |
 | :--- | :--- | :--- | :--- |
 | **ByteDance Seedance** | Doubao Seedance 2.5 / 2.5 Flash / 2.0 (Fast/Mini) | 最初 / 最後のフレーム制御、マルチモーダル参照 (最大 50 素材・画像最大 30 枚)、最長 30 秒、音声同期 | Volcengine Ark / AtlasCloud / OpenRouter / 88API / METASO |
-| **Alibaba Wan (HappyWan / Wan)** | HappyWan / HappyWan Prime、Wan 3.0 / 3.0 Prime、Wan 2.7 / 2.6、HappyHorse 1.1 | 最長 45 秒 (HappyWan)、動画編集・延長、マルチモーダル参照 (最大 70 素材)、音声同期 | Qwen / Alibaba DashScope / AtlasCloud / 88API |
+| **Alibaba Wan (HappyWan / Wan)** | HappyWan / HappyWan Prime、Wan 3.0 / 3.0 Prime、Wan 2.7 / 2.6、HappyHorse 1.1 | 最長 45 秒 (HappyWan)、動画編集・延長、マルチモーダル参照 (最大 70 素材)、音声同期 | Qwen / Alibaba DashScope / AtlasCloud / 88API / METASO |
 | **Bach** | Bach-1.0-Pro、Bach-1.0-Pro-Ads | 1080P / 4K 出力、5–16 秒、最初 / 最後のフレーム、マルチモーダル参照 (最大 12 素材)、動画編集・ネイティブ音声同期 | Bach 公式 API |
 | **Sand AI (MAGI-2)** | MAGI-2 | 1080P、4–30 秒、最初 / 最後のフレーム、マルチモーダル参照 (画像 / 動画 / 音声 最大 20 素材)、ネイティブ音声同期 | Sand AI 公式 API / AtlasCloud / 88API |
 | **MiniMax Hailuo (H3 / Hailuo)** | MiniMax H3 (Max/Fast)、Hailuo 2.3 | ネイティブ 2K・4K アップスケーリング、最長 30 秒、音声同期、最初 / 最後のフレーム、マルチモーダル参照 (最大 12 素材) | MiniMax 公式 API / METASO / UCloud CompShare / AtlasCloud / OpenRouter |

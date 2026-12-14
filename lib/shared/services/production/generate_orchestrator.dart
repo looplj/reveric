@@ -229,8 +229,10 @@ VideoRequest compileProductionPrompt(
     indexedKeyframes: (model?.capabilities.maxMiddleFrames ?? 0) > 0,
     angleBracketReferences: provider.type == AiProviderType.compshare.name,
     numberedChineseReferences:
-        provider.type == AiProviderType.atlascloud.name &&
-        raw.modelId == 'alibaba/happywan',
+        (provider.type == AiProviderType.atlascloud.name &&
+            raw.modelId == 'alibaba/happywan') ||
+        (provider.type == AiProviderType.metaso.name &&
+            raw.modelId == 'happywan'),
   );
   if (inputs.map((s) => s.id).toSet().length != slots.length) {
     throw const StoryboardException('invalid_reference');

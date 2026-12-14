@@ -862,7 +862,10 @@ void main() {
           await tester.enterText(search, '');
           await tester.pump();
           expect(find.text('DeepSeek'), findsOneWidget);
-          expect(find.text('MiniMax H3 from ¥0.01/s'), findsOneWidget);
+          expect(
+            find.text('MiniMax H3 from ¥0.01/s · HappyWan 42% off'),
+            findsOneWidget,
+          );
           if (mobile) {
             await tester.tap(find.text('METASO'));
             await tester.pumpAndSettle();
@@ -871,6 +874,10 @@ void main() {
           expect(find.text('0.01'), findsOneWidget);
           expect(find.text('0.016'), findsOneWidget);
           expect(find.text('1080P'), findsOneWidget);
+          expect(find.text('HappyWan'), findsOneWidget);
+          expect(find.text('Limited-time'), findsOneWidget);
+          expect(find.text('42%'), findsOneWidget);
+          expect(find.text('off'), findsOneWidget);
           expect(find.byType(ProviderLogo), findsWidgets);
           expect(
             find.descendant(
@@ -879,6 +886,7 @@ void main() {
             ),
             findsNothing,
           );
+          expect(find.text('happywan'), findsOneWidget);
           expect(find.text('seedance-2.0'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.ensureVisible(find.text('Go to METASO · Get API key'));
@@ -1333,6 +1341,73 @@ void _draftFlowTests() {
           await tester.pumpAndSettle();
           expect(launched, [providerChannelUrls['compshare']]);
           expect(outbox.events, [('provider_link_click', 'compshare')]);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+        variant: TargetPlatformVariant.only(platform),
+        timeout: const Timeout(Duration(minutes: 1)),
+      );
+
+      testWidgets(
+        'METASO showcase card and list tagline on $platform in $locale',
+        (tester) async {
+          final mobile = platform == TargetPlatform.android;
+          final zh = locale.languageCode == 'zh';
+          await tester.binding.setSurfaceSize(Size(mobile ? 360 : 900, 900));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                guideTourAutoTriggerProvider.overrideWithValue(false),
+                appSettingsProvider.overrideWith(() => _Settings()),
+                aiSettingsProvider.overrideWithValue(
+                  AiSettings(providers: [_metaso]),
+                ),
+              ],
+              child: _wrap(const AiProvidersSection(), false, locale: locale),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              zh
+                  ? 'MiniMax H3 ¥0.01/秒起 · HappyWan 5.8 折'
+                  : 'MiniMax H3 from ¥0.01/s · HappyWan 42% off',
+            ),
+            findsOneWidget,
+          );
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                guideTourAutoTriggerProvider.overrideWithValue(false),
+                appSettingsProvider.overrideWith(() => _Settings()),
+                aiSettingsProvider.overrideWithValue(
+                  AiSettings(providers: [_metaso]),
+                ),
+              ],
+              child: _wrap(
+                SingleChildScrollView(child: ProviderOverview(config: _metaso)),
+                false,
+                locale: locale,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final h3Price = find.text('0.01');
+          final happyWan = find.text('HappyWan');
+          final badge = find.text(zh ? '限时折扣' : 'Limited-time');
+          final discount = find.text(zh ? '5.8' : '42%');
+          final unit = find.text(zh ? '折' : 'off');
+          expect(h3Price, findsOneWidget);
+          expect(happyWan, findsOneWidget);
+          expect(badge, findsOneWidget);
+          expect(discount, findsOneWidget);
+          expect(unit, findsOneWidget);
+          expect(
+            tester.getTopLeft(h3Price).dy,
+            lessThan(tester.getTopLeft(happyWan).dy),
+          );
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpAndSettle();
