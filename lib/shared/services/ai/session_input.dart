@@ -140,6 +140,10 @@ final class SessionInput {
       prefix.write(token);
       attachments[token] = ChatDraftAttachment(file);
     }
+    if (attachments.values.where((item) => item.isAudio).length >
+        chatAudioMaxCount) {
+      throw const ChatAttachmentException(ChatAttachmentFailure.too_many_audio);
+    }
     final frozen = <String, ChatDraftAttachment>{};
     for (final entry in attachments.entries) {
       final attachment = entry.value;

@@ -17,8 +17,12 @@ usable_filters 是当前引擎已提供且入口允许的滤镜；其他能力�
 | `capabilities` | 无 | 按需传 component 查询组件帮助，如 encoder=libx264、filter=loudnorm、demuxer=image2；空 options 返回完整能力清单，筛选后再输出所需信息 |
 | `probe` | `args` | 只检查一个输入文件 |
 | `inspect_audio` | `path`、`start_ms`、`end_ms` | 检查第一条音频流的左闭右开区间（最多 10 秒）；`window_ms` 默认 100，范围 10–1000。一次返回分窗峰值与 RMS（dBFS，数字零电平返回 null）、峰值不高于 −60 dBFS 的连续窗口。 |
+| `visualize_audio` | `path`、`start_ms`、`end_ms` | 查看第一条音频流的波形、声谱图和 RMS 电平曲线，左闭右开，最多 600 秒。 |
+| `listen_audio` | `path`、`start_ms`、`end_ms` | 听取第一条音频流的实际声音，左闭右开，最多 60 秒。 |
 | `frames` | `path`、`timestamps_ms` | 返回带时间标注的画面拼图 |
 | `execute` | `args` | 加工显式输入并生成新输出文件 |
+
+从文件读取声音用 `Run ffmpeg`，从当前作品或共享素材读取用 `Run assets`，后者将 `path` 换成素材 `id`，其余音频参数相同。先用 `visualize_audio` 看长段结构和节奏，精确测量短区间用 `inspect_audio`。判断台词、音色、情绪、音乐或环境声时直接用 `listen_audio`，核对音画同步时结合相同区间的 `frames`。图和原声要在 Codemode 外单独调用，分别需要模型支持图片和音频。只有实际收到原声才可以声称听过，只拿到图或数值时说明判断依据。
 
 检查文件规格：
 

@@ -71,6 +71,7 @@ class _FileSelector extends FileSelectorPlatform {
     return [
       if (acceptedTypeGroups!.isEmpty) XFile(videoPath),
       XFile(p.absolute('reference.png')),
+      XFile(p.absolute('旁白.mp3')),
     ];
   }
 }
@@ -143,15 +144,33 @@ void main() {
       await pickChatAttachments(action.currentContext!, controller);
 
       final draft = controller.snapshot();
-      expect(draft.attachments.values.single.name, 'reference.png');
+      expect(draft.attachments.values.map((item) => item.name), [
+        'reference.png',
+        '旁白.mp3',
+      ]);
+      expect(draft.hasAudio, isTrue);
       expect(
         controller.readableText(draft),
-        desktop ? '${picker.videoPath}\nImage #1\n' : 'Image #1',
+        desktop
+            ? '${picker.videoPath}\nImage #1\n[旁白.mp3]\n'
+            : 'Image #1[旁白.mp3]',
       );
       if (desktop) {
         expect(picker.filters, isEmpty);
       } else {
-        expect(picker.filters!.single.extensions, containsAll(['png', 'txt']));
+        expect(
+          picker.filters!.single.extensions,
+          containsAll([
+            'png',
+            'txt',
+            'wav',
+            'mp3',
+            'aac',
+            'm4a',
+            'ogg',
+            'flac',
+          ]),
+        );
         expect(picker.filters!.single.extensions, isNot(contains('mp4')));
       }
     },

@@ -3662,6 +3662,8 @@ abstract class _AiToolManagerBase {
   bool get allowCrossWorkMutation;
   NovelWriteService? get workCreationService;
   Future<List<AiProvider>> Function()? get providerReader;
+  bool get supportsImageInput;
+  bool get supportsAudioInput;
   WorkingOverlayService get workingOverlayService;
   String? get sessionId;
   String? get sourceSessionId;
@@ -3976,6 +3978,8 @@ class AiToolManager extends _AiToolManagerBase
     this.crossWorkAccess,
     this.allowCrossWorkMutation = false,
     this.providerReader,
+    this.supportsImageInput = false,
+    this.supportsAudioInput = false,
     AiNovelWriter? novelWriter,
     this.onToolCallRequested,
     this.onToolStarted,
@@ -4028,6 +4032,12 @@ class AiToolManager extends _AiToolManagerBase
 
   @override
   final Future<List<AiProvider>> Function()? providerReader;
+
+  @override
+  final bool supportsImageInput;
+
+  @override
+  final bool supportsAudioInput;
 
   @override
   WorkingOverlayService get workingOverlayService =>

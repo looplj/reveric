@@ -234,6 +234,7 @@ AiMessage convertAgentMessageToAiMessage(AgentMessage message) {
             }
           }
         }
+      case AudioBlock():
       case ImageBlock():
         break;
     }
@@ -430,6 +431,29 @@ bool _isFileResultText(String text) {
   }
 }
 
+/// Includes tool snapshots that will be reattached on a model switch.
+bool messageHasAudio(AiMessage message) {
+  bool hasAudio(Map<String, dynamic>? payload) {
+    if (payload == null) {
+      return false;
+    }
+    final content = fileContentPayload(payload)?['content'];
+    return content is List &&
+        content.any((item) => item is Map && item['type'] == 'audio');
+  }
+
+  for (final block in message.blocks) {
+    if (block is AiAttachmentBlock && block.isAudio) {
+      return true;
+    }
+    if (block is AiToolCallBlock &&
+        hasAudio(aiToolOperationResult(block) ?? block.result)) {
+      return true;
+    }
+  }
+  return hasAudio(operationCompletionPayload(message.content));
+}
+
 /// Async hydration is shared by main chat, assistant and resumed sub-agents.
 Future<List<AgentMessage>> restoreAgentMessages(
   Iterable<AiMessage> messages, {
@@ -445,7 +469,7 @@ Future<List<AgentMessage>> restoreAgentMessages(
         ).allMatches(message.content).map((match) => match.group(1)!),
   };
   for (final original in history) {
-    // A delivered completion already contains its images. Only hydrate the
+    // A delivered completion already contains its media. Only hydrate the
     // original tool result from operation metadata if no reminder was saved.
     final message = delivered.isEmpty
         ? original
@@ -508,7 +532,7 @@ Future<List<AgentMessage>> restoreAgentMessages(
           (await assembleToolResultContent(
             completion,
             root: root,
-          )).whereType<ImageBlock>(),
+          )).where(isToolMediaBlock),
         );
       }
       restored.add(mapped.copyWith(blocks: blocks));

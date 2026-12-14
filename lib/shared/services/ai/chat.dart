@@ -10,7 +10,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import '../../models/models_catalog.dart' show resolveReasoningBudget;
+import '../../models/models_catalog.dart'
+    show lookupCatalogImageInput, resolveReasoningBudget;
 import '../../agent/agent_config.dart'
     show AgentConfig, resolveAgentMaxTokens, resolveReasoningEffort;
 import '../../agent/agent_event.dart' show AgentRoundResult;
@@ -234,6 +235,8 @@ class AiClient {
         _toolManager == null) {
       _aiClientLog.info('creating AiToolManager');
       _toolManager = _createToolManager(
+        config: _config,
+        model: _chatModel,
         sessionId: _sessionId,
         sourceSessionId: _sourceSessionId,
         bindParentCallbacks: true,
@@ -243,6 +246,8 @@ class AiClient {
   }
 
   AiToolManager _createToolManager({
+    required AiProvider config,
+    required String model,
     required String? sessionId,
     required String? sourceSessionId,
     required bool bindParentCallbacks,
@@ -254,6 +259,8 @@ class AiClient {
       novelWriter: _novelWriter,
       crossWorkAccess: _crossWorkAccess,
       providerReader: _providerReader,
+      supportsImageInput: lookupCatalogImageInput(model),
+      supportsAudioInput: supportsNativeAudioInput(config, model),
 
       onToolCallRequested: bindParentCallbacks ? _onToolCallRequested : null,
       onToolStarted: bindParentCallbacks ? _onToolStarted : null,
@@ -309,6 +316,8 @@ class AiClient {
         throw StateError('SpawnAgent requires an active tool configuration.');
       }
       manager = _createToolManager(
+        config: config,
+        model: model,
         sessionId: subSessionId,
         sourceSessionId: sourceSessionId,
         bindParentCallbacks: false,

@@ -394,6 +394,35 @@ class ChatSessionController {
       ? message.text
       : host.encodeComposerBlocks?.call(message.blocks) ?? message.agentText;
 
+  bool _rejectUnsupportedAudio(
+    AiChatSessionState session,
+    ChatDraft? draft,
+    List<AiMessageBlock> saved, {
+    PendingChatModelSelection? pending,
+  }) {
+    final model = pending?.model ?? session.model;
+    final providerId = pending?.providerId ?? session.providerId;
+    if (model == null ||
+        providerId == null ||
+        (draft?.hasAudio != true &&
+            !saved.whereType<AiAttachmentBlock>().any(
+              (block) => block.isAudio,
+            ) &&
+            !messagesSinceLatestCompact(
+              session.messages,
+            ).any(messageHasAudio))) {
+      return false;
+    }
+    final provider = container.read(
+      currentAiConfigProvider(providerId: providerId, model: model),
+    );
+    if (provider == null || supportsNativeAudioInput(provider, model)) {
+      return false;
+    }
+    host.onComposerWarning?.call(tr(LocaleKeys.aiAudioInputUnsupported));
+    return true;
+  }
+
   Future<List<AiMessageBlock>?> _prepareAttachments(
     String? sessionId,
     String text,
@@ -401,6 +430,9 @@ class ChatSessionController {
     List<AiMessageBlock> saved,
   ) async {
     final session = container.read(aiChatSessionProvider(sessionId));
+    if (_rejectUnsupportedAudio(session, draft, saved)) {
+      return null;
+    }
     final hasImages =
         draft?.hasImages == true ||
         saved.whereType<AiAttachmentBlock>().any((b) => b.isImage);
@@ -699,12 +731,17 @@ class ChatSessionController {
       );
       return const SubmitRejected('empty_input');
     }
-    final proposedModel =
-        pendingModelSelection?.model ??
-        container.read(aiChatSessionProvider(targetSessionId)).model;
-    final retained = messagesSinceLatestCompact(
-      container.read(aiChatSessionProvider(targetSessionId)).messages,
-    );
+    final target = container.read(aiChatSessionProvider(targetSessionId));
+    if (_rejectUnsupportedAudio(
+      target,
+      draft,
+      attachmentBlocks,
+      pending: pendingModelSelection,
+    )) {
+      return const SubmitRejected('audio_unsupported');
+    }
+    final proposedModel = pendingModelSelection?.model ?? target.model;
+    final retained = messagesSinceLatestCompact(target.messages);
     if (proposedModel != null &&
         lookupCatalogImageInput(proposedModel) == false &&
         (draft?.hasImages == true ||

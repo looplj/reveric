@@ -6,6 +6,12 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 const audioInspectionMaxSeconds = 10;
+const audioListenMaxSeconds = 60;
+const audioVisualizationMaxSeconds = 600;
+
+// Interchange format for visualize_audio, listen_audio and chat attachments.
+const audioPreviewRate = 24000;
+const audioPreviewFrameBytes = 4; // interleaved stereo PCM16 LE
 
 /// Input is interleaved stereo float32 little-endian, as emitted by the mixer.
 class InspectionAudio {

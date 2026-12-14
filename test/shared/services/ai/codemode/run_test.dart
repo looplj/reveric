@@ -179,10 +179,10 @@ void main() {
     () async {
       const blocked = {
         'files': ['view-image'],
-        'assets': ['view-image'],
-        'ffmpeg': ['frames'],
+        'assets': ['view-image', 'visualize_audio', 'listen_audio'],
+        'ffmpeg': ['frames', 'visualize_audio', 'listen_audio'],
         'stagings': ['frames'],
-        'editing': ['frames'],
+        'editing': ['frames', 'visualize_audio', 'listen_audio'],
         'map': ['draft'],
         'notify': ['progress', 'question', 'complete', 'error'],
       };
@@ -269,6 +269,8 @@ void main() {
             (await run({'command': alias, 'subcommand': group}))['output']
                 as String;
         expect(text, isNot(contains('view-image')));
+        expect(text, isNot(contains('visualize_audio')));
+        expect(text, isNot(contains('listen_audio')));
         expect(text, isNot(contains('frames')));
         expect(text, isNot(contains('subcommand=login')));
       }

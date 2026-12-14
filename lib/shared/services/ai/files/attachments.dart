@@ -6,6 +6,9 @@
 //   lib/shared/services/ai/agent_message_mapping.dart
 //   lib/shared/utils/storage_paths.dart
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import '../../production/audio_inspection.dart';
 import 'package:path/path.dart' as p;
 import 'package:image/image.dart' as img;
 import '../../../agent/message.dart';
@@ -92,6 +95,11 @@ Map<String, dynamic> commandFileResult(
 /// Only the explicitly versioned file-result contract contains model content.
 /// Other tools may use a field called content with unrelated business meaning.
 Map<String, dynamic>? fileContentPayload(Map<String, dynamic> payload) {
+  // A cancel receipt preserves the original result for status reporting.
+  // Never reattach its files on delivery or when restoring chat history.
+  if (payload['run_id'] is String && payload['accepted'] is bool) {
+    return null;
+  }
   if (payload['content_format'] == 'session_files_v1') {
     return payload;
   }
@@ -112,7 +120,7 @@ Iterable<String> resultFilePaths(Map<String, dynamic> payload) sync* {
     }
     for (final item in payload['content'] as List? ?? const []) {
       if (item is Map &&
-          item['type'] == 'image' &&
+          (item['type'] == 'image' || item['type'] == 'audio') &&
           (item['snapshot_path'] ?? item['file_path']) is String) {
         yield (item['snapshot_path'] ?? item['file_path']) as String;
       }
@@ -140,9 +148,48 @@ Iterable<String> resultFilePaths(Map<String, dynamic> payload) sync* {
   }
 }
 
+/// Both the composer and listen_audio archive canonical PCM WAV snapshots.
+/// Read the duration from the actual samples, including after backup and fork.
+Future<AudioBlock> readAudioSnapshot(File file) async {
+  const bytesPerSecond = audioPreviewRate * audioPreviewFrameBytes;
+  const maximum = 44 + audioListenMaxSeconds * bytesPerSecond;
+  if (await file.length() > maximum) {
+    throw const FormatException('Audio snapshot exceeds limits');
+  }
+  final bytes = await file.readAsBytes();
+  final header = ByteData.sublistView(bytes);
+  final size = bytes.length - 44;
+  if (size <= 0 ||
+      bytes.length > maximum ||
+      size % audioPreviewFrameBytes != 0 ||
+      String.fromCharCodes(bytes, 0, 4) != 'RIFF' ||
+      header.getUint32(4, Endian.little) != bytes.length - 8 ||
+      String.fromCharCodes(bytes, 8, 16) != 'WAVEfmt ' ||
+      header.getUint32(16, Endian.little) != 16 ||
+      header.getUint16(20, Endian.little) != 1 ||
+      header.getUint16(22, Endian.little) != 2 ||
+      header.getUint32(24, Endian.little) != audioPreviewRate ||
+      header.getUint32(28, Endian.little) != bytesPerSecond ||
+      header.getUint16(32, Endian.little) != audioPreviewFrameBytes ||
+      header.getUint16(34, Endian.little) != 16 ||
+      String.fromCharCodes(bytes, 36, 40) != 'data' ||
+      header.getUint32(40, Endian.little) != size) {
+    throw const FormatException('Invalid audio snapshot');
+  }
+  return AudioBlock(
+    data: base64Encode(bytes),
+    mimeType: 'audio/wav',
+    durationMs: (size * 1000 / bytesPerSecond).ceil(),
+  );
+}
+
+bool isToolMediaBlock(MessageBlock block) =>
+    block is ImageBlock || block is AudioBlock;
+
 Future<List<MessageBlock>> assembleToolResultContent(
   Map<String, dynamic> payload, {
   String? root,
+  bool strictAudio = false,
 }) async {
   final mcpContent = _assembleMcpToolResult(payload);
   if (mcpContent != null) {
@@ -161,6 +208,33 @@ Future<List<MessageBlock>> assembleToolResultContent(
     }
     if (item['type'] == 'text' && item['text'] is String) {
       blocks.add(TextBlock(item['text'] as String));
+    } else if (item['type'] == 'audio') {
+      final path = item['snapshot_path'] ?? item['file_path'];
+      try {
+        if (path is! String ||
+            !SessionFiles.isSessionPath(path) ||
+            item['mime_type'] != 'audio/wav') {
+          throw const FormatException('Invalid audio reference');
+        }
+        final file = await files.resolve(path);
+        final size = await file.length();
+        if (total + size > maxAttachmentTotalBytes) {
+          throw const FormatException('Audio references exceed limits');
+        }
+        final audio = await readAudioSnapshot(file);
+        if (item['duration_ms'] != audio.durationMs) {
+          throw const FormatException('Invalid audio duration');
+        }
+        total += size;
+        blocks.add(audio);
+      } on Object catch (error) {
+        if (strictAudio) {
+          throw FormatException(
+            'Audio snapshot unavailable: ${error.runtimeType}',
+          );
+        }
+        blocks.add(TextBlock('Audio unavailable: $path'));
+      }
     } else if (item['type'] == 'image') {
       final path = item['snapshot_path'] ?? item['file_path'];
       final mime = item['mime_type'];
@@ -241,6 +315,6 @@ Future<Map<String, dynamic>> prepareToolResult(
   }
   return StructuredToolResult(
     result,
-    content: await assembleToolResultContent(result),
+    content: await assembleToolResultContent(result, strictAudio: true),
   );
 }

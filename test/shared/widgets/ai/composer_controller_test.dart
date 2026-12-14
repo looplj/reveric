@@ -111,6 +111,22 @@ void main() {
 
   XFile file(String name) =>
       NamedChatFile.data(Uint8List.fromList([1]), name: name);
+  test('audio file picks and desktop drops use inline attachments', () {
+    for (final allowPaths in [false, true]) {
+      final controller = ChatComposerController();
+      addTearDown(controller.dispose);
+      for (final ext in ['MP3', 'wav', 'm4a', 'aac', 'ogg', 'flac']) {
+        controller.clear();
+        controller.insertFiles([
+          XFile('/tmp/片段.$ext'),
+        ], allowPathReferences: allowPaths);
+        final draft = controller.snapshot();
+        expect(draft.hasAudio, isTrue);
+        expect(controller.readableText(draft), '[片段.$ext]');
+      }
+    }
+  });
+
   test(
     'insertion and moving preserve surrounding text and attachment identity',
     () {

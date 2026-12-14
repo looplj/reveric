@@ -12,6 +12,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/services/ai/files/session_files.dart';
+import 'package:reveric/shared/services/ai/files/attachments.dart';
+import 'package:reveric/shared/services/ai/media/audio.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:drift/native.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -659,6 +662,111 @@ void main() {
           await (await files.resolve(attachment.path)).readAsString(),
           'durable source',
         );
+      },
+    );
+
+    test(
+      'fork replays one copy of each chart and audio after source cleanup',
+      () async {
+        final root = await Directory.systemTemp.createTemp('fork_audio_');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const channel = MethodChannel('plugins.flutter.io/path_provider');
+        messenger.setMockMethodCallHandler(channel, (call) async => root.path);
+        addTearDown(() async {
+          messenger.setMockMethodCallHandler(channel, null);
+          await root.delete(recursive: true);
+        });
+        await RevericPaths.initialize();
+        final files = SessionFiles(novelId: 'novel_1');
+        await service.createActiveSession(id: 'source', title: 'Source');
+        final blocks = <AiMessageBlock>[];
+        for (final command in ['listen_audio', 'visualize_audio']) {
+          final payload = commandFileResult(
+            await deliverAudioContent(
+              files,
+              'source',
+              Uint8List(9600),
+              0,
+              100,
+              MediaCancellation(),
+              listen: command == 'listen_audio',
+            ),
+            files,
+          );
+          final record = ToolOperationRecord(
+            runId: 'run_$command',
+            ownerSessionId: 'source',
+            sourceSessionId: 'source',
+            sourceTurnId: 'turn',
+            callId: command,
+            workId: 'novel_1',
+            kind: 'ffmpeg.$command',
+            targetPath: 'ffmpeg/$command',
+            background: false,
+            createdAt: DateTime.now(),
+            result: payload,
+            status: ToolOperationStatus.completed,
+          );
+          final operation = command == 'listen_audio';
+          blocks.add(
+            AiToolCallBlock(
+              id: 'tool_$command',
+              callId: command,
+              toolName: 'Run',
+              arguments: {
+                'command': operation ? 'ffmpeg' : 'assets',
+                'subcommand': command,
+              },
+              status: AiToolCallStatus.success,
+              result: operation ? record.response() : payload,
+              metadata: operation
+                  ? {
+                      'operations': [record.toJson()],
+                    }
+                  : null,
+            ),
+          );
+        }
+        await service.saveMessages(
+          sessionId: 'source',
+          novelDatabase: novelDb,
+          messages: [
+            AiMessage.assistant(id: 'answer', content: '', blocks: blocks),
+          ],
+        );
+        final fork = await service.forkSession(
+          sourceSessionId: 'source',
+          cutAtSourceId: 'answer',
+          titleSuffix: 'Copy',
+          novelDatabase: novelDb,
+        );
+        final saved = await service.loadSessionMessages(
+          sessionId: fork,
+          novelDatabase: novelDb,
+        );
+        expect(await (await files.directory(fork)).list().length, 2);
+        for (final block
+            in saved.messages.single.blocks.whereType<AiToolCallBlock>()) {
+          final result = fileContentPayload(block.result!)!;
+          expect(result['file_path'], startsWith('sessions/$fork/'));
+          expect(
+            result['snapshot_path'],
+            startsWith('${files.sessionPath(fork)}/'),
+          );
+          expect(
+            result['content'].single['snapshot_path'],
+            result['snapshot_path'],
+          );
+        }
+        await files.deleteSessions(['source']);
+        final replay = await restoreAgentMessages(saved.messages);
+        final media = replay
+            .expand((m) => m.blocks)
+            .whereType<ToolResultBlock>()
+            .expand((b) => b.content);
+        expect(media.whereType<AudioBlock>().single.durationMs, 100);
+        expect(media.whereType<ImageBlock>().single.mimeType, 'image/jpeg');
       },
     );
 

@@ -35,6 +35,64 @@ String _finishReasonStream(String finishReason) {
 }
 
 void main() {
+  for (final (model, nested) in [
+    ('gemini-2.5-flash', false),
+    ('gemini-3.8-flash', true),
+    ('gemini-4-carbon', true),
+  ]) {
+    test('audio in user and tool messages for $model', () {
+      const clip = AudioBlock(
+        data: 'UklGRg==',
+        mimeType: 'audio/wav',
+        durationMs: 3000,
+      );
+      final input = GeminiClient(apiKey: 'test', model: model)
+          .convertMessages([
+            AgentMessage.user(
+              id: 'u1',
+              content: 'Compare',
+              blocks: const [clip],
+            ),
+            AgentMessage.assistant(
+              id: 'a1',
+              content: '',
+              blocks: const [
+                ToolCallBlock(callId: 'c1', toolName: 'Run', arguments: {}),
+              ],
+            ),
+            AgentMessage.user(
+              id: 'r1',
+              content: '',
+              type: AgentMessageType.tool_result,
+              blocks: const [
+                ToolResultBlock(
+                  toolCallId: 'c1',
+                  toolName: 'Run',
+                  content: [TextBlock('ok'), clip],
+                ),
+              ],
+            ),
+          ])
+          .map((item) => item.toJson())
+          .toList();
+      const inline = {
+        'inlineData': {'data': 'UklGRg==', 'mimeType': 'audio/wav'},
+      };
+      expect(input.first['parts'][1], inline);
+      final parts = input.last['parts'] as List;
+      final response = parts.first['functionResponse'] as Map;
+      expect(response['id'], 'c1');
+      expect(response['response'], {'output': 'ok'});
+      if (nested) {
+        expect(parts, hasLength(1));
+        expect(response['parts'], [inline]);
+      } else {
+        expect(response.containsKey('parts'), isFalse);
+        expect(parts.last, inline);
+      }
+    });
+  }
+
   group('Gemini signature replay', () {
     const wireSignature = 'AP+A6QEC';
     for (final part in <Map<String, dynamic>>[

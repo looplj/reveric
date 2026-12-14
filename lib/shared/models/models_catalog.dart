@@ -13,12 +13,17 @@ class ModelCatalogLimit {
   const ModelCatalogLimit({this.context, this.output});
 }
 
+/// 已适配的原生音频输入协议，独立于模型本身能否理解音频。
+enum NativeAudioProtocol { gemini, responses }
+
 /// 模型支持的输入模态。
 class ModelCatalogModalities {
   /// null 表示未配置；空列表表示不支持任何输入模态。
   final List<String>? input;
 
-  const ModelCatalogModalities({this.input});
+  final NativeAudioProtocol? audioProtocol;
+
+  const ModelCatalogModalities({this.input, this.audioProtocol});
 }
 
 /// 模型对请求参数 `temperature` 的接受方式。
@@ -58,7 +63,7 @@ class ModelCatalogEntry {
   /// 使用 Gemini thinkingLevel；旧模型继续使用 thinkingBudget。
   final bool useThinkingLevel;
 
-  /// 工具结果中的图片可嵌入原生 functionResponse.parts。
+  /// 工具结果中的图片或音频可嵌入原生 functionResponse.parts。
   final bool supportsMultimodalToolResults;
 
   /// 请求采样温度的接受方式，与模型别名共用同一匹配规则。
@@ -157,6 +162,7 @@ const _1050k = 1050000;
 const _gptLargeContextLimit = ModelCatalogLimit(context: _560k, output: _128k);
 const _gemini4Limit = ModelCatalogLimit(context: _1m, output: _64k);
 const _geminiInputModalities = ModelCatalogModalities(
+  audioProtocol: NativeAudioProtocol.gemini,
   input: ['text', 'image', 'audio', 'video'],
 );
 
@@ -170,6 +176,17 @@ const _geminiInputModalities = ModelCatalogModalities(
 const Map<String, ModelCatalogEntry> modelsCatalog = {
   // ── OpenAI / GPT ──────────────────────────────────────────────────────────
   // GPT-5.6 与 GPT-6 系列默认使用 560K 上下文；旧 GPT-5 使用 256K。
+  // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  'gpt-6.3-astra': ModelCatalogEntry(
+    matches: ['gpt-6.3-astra-*'],
+    temperatureSupport: ModelTemperatureSupport.fixed,
+    modalities: ModelCatalogModalities(
+      input: ['text', 'image', 'audio'],
+      audioProtocol: NativeAudioProtocol.responses,
+    ),
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    limit: ModelCatalogLimit(context: _1050k, output: _128k),
+  ),
   // https://developers.openai.com/api/docs/models/gpt-6.2-sol
   'gpt-6.2-sol': ModelCatalogEntry(
     matches: ['gpt-6.2-sol-*'],
@@ -350,9 +367,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   // https://ai.google.dev/gemini-api/docs/thinking
   'gemini-3.8-flash': ModelCatalogEntry(
     matches: ['gemini-3.8-flash-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['low', 'medium', 'high'],
@@ -360,9 +375,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-3.5-flash': ModelCatalogEntry(
     matches: ['gemini-3.5-flash-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['minimal', 'low', 'medium', 'high'],
@@ -370,9 +383,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-3.5-flash-lite': ModelCatalogEntry(
     matches: ['gemini-3.5-flash-lite-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['minimal', 'low', 'medium', 'high'],
@@ -380,9 +391,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-3.1-pro-preview': ModelCatalogEntry(
     matches: ['gemini-3.1-pro-preview-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['low', 'high'],
@@ -390,9 +399,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-3.1-pro': ModelCatalogEntry(
     matches: ['gemini-3.1-pro-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['low', 'high'],
@@ -400,9 +407,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-3.1-flash-lite-preview': ModelCatalogEntry(
     matches: ['gemini-3.1-flash-lite-preview-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['minimal', 'low', 'medium', 'high'],
@@ -410,9 +415,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-3-flash-preview': ModelCatalogEntry(
     matches: ['gemini-3-flash-preview-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['minimal', 'low', 'medium', 'high'],
@@ -420,9 +423,7 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-flash-latest': ModelCatalogEntry(
     matches: ['gemini-flash-latest-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     useThinkingLevel: true,
     supportsMultimodalToolResults: true,
     reasoningEfforts: ['minimal', 'low', 'medium', 'high'],
@@ -430,25 +431,19 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
   'gemini-2.5-pro': ModelCatalogEntry(
     matches: ['gemini-2.5-pro-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     reasoningEfforts: ['low', 'medium', 'high'],
     limit: ModelCatalogLimit(context: _1m, output: _64k),
   ),
   'gemini-2.5-flash': ModelCatalogEntry(
     matches: ['gemini-2.5-flash-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     reasoningEfforts: ['low', 'medium', 'high'],
     limit: ModelCatalogLimit(context: _1m, output: _64k),
   ),
   'gemini-2.5-flash-lite': ModelCatalogEntry(
     matches: ['gemini-2.5-flash-lite-*'],
-    modalities: ModelCatalogModalities(
-      input: ['text', 'image', 'audio', 'video'],
-    ),
+    modalities: _geminiInputModalities,
     reasoningEfforts: ['minimal', 'low', 'medium', 'high'],
     limit: ModelCatalogLimit(context: _1m, output: _64k),
   ),
@@ -1049,6 +1044,13 @@ bool useThinkingLevel(String? modelId) =>
 bool supportsMultimodalToolResults(String? modelId) =>
     modelId != null &&
     (_catalogEntry(modelId)?.supportsMultimodalToolResults ?? false);
+
+/// 只有目录明确声明 audio 时才开放，调用侧可再限定实际使用的协议。
+bool lookupCatalogAudioInput(String modelId, {NativeAudioProtocol? protocol}) {
+  final modalities = _localCatalog.lookup(modelId)?.modalities;
+  return modalities?.input?.contains('audio') == true &&
+      (protocol == null || modalities?.audioProtocol == protocol);
+}
 
 final _imageInputSeriesPattern = RegExp(
   r'^(?:(?:claude-)?(sonnet|opus|fable)-|(gpt|gemini)-|(kimi)-k?)(\d+)(?:[.-]|$)',

@@ -17,6 +17,24 @@ import 'package:reveric/shared/services/ai/chat_attachments.dart';
 import 'package:reveric/shared/services/ai/agent_message_mapping.dart';
 import 'package:reveric/shared/services/ai/files/command_paths.dart';
 import 'package:reveric/shared/services/ai/files/session_files.dart';
+import 'package:reveric/shared/services/ai/files/attachments.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+
+class _AudioRunner extends FfmpegRunner {
+  late File input;
+  int size = 96000;
+  @override
+  Future<String> execute(
+    List<String> args, {
+    required bool probe,
+    required MediaCancellation cancellation,
+  }) async {
+    input = File(args[args.indexOf('-i') + 1]);
+    expect(await input.readAsBytes(), [1, 2, 3, 4]);
+    await File(args.last).writeAsBytes(Uint8List(size));
+    return '';
+  }
+}
 
 void main() {
   late Directory root;
@@ -25,6 +43,136 @@ void main() {
         root = await Directory.systemTemp.createTemp('chat_attachments_'),
   );
   tearDown(() => root.delete(recursive: true));
+
+  final draftAudio = ChatDraft('before\ue000after', {
+    '\ue000': ChatDraftAttachment(
+      NamedChatFile.data(Uint8List.fromList([1, 2, 3, 4]), name: '台词.M4A'),
+    ),
+  });
+
+  test(
+    'audio snapshots restore in order after chat and tool JSON round trips',
+    () async {
+      final runner = _AudioRunner();
+      final blocks = await ChatAttachmentOrchestrator().prepare(
+        'chat',
+        draftAudio,
+        novelId: 'work',
+        root: root.path,
+        audioRunner: runner,
+      );
+      expect(await runner.input.exists(), isFalse);
+      final block = blocks.whereType<AiAttachmentBlock>().single;
+      expect(block.isAudio, isTrue);
+      expect(block.path, endsWith('.wav'));
+      expect(block.name, '台词.M4A');
+      final stored = jsonEncode(blocks.map((b) => b.toJson()).toList());
+      expect(stored.length, lessThan(1000));
+      final restored = (jsonDecode(stored) as List)
+          .map((b) => AiMessageBlock.fromJson(b))
+          .toList();
+      final user = AiMessage.user(
+        id: 'u',
+        content: chatBlocksText(restored),
+        blocks: restored,
+      );
+      expect(messageHasAudio(user), isTrue);
+      final input = (await restoreAgentMessages([
+        user,
+      ], root: root.path)).single.blocks;
+      expect(input.map((b) => b.runtimeType), [
+        TextBlock,
+        TextBlock,
+        AudioBlock,
+        TextBlock,
+        TextBlock,
+      ]);
+      final audio = input[2] as AudioBlock;
+      expect(audio.durationMs, 1000);
+      expect(base64Decode(audio.data).length, 96044);
+      final files = SessionFiles(root: root.path, novelId: 'work');
+      final result = commandFileResult({
+        'ok': true,
+        'content_format': 'session_files_v1',
+        'content': [
+          {
+            'type': 'audio',
+            'file_path': block.path,
+            'mime_type': 'audio/wav',
+            'duration_ms': 1000,
+          },
+        ],
+      }, files);
+      expect(resultFilePaths(result), [block.path]);
+      final tool = AiMessage.assistant(
+        id: 'assistant',
+        content: '',
+        blocks: [
+          AiToolCallBlock(
+            id: 'listen',
+            callId: 'listen',
+            toolName: 'Run',
+            arguments: const {
+              'command': 'assets',
+              'subcommand': 'listen_audio',
+            },
+            status: AiToolCallStatus.success,
+            result: {'ok': true, 'result': result},
+          ),
+        ],
+      );
+      expect(messageHasAudio(tool), isTrue);
+      final history = await restoreAgentMessages([tool], root: root.path);
+      final delivered = history
+          .expand((m) => m.blocks)
+          .whereType<ToolResultBlock>()
+          .single;
+      expect(delivered.content.whereType<AudioBlock>().single.data, audio.data);
+      expect(jsonEncode(delivered.payload), isNot(contains(audio.data)));
+      final file = await files.resolve(block.path);
+      await file.writeAsBytes([1, 2, 3, 4]);
+      await expectLater(
+        assembleToolResultContent(result, root: root.path, strictAudio: true),
+        throwsFormatException,
+      );
+      final missing = await assembleToolResultContent(result, root: root.path);
+      expect(missing.whereType<AudioBlock>(), isEmpty);
+      expect((missing.last as TextBlock).text, contains('Audio unavailable'));
+    },
+  );
+
+  test(
+    'oversize, invalid, and repeated audio cannot silently become text',
+    () async {
+      final runner = _AudioRunner();
+      for (final (size, reason) in [
+        (60 * 96000 + 4, ChatAttachmentFailure.audio_too_long),
+        (0, ChatAttachmentFailure.invalid_audio),
+        (960, ChatAttachmentFailure.too_many_audio),
+      ]) {
+        runner.size = size;
+        await expectLater(
+          ChatAttachmentOrchestrator().prepare(
+            's',
+            size == 960
+                ? ChatDraft('\ue000' * 3, draftAudio.attachments)
+                : draftAudio,
+            novelId: 'work',
+            root: root.path,
+            audioRunner: runner,
+          ),
+          throwsA(
+            isA<ChatAttachmentException>().having(
+              (e) => e.reason,
+              'reason',
+              reason,
+            ),
+          ),
+        );
+        expect(await runner.input.parent.exists(), isFalse);
+      }
+    },
+  );
 
   test(
     'text/image/text/file/text survives serialization and source removal',

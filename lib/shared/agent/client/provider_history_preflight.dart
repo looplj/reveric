@@ -1,4 +1,4 @@
-// 职责: 在 provider SDK 序列化前校验 tool call/result 历史的 ID、配对与连续顺序。
+// 职责: 在 provider SDK 序列化前校验 tool call/result 历史的 ID、配对、连续顺序与原生音频的协议限制。
 // 关联文件:
 //   lib/shared/agent/message.dart
 //   lib/shared/agent/client/openai_client.dart
@@ -8,6 +8,7 @@
 
 import 'package:collection/collection.dart';
 
+import '../../models/models_catalog.dart';
 import '../message.dart';
 
 enum ProviderHistoryProtocol {
@@ -111,10 +112,57 @@ class _PendingToolCall {
   final int blockIndex;
 }
 
+class ProviderAudioInputException implements Exception {
+  const ProviderAudioInputException.unsupported()
+    : code = 'audio_input_unsupported';
+  const ProviderAudioInputException.tooLarge() : code = 'audio_input_too_large';
+
+  final String code;
+
+  @override
+  String toString() => 'ProviderAudioInputException($code)';
+}
+
 void preflightProviderHistory(
   List<AgentMessage> messages,
-  ProviderHistoryPolicy policy,
-) {
+  ProviderHistoryPolicy policy, {
+  String? model,
+}) {
+  var audioBytes = 0;
+  void checkAudio(AudioBlock audio) {
+    final protocol = switch (policy.protocol) {
+      ProviderHistoryProtocol.openAiResponses => NativeAudioProtocol.responses,
+      ProviderHistoryProtocol.gemini => NativeAudioProtocol.gemini,
+      _ => null,
+    };
+    if (protocol == null ||
+        model == null ||
+        !lookupCatalogAudioInput(model, protocol: protocol)) {
+      throw const ProviderAudioInputException.unsupported();
+    }
+    if (protocol == NativeAudioProtocol.gemini) {
+      // 20 MB 的内联请求还要容纳指令、工具和历史消息。
+      audioBytes += audio.data.length;
+      if (audioBytes > 16000000) {
+        throw const ProviderAudioInputException.tooLarge();
+      }
+    } else {
+      // 输入是未压缩的 WAV。Responses 的 64 MiB 包括所有历史音频。
+      final padding = audio.data.endsWith('==')
+          ? 2
+          : audio.data.endsWith('=')
+          ? 1
+          : 0;
+      audioBytes += audio.data.length ~/ 4 * 3 - padding;
+      if (audioBytes > 64 * 1024 * 1024 ||
+          audio.data.length + 'data:${audio.mimeType};base64,'.length >
+              50 * 1024 * 1024 ||
+          audio.durationMs > 1200000) {
+        throw const ProviderAudioInputException.tooLarge();
+      }
+    }
+  }
+
   final pending = <String, _PendingToolCall>{};
   final seenCallIds = <String, (int, int)>{};
 
@@ -126,6 +174,9 @@ void preflightProviderHistory(
     for (var blockIndex = 0; blockIndex < message.blocks.length; blockIndex++) {
       final block = message.blocks[blockIndex];
       if (block is ToolResultBlock) {
+        for (final audio in block.content.whereType<AudioBlock>()) {
+          checkAudio(audio);
+        }
         toolResultCount += 1;
         if (policy.requiresNonEmptyToolIds && block.toolCallId.trim().isEmpty) {
           _throwHistoryIssue(
@@ -137,6 +188,12 @@ void preflightProviderHistory(
           );
         }
       } else {
+        if (block is AudioBlock) {
+          if (message.role != AgentMessageRole.user) {
+            throw const ProviderAudioInputException.unsupported();
+          }
+          checkAudio(block);
+        }
         firstNonResultBlockIndex ??= blockIndex;
       }
     }

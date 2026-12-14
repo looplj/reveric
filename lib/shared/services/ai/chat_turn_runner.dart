@@ -25,6 +25,7 @@ import '../../providers/mcp_providers.dart';
 import 'mcp/agent_dispatcher.dart';
 import 'package:reveric/shared/utils/ai_error.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 import '../../providers/plugin_providers.dart';
 import '../plugins/agent_dispatcher.dart';
 import '../../providers/editing.dart';
@@ -686,24 +687,29 @@ class ChatTurnRunner {
             container.read(mediaLibraryServiceProvider),
             novel.id,
           );
-    // 审批类命令在所有平台都经过会话运行管理器；宿主不提供媒体操作时媒体类 Run 命令不注册。
+    // Android 只提供本地音频检查，保留其他媒体操作的宿主边界。
     final media = container.read(mediaOperationsSupportedProvider);
+    Future<ProductionToolHost> buildProduction() async => ProductionToolHost(
+      canvas: await toolManager.productionStyleServiceBuilder!(),
+      images: container.read(imageTaskServiceProvider),
+      audio: container.read(audioTaskServiceProvider),
+      transcription: container.read(transcriptionServiceProvider),
+      video: () => container.read(videoTaskServiceProvider.future),
+      results: container.read(productionResultServiceProvider),
+      editingSessions: container.read(editingSessionsProvider),
+      assets: container.read(providerAssetServiceProvider),
+    );
     toolManager.operationHost = ToolOperationHost(
       operationRuntime.operations,
       openSettings: container.read(settingsNavigationProvider).open,
       media: media,
-      production: !media || operationDatabasePath == null
-          ? null
-          : () async => ProductionToolHost(
-              canvas: await toolManager.productionStyleServiceBuilder!(),
-              images: container.read(imageTaskServiceProvider),
-              audio: container.read(audioTaskServiceProvider),
-              transcription: container.read(transcriptionServiceProvider),
-              video: () => container.read(videoTaskServiceProvider.future),
-              results: container.read(productionResultServiceProvider),
-              editingSessions: container.read(editingSessionsProvider),
-              assets: container.read(providerAssetServiceProvider),
-            ),
+      production: media && operationDatabasePath != null
+          ? buildProduction
+          : null,
+      audioOnlyProduction:
+          !media && Platform.isAndroid && operationDatabasePath != null
+          ? buildProduction
+          : null,
     );
     if (operationDatabasePath != null) {
       operationRuntime.persistOperation = container
@@ -1948,7 +1954,7 @@ class ChatTurnRunner {
             id: consumed.messageId,
             role: AgentMessageRole.user,
             content: consumed.reminder,
-            blocks: consumed.modelImages,
+            blocks: consumed.modelMedia,
           );
         }
       }

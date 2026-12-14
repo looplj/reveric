@@ -1954,6 +1954,14 @@ class Agent {
         AiRunFailure.requestFailed(providerId: providerId),
       );
     }
+    if (error is ProviderAudioInputException) {
+      return LLMErrorAction.abort(
+        AiRunFailure.requestFailed(
+          providerId: providerId,
+          providerCode: error.code,
+        ),
+      );
+    }
     if (error is ProviderHistoryValidationException) {
       return LLMErrorAction.abort(
         AiRunFailure(

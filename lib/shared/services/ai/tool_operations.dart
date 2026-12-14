@@ -151,7 +151,7 @@ class ToolOperationCompletion {
     : messageId = buildRandomId('operation_completion');
   final ToolOperationRecord record;
   final String messageId;
-  List<ImageBlock> modelImages = const [];
+  List<MessageBlock> modelMedia = const [];
   String get reminder =>
       '<system-remind type="operation_completed">\nRun: ${record.runId}\nKind: ${record.kind}\nTarget: ${record.targetPath}\nStatus: ${record.status.name}\nResult: ${jsonEncode(record.result)}\n</system-remind>';
 }
@@ -631,12 +631,12 @@ class ToolOperationManager {
             record.status != ToolOperationStatus.cancelled) {
           completion = ToolOperationCompletion(record);
           if (record.result != null) {
-            completion.modelImages = (await assembleToolResultContent(
+            completion.modelMedia = (await assembleToolResultContent(
               record.result!,
-            )).whereType<ImageBlock>().toList();
+            )).where(isToolMediaBlock).toList();
           }
         }
-        // A wait can arrive while images are loading. Deliver the final
+        // A wait can arrive while media are loading. Deliver the final
         // response or queue its reminder in one synchronous step.
         final response = record.response();
         var delivered = false;

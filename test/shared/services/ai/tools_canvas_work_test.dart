@@ -222,6 +222,8 @@ void main() {
       contentKind: contentKindCanvas,
       workId: 'work',
       sessionId: 'session',
+      supportsImageInput: true,
+      supportsAudioInput: true,
       operationHost: ToolOperationHost(
         operations,
         production: () async => host,
@@ -303,6 +305,38 @@ void main() {
         expect(result, isNot(contains('absolute_path')));
       }
       expect((await resolve('mismatched'))['error_code'], 'permission_denied');
+      for (final action in [
+        'visualize_audio',
+        'listen_audio',
+        'inspect_audio',
+      ]) {
+        Future<Map<String, dynamic>> inspect(String id) =>
+            run('assets', action, {'id': id, 'start_ms': 0, 'end_ms': 1});
+        for (final id in ['foreign', 'deleted', 'missing']) {
+          final denied = await inspect(id);
+          expect(
+            denied['error_code'],
+            'not_found',
+            reason: '$id $action $denied',
+          );
+        }
+        expect(
+          (await inspect('mismatched'))['error_code'],
+          'permission_denied',
+        );
+        for (final id in ['local', 'shared']) {
+          final invalid = await run('assets', action, {
+            'id': id,
+            'start_ms': 1,
+            'end_ms': 0,
+          });
+          expect(
+            invalid['error_code'],
+            'invalid_argument',
+            reason: '$id $action $invalid',
+          );
+        }
+      }
       for (final id in invalidPaths.keys) {
         final result = await resolve(id);
         expect(result['ok'], false, reason: '$id: $result');

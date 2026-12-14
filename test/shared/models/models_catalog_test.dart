@@ -37,6 +37,55 @@ final _reasoningProvider = AiProvider(
 
 void main() {
   test(
+    'native audio requires both a catalog modality and matching transport',
+    () {
+      const astra = 'OPENAI/GPT-6.3-ASTRA-20261213:free';
+      const gemini = 'google/gemini-4-argon-preview:free';
+      bool supports(String type, String model) => supportsNativeAudioInput(
+        _reasoningProvider.copyWith(type: type),
+        model,
+      );
+
+      expect(lookupCatalogAudioInput(astra), isTrue);
+      expect(lookupCatalogLimit(astra)?.context, 1050000);
+      expect(lookupCatalogLimit(astra)?.output, 128000);
+      expect(lookupCatalogReasoningEfforts(astra), [
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max',
+      ]);
+      for (final model in [
+        'gpt-6.2-sol',
+        'gpt-6-astra',
+        'gpt-6.5',
+        'gemini-4-unknown',
+      ]) {
+        expect(lookupCatalogAudioInput(model), isFalse, reason: model);
+      }
+      for (final type in ['openai', 'codex', 'api88']) {
+        expect(supports(type, astra), isTrue, reason: type);
+      }
+      for (final model in [gemini, 'gemini-3.8-flash', 'gemini-2.5-pro']) {
+        expect(supports('gemini', model), isTrue, reason: model);
+        expect(supports('api88', model), isTrue, reason: model);
+        expect(supports('openai', model), isFalse, reason: model);
+      }
+      expect(supports('gemini', astra), isFalse);
+      expect(supports('openai_compatible', astra), isFalse);
+      expect(supports('plugin:unknown', astra), isFalse);
+      expect(lookupCatalogAudioInput('mimo-v2.6-flash'), isTrue);
+      expect(supports('mimo', 'mimo-v2.6-flash'), isFalse);
+      expect(codexPresetModels, contains('gpt-6.3-astra'));
+      expect(
+        aiProviderBuiltinDefaults.firstWhere((p) => p.id == 'openai').models,
+        contains('gpt-6.3-astra'),
+      );
+    },
+  );
+
+  test(
     'retired chat models have no catalog capabilities or temperature rules',
     () {
       final matcher = ModelCatalogMatcher(modelsCatalog);

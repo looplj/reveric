@@ -5,6 +5,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
+//   assets/translations/en/provider.json
+//   assets/translations/zh-CN/provider.json
 //   assets/translations/en/tool.json
 //   assets/translations/zh-CN/tool.json
 // 遵循的 Rules:
@@ -32,7 +34,14 @@ const _commands = <String, List<String>>{
     'read-audio-metadata',
     'remove',
   ],
-  'assets': ['list', 'read', 'view-image'],
+  'assets': [
+    'list',
+    'read',
+    'view-image',
+    'inspect_audio',
+    'visualize_audio',
+    'listen_audio',
+  ],
   'stagings': ['schema', 'presets', 'sample', 'frames', 'create', 'duplicate'],
   'editing': [
     'list',
@@ -47,8 +56,10 @@ const _commands = <String, List<String>>{
     'cleanup',
     'frames',
     'inspect_audio',
+    'visualize_audio',
+    'listen_audio',
   ],
-  'ffmpeg': ['inspect_audio'],
+  'ffmpeg': ['inspect_audio', 'visualize_audio', 'listen_audio'],
   'agent-skills': [
     'list',
     'create',
@@ -195,7 +206,7 @@ void main() {
           ('editor', '编辑器', 'Editor'),
           ('reading', '阅读', 'Reading'),
           ('ai_agents', 'AI 助手', 'AI Assistant'),
-          ('providers', 'AI 供应商', 'AI Providers'),
+          ('providers', '模型配置', 'Models'),
           ('usage', 'AI 用量', 'AI Usage'),
           ('mcp', 'MCP', 'MCP'),
           ('plugins', '插件', 'Plugins'),

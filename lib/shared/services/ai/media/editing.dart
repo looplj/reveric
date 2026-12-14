@@ -23,6 +23,7 @@ import '../files/command_paths.dart';
 import '../files/attachments.dart';
 import '../tool_operations.dart';
 import 'production.dart';
+import 'audio.dart';
 import 'frames.dart';
 import '../../production/contact_sheet.dart';
 import '../../production/editing_output_orchestrator.dart';
@@ -178,6 +179,8 @@ class EditingToolHost {
       'export',
       'frames',
       'inspect_audio',
+      'visualize_audio',
+      'listen_audio',
     }.contains(action)) {
       throw const ToolOperationException(
         'unsupported',
@@ -187,12 +190,12 @@ class EditingToolHost {
     keys(options, switch (action) {
       'read' => {'editing_id', 'track_id', 'start_frame', 'end_frame'},
       'duplicate' => {'editing_id', 'title', 'expected_revision'},
-      'inspect_audio' => {
+      'inspect_audio' || 'visualize_audio' || 'listen_audio' => {
         'editing_id',
         'expected_revision',
         'start_frame',
         'end_frame',
-        'clip_id',
+        if (action == 'inspect_audio') 'clip_id' else 'solo_clip_id',
       },
       'frames' => {'editing_id', 'expected_revision', 'frames'},
       'apply' => {'editing_id', 'expected_revision', 'commands'},
@@ -422,7 +425,7 @@ class EditingToolHost {
         toolName: 'Run',
         targetLabel: title,
         // 预览要渲染整条时间线，固定后台；抽帧很快且结果要立即查看。
-        background: action != 'frames' && action != 'inspect_audio',
+        background: action == 'preview' || exporting,
         input: options,
         verifyTarget: () async {
           if (exporting) {
@@ -444,6 +447,26 @@ class EditingToolHost {
           );
           try {
             operation.checkCancelled();
+            if (action == 'visualize_audio' || action == 'listen_audio') {
+              final result = await editingAudioContent(
+                files,
+                context.sessionId!,
+                renderer,
+                frozen,
+                number(options, 'start_frame'),
+                number(options, 'end_frame'),
+                token,
+                listen: action == 'listen_audio',
+                soloClipId: options.containsKey('solo_clip_id')
+                    ? text(options, 'solo_clip_id')
+                    : null,
+              );
+              return commandFileResult({
+                ...result,
+                'editing_id': id,
+                'revision': expected,
+              }, files);
+            }
             if (action == 'inspect_audio') {
               final first = number(options, 'start_frame');
               final end = number(options, 'end_frame');
@@ -578,7 +601,7 @@ class EditingToolHost {
           } on UnsupportedError {
             throw const ToolOperationException(
               'unsupported',
-              'Editing rendering requires Windows or macOS.',
+              'This editing operation is unavailable on this device.',
             );
           } finally {
             unlink();

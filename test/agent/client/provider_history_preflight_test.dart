@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/client/provider_history_preflight.dart';
 import 'package:reveric/shared/agent/message.dart';
+import 'package:reveric/shared/agent/token_estimator.dart';
 
 const _callA = ToolCallBlock(
   callId: 'call_a',
@@ -54,6 +55,88 @@ ProviderHistoryValidationException _capture(
 }
 
 void main() {
+  test(
+    'replay cannot silently drop audio after switching models or protocols',
+    () {
+      const clip = AudioBlock(
+        data: 'UklGRg==',
+        mimeType: 'audio/wav',
+        durationMs: 5000,
+      );
+      final history = [
+        _assistantCalls(const [_callA]),
+        _toolResults(const [
+          ToolResultBlock(
+            toolCallId: 'call_a',
+            toolName: 'Read',
+            content: [clip],
+          ),
+        ]),
+      ];
+      for (final policy in [
+        ProviderHistoryPolicy.anthropic,
+        ProviderHistoryPolicy.openAiChat,
+        ProviderHistoryPolicy.openAiResponses,
+        ProviderHistoryPolicy.gemini,
+      ]) {
+        expect(
+          () => preflightProviderHistory(history, policy, model: 'gpt-6-astra'),
+          throwsA(
+            isA<ProviderAudioInputException>().having(
+              (e) => e.code,
+              'code',
+              'audio_input_unsupported',
+            ),
+          ),
+        );
+      }
+      expect(estimateAgentMessagesTokens([history.last]), 160);
+    },
+  );
+
+  test('audio budgets include earlier user messages and tool results', () {
+    final clip = AudioBlock(
+      data: 'A' * 7680060,
+      mimeType: 'audio/wav',
+      durationMs: 60000,
+    );
+    final history = [
+      AgentMessage.user(id: 'u1', content: '', blocks: [clip]),
+      _assistantCalls(const [_callA]),
+      _toolResults([
+        ToolResultBlock(
+          toolCallId: 'call_a',
+          toolName: 'Read',
+          content: [clip],
+        ),
+      ]),
+    ];
+    for (final (policy, model, count) in [
+      (ProviderHistoryPolicy.gemini, 'gemini-3.8-flash', 2),
+      (ProviderHistoryPolicy.openAiResponses, 'gpt-6.3-astra', 11),
+    ]) {
+      final inputs = [
+        ...history,
+        for (var i = 2; i < count; i++)
+          AgentMessage.user(id: 'u$i', content: '', blocks: [clip]),
+      ];
+      preflightProviderHistory(inputs, policy, model: model);
+      inputs.add(
+        AgentMessage.user(id: 'overflow', content: '', blocks: [clip]),
+      );
+      expect(
+        () => preflightProviderHistory(inputs, policy, model: model),
+        throwsA(
+          isA<ProviderAudioInputException>().having(
+            (e) => e.code,
+            'code',
+            'audio_input_too_large',
+          ),
+        ),
+      );
+    }
+  });
+
   test('all provider policies accept paired parallel tool calls', () {
     final messages = [
       _assistantCalls(const [

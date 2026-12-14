@@ -4,6 +4,9 @@
 //   lib/shared/database/novel_content_database.dart
 //   lib/desktop/widgets/ai/chat/panel.dart
 import 'dart:convert';
+import 'dart:io';
+import 'package:path/path.dart' as p;
+import 'files/attachments.dart' show commandFileResult;
 import 'files/session_files.dart';
 import 'tool_operations.dart';
 import 'tools.dart' show spawnAgentToolName;
@@ -25,6 +28,87 @@ import 'tool_error_normalize.dart';
 import 'tool_result_payloads.dart';
 
 final _log = AppLogger.forModule('Session');
+
+/// Foreground tool media can be stored both in the Run receipt and its
+/// operation history. Give both references the same fork-owned snapshot.
+class _ForkToolMedia {
+  _ForkToolMedia(this.files, this.sourceId, this.forkId);
+
+  final SessionFiles files;
+  final String sourceId, forkId;
+  final _copies = <String, String>{};
+
+  Future<Map<String, dynamic>> _result(Map<String, dynamic> value) async {
+    if (value['content_format'] != 'session_files_v1') {
+      if (value['result'] case final Map<String, dynamic> nested) {
+        return {...value, 'result': await _result(nested)};
+      }
+      return value;
+    }
+    // Match the single timed preview emitted by deliverAudioContent. Run
+    // also accepts nested arguments, so the raw subcommand is not authoritative.
+    final content = value['content'];
+    if (value['duration_ms'] is! int ||
+        content is! List ||
+        content.length != 1) {
+      return value;
+    }
+    final item = content.single;
+    if (item is! Map<String, dynamic> ||
+        (item['type'] != 'audio' && item['type'] != 'image')) {
+      return value;
+    }
+    final path = item['snapshot_path'] ?? item['file_path'];
+    if (path is! String ||
+        p.posix.dirname(path) != files.sessionPath(sourceId)) {
+      return value;
+    }
+    if (!_copies.containsKey(path)) {
+      try {
+        final source = await files.resolve(path);
+        if (files.reference(source) != path) {
+          throw const FormatException('Unexpected tool media link');
+        }
+        _copies[path] = files.reference(await files.copy(forkId, source));
+      } on FileSystemException catch (error) {
+        // Keep an already missing historical snapshot unavailable on replay.
+        if (await File(p.join(files.root, path)).exists()) {
+          rethrow;
+        }
+        _log.warning('fork media unavailable type=${error.runtimeType}');
+        return value;
+      }
+    }
+    final ref = {'file_path': _copies[path]!, 'snapshot_path': _copies[path]!};
+    return commandFileResult({
+      ...value,
+      ...ref,
+      'content': [
+        <String, dynamic>{...item, ...ref},
+      ],
+    }, files);
+  }
+
+  Future<AiToolCallBlock> copy(AiToolCallBlock block) async {
+    final result = block.result;
+    final operations = block.metadata?['operations'];
+    return block.copyWith(
+      result: result == null ? null : await _result(result),
+      metadata: operations is List
+          ? {
+              ...block.metadata!,
+              'operations': [
+                for (final operation in operations)
+                  if (operation is Map<String, dynamic>)
+                    await _result(operation)
+                  else
+                    operation,
+              ],
+            }
+          : block.metadata,
+    );
+  }
+}
 
 /// 从持久化会话行读取 reasoning effort（可能为 null）。
 String? reasoningEffortFromSession(AiChatSession session) =>
@@ -350,6 +434,8 @@ class AiSessionPersistenceService {
         message.id: buildRandomId('ai_message'),
     };
     final forkedMessages = <AiMessage>[];
+    final files = SessionFiles(novelId: _novelId);
+    final toolMedia = _ForkToolMedia(files, sourceSessionId, forkedId);
     for (final message in sourceMessages) {
       var metadata = message.metadata;
       if (message.type == AiMessageType.compact_summary) {
@@ -364,7 +450,6 @@ class AiSessionPersistenceService {
         }
       }
       final copiedBlocks = <AiMessageBlock>[];
-      final files = SessionFiles(novelId: _novelId);
       for (final block in message.blocks) {
         if (block is AiAttachmentBlock) {
           try {
@@ -381,6 +466,8 @@ class AiSessionPersistenceService {
             );
             copiedBlocks.add(block);
           }
+        } else if (block is AiToolCallBlock && block.toolName == 'Run') {
+          copiedBlocks.add(await toolMedia.copy(block));
         } else {
           copiedBlocks.add(block);
         }

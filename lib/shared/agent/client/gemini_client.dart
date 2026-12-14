@@ -1,4 +1,4 @@
-// 职责: Gemini provider client — 使用 googleai_dart SDK，支持 image + tool_result + trace headers
+// 职责: Gemini provider client — 使用 googleai_dart SDK，支持 image/audio + tool_result + trace headers
 // 关联文件:
 //   lib/shared/agent/client.dart
 //   lib/shared/agent/message.dart
@@ -25,6 +25,7 @@ import '../message.dart'
     show
         AgentMessage,
         AgentMessageRole,
+        AudioBlock,
         ImageBlock,
         TextBlock,
         ThinkingBlock,
@@ -36,7 +37,10 @@ import '../agent_config.dart' show AgentConfig;
 import '_sanitize.dart' show sanitizeSurrogates;
 import 'json_schema.dart' show toolDefToJsonSchema;
 import 'provider_history_preflight.dart'
-    show ProviderHistoryPolicy, preflightProviderHistory;
+    show
+        ProviderAudioInputException,
+        ProviderHistoryPolicy,
+        preflightProviderHistory;
 import 'trace_headers_http_client.dart'
     show TraceHeadersHttpClient, TraceHeadersProvider;
 
@@ -50,6 +54,11 @@ class _DiagnosticHttpClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if ((request.contentLength ?? 0) > 20000000 &&
+        request is http.Request &&
+        request.body.contains('"mimeType":"audio/')) {
+      throw const ProviderAudioInputException.tooLarge();
+    }
     final id = ++_nextId;
     final url = request.url;
     final target = '${url.scheme}://${url.host}:${url.port}${url.path}';
@@ -207,7 +216,11 @@ class GeminiClient implements ProviderClient {
 
   @visibleForTesting
   List<gai.Content> convertMessages(List<AgentMessage> messages) {
-    preflightProviderHistory(messages, ProviderHistoryPolicy.gemini);
+    preflightProviderHistory(
+      messages,
+      ProviderHistoryPolicy.gemini,
+      model: model,
+    );
     final contents = <gai.Content>[];
     final nestedToolMedia = supportsMultimodalToolResults(model);
 
@@ -221,21 +234,22 @@ class GeminiClient implements ProviderClient {
           final parts = <gai.Part>[];
           for (final tr in toolResults) {
             final textBuf = StringBuffer();
-            final imgs = <ImageBlock>[];
+            final media = <gai.Blob>[];
             for (final c in tr.content) {
               switch (c) {
                 case TextBlock(:final text):
                   if (textBuf.isNotEmpty) textBuf.write('\n');
                   textBuf.write(text);
-                case ImageBlock():
-                  imgs.add(c);
+                case ImageBlock(:final data, :final mimeType) ||
+                    AudioBlock(:final data, :final mimeType):
+                  media.add(gai.Blob(mimeType: mimeType, data: data));
                 default:
                   break;
               }
             }
             final responseValue = textBuf.isNotEmpty
                 ? sanitizeSurrogates(textBuf.toString())
-                : (imgs.isNotEmpty ? '(see attached image)' : '');
+                : (media.isNotEmpty ? '(see attached media)' : '');
             parts.add(
               gai.FunctionResponsePart(
                 gai.FunctionResponse(
@@ -244,13 +258,13 @@ class GeminiClient implements ProviderClient {
                       ? {'error': responseValue}
                       : {'output': responseValue},
                   id: tr.toolCallId,
-                  parts: nestedToolMedia && imgs.isNotEmpty
+                  parts: nestedToolMedia && media.isNotEmpty
                       ? [
-                          for (final img in imgs)
+                          for (final blob in media)
                             gai.FunctionResponseInlinePart(
                               inlineData: gai.FunctionResponseBlob(
-                                mimeType: img.mimeType,
-                                data: img.data,
+                                mimeType: blob.mimeType,
+                                data: blob.data,
                               ),
                             ),
                         ]
@@ -259,8 +273,8 @@ class GeminiClient implements ProviderClient {
               ),
             );
             if (!nestedToolMedia) {
-              for (final img in imgs) {
-                parts.add(_imageToPart(img));
+              for (final blob in media) {
+                parts.add(gai.InlineDataPart(blob));
               }
             }
           }
@@ -282,6 +296,8 @@ class GeminiClient implements ProviderClient {
               }
             case ImageBlock():
               parts.add(_imageToPart(block));
+            case AudioBlock():
+              parts.add(gai.Part.base64(block.data, block.mimeType));
             default:
               break;
           }

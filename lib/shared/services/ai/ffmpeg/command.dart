@@ -19,6 +19,7 @@ import '../../production/audio_inspection.dart';
 import '../../../models/editing/document.dart' show editingSampleRate;
 import '../../production/frame_capture.dart';
 import '../media/frames.dart';
+import '../media/audio.dart';
 import '../files/session_files.dart';
 import '../files/command_paths.dart';
 import 'arguments.dart';
@@ -38,8 +39,9 @@ class FfmpegCommand {
   Future<Map<String, dynamic>> inspectAudio(
     String path,
     Map<String, dynamic> options,
-    MediaCancellation cancellation,
-  ) async {
+    MediaCancellation cancellation, {
+    File? assetFile,
+  }) async {
     final start = options['start_ms'], end = options['end_ms'];
     final window = options['window_ms'] ?? 100;
     if (start is! int ||
@@ -54,61 +56,72 @@ class FfmpegCommand {
         'Use a positive interval of up to 10000 ms and window_ms from 10 to 1000.',
       );
     }
-    final source = await CommandPaths(files).resolve(path);
-    final dir = await Directory.systemTemp.createTemp('reveric_ffmpeg_audio_');
-    try {
-      final output = File('${dir.path}/source.f32');
-      await runner.execute(
-        [
-          '-v',
-          'error',
-          '-protocol_whitelist',
-          'file',
-          '-format_whitelist',
-          ffmpegFileDemuxers,
-          '-ss',
-          '${start}ms',
-          '-i',
-          source.path,
-          '-t',
-          '${end - start}ms',
-          '-map',
-          '0:a:0',
-          '-ar',
-          '$editingSampleRate',
-          '-ac',
-          '2',
-          '-f',
-          'f32le',
-          output.path,
-        ],
-        probe: false,
-        cancellation: cancellation,
+    final source = assetFile ?? await CommandPaths(files).resolve(path);
+    final bytes = await decodeAudioInterval(
+      source,
+      runner,
+      cancellation,
+      start,
+      end,
+      levels: true,
+    );
+    return {
+      'ok': true,
+      'source_file_path': path,
+      'start_ms': start,
+      'end_ms': end,
+      'window_ms': window,
+      ...InspectionAudio(bytes).levels(
+        origin: start,
+        samplesPerUnit: editingSampleRate ~/ 1000,
+        window: window,
+        unit: 'ms',
+      ),
+    };
+  }
+
+  Future<Map<String, dynamic>> audioContent(
+    String sessionId,
+    String path,
+    Map<String, dynamic> options,
+    MediaCancellation cancellation, {
+    required bool listen,
+    File? assetFile,
+  }) async {
+    final start = options['start_ms'], end = options['end_ms'];
+    final limit =
+        (listen ? audioListenMaxSeconds : audioVisualizationMaxSeconds) * 1000;
+    if (start is! int ||
+        end is! int ||
+        start < 0 ||
+        end <= start ||
+        end - start > limit) {
+      throw FormatException(
+        'Expected a positive audio interval of up to $limit ms.',
       );
-      final bytes = await output.readAsBytes();
-      const samplesPerMs = editingSampleRate ~/ 1000;
-      if (bytes.length != (end - start) * samplesPerMs * 8) {
-        throw const FormatException(
-          'The audio stream does not cover the full requested interval.',
-        );
-      }
-      final audio = InspectionAudio(bytes);
-      return {
-        'ok': true,
-        'source_file_path': path,
-        'start_ms': start,
-        'end_ms': end,
-        'window_ms': window,
-        ...audio.levels(
-          origin: start,
-          samplesPerUnit: samplesPerMs,
-          window: window,
-          unit: 'ms',
-        ),
-      };
-    } finally {
-      await dir.delete(recursive: true);
     }
+    final source = assetFile ?? await CommandPaths(files).resolve(path);
+    final bytes = await decodeAudioInterval(
+      source,
+      runner,
+      cancellation,
+      start,
+      end,
+    );
+    return {
+      ...await deliverAudioContent(
+        files,
+        sessionId,
+        bytes,
+        start,
+        end,
+        cancellation,
+        listen: listen,
+      ),
+      'source_file_path': path,
+      'start_ms': start,
+      'end_ms': end,
+    };
   }
 
   Future<Map<String, dynamic>> frames(

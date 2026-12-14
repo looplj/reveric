@@ -83,7 +83,15 @@ class _FrameRunner extends FfmpegRunner {
       return '';
     }
     if (args.last.endsWith('/limited.f32')) {
-      await File(args[args.indexOf('-i') + 1]).copy(args.last);
+      final input = File(args[args.indexOf('-i') + 1]);
+      if (args.contains('s16le')) {
+        // Silent stereo fixture converted from 48 kHz float32 to 24 kHz PCM16.
+        await File(
+          args.last,
+        ).writeAsBytes(Uint8List(await input.length() ~/ 4));
+      } else {
+        await input.copy(args.last);
+      }
       return '';
     }
     if (args.last.endsWith('.f32')) {
@@ -256,7 +264,7 @@ void main() {
   );
 
   test(
-    'inspect_audio delivers the requested revision and leaves the timeline unchanged',
+    'audio tools deliver levels, chart and audio separately without changing revision',
     () async {
       final created = await createEditing({'title': 'Audio', 'ratio': '16:9'});
       final id = created['id'] as String;
@@ -304,6 +312,36 @@ void main() {
             .isEmpty,
         isTrue,
       );
+      for (final action in ['visualize_audio', 'listen_audio']) {
+        await expectLater(
+          run(action, {...options, 'expected_revision': 0}),
+          throwsA(
+            isA<ToolOperationException>().having(
+              (e) => e.code,
+              'code',
+              'conflict',
+            ),
+          ),
+        );
+        final receipt = await run(action, options);
+        expect(receipt['status'], 'completed', reason: '$receipt');
+        expect(receipt['result']['revision'], 1);
+        expect(receipt['result']['start_frame'], 10);
+        expect(receipt['result']['end_frame'], 12);
+        final blocks = await assembleToolResultContent(
+          receipt,
+          root: root.path,
+        );
+        expect(
+          blocks.whereType<ImageBlock>(),
+          hasLength(action == 'visualize_audio' ? 1 : 0),
+        );
+        expect(
+          blocks.whereType<AudioBlock>(),
+          hasLength(action == 'listen_audio' ? 1 : 0),
+        );
+        expect(jsonEncode(receipt), isNot(contains('base64')));
+      }
       expect((await db.editingDao.get(id))!.revision, 1);
     },
   );

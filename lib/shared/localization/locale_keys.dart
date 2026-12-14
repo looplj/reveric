@@ -1362,6 +1362,11 @@ abstract final class LocaleKeys {
   static const aiAssistantWelcomeTitle = 'ai.assistant_welcome_title';
   static const aiAddSelectionToChat = 'ai.add_selection_to_chat';
   static const aiImageAttachmentLabel = 'ai.image_attachment_label';
+  static const aiAttachmentInvalidAudio = 'ai.attachment_invalid_audio';
+  static const aiAttachmentAudioTooLong = 'ai.attachment_audio_too_long';
+  static const aiAttachmentTooManyAudio = 'ai.attachment_too_many_audio';
+  static const aiAudioInputUnsupported = 'ai.audio_input_unsupported';
+  static const aiAudioInputTooLarge = 'ai.audio_input_too_large';
   static const aiAttachmentUnsupported = 'ai.attachment_unsupported';
   static const aiAttachmentTooLarge = 'ai.attachment_too_large';
   static const aiAttachmentTooMany = 'ai.attachment_too_many';
@@ -5704,6 +5709,9 @@ abstract final class LocaleKeys {
   static const toolRunAssets = 'tool.run_assets';
   static const toolRunAssetsList = 'tool.run_assets_list';
   static const toolRunAssetsRead = 'tool.run_assets_read';
+  static const toolRunAssetsInspectAudio = 'tool.run_assets_inspect_audio';
+  static const toolRunAssetsVisualizeAudio = 'tool.run_assets_visualize_audio';
+  static const toolRunAssetsListenAudio = 'tool.run_assets_listen_audio';
   static const toolRunMcp = 'tool.run_mcp';
   static const toolRunMcpList = 'tool.run_mcp_list';
   static const toolRunMcpSearch = 'tool.run_mcp_search';
@@ -5973,6 +5981,9 @@ abstract final class LocaleKeys {
   static const toolRunEditingPreview = 'tool.run_editing_preview';
   static const toolRunEditingFrames = 'tool.run_editing_frames';
   static const toolRunEditingInspectAudio = 'tool.run_editing_inspect_audio';
+  static const toolRunEditingVisualizeAudio =
+      'tool.run_editing_visualize_audio';
+  static const toolRunEditingListenAudio = 'tool.run_editing_listen_audio';
   static const toolRunEditingExport = 'tool.run_editing_export';
   static const toolRunOperations = 'tool.run_operations';
   static const toolRunOperationsList = 'tool.run_operations_list';
@@ -5982,6 +5993,8 @@ abstract final class LocaleKeys {
   static const toolRunFfmpegCapabilities = 'tool.run_ffmpeg_capabilities';
   static const toolRunFfmpegProbe = 'tool.run_ffmpeg_probe';
   static const toolRunFfmpegInspectAudio = 'tool.run_ffmpeg_inspect_audio';
+  static const toolRunFfmpegVisualizeAudio = 'tool.run_ffmpeg_visualize_audio';
+  static const toolRunFfmpegListenAudio = 'tool.run_ffmpeg_listen_audio';
   static const toolRunFfmpegFrames = 'tool.run_ffmpeg_frames';
   static const toolRunFfmpegExecute = 'tool.run_ffmpeg_execute';
 

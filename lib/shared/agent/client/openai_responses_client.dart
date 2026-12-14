@@ -1,4 +1,4 @@
-// 职责: OpenAI Responses API provider client — reasoning encrypted_content + image + tool_result + trace headers
+// 职责: OpenAI Responses API provider client — reasoning encrypted_content + image/audio + tool_result + trace headers
 // 关联文件:
 //   lib/shared/agent/client.dart
 //   lib/shared/agent/message.dart
@@ -21,6 +21,7 @@ import '../message.dart'
     show
         AgentMessage,
         AgentMessageRole,
+        AudioBlock,
         ImageBlock,
         TextBlock,
         ThinkingBlock,
@@ -115,7 +116,11 @@ class OpenAIResponsesClient implements ProviderClient {
     );
   }
 
-  List<or.Item> _userItems(AgentMessage msg) {
+  or.InputContent _audioToInput(AudioBlock block) => or.InputAudioContent(
+    audioUrl: 'data:${block.mimeType};base64,${block.data}',
+  );
+
+  List<or.Item> _userItems(AgentMessage msg, List<or.InputContent> toolAudio) {
     final out = <or.Item>[];
 
     final toolResults = msg.blocks.whereType<ToolResultBlock>().toList();
@@ -130,6 +135,13 @@ class OpenAIResponsesClient implements ProviderClient {
               textBuf.write(text);
             case ImageBlock():
               imgs.add(c);
+            case AudioBlock():
+              toolAudio.add(
+                or.InputContent.text(
+                  'Audio from tool call ${jsonEncode(tr.toolCallId)}',
+                ),
+              );
+              toolAudio.add(_audioToInput(c));
             default:
               break;
           }
@@ -176,6 +188,8 @@ class OpenAIResponsesClient implements ProviderClient {
           }
         case ImageBlock():
           parts.add(_imageToInput(block));
+        case AudioBlock():
+          parts.add(_audioToInput(block));
         default:
           break;
       }
@@ -233,20 +247,39 @@ class OpenAIResponsesClient implements ProviderClient {
 
   @visibleForTesting
   List<or.Item> buildInputItems(List<AgentMessage> messages) {
-    preflightProviderHistory(messages, ProviderHistoryPolicy.openAiResponses);
+    preflightProviderHistory(
+      messages,
+      ProviderHistoryPolicy.openAiResponses,
+      model: model,
+    );
     final items = <or.Item>[];
+    // Responses 只允许 user.content 携带 input_audio。先交齐并行调用的
+    // function_call_output，再按调用 ID 关联同一批音频，不改变持久化角色。
+    var toolAudio = <or.InputContent>[];
+    void flushToolAudio() {
+      if (toolAudio.isNotEmpty) {
+        items.add(or.MessageItem.user(toolAudio));
+        toolAudio = <or.InputContent>[];
+      }
+    }
+
     for (final msg in messages.where(
       (m) => m.role != AgentMessageRole.system,
     )) {
+      if (toolAudio.isNotEmpty &&
+          !msg.blocks.any((b) => b is ToolResultBlock)) {
+        flushToolAudio();
+      }
       switch (msg.role) {
         case AgentMessageRole.user:
-          items.addAll(_userItems(msg));
+          items.addAll(_userItems(msg, toolAudio));
         case AgentMessageRole.assistant:
           items.addAll(_assistantItems(msg));
         case AgentMessageRole.system:
           break;
       }
     }
+    flushToolAudio();
     return items;
   }
 

@@ -18,6 +18,9 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/command.dart';
+import 'package:reveric/shared/services/ai/media/audio.dart';
+import 'package:reveric/shared/agent/message.dart';
+import 'package:reveric/shared/services/ai/files/attachments.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/arguments.dart';
 import 'package:reveric/shared/services/ai/files/session_files.dart';
 import 'package:reveric/shared/services/editing/render_service.dart';
@@ -202,6 +205,54 @@ void main() {
         renderer.inspectAudio(doc, 2, 9, cancellation: MediaCancellation()),
         throwsFormatException,
       );
+      final listen = await command.audioContent(
+        'chat',
+        'audio/tone.wav',
+        {'start_ms': 400, 'end_ms': 700},
+        MediaCancellation(),
+        listen: true,
+      );
+      final wave = await (await files.resolve(
+        listen['file_path'],
+      )).readAsBytes();
+      expect(wave.length, 44 + 300 * 96);
+      final modelContent = await assembleToolResultContent(
+        commandFileResult(listen, files),
+        root: root.path,
+        strictAudio: true,
+      );
+      final clip = modelContent.whereType<AudioBlock>().single;
+      expect(clip.durationMs, 300);
+      expect(base64Decode(clip.data), wave);
+      final data = Int16List.sublistView(wave, 44);
+      expect(data[1000], 0);
+      expect(data[8000].abs(), greaterThan(1000));
+      final solo = await editingAudioContent(
+        files,
+        'chat',
+        renderer,
+        doc,
+        2,
+        7,
+        MediaCancellation(),
+        listen: true,
+        soloClipId: 'burst',
+      );
+      final soloWave = await (await files.resolve(
+        solo['file_path'],
+      )).readAsBytes();
+      final soloData = Int16List.sublistView(soloWave, 44);
+      expect(soloData.length, 5 * 2000);
+      expect(soloData[1000], 0);
+      expect(soloData[5000].abs(), greaterThan(1000));
+      expect(soloData[9000], 0);
+      final mixed = await renderer.previewAudio(
+        doc,
+        2,
+        7,
+        cancellation: MediaCancellation(),
+      );
+      expect(Int16List.sublistView(mixed)[1000].abs(), greaterThan(100));
     },
     skip: _binary.isEmpty
         ? 'Set FFMPEG_TEST_BIN for native audio checks.'

@@ -51,6 +51,7 @@ sealed class InputContent implements MessageContentPart {
       'input_text' => InputTextContent.fromJson(json),
       'input_image' => InputImageContent.fromJson(json),
       'input_file' => InputFileContent.fromJson(json),
+      'input_audio' => InputAudioContent.fromJson(json),
       'input_video' => InputVideoContent.fromJson(json),
       _ => throw FormatException('Unknown InputContent type: $type'),
     };
@@ -295,6 +296,34 @@ class InputFileContent extends InputContent {
   @override
   String toString() =>
       'InputFileContent(fileUrl: $fileUrl, fileId: $fileId, fileData: $fileData, filename: $filename)';
+}
+
+/// Inline audio in a Responses user message.
+@immutable
+class InputAudioContent extends InputContent {
+  /// Audio data URL including the MIME type and base64-encoded data.
+  final String audioUrl;
+
+  /// Creates inline audio content.
+  const InputAudioContent({required this.audioUrl});
+
+  /// Creates inline audio content from JSON.
+  factory InputAudioContent.fromJson(Map<String, dynamic> json) {
+    return InputAudioContent(audioUrl: json['audio_url'] as String);
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'input_audio',
+    'audio_url': audioUrl,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is InputAudioContent && audioUrl == other.audioUrl;
+
+  @override
+  int get hashCode => audioUrl.hashCode;
 }
 
 /// Video content via URL.

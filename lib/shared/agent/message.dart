@@ -51,6 +51,18 @@ class ImageBlock extends MessageBlock {
   const ImageBlock({required this.data, required this.mimeType});
 }
 
+/// 运行时的 Base64 音频。历史记录只保留会话副本引用。
+class AudioBlock extends MessageBlock {
+  final String data;
+  final String mimeType;
+  final int durationMs;
+  const AudioBlock({
+    required this.data,
+    required this.mimeType,
+    required this.durationMs,
+  });
+}
+
 class ToolResultBlock extends MessageBlock {
   final String toolCallId;
   final String toolName;

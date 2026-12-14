@@ -253,6 +253,25 @@ void main() {
   final target = (work: localWorkRef(novelId), sessionId: 'source');
 
   test(
+    'unsupported audio fails before session creation or reading the source',
+    () async {
+      final outcome = await controller().send(
+        'listen\ue000',
+        draft: ChatDraft('listen\ue000', {
+          '\ue000': ChatDraftAttachment(
+            NamedChatFile.path('$databasePath.missing', name: 'line.wav'),
+          ),
+        }),
+      );
+      expect((outcome as SubmitRejected).code, 'audio_unsupported');
+      expect(warnings, [LocaleKeys.aiAudioInputUnsupported]);
+      expect(adopted, isEmpty);
+      expect(composer, 'Work on the next scene');
+      expect(store.pendingHandoff!.sourceSessionId, 'source');
+    },
+  );
+
+  test(
     'frozen session input survives loss of file access and draft edits',
     () async {
       final file = File('$databasePath.md');

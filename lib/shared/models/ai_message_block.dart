@@ -62,6 +62,7 @@ class AiAttachmentBlock extends AiMessageBlock {
   /// Stable within one user message; absent on older attachments.
   final int? imageNumber;
   bool get isImage => mimeType.startsWith('image/');
+  bool get isAudio => mimeType.startsWith('audio/');
 
   factory AiAttachmentBlock.fromJson(Map<String, dynamic> json) =>
       AiAttachmentBlock(

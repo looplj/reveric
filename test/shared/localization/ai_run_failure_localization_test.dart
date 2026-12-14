@@ -14,6 +14,25 @@ void main() {
   String identity(String key) => key;
 
   test(
+    'audio errors identify the incompatible channel or conversation limit',
+    () {
+      for (final (code, key) in [
+        ('audio_input_unsupported', LocaleKeys.aiAudioInputUnsupported),
+        ('audio_input_too_large', LocaleKeys.aiAudioInputTooLarge),
+        ('audio_too_large', LocaleKeys.aiAudioInputTooLarge),
+      ]) {
+        expect(
+          localizeAiRunFailure(
+            AiRunFailure.requestFailed(providerCode: code),
+            identity,
+          ),
+          key,
+        );
+      }
+    },
+  );
+
+  test(
     'all AI failure kinds show provider message verbatim without translation',
     () {
       const message =

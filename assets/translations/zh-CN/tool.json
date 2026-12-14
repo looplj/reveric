@@ -7,6 +7,9 @@
   "tool.run_assets": "素材",
   "tool.run_assets_list": "查询素材",
   "tool.run_assets_read": "读取素材",
+  "tool.run_assets_inspect_audio": "检查素材音频电平",
+  "tool.run_assets_visualize_audio": "可视化素材音频",
+  "tool.run_assets_listen_audio": "试听素材音频",
   "tool.run_mcp": "MCP 工具",
   "tool.run_mcp_list": "查询 MCP 服务与工具",
   "tool.run_mcp_search": "搜索 MCP 工具",
@@ -269,6 +272,8 @@
   "tool.run_editing_preview": "预览视频",
   "tool.run_editing_frames": "查看剪辑画面",
   "tool.run_editing_inspect_audio": "检查时间线音频",
+  "tool.run_editing_visualize_audio": "可视化时间线音频",
+  "tool.run_editing_listen_audio": "试听时间线音频",
   "tool.run_editing_export": "导出视频",
   "tool.run_operations": "后台任务",
   "tool.run_operations_list": "查看后台任务",
@@ -278,6 +283,8 @@
   "tool.run_ffmpeg_capabilities": "查看媒体处理能力",
   "tool.run_ffmpeg_probe": "检查媒体信息",
   "tool.run_ffmpeg_inspect_audio": "检查源音频",
+  "tool.run_ffmpeg_visualize_audio": "可视化源音频",
+  "tool.run_ffmpeg_listen_audio": "试听源音频",
   "tool.run_ffmpeg_frames": "提取视频帧",
   "tool.run_ffmpeg_execute": "处理媒体"
 }

@@ -19,6 +19,8 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 | `apply` | `editing_id`、`expected_revision`、`commands` | commands 为 1..100 条且不超过 256 KiB |
 | `undo` / `redo` | `editing_id`、`expected_revision` | 与当前应用界面共用撤销历史 |
 | `inspect_audio` | `editing_id`、`expected_revision`、`start_frame`、`end_frame` | 检查左闭右开区间（最多 10 秒），返回逐帧混音、各发声片段的峰值与 RMS（dBFS）、低电平区间。传 `clip_id` 只列出该片段的统计，混音统计仍包含全部发声片段。 |
+| `visualize_audio` | `editing_id`、`expected_revision`、`start_frame`、`end_frame` | 查看混音的波形、声谱图、RMS 电平曲线和片段边界。可传 `solo_clip_id` 单看一个发声片段。 |
+| `listen_audio` | `editing_id`、`expected_revision`、`start_frame`、`end_frame` | 试听处理后的混音。可传 `solo_clip_id` 单听一个发声片段。 |
 | `frames` | `editing_id`、`expected_revision`、`frames` | 返回合成时间线的画面拼图 |
 | `preview` | `editing_id`、`expected_revision` | 返回 480p MP4 |
 | `export` | `editing_id`、`expected_revision`，可选 `resolution` | 在剪辑所在的制作画布生成关联视频节点 |
@@ -26,7 +28,7 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 
 ## 定位与读取
 
-检查接缝声音时先对切点前后取一个短区间。电平用于定位突变；判断台词、声源或异常是否消失需要实际试听。改动后使用新 revision 对同一区间复查。
+`visualize_audio` 和 `listen_audio` 在 Codemode 外调用，区间左闭右开，最长 60 秒。用 `visualize_audio` 查看节奏和切点，用 `inspect_audio` 测量切点两侧的电平。判断台词、声源或异常是否消失需要用 `listen_audio` 试听实际混音；只拿到数值或图时说明依据和限制。排查配乐遮挡对白时可单听相关片段，再与同一段混音比较。改动后使用新 revision 对同一区间复查。
 
 先读取当前制作画布的剪辑节点。剧本作品用 `Read /episodes/{episode_id}/production/canvas/nodes`，画布作品用 `Read /production/canvas/nodes`。用节点的 `ref_id` 读取工程及其 revision、轨道与片段 ID。已有工程局部调整直接修改选中的时间线。
 

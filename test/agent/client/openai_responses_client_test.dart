@@ -37,6 +37,78 @@ String _responsesSseEvent(Map<String, dynamic> data) {
 }
 
 void main() {
+  test(
+    'Astra keeps input_audio in user content after all parallel tool outputs',
+    () {
+      final client = OpenAIResponsesClient(
+        apiKey: 'test',
+        baseUrl: 'https://example.invalid',
+        model: 'gpt-6.3-astra',
+      );
+      const clip = AudioBlock(
+        data: 'UklGRg==',
+        mimeType: 'audio/wav',
+        durationMs: 3000,
+      );
+      final input = client
+          .buildInputItems([
+            AgentMessage.user(
+              id: 'u1',
+              content: 'Compare',
+              blocks: const [clip],
+            ),
+            AgentMessage.assistant(
+              id: 'a1',
+              content: '',
+              blocks: const [
+                ToolCallBlock(callId: 'call_1', toolName: 'Run', arguments: {}),
+                ToolCallBlock(callId: 'call_2', toolName: 'Run', arguments: {}),
+              ],
+            ),
+            for (final id in ['call_1', 'call_2'])
+              AgentMessage.user(
+                id: id,
+                content: '',
+                type: AgentMessageType.tool_result,
+                blocks: [
+                  ToolResultBlock(
+                    toolCallId: id,
+                    toolName: 'Run',
+                    content: const [TextBlock('ok'), clip],
+                  ),
+                ],
+              ),
+            AgentMessage.user(id: 'u2', content: 'Again'),
+          ])
+          .map((item) => item.toJson())
+          .toList();
+      final expected = {
+        'type': 'input_audio',
+        'audio_url': 'data:audio/wav;base64,UklGRg==',
+      };
+      expect(input.first['content'][1], expected);
+      expect(or.InputContent.fromJson(expected).toJson(), expected);
+      expect(input.map((i) => i['type']), [
+        'message',
+        'function_call',
+        'function_call',
+        'function_call_output',
+        'function_call_output',
+        'message',
+        'message',
+      ]);
+      expect(input[3]['output'], 'ok');
+      expect(input[4]['output'], 'ok');
+      expect(input[5]['role'], 'user');
+      final parts = input[5]['content'] as List;
+      expect(parts[0]['text'], contains('call_1'));
+      expect(parts[1], expected);
+      expect(parts[2]['text'], contains('call_2'));
+      expect(parts[3], expected);
+      expect(input[6]['content'][0]['text'], 'Again');
+    },
+  );
+
   for (final streaming in [false, true]) {
     for (final (model, enabled, effort, expected) in [
       ('gpt-5.4', true, null, 0.3),

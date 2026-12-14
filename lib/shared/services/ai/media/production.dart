@@ -58,8 +58,9 @@ class ToolOperationHost {
     this.operations, {
     this.media = true,
     this.production,
+    this.audioOnlyProduction,
     this.openSettings,
-  }) : assert(media || production == null);
+  }) : assert(media ? audioOnlyProduction == null : production == null);
   final ToolOperationManager operations;
   final void Function(String section)? openSettings;
 
@@ -68,6 +69,12 @@ class ToolOperationHost {
 
   /// Absent when the session has no work content database.
   final Future<ProductionToolHost> Function()? production;
+
+  /// Android exposes only audio inspection. Other handlers must continue to
+  /// see no production host on this platform.
+  final Future<ProductionToolHost> Function()? audioOnlyProduction;
+  Future<ProductionToolHost> Function()? get audioProduction =>
+      production ?? audioOnlyProduction;
 }
 
 class ProductionToolHost {

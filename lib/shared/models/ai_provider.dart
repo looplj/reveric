@@ -24,6 +24,7 @@ import '../localization/locale_keys.dart';
 import '../services/ai/codex/credentials.dart';
 import '../services/proxy_client.dart';
 import 'models_catalog.dart';
+import 'new_api.dart';
 import 'plugin/text.dart';
 import 'plugin/provider_registry.dart';
 import 'transcription/catalog.dart';
@@ -439,7 +440,12 @@ List<String> aiProviderAlternateBaseUrls(AiProviderType type) => switch (type) {
 };
 
 /// Codex 新配置的预设目录。
-const codexPresetModels = <String>['gpt-6-astra', 'gpt-6-luna', 'gpt-6.1-sol'];
+const codexPresetModels = <String>[
+  'gpt-6-astra',
+  'gpt-6-luna',
+  'gpt-6.1-sol',
+  'gpt-6.3-astra',
+];
 
 const codexPresetImageModels = <String>[
   'gpt-image-2.6-sunburst',
@@ -774,6 +780,7 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
       'gpt-5.4-nano',
       'gpt-5.3-chat-latest',
       'gpt-5.3-codex',
+      'gpt-6.3-astra',
     ],
     imageModels: [
       'gpt-image-2.5-flare',
@@ -1168,7 +1175,28 @@ const _unverifiedReasoningEfforts = [
   'max',
 ];
 
+/// 按 ProviderInitializer 的实际聊天协议校验，不从语音生成能力推断。
+bool supportsNativeAudioInput(AiProvider config, String model) {
+  if (!config.isTypeSupported) {
+    return false;
+  }
+  final protocol = config.typeConfig.usesNewApi
+      ? switch (NewApiChatProtocol.forModel(model)) {
+          NewApiChatProtocol.gemini => NativeAudioProtocol.gemini,
+          NewApiChatProtocol.responses => NativeAudioProtocol.responses,
+          _ => null,
+        }
+      : switch (config.typeEnum) {
+          AiProviderType.gemini => NativeAudioProtocol.gemini,
+          AiProviderType.openai ||
+          AiProviderType.codex => NativeAudioProtocol.responses,
+          _ => null,
+        };
+  return protocol != null && lookupCatalogAudioInput(model, protocol: protocol);
+}
+
 class AiModelOption {
+  bool get supportsAudioInput => lookupCatalogAudioInput(model);
   bool get supportsImageInput => lookupCatalogImageInput(model);
   final String providerId;
   final String providerDisplayName;

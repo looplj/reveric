@@ -51,6 +51,8 @@ int _estimateBlockTokens(MessageBlock block) {
       (sum, b) => sum + _estimateBlockTokens(b),
     ),
     ImageBlock() => 1600, // 固定估值
+    // 按每秒 32 token 保守估算，避免将 Base64 当作文本。
+    AudioBlock(:final durationMs) => (durationMs * 32 + 999) ~/ 1000,
   };
 }
 

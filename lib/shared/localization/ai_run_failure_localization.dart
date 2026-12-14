@@ -76,6 +76,13 @@ String? recognizedAiRunFailureKey(AiRunFailure failure) {
   if (!_isProviderFailure(failure)) {
     return null;
   }
+  switch (failure.providerCode) {
+    case 'audio_input_unsupported':
+      return LocaleKeys.aiAudioInputUnsupported;
+    case 'audio_input_too_large':
+    case 'audio_too_large':
+      return LocaleKeys.aiAudioInputTooLarge;
+  }
   final codeKey = arkErrorLocaleKey(
     failure.providerCode,
     failure.providerMessage,

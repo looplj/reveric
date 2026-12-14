@@ -79,6 +79,13 @@ Future<void> pickChatAttachments(
               'text/plain',
               'text/markdown',
               'text/csv',
+              'audio/mpeg',
+              'audio/wav',
+              'audio/x-wav',
+              'audio/mp4',
+              'audio/aac',
+              'audio/ogg',
+              'audio/flac',
             ],
             uniformTypeIdentifiers: [
               'public.png',

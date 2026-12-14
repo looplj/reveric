@@ -230,14 +230,14 @@ void main() {
           },
         ),
       );
-      completion.modelImages = [
+      completion.modelMedia = [
         ImageBlock(data: encoded, mimeType: 'image/png'),
       ];
       final live = AgentMessage(
         id: completion.messageId,
         role: AgentMessageRole.user,
         content: completion.reminder,
-        blocks: completion.modelImages,
+        blocks: completion.modelMedia,
       );
       final restored = (await restoreAgentMessages([
         AiMessage.user(

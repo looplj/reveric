@@ -1,4 +1,4 @@
-// 职责: 按消息原顺序展示文字与本地附件，并提供图片和文本文件预览。
+// 职责: 按消息原顺序展示文字与本地附件，并提供图片、音频和文本文件预览。
 // 关联文件:
 //   lib/shared/models/ai_message_block.dart
 //   lib/shared/services/ai/files/session_files.dart
@@ -11,6 +11,9 @@
 //   assets/translations/zh-CN/common.json
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
+import '../../../services/production/runtime.dart';
+import '../../production/playback_controls.dart';
 
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
@@ -123,6 +126,42 @@ class ChatAttachmentBody extends StatelessWidget {
   Future<void> _preview(BuildContext context, AiAttachmentBlock block) async {
     try {
       final file = await SessionFiles().resolve(block.path);
+      if (block.isAudio) {
+        if (!SessionFiles.isSessionPath(block.path) ||
+            await file.length() > 6 * 1024 * 1024) {
+          throw const FormatException('Invalid audio preview');
+        }
+        await initializeMediaRuntime();
+        final player = VideoPlayerController.file(file);
+        try {
+          await player.initialize();
+          if (context.mounted) {
+            await showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: Text(
+                  block.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                content: SizedBox(
+                  width: 480,
+                  child: PlaybackControls(player: player),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.t(LocaleKeys.commonClose)),
+                  ),
+                ],
+              ),
+            );
+          }
+        } finally {
+          await player.dispose();
+        }
+        return;
+      }
       if (readOnly &&
           !block.isImage &&
           await file.length() > _publicTextPreviewLimit) {
