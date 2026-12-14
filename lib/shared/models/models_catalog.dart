@@ -47,9 +47,6 @@ class ModelCatalogEntry {
   /// `['none']` 表示仅支持 toggle 开关（on/off），无 effort 分级。
   final List<String>? reasoningEfforts;
 
-  /// 家族条目只描述通用能力，各型号的推理档位仍未知。
-  final bool reasoningEffortsUnknown;
-
   /// 仅支持 budget_tokens 的模型，将 effort 级别映射到 token 预算值。
   /// key 为 effort 级别，value 为 budget_tokens 整数。
   /// 非 null 时表示该模型用 budget_tokens 模式而非原生 effort 模式。
@@ -62,6 +59,9 @@ class ModelCatalogEntry {
 
   /// 使用 Gemini thinkingLevel；旧模型继续使用 thinkingBudget。
   final bool useThinkingLevel;
+
+  /// Responses 的系统提示词是否放入首条 developer 消息，默认使用顶层 instructions。
+  final bool useResponsesDeveloperMessage;
 
   /// 工具结果中的图片或音频可嵌入原生 functionResponse.parts。
   final bool supportsMultimodalToolResults;
@@ -78,10 +78,10 @@ class ModelCatalogEntry {
   const ModelCatalogEntry({
     this.matches = const [],
     this.reasoningEfforts,
-    this.reasoningEffortsUnknown = false,
     this.budgetTokenMap,
     this.useThinkingField = false,
     this.useThinkingLevel = false,
+    this.useResponsesDeveloperMessage = false,
     this.supportsMultimodalToolResults = false,
     this.temperatureSupport = ModelTemperatureSupport.adjustable,
     this.limit,
@@ -156,10 +156,11 @@ const _256k = 256000;
 const _384k = 384000;
 const _500k = 500000;
 const _560k = 560000;
+const _640k = 640000;
 const _1m = 1000000;
-const _1050k = 1050000;
 
-const _gptLargeContextLimit = ModelCatalogLimit(context: _560k, output: _128k);
+const _gpt6Efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+const _gpt6Limit = ModelCatalogLimit(context: _640k, output: _128k);
 const _gemini4Limit = ModelCatalogLimit(context: _1m, output: _64k);
 const _geminiInputModalities = ModelCatalogModalities(
   audioProtocol: NativeAudioProtocol.gemini,
@@ -175,34 +176,26 @@ const _geminiInputModalities = ModelCatalogModalities(
 /// 推理参数、长度限制和输入模态共用这份目录。
 const Map<String, ModelCatalogEntry> modelsCatalog = {
   // ── OpenAI / GPT ──────────────────────────────────────────────────────────
-  // GPT-5.6 与 GPT-6 系列默认使用 560K 上下文；旧 GPT-5 使用 256K。
+  // GPT-6 及后续主版本共用配置，只有能力不同的型号需要单独声明。
+  'gpt-6': ModelCatalogEntry(
+    matches: ['gpt-6-*', 'gpt-6.*'],
+    useResponsesDeveloperMessage: true,
+    temperatureSupport: ModelTemperatureSupport.fixed,
+    modalities: ModelCatalogModalities(input: ['text', 'image']),
+    reasoningEfforts: _gpt6Efforts,
+    limit: _gpt6Limit,
+  ),
   // https://developers.openai.com/api/docs/models/gpt-6.3-astra
   'gpt-6.3-astra': ModelCatalogEntry(
     matches: ['gpt-6.3-astra-*'],
+    useResponsesDeveloperMessage: true,
     temperatureSupport: ModelTemperatureSupport.fixed,
     modalities: ModelCatalogModalities(
       input: ['text', 'image', 'audio'],
       audioProtocol: NativeAudioProtocol.responses,
     ),
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    limit: ModelCatalogLimit(context: _1050k, output: _128k),
-  ),
-  // https://developers.openai.com/api/docs/models/gpt-6.2-sol
-  'gpt-6.2-sol': ModelCatalogEntry(
-    matches: ['gpt-6.2-sol-*'],
-    temperatureSupport: ModelTemperatureSupport.fixed,
-    modalities: ModelCatalogModalities(input: ['text', 'image']),
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    limit: ModelCatalogLimit(context: _1050k, output: _128k),
-  ),
-  // https://developers.openai.com/api/docs/models/gpt-6-astra
-  // https://developers.openai.com/api/docs/guides/latest-model
-  'gpt-6-astra': ModelCatalogEntry(
-    temperatureSupport: ModelTemperatureSupport.fixed,
-    matches: ['gpt-6-astra-*', 'gpt-6.1-sol', 'gpt-6.1-sol-*'],
-    modalities: ModelCatalogModalities(input: ['text', 'image']),
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-    limit: _gptLargeContextLimit,
+    reasoningEfforts: _gpt6Efforts,
+    limit: _gpt6Limit,
   ),
   'gpt-5.4': ModelCatalogEntry(
     temperatureSupport: ModelTemperatureSupport.omitted_while_thinking,
@@ -234,27 +227,13 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
     reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
     limit: ModelCatalogLimit(context: _256k, output: _128k),
   ),
-  'gpt-6': ModelCatalogEntry(
-    matches: ['gpt-6-*', 'gpt-6.*'],
-    reasoningEffortsUnknown: true,
-    temperatureSupport: ModelTemperatureSupport.fixed,
-    modalities: ModelCatalogModalities(input: ['text', 'image']),
-    limit: _gptLargeContextLimit,
-  ),
-  'gpt-6-sol': ModelCatalogEntry(
-    matches: ['gpt-6-sol-*', 'gpt-6-luna', 'gpt-6-luna-*'],
-    temperatureSupport: ModelTemperatureSupport.fixed,
-    modalities: ModelCatalogModalities(input: ['text', 'image']),
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
-    limit: _gptLargeContextLimit,
-  ),
   // Alias "gpt-5.6" → gpt-5.6-sol, https://platform.openai.com/docs/models
   'gpt-5.6': ModelCatalogEntry(
     temperatureSupport: ModelTemperatureSupport.omitted_while_thinking,
     matches: ['gpt-5.6-*'],
     modalities: ModelCatalogModalities(input: ['text', 'image']),
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
-    limit: _gptLargeContextLimit,
+    limit: ModelCatalogLimit(context: _560k, output: _128k),
   ),
   // ── Anthropic / Claude ────────────────────────────────────────────────────
   // https://platform.claude.com/docs/en/models/overview
@@ -898,28 +877,15 @@ const Map<String, ModelCatalogEntry> modelsCatalog = {
   ),
 };
 
-/// 本地精确匹配和通配规则优先，未收录的新版 Claude 沿用自适应思考档位。
-List<String>? lookupCatalogReasoningEfforts(String modelId) {
-  final entry = _catalogEntry(modelId);
-  return entry?.reasoningEfforts;
-}
+List<String>? lookupCatalogReasoningEfforts(String modelId) =>
+    _catalogEntry(modelId)?.reasoningEfforts;
 
 bool hasUnknownCatalogReasoningEfforts(String modelId) =>
-    _catalogEntry(modelId)?.reasoningEffortsUnknown ?? true;
+    _catalogEntry(modelId) == null;
 
 /// 从本地目录解析上下文/输出限制，未知模型返回 null。
 ModelCatalogLimit? lookupCatalogLimit(String modelId) =>
-    _catalogEntry(modelId)?.limit ?? _futureGptLimit(modelId);
-
-final _gptMajorVersion = RegExp(r'^gpt-(\d+)(?:[.-]|$)');
-
-/// 未收录的 GPT-6 及后续主版本沿用统一长度默认值，不推断推理档位。
-ModelCatalogLimit? _futureGptLimit(String modelId) {
-  final id = modelId.split('/').last.split(':').first;
-  final match = _gptMajorVersion.firstMatch(id);
-  final major = match == null ? null : int.tryParse(match.group(1)!);
-  return major != null && major >= 6 ? _gptLargeContextLimit : null;
-}
+    _catalogEntry(modelId)?.limit;
 
 /// 会话/UI 层使用的 effort 档位归一化。
 ///
@@ -961,10 +927,21 @@ int _reasoningEffortRank(String effort) {
 
 final _localCatalog = ModelCatalogMatcher(modelsCatalog);
 
-/// 专用配置优先。未收录的新版 Claude 仅推算请求参数，不推算上下文长度。
-ModelCatalogEntry? _catalogEntry(String modelId) =>
-    _localCatalog.lookup(modelId) ??
-    (useAdaptiveThinking(modelId) ? _adaptiveClaudeDefaults : null);
+final _gptMajorVersion = RegExp(r'^gpt-(\d+)(?:[.-]|$)');
+
+/// 精确匹配和通配规则优先。新版 GPT 继承家族配置，Claude 仅推算请求参数。
+ModelCatalogEntry? _catalogEntry(String modelId) {
+  final entry = _localCatalog.lookup(modelId);
+  if (entry != null) {
+    return entry;
+  }
+  final id = modelId.toLowerCase().split('/').last.split(':').first;
+  final match = _gptMajorVersion.firstMatch(id);
+  if (match != null && (int.tryParse(match.group(1)!) ?? 0) >= 6) {
+    return modelsCatalog['gpt-6'];
+  }
+  return useAdaptiveThinking(modelId) ? _adaptiveClaudeDefaults : null;
+}
 
 const _adaptiveClaudeDefaults = ModelCatalogEntry(
   temperatureSupport: ModelTemperatureSupport.fixed,
@@ -1036,6 +1013,10 @@ double? resolveRequestTemperature({
 ModelTemperatureSupport lookupTemperatureSupport(String? modelId) =>
     (modelId == null ? null : _catalogEntry(modelId)?.temperatureSupport) ??
     ModelTemperatureSupport.adjustable;
+
+bool useResponsesDeveloperMessage(String? modelId) =>
+    modelId != null &&
+    (_catalogEntry(modelId)?.useResponsesDeveloperMessage ?? false);
 
 /// Gemini 原生档位由模型目录声明，避免客户端重复维护型号判断。
 bool useThinkingLevel(String? modelId) =>

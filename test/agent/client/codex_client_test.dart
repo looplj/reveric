@@ -85,6 +85,7 @@ void main() {
       );
       await client.chat(
         messages: [
+          AgentMessage.system(id: 's', content: 'Transcribe'),
           AgentMessage.user(
             id: 'u',
             content: 'Listen',
@@ -100,7 +101,11 @@ void main() {
       );
       final body = jsonDecode(requests.single.body) as Map;
       expect(body['model'], 'gpt-6.3-astra');
-      expect(body['input'][0]['content'][1], {
+      expect(body['instructions'], '');
+      expect(body['input'][0]['role'], 'developer');
+      expect(body['input'][0]['content'].single['text'], 'Transcribe');
+      expect(body['input'][1]['role'], 'user');
+      expect(body['input'][1]['content'][1], {
         'type': 'input_audio',
         'audio_url': 'data:audio/wav;base64,UklGRg==',
       });

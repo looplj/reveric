@@ -47,7 +47,7 @@ void main() {
       );
 
       expect(lookupCatalogAudioInput(astra), isTrue);
-      expect(lookupCatalogLimit(astra)?.context, 1050000);
+      expect(lookupCatalogLimit(astra)?.context, 640000);
       expect(lookupCatalogLimit(astra)?.output, 128000);
       expect(lookupCatalogReasoningEfforts(astra), [
         'low',
@@ -162,6 +162,41 @@ void main() {
     },
   );
 
+  test('GPT-6 及后续型号共用五档推理和 Responses developer 消息', () {
+    for (final model in [
+      'gpt-6',
+      'gpt-6-astra',
+      'gpt-6-sol',
+      'gpt-6-luna',
+      'gpt-6.1-sol-20261125',
+      'gpt-6.1-terra',
+      'gpt-6.2-sol',
+      'openai/GPT-6.2-ASTRA-20261117:free',
+      'gpt-6.3-astra-20261211',
+      'gpt-6.10-next',
+      'gpt-7',
+      'openai/GPT-10.1-NEXT:free',
+    ]) {
+      expect(useResponsesDeveloperMessage(model), isTrue, reason: model);
+      expect(lookupCatalogReasoningEfforts(model), [
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max',
+      ], reason: model);
+    }
+    for (final model in [
+      null,
+      'gpt-5.6-sol',
+      'gpt-60ish',
+      'custom-gpt-6.2',
+      'other-6.3',
+    ]) {
+      expect(useResponsesDeveloperMessage(model), isFalse, reason: model);
+    }
+  });
+
   group('ModelCatalogMatcher', () {
     const family = ModelCatalogEntry(
       matches: ['sample-*'],
@@ -241,13 +276,14 @@ void main() {
       for (final id in [
         'gpt-6-next',
         'gpt-6.2-next',
+        'gpt-6.1-sol-20261125',
         'openai/GPT-6.2-NEXT:free',
       ]) {
         expect(matcher.lookup(id), same(modelsCatalog['gpt-6']), reason: id);
       }
       expect(
-        matcher.lookup('gpt-6.1-sol-20261125'),
-        same(modelsCatalog['gpt-6-astra']),
+        matcher.lookup('gpt-6.3-astra-20261211'),
+        same(modelsCatalog['gpt-6.3-astra']),
       );
       expect(matcher.lookup('gpt-60.2-next'), isNull);
     });
@@ -426,14 +462,19 @@ void main() {
     test(
       'unknown chat models offer all efforts and use the provider default',
       () {
-        const unknownIds = ['custom-chat', 'openai/GPT-6.2-NEXT:free'];
+        const unknownIds = ['custom-chat', 'custom-gpt-6.2'];
+        const gptIds = [
+          'gpt-6.2-sol',
+          'openai/GPT-6.2-NEXT:free',
+          'gpt-7-next',
+        ];
         final settings = AiSettings(
           providers: [
             _reasoningProvider.copyWith(
               type: 'openai',
               models: [
                 ...unknownIds,
-                'gpt-6.2-sol',
+                ...gptIds,
                 'grok-4.20-non-reasoning',
                 'deepseek-v4-flash-free',
                 'kimi-k2.5',
@@ -476,17 +517,20 @@ void main() {
           );
         }
 
-        expect(options['gpt-6.2-sol']!.reasoningEfforts, [
-          'low',
-          'medium',
-          'high',
-          'xhigh',
-          'max',
-        ]);
-        expect(
-          reasoningEffortForOption(options['gpt-6.2-sol'], null),
-          'medium',
-        );
+        for (final id in gptIds) {
+          final option = options[id]!;
+          expect(option.reasoningEfforts, [
+            'low',
+            'medium',
+            'high',
+            'xhigh',
+            'max',
+          ], reason: id);
+          expect(reasoningEffortForOption(option, null), 'medium');
+          expect(reasoningEffortForOption(option, 'none'), 'medium');
+          expect(reasoningEffortForOption(option, 'minimal'), 'medium');
+          expect(reasoningEffortForOption(option, 'max'), 'max');
+        }
         expect(options['grok-4.20-non-reasoning']!.reasoningEfforts, isNull);
         expect(options['deepseek-v4-flash-free']!.reasoningEfforts, isNull);
         expect(options['kimi-k2.5']!.reasoningEfforts, ['none', 'on']);
@@ -568,30 +612,33 @@ void main() {
     expect(moonshot.models, contains('kimi-k3'));
   });
 
-  test(
-    'GPT-5.6 and GPT-6+ share 560K defaults while older GPT-5 stays at 256K',
-    () {
-      for (final model in [
-        'gpt-5.6',
-        'gpt-5.6-sol',
-        'gpt-6-astra',
-        'gpt-6.1-sol',
-        'gpt-6-sol',
-        'gpt-6-luna',
-        'gpt-6-next',
-        'openai/gpt-7:free',
-        'gpt-10.1-next',
-      ]) {
-        expect(lookupCatalogLimit(model)?.context, 560000, reason: model);
-        expect(lookupCatalogLimit(model)?.output, 128000, reason: model);
-      }
-      for (final model in ['gpt-5', 'gpt-5.4', 'gpt-5.5']) {
-        expect(lookupCatalogLimit(model)?.context, 256000, reason: model);
-      }
-      expect(lookupCatalogLimit('gpt-4'), isNull);
-      expect(lookupCatalogLimit('gpt-60ish'), isNull);
-    },
-  );
+  test('GPT-6 and later share 640K while GPT-5 keeps its own limits', () {
+    for (final model in [
+      'gpt-6',
+      'gpt-6-astra',
+      'gpt-6.1-sol',
+      'gpt-6-sol',
+      'gpt-6-luna',
+      'gpt-6-next',
+      'gpt-6.2-sol',
+      'openai/GPT-6.3-ASTRA-20261211:free',
+      'gpt-6.5-next',
+      'openai/gpt-7:free',
+      'gpt-10.1-next',
+    ]) {
+      expect(lookupCatalogLimit(model)?.context, 640000, reason: model);
+      expect(lookupCatalogLimit(model)?.output, 128000, reason: model);
+    }
+    for (final model in ['gpt-5.6', 'gpt-5.6-sol']) {
+      expect(lookupCatalogLimit(model)?.context, 560000, reason: model);
+      expect(lookupCatalogLimit(model)?.output, 128000, reason: model);
+    }
+    for (final model in ['gpt-5', 'gpt-5.4', 'gpt-5.5']) {
+      expect(lookupCatalogLimit(model)?.context, 256000, reason: model);
+    }
+    expect(lookupCatalogLimit('gpt-4'), isNull);
+    expect(lookupCatalogLimit('gpt-60ish'), isNull);
+  });
 
   test('Claude 按版本推算思考参数，保留目录中明确声明的能力', () {
     for (final id in [
@@ -638,13 +685,13 @@ void main() {
     const cases = [
       (
         'gpt-6-astra',
-        560000,
+        640000,
         128000,
         ['low', 'medium', 'high', 'xhigh', 'max'],
       ),
       (
         'openai/GPT-6.2-SOL-preview:free',
-        1050000,
+        640000,
         128000,
         ['low', 'medium', 'high', 'xhigh', 'max'],
       ),
