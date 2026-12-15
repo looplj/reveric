@@ -5,15 +5,17 @@
 //   lib/shared/providers/novel_collection_providers.dart
 import '../database/app_database.dart';
 import '../database/queries/collection_filter.dart';
+import 'work_ref.dart';
 
 class LibraryCollection {
-  LibraryCollection(this.record) {
+  LibraryCollection(this.record, {this.source = localSource}) {
     try {
       validateCollectionConfiguration(record);
     } on FormatException catch (error) {
       unavailableReason = error.message;
     }
   }
+  final SourceRef source;
   final NovelCollection record;
   String? unavailableReason;
   String get id => record.id;

@@ -197,7 +197,9 @@ void main() {
       _wrap(
         ProviderScope(
           overrides: [
-            novelCollectionsProvider.overrideWith((ref) => Stream.value([])),
+            novelCollectionsProvider(
+              localSource,
+            ).overrideWith((ref) => Stream.value([])),
             chapterTreeProvider(
               'reading_test_db',
             ).overrideWith((ref) => Stream.value([_chapter()])),

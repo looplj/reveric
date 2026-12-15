@@ -22,7 +22,6 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/novel_collection.dart';
 import '../../providers/novel_collection_providers.dart';
-import '../../providers/novel_providers.dart';
 import '../../theme/theme.dart';
 import '../confirm_dialog.dart';
 import 'location.dart';
@@ -42,6 +41,7 @@ Future<void> createCollection(
   final id = await showCollectionName(
     context,
     mobile: location.mobile,
+    source: location.current!.source,
     contentKind: location.contentKind,
   );
   if (context.mounted && id != null) {
@@ -69,18 +69,17 @@ Future<void> moveCollection(
   // 顺序是两个库共用的一份：另一个库的集合留在原位，只按新顺序重填本库的位置。
   final slots = visible.toSet();
   final reordered = visible.iterator;
-  final all = container.read(orderedCollectionsProvider).value;
-  final ids = all == null
-      ? visible
-      : [
-          for (final c in all)
-            if (slots.contains(c.id) && reordered.moveNext())
-              reordered.current
-            else
-              c.id,
-        ];
+  final source = location.current!.source;
   try {
-    await saveCollectionOrder(container.read(appDatabaseProvider), ids);
+    final all = container.read(orderedCollectionsProvider(source)).requireValue;
+    final ids = [
+      for (final c in all)
+        if (slots.contains(c.id) && reordered.moveNext())
+          reordered.current
+        else
+          c.id,
+    ];
+    await container.read(collectionOrderServiceProvider(source)).save(all, ids);
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -111,10 +110,9 @@ Future<void> _deleteCollection(
     return;
   }
   try {
-    await ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(appDatabaseProvider).novelCollectionDao.softDelete(collection.id);
+    await ProviderScope.containerOf(context, listen: false)
+        .read(novelCollectionCommandsProvider(collection.source))
+        .softDelete(collection.id);
     // 删的是当前集合才回到全部；删别的不动当前选择。
     if (collection.id == location.current?.id) {
       location.back();
@@ -148,6 +146,7 @@ void showCollectionMenu(
       onTap: () => showCollectionName(
         context,
         mobile: location.mobile,
+        source: collection.source,
         collection: collection,
       ),
     ),

@@ -1,7 +1,7 @@
 // 职责: 提交集合的新建和重命名，并在失败时保留名称供重试。
 // 关联文件:
 //   lib/shared/widgets/collections/surface.dart
-//   lib/shared/providers/novel_providers.dart
+//   lib/shared/providers/novel_collection_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -17,12 +17,14 @@ import '../../components/reveric_text_field.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/novel_collection.dart';
-import '../../providers/novel_providers.dart';
+import '../../models/work_ref.dart';
+import '../../providers/novel_collection_providers.dart';
 import 'surface.dart';
 
 Future<String?> showCollectionName(
   BuildContext context, {
   required bool mobile,
+  required SourceRef source,
   LibraryCollection? collection,
   String? contentKind,
   Set<String> workIds = const {},
@@ -36,6 +38,7 @@ Future<String?> showCollectionName(
     mobile: mobile,
     builder: (_) => _NameForm(
       mobile: mobile,
+      source: source,
       collection: collection,
       contentKind: contentKind,
       workIds: workIds,
@@ -46,11 +49,13 @@ Future<String?> showCollectionName(
 class _NameForm extends HookConsumerWidget {
   const _NameForm({
     required this.mobile,
+    required this.source,
     this.collection,
     this.contentKind,
     required this.workIds,
   });
   final bool mobile;
+  final SourceRef source;
 
   /// 传入时为重命名；否则新建一个 [contentKind] 类型的集合。
   final LibraryCollection? collection;
@@ -72,17 +77,17 @@ class _NameForm extends HookConsumerWidget {
       }
       busy.value = true;
       error.value = null;
-      final dao = ref.read(appDatabaseProvider).novelCollectionDao;
       try {
+        final commands = ref.read(novelCollectionCommandsProvider(source));
         final String id;
         if (collection case final existing?) {
-          await dao.rename(existing.id, name);
+          await commands.rename(existing.id, name);
           id = existing.id;
         } else {
-          id = await dao.create(
+          id = await commands.create(
             name: name,
             contentKind: contentKind!,
-            workIds: workIds,
+            works: [for (final id in workIds) (source: source, workId: id)],
           );
         }
         if (context.mounted) {

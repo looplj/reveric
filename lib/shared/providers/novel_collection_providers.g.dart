@@ -9,8 +9,178 @@ part of 'novel_collection_providers.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
+@ProviderFor(novelCollectionQueries)
+final novelCollectionQueriesProvider = NovelCollectionQueriesFamily._();
+
+final class NovelCollectionQueriesProvider
+    extends
+        $FunctionalProvider<
+          NovelCollectionQueries,
+          NovelCollectionQueries,
+          NovelCollectionQueries
+        >
+    with $Provider<NovelCollectionQueries> {
+  NovelCollectionQueriesProvider._({
+    required NovelCollectionQueriesFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'novelCollectionQueriesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$novelCollectionQueriesHash();
+
+  @override
+  String toString() {
+    return r'novelCollectionQueriesProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<NovelCollectionQueries> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  NovelCollectionQueries create(Ref ref) {
+    final argument = this.argument as SourceRef;
+    return novelCollectionQueries(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(NovelCollectionQueries value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<NovelCollectionQueries>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelCollectionQueriesProvider &&
+        other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$novelCollectionQueriesHash() =>
+    r'd88569a0cfeec60933bc7b3c8210af57afad6bea';
+
+final class NovelCollectionQueriesFamily extends $Family
+    with $FunctionalFamilyOverride<NovelCollectionQueries, SourceRef> {
+  NovelCollectionQueriesFamily._()
+    : super(
+        retry: null,
+        name: r'novelCollectionQueriesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  NovelCollectionQueriesProvider call(SourceRef source) =>
+      NovelCollectionQueriesProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'novelCollectionQueriesProvider';
+}
+
+@ProviderFor(novelCollectionCommands)
+final novelCollectionCommandsProvider = NovelCollectionCommandsFamily._();
+
+final class NovelCollectionCommandsProvider
+    extends
+        $FunctionalProvider<
+          NovelCollectionCommands,
+          NovelCollectionCommands,
+          NovelCollectionCommands
+        >
+    with $Provider<NovelCollectionCommands> {
+  NovelCollectionCommandsProvider._({
+    required NovelCollectionCommandsFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'novelCollectionCommandsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$novelCollectionCommandsHash();
+
+  @override
+  String toString() {
+    return r'novelCollectionCommandsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<NovelCollectionCommands> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  NovelCollectionCommands create(Ref ref) {
+    final argument = this.argument as SourceRef;
+    return novelCollectionCommands(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(NovelCollectionCommands value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<NovelCollectionCommands>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelCollectionCommandsProvider &&
+        other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$novelCollectionCommandsHash() =>
+    r'c9abadbd3332b13fde01e79e55bb53545448f4ee';
+
+final class NovelCollectionCommandsFamily extends $Family
+    with $FunctionalFamilyOverride<NovelCollectionCommands, SourceRef> {
+  NovelCollectionCommandsFamily._()
+    : super(
+        retry: null,
+        name: r'novelCollectionCommandsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  NovelCollectionCommandsProvider call(SourceRef source) =>
+      NovelCollectionCommandsProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'novelCollectionCommandsProvider';
+}
+
 @ProviderFor(novelCollections)
-final novelCollectionsProvider = NovelCollectionsProvider._();
+final novelCollectionsProvider = NovelCollectionsFamily._();
 
 final class NovelCollectionsProvider
     extends
@@ -22,19 +192,26 @@ final class NovelCollectionsProvider
     with
         $FutureModifier<List<LibraryCollection>>,
         $StreamProvider<List<LibraryCollection>> {
-  NovelCollectionsProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'novelCollectionsProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
+  NovelCollectionsProvider._({
+    required NovelCollectionsFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'novelCollectionsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
 
   @override
   String debugGetCreateSourceHash() => _$novelCollectionsHash();
+
+  @override
+  String toString() {
+    return r'novelCollectionsProvider'
+        ''
+        '($argument)';
+  }
 
   @$internal
   @override
@@ -44,11 +221,40 @@ final class NovelCollectionsProvider
 
   @override
   Stream<List<LibraryCollection>> create(Ref ref) {
-    return novelCollections(ref);
+    final argument = this.argument as SourceRef;
+    return novelCollections(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is NovelCollectionsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
   }
 }
 
-String _$novelCollectionsHash() => r'e9b3251b6e83f05a24ea8220061d7e1f4e2734ae';
+String _$novelCollectionsHash() => r'12ea1dffc6e667603dc8c4762111e49a81afa496';
+
+final class NovelCollectionsFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<List<LibraryCollection>>, SourceRef> {
+  NovelCollectionsFamily._()
+    : super(
+        retry: null,
+        name: r'novelCollectionsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  NovelCollectionsProvider call(SourceRef source) =>
+      NovelCollectionsProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'novelCollectionsProvider';
+}
 
 /// [contentKind] 是作品区的类型筛选，null 表示全部类型。
 
@@ -70,7 +276,7 @@ final class CollectionCountsProvider
   /// [contentKind] 是作品区的类型筛选，null 表示全部类型。
   CollectionCountsProvider._({
     required CollectionCountsFamily super.from,
-    required String? super.argument,
+    required (SourceRef, String?) super.argument,
   }) : super(
          retry: null,
          name: r'collectionCountsProvider',
@@ -86,7 +292,7 @@ final class CollectionCountsProvider
   String toString() {
     return r'collectionCountsProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -97,8 +303,8 @@ final class CollectionCountsProvider
 
   @override
   Stream<Map<String, int?>> create(Ref ref) {
-    final argument = this.argument as String?;
-    return collectionCounts(ref, argument);
+    final argument = this.argument as (SourceRef, String?);
+    return collectionCounts(ref, argument.$1, argument.$2);
   }
 
   @override
@@ -112,12 +318,16 @@ final class CollectionCountsProvider
   }
 }
 
-String _$collectionCountsHash() => r'5a34e2e2cb641a44064cd39e6cac6c4befc40d37';
+String _$collectionCountsHash() => r'3bebb612354e8a428ff4ffd7d1f122b6d85fa9e8';
 
 /// [contentKind] 是作品区的类型筛选，null 表示全部类型。
 
 final class CollectionCountsFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<Map<String, int?>>, String?> {
+    with
+        $FunctionalFamilyOverride<
+          Stream<Map<String, int?>>,
+          (SourceRef, String?)
+        > {
   CollectionCountsFamily._()
     : super(
         retry: null,
@@ -129,8 +339,8 @@ final class CollectionCountsFamily extends $Family
 
   /// [contentKind] 是作品区的类型筛选，null 表示全部类型。
 
-  CollectionCountsProvider call(String? contentKind) =>
-      CollectionCountsProvider._(argument: contentKind, from: this);
+  CollectionCountsProvider call(SourceRef source, String? contentKind) =>
+      CollectionCountsProvider._(argument: (source, contentKind), from: this);
 
   @override
   String toString() => r'collectionCountsProvider';
@@ -149,7 +359,7 @@ final class CollectionWorksProvider
     with $FutureModifier<List<Novel>>, $StreamProvider<List<Novel>> {
   CollectionWorksProvider._({
     required CollectionWorksFamily super.from,
-    required (String, String?) super.argument,
+    required (SourceRef, String, String?) super.argument,
   }) : super(
          retry: null,
          name: r'collectionWorksProvider',
@@ -176,8 +386,8 @@ final class CollectionWorksProvider
 
   @override
   Stream<List<Novel>> create(Ref ref) {
-    final argument = this.argument as (String, String?);
-    return collectionWorks(ref, argument.$1, argument.$2);
+    final argument = this.argument as (SourceRef, String, String?);
+    return collectionWorks(ref, argument.$1, argument.$2, argument.$3);
   }
 
   @override
@@ -191,10 +401,14 @@ final class CollectionWorksProvider
   }
 }
 
-String _$collectionWorksHash() => r'bf1cfad7e8268f4b53de031d1f6ef0fcbbac82df';
+String _$collectionWorksHash() => r'593980504efd1c4bf6c16fde2868bfef1eebd2c9';
 
 final class CollectionWorksFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<List<Novel>>, (String, String?)> {
+    with
+        $FunctionalFamilyOverride<
+          Stream<List<Novel>>,
+          (SourceRef, String, String?)
+        > {
   CollectionWorksFamily._()
     : super(
         retry: null,
@@ -204,8 +418,14 @@ final class CollectionWorksFamily extends $Family
         isAutoDispose: true,
       );
 
-  CollectionWorksProvider call(String id, String? contentKind) =>
-      CollectionWorksProvider._(argument: (id, contentKind), from: this);
+  CollectionWorksProvider call(
+    SourceRef source,
+    String id,
+    String? contentKind,
+  ) => CollectionWorksProvider._(
+    argument: (source, id, contentKind),
+    from: this,
+  );
 
   @override
   String toString() => r'collectionWorksProvider';
@@ -226,7 +446,7 @@ final class CollectionMembershipsProvider
         $StreamProvider<Map<String, Set<String>>> {
   CollectionMembershipsProvider._({
     required CollectionMembershipsFamily super.from,
-    required String super.argument,
+    required (SourceRef, String) super.argument,
   }) : super(
          retry: null,
          name: r'collectionMembershipsProvider',
@@ -242,7 +462,7 @@ final class CollectionMembershipsProvider
   String toString() {
     return r'collectionMembershipsProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -253,8 +473,8 @@ final class CollectionMembershipsProvider
 
   @override
   Stream<Map<String, Set<String>>> create(Ref ref) {
-    final argument = this.argument as String;
-    return collectionMemberships(ref, argument);
+    final argument = this.argument as (SourceRef, String);
+    return collectionMemberships(ref, argument.$1, argument.$2);
   }
 
   @override
@@ -269,10 +489,14 @@ final class CollectionMembershipsProvider
 }
 
 String _$collectionMembershipsHash() =>
-    r'73c4a473fb01b55f14f07961503a1a54091f7331';
+    r'9cddce4ff7b13110ccfed5533132e086a611a7c2';
 
 final class CollectionMembershipsFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<Map<String, Set<String>>>, String> {
+    with
+        $FunctionalFamilyOverride<
+          Stream<Map<String, Set<String>>>,
+          (SourceRef, String)
+        > {
   CollectionMembershipsFamily._()
     : super(
         retry: null,
@@ -282,15 +506,103 @@ final class CollectionMembershipsFamily extends $Family
         isAutoDispose: true,
       );
 
-  CollectionMembershipsProvider call(String workIdsKey) =>
-      CollectionMembershipsProvider._(argument: workIdsKey, from: this);
+  CollectionMembershipsProvider call(SourceRef source, String workIdsKey) =>
+      CollectionMembershipsProvider._(
+        argument: (source, workIdsKey),
+        from: this,
+      );
 
   @override
   String toString() => r'collectionMembershipsProvider';
 }
 
+@ProviderFor(collectionOrderService)
+final collectionOrderServiceProvider = CollectionOrderServiceFamily._();
+
+final class CollectionOrderServiceProvider
+    extends
+        $FunctionalProvider<
+          CollectionOrderService,
+          CollectionOrderService,
+          CollectionOrderService
+        >
+    with $Provider<CollectionOrderService> {
+  CollectionOrderServiceProvider._({
+    required CollectionOrderServiceFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'collectionOrderServiceProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$collectionOrderServiceHash();
+
+  @override
+  String toString() {
+    return r'collectionOrderServiceProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $ProviderElement<CollectionOrderService> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  CollectionOrderService create(Ref ref) {
+    final argument = this.argument as SourceRef;
+    return collectionOrderService(ref, argument);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(CollectionOrderService value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<CollectionOrderService>(value),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CollectionOrderServiceProvider &&
+        other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$collectionOrderServiceHash() =>
+    r'5f7295d6052e4282f41cdd1409dd94b49270221a';
+
+final class CollectionOrderServiceFamily extends $Family
+    with $FunctionalFamilyOverride<CollectionOrderService, SourceRef> {
+  CollectionOrderServiceFamily._()
+    : super(
+        retry: null,
+        name: r'collectionOrderServiceProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  CollectionOrderServiceProvider call(SourceRef source) =>
+      CollectionOrderServiceProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'collectionOrderServiceProvider';
+}
+
 @ProviderFor(collectionOrder)
-final collectionOrderProvider = CollectionOrderProvider._();
+final collectionOrderProvider = CollectionOrderFamily._();
 
 final class CollectionOrderProvider
     extends
@@ -300,19 +612,26 @@ final class CollectionOrderProvider
           Stream<List<String>?>
         >
     with $FutureModifier<List<String>?>, $StreamProvider<List<String>?> {
-  CollectionOrderProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'collectionOrderProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
+  CollectionOrderProvider._({
+    required CollectionOrderFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'collectionOrderProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
 
   @override
   String debugGetCreateSourceHash() => _$collectionOrderHash();
+
+  @override
+  String toString() {
+    return r'collectionOrderProvider'
+        ''
+        '($argument)';
+  }
 
   @$internal
   @override
@@ -322,14 +641,43 @@ final class CollectionOrderProvider
 
   @override
   Stream<List<String>?> create(Ref ref) {
-    return collectionOrder(ref);
+    final argument = this.argument as SourceRef;
+    return collectionOrder(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is CollectionOrderProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
   }
 }
 
-String _$collectionOrderHash() => r'0590b34998fd2ec969cfd0427ef8e65ecd9d43c0';
+String _$collectionOrderHash() => r'272261505ab1d997fc2fab6e870342257267d8a5';
+
+final class CollectionOrderFamily extends $Family
+    with $FunctionalFamilyOverride<Stream<List<String>?>, SourceRef> {
+  CollectionOrderFamily._()
+    : super(
+        retry: null,
+        name: r'collectionOrderProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  CollectionOrderProvider call(SourceRef source) =>
+      CollectionOrderProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'collectionOrderProvider';
+}
 
 @ProviderFor(orderedCollections)
-final orderedCollectionsProvider = OrderedCollectionsProvider._();
+final orderedCollectionsProvider = OrderedCollectionsFamily._();
 
 final class OrderedCollectionsProvider
     extends
@@ -341,19 +689,26 @@ final class OrderedCollectionsProvider
     with
         $FutureModifier<List<LibraryCollection>>,
         $FutureProvider<List<LibraryCollection>> {
-  OrderedCollectionsProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'orderedCollectionsProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
+  OrderedCollectionsProvider._({
+    required OrderedCollectionsFamily super.from,
+    required SourceRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'orderedCollectionsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
 
   @override
   String debugGetCreateSourceHash() => _$orderedCollectionsHash();
+
+  @override
+  String toString() {
+    return r'orderedCollectionsProvider'
+        ''
+        '($argument)';
+  }
 
   @$internal
   @override
@@ -363,9 +718,42 @@ final class OrderedCollectionsProvider
 
   @override
   FutureOr<List<LibraryCollection>> create(Ref ref) {
-    return orderedCollections(ref);
+    final argument = this.argument as SourceRef;
+    return orderedCollections(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is OrderedCollectionsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
   }
 }
 
 String _$orderedCollectionsHash() =>
-    r'e8a7632cfe3a6438aad250ec5f5570963f52083b';
+    r'9ab41eeb3f9a76c45d66d2c4703f59a31527a313';
+
+final class OrderedCollectionsFamily extends $Family
+    with
+        $FunctionalFamilyOverride<
+          FutureOr<List<LibraryCollection>>,
+          SourceRef
+        > {
+  OrderedCollectionsFamily._()
+    : super(
+        retry: null,
+        name: r'orderedCollectionsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  OrderedCollectionsProvider call(SourceRef source) =>
+      OrderedCollectionsProvider._(argument: source, from: this);
+
+  @override
+  String toString() => r'orderedCollectionsProvider';
+}

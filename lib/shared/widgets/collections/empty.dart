@@ -40,6 +40,7 @@ class CollectionEmpty extends StatelessWidget {
               onPressed: () => showCollectionWorkPicker(
                 context,
                 mobile: location.mobile,
+                source: location.current!.source,
                 collectionId: location.current!.id,
                 contentKind: location.contentKind,
               ),

@@ -1,7 +1,7 @@
 // 职责: 为两端作品操作菜单提供加入集合、移出当前手动集合的操作。
 // 关联文件:
 //   lib/shared/widgets/collections/membership_picker.dart
-//   lib/shared/providers/novel_providers.dart
+//   lib/shared/providers/novel_collection_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -12,7 +12,8 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/novel.dart';
 import '../../models/novel_collection.dart';
-import '../../providers/novel_providers.dart';
+import '../../models/work_ref.dart';
+import '../../providers/novel_collection_providers.dart';
 import '../../theme/theme.dart';
 import 'membership_picker.dart';
 
@@ -29,6 +30,7 @@ class CurrentCollectionScope extends InheritedWidget {
       ?.collection;
   @override
   bool updateShouldNotify(CurrentCollectionScope oldWidget) =>
+      oldWidget.collection?.source != collection?.source ||
       oldWidget.collection?.id != collection?.id ||
       oldWidget.collection?.manual != collection?.manual;
 }
@@ -50,6 +52,7 @@ List<RevericMenuItem> collectionWorkMenuItems(
       onTap: () => showCollectionMembership(
         context,
         mobile: mobile,
+        source: current?.source ?? localSource,
         workIds: {novel.id},
         contentKind: novel.contentKind,
         position: position,
@@ -59,21 +62,25 @@ List<RevericMenuItem> collectionWorkMenuItems(
       RevericMenuItem(
         label: context.t(LocaleKeys.libraryCollectionRemove),
         icon: RevericIcons.remove,
-        onTap: () => removeCollectionWorks(context, collection.id, {novel.id}),
+        onTap: () => removeCollectionWorks(context, collection, {novel.id}),
       ),
   ];
 }
 
 Future<bool> removeCollectionWorks(
   BuildContext context,
-  String id,
+  LibraryCollection collection,
   Set<String> workIds,
 ) async {
   try {
-    await ProviderScope.containerOf(context, listen: false)
-        .read(appDatabaseProvider)
-        .novelCollectionDao
-        .setMembership(id, workIds, included: false);
+    await ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(novelCollectionCommandsProvider(collection.source)).setMembership(
+      collection.id,
+      [for (final id in workIds) (source: collection.source, workId: id)],
+      included: false,
+    );
     return true;
   } catch (_) {
     if (context.mounted) {

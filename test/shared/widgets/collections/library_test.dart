@@ -32,7 +32,6 @@ import 'package:reveric/shared/database/app_database.dart' hide AppSettings;
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/content_kind.dart';
-import 'package:reveric/shared/providers/novel_collection_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -346,6 +345,56 @@ void main() {
   );
 
   testWidgets(
+    'reusing a shelf for a new kind resets its selection and results',
+    (tester) async {
+      final db = await _database();
+      addTearDown(db.close);
+      final id = await db.novelCollectionDao.create(
+        name: 'Novel shelf',
+        contentKind: contentKindNovel,
+        workIds: ['a'],
+      );
+      final kind = ValueNotifier(contentKindNovel);
+      addTearDown(kind.dispose);
+      final rendered = <String>[];
+      await tester.pumpWidget(
+        _wrap(
+          db,
+          Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: kind,
+              builder: (context, value, _) => LibraryCollectionRegion(
+                contentKind: value,
+                builder: (context, location) {
+                  rendered.addAll(
+                    location.works.value?.map((work) => work.id) ?? [],
+                  );
+                  return Column(
+                    children: [
+                      CollectionTabs(location: location),
+                      Text('selected:${location.current?.id}'),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('collection-$id')));
+      await tester.pumpAndSettle();
+      expect(find.text('selected:$id'), findsOneWidget);
+      rendered.clear();
+      kind.value = contentKindScreenplay;
+      await tester.pumpAndSettle();
+      expect(find.text('selected:collection:all'), findsOneWidget);
+      expect(rendered.toSet(), {'s1', 's2'});
+      await _dispose(tester);
+    },
+  );
+
+  testWidgets(
     'missing all shows initialization failure without fabricating records',
     (tester) async {
       final db = AppDatabase.forTest(NativeDatabase.memory());
@@ -490,14 +539,17 @@ void main() {
         workIds: ['s2'],
       );
       // 同一秒创建的集合按随机 ID 排，先存一份确定的顺序。
-      await saveCollectionOrder(db, [
-        'collection:all',
-        'collection:in_progress',
-        'collection:finished',
-        scriptA,
-        novelShelf,
-        scriptB,
-      ]);
+      await db.appSettingsDao.set(
+        key: 'library.collection_order',
+        value: jsonEncode([
+          'collection:all',
+          'collection:in_progress',
+          'collection:finished',
+          scriptA,
+          novelShelf,
+          scriptB,
+        ]),
+      );
       _size(tester, const Size(375, 812));
       await tester.pumpWidget(
         _wrap(

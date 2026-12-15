@@ -19,7 +19,7 @@ import '../../components/reveric_checkbox.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../providers/novel_providers.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_collection_providers.dart';
 import '../../models/novel_collection.dart';
 import '../../theme/theme.dart';
@@ -31,10 +31,12 @@ Future<void> showCollectionMembership(
   required bool mobile,
   required Set<String> workIds,
   required String contentKind,
+  SourceRef source = localSource,
   Offset? position,
 }) {
   final picker = CollectionMembershipPicker(
     mobile: mobile,
+    source: source,
     workIds: workIds,
     contentKind: contentKind,
   );
@@ -96,19 +98,21 @@ class CollectionMembershipPicker extends HookConsumerWidget {
   const CollectionMembershipPicker({
     super.key,
     required this.mobile,
+    required this.source,
     required this.workIds,
     required this.contentKind,
   });
   final bool mobile;
+  final SourceRef source;
   final Set<String> workIds;
 
   /// [workIds] 的作品类型；只列这一类的手动集合，新建的集合也归这一类。
   final String contentKind;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final collections = ref.watch(novelCollectionsProvider);
+    final collections = ref.watch(novelCollectionsProvider(source));
     final memberships = ref.watch(
-      collectionMembershipsProvider(collectionWorkIdsKey(workIds)),
+      collectionMembershipsProvider(source, collectionWorkIdsKey(workIds)),
     );
     final busy = useState(false);
     final error = useState(false);
@@ -147,13 +151,11 @@ class CollectionMembershipPicker extends HookConsumerWidget {
                       error.value = false;
                       try {
                         await ref
-                            .read(appDatabaseProvider)
-                            .novelCollectionDao
-                            .setMembership(
-                              collection.id,
-                              workIds,
-                              included: checked != true,
-                            );
+                            .read(novelCollectionCommandsProvider(source))
+                            .setMembership(collection.id, [
+                              for (final id in workIds)
+                                (source: source, workId: id),
+                            ], included: checked != true);
                       } catch (_) {
                         if (context.mounted) {
                           error.value = true;
@@ -205,6 +207,7 @@ class CollectionMembershipPicker extends HookConsumerWidget {
                 : () => showCollectionName(
                     context,
                     mobile: mobile,
+                    source: source,
                     contentKind: contentKind,
                     workIds: workIds,
                   ),

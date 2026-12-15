@@ -15,6 +15,7 @@ import '../../components/reveric_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/novel_collection.dart';
+import '../../models/work_ref.dart';
 import '../../models/novel.dart';
 import '../../providers/novel_collection_providers.dart';
 import '../../theme/theme.dart';
@@ -51,6 +52,7 @@ class LibraryCollectionRegion extends HookConsumerWidget {
     super.key,
     required this.contentKind,
     this.mobile = false,
+    this.source = localSource,
     this.initialCollectionId,
     required this.builder,
     this.onChange,
@@ -60,35 +62,32 @@ class LibraryCollectionRegion extends HookConsumerWidget {
   final String contentKind;
   final bool mobile;
 
+  final SourceRef source;
+
   /// 旧的集合路由落到书架时预选的集合。
   final String? initialCollectionId;
   final VoidCallback? onChange;
   final Widget Function(BuildContext, CollectionLocation) builder;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selectedId = useState<String?>(initialCollectionId);
+    final selectedId = useValueNotifier<String?>(initialCollectionId, [
+      source,
+      contentKind,
+      initialCollectionId,
+    ]);
+    final selected = useValueListenable(selectedId);
     final collections = ref
-        .watch(orderedCollectionsProvider)
+        .watch(orderedCollectionsProvider(source))
         .whenData((all) => all.where((c) => c.visibleIn(contentKind)).toList());
-    final counts = ref.watch(collectionCountsProvider(contentKind));
+    final counts = ref.watch(collectionCountsProvider(source, contentKind));
     final builtin = collections.value
         ?.where((c) => c.builtin && c.unavailableReason == null)
         .toList();
-    final id =
-        selectedId.value ?? (builtin?.length == 1 ? builtin!.single.id : null);
+    final id = selected ?? (builtin?.length == 1 ? builtin!.single.id : null);
     final current = collections.value?.where((c) => c.id == id).firstOrNull;
     final watchedWorks = id == null
         ? const AsyncValue<List<Novel>>.data([])
-        : ref.watch(collectionWorksProvider(id, contentKind));
-    // 换类型或集合是一条新查询；加载期间沿用上一份结果，别让作品区闪成加载态。
-    final lastWorks = useRef<List<Novel>?>(null);
-    if (watchedWorks.hasValue) {
-      lastWorks.value = watchedWorks.value;
-    }
-    final previous = lastWorks.value;
-    final works = watchedWorks.isLoading && previous != null
-        ? AsyncValue<List<Novel>>.data(previous)
-        : watchedWorks;
+        : ref.watch(collectionWorksProvider(source, id, contentKind));
     void back() {
       if (!context.mounted) {
         return;
@@ -133,7 +132,7 @@ class LibraryCollectionRegion extends HookConsumerWidget {
         mobile: mobile,
         collections: collections,
         current: current,
-        works: works,
+        works: watchedWorks,
         counts: counts,
         onOpen: (id) {
           if (current.id != id) {

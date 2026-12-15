@@ -29,6 +29,7 @@ import 'surface.dart';
 Future<void> showCollectionWorkPicker(
   BuildContext context, {
   required bool mobile,
+  required SourceRef source,
   required String collectionId,
   required String contentKind,
 }) => showCollectionSurface<void>(
@@ -36,6 +37,7 @@ Future<void> showCollectionWorkPicker(
   mobile: mobile,
   builder: (_) => _WorkPicker(
     mobile: mobile,
+    source: source,
     collectionId: collectionId,
     contentKind: contentKind,
   ),
@@ -44,10 +46,12 @@ Future<void> showCollectionWorkPicker(
 class _WorkPicker extends HookConsumerWidget {
   const _WorkPicker({
     required this.mobile,
+    required this.source,
     required this.collectionId,
     required this.contentKind,
   });
   final bool mobile;
+  final SourceRef source;
   final String collectionId;
 
   /// 集合所在库的作品类型，只列这一类作品。
@@ -58,8 +62,8 @@ class _WorkPicker extends HookConsumerWidget {
     final selected = useState(<String>{});
     final busy = useState(false);
     final error = useState(false);
-    final collections = ref.watch(novelCollectionsProvider);
-    final novels = ref.watch(novelsProvider(localSource));
+    final collections = ref.watch(novelCollectionsProvider(source));
+    final novels = ref.watch(novelsProvider(source));
     final collection = collections.value
         ?.where((c) => c.id == collectionId)
         .firstOrNull;
@@ -70,6 +74,7 @@ class _WorkPicker extends HookConsumerWidget {
         <Novel>[];
     final memberships = ref.watch(
       collectionMembershipsProvider(
+        source,
         collectionWorkIdsKey(available.map((n) => n.id)),
       ),
     );
@@ -92,10 +97,11 @@ class _WorkPicker extends HookConsumerWidget {
       }
       busy.value = true;
       try {
-        await ref
-            .read(appDatabaseProvider)
-            .novelCollectionDao
-            .setMembership(collectionId, picked, included: true);
+        await ref.read(novelCollectionCommandsProvider(source)).setMembership(
+          collectionId,
+          [for (final id in picked) (source: source, workId: id)],
+          included: true,
+        );
         if (context.mounted) {
           Navigator.of(context).pop();
         }
