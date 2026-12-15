@@ -1,13 +1,16 @@
 """Exercise the packaging architecture check with real Mach-O binaries."""
 
+import hashlib
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,6 +60,46 @@ class ArchitectureTests(unittest.TestCase):
         result = self.run_check()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("x86_64", result.stderr)
+
+    def test_depth_packages_both_architectures_without_a_prebuilt_library(self):
+        source = ROOT / "third/depth-native"
+        script = (source / "prepare-product-macos.sh").read_text()
+        for arch in ("arm64", "x86_64"):
+            with self.subTest(arch=arch):
+                root = Path(self.temp.name) / arch
+                recipe = root / "third/depth-native"
+                work = root / "build/depth-native"
+                recipe.mkdir(parents=True)
+                work.mkdir(parents=True)
+                archive = work / "microsoft.ml.onnxruntime.1.31.0.nupkg"
+                with zipfile.ZipFile(archive, "w") as package:
+                    package.writestr("build/native/include/test.h", "header")
+                    package.writestr("LICENSE", "license")
+                    package.writestr("ThirdPartyNotices.txt", "notices")
+                digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                prepare = recipe / "prepare-product-macos.sh"
+                prepare.write_text(re.sub(r"(?m)^depth_hash=.*$", f"depth_hash={digest}", script))
+                # Substitute only the lengthy source build with a real single-slice dylib.
+                reduced = work / "ort-reduced-1.31.0"
+                built = reduced / "build/MinSizeRel/libonnxruntime.1.31.0.dylib"
+                (recipe / "build-reduced-macos.sh").write_text(
+                    f'mkdir -p "{built.parent}"\nlipo "{self.library}" -thin {arch} -output "{built}"\n'
+                )
+                shutil.copy2(source / "package_reduced.py", recipe)
+                result = subprocess.run(
+                    ["/bin/bash", prepare, "--build-local"], capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                dist = reduced / "dist"
+                library = dist / "lib/libonnxruntime.dylib"
+                archs = subprocess.check_output(["lipo", "-archs", library], text=True).split()
+                self.assertEqual(archs, [arch])
+                subprocess.run(["codesign", "--verify", "--strict", library], check=True)
+                self.assertEqual((dist / "include/test.h").read_text(), "header")
+                self.assertEqual((dist / "LICENSE").read_text(), "license")
+                self.assertEqual((dist / "ThirdPartyNotices.txt").read_text(), "notices")
+                self.assertFalse((reduced / "size-report.json").exists())
+                self.assertFalse(list(reduced.glob("*.dylib.gz")))
 
     def test_depth_ad_hoc_signing_with_system_bash(self):
         # Supply the install tree directly so the test needs no ONNX SDK.

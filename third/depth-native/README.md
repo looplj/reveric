@@ -14,7 +14,7 @@
 | `CMakeLists.txt` / `depth_io_test.cpp` | 构建、安装与原生 IO 回归测试 |
 | `sdk.py` | 校验和恢复项目及机器缓存，缺失时调用源码构建 |
 | `prepare-product-macos.sh` / `prepare-product-windows.ps1` | 准备桌面 CPU 运行包 |
-| `build-reduced-macos.sh` / `package_reduced.py` | 构建 CPU 裁剪库、签名与体积测量 |
+| `build-reduced-macos.sh` / `package_reduced.py` | 构建 CPU 裁剪库、签名并校验架构和动态库依赖 |
 | `embed-macos.sh` | Xcode 阶段编译、嵌入和签名 |
 | `required_operators.config` / `reduced_config.py` | 固定算子清单及升级时的清单审计 |
 | `run-native.sh` / `bounded-run.py` | 原生媒体基准与内存预算运行器 |
@@ -48,7 +48,7 @@ bash third/depth-native/prepare-product-macos.sh
 fvm flutter build macos --debug
 ```
 
-准备脚本下载校验过的 SDK，使用钉选的 ONNX Runtime 1.31.0 源码、
+准备脚本校验 NuGet 包后只提取头文件和许可证，使用钉选的 ONNX Runtime 1.31.0 源码、
 `required_operators.config` 和独立的构建 Python 环境生成裁剪库。
 它不读取本机模型导出环境，也不下载模型或 PyTorch。需要 CMake、Ninja、Python 3 和 Apple 工具链。
 Xcode 构建阶段自动调用 `embed-macos.sh`，使用应用签名身份；ad-hoc 开发签名不启用要求 Team ID 的库验证。
@@ -127,7 +127,6 @@ DEPTH_MODEL=/path/to/model.onnx \
 
 当前 CPU 验证：
 
-- ONNX Runtime 1.31.0 裁剪库约 7.74 MB（gzip 约 3.11 MB），相对官方 44.83 MB 减少约 82.73%。
 - 库和进程以 macOS 12 为最低部署目标编译；尚未在 macOS 12 实机验收。
 - 145 帧、448×252 输出与完整版 1.31.0 CPU 逐值相同。六种画幅与官方 PyTorch 对照均通过归一化 RMSE < 0.001、相关系数 > 0.999。
 - 1000 帧、280×280 的 40 秒视频完成推理及 MP4 全片解码，单次峰值 memory footprint 约 1.17 GB。
