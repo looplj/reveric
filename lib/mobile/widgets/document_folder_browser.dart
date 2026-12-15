@@ -25,10 +25,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/models/document.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../pages/entry_editor_page.dart';
@@ -107,19 +109,18 @@ String? resolvedDocumentFolderId({
 class MobileDocumentFolderBrowser extends HookConsumerWidget {
   const MobileDocumentFolderBrowser({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.section,
     this.onRegisterCreate,
   });
 
-  final String databasePath;
   final String novelId;
   final MobileEditorSection section;
   final ValueChanged<Future<void> Function()?>? onRegisterCreate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final work = localWorkRef(novelId);
     final currentFolderId = useState<String?>(null);
     final currentFolderIdRef = useRef<String?>(null);
     currentFolderIdRef.value = currentFolderId.value;
@@ -132,9 +133,9 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
     defaultTitleRef.value = defaultTitle;
 
     final documentsAsync = ref.watch(
-      documentsProvider(path: databasePath, type: section.typeValue),
+      documentsProvider((work: work, type: section.typeValue)),
     );
-    final documents = documentsAsync.asData?.value;
+    final documents = documentsAsync.value;
 
     final showCreateChoiceRef = useRef<Future<void> Function()>(() async {});
 
@@ -162,11 +163,14 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
     }, [resolvedFolderId, currentFolderId.value]);
 
     Future<void> createDocumentInFolder() async {
-      final service = ref.read(novelContentServiceProvider(databasePath));
-      final id = await service.documentsService.createDocument(
+      final parentId = currentFolderIdRef.value;
+      final title = defaultTitleRef.value;
+      final commands = await ref.read(documentCommandsProvider(work).future);
+      final id = await commands.createDocument(
+        work,
         type: section.typeValue,
-        parentId: currentFolderIdRef.value,
-        defaultTitle: defaultTitleRef.value,
+        parentId: parentId,
+        defaultTitle: title,
       );
       if (!context.mounted) {
         return;
@@ -175,7 +179,6 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileEntryEditorPage(
             novelId: novelId,
-            databasePath: databasePath,
             section: section,
             entryId: id,
           ),
@@ -189,14 +192,14 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
         return;
       }
       try {
-        await ref
-            .read(novelContentServiceProvider(databasePath))
-            .documentsService
-            .createFolder(
-              type: section.typeValue,
-              parentId: currentFolderIdRef.value,
-              title: folderName,
-            );
+        final parentId = currentFolderIdRef.value;
+        final commands = await ref.read(documentCommandsProvider(work).future);
+        await commands.createFolder(
+          work,
+          type: section.typeValue,
+          parentId: parentId,
+          title: folderName,
+        );
       } on ArgumentError catch (error) {
         _log.warning('create folder rejected: $error');
         if (context.mounted) {
@@ -244,6 +247,13 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
     showCreateChoiceRef.value = showCreateChoice;
 
     if (documents == null) {
+      if (documentsAsync.hasError) {
+        return Center(
+          child: RevericPlaceholder.error(
+            title: context.t(LocaleKeys.commonLoadFailed),
+          ),
+        );
+      }
       return const Center(child: CircularProgressIndicator());
     }
 
@@ -259,7 +269,6 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileEntryEditorPage(
             novelId: novelId,
-            databasePath: databasePath,
             section: section,
             entryId: document.id,
           ),
@@ -284,12 +293,11 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
       if (!confirmed || !context.mounted) {
         return;
       }
-      final service = ref.read(novelContentServiceProvider(databasePath));
-      if (document.isFolder) {
-        await service.documentsService.deleteDocumentRecursive(document.id);
-      } else {
-        await service.documentsService.deleteDocument(document.id);
-      }
+      final commands = await ref.read(documentCommandsProvider(work).future);
+      await commands.deleteDocument((
+        work: work,
+        documentId: document.id,
+      ), recursive: document.isFolder);
     }
 
     Future<void> importInFolder() async {
@@ -348,9 +356,9 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
           'document import started source=${source.name} type=${section.typeValue}',
         );
         final importResult = await orchestrator.importPicked(
-          documentsService: ref
-              .read(novelContentServiceProvider(databasePath))
-              .documentsService,
+          documentsService: await ref.read(
+            localDocumentImportProvider(work).future,
+          ),
           type: section.typeValue,
           parentId: currentFolderIdRef.value,
           selection: selection,

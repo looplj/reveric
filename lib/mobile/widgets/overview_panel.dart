@@ -156,10 +156,10 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
     final worldbuilding =
         ref
             .watch(
-              documentsProvider(
-                path: widget.databasePath,
+              documentsProvider((
+                work: localWorkRef(widget.novel.id),
                 type: documentTypeLore,
-              ),
+              )),
             )
             .asData
             ?.value

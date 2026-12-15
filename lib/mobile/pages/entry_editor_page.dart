@@ -29,6 +29,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/database/novel_content_database.dart';
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
@@ -128,13 +129,11 @@ extension MobileEditorSectionMeta on MobileEditorSection {
 class MobileEntryEditorPage extends ConsumerWidget {
   const MobileEntryEditorPage({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.section,
     required this.entryId,
   });
 
-  final String databasePath;
   final String novelId;
   final MobileEditorSection section;
   final String entryId;
@@ -149,14 +148,23 @@ class MobileEntryEditorPage extends ConsumerWidget {
     Item? selectedItem;
     String category = '';
     if (section.isDocument) {
-      final docs = ref
-          .watch(documentsProvider(path: databasePath, type: section.typeValue))
-          .asData
-          ?.value;
+      final result = ref.watch(
+        documentsProvider((work: work, type: section.typeValue)),
+      );
+      final docs = result.value;
       final doc = docs?.cast<Document?>().firstWhere(
         (d) => d?.id == entryId,
         orElse: () => null,
       );
+      if (doc == null && !result.isLoading) {
+        return Scaffold(
+          body: Center(
+            child: RevericPlaceholder.error(
+              title: context.t(LocaleKeys.commonLoadFailed),
+            ),
+          ),
+        );
+      }
       title = doc?.title;
       content = doc?.content;
       category = doc?.category ?? '';
@@ -193,22 +201,22 @@ class MobileEntryEditorPage extends ConsumerWidget {
           : MobileCompendiumPhotos(novelId: novelId, item: selectedItem),
       onSave: (previous, draft) async {
         try {
+          Optional<String> changed(String old, String next) =>
+              old == next ? const Optional.absent() : Optional.present(next);
           if (section.isDocument) {
-            await container
-                .read(novelContentServiceProvider(databasePath))
-                .documentsService
-                .updateDocument(
-                  id: entryId,
-                  title: draft.title,
-                  content: draft.content,
-                  category: draft.category,
-                );
+            final commands = await container.read(
+              documentCommandsProvider(work).future,
+            );
+            await commands.updateDocument(
+              (work: work, documentId: entryId),
+              title: changed(previous.title, draft.title),
+              content: changed(previous.content, draft.content),
+              category: changed(previous.category, draft.category),
+            );
           } else {
             final commands = await container.read(
               itemCommandsProvider(work).future,
             );
-            Optional<String> changed(String old, String next) =>
-                old == next ? const Optional.absent() : Optional.present(next);
             await commands.updateItem(
               (work: work, itemId: entryId),
               title: changed(previous.title, draft.title),
@@ -290,8 +298,38 @@ class MobileEntryEditorView extends HookWidget {
         isTextInputComposing(contentController) ||
         isTextInputComposing(categoryController);
 
+    final syncing = useRef(false);
+    useEffect(() {
+      var active = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!active || hasComposingText()) {
+          return;
+        }
+        final next = saver.acceptExternal((
+          title: initialTitle.trim(),
+          content: initialContent,
+          category: initialCategory,
+        ));
+        syncing.value = true;
+        try {
+          if (titleController.text.trim() != next.title) {
+            titleController.text = next.title;
+          }
+          if (contentController.text != next.content) {
+            contentController.text = next.content;
+          }
+          if (categoryController.text != next.category) {
+            categoryController.text = next.category;
+          }
+        } finally {
+          syncing.value = false;
+        }
+      });
+      return () => active = false;
+    }, [saver, initialTitle, initialContent, initialCategory]);
+
     void scheduleSave() {
-      if (hasComposingText()) {
+      if (syncing.value || hasComposingText()) {
         return;
       }
       saver.update((

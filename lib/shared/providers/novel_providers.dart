@@ -33,6 +33,7 @@ import 'mcp_server_providers.dart' show mcpServerServiceProvider;
 
 export 'character_providers.dart';
 export 'foreshadowing_providers.dart';
+export 'document_providers.dart';
 export 'item_providers.dart';
 export 'outline_providers.dart';
 
@@ -556,16 +557,6 @@ Stream<List<AiChatSession>> aiChatSessionsByMode(
     ),
   );
   return service.watchSessionsByMode(mode);
-}
-
-@riverpod
-Stream<List<Document>> documents(
-  Ref ref, {
-  required String path,
-  required String type,
-}) {
-  final service = ref.watch(novelContentServiceProvider(path));
-  return service.documentsService.watchDocumentsByType(type);
 }
 
 @riverpod

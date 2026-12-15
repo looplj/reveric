@@ -1,4 +1,4 @@
-// 职责: 文档类数据（世界观/大纲/素材）的 CRUD 服务，支持多层级文件夹管理和文本文件/目录导入。
+// 职责: 世界观与素材文档的写入服务，支持多层级文件夹管理和文本文件/目录导入。
 // 关联文件:
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/providers/novel_providers.dart
@@ -11,6 +11,7 @@ import 'package:easy_localization/easy_localization.dart';
 import '../database/novel_content_database.dart';
 import '../localization/locale_keys.dart';
 import '../logger/app_logger.dart';
+import '../models/optional.dart';
 import '../utils/ai_path_name_check.dart';
 import '../utils/short_entity_id.dart';
 import '../utils/short_entity_id_allocator.dart';
@@ -52,111 +53,7 @@ class DocumentsService {
     return row != null;
   }
 
-  Stream<List<Document>> watchDocumentsByType(String type) =>
-      _database.documentDao.watchByType(type);
-
-  Future<List<Document>> getDocumentsByType(String type) =>
-      _database.documentDao.getByType(type);
-
-  Future<Document?> getDocumentById(String id) =>
-      _database.documentDao.getById(id);
-
-  Future<Document?> getDocumentByTitle({
-    required String type,
-    required String title,
-    String? parentId,
-  }) {
-    return (_database.select(_database.documents)..where((table) {
-          final parentCondition = parentId == null
-              ? table.parentId.isNull()
-              : table.parentId.equals(parentId);
-          return table.type.equals(type) &
-              table.title.equals(title) &
-              parentCondition &
-              table.deletedAt.equals(notDeletedSentinel);
-        }))
-        .getSingleOrNull();
-  }
-
-  Future<Document?> getDocumentByNamePath({
-    required String type,
-    required List<String> namePath,
-  }) async {
-    if (namePath.isEmpty) return null;
-
-    String? currentParentId;
-    Document? currentDocument;
-
-    for (var i = 0; i < namePath.length; i++) {
-      final name = namePath[i];
-      final doc =
-          await (_database.select(_database.documents)..where((table) {
-                final parentCondition = currentParentId == null
-                    ? table.parentId.isNull()
-                    : table.parentId.equals(currentParentId);
-                return table.type.equals(type) &
-                    table.title.equals(name) &
-                    parentCondition &
-                    table.deletedAt.equals(notDeletedSentinel);
-              }))
-              .getSingleOrNull();
-
-      if (doc == null) return null;
-      currentDocument = doc;
-      currentParentId = doc.id;
-    }
-
-    return currentDocument;
-  }
-
-  Future<List<Document>> getDocumentsInPath({
-    required String type,
-    required List<String> namePath,
-  }) async {
-    if (namePath.isEmpty) {
-      return getChildren(
-        null,
-      ).then((docs) => docs.where((d) => d.type == type).toList());
-    }
-
-    final parent = await getDocumentByNamePath(type: type, namePath: namePath);
-    if (parent == null) return [];
-    if (!parent.isFolder) return [];
-
-    return getChildren(
-      parent.id,
-    ).then((docs) => docs.where((d) => d.type == type).toList());
-  }
-
-  Future<bool> isTitleAvailable({
-    required String type,
-    required String title,
-    String? parentId,
-    String? excludeId,
-  }) async {
-    if (title.isEmpty) {
-      return true;
-    }
-    final query = _database.select(_database.documents)
-      ..where((table) {
-        final parentCondition = parentId == null
-            ? table.parentId.isNull()
-            : table.parentId.equals(parentId);
-        var condition =
-            table.type.equals(type) &
-            table.title.equals(title) &
-            parentCondition &
-            table.deletedAt.equals(notDeletedSentinel);
-        if (excludeId != null) {
-          condition = condition & table.id.equals(excludeId).not();
-        }
-        return condition;
-      });
-    final existing = await query.getSingleOrNull();
-    return existing == null;
-  }
-
-  Future<void> assertTitleAvailable({
+  Future<void> _assertTitleAvailable({
     required String type,
     required String title,
     String? parentId,
@@ -169,7 +66,7 @@ class DocumentsService {
         tr(LocaleKeys.commonNameHasPathChar),
       );
     }
-    final available = await isTitleAvailable(
+    final available = await _database.documentDao.isTitleAvailable(
       type: type,
       title: title,
       parentId: parentId,
@@ -199,7 +96,8 @@ class DocumentsService {
     String tags = '',
     String category = '',
     String status = documentStatusActive,
-  }) async {
+  }) => _database.transaction(() async {
+    await _checkParent(type, parentId);
     final now = DateTime.now();
     final nextSortOrder = await _nextSortOrder(parentId: parentId);
     final documentTitle = title.isNotEmpty || defaultTitle == null
@@ -211,7 +109,7 @@ class DocumentsService {
                   return document.title;
                 }),
           );
-    await assertTitleAvailable(
+    await _assertTitleAvailable(
       type: type,
       title: documentTitle,
       parentId: parentId,
@@ -249,16 +147,17 @@ class DocumentsService {
       );
       rethrow;
     }
-  }
+  });
 
   Future<String> createFolder({
     required String type,
     String? parentId,
     String title = '',
-  }) async {
+  }) => _database.transaction(() async {
+    await _checkParent(type, parentId);
     final now = DateTime.now();
     final nextSortOrder = await _nextSortOrder(parentId: parentId);
-    await assertTitleAvailable(type: type, title: title, parentId: parentId);
+    await _assertTitleAvailable(type: type, title: title, parentId: parentId);
     try {
       return await insertWithShortEntityId(
         type: _idType(type, isFolder: true),
@@ -291,7 +190,7 @@ class DocumentsService {
       );
       rethrow;
     }
-  }
+  });
 
   /// 批量创建文档（同一 [type] + [parentId]）。
   ///
@@ -302,7 +201,8 @@ class DocumentsService {
     required String type,
     String? parentId,
     required List<({String title, String content, String category})> entries,
-  }) async {
+  }) => _database.transaction(() async {
+    await _checkParent(type, parentId);
     if (entries.isEmpty) {
       return const [];
     }
@@ -314,45 +214,43 @@ class DocumentsService {
     var sortOrder = await _nextSortOrder(parentId: parentId);
     final idType = _idType(type, isFolder: false);
     try {
-      return await _database.transaction(() async {
-        final ids = <String>[];
-        final reservedIds = <String>{};
-        for (final entry in entries) {
-          final title = buildUniqueDisplayName(
-            baseName: entry.title,
-            existingNames: usedNames,
-          );
-          usedNames.add(title);
-          final currentSortOrder = sortOrder;
-          final id = await insertWithShortEntityId(
-            type: idType,
-            tableName: 'documents',
-            idExists: _idExists,
-            reservedIds: reservedIds,
-            buildId: _buildEntityId,
-            insert: (candidate) => _database
-                .into(_database.documents)
-                .insert(
-                  DocumentsCompanion.insert(
-                    id: candidate,
-                    type: type,
-                    title: title,
-                    content: Value(entry.content),
-                    status: const Value(documentStatusActive),
-                    category: Value(entry.category),
-                    parentId: Value(parentId),
-                    isFolder: const Value(false),
-                    sortOrder: Value(currentSortOrder),
-                    createdAt: Value(now),
-                    updatedAt: Value(now),
-                  ),
+      final ids = <String>[];
+      final reservedIds = <String>{};
+      for (final entry in entries) {
+        final title = buildUniqueDisplayName(
+          baseName: entry.title,
+          existingNames: usedNames,
+        );
+        usedNames.add(title);
+        final currentSortOrder = sortOrder;
+        final id = await insertWithShortEntityId(
+          type: idType,
+          tableName: 'documents',
+          idExists: _idExists,
+          reservedIds: reservedIds,
+          buildId: _buildEntityId,
+          insert: (candidate) => _database
+              .into(_database.documents)
+              .insert(
+                DocumentsCompanion.insert(
+                  id: candidate,
+                  type: type,
+                  title: title,
+                  content: Value(entry.content),
+                  status: const Value(documentStatusActive),
+                  category: Value(entry.category),
+                  parentId: Value(parentId),
+                  isFolder: const Value(false),
+                  sortOrder: Value(currentSortOrder),
+                  createdAt: Value(now),
+                  updatedAt: Value(now),
                 ),
-          );
-          ids.add(id);
-          sortOrder += 1;
-        }
-        return ids;
-      });
+              ),
+        );
+        ids.add(id);
+        sortOrder += 1;
+      }
+      return ids;
     } catch (error, stackTrace) {
       _log.error(
         '[DB] table=documents operation=INSERT_BATCH type=$type failed',
@@ -361,7 +259,7 @@ class DocumentsService {
       );
       rethrow;
     }
-  }
+  });
 
   Future<List<Document>> _getSiblings({
     required String type,
@@ -378,77 +276,121 @@ class DocumentsService {
         .get();
   }
 
-  // tags 传 null 时保持不动（Value.absent），不是「不传即清空」—— 调用方只改
-  // title/content/category 时不允许顺带抹掉存量 tags。
+  Future<void> _update(String id, Future<void> Function() action) async {
+    try {
+      await _database.transaction(action);
+    } catch (error, stackTrace) {
+      _log.error(
+        '[DB] table=documents operation=UPDATE id=$id',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  Future<Document> _requireDocument(String id) async {
+    final document = await _database.documentDao.getById(id);
+    if (document == null) {
+      throw StateError('document.unavailable');
+    }
+    return document;
+  }
+
+  Future<void> _checkParent(
+    String type,
+    String? parentId, {
+    String? movingId,
+  }) async {
+    final visited = <String>{?movingId};
+    while (parentId != null) {
+      if (!visited.add(parentId)) {
+        throw StateError('document.cycle');
+      }
+      final parent = await _requireDocument(parentId);
+      if (!parent.isFolder || parent.type != type) {
+        throw StateError('document.invalid_parent');
+      }
+      if (movingId == null) {
+        return;
+      }
+      parentId = parent.parentId;
+    }
+  }
+
   Future<void> updateDocument({
     required String id,
-    required String title,
-    required String content,
-    String? tags,
-    String? category,
-  }) async {
-    final existing = await getDocumentById(id);
-    if (existing != null && existing.title != title) {
-      await assertTitleAvailable(
+    Optional<String> title = const Optional.absent(),
+    Optional<String> content = const Optional.absent(),
+    Optional<String> tags = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    Optional<String> status = const Optional.absent(),
+  }) => _update(id, () async {
+    final existing = await _requireDocument(id);
+    if (title case Present(:final value) when value != existing.title) {
+      await _assertTitleAvailable(
         type: existing.type,
-        title: title,
+        title: value,
         parentId: existing.parentId,
         excludeId: id,
       );
     }
-    await (_database.update(
-      _database.documents,
-    )..where((table) => table.id.equals(id))).write(
-      DocumentsCompanion(
-        title: Value(title),
-        content: Value(content.trimRight()),
-        tags: tags == null ? const Value.absent() : Value(tags),
-        category: category == null ? const Value.absent() : Value(category),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
-  }
-
-  Future<void> updateDocumentStatus({
-    required String id,
-    required String status,
-  }) {
-    _assertAllowedStatus(status, documentStatuses, fieldName: 'status');
-    return (_database.update(
-      _database.documents,
-    )..where((table) => table.id.equals(id))).write(
-      DocumentsCompanion(
-        status: Value(status),
-        updatedAt: Value(DateTime.now()),
-      ),
-    );
-  }
-
-  Future<void> moveDocument({required String id, String? newParentId}) async {
-    final existing = await getDocumentById(id);
-    if (existing != null) {
-      await assertTitleAvailable(
-        type: existing.type,
-        title: existing.title,
-        parentId: newParentId,
-        excludeId: id,
-      );
+    if (status case Present(:final value)) {
+      _assertAllowedStatus(value, documentStatuses, fieldName: 'status');
     }
-    final nextSortOrder = await _nextSortOrder(parentId: newParentId);
+    Value<String> field(Optional<String> input) => switch (input) {
+      Present(:final value) => Value(value),
+      Absent() => const Value.absent(),
+    };
     await (_database.update(
       _database.documents,
     )..where((table) => table.id.equals(id))).write(
       DocumentsCompanion(
-        parentId: Value(newParentId),
-        sortOrder: Value(nextSortOrder),
+        title: field(title),
+        content: switch (content) {
+          Present(:final value) => Value(value.trimRight()),
+          Absent() => const Value.absent(),
+        },
+        tags: field(tags),
+        category: field(category),
+        status: field(status),
         updatedAt: Value(DateTime.now()),
       ),
     );
-  }
+  });
+
+  Future<void> moveDocument({required String id, String? newParentId}) =>
+      _update(id, () async {
+        final existing = await _requireDocument(id);
+        await _checkParent(existing.type, newParentId, movingId: id);
+        await _assertTitleAvailable(
+          type: existing.type,
+          title: existing.title,
+          parentId: newParentId,
+          excludeId: id,
+        );
+        final nextSortOrder = await _nextSortOrder(parentId: newParentId);
+        await (_database.update(
+          _database.documents,
+        )..where((table) => table.id.equals(id))).write(
+          DocumentsCompanion(
+            parentId: Value(newParentId),
+            sortOrder: Value(nextSortOrder),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      });
 
   Future<void> deleteDocument(String id) async {
     await _database.transaction(() async {
-      if (await hasChildren(id)) {
+      final children = _database.selectOnly(_database.documents)
+        ..addColumns([_database.documents.id])
+        ..where(
+          _database.documents.parentId.equals(id) &
+              _database.documents.deletedAt.equals(notDeletedSentinel),
+        )
+        ..limit(1);
+      if (await children.getSingleOrNull() != null) {
         throw Exception('Cannot delete folder with children');
       }
       await _softDeleteDocument(id);
@@ -462,7 +404,7 @@ class DocumentsService {
   }
 
   Future<void> _deleteDocumentRecursive(String id) async {
-    final children = await getChildren(id);
+    final children = await _database.documentDao.getChildren(id);
     for (final child in children) {
       await _deleteDocumentRecursive(child.id);
     }
@@ -482,93 +424,22 @@ class DocumentsService {
     }
   }
 
-  Future<List<Document>> getChildren(String? parentId) {
-    return (_database.select(_database.documents)
-          ..where(
-            (table) => parentId == null
-                ? table.parentId.isNull()
-                : table.parentId.equals(parentId),
-          )
-          ..where((table) => table.deletedAt.equals(notDeletedSentinel))
-          ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
-        .get();
-  }
-
-  Stream<List<Document>> watchChildren(String? parentId) {
-    return (_database.select(_database.documents)
-          ..where(
-            (table) => parentId == null
-                ? table.parentId.isNull()
-                : table.parentId.equals(parentId),
-          )
-          ..where((table) => table.deletedAt.equals(notDeletedSentinel))
-          ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
-        .watch();
-  }
-
-  Future<bool> hasChildren(String id) async {
-    final children =
-        await (_database.select(_database.documents)
-              ..where((table) => table.parentId.equals(id))
-              ..where((table) => table.deletedAt.equals(notDeletedSentinel))
-              ..limit(1))
-            .get();
-    return children.isNotEmpty;
-  }
-
-  Future<List<Document>> getAncestors(String id) async {
-    final ancestors = <Document>[];
-    var currentId = id;
-    while (true) {
-      final doc = await getDocumentById(currentId);
-      if (doc == null || doc.parentId == null) break;
-      final parent = await getDocumentById(doc.parentId!);
-      if (parent == null) break;
-      ancestors.add(parent);
-      currentId = parent.id;
+  Future<void> reorderChildren({
+    required String type,
+    required String? parentId,
+    required List<String> ids,
+  }) => _update(ids.join(','), () async {
+    final siblings = await _getSiblings(type: type, parentId: parentId);
+    if (siblings.length != ids.length ||
+        !ids.toSet().containsAll(siblings.map((doc) => doc.id))) {
+      throw StateError('document.siblings_changed');
     }
-    return ancestors;
-  }
-
-  Future<List<Document>> getDescendants(String id) async {
-    final descendants = <Document>[];
-    await _collectDescendants(id, descendants);
-    return descendants;
-  }
-
-  Future<void> _collectDescendants(
-    String id,
-    List<Document> descendants,
-  ) async {
-    final children = await getChildren(id);
-    for (final child in children) {
-      descendants.add(child);
-      await _collectDescendants(child.id, descendants);
+    for (var i = 0; i < ids.length; i++) {
+      await (_database.update(_database.documents)
+            ..where((table) => table.id.equals(ids[i])))
+          .write(DocumentsCompanion(sortOrder: Value(i)));
     }
-  }
-
-  Future<void> reorderDocuments(List<String> ids) async {
-    await _database.transaction(() async {
-      for (var i = 0; i < ids.length; i++) {
-        await (_database.update(_database.documents)
-              ..where((table) => table.id.equals(ids[i])))
-            .write(DocumentsCompanion(sortOrder: Value(i)));
-      }
-    });
-  }
-
-  Future<void> reorderChildren(String? parentId, List<String> ids) async {
-    await _database.transaction(() async {
-      for (var i = 0; i < ids.length; i++) {
-        final doc = await getDocumentById(ids[i]);
-        if (doc == null) continue;
-        if (doc.parentId != parentId) continue;
-        await (_database.update(_database.documents)
-              ..where((table) => table.id.equals(ids[i])))
-            .write(DocumentsCompanion(sortOrder: Value(i)));
-      }
-    });
-  }
+  });
 
   void _assertAllowedStatus(
     String value,
@@ -600,6 +471,22 @@ class DocumentsService {
         .reduce((a, b) => a > b ? a : b);
     return maxSortOrder + 1;
   }
+
+  Future<String> ensureImportFolder({
+    required String type,
+    required String title,
+    String? parentId,
+  }) => _database.transaction(() async {
+    final existing = await _database.documentDao.getDocumentByTitle(
+      type: type,
+      title: title,
+      parentId: parentId,
+    );
+    if (existing != null && existing.isFolder) {
+      return existing.id;
+    }
+    return createFolder(type: type, title: title, parentId: parentId);
+  });
 
   Future<({int imported, int skipped})> importDirectory({
     required String type,
@@ -646,21 +533,11 @@ class DocumentsService {
         final path = entry.path;
         final folderName = _baseName(path);
         if (folderName.isEmpty || folderName.startsWith('.')) continue;
-        String folderId;
-        final existing = await getDocumentByTitle(
+        final folderId = await ensureImportFolder(
           type: type,
           title: folderName,
           parentId: parentId,
         );
-        if (existing != null && existing.isFolder) {
-          folderId = existing.id;
-        } else {
-          folderId = await createFolder(
-            type: type,
-            parentId: parentId,
-            title: folderName,
-          );
-        }
         final sub = await importDirectory(
           type: type,
           directoryPath: entry.path,
@@ -754,24 +631,25 @@ class DocumentsService {
     required String? parentId,
     required String title,
     required String content,
-  }) async {
-    final existing = await getDocumentByTitle(
+  }) => _database.transaction(() async {
+    await _checkParent(type, parentId);
+    final existing = await _database.documentDao.getDocumentByTitle(
       type: type,
       title: title,
       parentId: parentId,
     );
     if (existing != null) {
-      await updateDocument(id: existing.id, title: title, content: content);
+      await updateDocument(id: existing.id, content: Optional.present(content));
       return;
     }
 
-    final id = await createDocument(
+    await createDocument(
       type: type,
       parentId: parentId,
       title: title,
+      content: content.trimRight(),
     );
-    await updateDocument(id: id, title: title, content: content);
-  }
+  });
 
   String _baseName(String path) {
     final normalized = path.endsWith(Platform.pathSeparator)

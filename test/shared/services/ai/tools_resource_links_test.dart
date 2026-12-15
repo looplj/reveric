@@ -257,9 +257,7 @@ void main() {
             },
           );
           expect(written['updated'], isTrue, reason: '$written');
-          final stored = (await contentService.documentsService.getDocumentById(
-            id,
-          ))!;
+          final stored = (await db.documentDao.getById(id))!;
           expect(stored.title, '新名');
           expect(stored.content, '新正文');
           expect(stored.category, '新分类');
@@ -294,8 +292,7 @@ void main() {
             await overlay.rollbackCommit(commitId: commitId!),
             RestoreResourceResult.restored,
           );
-          final restored = (await contentService.documentsService
-              .getDocumentById(id))!;
+          final restored = (await db.documentDao.getById(id))!;
           expect(restored.title, '旧名');
           expect(restored.content, '旧正文');
           expect(restored.category, '旧分类');

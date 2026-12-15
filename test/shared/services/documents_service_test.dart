@@ -43,7 +43,7 @@ void main() {
         directoryPath: tempDir.path,
       );
 
-      final documents = await service.getDocumentsByType(documentTypeLore);
+      final documents = await db.documentDao.getByType(documentTypeLore);
       expect(result.imported, 1);
       expect(result.skipped, 0);
       expect(documents, hasLength(1));
@@ -69,7 +69,7 @@ void main() {
         filePath: file.path,
       );
 
-      final documents = await service.getDocumentsByType(documentTypeMaterial);
+      final documents = await db.documentDao.getByType(documentTypeMaterial);
       expect(result.imported, 1);
       expect(result.skipped, 0);
       expect(documents, hasLength(1));
@@ -96,7 +96,7 @@ void main() {
         filePath: file.path,
       );
 
-      final documents = await service.getDocumentsByType(documentTypeMaterial);
+      final documents = await db.documentDao.getByType(documentTypeMaterial);
       expect(result.imported, 1);
       expect(result.skipped, 0);
       expect(documents, hasLength(1));
@@ -125,7 +125,7 @@ void main() {
           filePath: file.path,
         );
 
-        final documents = await service.getDocumentsByType(documentTypeLore);
+        final documents = await db.documentDao.getByType(documentTypeLore);
         expect(result.imported, 1);
         expect(result.skipped, 0);
         expect(documents, hasLength(1));
@@ -162,7 +162,7 @@ void main() {
           filePaths: [worldFile.path, charactersFile.path, emptyFile.path],
         );
 
-        final documents = await service.getDocumentsByType(documentTypeLore);
+        final documents = await db.documentDao.getByType(documentTypeLore);
         expect(result.imported, 2);
         expect(result.skipped, 1);
         expect(documents, hasLength(2));
@@ -196,7 +196,7 @@ void main() {
         title: '世界设定',
       );
 
-      final document = await service.getDocumentByTitle(
+      final document = await db.documentDao.getDocumentByTitle(
         type: documentTypeLore,
         title: '世界设定',
       );
@@ -216,8 +216,8 @@ void main() {
       );
       await expectLater(service.deleteDocument(folder), throwsException);
       await service.deleteDocumentRecursive(folder);
-      expect(await service.getChildren(null), isEmpty);
-      expect(await service.getChildren(folder), isEmpty);
+      expect(await db.documentDao.getChildren(null), isEmpty);
+      expect(await db.documentDao.getChildren(folder), isEmpty);
       final retained = {
         for (final doc in await db.select(db.documents).get()) doc.id: doc,
       };

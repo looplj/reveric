@@ -329,7 +329,10 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     final documents =
         ref
             .watch(
-              documentsProvider(path: databasePath, type: documentTypeMaterial),
+              documentsProvider((
+                work: localWorkRef(novelId),
+                type: documentTypeMaterial,
+              )),
             )
             .asData
             ?.value ??

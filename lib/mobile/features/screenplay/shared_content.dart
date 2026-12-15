@@ -192,7 +192,6 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
           );
           editor = MobileEntryEditorPage(
             novelId: novel.id,
-            databasePath: path,
             section: entrySection,
             entryId: id,
           );
@@ -239,7 +238,6 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
     if (simple != null) {
       return MobileSectionPanel(
         novelId: novel.id,
-        databasePath: path,
         section: simple,
         onCreate: create,
         onRegisterDocumentCreate: (handler) => documentCreate.value = handler,
@@ -260,7 +258,6 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
       ),
       ScreenplayWorkspaceSection.compendium => MobileCompendiumPanel(
         novelId: novel.id,
-        databasePath: path,
         onCreate: (entrySection) {
           unawaited(create(compendiumSection: entrySection));
         },

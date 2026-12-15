@@ -75,12 +75,10 @@ Future<MobileEditorSection?> showMobileCompendiumCreateSheet(
 class MobileCompendiumPanel extends HookConsumerWidget {
   const MobileCompendiumPanel({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.onCreate,
   });
 
-  final String databasePath;
   final String novelId;
   final ValueChanged<MobileEditorSection> onCreate;
 
@@ -246,7 +244,6 @@ class MobileCompendiumPanel extends HookConsumerWidget {
                         return CompendiumEntryRow(
                           novelId: novelId,
                           key: ValueKey(entry.id),
-                          databasePath: databasePath,
                           section: row.section,
                           entry: entry,
                         );

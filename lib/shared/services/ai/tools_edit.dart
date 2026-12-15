@@ -442,7 +442,7 @@ mixin _AiToolManagerEditMixin
       content: field == 'title'
           ? const Optional.absent()
           : Optional.present(updated.value!),
-      agent: _itemEditSource('Edit'),
+      agent: _entryEditSource('Edit'),
     );
     for (final change in changes) {
       _reportWorkingChange(change);
@@ -657,8 +657,11 @@ mixin _AiToolManagerEditMixin
     final documentType = parsed._resource!.schema.documentType!;
     final namePath = parsed.namePath;
     final field = parsed.field!;
-    final document = await _contentService.documentsService
-        .getDocumentByNamePath(type: documentType, namePath: namePath);
+    final document = await _documentQueries.findByNamePath(
+      _work,
+      type: documentType,
+      namePath: namePath,
+    );
     if (document == null) {
       final pathStr = namePath.join('/');
       return AiToolManager._structuredWriteError(
@@ -679,11 +682,12 @@ mixin _AiToolManagerEditMixin
     }
 
     final pathStr = namePath.join('/');
-    final readResult = await _readDocument(parsed);
-    if (readResult.containsKey('error')) {
-      return readResult;
-    }
-    final current = _coerceEditSourceText(readResult['value']);
+    final current = switch (field) {
+      'title' => document.title,
+      'content' => document.content,
+      'category' => document.category,
+      _ => null,
+    };
     if (current == null) {
       return _editNotTextFieldError(
         path: '$collection/$pathStr/$field',
@@ -700,17 +704,20 @@ mixin _AiToolManagerEditMixin
     if (updated.error != null) {
       return AiToolManager._replaceTextErrorResult(updated);
     }
-    await _stageTextChange(
-      resourcePath: '$collection/${document.id}/$field',
-      resourceType: collection,
-      resourceId: document.id,
-      field: field,
-      oldText: current,
-      newText: updated.value!,
-      source: workingChangeSourceAi,
-      toolName: 'Edit',
-      summary: 'AI edited $collection $field',
+    Optional<String> edit(String name) => field == name
+        ? Optional.present(updated.value!)
+        : const Optional.absent();
+    final changes = await _documentCommands.saveDocumentChanges(
+      (work: _work, documentId: document.id),
+      title: edit('title'),
+      content: edit('content'),
+      category: edit('category'),
+      agent: _entryEditSource('Edit'),
+      expectedText: current,
     );
+    for (final change in changes) {
+      _reportWorkingChange(change);
+    }
     return {
       'path': '$collection/$pathStr/$field',
       'edited': updated.changed,

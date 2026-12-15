@@ -19,6 +19,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -129,14 +130,13 @@ void main() {
         _wrap(
           ProviderScope(
             overrides: [
-              documentsProvider(
-                path: 'test.db',
+              documentsProvider((
+                work: localWorkRef('work'),
                 type: documentTypeLore,
-              ).overrideWith((ref) => Stream.value(documents)),
+              )).overrideWith((ref) => Stream.value(documents)),
             ],
             child: const MobileDocumentFolderBrowser(
               novelId: 'work',
-              databasePath: 'test.db',
               section: MobileEditorSection.lore,
             ),
           ),
@@ -179,14 +179,13 @@ void main() {
         _wrap(
           ProviderScope(
             overrides: [
-              documentsProvider(
-                path: 'empty.db',
+              documentsProvider((
+                work: localWorkRef('work'),
                 type: documentTypeLore,
-              ).overrideWith((ref) => Stream.value(const <Document>[])),
+              )).overrideWith((ref) => Stream.value(const <Document>[])),
             ],
             child: const MobileDocumentFolderBrowser(
               novelId: 'work',
-              databasePath: 'empty.db',
               section: MobileEditorSection.lore,
             ),
           ),

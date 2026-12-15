@@ -168,6 +168,9 @@ class NovelContentService {
   /// 只读数据库引用（供 tool 层检索 AI 聊天历史等）。
   NovelContentDatabase get database => _database;
 
+  Future<List<Document>> getDocumentsByType(String type) =>
+      _database.documentDao.getByType(type);
+
   late final DocumentsService documentsService = DocumentsService(
     _database,
     idBuilder: _buildEntityId,

@@ -239,7 +239,7 @@ void main() {
 
       expect(ids, ['lrd_AAAAAA', 'lrd_BBBBBB']);
       expect(
-        await service.documentsService.getDocumentsByType(documentTypeLore),
+        await database.documentDao.getByType(documentTypeLore),
         hasLength(2),
       );
     },

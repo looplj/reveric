@@ -187,11 +187,11 @@ mixin _AiToolManagerRemoveMixin
 
         await _outlineCommands.delete((work: _work, documentId: resourceId));
       } else {
-        final document = await _contentService.documentsService
-            .getDocumentByNamePath(
-              type: documentType,
-              namePath: parsed.namePath,
-            );
+        final document = await _documentQueries.findByNamePath(
+          _work,
+          type: documentType,
+          namePath: parsed.namePath,
+        );
         if (document == null) {
           return _removeNotFound(
             parsed: parsed,
@@ -216,17 +216,22 @@ mixin _AiToolManagerRemoveMixin
                   'Confirm with the user first, then retry Remove with recursive=true to delete the folder and all nested documents.',
             );
           }
-          await _contentService.documentsService.deleteDocumentRecursive(
-            resourceId,
-          );
+          await _documentCommands.deleteDocument((
+            work: _work,
+            documentId: resourceId,
+          ), recursive: true);
         } else {
           // is_folder 标记可能过期（并发建子节点，或历史数据标记不准），此时
           // deleteDocument 会抛裸 Exception 冒泡成 runtime error。转成与上面
           // 同款的结构化错误，让模型拿到可执行的下一步。
           try {
-            await _contentService.documentsService.deleteDocument(resourceId);
+            await _documentCommands.deleteDocument((
+              work: _work,
+              documentId: resourceId,
+            ));
           } on Exception {
-            final children = await _contentService.documentsService.getChildren(
+            final children = await _documentQueries.getChildren(
+              _work,
               resourceId,
             );
             if (children.isEmpty) {

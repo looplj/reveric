@@ -1071,9 +1071,7 @@ mixin _AiToolManagerReadMixin
     final namePath = parsed.namePath;
     final field = parsed.field;
     if (namePath.isEmpty) {
-      final documents = await _contentService.documentsService.getChildren(
-        null,
-      );
+      final documents = await _documentQueries.getChildren(_work, null);
       final filteredDocs = documents.where((d) => d.type == documentType);
 
       return {
@@ -1090,8 +1088,11 @@ mixin _AiToolManagerReadMixin
       };
     }
 
-    final document = await _contentService.documentsService
-        .getDocumentByNamePath(type: documentType, namePath: namePath);
+    final document = await _documentQueries.findByNamePath(
+      _work,
+      type: documentType,
+      namePath: namePath,
+    );
     if (document == null) {
       final pathStr = namePath.join('/');
       return AiToolManager._structuredWriteError(
@@ -1112,9 +1113,7 @@ mixin _AiToolManagerReadMixin
         );
       }
 
-      final children = await _contentService.documentsService.getChildren(
-        document.id,
-      );
+      final children = await _documentQueries.getChildren(_work, document.id);
       final filteredChildren = children.where((d) => d.type == documentType);
 
       return {

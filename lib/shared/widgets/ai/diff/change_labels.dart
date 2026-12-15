@@ -97,7 +97,14 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
       case 'lore':
       case 'worldbuilding':
       case 'materials':
-        title = (await service.documentsService.getDocumentById(id))?.title;
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          documentQueriesProvider(work).future,
+        );
+        title = (await queries.getDocument((
+          work: work,
+          documentId: id,
+        )))?.title;
       case 'skills':
       case 'items':
       case 'factions':

@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/pages/entry_editor_page.dart';
+import 'package:reveric/mobile/pages/entry_editor_save.dart';
 import 'package:reveric/mobile/pages/novel_editor_page.dart';
 import 'package:reveric/mobile/widgets/editor_app_bar.dart';
 import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
@@ -120,7 +121,6 @@ void main() {
             _wrapEditor(
               MobileEntryEditorPage(
                 novelId: 'work',
-                databasePath: 'test',
                 section: section,
                 entryId: 'entry',
               ),
@@ -160,6 +160,78 @@ void main() {
       },
     );
   }
+
+  test('a remote rename survives in-flight and queued body saves', () async {
+    final first = Completer<void>();
+    final saves = <(EntryEditorValues, EntryEditorValues)>[];
+    final saver = EntryEditorSaveController(
+      initialValues: (title: '原名', content: '原文', category: '原分类'),
+      onSave: (previous, draft) async {
+        saves.add((previous, draft));
+        if (saves.length == 1) {
+          await first.future;
+        }
+      },
+    );
+    addTearDown(saver.dispose);
+    saver.update((title: '原名', content: '写入中', category: '原分类'));
+    final flush = saver.flush();
+    saver.update((title: '原名', content: '新草稿', category: '原分类'));
+    final merged = saver.acceptExternal((
+      title: '外部重命名',
+      content: '原文',
+      category: '新分类',
+    ));
+    expect(merged, (title: '外部重命名', content: '新草稿', category: '新分类'));
+    first.complete();
+    expect(await flush, isTrue);
+    expect(saves, hasLength(2));
+    expect(saves.last.$1, (title: '外部重命名', content: '写入中', category: '新分类'));
+    expect(saves.last.$2, merged);
+    expect(saver.isDirty, isFalse);
+  });
+
+  testWidgets(
+    'external document edits update untouched fields without replacing a draft',
+    (tester) async {
+      final rows = ValueNotifier((title: '原名', category: '原分类'));
+      addTearDown(rows.dispose);
+      final saved = <String>[];
+      await tester.pumpWidget(
+        _wrapEditor(
+          ValueListenableBuilder(
+            valueListenable: rows,
+            builder: (context, row, _) => MobileEntryEditorView(
+              sectionLabel: '素材',
+              initialTitle: row.title,
+              initialContent: '',
+              initialCategory: row.category,
+              titleHint: '标题',
+              contentHint: '正文',
+              categoryHint: '分类',
+              onSave: (baseline, draft) async {
+                saved.add(
+                  '${baseline.title}/${draft.title}/${baseline.category}/${draft.category}',
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '未保存标题');
+      rows.value = (title: '外部标题', category: '更新分类');
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('未保存标题'), findsWidgets);
+      expect(find.text('更新分类'), findsWidgets);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(saved, ['原名/未保存标题/更新分类/更新分类']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('scrolls instead of overflowing on compact heights', (
     tester,

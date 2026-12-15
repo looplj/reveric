@@ -88,6 +88,8 @@ import '../../models/agent_skill.dart';
 import '../../models/agent_skill_reference.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/type_converters.dart' show SubjectPhotoListConverter;
+import '../document_queries.dart';
+import '../document_commands.dart';
 import '../item_queries.dart';
 import '../item_commands.dart';
 import '../../models/optional.dart';
@@ -3659,6 +3661,14 @@ abstract class _AiToolManagerBase {
     }
   }
 
+  DocumentQueries get _documentQueries =>
+      LocalDocumentQueries(_contentService.forNovel(_work.workId));
+
+  DocumentCommands get _documentCommands => LocalDocumentCommands(
+    _contentService.forNovel(_work.workId),
+    workingOverlayService,
+  );
+
   ItemQueries get _itemQueries =>
       LocalItemQueries(_contentService.forNovel(_work.workId));
 
@@ -3667,7 +3677,7 @@ abstract class _AiToolManagerBase {
     workingOverlayService,
   );
 
-  ItemEditSource _itemEditSource(String toolName) => (
+  ItemEditSource _entryEditSource(String toolName) => (
     sessionId: _currentToolExecutionContext?.sourceSessionId ?? sourceSessionId,
     turnId: _currentToolExecutionContext?.sourceTurnId,
     toolName: _currentStagingToolName ?? toolName,

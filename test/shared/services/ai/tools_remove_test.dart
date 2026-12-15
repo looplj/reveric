@@ -395,10 +395,7 @@ void main() {
 
       expect(result['ok'], isFalse);
       expect(result['error_code'], 'failed_precondition');
-      expect(
-        await contentService.documentsService.getDocumentById(folderId),
-        isNotNull,
-      );
+      expect(await db.documentDao.getById(folderId), isNotNull);
     });
   });
 }

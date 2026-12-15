@@ -163,7 +163,8 @@ Future<Map<String, dynamic>?> _validateItemTitleAvailable({
 }
 
 Future<Map<String, dynamic>?> _validateDocumentTitleAvailable({
-  required NovelContentService contentService,
+  required DocumentQueries queries,
+  required WorkRef work,
   required String collection,
   required String documentType,
   required String title,
@@ -172,7 +173,8 @@ Future<Map<String, dynamic>?> _validateDocumentTitleAvailable({
   String? parentId,
   String? currentId,
 }) async {
-  final available = await contentService.documentsService.isTitleAvailable(
+  final available = await queries.isTitleAvailable(
+    work,
     type: documentType,
     title: title,
     parentId: parentId,
@@ -1162,7 +1164,7 @@ mixin _AiToolManagerWriteMixin
               )
             : const Optional.absent(),
         expectedPhotos: resolvedExisting.photos ?? const [],
-        agent: _itemEditSource('Write'),
+        agent: _entryEditSource('Write'),
       );
       for (final change in changes) {
         _reportWorkingChange(change);
@@ -1203,8 +1205,11 @@ mixin _AiToolManagerWriteMixin
     final documentType = parsed._resource!.schema.documentType!;
     final namePath = parsed.namePath;
     final field = parsed.field;
-    final existing = await _contentService.documentsService
-        .getDocumentByNamePath(type: documentType, namePath: namePath);
+    final existing = await _documentQueries.findByNamePath(
+      _work,
+      type: documentType,
+      namePath: namePath,
+    );
     if (existing == null) {
       return _createDocument(parsed, fields);
     }
@@ -1220,7 +1225,8 @@ mixin _AiToolManagerWriteMixin
     final nextTitle = fields['title'] as String?;
     if (nextTitle != null && nextTitle != existing.title) {
       final duplicateTitleError = await _validateDocumentTitleAvailable(
-        contentService: _contentService,
+        queries: _documentQueries,
+        work: _work,
         collection: collection,
         documentType: documentType,
         title: nextTitle,
@@ -1233,31 +1239,17 @@ mixin _AiToolManagerWriteMixin
         return duplicateTitleError;
       }
     }
-    // 名称仅用于首次定位；同次写入重命名后仍更新已经定位的文档 ID。
-    final current = {
-      'title': existing.title,
-      'content': existing.content,
-      'category': existing.category,
-    };
-    final changedFields = <String>[];
-    for (final name in parsed._resource.schema.writeFields) {
-      final value = fields[name] as String?;
-      if (value == null || (current[name] ?? '') == value) {
-        continue;
-      }
-      await _stageTextChange(
-        resourcePath: '$collection/${existing.id}/$name',
-        resourceType: collection,
-        resourceId: existing.id,
-        field: name,
-        oldText: current[name],
-        newText: value,
-        source: workingChangeSourceAi,
-        toolName: 'Write',
-        summary: 'AI updated $collection $name',
-      );
-      changedFields.add(name);
+    final changes = await _documentCommands.saveDocumentChanges(
+      (work: _work, documentId: existing.id),
+      title: Optional.ofNullable(fields['title'] as String?),
+      content: Optional.ofNullable(fields['content'] as String?),
+      category: Optional.ofNullable(fields['category'] as String?),
+      agent: _entryEditSource('Write'),
+    );
+    for (final change in changes) {
+      _reportWorkingChange(change);
     }
+    final changedFields = [for (final change in changes) change.field!];
     return {
       'path': parsed.displayPath,
       'updated': changedFields.isNotEmpty,
@@ -1277,8 +1269,11 @@ mixin _AiToolManagerWriteMixin
 
     if (namePath.length > 1) {
       final parentPath = namePath.sublist(0, namePath.length - 1);
-      final parent = await _contentService.documentsService
-          .getDocumentByNamePath(type: documentType, namePath: parentPath);
+      final parent = await _documentQueries.findByNamePath(
+        _work,
+        type: documentType,
+        namePath: parentPath,
+      );
       if (parent == null) {
         final pathStr = namePath.join('/');
         return AiToolManager._structuredWriteError(
@@ -1313,7 +1308,8 @@ mixin _AiToolManagerWriteMixin
     }
 
     final duplicateTitleError = await _validateDocumentTitleAvailable(
-      contentService: _contentService,
+      queries: _documentQueries,
+      work: _work,
       collection: collection,
       documentType: documentType,
       title: title,
@@ -1325,7 +1321,8 @@ mixin _AiToolManagerWriteMixin
       return duplicateTitleError;
     }
 
-    final newId = await _contentService.documentsService.createDocument(
+    final newId = await _documentCommands.createDocument(
+      _work,
       type: documentType,
       parentId: parentId,
       title: title,

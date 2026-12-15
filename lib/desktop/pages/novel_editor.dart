@@ -193,7 +193,6 @@ import '../../shared/services/ai/chat_session_controller.dart';
 import '../../shared/services/app_initialization.dart'
     show appStateKeyChatOnboardingShown;
 import '../../shared/services/novel_write.dart';
-import '../../shared/services/novel_content.dart' show NovelContentService;
 import '../../shared/services/chapter_save.dart';
 import '../../shared/services/working_overlay.dart';
 import '../../shared/theme/theme.dart';
@@ -353,7 +352,7 @@ class NovelEditorPage extends HookConsumerWidget {
     final characterEditorController = useMemoized(
       CharacterProfileEditorRegionController.new,
     );
-    final itemBaseline =
+    final entryBaseline =
         useRef<({String id, String title, String content, String category})?>(
           null,
         );
@@ -778,7 +777,10 @@ class NovelEditorPage extends HookConsumerWidget {
     final worldbuildingAsync = !secondaryReady
         ? const AsyncValue<List<Document>>.loading()
         : ref.watch(
-            documentsProvider(path: databasePath, type: documentTypeLore),
+            documentsProvider((
+              work: localWorkRef(novelId),
+              type: documentTypeLore,
+            )),
           );
     final outlinesAsync = !secondaryReady
         ? const AsyncValue<List<OutlineDraft>>.loading()
@@ -786,7 +788,10 @@ class NovelEditorPage extends HookConsumerWidget {
     final materialsAsync = !secondaryReady
         ? const AsyncValue<List<Document>>.loading()
         : ref.watch(
-            documentsProvider(path: databasePath, type: documentTypeMaterial),
+            documentsProvider((
+              work: localWorkRef(novelId),
+              type: documentTypeMaterial,
+            )),
           );
     final charactersAsync = !secondaryReady
         ? const AsyncValue<List<CharacterProfile>>.loading()
@@ -1767,14 +1772,17 @@ class NovelEditorPage extends HookConsumerWidget {
       }
 
       final untitledName = context.t(LocaleKeys.commonUntitled);
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
-      );
+      final work = localWorkRef(novelId);
       String? parentId;
-      if (selection.value.itemId != null && targetSectionOverride == null) {
-        final currentDoc = await service.documentsService.getDocumentById(
-          selection.value.itemId!,
-        );
+      final selectedId = selection.value.itemId;
+      if (selectedId != null &&
+          targetSectionOverride == null &&
+          _documentTypeForDuplicateTitleSection(targetSection) != null) {
+        final queries = await ref.read(documentQueriesProvider(work).future);
+        final currentDoc = await queries.getDocument((
+          work: work,
+          documentId: selectedId,
+        ));
         if (currentDoc != null && currentDoc.isFolder) {
           parentId = currentDoc.id;
         }
@@ -1899,17 +1907,20 @@ class NovelEditorPage extends HookConsumerWidget {
         return;
       }
 
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
-      );
+      final work = localWorkRef(novelId);
       String? createdId;
       NovelWorkspaceSection? createdSection;
 
       String? parentId;
-      if (selection.value.itemId != null && targetSectionOverride == null) {
-        final currentDoc = await service.documentsService.getDocumentById(
-          selection.value.itemId!,
-        );
+      final selectedId = selection.value.itemId;
+      if (selectedId != null &&
+          targetSectionOverride == null &&
+          _documentTypeForDuplicateTitleSection(targetSection) != null) {
+        final queries = await ref.read(documentQueriesProvider(work).future);
+        final currentDoc = await queries.getDocument((
+          work: work,
+          documentId: selectedId,
+        ));
         if (currentDoc != null && currentDoc.isFolder) {
           parentId = currentDoc.id;
         }
@@ -1919,7 +1930,11 @@ class NovelEditorPage extends HookConsumerWidget {
         case NovelWorkspaceSection.novel_description:
           return;
         case NovelWorkspaceSection.lore:
-          createdId = await service.documentsService.createFolder(
+          final commands = await ref.read(
+            documentCommandsProvider(work).future,
+          );
+          createdId = await commands.createFolder(
+            work,
             type: documentTypeLore,
             parentId: parentId,
             title: folderName,
@@ -1928,7 +1943,11 @@ class NovelEditorPage extends HookConsumerWidget {
         case NovelWorkspaceSection.outlines:
           return;
         case NovelWorkspaceSection.materials:
-          createdId = await service.documentsService.createFolder(
+          final commands = await ref.read(
+            documentCommandsProvider(work).future,
+          );
+          createdId = await commands.createFolder(
+            work,
             type: documentTypeMaterial,
             parentId: parentId,
             title: folderName,
@@ -2059,35 +2078,27 @@ class NovelEditorPage extends HookConsumerWidget {
       );
 
       try {
-        final service = ref.read(
-          workContentServiceProvider((path: path, novelId: novelId)),
+        final importer = await ref.read(
+          localDocumentImportProvider(localWorkRef(novelId)).future,
         );
         final importResult = switch (source) {
-          _DocumentImportSource.file =>
-            await service.documentsService.importFiles(
-              type: type,
-              filePaths: filePaths,
-              parentId: parentId,
-            ),
+          _DocumentImportSource.file => await importer.importFiles(
+            type: type,
+            filePaths: filePaths,
+            parentId: parentId,
+          ),
           _DocumentImportSource.directory => await (() async {
             final importDirectoryPath = directoryPath!;
             final dirName = _pathBaseName(importDirectoryPath);
             if (dirName.isEmpty) {
               return (imported: 0, skipped: 0);
             }
-            final existing = await service.documentsService.getDocumentByTitle(
+            final rootFolderId = await importer.ensureImportFolder(
               type: type,
               title: dirName,
               parentId: parentId,
             );
-            final rootFolderId = existing != null && existing.isFolder
-                ? existing.id
-                : await service.documentsService.createFolder(
-                    type: type,
-                    parentId: parentId,
-                    title: dirName,
-                  );
-            return service.documentsService.importDirectory(
+            return importer.importDirectory(
               type: type,
               directoryPath: importDirectoryPath,
               parentId: rootFolderId,
@@ -2096,7 +2107,6 @@ class NovelEditorPage extends HookConsumerWidget {
         };
 
         if (!context.mounted) return;
-        ref.invalidate(documentsProvider(path: path, type: type));
 
         final message = importResult.skipped > 0
             ? context.t(
@@ -2200,7 +2210,6 @@ class NovelEditorPage extends HookConsumerWidget {
     }
 
     Future<String?> duplicateTitleFieldError({
-      required NovelContentService service,
       required NovelWorkspaceSection section,
       required String title,
       String? parentId,
@@ -2208,7 +2217,8 @@ class NovelEditorPage extends HookConsumerWidget {
     }) async {
       return _duplicateTitleFieldError(
         context: context,
-        service: service,
+        ref: ref,
+        work: localWorkRef(novelId),
         section: section,
         title: title,
         parentId: parentId,
@@ -2222,7 +2232,7 @@ class NovelEditorPage extends HookConsumerWidget {
       );
     }
 
-    Future<bool> saveNewEntry(NovelContentService service) async {
+    Future<bool> saveNewEntry() async {
       final section = selection.value.section;
       late final String newId;
       switch (section) {
@@ -2240,7 +2250,6 @@ class NovelEditorPage extends HookConsumerWidget {
             return false;
           }
           final duplicateError = await duplicateTitleFieldError(
-            service: service,
             section: section,
             title: title,
           );
@@ -2278,7 +2287,6 @@ class NovelEditorPage extends HookConsumerWidget {
               : documentTypeMaterial;
           final parentId = createDraft.value?.parentId;
           final duplicateError = await duplicateTitleFieldError(
-            service: service,
             section: section,
             title: title,
             parentId: parentId,
@@ -2288,12 +2296,19 @@ class NovelEditorPage extends HookConsumerWidget {
             entryTitleFocusNode.requestFocus();
             return false;
           }
-          newId = await service.documentsService.createDocument(
+          final work = localWorkRef(novelId);
+          final content = entryContentController.text;
+          final category = entryCategoryController.text;
+          final commands = await ref.read(
+            documentCommandsProvider(work).future,
+          );
+          newId = await commands.createDocument(
+            work,
             type: docType,
             parentId: parentId,
             title: title,
-            content: entryContentController.text,
-            category: entryCategoryController.text,
+            content: content,
+            category: category,
           );
         case NovelWorkspaceSection.skills:
         case NovelWorkspaceSection.items:
@@ -2313,7 +2328,6 @@ class NovelEditorPage extends HookConsumerWidget {
             _ => '',
           };
           final duplicateError = await duplicateTitleFieldError(
-            service: service,
             section: section,
             title: title,
           );
@@ -2413,14 +2427,10 @@ class NovelEditorPage extends HookConsumerWidget {
         return;
       }
 
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
-      );
-
       if (selection.value.isCreating) {
         isSavingEntry.value = true;
         try {
-          final saved = await saveNewEntry(service);
+          final saved = await saveNewEntry();
           if (saved && showSuccess) {
             showSaveSuccess();
           }
@@ -2466,87 +2476,14 @@ class NovelEditorPage extends HookConsumerWidget {
             return;
           case NovelWorkspaceSection.lore:
           case NovelWorkspaceSection.materials:
-            final existing = await service.documentsService.getDocumentById(
-              entryId,
-            );
-            if (existing == null) return;
-            final changeIds = <String>[];
-            final nextTitle = entryTitleController.text.trim();
-            final nextContent = entryContentController.text;
-            final nextCategory = entryCategoryController.text;
-            final resourcePathBase = switch (selection.value.section) {
-              NovelWorkspaceSection.lore => '/lore/$entryId',
-              NovelWorkspaceSection.outlines => '/outlines/$entryId',
-              NovelWorkspaceSection.materials => '/materials/$entryId',
-              _ => '',
-            };
-            if (existing.title != nextTitle) {
-              final duplicateError = await duplicateTitleFieldError(
-                service: service,
-                section: selection.value.section,
-                title: nextTitle,
-                parentId: existing.parentId,
-                excludeId: entryId,
-              );
-              if (duplicateError != null) {
-                entryTitleFieldError.value = duplicateError;
-                entryTitleFocusNode.requestFocus();
-                return;
-              }
-              final change = await overlay.stageTextChange(
-                resourcePath: '$resourcePathBase/title',
-                resourceType: selection.value.section.aiResourceType,
-                resourceId: entryId,
-                field: 'title',
-                oldText: existing.title,
-                newText: nextTitle,
-                source: workingChangeSourceManual,
-                summary: 'Update entry title',
-              );
-              changeIds.add(change.id);
-            }
-            if (existing.content != nextContent) {
-              final change = await overlay.stageTextChange(
-                resourcePath: '$resourcePathBase/content',
-                resourceType: selection.value.section.aiResourceType,
-                resourceId: entryId,
-                field: 'content',
-                oldText: existing.content,
-                newText: nextContent,
-                source: workingChangeSourceManual,
-                summary: 'Update entry content',
-              );
-              changeIds.add(change.id);
-            }
-            if (existing.category != nextCategory) {
-              final change = await overlay.stageTextChange(
-                resourcePath: '$resourcePathBase/category',
-                resourceType: selection.value.section.aiResourceType,
-                resourceId: entryId,
-                field: 'category',
-                oldText: existing.category,
-                newText: nextCategory,
-                source: workingChangeSourceManual,
-                summary: 'Update entry category',
-              );
-              changeIds.add(change.id);
-            }
-            if (changeIds.isNotEmpty) {
-              await overlay.commitManualSave(
-                manualChangeIds: changeIds,
-                resourceScopes: [resourcePathBase],
-                manualMessage: 'history.commit_message.manual_entry_save',
-              );
-            }
-            if (showSuccess) {
-              showSaveSuccess();
-            }
-            return;
           case NovelWorkspaceSection.skills:
           case NovelWorkspaceSection.items:
           case NovelWorkspaceSection.factions:
           case NovelWorkspaceSection.creatures:
-            final baseline = itemBaseline.value;
+            final section = selection.value.section;
+            final isDocument =
+                _documentTypeForDuplicateTitleSection(section) != null;
+            final baseline = entryBaseline.value;
             if (baseline == null || baseline.id != entryId) {
               return;
             }
@@ -2558,9 +2495,23 @@ class NovelEditorPage extends HookConsumerWidget {
               category: entryCategoryController.text,
             );
             if (baseline.title != draft.title) {
+              String? parentId;
+              if (isDocument) {
+                final queries = await ref.read(
+                  documentQueriesProvider(work).future,
+                );
+                final current = await queries.getDocument((
+                  work: work,
+                  documentId: entryId,
+                ));
+                if (current == null) {
+                  throw StateError('document.unavailable');
+                }
+                parentId = current.parentId;
+              }
               final duplicateError = await duplicateTitleFieldError(
-                service: service,
-                section: selection.value.section,
+                section: section,
+                parentId: parentId,
                 title: draft.title,
                 excludeId: entryId,
               );
@@ -2571,20 +2522,35 @@ class NovelEditorPage extends HookConsumerWidget {
               }
             }
             if (baseline != draft) {
-              final commands = await ref.read(
-                itemCommandsProvider(work).future,
-              );
               Optional<String> changed(String old, String next) => old == next
                   ? const Optional.absent()
                   : Optional.present(next);
-              await commands.saveItemChanges(
-                (work: work, itemId: entryId),
-                title: changed(baseline.title, draft.title),
-                content: changed(baseline.content, draft.content),
-                category: changed(baseline.category, draft.category),
-              );
-              if (context.mounted && itemBaseline.value == baseline) {
-                itemBaseline.value = draft;
+              final title = changed(baseline.title, draft.title);
+              final content = changed(baseline.content, draft.content);
+              final category = changed(baseline.category, draft.category);
+              if (isDocument) {
+                final commands = await ref.read(
+                  documentCommandsProvider(work).future,
+                );
+                await commands.saveDocumentChanges(
+                  (work: work, documentId: entryId),
+                  title: title,
+                  content: content,
+                  category: category,
+                );
+              } else {
+                final commands = await ref.read(
+                  itemCommandsProvider(work).future,
+                );
+                await commands.saveItemChanges(
+                  (work: work, itemId: entryId),
+                  title: title,
+                  content: content,
+                  category: category,
+                );
+              }
+              if (context.mounted && entryBaseline.value == baseline) {
+                entryBaseline.value = draft;
               }
             }
             if (showSuccess) {
@@ -2611,7 +2577,6 @@ class NovelEditorPage extends HookConsumerWidget {
             );
             if (before.title != next.title) {
               final error = await duplicateTitleFieldError(
-                service: service,
                 section: NovelWorkspaceSection.foreshadowings,
                 title: next.title,
                 excludeId: entryId,
@@ -3527,9 +3492,7 @@ class NovelEditorPage extends HookConsumerWidget {
       }
       isSavingEntry.value = true;
       try {
-        return await saveNewEntry(
-          ref.read(workContentServiceProvider((path: path, novelId: novelId))),
-        );
+        return await saveNewEntry();
       } finally {
         isSavingEntry.value = false;
       }
@@ -3909,41 +3872,52 @@ class NovelEditorPage extends HookConsumerWidget {
           return controller.text;
         }
 
-        void syncEntryTextFields({
-          required String title,
-          required String content,
-          String category = '',
-        }) {
-          syncControllerText(
-            entryTitleController,
-            title,
-            focusNode: entryTitleFocusNode,
-            force: targetChanged,
-          );
-          syncControllerText(
-            entryContentController,
-            content,
-            focusNode: entryContentFocusNode,
-            force: targetChanged,
-          );
-          syncControllerText(
-            entryCategoryController,
-            category,
-            focusNode: entryCategoryFocusNode,
-            force: targetChanged,
+        void syncEntryTextFields(
+          String id,
+          String title,
+          String content,
+          String category,
+        ) {
+          // 外部快照只刷新未修改的字段，保留仍待保存的本地草稿。
+          final previous = entryBaseline.value;
+          entryBaseline.value = (
+            id: id,
+            title: syncField(
+              entryTitleController,
+              entryTitleFocusNode,
+              previous?.title,
+              title,
+            ),
+            content: syncField(
+              entryContentController,
+              entryContentFocusNode,
+              previous?.content,
+              content,
+            ),
+            category: syncField(
+              entryCategoryController,
+              entryCategoryFocusNode,
+              previous?.category,
+              category,
+            ),
           );
           didLoadWorkspaceTarget = true;
         }
 
-        if (section == NovelWorkspaceSection.lore) {
-          final item = worldbuildingAsync.asData?.value
+        if (section == NovelWorkspaceSection.lore ||
+            section == NovelWorkspaceSection.materials) {
+          final docs = section == NovelWorkspaceSection.lore
+              ? worldbuildingAsync
+              : materialsAsync;
+          final item = docs.asData?.value
               .where((entry) => entry.id == itemId)
               .firstOrNull;
           if (item != null) {
             syncEntryTextFields(
-              title: item.title,
-              content: item.content,
-              category: item.category,
+              item.id,
+              item.title,
+              item.content,
+              item.category,
             );
           }
         } else if (section == NovelWorkspaceSection.outlines) {
@@ -3958,17 +3932,6 @@ class NovelEditorPage extends HookConsumerWidget {
             }
             didLoadWorkspaceTarget = true;
           }
-        } else if (section == NovelWorkspaceSection.materials) {
-          final item = materialsAsync.asData?.value
-              .where((entry) => entry.id == itemId)
-              .firstOrNull;
-          if (item != null) {
-            syncEntryTextFields(
-              title: item.title,
-              content: item.content,
-              category: item.category,
-            );
-          }
         } else if (isCompendiumSection(section)) {
           final entries = switch (section) {
             NovelWorkspaceSection.skills => skillsAsync,
@@ -3980,30 +3943,12 @@ class NovelEditorPage extends HookConsumerWidget {
               .where((entry) => entry.id == itemId)
               .firstOrNull;
           if (item != null) {
-            // 外部快照只刷新未修改的字段，保留仍待保存的本地草稿。
-            final previous = itemBaseline.value;
-            itemBaseline.value = (
-              id: item.id,
-              title: syncField(
-                entryTitleController,
-                entryTitleFocusNode,
-                previous?.title,
-                item.title,
-              ),
-              content: syncField(
-                entryContentController,
-                entryContentFocusNode,
-                previous?.content,
-                item.content,
-              ),
-              category: syncField(
-                entryCategoryController,
-                entryCategoryFocusNode,
-                previous?.category,
-                item.category,
-              ),
+            syncEntryTextFields(
+              item.id,
+              item.title,
+              item.content,
+              item.category,
             );
-            didLoadWorkspaceTarget = true;
             itemPhotos.value =
                 item.photos?.map((photo) => photo.assetId).toList() ??
                 const <String>[];
@@ -5354,24 +5299,27 @@ class NovelEditorPage extends HookConsumerWidget {
                                     await createEntry(novel);
                                   },
                                   onDeleteDocument: (documentId) async {
-                                    final path = databasePath;
-
-                                    final service = ref.read(
-                                      workContentServiceProvider((
-                                        path: path,
-                                        novelId: novelId,
-                                      )),
+                                    final work = localWorkRef(novelId);
+                                    final target = (
+                                      work: work,
+                                      documentId: documentId,
                                     );
-                                    final doc = await service.documentsService
-                                        .getDocumentById(documentId);
-
-                                    if (doc != null && doc.isFolder) {
-                                      await service.documentsService
-                                          .deleteDocumentRecursive(documentId);
-                                    } else {
-                                      await service.documentsService
-                                          .deleteDocument(documentId);
+                                    final queries = await ref.read(
+                                      documentQueriesProvider(work).future,
+                                    );
+                                    final doc = await queries.getDocument(
+                                      target,
+                                    );
+                                    if (doc == null || !context.mounted) {
+                                      return;
                                     }
+                                    final commands = await ref.read(
+                                      documentCommandsProvider(work).future,
+                                    );
+                                    await commands.deleteDocument(
+                                      target,
+                                      recursive: doc.isFolder,
+                                    );
 
                                     if (!context.mounted) {
                                       return;
@@ -5384,29 +5332,25 @@ class NovelEditorPage extends HookConsumerWidget {
                                   },
                                   onRenameDocument:
                                       (documentId, newTitle, {category}) async {
-                                        final path = databasePath;
-
-                                        final service = ref.read(
-                                          workContentServiceProvider((
-                                            path: path,
-                                            novelId: novelId,
-                                          )),
-                                        );
-                                        final doc = await service
-                                            .documentsService
-                                            .getDocumentById(documentId);
-
-                                        if (doc == null) {
-                                          return;
-                                        }
+                                        final work = localWorkRef(novelId);
                                         try {
-                                          await service.documentsService
-                                              .updateDocument(
-                                                id: documentId,
-                                                title: newTitle,
-                                                content: doc.content,
-                                                category: category,
-                                              );
+                                          final commands = await ref.read(
+                                            documentCommandsProvider(
+                                              work,
+                                            ).future,
+                                          );
+                                          await commands.updateDocument(
+                                            (
+                                              work: work,
+                                              documentId: documentId,
+                                            ),
+                                            title: Optional.ofNullable(
+                                              newTitle,
+                                            ),
+                                            category: Optional.ofNullable(
+                                              category,
+                                            ),
+                                          );
                                         } on ArgumentError {
                                           rethrow;
                                         } catch (error, stackTrace) {
@@ -5417,23 +5361,6 @@ class NovelEditorPage extends HookConsumerWidget {
                                             stackTrace: stackTrace,
                                           );
                                           rethrow;
-                                        }
-                                        if (!context.mounted) {
-                                          return;
-                                        }
-                                        if (selection.value.itemId !=
-                                            documentId) {
-                                          return;
-                                        }
-                                        isSyncingControllerText.value = true;
-                                        try {
-                                          entryTitleController.text = newTitle;
-                                          if (category != null) {
-                                            entryCategoryController.text =
-                                                category;
-                                          }
-                                        } finally {
-                                          isSyncingControllerText.value = false;
                                         }
                                       },
                                   onDeleteItem: (section, itemId) async {

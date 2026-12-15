@@ -44,6 +44,70 @@ class DocumentDao extends DatabaseAccessor<NovelContentDatabase>
         .watch();
   }
 
+  Future<Document?> getDocumentByTitle({
+    required String type,
+    required String title,
+    String? parentId,
+  }) {
+    return (select(documents)..where((table) {
+          final parentCondition = parentId == null
+              ? table.parentId.isNull()
+              : table.parentId.equals(parentId);
+          return table.type.equals(type) &
+              table.title.equals(title) &
+              parentCondition &
+              table.deletedAt.equals(notDeletedSentinel);
+        }))
+        .getSingleOrNull();
+  }
+
+  Future<Document?> getDocumentByNamePath({
+    required String type,
+    required List<String> namePath,
+  }) => transaction(() async {
+    Document? current;
+    for (final name in namePath) {
+      current = await getDocumentByTitle(
+        type: type,
+        title: name,
+        parentId: current?.id,
+      );
+      if (current == null) {
+        return null;
+      }
+    }
+    return current;
+  });
+
+  Future<bool> isTitleAvailable({
+    required String type,
+    required String title,
+    String? parentId,
+    String? excludeId,
+  }) async {
+    if (title.isEmpty) {
+      return true;
+    }
+    final existing = await getDocumentByTitle(
+      type: type,
+      title: title,
+      parentId: parentId,
+    );
+    return existing == null || existing.id == excludeId;
+  }
+
+  Future<List<Document>> getChildren(String? parentId) {
+    return (select(documents)
+          ..where(
+            (table) => parentId == null
+                ? table.parentId.isNull()
+                : table.parentId.equals(parentId),
+          )
+          ..where((table) => table.deletedAt.equals(notDeletedSentinel))
+          ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
+        .get();
+  }
+
   Future<void> upsert(Document document) async {
     await into(documents).insertOnConflictUpdate(document);
   }

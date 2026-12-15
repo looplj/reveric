@@ -248,7 +248,7 @@ class NovelExportService {
       locations = await _contentService.locationsService.getLocations();
     }
     if (options.includes(NovelExportScope.settings)) {
-      loreDocuments = await _contentService.documentsService.getDocumentsByType(
+      loreDocuments = await _contentService.getDocumentsByType(
         documentTypeLore,
       );
       final itemGroups = await Future.wait<List<Item>>([
@@ -262,9 +262,7 @@ class NovelExportService {
     }
 
     final materials = options.includes(NovelExportScope.materials)
-        ? await _contentService.documentsService.getDocumentsByType(
-            documentTypeMaterial,
-          )
+        ? await _contentService.getDocumentsByType(documentTypeMaterial)
         : const <Document>[];
 
     return _NovelExportContent(

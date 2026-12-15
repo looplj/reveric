@@ -2925,7 +2925,6 @@ Future<void> _openWorkspaceResource(
       }
       page = MobileEntryEditorPage(
         novelId: novelId,
-        databasePath: databasePath,
         section: section,
         entryId: id,
       );

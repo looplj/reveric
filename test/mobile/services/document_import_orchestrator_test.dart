@@ -49,7 +49,7 @@ void main() {
       selection: MobileDocumentImportSelection.files([file.path]),
     );
 
-    final children = await service.getChildren(parentId);
+    final children = await db.documentDao.getChildren(parentId);
     expect(result.imported, 1);
     expect(result.skipped, 0);
     expect(children.single.title, '设定');
@@ -86,18 +86,18 @@ void main() {
       ),
     );
 
-    final parentChildren = await service.getChildren(parentId);
+    final parentChildren = await db.documentDao.getChildren(parentId);
     expect(result.imported, 1);
     expect(parentChildren.single.title, '导入包');
     expect(parentChildren.single.isFolder, isTrue);
 
-    final importedChildren = await service.getChildren(
+    final importedChildren = await db.documentDao.getChildren(
       parentChildren.single.id,
     );
     expect(importedChildren.single.title, '地理');
     expect(importedChildren.single.isFolder, isTrue);
 
-    final nestedChildren = await service.getChildren(
+    final nestedChildren = await db.documentDao.getChildren(
       importedChildren.single.id,
     );
     expect(nestedChildren.single.title, '都城');
@@ -132,10 +132,10 @@ void main() {
         ),
       );
 
-      final roots = await service.getChildren(null);
+      final roots = await db.documentDao.getChildren(null);
       expect(roots.where((document) => document.isFolder), hasLength(1));
       expect(roots.singleWhere((document) => document.isFolder).id, existingId);
-      final children = await service.getChildren(existingId);
+      final children = await db.documentDao.getChildren(existingId);
       expect(children.single.title, '补充');
     },
   );

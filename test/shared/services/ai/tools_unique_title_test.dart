@@ -145,8 +145,7 @@ void main() {
         );
 
         expect(created['created'], isTrue);
-        final documents = await contentService.documentsService
-            .getDocumentsInPath(type: 'lore', namePath: const []);
+        final documents = await db.documentDao.getByType('lore');
         expect(documents.map((document) => document.title), {'', '魔法系统'});
       },
     );

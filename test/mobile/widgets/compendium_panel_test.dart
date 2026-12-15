@@ -113,7 +113,6 @@ Widget _wrap() {
             child: Scaffold(
               body: MobileCompendiumPanel(
                 novelId: 'work',
-                databasePath: 'test',
                 onCreate: (MobileEditorSection section) {},
               ),
             ),

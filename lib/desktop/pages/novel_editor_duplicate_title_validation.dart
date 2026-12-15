@@ -108,7 +108,8 @@ String? _aiPathStructuralCharFieldError(
 
 Future<String?> _duplicateTitleFieldError({
   required BuildContext context,
-  required NovelContentService service,
+  required WidgetRef ref,
+  required WorkRef work,
   required NovelWorkspaceSection section,
   required String title,
   required List<Item> skillEntries,
@@ -142,7 +143,9 @@ Future<String?> _duplicateTitleFieldError({
       title: title,
       location: location,
     );
-    final available = await service.documentsService.isTitleAvailable(
+    final queries = await ref.read(documentQueriesProvider(work).future);
+    final available = await queries.isTitleAvailable(
+      work,
       type: docType,
       title: title,
       parentId: parentId,

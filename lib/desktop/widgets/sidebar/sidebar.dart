@@ -209,7 +209,7 @@ class LeftSidebar extends ConsumerStatefulWidget {
   final Future<void> Function(String documentId)? onDeleteDocument;
   final Future<void> Function(
     String documentId,
-    String newTitle, {
+    String? newTitle, {
     String? category,
   })?
   onRenameDocument;

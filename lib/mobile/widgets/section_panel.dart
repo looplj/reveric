@@ -43,14 +43,12 @@ class _Entry {
 class MobileSectionPanel extends ConsumerWidget {
   const MobileSectionPanel({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.section,
     required this.onCreate,
     this.onRegisterDocumentCreate,
   });
 
-  final String databasePath;
   final String novelId;
   final MobileEditorSection section;
 
@@ -64,8 +62,8 @@ class MobileSectionPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (section.isDocument) {
       return MobileDocumentFolderBrowser(
+        key: ValueKey((localWorkRef(novelId), section)),
         novelId: novelId,
-        databasePath: databasePath,
         section: section,
         onRegisterCreate: onRegisterDocumentCreate,
       );
@@ -90,7 +88,6 @@ class MobileSectionPanel extends ConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileEntryEditorPage(
             novelId: novelId,
-            databasePath: databasePath,
             section: section,
             entryId: entry.id,
           ),

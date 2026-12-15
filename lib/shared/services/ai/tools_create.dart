@@ -525,7 +525,8 @@ mixin _AiToolManagerCreateMixin
       targetPath,
     );
     final duplicateTitleError = await _validateDocumentTitleAvailable(
-      contentService: _contentService,
+      queries: _documentQueries,
+      work: _work,
       collection: collection,
       documentType: documentType,
       title: targetTitle,
@@ -539,7 +540,8 @@ mixin _AiToolManagerCreateMixin
 
     if (createFolder) {
       try {
-        final newId = await _contentService.documentsService.createFolder(
+        final newId = await _documentCommands.createFolder(
+          _work,
           type: documentType,
           parentId: parentResult.parentId,
           title: targetTitle,
@@ -570,7 +572,8 @@ mixin _AiToolManagerCreateMixin
     final content = fields['content'] as String? ?? '';
     final category = fields['category'] as String? ?? '';
     try {
-      final newId = await _contentService.documentsService.createDocument(
+      final newId = await _documentCommands.createDocument(
+        _work,
         type: documentType,
         parentId: parentResult.parentId,
         title: targetTitle,
@@ -625,8 +628,11 @@ mixin _AiToolManagerCreateMixin
     final createdFolders = <String>[];
     for (final segment in parentPath) {
       currentPath.add(segment);
-      final existing = await _contentService.documentsService
-          .getDocumentByNamePath(type: documentType, namePath: currentPath);
+      final existing = await _documentQueries.findByNamePath(
+        _work,
+        type: documentType,
+        namePath: currentPath,
+      );
       if (existing != null) {
         if (!existing.isFolder) {
           final pathStr = currentPath.join('/');
@@ -644,7 +650,8 @@ mixin _AiToolManagerCreateMixin
       }
 
       try {
-        parentId = await _contentService.documentsService.createFolder(
+        parentId = await _documentCommands.createFolder(
+          _work,
           type: documentType,
           parentId: parentId,
           title: segment,

@@ -1524,11 +1524,10 @@ void main() {
       expect(result.containsKey('working_change_id'), isFalse);
       expect(result['ignored_fields'], isNull);
 
-      final document = await contentService.documentsService
-          .getDocumentByNamePath(
-            type: documentTypeLore,
-            namePath: const ['魔法系统'],
-          );
+      final document = await db.documentDao.getDocumentByNamePath(
+        type: documentTypeLore,
+        namePath: const ['魔法系统'],
+      );
       expect(document, isNotNull);
       expect(document!.isFolder, isFalse);
       expect(document.content, '元素规则');
@@ -1578,21 +1577,18 @@ void main() {
           'materials/设定资料/地理',
         ]);
 
-        final rootFolder = await contentService.documentsService
-            .getDocumentByNamePath(
-              type: documentTypeMaterial,
-              namePath: const ['设定资料'],
-            );
-        final childFolder = await contentService.documentsService
-            .getDocumentByNamePath(
-              type: documentTypeMaterial,
-              namePath: const ['设定资料', '地理'],
-            );
-        final document = await contentService.documentsService
-            .getDocumentByNamePath(
-              type: documentTypeMaterial,
-              namePath: const ['设定资料', '地理', '群岛'],
-            );
+        final rootFolder = await db.documentDao.getDocumentByNamePath(
+          type: documentTypeMaterial,
+          namePath: const ['设定资料'],
+        );
+        final childFolder = await db.documentDao.getDocumentByNamePath(
+          type: documentTypeMaterial,
+          namePath: const ['设定资料', '地理'],
+        );
+        final document = await db.documentDao.getDocumentByNamePath(
+          type: documentTypeMaterial,
+          namePath: const ['设定资料', '地理', '群岛'],
+        );
         expect(rootFolder!.isFolder, isTrue);
         expect(childFolder!.isFolder, isTrue);
         expect(document!.isFolder, isFalse);
@@ -1616,11 +1612,10 @@ void main() {
         expect(result.containsKey('working_change_id'), isFalse);
         expect(result['path'], 'materials/资料库/地理');
 
-        final folder = await contentService.documentsService
-            .getDocumentByNamePath(
-              type: documentTypeMaterial,
-              namePath: const ['资料库', '地理'],
-            );
+        final folder = await db.documentDao.getDocumentByNamePath(
+          type: documentTypeMaterial,
+          namePath: const ['资料库', '地理'],
+        );
         expect(folder, isNotNull);
         expect(folder!.isFolder, isTrue);
 

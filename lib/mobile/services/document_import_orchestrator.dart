@@ -141,18 +141,11 @@ class MobileDocumentImportOrchestrator {
       return const MobileDocumentImportResult(imported: 0, skipped: 0);
     }
 
-    final existing = await documentsService.getDocumentByTitle(
+    final rootFolderId = await documentsService.ensureImportFolder(
       type: type,
       title: dirName,
       parentId: parentId,
     );
-    final rootFolderId = existing != null && existing.isFolder
-        ? existing.id
-        : await documentsService.createFolder(
-            type: type,
-            parentId: parentId,
-            title: dirName,
-          );
     final result = await documentsService.importDirectory(
       type: type,
       directoryPath: directoryPath,

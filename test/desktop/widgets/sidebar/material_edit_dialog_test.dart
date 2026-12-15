@@ -102,7 +102,17 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(saved, hasLength(1));
+    await _openEditor(tester);
+    await tester.enterText(fields.last, 'Category only');
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(saved.last, 'material-1/null/Category only');
+    await _openEditor(tester);
+    await tester.enterText(fields.first, 'Title only');
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(saved.last, 'material-1/Title only/null');
+    expect(saved, hasLength(3));
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -121,7 +131,7 @@ Widget _wrapSidebar({
   required AppDatabase database,
   required WorkspaceSelection selection,
   required VoidCallback onCollapse,
-  required Future<void> Function(String, String, {String? category}) onRename,
+  required Future<void> Function(String, String?, {String? category}) onRename,
 }) {
   return EasyLocalization(
     supportedLocales: const [Locale('en')],

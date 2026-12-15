@@ -527,6 +527,68 @@ class WorkingOverlayService {
     return active;
   }
 
+  /// 目录名称用于定位，变更历史始终绑定首次定位的文档 ID。
+  Future<List<WorkingChange>> saveDocumentChanges(
+    String id, {
+    Optional<String> title = const Optional.absent(),
+    Optional<String> content = const Optional.absent(),
+    Optional<String> category = const Optional.absent(),
+    ({String? sessionId, String? turnId, String toolName})? agent,
+    String? expectedText,
+  }) => _writeWorkingChanges('documents id=$id', () async {
+    final doc = await _contentDatabase.documentDao.getById(id);
+    if (doc == null || doc.isFolder) {
+      throw StateError('document.unavailable');
+    }
+    final collection = switch (doc.type) {
+      documentTypeLore => 'lore',
+      documentTypeMaterial => 'materials',
+      _ => throw StateError('document.invalid_type'),
+    };
+    final path = "${agent == null ? '/' : ''}$collection/$id";
+    final staged = <WorkingChange>[];
+    for (final (field, previous, input) in [
+      ('title', doc.title, title),
+      ('content', doc.content, content),
+      ('category', doc.category, category),
+    ]) {
+      if (input is! Present<String> ||
+          (previous == input.value && expectedText == null)) {
+        continue;
+      }
+      staged.add(
+        await stageTextChange(
+          resourcePath: '$path/$field',
+          resourceType: collection,
+          resourceId: id,
+          field: field,
+          oldText: previous,
+          newText: input.value,
+          expectedCurrentText: expectedText,
+          source: agent == null
+              ? workingChangeSourceManual
+              : workingChangeSourceAi,
+          sourceSessionId: agent?.sessionId,
+          sourceTurnId: agent?.turnId,
+          toolName: agent?.toolName,
+          summary: agent == null
+              ? 'Update entry $field'
+              : agent.toolName == 'Edit'
+              ? 'AI edited $collection $field'
+              : 'AI updated $collection $field',
+        ),
+      );
+    }
+    if (agent == null && staged.isNotEmpty) {
+      await commitManualSave(
+        manualChangeIds: [for (final change in staged) change.id],
+        resourceScopes: [path],
+        manualMessage: 'history.commit_message.manual_entry_save',
+      );
+    }
+    return staged;
+  });
+
   /// 在同一内容库事务里读取图鉴条目、计算变更并保存审阅记录。
   Future<List<WorkingChange>> saveItemChanges(
     String id, {
@@ -821,6 +883,8 @@ class WorkingOverlayService {
       final root = await _contentDatabase.screenplayDao.getRoot();
       currentText = root?.id == id ? jsonEncode(root?.styleId) : null;
     } else if (patch.resourceType == 'outlines' ||
+        patch.resourceType == 'lore' ||
+        patch.resourceType == 'materials' ||
         (patch.resourceType == 'items' && patch.field == 'photos')) {
       currentText = await _readResourceFieldText(
         resourceType: patch.resourceType,
@@ -1623,27 +1687,30 @@ class WorkingOverlayService {
       case 'materials':
         final id = row.resourceId;
         if (id == null || row.field == null) return false;
-        final existing = await _contentService.documentsService.getDocumentById(
-          id,
-        );
+        final existing = await _contentDatabase.documentDao.getById(id);
         if (existing == null) return false;
         if (!restoreHistory && row.field == 'title') {
-          final available = await _contentService.documentsService
-              .isTitleAvailable(
-                type: existing.type,
-                title: value,
-                parentId: existing.parentId,
-                excludeId: id,
-              );
+          final available = await _contentDatabase.documentDao.isTitleAvailable(
+            type: existing.type,
+            title: value,
+            parentId: existing.parentId,
+            excludeId: id,
+          );
           if (!available) {
             return false;
           }
         }
         await _contentService.documentsService.updateDocument(
           id: id,
-          title: row.field == 'title' ? value : existing.title,
-          content: row.field == 'content' ? value : existing.content,
-          category: row.field == 'category' ? value : existing.category,
+          title: row.field == 'title'
+              ? Optional.present(value)
+              : const Optional.absent(),
+          content: row.field == 'content'
+              ? Optional.present(value)
+              : const Optional.absent(),
+          category: row.field == 'category'
+              ? Optional.present(value)
+              : const Optional.absent(),
         );
         return true;
       default:
@@ -2793,9 +2860,7 @@ class WorkingOverlayService {
       case 'lore':
       case 'worldbuilding':
       case 'materials':
-        final document = await _contentService.documentsService.getDocumentById(
-          id,
-        );
+        final document = await _contentDatabase.documentDao.getById(id);
         if (document == null) {
           return null;
         }
@@ -2865,8 +2930,9 @@ class WorkingOverlayService {
         await _contentDatabase.foreshadowingDao.getById(id) != null,
       'outlines' =>
         await _contentService.outlineReader.getByDocumentId(id) != null,
-      'lore' || 'worldbuilding' || 'materials' =>
-        await _contentService.documentsService.getDocumentById(id) != null,
+      'lore' ||
+      'worldbuilding' ||
+      'materials' => await _contentDatabase.documentDao.getById(id) != null,
       'relations' =>
         await _contentService.entityRelationsService.getRelationById(id) !=
             null,
@@ -2903,9 +2969,7 @@ class WorkingOverlayService {
       case 'lore':
       case 'worldbuilding':
       case 'materials':
-        final document = await _contentService.documentsService.getDocumentById(
-          id,
-        );
+        final document = await _contentDatabase.documentDao.getById(id);
         // 目录可能已收纳后续内容，回滚只撤销文档本身，保留目录。
         if (document == null || document.isFolder) return;
         await _contentService.documentsService.deleteDocument(id);

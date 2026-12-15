@@ -170,11 +170,11 @@ void main() {
         parentId: loser,
       );
       await service.rollbackChange(change.id);
-      expect((await documents.getDocumentById(winner))!.isFolder, isFalse);
-      expect((await documents.getDocumentById(winner))!.content, 'historical');
-      expect((await documents.getDocumentById(child))!.parentId, isNull);
+      expect((await db.documentDao.getById(winner))!.isFolder, isFalse);
+      expect((await db.documentDao.getById(winner))!.content, 'historical');
+      expect((await db.documentDao.getById(child))!.parentId, isNull);
       expect(
-        (await documents.getChildren(null)).map((row) => row.id),
+        (await db.documentDao.getChildren(null)).map((row) => row.id),
         containsAll([winner, child]),
       );
     },
@@ -331,27 +331,24 @@ void main() {
         RollbackChangeResult.rolledBack,
       );
       expect(
-        (await documents.getDocumentByNamePath(
+        (await db.documentDao.getDocumentByNamePath(
           type: 'lore',
           namePath: ['Old'],
         ))!.id,
         winner,
       );
       expect(
-        (await documents.getDocumentByNamePath(
+        (await db.documentDao.getDocumentByNamePath(
           type: 'lore',
           namePath: ['Old', 'Shared', 'Leaf'],
         ))!.id,
         grandchild,
       );
-      expect(
-        (await documents.getDocumentById(grandchild))!.content,
-        'preserve',
-      );
-      expect((await documents.getDocumentById(sibling))!.parentId, winner);
-      expect((await documents.getDocumentById(child))!.parentId, winner);
-      expect(await documents.getDocumentById(loser), isNull);
-      expect(await documents.getDocumentById(duplicateChild), isNull);
+      expect((await db.documentDao.getById(grandchild))!.content, 'preserve');
+      expect((await db.documentDao.getById(sibling))!.parentId, winner);
+      expect((await db.documentDao.getById(child))!.parentId, winner);
+      expect(await db.documentDao.getById(loser), isNull);
+      expect(await db.documentDao.getById(duplicateChild), isNull);
       final tombstone = await db
           .customSelect(
             'SELECT deleted_at FROM documents WHERE id = ?',
@@ -388,19 +385,18 @@ void main() {
       content: 'occupied',
     );
     await service.rollbackChange(change.id);
-    final current = await documents.getDocumentByNamePath(
+    final current = await db.documentDao.getDocumentByNamePath(
       type: 'lore',
       namePath: ['Old'],
     );
     expect(current!.id, winner);
     expect(current.content, 'history');
-    expect(await documents.getDocumentById(loser), isNull);
+    expect(await db.documentDao.getById(loser), isNull);
     await documents.updateDocument(
       id: winner,
-      title: 'Old',
-      content: 'normal edit',
+      content: const Optional.present('normal edit'),
     );
-    expect((await documents.getDocumentById(winner))!.content, 'normal edit');
+    expect((await db.documentDao.getById(winner))!.content, 'normal edit');
   });
 
   test('rollback repairs a parent cycle instead of persisting it', () async {
@@ -622,9 +618,9 @@ void main() {
       final result = await service.rollbackTurns(turnIds: ['u1']);
       expect(result.rolledBack, 2);
       expect(result.skippedPaths, isEmpty);
-      expect(await documents.getDocumentById(created), isNull);
-      expect(await documents.getDocumentById(folder), isNotNull);
-      expect((await documents.getDocumentById(manual))!.parentId, folder);
+      expect(await db.documentDao.getById(created), isNull);
+      expect(await db.documentDao.getById(folder), isNotNull);
+      expect((await db.documentDao.getById(manual))!.parentId, folder);
       for (final change in changes) {
         expect(
           (await service.getWorkingChangeById(change.id))!.status,

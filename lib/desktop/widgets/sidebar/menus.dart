@@ -110,11 +110,17 @@ extension _LeftSidebarMenus on _LeftSidebarState {
                 return;
               }
               try {
-                await widget.onRenameDocument!(
-                  document.id,
-                  newTitle,
-                  category: isMaterial ? categoryController.text : null,
-                );
+                final category =
+                    isMaterial && categoryController.text != document.category
+                    ? categoryController.text
+                    : null;
+                if (newTitle != document.title || category != null) {
+                  await widget.onRenameDocument!(
+                    document.id,
+                    newTitle == document.title ? null : newTitle,
+                    category: category,
+                  );
+                }
                 if (dialogContext.mounted) {
                   Navigator.of(dialogContext).pop();
                 }

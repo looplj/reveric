@@ -618,7 +618,10 @@ class _EditorBody extends HookConsumerWidget {
       final defaultTitle = context.t(section.newLabelKey);
       final String id;
       if (section.isDocument) {
-        id = await service.documentsService.createDocument(
+        final work = localWorkRef(novel.id);
+        final commands = await ref.read(documentCommandsProvider(work).future);
+        id = await commands.createDocument(
+          work,
           type: section.typeValue,
           defaultTitle: defaultTitle,
         );
@@ -638,7 +641,6 @@ class _EditorBody extends HookConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileEntryEditorPage(
             novelId: novel.id,
-            databasePath: databasePath,
             section: section,
             entryId: id,
           ),
@@ -816,7 +818,6 @@ class _EditorBody extends HookConsumerWidget {
       if (simpleSection != null) {
         return MobileSectionPanel(
           novelId: novel.id,
-          databasePath: databasePath,
           section: simpleSection,
           onCreate: sectionOnCreate,
           onRegisterDocumentCreate: simpleSection.isDocument
@@ -833,7 +834,6 @@ class _EditorBody extends HookConsumerWidget {
       return switch (index) {
         _sectionCompendium => MobileCompendiumPanel(
           novelId: novel.id,
-          databasePath: databasePath,
           onCreate: createSimpleEntry,
         ),
         _sectionOverview => MobileOverviewPanel(
