@@ -17,6 +17,7 @@ import '../database/novel_content_daos/working_change_dao.dart';
 import '../database/type_converters.dart';
 import '../models/optional.dart';
 import '../models/outline.dart';
+import '../models/outline_edit.dart';
 import '../models/foreshadowing_edit.dart';
 import '../models/screenplay_element.dart';
 import '../models/screenplay_element_render.dart';
@@ -819,7 +820,8 @@ class WorkingOverlayService {
         id != null) {
       final root = await _contentDatabase.screenplayDao.getRoot();
       currentText = root?.id == id ? jsonEncode(root?.styleId) : null;
-    } else if (patch.resourceType == 'items' && patch.field == 'photos') {
+    } else if (patch.resourceType == 'outlines' ||
+        (patch.resourceType == 'items' && patch.field == 'photos')) {
       currentText = await _readResourceFieldText(
         resourceType: patch.resourceType,
         resourceId: id,
@@ -1572,90 +1574,49 @@ class WorkingOverlayService {
       case 'outlines':
         final id = row.resourceId;
         if (id == null || row.field == null) return false;
-        final existing = await _contentService.outlineService.getByDocumentId(
+        final existing = await _contentService.outlineReader.getByDocumentId(
           id,
         );
         if (existing == null) return false;
+        final OutlineEdit edit;
         switch (row.field) {
           case 'title':
-            if (restoreHistory) {
-              await _contentService.outlineService.restoreOutline(
-                existing.copyWith(title: value),
-              );
-            } else {
-              await _contentService.outlineService.saveOutline(
-                existing.copyWith(title: value),
-              );
-            }
-            return true;
+            edit = OutlineEdit(title: Optional.present(value));
           case 'content':
-            if (restoreHistory) {
-              await _contentService.outlineService.restoreOutline(
-                existing.copyWith(content: value),
-              );
-            } else {
-              await _contentService.outlineService.saveOutline(
-                existing.copyWith(content: value),
-              );
-            }
-            return true;
+            edit = OutlineEdit(content: Optional.present(value));
           case 'status':
             if (!restoreHistory && !outlineStatuses.contains(value)) {
               return false;
             }
-            if (restoreHistory) {
-              await _contentService.outlineService.restoreOutline(
-                existing.copyWith(status: value),
-              );
-            } else {
-              await _contentService.outlineService.saveOutline(
-                existing.copyWith(status: value),
-              );
-            }
-            return true;
+            edit = OutlineEdit(status: Optional.present(value));
           case 'start_chapter_num':
-            final startChapterNum = int.tryParse(value);
-            if (startChapterNum == null ||
-                (!restoreHistory && startChapterNum < 1)) {
+            final start = int.tryParse(value);
+            if (start == null || (!restoreHistory && start < 1)) {
               return false;
             }
-            if (restoreHistory) {
-              await _contentService.outlineService.restoreOutline(
-                existing.copyWith(startChapterNum: startChapterNum),
-              );
-            } else {
-              await _contentService.outlineService.saveOutline(
-                existing.copyWith(startChapterNum: startChapterNum),
-              );
-            }
-            return true;
+            edit = OutlineEdit(startChapterNum: Optional.present(start));
           case 'beats':
-            final decodedBeats = decodeTimelineJson(value);
-            final draft = existing.copyWith(beats: decodedBeats);
+            final beats = decodeTimelineJson(value);
             if (restoreHistory &&
-                outlineBeatsHaveSameContent(existing.beats, draft.beats)) {
+                outlineBeatsHaveSameContent(existing.beats, beats)) {
               return true;
             }
-            if (restoreHistory) {
-              await _contentService.outlineService.restoreOutline(draft);
-            } else {
-              await _contentService.outlineService.saveOutline(draft);
-            }
-            // New draft IDs may have collided. Keep review/rollback snapshots
-            // on the same final identities as the rows just written.
-            if (!restoreHistory) {
-              await (_contentDatabase.update(
-                _contentDatabase.workingChanges,
-              )..where((table) => table.id.equals(row.id))).write(
-                WorkingChangesCompanion(
-                  newText: Value(draft.encodeTimelineJson()),
-                ),
-              );
-            }
-            return true;
+            edit = OutlineEdit(beats: Optional.present(beats));
           default:
             return false;
         }
+        final saved = restoreHistory
+            ? await _contentService.outlineService.restoreFields(id, edit)
+            : await _contentService.outlineService.updateOutline(id, edit);
+        if (row.field == 'beats' && !restoreHistory) {
+          // 碰撞时实际分配的节拍 ID 必须同步进入审阅和回滚快照。
+          await (_contentDatabase.update(
+            _contentDatabase.workingChanges,
+          )..where((table) => table.id.equals(row.id))).write(
+            WorkingChangesCompanion(newText: Value(saved.encodeTimelineJson())),
+          );
+        }
+        return true;
       // 'worldbuilding' 是 /lore 改名前留下的存量 working change。
       case 'lore':
       case 'worldbuilding':
@@ -2817,9 +2778,7 @@ class WorkingOverlayService {
           _ => null,
         };
       case 'outlines':
-        final outline = await _contentService.outlineService.getByDocumentId(
-          id,
-        );
+        final outline = await _contentService.outlineReader.getByDocumentId(id);
         if (outline == null) {
           return null;
         }
@@ -2882,10 +2841,7 @@ class WorkingOverlayService {
       return false;
     }
     if (resourceType == 'outlines' && field == 'beats') {
-      final existing = await _contentDatabase.outlineDao.getBeatRows(
-        resourceId,
-      );
-      final ids = existing.map((row) => row.id).toSet();
+      final ids = await _contentService.outlineReader.allBeatIds(resourceId);
       return decodeTimelineJson(
         text,
       ).every((beat) => beat.isNew || ids.contains(beat.id));
@@ -2908,7 +2864,7 @@ class WorkingOverlayService {
       'foreshadowing' =>
         await _contentDatabase.foreshadowingDao.getById(id) != null,
       'outlines' =>
-        await _contentService.outlineService.getByDocumentId(id) != null,
+        await _contentService.outlineReader.getByDocumentId(id) != null,
       'lore' || 'worldbuilding' || 'materials' =>
         await _contentService.documentsService.getDocumentById(id) != null,
       'relations' =>

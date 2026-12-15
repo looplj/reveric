@@ -178,6 +178,8 @@ class NovelContentService {
     idBuilder: _buildEntityId,
   );
 
+  late final outlineReader = OutlineReader(_database);
+
   late final OutlineService outlineService = OutlineService(
     _database,
     idBuilder: _buildEntityId,

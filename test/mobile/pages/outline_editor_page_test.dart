@@ -21,9 +21,13 @@ import 'package:reveric/mobile/pages/outline_editor_page.dart';
 import 'package:reveric/mobile/pages/outline_beat_editor_page.dart';
 import 'package:reveric/mobile/widgets/segmented_tabs.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
+import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/outline.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -38,6 +42,7 @@ import '../../helpers/outline_fixture.dart';
 const _path = 'mobile-outline-save-test';
 
 void main() {
+  late AppDatabase appDb;
   late NovelContentDatabase db;
   late _ControlledContentService service;
   final nav = GlobalKey<NavigatorState>();
@@ -49,6 +54,13 @@ void main() {
     rootBundle.clear();
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
     service = _ControlledContentService(db);
+    appDb = AppDatabase.forTest(NativeDatabase.memory());
+    await appDb.novelDao.create(
+      id: 'novel',
+      title: 'Novel',
+      description: '',
+      contentDatabasePath: _path,
+    );
     final now = DateTime.fromMillisecondsSinceEpoch(100000);
     await insertOutlineFixture(
       db,
@@ -72,7 +84,10 @@ void main() {
       ),
     );
   });
-  tearDown(() async => db.close());
+  tearDown(() async {
+    await db.close();
+    await appDb.close();
+  });
 
   Future<void> settle(WidgetTester tester) async {
     await tester.pump();
@@ -80,7 +95,7 @@ void main() {
   }
 
   Future<OutlineDraft> stored() async =>
-      (await service.outlineService.getByDocumentId('main'))!;
+      (await service.outlineReader.getByDocumentId('main'))!;
   Future<void> showBeats(WidgetTester tester) async {
     tester
         .widget<MobileSegmentedTabs>(find.byType(MobileSegmentedTabs))
@@ -97,7 +112,7 @@ void main() {
     nav.currentState!.push(
       MaterialPageRoute<void>(
         builder: (_) => const MobileOutlineEditorPage(
-          databasePath: _path,
+          work: (source: localSource, workId: 'novel'),
           outlineId: 'main',
         ),
       ),
@@ -116,6 +131,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(appDb),
           novelContentDatabaseProvider(_path).overrideWithValue(db),
           novelContentServiceProvider(_path).overrideWithValue(service),
           editorFontFamilyProvider.overrideWithValue('Georgia'),
@@ -185,6 +201,49 @@ void main() {
     }
     await settle(tester);
   }
+
+  testWidgets(
+    'mobile title keeps composing input while an external beat edit arrives',
+    (tester) async {
+      await mount(tester);
+      final field = find.byType(TextField).first;
+      await tester.showKeyboard(field);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '新纲',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect((await stored()).title, 'Main');
+      await service.outlineService.updateOutline(
+        'main',
+        const OutlineEdit(
+          beatEdits: {
+            'a': OutlineBeatEdit(title: Optional.present('external')),
+          },
+        ),
+      );
+      await settle(tester);
+      expect(tester.widget<TextField>(field).controller!.text, '新纲');
+      expect(tester.testTextInput.isVisible, isTrue);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '新纲',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      final saved = await stored();
+      expect(saved.title, '新纲');
+      expect(saved.beats.first.title, 'external');
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'add, edit, cancel, reorder, delete and reopen keep identities and tombstones',
@@ -295,8 +354,9 @@ void main() {
     'rapid edits then deleting the only beat are flushed without resurrection',
     (tester) async {
       final current = await stored();
-      await service.outlineService.saveOutline(
-        current.copyWith(beats: [current.beats.first]),
+      await service.outlineService.updateOutline(
+        current.documentId,
+        OutlineEdit(beats: Optional.present([current.beats.first])),
       );
       await mount(tester);
       await tester.tap(find.text('a'));
@@ -340,18 +400,18 @@ class _ControlledOutlineService extends OutlineService {
   Completer<void>? _nextSave;
   Completer<void> pauseNextSave() => _nextSave = Completer<void>();
   @override
-  Future<void> saveOutline(OutlineDraft draft) async {
+  Future<OutlineDraft> updateOutline(String id, OutlineEdit edit) async {
     final gate = _nextSave;
     _nextSave = null;
     if (gate != null) {
       await gate.future;
     }
-    await super.saveOutline(draft);
+    return super.updateOutline(id, edit);
   }
 }
 
 class _ControlledContentService extends NovelContentService {
-  _ControlledContentService(super.db);
+  _ControlledContentService(super.db) : super(novelId: 'novel');
   late final _controlledOutline = _ControlledOutlineService(database);
   @override
   _ControlledOutlineService get outlineService => _controlledOutline;

@@ -165,7 +165,7 @@ void main() {
         );
 
         expect(result['created'], isTrue);
-        final outline = await contentService.outlineService.getByTitle('支线');
+        final outline = await contentService.outlineReader.getByTitle('支线');
         expect(outline?.status, 'in_progress');
       },
     );

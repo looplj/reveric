@@ -3,6 +3,7 @@
 //   lib/shared/services/working_overlay.dart
 //   lib/shared/database/novel_content_daos/change_commit_dao.dart
 
+import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/character_patch.dart';
 import 'package:drift/native.dart';
@@ -270,13 +271,23 @@ void main() {
       defaultTitle: 'Old',
       beats: [outlines.createBeatDraft(title: 'Keep beat')],
     );
-    final beat = (await outlines.getByDocumentId(loser))!.beats.single.id;
+    final beat = (await contentService.outlineReader.getByDocumentId(
+      loser,
+    ))!.beats.single.id;
     await service.rollbackChange(change.id);
-    expect(await outlines.getByDocumentId(loser), isNull);
-    final restored = (await outlines.getByDocumentId(winner))!;
+    expect(await contentService.outlineReader.getByDocumentId(loser), isNull);
+    final restored = (await contentService.outlineReader.getByDocumentId(
+      winner,
+    ))!;
     expect(restored.beats.single.id, beat);
-    await outlines.saveOutline(restored.copyWith(content: 'edited'));
-    expect((await outlines.getByDocumentId(winner))!.content, 'edited');
+    await outlines.updateOutline(
+      restored.documentId,
+      const OutlineEdit(content: Optional.present('edited')),
+    );
+    expect(
+      (await contentService.outlineReader.getByDocumentId(winner))!.content,
+      'edited',
+    );
   });
 
   test(

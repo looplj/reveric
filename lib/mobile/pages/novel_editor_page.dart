@@ -537,16 +537,17 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createOutline() async {
-      final id = await service.outlineService.createOutline(
-        defaultTitle: context.t(LocaleKeys.workspaceNewOutline),
-      );
+      final work = localWorkRef(novel.id);
+      final title = context.t(LocaleKeys.workspaceNewOutline);
+      final commands = await ref.read(outlineCommandsProvider(work).future);
+      final id = await commands.create(work, defaultTitle: title);
       if (!context.mounted) {
         return;
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileOutlineEditorPage(
-            databasePath: databasePath,
+            work: localWorkRef(novel.id),
             outlineId: id,
           ),
         ),
@@ -663,11 +664,14 @@ class _EditorBody extends HookConsumerWidget {
       var importSucceeded = false;
       try {
         final fallbackTitle = context.t(LocaleKeys.workspaceNewOutline);
+        final work = localWorkRef(novel.id);
+        final commands = await ref.read(outlineCommandsProvider(work).future);
         for (final file in files) {
           final title = _textFileTitle(file.name);
           final outlineTitle = title.isEmpty ? fallbackTitle : title;
-          final outlineId = await service.outlineService.importOutline(
-            title: outlineTitle,
+          final outlineId = await commands.create(
+            work,
+            defaultTitle: outlineTitle,
             content: decodeImportedTextBytes(await file.readAsBytes()),
           );
           firstOutlineId ??= outlineId;
@@ -676,7 +680,6 @@ class _EditorBody extends HookConsumerWidget {
         if (!context.mounted) {
           return;
         }
-        ref.invalidate(outlinesProvider(databasePath));
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -707,7 +710,7 @@ class _EditorBody extends HookConsumerWidget {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => MobileOutlineEditorPage(
-              databasePath: databasePath,
+              work: localWorkRef(novel.id),
               outlineId: targetOutlineId,
             ),
           ),
@@ -916,7 +919,7 @@ class _EditorBody extends HookConsumerWidget {
           onOpenGraph: openEntityGraphSection,
         ),
         _sectionOutlines => MobileOutlinesPanel(
-          databasePath: databasePath,
+          work: localWorkRef(novel.id),
           onCreate: sectionOnCreate,
           onImport: importOutline,
         ),

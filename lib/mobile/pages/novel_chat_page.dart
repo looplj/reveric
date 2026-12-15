@@ -2891,7 +2891,10 @@ Future<void> _openWorkspaceResource(
       if (id == null) {
         return;
       }
-      page = MobileOutlineEditorPage(databasePath: databasePath, outlineId: id);
+      page = MobileOutlineEditorPage(
+        work: localWorkRef(novelId),
+        outlineId: id,
+      );
     case NovelWorkspaceSection.characters:
       if (id == null) {
         return;

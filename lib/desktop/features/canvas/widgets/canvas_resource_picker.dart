@@ -295,7 +295,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }
 
     final outlines =
-        ref.watch(outlinesProvider(databasePath)).asData?.value ??
+        ref.watch(outlinesProvider(localWorkRef(novelId))).asData?.value ??
         const <OutlineDraft>[];
     for (final o in outlines) {
       add(canvasNodeRefTypeOutline, o.documentId, o.title);

@@ -17,7 +17,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import '../database/app_database.dart';
 import '../database/novel_content_database.dart';
 import '../models/ai_session_mode.dart';
-import '../models/outline.dart';
 import '../models/work_ref.dart';
 import '../services/ai/session_persistence.dart';
 import '../services/novel_content.dart';
@@ -35,6 +34,7 @@ import 'mcp_server_providers.dart' show mcpServerServiceProvider;
 export 'character_providers.dart';
 export 'foreshadowing_providers.dart';
 export 'item_providers.dart';
+export 'outline_providers.dart';
 
 part 'novel_providers.g.dart';
 
@@ -566,22 +566,6 @@ Stream<List<Document>> documents(
 }) {
   final service = ref.watch(novelContentServiceProvider(path));
   return service.documentsService.watchDocumentsByType(type);
-}
-
-@riverpod
-Stream<List<OutlineDraft>> outlines(Ref ref, String databasePath) {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-  return service.outlineService.watchAll();
-}
-
-@riverpod
-Stream<OutlineDraft?> outline(
-  Ref ref, {
-  required String path,
-  required String documentId,
-}) {
-  final service = ref.watch(novelContentServiceProvider(path));
-  return service.outlineService.watchByDocumentId(documentId);
 }
 
 @riverpod

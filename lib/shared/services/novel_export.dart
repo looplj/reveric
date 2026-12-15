@@ -234,7 +234,7 @@ class NovelExportService {
         : const <Chapter>[];
     final outlines =
         !isScreenplay && options.includes(NovelExportScope.outlines)
-        ? await _contentService.outlineService.getAll()
+        ? await _contentService.outlineReader.getAll()
         : const <OutlineDraft>[];
 
     var characters = const <CharacterProfile>[];

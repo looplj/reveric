@@ -528,14 +528,14 @@ void main() {
         name: 'Read',
         input: {
           'path':
-              'outlines/主线/beats/${(await contentService.outlineService.getByTitle('主线'))!.beats.first.id}',
+              'outlines/主线/beats/${(await contentService.outlineReader.getByTitle('主线'))!.beats.first.id}',
         },
         callId: 'call_read_beat_field_tool_links',
       );
 
       expect(
         result['path'],
-        'outlines/主线/beats/${(await contentService.outlineService.getByTitle('主线'))!.beats.first.id}',
+        'outlines/主线/beats/${(await contentService.outlineReader.getByTitle('主线'))!.beats.first.id}',
       );
       expect(result.containsKey('_links'), isFalse);
     });
@@ -554,14 +554,14 @@ void main() {
         name: 'Read',
         input: {
           'path':
-              'outlines/主线/beats/${(await contentService.outlineService.getByTitle('主线'))!.beats.first.id}/status',
+              'outlines/主线/beats/${(await contentService.outlineReader.getByTitle('主线'))!.beats.first.id}/status',
         },
         callId: 'call_read_beat_status_field_tool_links',
       );
 
       expect(
         result['path'],
-        'outlines/主线/beats/${(await contentService.outlineService.getByTitle('主线'))!.beats.first.id}/status',
+        'outlines/主线/beats/${(await contentService.outlineReader.getByTitle('主线'))!.beats.first.id}/status',
       );
       expect(result.containsKey('_links'), isFalse);
     });

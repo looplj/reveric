@@ -9,6 +9,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/outline.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/utils/short_entity_id.dart';
 
@@ -37,11 +39,11 @@ void main() {
       startChapterNum: startChapterNum,
       beats: beats,
     );
-    return (await service.outlineService.getByDocumentId(id))!;
+    return (await service.outlineReader.getByDocumentId(id))!;
   }
 
   test(
-    'saveOutline is update-only and cannot create a missing identity',
+    'updateOutline is update-only and cannot create a missing identity',
     () async {
       final now = DateTime.now();
       final missing = OutlineDraft(
@@ -53,7 +55,10 @@ void main() {
       );
 
       await expectLater(
-        service.outlineService.saveOutline(missing),
+        service.outlineService.updateOutline(
+          missing.documentId,
+          OutlineEdit(title: Optional.present(missing.title)),
+        ),
         throwsArgumentError,
       );
 
@@ -96,7 +101,7 @@ void main() {
       );
 
       expect(id, 'out_BBBBBB');
-      final created = (await service.outlineService.getByDocumentId(id))!;
+      final created = (await service.outlineReader.getByDocumentId(id))!;
       expect(created.beats.map((beat) => beat.id), [
         'obt_AAAAAA',
         'obt_BBBBBB',
@@ -122,8 +127,9 @@ void main() {
       final first = original.beats.first;
       final second = original.beats.last;
 
-      await service.outlineService.saveOutline(
-        original.copyWith(beats: [second.copyWith(content: 'B2')]),
+      await service.outlineService.updateOutline(
+        original.documentId,
+        OutlineEdit(beats: Optional.present([second.copyWith(content: 'B2')])),
       );
       final rows = await db.outlineDao.getBeatRows(original.documentId);
       expect(rows, hasLength(2));
@@ -137,11 +143,17 @@ void main() {
       );
 
       await expectLater(
-        service.outlineService.saveOutline(original),
+        service.outlineService.updateOutline(
+          original.documentId,
+          OutlineEdit(beats: Optional.present(original.beats)),
+        ),
         throwsArgumentError,
       );
-      await service.outlineService.restoreOutline(original);
-      final restored = (await service.outlineService.getByDocumentId(
+      await service.outlineService.restoreFields(
+        original.documentId,
+        OutlineEdit(beats: Optional.present(original.beats)),
+      );
+      final restored = (await service.outlineReader.getByDocumentId(
         original.documentId,
       ))!;
       expect(restored.beats.map((beat) => beat.id), [first.id, second.id]);
@@ -161,14 +173,16 @@ void main() {
         isNew: true,
       );
       final queued = candidate.copyWith(content: 'typed while saving');
-      await service.outlineService.saveOutline(
-        original.copyWith(beats: [...original.beats, candidate]),
+      await service.outlineService.updateOutline(
+        original.documentId,
+        OutlineEdit(beats: Optional.present([...original.beats, candidate])),
       );
       expect(candidate.id, 'obt_BBBBBB');
       expect(queued.id, 'obt_BBBBBB');
       expect(queued.isNew, isFalse);
-      await service.outlineService.saveOutline(
-        original.copyWith(beats: [...original.beats, queued]),
+      await service.outlineService.updateOutline(
+        original.documentId,
+        OutlineEdit(beats: Optional.present([...original.beats, queued])),
       );
       final rows = await db.outlineDao.getBeatRows(original.documentId);
       expect(rows, hasLength(2));
@@ -187,15 +201,19 @@ void main() {
       final missing = OutlineBeatDraft(id: 'obt_MISSING', title: 'missing');
 
       await expectLater(
-        service.outlineService.saveOutline(original.copyWith(beats: [missing])),
+        service.outlineService.updateOutline(
+          original.documentId,
+          OutlineEdit(beats: Optional.present([missing])),
+        ),
         throwsArgumentError,
       );
       final newBeat = service.outlineService.createBeatDraft(title: 'new');
-      await service.outlineService.saveOutline(
-        original.copyWith(beats: [newBeat]),
+      await service.outlineService.updateOutline(
+        original.documentId,
+        OutlineEdit(beats: Optional.present([newBeat])),
       );
 
-      final stored = (await service.outlineService.getByDocumentId(
+      final stored = (await service.outlineReader.getByDocumentId(
         original.documentId,
       ))!;
       expect(stored.beats.single.id, startsWith('obt_'));
@@ -214,14 +232,18 @@ void main() {
     );
 
     await expectLater(
-      service.outlineService.saveOutline(
-        main.copyWith(title: '不应保存', beats: [other.beats.single]),
+      service.outlineService.updateOutline(
+        main.documentId,
+        OutlineEdit(
+          title: const Optional.present('不应保存'),
+          beats: Optional.present([other.beats.single]),
+        ),
       ),
       throwsArgumentError,
     );
 
     expect(
-      (await service.outlineService.getByDocumentId(main.documentId))!.title,
+      (await service.outlineReader.getByDocumentId(main.documentId))!.title,
       '主线',
     );
   });
@@ -246,7 +268,7 @@ void main() {
         title: '主线',
         content: '导入的总纲正文',
       );
-      final imported = await service.outlineService.getByDocumentId(importedId);
+      final imported = await service.outlineReader.getByDocumentId(importedId);
 
       expect(imported!.title, '主线 (2)');
       expect(imported.content, '导入的总纲正文');
@@ -260,7 +282,10 @@ void main() {
     );
     final outline = await create();
     await expectLater(
-      service.outlineService.saveOutline(outline.copyWith(title: 'a/b')),
+      service.outlineService.updateOutline(
+        outline.documentId,
+        const OutlineEdit(title: Optional.present('a/b')),
+      ),
       throwsArgumentError,
     );
   });

@@ -7,12 +7,33 @@
 import '../database/novel_content_database.dart';
 import '../logger/app_logger.dart';
 import '../models/outline.dart';
+import '../models/outline_edit.dart';
 import '../utils/ai_path_name_check.dart';
 import '../utils/short_entity_id.dart';
 import '../utils/short_entity_id_allocator.dart';
 import '../utils/unique_display_name.dart';
 
 final _log = AppLogger.forModule('OutlineService');
+
+/// 同一内容库内的只读入口，供本机查询、导出和历史审阅使用。
+final class OutlineReader {
+  const OutlineReader(this._database);
+  final NovelContentDatabase _database;
+
+  Future<List<OutlineDraft>> getAll() => _database.outlineDao.getAll();
+
+  Future<OutlineDraft?> getByDocumentId(String documentId) =>
+      _database.outlineDao.getByDocumentId(documentId);
+
+  Future<OutlineDraft?> getByTitle(String title) =>
+      _database.transaction(() async {
+        final row = await _database.outlineDao.getOutlineRowByTitle(title);
+        return row == null ? null : getByDocumentId(row.documentId);
+      });
+
+  Future<Set<String>> allBeatIds(String id) async =>
+      (await _database.outlineDao.getBeatRows(id)).map((row) => row.id).toSet();
+}
 
 class OutlineService {
   OutlineService(
@@ -22,30 +43,6 @@ class OutlineService {
 
   final NovelContentDatabase _database;
   final ShortEntityIdBuilder _buildEntityId;
-
-  Stream<List<OutlineDraft>> watchAll() {
-    return _database.outlineDao.watchAll();
-  }
-
-  Future<List<OutlineDraft>> getAll() {
-    return _database.outlineDao.getAll();
-  }
-
-  Future<OutlineDraft?> getByDocumentId(String documentId) {
-    return _database.outlineDao.getByDocumentId(documentId);
-  }
-
-  Future<OutlineDraft?> getByTitle(String title) async {
-    final outline = await _database.outlineDao.getOutlineRowByTitle(title);
-    if (outline == null) {
-      return null;
-    }
-    return _database.outlineDao.getByDocumentId(outline.documentId);
-  }
-
-  Stream<OutlineDraft?> watchByDocumentId(String documentId) {
-    return _database.outlineDao.watchByDocumentId(documentId);
-  }
 
   /// 大纲标题是 AI 路径 `/outlines/{title}` 的键；结构字符会让路径截断或错位。
   void _assertTitlePathSafe(String title) {
@@ -65,29 +62,29 @@ class OutlineService {
     int startChapterNum = 1,
     List<OutlineBeatDraft> beats = const [],
   }) async {
-    final now = DateTime.now();
-    final existingItems = await _database.outlineDao.getOutlineRows();
-    final title = defaultTitle == null
-        ? existingItems.isEmpty
-              ? '主线'
-              : ''
-        : buildUniqueDisplayName(
-            baseName: defaultTitle,
-            existingNames: existingItems.map((item) {
-              return item.title;
-            }),
-          );
-    _assertTitlePathSafe(title);
-    final nextSortOrder = existingItems.isEmpty
-        ? 0
-        : existingItems
-                  .map((item) => item.sortOrder)
-                  .reduce(
-                    (value, element) => value > element ? value : element,
-                  ) +
-              1;
     try {
       return await _database.transaction(() async {
+        final now = DateTime.now();
+        final existingItems = await _database.outlineDao.getOutlineRows();
+        final title = defaultTitle == null
+            ? existingItems.isEmpty
+                  ? '主线'
+                  : ''
+            : buildUniqueDisplayName(
+                baseName: defaultTitle,
+                existingNames: existingItems.map((item) {
+                  return item.title;
+                }),
+              );
+        _assertTitlePathSafe(title);
+        final nextSortOrder = existingItems.isEmpty
+            ? 0
+            : existingItems
+                      .map((item) => item.sortOrder)
+                      .reduce(
+                        (value, element) => value > element ? value : element,
+                      ) +
+                  1;
         final documentId = await insertWithShortEntityId(
           type: ShortEntityIdType.outline,
           tableName: 'outlines',
@@ -125,7 +122,7 @@ class OutlineService {
     }
   }
 
-  Future<String> resolveUniqueTitle(
+  Future<String> _resolveUniqueTitle(
     String title, {
     String? excludingDocumentId,
   }) async {
@@ -150,74 +147,72 @@ class OutlineService {
     return createOutline(defaultTitle: title, content: content);
   }
 
-  Future<void> saveOutline(OutlineDraft draft) => _saveOutline(draft);
+  Future<OutlineDraft> updateOutline(String id, OutlineEdit edit) =>
+      _update(id, edit, restoreDeleted: false);
 
   /// Only trusted historical snapshots may restore same-outline tombstones.
-  Future<void> restoreOutline(OutlineDraft draft) =>
-      _saveOutline(draft, restoreDeleted: true);
+  Future<OutlineDraft> restoreFields(String id, OutlineEdit edit) =>
+      _update(id, edit, restoreDeleted: true);
 
-  Future<void> updateActiveBeatField({
-    required String beatId,
-    required String field,
-    required String value,
-  }) => _database.outlineDao.updateActiveBeatField(
-    beatId: beatId,
-    field: field,
-    value: value,
-  );
-
-  Future<void> _saveOutline(
-    OutlineDraft draft, {
-    bool restoreDeleted = false,
+  Future<OutlineDraft> _update(
+    String id,
+    OutlineEdit edit, {
+    required bool restoreDeleted,
   }) async {
-    late List<OutlineBeatDraft> persistedBeats;
+    final dao = _database.outlineDao;
+    List<OutlineBeatDraft> submitted = const [];
     try {
-      await _database.transaction(() async {
-        final now = DateTime.now();
-        if (!restoreDeleted) {
-          _assertTitlePathSafe(draft.title);
-        }
-        final existingTimeline = await _database.outlineDao
-            .getOutlineRowByDocumentId(draft.documentId);
-        if (existingTimeline == null) {
+      final saved = await _database.transaction(() async {
+        final current = await dao.getByDocumentId(id);
+        if (current == null) {
           throw ArgumentError('Outline is no longer available.');
         }
-        final documentTitle = restoreDeleted
-            ? draft.title
-            : await resolveUniqueTitle(
-                draft.title,
-                excludingDocumentId: draft.documentId,
-              );
-        await _database.outlineDao.updateActiveOutline(
+        if (edit.isEmpty) {
+          return current;
+        }
+        var title = edit.title.orElse(current.title);
+        if (!restoreDeleted && edit.title.isPresent) {
+          _assertTitlePathSafe(title);
+          title = await _resolveUniqueTitle(title, excludingDocumentId: id);
+        }
+        final start = edit.startChapterNum.orElse(current.startChapterNum);
+        final status = edit.status.orElse(current.status);
+        if (!restoreDeleted &&
+            edit.status.isPresent &&
+            !outlineStatuses.contains(status)) {
+          throw ArgumentError('Invalid outline status.');
+        }
+        await dao.updateActiveOutline(
           Outline(
-            documentId: draft.documentId,
-            title: documentTitle,
-            content: draft.content.trimRight(),
-            status: draft.status,
-            startChapterNum: !restoreDeleted && draft.startChapterNum < 1
+            documentId: id,
+            title: title,
+            content: edit.content.isPresent
+                ? edit.content.orElse('').trimRight()
+                : current.content,
+            status: status,
+            startChapterNum:
+                !restoreDeleted && edit.startChapterNum.isPresent && start < 1
                 ? 1
-                : draft.startChapterNum,
-            sortOrder: existingTimeline.sortOrder,
-            createdAt: existingTimeline.createdAt,
-            updatedAt: now,
+                : start,
+            sortOrder: current.sortOrder,
+            createdAt: current.createdAt,
+            updatedAt: DateTime.now(),
             deletedAt: notDeletedSentinel,
           ),
         );
-        persistedBeats = await _replaceBeats(
-          draft.documentId,
-          draft.beats,
-          restoreDeleted: restoreDeleted,
-        );
+        if (edit.hasBeatChanges) {
+          submitted = edit.applyBeats(current.beats);
+          await _replaceBeats(id, submitted, restoreDeleted: restoreDeleted);
+        }
+        return (await dao.getByDocumentId(id))!;
       });
-      for (var index = 0; index < draft.beats.length; index++) {
-        draft.beats[index].acceptPersistedIdentity(persistedBeats[index].id);
+      for (var index = 0; index < submitted.length; index++) {
+        submitted[index].acceptPersistedIdentity(saved.beats[index].id);
       }
-      if (_log.isDebugEnabled) {
-        _log.debug('[DB] table=outlines op=UPDATE id=${draft.documentId}');
-      }
+      return saved;
     } catch (error, stackTrace) {
       _log.error(
-        '[DB] table=outlines op=UPDATE id=${draft.documentId} failed',
+        '[DB] table=outlines,outline_beats op=UPDATE id=$id failed',
         error: error,
         stackTrace: stackTrace,
       );
@@ -243,7 +238,7 @@ class OutlineService {
     );
   }
 
-  Future<List<OutlineBeatDraft>> _replaceBeats(
+  Future<void> _replaceBeats(
     String outlineDocumentId,
     List<OutlineBeatDraft> beats, {
     bool restoreDeleted = false,
@@ -293,13 +288,12 @@ class OutlineService {
       );
     }
 
-    final persisted = <OutlineBeatDraft>[];
     final reservedIds = <String>{};
     for (var index = 0; index < beats.length; index++) {
       final beat = beats[index];
       if (creatingOutline || beat.isNew) {
         var useCandidate = beat.id.isNotEmpty;
-        final id = await insertWithShortEntityId(
+        await insertWithShortEntityId(
           type: ShortEntityIdType.outlineBeat,
           tableName: 'outline_beats',
           idExists: _database.outlineDao.beatIdExists,
@@ -326,16 +320,6 @@ class OutlineService {
             ),
           ),
         );
-        persisted.add(
-          beat.copyWith(
-            id: id,
-            isNew: false,
-            sortOrder: index,
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: notDeletedSentinel,
-          ),
-        );
         continue;
       }
 
@@ -352,17 +336,25 @@ class OutlineService {
         updatedAt: previous.updatedAt,
         deletedAt: notDeletedSentinel,
       );
-      // 只改大纲字段时整组 beat 会原样回写；没变的 beat 保留原修改时间。
-      await _database.outlineDao.updateBeat(
-        row == previous ? row : row.copyWith(updatedAt: now),
-        restoreDeleted: restoreDeleted,
-      );
-      persisted.add(beat.copyWith(isNew: false, sortOrder: index));
+      if (row != previous) {
+        await _database.outlineDao.updateBeat(
+          row.copyWith(updatedAt: now),
+          restoreDeleted: restoreDeleted,
+        );
+      }
     }
-    return persisted;
   }
 
   Future<void> deleteOutline(String documentId) async {
-    await _database.outlineDao.softDelete(documentId);
+    try {
+      await _database.outlineDao.softDelete(documentId);
+    } catch (error, stackTrace) {
+      _log.error(
+        '[DB] table=outlines,outline_beats op=UPDATE id=$documentId failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 }

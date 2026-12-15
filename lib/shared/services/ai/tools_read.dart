@@ -1148,7 +1148,7 @@ mixin _AiToolManagerReadMixin
 
   Future<Map<String, dynamic>> _readOutline(ParsedPath parsed) async {
     if (!parsed.isOutlineBeat && parsed.isResourceListing) {
-      final outlines = await _contentService.outlineService.getAll();
+      final outlines = await _outlineQueries.getAll(_work);
       return {
         'type': 'listing',
         'entries': outlines

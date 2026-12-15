@@ -162,6 +162,7 @@ import '../../shared/models/novel_workspace.dart';
 import '../../shared/models/novel_workspace_state.dart';
 import '../../shared/models/subagent.dart';
 import '../../shared/models/outline.dart';
+import '../../shared/services/outline_commands.dart';
 import '../../shared/providers/ai_providers.dart'
     show
         AiChatCancelSource,
@@ -376,6 +377,8 @@ class NovelEditorPage extends HookConsumerWidget {
     final foreshadowPositions = useState(emptyForeshadowingPositionIds);
     final outlineDraft = useState<OutlineDraft?>(null);
     final pendingOutlineDraft = useRef<OutlineDraft?>(null);
+    final outlineSession = useRef<OutlineEditSession?>(null);
+    final outlineWork = localWorkRef(novelId);
     // 挂载时读取一次待处理的工作区导航请求。
     // 初始 selection 直接落到请求的 section。
     final pendingNavRequest = useMemoized(
@@ -779,7 +782,7 @@ class NovelEditorPage extends HookConsumerWidget {
           );
     final outlinesAsync = !secondaryReady
         ? const AsyncValue<List<OutlineDraft>>.loading()
-        : ref.watch(outlinesProvider(databasePath));
+        : ref.watch(outlinesProvider(outlineWork));
     final materialsAsync = !secondaryReady
         ? const AsyncValue<List<Document>>.loading()
         : ref.watch(
@@ -1816,7 +1819,11 @@ class NovelEditorPage extends HookConsumerWidget {
           // 地图工作台负责创建 world，并在生成或导入时延迟创建 Map。
           return;
         case NovelWorkspaceSection.outlines:
-          createdId = await service.outlineService.createOutline(
+          final commands = await ref.read(
+            outlineCommandsProvider(outlineWork).future,
+          );
+          createdId = await commands.create(
+            outlineWork,
             defaultTitle: untitledName,
           );
           createdSection = NovelWorkspaceSection.outlines;
@@ -2135,18 +2142,19 @@ class NovelEditorPage extends HookConsumerWidget {
       );
 
       try {
-        final service = ref.read(
-          workContentServiceProvider((path: path, novelId: novelId)),
-        );
         // 多文件导入完成后打开第一个大纲，其余按顺序保留在列表中。
         final fallbackTitle = context.t(LocaleKeys.workspaceNewOutline);
+        final commands = await ref.read(
+          outlineCommandsProvider(outlineWork).future,
+        );
         String? firstOutlineId;
         for (final file in files) {
           final title = _textFileTitle(file.name);
           final outlineTitle = title.isEmpty ? fallbackTitle : title;
           final content = decodeImportedTextBytes(await file.readAsBytes());
-          final outlineId = await service.outlineService.importOutline(
-            title: outlineTitle,
+          final outlineId = await commands.create(
+            outlineWork,
+            defaultTitle: outlineTitle,
             content: content,
           );
           firstOutlineId ??= outlineId;
@@ -2154,7 +2162,6 @@ class NovelEditorPage extends HookConsumerWidget {
         if (!context.mounted || firstOutlineId == null) {
           return;
         }
-        ref.invalidate(outlinesProvider(path));
         if (contentSelection.value is _EditorAiChatExpandedSelection) {
           aiPanelCollapsed.value = false;
         }
@@ -2355,9 +2362,11 @@ class NovelEditorPage extends HookConsumerWidget {
         return Future<bool>.value(false);
       }
       entryTitleFieldError.value = null;
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
-      );
+      final session = outlineSession.value;
+      if (session == null || session.target.work != outlineWork) {
+        return Future<bool>.value(false);
+      }
+      final commands = ref.read(outlineCommandsProvider(outlineWork).future);
       final previousSave = outlineSaveChain.value.catchError((
         Object error,
         StackTrace stackTrace,
@@ -2371,19 +2380,14 @@ class NovelEditorPage extends HookConsumerWidget {
       });
       final nextSave = previousSave.then((_) async {
         try {
-          await service.outlineService.saveOutline(draft);
-          // The service may canonicalize a duplicate title. Acknowledge this
-          // saved snapshot by identity, never by comparing the input text.
-          if (context.mounted && identical(pendingOutlineDraft.value, draft)) {
-            final stored = await service.outlineService.getByDocumentId(
-              draft.documentId,
-            );
-            if (context.mounted &&
-                identical(pendingOutlineDraft.value, draft) &&
-                identical(outlineDraft.value, draft)) {
-              pendingOutlineDraft.value = null;
-              outlineDraft.value = stored;
-            }
+          final stored = await session.save(await commands, draft);
+          if (context.mounted &&
+              identical(outlineSession.value, session) &&
+              identical(pendingOutlineDraft.value, draft) &&
+              identical(outlineDraft.value, draft)) {
+            pendingOutlineDraft.value = null;
+            outlineDraft.value = stored;
+            outlineSession.value = OutlineEditSession(outlineWork, stored);
           }
         } catch (error, stackTrace) {
           _log.error(
@@ -3949,6 +3953,7 @@ class NovelEditorPage extends HookConsumerWidget {
           if (item != null) {
             if (targetChanged || pendingOutlineDraft.value == null) {
               outlineDraft.value = item;
+              outlineSession.value = OutlineEditSession(outlineWork, item);
               pendingOutlineDraft.value = null;
             }
             didLoadWorkspaceTarget = true;
@@ -4096,24 +4101,22 @@ class NovelEditorPage extends HookConsumerWidget {
     useOnListenableChange(foreshadowPayoffController, scheduleAutoSave);
 
     // 清理自动保存定时器
-    final outlineServiceForExit = databasePath == null
-        ? null
-        : ref
-              .watch(
-                workContentServiceProvider((
-                  path: databasePath,
-                  novelId: novelId,
-                )),
-              )
-              .outlineService;
+    final outlineContainer = ProviderScope.containerOf(context, listen: false);
     useEffect(
       () => () {
         autoSaveTimer.value?.cancel();
         final draft = pendingOutlineDraft.value;
-        if (draft != null && outlineServiceForExit != null) {
+        final session = outlineSession.value;
+        if (draft != null &&
+            session != null &&
+            session.target.work == outlineWork) {
+          final commands = outlineContainer.read(
+            outlineCommandsProvider(outlineWork).future,
+          );
           unawaited(
             outlineSaveChain.value
-                .then((_) => outlineServiceForExit.saveOutline(draft))
+                .then((_) async => session.save(await commands, draft))
+                .then<void>((_) {})
                 .catchError((Object error, StackTrace stackTrace) {
                   _log.error(
                     'Outline exit save failed id=${draft.documentId}',
@@ -4124,7 +4127,7 @@ class NovelEditorPage extends HookConsumerWidget {
           );
         }
       },
-      [outlineServiceForExit],
+      [outlineContainer, outlineWork],
     );
 
     useEffect(() {
@@ -5434,25 +5437,27 @@ class NovelEditorPage extends HookConsumerWidget {
                                         }
                                       },
                                   onDeleteItem: (section, itemId) async {
-                                    final path = databasePath;
-                                    final service = ref.read(
-                                      workContentServiceProvider((
-                                        path: path,
-                                        novelId: novelId,
-                                      )),
-                                    );
                                     // 侧边栏中通过 onDeleteItem 删除的 section 必须在这里显式分派。
                                     // 新增 workspace 页面若复用 onDeleteItem，必须补充对应 case；
                                     // 文档、章节、地图地点分别走 onDeleteDocument/onDeleteChapter/地图删除回调。
                                     switch (section) {
                                       case NovelWorkspaceSection.outlines:
-                                        await service.outlineService
-                                            .deleteOutline(itemId);
+                                        final commands = await ref.read(
+                                          outlineCommandsProvider(
+                                            outlineWork,
+                                          ).future,
+                                        );
+                                        await commands.delete((
+                                          work: outlineWork,
+                                          documentId: itemId,
+                                        ));
                                         if (!context.mounted) {
                                           return;
                                         }
                                         if (selection.value.itemId == itemId) {
                                           outlineDraft.value = null;
+                                          pendingOutlineDraft.value = null;
+                                          outlineSession.value = null;
                                           selection.value = WorkspaceSelection(
                                             section: section,
                                           );

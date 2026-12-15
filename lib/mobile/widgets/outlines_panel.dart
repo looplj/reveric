@@ -25,6 +25,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/outline.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../pages/outline_editor_page.dart';
@@ -34,12 +36,12 @@ import 'section_scaffold.dart';
 class MobileOutlinesPanel extends ConsumerWidget {
   const MobileOutlinesPanel({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.onCreate,
     required this.onImport,
   });
 
-  final String databasePath;
+  final WorkRef work;
 
   /// 新建入口由标题栏右上角承载；空状态引导按钮复用同一回调。
   final VoidCallback onCreate;
@@ -47,8 +49,13 @@ class MobileOutlinesPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(outlinesProvider(databasePath));
-    final outlines = async.asData?.value ?? const <OutlineDraft>[];
+    final async = ref.watch(outlinesProvider(work));
+    if (async.hasError && !async.hasValue) {
+      return RevericPlaceholder.error(
+        title: context.t(LocaleKeys.commonLoadFailed),
+      );
+    }
+    final outlines = async.value ?? const <OutlineDraft>[];
     final enabled = outlines.enabled.sorted;
 
     if (async.isLoading && outlines.isEmpty) {
@@ -58,10 +65,8 @@ class MobileOutlinesPanel extends ConsumerWidget {
     Future<void> openEditor(OutlineDraft draft) async {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MobileOutlineEditorPage(
-            databasePath: databasePath,
-            outlineId: draft.documentId,
-          ),
+          builder: (_) =>
+              MobileOutlineEditorPage(work: work, outlineId: draft.documentId),
         ),
       );
     }
@@ -74,8 +79,8 @@ class MobileOutlinesPanel extends ConsumerWidget {
       if (!confirmed) {
         return;
       }
-      final service = ref.read(novelContentServiceProvider(databasePath));
-      await service.outlineService.deleteOutline(draft.documentId);
+      final commands = await ref.read(outlineCommandsProvider(work).future);
+      await commands.delete((work: work, documentId: draft.documentId));
     }
 
     // 新建入口由外部标题栏承载；空状态仍保留引导按钮（走 onCreate）。

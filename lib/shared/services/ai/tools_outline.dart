@@ -41,10 +41,43 @@ class _ParsedOutlineBeats {
 }
 
 mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
+  Future<List<WorkingChange>> _stageOutlineChanges(
+    String id,
+    List<OutlineFieldChange> changes,
+    String toolName,
+  ) async {
+    final context = _currentToolExecutionContext;
+    final staged = await _outlineCommands.stageChanges(
+      (work: _work, documentId: id),
+      changes,
+      sessionId: context?.sourceSessionId ?? sourceSessionId,
+      turnId: context?.sourceTurnId,
+      toolName: _currentStagingToolName ?? toolName,
+    );
+    for (final change in staged) {
+      _reportWorkingChange(change);
+    }
+    return staged;
+  }
+
+  Future<WorkingChange> _stageOutlineField({
+    required String resourceId,
+    required String field,
+    required String oldText,
+    required String newText,
+    required String summary,
+    required String toolName,
+  }) async {
+    final changes = await _stageOutlineChanges(resourceId, [
+      (field: field, oldText: oldText, newText: newText, summary: summary),
+    ], toolName);
+    return changes.single;
+  }
+
   Future<({_LocatedOutlineTarget? target, Map<String, dynamic>? error})>
   _locateOutline(ParsedPath parsed) async {
     final title = parsed.locator('title')!;
-    final outline = await _contentService.outlineService.getByTitle(title);
+    final outline = await _outlineQueries.getByTitle(_work, title);
     if (outline == null) {
       return (
         target: null,
@@ -112,16 +145,18 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
         operation: 'create',
       );
     }
-    final newDocId = await _contentService.outlineService.createOutline(
+    final newDocId = await _outlineCommands.create(
+      _work,
       defaultTitle: title,
       content: content,
       status: finalStatus,
       startChapterNum: startChapterNum,
       beats: beats.value,
     );
-    final created = await _contentService.outlineService.getByDocumentId(
-      newDocId,
-    );
+    final created = await _outlineQueries.get((
+      work: _work,
+      documentId: newDocId,
+    ));
     if (created == null) {
       throw StateError('Created outline was not found: $newDocId');
     }
@@ -173,7 +208,7 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
     Map<String, dynamic> fields,
   ) async {
     final outline = target.outline;
-    final changes = <WorkingTextChangeRequest>[];
+    final changes = <OutlineFieldChange>[];
     for (final entry in fields.entries) {
       final oldText = switch (entry.key) {
         'title' => outline.title,
@@ -188,23 +223,14 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
       if (oldText == newText) {
         continue;
       }
-      changes.add(
-        WorkingTextChangeRequest(
-          resourcePath: 'outlines/${outline.documentId}/${entry.key}',
-          resourceType: 'outlines',
-          resourceId: outline.documentId,
-          field: entry.key,
-          oldText: oldText,
-          newText: newText,
-          summary: 'AI updated outline ${entry.key}',
-        ),
-      );
+      changes.add((
+        field: entry.key,
+        oldText: oldText,
+        newText: newText,
+        summary: 'AI updated outline ${entry.key}',
+      ));
     }
-    await _stageTextChangesAtomically(
-      changes: changes,
-      source: workingChangeSourceAi,
-      toolName: 'Write',
-    );
+    await _stageOutlineChanges(outline.documentId, changes, 'Write');
     return {'path': target.parsed.displayPath, 'updated': changes.isNotEmpty};
   }
 
@@ -235,14 +261,11 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
         .copyWith(beats: newBeats)
         .encodeTimelineJson();
 
-    await _stageTextChange(
-      resourcePath: 'outlines/${outline.documentId}/beats',
-      resourceType: 'outlines',
+    await _stageOutlineField(
       resourceId: outline.documentId,
       field: 'beats',
       oldText: oldBeatsJson,
       newText: newBeatsJson,
-      source: workingChangeSourceAi,
       toolName: 'Write',
       summary: 'AI updated outline beat $beatIndex ${fields.keys.join(', ')}',
     );
@@ -312,7 +335,7 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
         }
         existing = current[id];
       }
-      final base = existing ?? _contentService.outlineService.createBeatDraft();
+      final base = existing ?? _outlineCommands.newBeat(_work);
       beats.add(
         base.copyWith(
           title: raw['title'] as String? ?? '',
@@ -337,14 +360,11 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
       for (var index = 0; index < remaining.length; index++)
         remaining[index].copyWith(sortOrder: index),
     ];
-    await _stageTextChange(
-      resourcePath: 'outlines/${outline.documentId}/beats',
-      resourceType: 'outlines',
+    await _stageOutlineField(
       resourceId: outline.documentId,
       field: 'beats',
       oldText: outline.encodeTimelineJson(),
       newText: outline.copyWith(beats: ordered).encodeTimelineJson(),
-      source: workingChangeSourceAi,
       toolName: 'Remove',
       summary: 'AI removed outline beat',
     );
@@ -388,14 +408,11 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
     final newBeatsJson = workingOutline
         .copyWith(beats: parsedBeats.value)
         .encodeTimelineJson();
-    await _stageTextChange(
-      resourcePath: 'outlines/${outline.documentId}/beats',
-      resourceType: 'outlines',
+    await _stageOutlineField(
       resourceId: outline.documentId,
       field: 'beats',
       oldText: workingOutline.encodeTimelineJson(),
       newText: newBeatsJson,
-      source: workingChangeSourceAi,
       toolName: 'Write',
       summary: 'AI replaced outline beats',
     );
@@ -434,14 +451,11 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
       return AiToolManager._replaceTextErrorResult(updated);
     }
 
-    await _stageTextChange(
-      resourcePath: 'outlines/${outline.documentId}/$field',
-      resourceType: 'outlines',
+    await _stageOutlineField(
       resourceId: outline.documentId,
       field: field,
       oldText: current,
       newText: updated.value!,
-      source: workingChangeSourceAi,
       toolName: 'Edit',
       summary: 'AI edited outline $field',
     );
@@ -487,14 +501,11 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
         .copyWith(beats: newBeats)
         .encodeTimelineJson();
 
-    await _stageTextChange(
-      resourcePath: 'outlines/${draft.documentId}/beats',
-      resourceType: 'outlines',
+    await _stageOutlineField(
       resourceId: draft.documentId,
       field: 'beats',
       oldText: oldBeatsJson,
       newText: newBeatsJson,
-      source: workingChangeSourceAi,
       toolName: 'Edit',
       summary: 'AI edited outline beat $beatIndex $field',
     );
@@ -524,13 +535,15 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
         .clamp(0, workingOutline.beats.length);
     final finalStatus = input['status'] as String? ?? outlineStatusPending;
 
-    final newBeat = _contentService.outlineService.createBeatDraft(
-      title: title,
-      content: content,
-      status: finalStatus,
-      chapterCount: chapterCount,
-      sortOrder: insertIndex,
-    );
+    final newBeat = _outlineCommands
+        .newBeat(_work)
+        .copyWith(
+          title: title,
+          content: content,
+          status: finalStatus,
+          chapterCount: chapterCount,
+          sortOrder: insertIndex,
+        );
 
     // 插入后按位置重编号 sortOrder。落库的 replaceBeats 本来就按下标重写，这里
     // 对齐是为了内存态不留下重复的 sortOrder：新 beat 与原本占该位置的 beat 会拿到
@@ -543,14 +556,11 @@ mixin _AiToolManagerOutlineMixin on _AiToolManagerBase {
             .map((entry) => entry.value.copyWith(sortOrder: entry.key))
             .toList(growable: false);
 
-    final change = await _stageTextChange(
-      resourcePath: 'outlines/${outline.documentId}/beats',
-      resourceType: 'outlines',
+    final change = await _stageOutlineField(
       resourceId: outline.documentId,
       field: 'beats',
       oldText: workingOutline.encodeTimelineJson(),
       newText: workingOutline.copyWith(beats: newBeats).encodeTimelineJson(),
-      source: workingChangeSourceAi,
       toolName: toolName,
       summary: 'AI created beat $title in outline $outlineTitle',
     );

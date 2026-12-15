@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/outline.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -27,7 +29,7 @@ void main() {
   setUp(() {
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
     appDb = AppDatabase.forTest(NativeDatabase.memory());
-    contentService = NovelContentService(db);
+    contentService = NovelContentService(db, novelId: 'current');
     overlay = WorkingOverlayService(
       db,
       contentService,
@@ -56,7 +58,7 @@ void main() {
       startChapterNum: startChapterNum,
       beats: beats ?? const <OutlineBeatDraft>[],
     );
-    return (await contentService.outlineService.getByDocumentId(createdId))!;
+    return (await contentService.outlineReader.getByDocumentId(createdId))!;
   }
 
   OutlineBeatDraft beat(String title, String content) {
@@ -67,7 +69,7 @@ void main() {
   }
 
   Future<String> firstBeatId([String title = '主线']) async =>
-      (await contentService.outlineService.getByTitle(title))!.beats.first.id;
+      (await contentService.outlineReader.getByTitle(title))!.beats.first.id;
 
   Future<void> accept(String changeId) async {
     final commitId = await overlay.commitWorkingChanges(
@@ -86,6 +88,7 @@ void main() {
       final candidates = [occupiedId, 'obt_FINAL1'];
       final content = NovelContentService(
         db,
+        novelId: 'current',
         idBuilder: (_) => candidates.removeAt(0),
       );
       final collisionOverlay = WorkingOverlayService(
@@ -107,7 +110,7 @@ void main() {
       );
       expect(result['ok'], isTrue, reason: '$result');
       expect(result['id'], 'obt_FINAL1');
-      final stored = (await content.outlineService.getByDocumentId(
+      final stored = (await content.outlineReader.getByDocumentId(
         original.documentId,
       ))!;
       expect(stored.beats.map((beat) => beat.id), [occupiedId, 'obt_FINAL1']);
@@ -214,7 +217,7 @@ void main() {
           },
         );
         expect(write['updated'], true, reason: '$write');
-        final current = (await contentService.outlineService.getByTitle('主线'))!;
+        final current = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(current.beats.map((b) => b.title), ['B2', 'new', 'A']);
         expect(current.beats.first.id, b.id);
         expect(current.beats.first.createdAt, b.createdAt);
@@ -264,7 +267,7 @@ void main() {
         );
         expect(cleared['updated'], true);
         expect(
-          (await contentService.outlineService.getByTitle('主线'))!.beats,
+          (await contentService.outlineReader.getByTitle('主线'))!.beats,
           isEmpty,
         );
         expect(
@@ -286,8 +289,9 @@ void main() {
           title: 'other',
           beats: [beat('foreign', 'f')],
         );
-        await contentService.outlineService.saveOutline(
-          original.copyWith(beats: [original.beats.first]),
+        await contentService.outlineService.updateOutline(
+          original.documentId,
+          OutlineEdit(beats: Optional.present([original.beats.first])),
         );
         final a = original.beats.first.id;
         final deleted = original.beats.last.id;
@@ -336,8 +340,9 @@ void main() {
           expect(result['error_code'], 'invalid_argument', reason: '$result');
           expect(await snapshot(), before);
         }
-        await contentService.outlineService.saveOutline(
-          foreign.copyWith(beats: []),
+        await contentService.outlineService.updateOutline(
+          foreign.documentId,
+          OutlineEdit(beats: Optional.present([])),
         );
         final before = await snapshot();
         final result = await toolManager.executeTool(
@@ -368,15 +373,13 @@ void main() {
         expect(createdWithBeats['ok'], isTrue, reason: '$createdWithBeats');
         expect(createdWithBeats['ignored_fields'], ['beats[0].id']);
         expect(
-          (await contentService.outlineService.getByTitle(
+          (await contentService.outlineReader.getByTitle(
             'new',
           ))!.beats.single.id,
           isNot(a),
         );
         expect(
-          (await contentService.outlineService.getByTitle(
-            '主线',
-          ))!.beats.first.id,
+          (await contentService.outlineReader.getByTitle('主线'))!.beats.first.id,
           a,
         );
         final created = await toolManager.executeTool(
@@ -389,7 +392,7 @@ void main() {
         expect(created['ok'], isTrue, reason: '$created');
         expect(created['ignored_fields'], ['id']);
         expect(created['id'], isNot(a));
-        final afterCreate = (await contentService.outlineService.getByTitle(
+        final afterCreate = (await contentService.outlineReader.getByTitle(
           '主线',
         ))!;
         expect(afterCreate.beats.first.id, a);
@@ -519,7 +522,7 @@ void main() {
         );
         expect(denied['ok'], false);
         expect(
-          (await contentService.outlineService.getByTitle('主线'))!.beats,
+          (await contentService.outlineReader.getByTitle('主线'))!.beats,
           hasLength(2),
         );
         final path = '/works/current/outlines/主线/beats/$id';
@@ -555,7 +558,7 @@ void main() {
             expect(result['id'], removed.id);
             expect(result['parent_path'], 'outlines/主线/beats');
             expect(result['beat_count'], count - 1);
-            final current = (await contentService.outlineService.getByTitle(
+            final current = (await contentService.outlineReader.getByTitle(
               '主线',
             ))!;
             final expected = original.beats
@@ -630,7 +633,7 @@ void main() {
         );
         final newId = created['id'];
         await remove('outlines/主线/beats/${original.beats.last.id}');
-        final current = (await contentService.outlineService.getByTitle('主线'))!;
+        final current = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(current.beats.map((b) => b.id), [a, newId]);
         expect(current.beats.map((b) => b.content), ['edited', 'created']);
         final change = (await overlay.getWorkingChanges()).single;
@@ -661,15 +664,13 @@ void main() {
         expect((await remove(foreignPath))['error_code'], 'not_found');
         expect((await remove(foreignPath, force: true))['missing'], true);
         expect(
-          (await contentService.outlineService.getByTitle(
+          (await contentService.outlineReader.getByTitle(
             '0',
           ))!.encodeTimelineJson(),
           other.encodeTimelineJson(),
         );
         await overlay.rollbackChange(change.id);
-        final restored = (await contentService.outlineService.getByTitle(
-          '主线',
-        ))!;
+        final restored = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(
           outlineBeatsHaveSameContent(restored.beats, original.beats),
           true,
@@ -697,7 +698,10 @@ void main() {
             await accept(change.id);
           }
           await Future<void>.delayed(const Duration(milliseconds: 3));
-          await contentService.outlineService.restoreOutline(before);
+          await contentService.outlineService.restoreFields(
+            before.documentId,
+            OutlineEdit(beats: Optional.present(before.beats)),
+          );
           final beatRows = (await db.select(db.outlineBeats).get())
               .map((r) => r.toJson())
               .toList();
@@ -748,14 +752,17 @@ void main() {
               message: 'accept',
             );
           }
-          final after = (await contentService.outlineService.getByTitle('主线'))!;
+          final after = (await contentService.outlineReader.getByTitle('主线'))!;
           await Future<void>.delayed(const Duration(milliseconds: 3));
-          await contentService.outlineService.saveOutline(
-            after.copyWith(
-              content: 'outside field retained',
-              beats: after.beats.reversed
-                  .map((b) => b.copyWith(content: 'later ${b.content}'))
-                  .toList(),
+          await contentService.outlineService.updateOutline(
+            after.documentId,
+            OutlineEdit(
+              content: const Optional.present('outside field retained'),
+              beats: Optional.present(
+                after.beats.reversed
+                    .map((b) => b.copyWith(content: 'later ${b.content}'))
+                    .toList(),
+              ),
             ),
           );
           Future<void> rollback() async {
@@ -772,7 +779,7 @@ void main() {
           }
 
           await rollback();
-          final restored = (await contentService.outlineService.getByTitle(
+          final restored = (await contentService.outlineReader.getByTitle(
             '主线',
           ))!;
           expect(
@@ -1075,7 +1082,7 @@ void main() {
       expect(result['error_code'], 'invalid_argument');
       expect(result['hint'], contains('replace "/" with "-"'));
       expect(result.containsKey('exception_type'), isFalse);
-      expect(await contentService.outlineService.getAll(), isEmpty);
+      expect(await contentService.outlineReader.getAll(), isEmpty);
     });
 
     test('Write replaces outline content like other collections', () async {
@@ -1089,7 +1096,7 @@ void main() {
       expect(result['ok'], isNot(isFalse));
       expect(result['updated'], isTrue);
       await accept(await onlyActiveWorkingChangeId(db));
-      final stored = await contentService.outlineService.getByDocumentId(
+      final stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.content, '新总览');
@@ -1108,7 +1115,7 @@ void main() {
 
       expect(result['created'], isTrue);
       expect(result['path'], 'outlines/AI 大纲 (2)');
-      final stored = await contentService.outlineService.getByDocumentId(
+      final stored = await contentService.outlineReader.getByDocumentId(
         result['id'] as String,
       );
       expect(stored!.title, 'AI 大纲 (2)');
@@ -1123,7 +1130,7 @@ void main() {
         },
       );
 
-      final stored = await contentService.outlineService.getByDocumentId(
+      final stored = await contentService.outlineReader.getByDocumentId(
         result['id'] as String,
       );
       expect(stored!.startChapterNum, 12);
@@ -1154,7 +1161,7 @@ void main() {
         );
 
         expect(result['created'], isTrue);
-        final stored = await contentService.outlineService.getByDocumentId(
+        final stored = await contentService.outlineReader.getByDocumentId(
           result['id'] as String,
         );
         expect(stored!.content, '　　总览第一行'.trim());
@@ -1178,7 +1185,7 @@ void main() {
       );
 
       final outlineId = result['id'] as String;
-      final stored = await contentService.outlineService.getByDocumentId(
+      final stored = await contentService.outlineReader.getByDocumentId(
         outlineId,
       );
 
@@ -1204,7 +1211,7 @@ void main() {
         );
 
         expect(result['created'], isTrue);
-        final stored = await contentService.outlineService.getByDocumentId(
+        final stored = await contentService.outlineReader.getByDocumentId(
           result['id'] as String,
         );
         expect(stored!.beats.single.content, '　　确认线索'.trim());
@@ -1222,14 +1229,14 @@ void main() {
 
       final outlineId = result['id'] as String;
       expect(
-        await contentService.outlineService.getByDocumentId(outlineId),
+        await contentService.outlineReader.getByDocumentId(outlineId),
         isNotNull,
       );
 
       await overlay.rejectWorkingChange(await onlyActiveWorkingChangeId(db));
 
       expect(
-        await contentService.outlineService.getByDocumentId(outlineId),
+        await contentService.outlineReader.getByDocumentId(outlineId),
         isNull,
       );
     });
@@ -1252,7 +1259,7 @@ void main() {
         expect(result['created'], isTrue);
         expect(result['path'], 'outlines/主线/beats/${await firstBeatId()}');
         expect(result.containsKey('_links'), isFalse);
-        final stored = await contentService.outlineService.getByTitle('主线');
+        final stored = await contentService.outlineReader.getByTitle('主线');
         expect(stored!.beats.single.content, '节拍内容');
       },
     );
@@ -1271,7 +1278,7 @@ void main() {
         );
 
         expect(result['created'], isTrue);
-        final stored = await contentService.outlineService.getByTitle('主线');
+        final stored = await contentService.outlineReader.getByTitle('主线');
         expect(stored!.beats.single.content, '　　节拍内容'.trim());
       },
     );
@@ -1448,14 +1455,14 @@ void main() {
       expect(result['edited'], isTrue);
       expect(result['match_count'], 1);
 
-      var stored = await contentService.outlineService.getByDocumentId(
+      var stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.content, '新大纲内容');
 
       await accept(await onlyActiveWorkingChangeId(db));
 
-      stored = await contentService.outlineService.getByDocumentId(
+      stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.content, '新大纲内容');
@@ -1494,7 +1501,7 @@ void main() {
           },
         );
 
-        var stored = await contentService.outlineService.getByDocumentId(
+        var stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.content, '新总览');
@@ -1508,7 +1515,7 @@ void main() {
 
         await accept(await onlyActiveWorkingChangeId(db));
 
-        stored = await contentService.outlineService.getByDocumentId(
+        stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.content, '新总览');
@@ -1528,14 +1535,14 @@ void main() {
         },
       );
 
-      var stored = await contentService.outlineService.getByDocumentId(
+      var stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.single.content, '新节拍内容');
 
       await accept(await onlyActiveWorkingChangeId(db));
 
-      stored = await contentService.outlineService.getByDocumentId(
+      stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.single.content, '新节拍内容');
@@ -1559,7 +1566,7 @@ void main() {
       expect(result['beat_count'], 2);
       expect(result['previous_beat_count'], 1);
 
-      var stored = await contentService.outlineService.getByDocumentId(
+      var stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.map((item) => item.title), ['穿越降临', '找到盟友']);
@@ -1573,7 +1580,7 @@ void main() {
 
       await accept(await onlyActiveWorkingChangeId(db));
 
-      stored = await contentService.outlineService.getByDocumentId(
+      stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.map((item) => item.title), ['穿越降临', '找到盟友']);
@@ -1594,7 +1601,7 @@ void main() {
 
       await accept(await onlyActiveWorkingChangeId(db));
 
-      final stored = await contentService.outlineService.getByDocumentId(
+      final stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats, isEmpty);
@@ -1627,7 +1634,7 @@ void main() {
       expect(result['error_code'], 'unsupported');
       expect(result['error'], contains('Write on outlines/主线/beats'));
 
-      final stored = await contentService.outlineService.getByTitle('主线');
+      final stored = await contentService.outlineReader.getByTitle('主线');
       expect(stored!.beats.single.content, '旧内容');
     });
   });
@@ -1659,7 +1666,7 @@ void main() {
           throwsStateError,
         );
         expect(failingOverlay.completedFields, ['status']);
-        final stored = (await contentService.outlineService.getByTitle('主线'))!;
+        final stored = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(stored.status, outline.status);
         expect(stored.startChapterNum, outline.startChapterNum);
         expect(stored.updatedAt, outline.updatedAt);
@@ -1686,9 +1693,7 @@ void main() {
           expect(result['ok'], isTrue);
           expect(result['path'], input['path']);
           expect(result['updated'], isTrue);
-          final stored = (await contentService.outlineService.getByTitle(
-            '主线',
-          ))!;
+          final stored = (await contentService.outlineReader.getByTitle('主线'))!;
           expect(stored.status, 'finished');
           expect(stored.startChapterNum, 12);
           expect(stored.content, outline.content);
@@ -1712,7 +1717,7 @@ void main() {
           );
           expect(commitId, isNotNull);
           await overlay.rollbackCommit(commitId: commitId!);
-          final restored = (await contentService.outlineService.getByTitle(
+          final restored = (await contentService.outlineReader.getByTitle(
             '主线',
           ))!;
           expect(restored.status, outline.status);
@@ -1736,9 +1741,7 @@ void main() {
             input: {'path': 'outlines/主线', 'fields': fields},
           );
           expect(result['ok'], isFalse);
-          final stored = (await contentService.outlineService.getByTitle(
-            '主线',
-          ))!;
+          final stored = (await contentService.outlineReader.getByTitle('主线'))!;
           expect(stored.status, outline.status);
           expect(stored.startChapterNum, outline.startChapterNum);
           expect(stored.content, outline.content);
@@ -1752,7 +1755,7 @@ void main() {
           },
         );
         expect(result['ok'], isTrue);
-        final stored = (await contentService.outlineService.getByTitle('主线'))!;
+        final stored = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(stored.status, outline.status);
         expect(stored.startChapterNum, 9);
         expect((await onlyActiveWorkingChange(db)).field, 'start_chapter_num');
@@ -1766,9 +1769,7 @@ void main() {
           );
           expect(result['ok'], isTrue, reason: '$result');
           expect(result['ignored_fields'], [ignored]);
-          final stored = (await contentService.outlineService.getByTitle(
-            '主线',
-          ))!;
+          final stored = (await contentService.outlineReader.getByTitle('主线'))!;
           expect(stored.status, 'finished');
           expect(stored.content, outline.content);
           expect(stored.encodeTimelineJson(), outline.encodeTimelineJson());
@@ -1819,10 +1820,10 @@ void main() {
         );
         expect(created['ok'], isTrue);
         expect(created['path'], path);
-        final saved = (await contentService.outlineService.getByTitle('主线'))!;
+        final saved = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(saved.beats.single.status, 'finished');
         expect(saved.beats.single.chapterCount, 5);
-        final other = (await contentService.outlineService.getByTitle('另一纲'))!;
+        final other = (await contentService.outlineReader.getByTitle('另一纲'))!;
         expect(other.beats.single.toJson(), foreign.beats.single.toJson());
       },
     );
@@ -1847,7 +1848,7 @@ void main() {
         expect(result['ok'], isTrue);
         expect(result['path'], path);
         expect(result['updated'], isTrue);
-        final stored = (await contentService.outlineService.getByTitle('主线'))!;
+        final stored = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(stored.beats.first.id, target.id);
         expect(stored.beats.first.status, 'finished');
         expect(stored.beats.first.chapterCount, 5);
@@ -1864,9 +1865,7 @@ void main() {
         expect(unchanged['updated'], isFalse);
         expect(await db.workingChangeDao.getAll(), hasLength(1));
         await overlay.rejectWorkingChange(change.id);
-        final restored = (await contentService.outlineService.getByTitle(
-          '主线',
-        ))!;
+        final restored = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(
           restored.beats.map((b) => b.toJson()),
           outline.beats.map((b) => b.toJson()),
@@ -1889,9 +1888,7 @@ void main() {
             input: {'path': path, 'fields': fields},
           );
           expect(result['ok'], isFalse);
-          final stored = (await contentService.outlineService.getByTitle(
-            '主线',
-          ))!;
+          final stored = (await contentService.outlineReader.getByTitle('主线'))!;
           expect(stored.beats.single.toJson(), outline.beats.single.toJson());
           expect(await db.workingChangeDao.getAll(), isEmpty);
         }
@@ -1903,7 +1900,7 @@ void main() {
           },
         );
         expect(partial['ok'], isTrue);
-        final stored = (await contentService.outlineService.getByTitle('主线'))!;
+        final stored = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(stored.beats.single.chapterCount, 5);
         expect(stored.beats.single.status, outline.beats.single.status);
         final withIgnored = await toolManager.executeTool(
@@ -1919,7 +1916,7 @@ void main() {
         );
         expect(withIgnored['ok'], isTrue, reason: '$withIgnored');
         expect(withIgnored['ignored_fields'], ['content', 'id']);
-        final updated = (await contentService.outlineService.getByTitle('主线'))!;
+        final updated = (await contentService.outlineReader.getByTitle('主线'))!;
         expect(updated.beats.single.status, 'finished');
         expect(updated.beats.single.id, outline.beats.single.id);
         expect(updated.beats.single.content, outline.beats.single.content);
@@ -1945,14 +1942,14 @@ void main() {
           'outlines/主线/beats/${await firstBeatId()}/status',
         );
 
-        var stored = await contentService.outlineService.getByDocumentId(
+        var stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.beats.single.status, outlineStatusInProgress);
 
         await accept(await onlyActiveWorkingChangeId(db));
 
-        stored = await contentService.outlineService.getByDocumentId(
+        stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.beats.single.status, outlineStatusInProgress);
@@ -1974,14 +1971,14 @@ void main() {
 
         expect(result['updated'], isTrue);
 
-        var stored = await contentService.outlineService.getByDocumentId(
+        var stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.beats.single.chapterCount, 5);
 
         await accept(await onlyActiveWorkingChangeId(db));
 
-        stored = await contentService.outlineService.getByDocumentId(
+        stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.beats.single.chapterCount, 5);
@@ -2004,14 +2001,14 @@ void main() {
         expect(result['updated'], isTrue);
         expect(result['path'], 'outlines/主线/status');
 
-        var stored = await contentService.outlineService.getByDocumentId(
+        var stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.status, outlineStatusInProgress);
 
         await accept(await onlyActiveWorkingChangeId(db));
 
-        stored = await contentService.outlineService.getByDocumentId(
+        stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.status, outlineStatusInProgress);
@@ -2031,14 +2028,14 @@ void main() {
         expect(result['updated'], isTrue);
         expect(result['path'], 'outlines/主线/start_chapter_num');
 
-        var stored = await contentService.outlineService.getByDocumentId(
+        var stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.startChapterNum, 12);
 
         await accept(await onlyActiveWorkingChangeId(db));
 
-        stored = await contentService.outlineService.getByDocumentId(
+        stored = await contentService.outlineReader.getByDocumentId(
           outline.documentId,
         );
         expect(stored!.startChapterNum, 12);
@@ -2136,7 +2133,7 @@ void main() {
       );
 
       expect(result['beat_index'], 1);
-      var stored = await contentService.outlineService.getByDocumentId(
+      var stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.map((item) => item.title), ['A', 'B', 'C']);
@@ -2145,7 +2142,7 @@ void main() {
 
       await accept(await onlyActiveWorkingChangeId(db));
 
-      stored = await contentService.outlineService.getByDocumentId(
+      stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.map((item) => item.title), ['A', 'B', 'C']);
@@ -2166,14 +2163,14 @@ void main() {
         },
       );
 
-      var stored = await contentService.outlineService.getByDocumentId(
+      var stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.single.title, '新标题');
 
       await overlay.rejectWorkingChange(await onlyActiveWorkingChangeId(db));
 
-      stored = await contentService.outlineService.getByDocumentId(
+      stored = await contentService.outlineReader.getByDocumentId(
         outline.documentId,
       );
       expect(stored!.beats.single.title, '旧标题');

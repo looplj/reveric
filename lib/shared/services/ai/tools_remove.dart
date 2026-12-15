@@ -170,7 +170,8 @@ mixin _AiToolManagerRemoveMixin
       final documentType = schema.documentType!;
 
       if (documentType == 'outline') {
-        final outline = await _contentService.outlineService.getByTitle(
+        final outline = await _outlineQueries.getByTitle(
+          _work,
           parsed.locator('title')!,
         );
         if (outline == null) {
@@ -184,7 +185,7 @@ mixin _AiToolManagerRemoveMixin
         resourceId = outline.documentId;
         resourcePath = parsed.displayPath;
 
-        await _contentService.outlineService.deleteOutline(resourceId);
+        await _outlineCommands.delete((work: _work, documentId: resourceId));
       } else {
         final document = await _contentService.documentsService
             .getDocumentByNamePath(

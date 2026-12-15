@@ -37,6 +37,12 @@ import '../../shared/components/reveric_slidable_delete.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/outline.dart';
+import '../../shared/models/outline_edit.dart';
+import '../../shared/logger/app_logger.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/services/outline_commands.dart';
+import '../../shared/components/reveric_placeholder.dart';
+import '../../shared/utils/text_input_composing.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/md/reveric_markdown_editor.dart';
@@ -45,45 +51,47 @@ import '../widgets/editor_app_bar.dart';
 import '../widgets/segmented_tab_switcher.dart';
 import 'outline_beat_editor_page.dart';
 
-/// 大纲编辑页（按 id 加载）：从大纲列表按 documentId 取草稿后渲染编辑主体。
-/// 拆出 loader 是为了让条目跳转/列表打开统一「只传 id」，主体逻辑（controller 灌值/
-/// 自动保存）保持同步拿到具体 draft 不变。
+final _log = AppLogger.forModule('MobileOutlineEditor');
+
+/// 详情按作品和大纲 ID 订阅，离开列表后仍能独立接收更新。
 class MobileOutlineEditorPage extends ConsumerWidget {
   const MobileOutlineEditorPage({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.outlineId,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final String outlineId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(outlinesProvider(databasePath)).asData?.value;
-    final draft = list?.cast<OutlineDraft?>().firstWhere(
-      (d) => d?.documentId == outlineId,
-      orElse: () => null,
-    );
+    final target = (work: work, documentId: outlineId);
+    final async = ref.watch(outlineProvider(target));
+    final draft = async.value;
     if (draft == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return Scaffold(
+        body: Center(
+          child: async.isLoading
+              ? const CircularProgressIndicator()
+              : RevericPlaceholder.error(
+                  title: context.t(LocaleKeys.commonLoadFailed),
+                ),
+        ),
+      );
     }
-    return _OutlineEditorBody(
-      key: ValueKey(draft.documentId),
-      databasePath: databasePath,
-      draft: draft,
-    );
+    return _OutlineEditorBody(key: ValueKey(target), work: work, draft: draft);
   }
 }
 
 class _OutlineEditorBody extends HookConsumerWidget {
   const _OutlineEditorBody({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.draft,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final OutlineDraft draft;
 
   @override
@@ -103,18 +111,55 @@ class _OutlineEditorBody extends HookConsumerWidget {
     final startChapterNum = useState<int>(
       draft.startChapterNum < 1 ? 1 : draft.startChapterNum,
     );
-    // 本地 beats 镜像：beats 是 outline draft 的子列表，编辑后整体回写。
+    // 本地节拍列表保留未提交的编辑和排序。
     final beats = useState<List<OutlineBeatDraft>>(draft.beats.toList());
 
     final dirty = useRef(false);
     final autoSaveTimer = useRef<Timer?>(null);
     final saveState = useState<(bool, DateTime?)>((false, draft.updatedAt));
 
-    final service = ref.watch(novelContentServiceProvider(databasePath));
+    final container = ProviderScope.containerOf(context, listen: false);
+    final session = useRef(OutlineEditSession(work, draft));
+    final syncing = useRef(false);
 
     final saveChain = useRef(Future<void>.value());
     final revision = useRef(0);
     final pendingDraft = useRef(draft);
+
+    void syncDraft(OutlineDraft next) {
+      if (dirty.value ||
+          isTextInputComposing(titleController) ||
+          isTextInputComposing(contentController)) {
+        return;
+      }
+      syncing.value = true;
+      try {
+        if (titleController.text != next.title) {
+          titleController.text = next.title;
+        }
+        if (contentController.text != next.content) {
+          contentController.text = next.content;
+        }
+        status.value = next.status;
+        startChapterNum.value = next.startChapterNum < 1
+            ? 1
+            : next.startChapterNum;
+        beats.value = next.beats;
+        pendingDraft.value = next;
+        session.value = OutlineEditSession(work, next);
+      } finally {
+        syncing.value = false;
+      }
+    }
+
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          syncDraft(draft);
+        }
+      });
+      return null;
+    }, [draft, work]);
 
     Future<void> persist({bool notify = true}) {
       autoSaveTimer.value?.cancel();
@@ -122,23 +167,35 @@ class _OutlineEditorBody extends HookConsumerWidget {
         return saveChain.value;
       }
       final snapshot = pendingDraft.value;
+      final editing = session.value;
+      final commands = container.read(outlineCommandsProvider(work).future);
       final savingRevision = revision.value;
       if (notify && context.mounted) {
         saveState.value = (true, saveState.value.$2);
       }
       final next = saveChain.value.then((_) async {
         try {
-          await service.outlineService.saveOutline(snapshot);
+          final stored = await editing.save(await commands, snapshot);
           if (revision.value == savingRevision) {
             dirty.value = false;
+            if (notify && context.mounted) {
+              syncDraft(stored);
+            }
           }
           if (notify && context.mounted) {
             saveState.value = (false, DateTime.now());
           }
-        } catch (_) {
-          // The service logs the failure. Retain dirty state for retry.
+        } catch (error, stackTrace) {
+          _log.error(
+            'Outline save failed id=${snapshot.documentId}',
+            error: error,
+            stackTrace: stackTrace,
+          );
           if (notify && context.mounted) {
             saveState.value = (false, saveState.value.$2);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+            );
           }
         }
       });
@@ -147,6 +204,11 @@ class _OutlineEditorBody extends HookConsumerWidget {
     }
 
     void scheduleSave() {
+      if (syncing.value ||
+          isTextInputComposing(titleController) ||
+          isTextInputComposing(contentController)) {
+        return;
+      }
       dirty.value = true;
       revision.value++;
       pendingDraft.value = draft.copyWith(
@@ -160,7 +222,15 @@ class _OutlineEditorBody extends HookConsumerWidget {
       autoSaveTimer.value = Timer(const Duration(milliseconds: 800), persist);
     }
 
-    useOnListenableChange(contentController, scheduleSave);
+    void scheduleTextSave() {
+      if (titleController.text.trim() != pendingDraft.value.title ||
+          contentController.text != pendingDraft.value.content) {
+        scheduleSave();
+      }
+    }
+
+    useOnListenableChange(titleController, scheduleTextSave);
+    useOnListenableChange(contentController, scheduleTextSave);
 
     // 键盘弹出时把编辑区滚入可视区域，避免上半表单项占满压缩后的视口。
     useEffect(() {
@@ -219,7 +289,8 @@ class _OutlineEditorBody extends HookConsumerWidget {
       } else {
         final index = next.indexWhere((b) => b.id == existing.id);
         if (index >= 0) {
-          next[index] = result.copyWith(sortOrder: index);
+          final edit = OutlineBeatEdit.between(existing, result);
+          next[index] = edit.apply(next[index]).copyWith(sortOrder: index);
         }
       }
       beats.value = next;
@@ -293,7 +364,6 @@ class _OutlineEditorBody extends HookConsumerWidget {
                             controller: titleController,
                             undoController: undoController,
                             hintText: context.t(LocaleKeys.workspaceOutlines),
-                            onChanged: (_) => scheduleSave(),
                           ),
                           const SizedBox(height: RevericSpacing.xl),
                           MobileDetailFieldList(

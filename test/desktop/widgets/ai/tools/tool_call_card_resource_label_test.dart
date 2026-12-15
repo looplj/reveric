@@ -36,6 +36,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/outline_queries.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
@@ -219,9 +220,10 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
-          novelContentServiceProvider(
-            databasePath,
-          ).overrideWithValue(contentService),
+          outlineQueriesProvider(localWorkRef('current-work')).overrideWith(
+            (ref) async =>
+                LocalOutlineQueries(contentService.forNovel('current-work')),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -269,9 +271,10 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWithValue(app),
-          novelContentServiceProvider(
-            databasePath,
-          ).overrideWithValue(contentService),
+          outlineQueriesProvider(localWorkRef('current-work')).overrideWith(
+            (ref) async =>
+                LocalOutlineQueries(contentService.forNovel('current-work')),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -333,9 +336,10 @@ void main() {
 
     final container = ProviderContainer(
       overrides: [
-        novelContentServiceProvider(
-          databasePath,
-        ).overrideWithValue(contentService),
+        outlineQueriesProvider(localWorkRef('current-work')).overrideWith(
+          (ref) async =>
+              LocalOutlineQueries(contentService.forNovel('current-work')),
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -363,9 +367,10 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          novelContentServiceProvider(
-            databasePath,
-          ).overrideWithValue(contentService),
+          outlineQueriesProvider(localWorkRef('current-work')).overrideWith(
+            (ref) async =>
+                LocalOutlineQueries(contentService.forNovel('current-work')),
+          ),
         ],
       );
       addTearDown(container.dispose);

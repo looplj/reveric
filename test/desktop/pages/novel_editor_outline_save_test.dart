@@ -32,6 +32,8 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/outline.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/models/novel_workspace_state.dart';
 import 'package:reveric/shared/providers/novel_workspace_state_provider.dart';
@@ -206,7 +208,7 @@ void main() {
         find.byType(OutlineTimelineStrip),
       );
       Future<OutlineDraft> stored() async =>
-          (await service.outlineService.getByDocumentId('main'))!;
+          (await service.outlineReader.getByDocumentId('main'))!;
       Future<void> settle() async {
         await tester.pump();
         await tester.pumpAndSettle();
@@ -415,7 +417,7 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      final saved = (await service.outlineService.getByDocumentId('main'))!;
+      final saved = (await service.outlineReader.getByDocumentId('main'))!;
       expect(saved.title, 'Other (2)');
       final afterSave = tester
           .widget<OutlineEditor>(find.byType(OutlineEditor))
@@ -423,13 +425,15 @@ void main() {
       debugPrint(
         'B4 title ack: persisted=${saved.title} local=${afterSave.title}',
       );
-      await service.outlineService.saveOutline(
-        saved.copyWith(
-          content: 'external overview',
-          beats: [
-            saved.beats.first.copyWith(content: 'external beat'),
-            ...saved.beats.skip(1),
-          ],
+      await service.outlineService.updateOutline(
+        saved.documentId,
+        OutlineEdit(
+          content: const Optional.present('external overview'),
+          beatEdits: {
+            saved.beats.first.id: const OutlineBeatEdit(
+              content: Optional.present('external beat'),
+            ),
+          },
         ),
       );
       await tester.pumpAndSettle();
@@ -443,7 +447,7 @@ void main() {
       // be re-saved over the subsequent external edit.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      final afterExit = (await service.outlineService.getByDocumentId('main'))!;
+      final afterExit = (await service.outlineReader.getByDocumentId('main'))!;
       debugPrint(
         'B4 exit: persisted=${afterExit.title} content=${afterExit.content} beatCount=${afterExit.beats.length}',
       );
@@ -472,13 +476,13 @@ class _ControlledOutlineService extends OutlineService {
   Completer<void>? _nextSave;
   Completer<void> pauseNextSave() => _nextSave = Completer<void>();
   @override
-  Future<void> saveOutline(OutlineDraft draft) async {
+  Future<OutlineDraft> updateOutline(String id, OutlineEdit edit) async {
     final gate = _nextSave;
     _nextSave = null;
     if (gate != null) {
       await gate.future;
     }
-    await super.saveOutline(draft);
+    return super.updateOutline(id, edit);
   }
 }
 

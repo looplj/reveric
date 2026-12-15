@@ -95,25 +95,18 @@ void main() {
       );
 
       final contentService = NovelContentService(database);
-      final outlineId = await contentService.outlineService.createOutline(
+      await contentService.outlineService.createOutline(
         defaultTitle: '主线',
-      );
-      final outline = await contentService.outlineService.getByDocumentId(
-        outlineId,
-      );
-      await contentService.outlineService.saveOutline(
-        outline!.copyWith(
-          content: '两个势力围绕古城展开冲突。',
-          beats: [
-            OutlineBeatDraft(
-              id: 'beat_1',
-              isNew: true,
-              title: '转折',
-              content: '主角发现盟友的隐瞒。',
-              chapterCount: 2,
-            ),
-          ],
-        ),
+        content: '两个势力围绕古城展开冲突。',
+        beats: [
+          OutlineBeatDraft(
+            id: 'beat_1',
+            isNew: true,
+            title: '转折',
+            content: '主角发现盟友的隐瞒。',
+            chapterCount: 2,
+          ),
+        ],
       );
       final loreFolderId = await contentService.documentsService.createFolder(
         type: documentTypeLore,

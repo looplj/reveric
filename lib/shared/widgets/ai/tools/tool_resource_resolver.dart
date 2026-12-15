@@ -306,7 +306,7 @@ final toolResolvedResourceProvider =
         );
       }
 
-      final service = ref.watch(
+      late final service = ref.watch(
         novelContentServiceProvider(params.databasePath),
       );
 
@@ -402,11 +402,11 @@ final toolResolvedResourceProvider =
       }
 
       if (parsed.collection == 'outlines' && idOrName != null) {
+        final work = localWorkRef(params.novelId);
+        final queries = await ref.watch(outlineQueriesProvider(work).future);
         final outline =
-            await service.outlineService.getByDocumentId(idOrName) ??
-            await service.outlineService.getByTitle(
-              _outlineTitleFromNamePath(parsed),
-            );
+            await queries.get((work: work, documentId: idOrName)) ??
+            await queries.getByTitle(work, _outlineTitleFromNamePath(parsed));
         final beatId = parsed.target.outlineBeatId;
         final beatTitle = beatId == null
             ? null
