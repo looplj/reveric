@@ -77,8 +77,12 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 
 set(DEPTH_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../build/depth-native/product-windows")
 set(DEPTH_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third/depth-native")
+find_program(DEPTH_POWERSHELL NAMES pwsh.exe powershell.exe)
+if(NOT DEPTH_POWERSHELL)
+  message(FATAL_ERROR "PowerShell is required to prepare the Depth runtime")
+endif()
 execute_process(
-  COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+  COMMAND "${DEPTH_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File
           "${DEPTH_SOURCE_DIR}/prepare-product-windows.ps1"
   RESULT_VARIABLE DEPTH_RESULT)
 if(NOT "${DEPTH_RESULT}" STREQUAL "0")

@@ -68,6 +68,18 @@ class DepthCacheTest(NativeCacheTest):
         self.assertTrue(sdk.valid(a, self.first, self.target))
         self.assertEqual(self.builds, [self.first])
 
+    def test_ci_restore_backfills_project_before_flutter_clean(self):
+        self.prepare("release", self.first)
+        # Actions restores only the SDK under build/, on a fresh runner.
+        self.cache = self.root / "runner-cache"
+        shutil.copytree(self.root / "release/build", self.root / "runner/build")
+        entry = self.prepare("runner", self.first)
+        self.assertTrue(sdk.valid(entry, self.first, self.target))
+        shutil.rmtree(self.root / "runner/build")
+        shutil.rmtree(self.cache)
+        self.prepare("runner", self.first)
+        self.assertEqual(self.builds, [self.first])
+
     def test_failed_update_keeps_last_sdk_and_success_retires_only_matching_target(self):
         old = self.prepare("a", self.first)
         other = self.cache / ("macos-arm64-" + self.first)
@@ -121,7 +133,7 @@ class DepthCacheTest(NativeCacheTest):
             ("darwin", "arm64", "macos-arm64", ["xcodebuild", "-version"]),
             ("darwin", "x86_64", "macos-x86_64", ["xcodebuild", "-version"]),
         ):
-            with self.subTest(target=target), patch.object(sys, "platform", system), \
+            with self.subTest(target=target), patch.object(sdk, "sys", platform=system), \
                     patch.object(sdk.platform, "machine", return_value=arch), \
                     patch.dict(os.environ, LOCALAPPDATA=str(self.root)), \
                     patch.object(subprocess, "check_output") as version, \
@@ -142,6 +154,24 @@ class DepthCacheTest(NativeCacheTest):
                     keys.append(stdout.getvalue())
                 self.assertNotEqual(keys[0], keys[1])
                 self.assertEqual(keys[1], keys[2])
+
+    def test_windows_cold_build_prefers_pwsh_when_available(self):
+        pwsh = self.root / "PowerShell 7" / "pwsh.exe"
+        pwsh.parent.mkdir()
+        pwsh.touch(mode=0o755)
+        with patch.object(sdk, "sys", platform="win32"), \
+                patch.dict(os.environ, LOCALAPPDATA=str(self.root)), \
+                patch.object(subprocess, "check_output", return_value="cmake 4"), \
+                patch.object(sdk, "prepare") as prepare, patch.object(subprocess, "run") as run:
+            for path, expected in ((self.root, "powershell.exe"), (pwsh.parent, str(pwsh))):
+                with self.subTest(shell=expected), patch.dict(os.environ, PATH=str(path)):
+                    sdk.main([])
+                    build = prepare.call_args.args[-1]
+                    build()
+                    command = run.call_args.args[0]
+                    self.assertEqual(command[0], expected)
+                    self.assertEqual(command[-2:], [sdk.RECIPE / "prepare-product-windows.ps1",
+                                                    "-BuildSdkOnly"])
 
     def test_macos_architecture_and_symlink(self):
         source = self.prepare("a", self.first)

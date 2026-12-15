@@ -148,7 +148,9 @@ def main(argv=None):
         target = "windows-x64"
         work /= "ort-sdk-windows-x64"
         base = Path(os.environ["LOCALAPPDATA"])
-        command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        # Switching from the CI runner's pwsh to Windows PowerShell can hide Get-FileHash.
+        shell = shutil.which("pwsh.exe") or "powershell.exe"
+        command = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
                    "-File", RECIPE / "prepare-product-windows.ps1", "-BuildSdkOnly"]
         tools = subprocess.check_output(["cmake", "--version"], text=True)
     else:
