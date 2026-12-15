@@ -140,6 +140,32 @@ void main() {
     );
   });
 
+  test(
+    'background submission stores a draft without redirecting the editor',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      const draft = MapDesignDraft(worldId: 'world_1', prompt: 'Map');
+      const pending = WorkspaceNavigationRequest(
+        section: NovelWorkspaceSection.chapters,
+      );
+      container.read(workspaceNavigationProvider.notifier).request(pending);
+      container
+          .read(mapDesignDraftsProvider.notifier)
+          .submit(databasePath: 'other.sqlite', draft: draft, navigate: false);
+      expect(container.read(workspaceNavigationProvider), same(pending));
+      expect(
+        container.read(
+          mapDesignDraftProvider(
+            databasePath: 'other.sqlite',
+            worldId: draft.worldId,
+          ),
+        ),
+        same(draft),
+      );
+    },
+  );
+
   test('submitting a draft requests its world in the map workspace', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

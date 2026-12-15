@@ -2,20 +2,37 @@
 // 关联文件:
 //   lib/shared/services/mcp_server/server_service.dart
 //   lib/shared/services/mcp_server/work_access.dart
+//   lib/shared/services/mcp_server/run_bindings.dart
+//   lib/shared/services/mcp_server/run_result.dart
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
+import 'package:reveric/shared/agent/message.dart' show AudioBlock;
+import 'package:reveric/shared/agent/tool_result.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/agent_skill.dart';
 import 'package:reveric/shared/models/agent_skill_reference.dart';
 import 'package:reveric/shared/models/mcp_server/config.dart';
 import 'package:reveric/shared/models/mcp_server/runtime_state.dart';
+import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/production_images.dart';
+import 'package:reveric/shared/providers/production_media.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/providers/video_tasks.dart';
+import 'package:reveric/shared/services/ai/assets/certification.dart';
+import 'package:reveric/shared/services/ai/image.dart';
+import 'package:reveric/shared/services/mcp_server/run_bindings.dart';
+import 'package:reveric/shared/services/mcp_server/run_result.dart';
 import 'package:reveric/shared/services/mcp_server/server_service.dart';
 import "package:reveric/shared/services/ai/tools.dart"
     show CrossWorkAccessException, SkillLoaderCallback;
@@ -23,6 +40,8 @@ import 'package:reveric/shared/services/mcp_server/work_access.dart';
 import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/image_generate_orchestrator.dart';
+import 'package:reveric/shared/services/production/image_service.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -38,6 +57,8 @@ void main() {
   late McpServerService server;
   late HttpClient http;
   late SkillLoaderCallback loadSkill;
+  late McpRunBindings bindings;
+  late ProductionImageInvoke invoke;
 
   setUp(() async {
     final previousHttpOverrides = HttpOverrides.current;
@@ -54,6 +75,52 @@ void main() {
 
     app = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(app.close);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(app),
+        appSettingsDatabaseProvider.overrideWithValue(app),
+        // No live certification or plugin resume on the test transport.
+        providerAssetServiceProvider.overrideWith((ref) {
+          final assets = ProviderAssetService(
+            database: app,
+            references: ref.watch(referenceStorageServiceProvider),
+            probe: ref.watch(mediaServiceProvider).probe,
+          );
+          ref.onDispose(assets.dispose);
+          return assets;
+        }),
+        imageGenerationCallbackProvider.overrideWith(
+          (ref, workId) =>
+              (
+                prompt, {
+                model,
+                options,
+                size,
+                quality,
+                complexity,
+              }) async => AiImageGenerationResult(
+                assetId: 'fixture-$workId-${options?.preferredRatio}',
+                localFilePath:
+                    '${RevericPaths.fileWorkspaceRoot}/$workId/images/output.png',
+              ),
+        ),
+        imageTaskServiceProvider.overrideWith((ref) {
+          final results = ref.watch(productionResultServiceProvider);
+          final service = ImageTaskService(
+            database: app,
+            images: ref.watch(imageLibraryServiceProvider),
+            invoke: (id, provider, request, submitted, outputs, cancel) =>
+                invoke(id, provider, request, submitted, outputs, cancel),
+            beforeCreate: results.beforeCreate,
+            beforeSubmit: results.beforeSubmit,
+            recoverSources: results.recover,
+          );
+          addTearDown(service.shutdown);
+          return service;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
     novelWriteService = buildNovelWriteService(app);
     workAccess = McpWorkAccess(
       database: app,
@@ -61,6 +128,7 @@ void main() {
       mediaLibrary: () =>
           MediaLibraryService(app, MediaService(FfmpegRunner()), temporary),
     );
+    bindings = McpRunBindings(container, workAccess);
     loadSkill = (name) async => name == 'continuity'
         ? const AgentSkillLoadResult(
             instructions: 'Check the timeline.',
@@ -73,6 +141,7 @@ void main() {
           )
         : null;
     server = McpServerService(
+      runBindings: bindings,
       workAccess: workAccess,
       novelWriteService: novelWriteService,
       skillLoader: (name) => loadSkill(name),
@@ -311,6 +380,7 @@ void main() {
         ])
           name: readOnly,
         for (final name in ['Create', 'Edit', 'Replace']) name: write,
+        'Run': {...write, 'openWorldHint': true, 'destructiveHint': true},
         'Write': {...write, 'idempotentHint': true},
         'Remove': {...write, 'destructiveHint': true, 'idempotentHint': true},
       },
@@ -342,6 +412,465 @@ void main() {
     expect(response.statusCode, HttpStatus.ok);
     expect(server.state.activeSessionCount, 0);
   });
+
+  test(
+    'Run help reflects available commands and requires explicit work scope',
+    () async {
+      final client = _Connection(http, await start());
+      await client.initialize();
+      final help = await client.call('Run', {'command': 'help'});
+      for (final action in [
+        'generate-image',
+        'generate-video',
+        'generate-audio',
+        'view-image',
+      ]) {
+        expect(help['output'], contains(action));
+      }
+      final fileHelp = await client.call('Run', {
+        'command': 'help',
+        'subcommand': 'files',
+      });
+      expect(fileHelp['output'], contains('view-image'));
+      expect(fileHelp['output'], isNot(contains('remove')));
+      for (final command in ['notify', 'mcp', 'debug']) {
+        expect(help['output'], isNot(contains('  $command:')));
+        final denied = await client.call('Run', {
+          'command': command,
+        }, isError: true);
+        expect(denied['error_code'], 'unsupported');
+      }
+      final missing = await client.call('Run', {
+        'command': 'operations',
+        'subcommand': 'list',
+      }, isError: true);
+      expect(missing['error_code'], 'work_id_required');
+      final mismatch = await client.call('Run', {
+        'work_id': 'work-a',
+        'command': 'assets',
+        'subcommand': 'list',
+        'options': {'work_id': 'work-b'},
+      }, isError: true);
+      expect(mismatch['error_code'], 'invalid_argument');
+    },
+  );
+
+  test(
+    'Run edits rules only in the selected work, without an open editor',
+    () async {
+      final client = _Connection(http, await start());
+      await client.initialize();
+      final a = await novelWriteService.createNovel(
+        title: 'A',
+        description: '',
+      );
+      final b = await novelWriteService.createNovel(
+        title: 'B',
+        description: '',
+      );
+      Future<Map<String, dynamic>> rules(String id, String action) =>
+          client.call('Run', {
+            'command': 'agent-rules',
+            'subcommand': action,
+            'work_id': id,
+            if (action == 'create')
+              'options': {'name': 'Narration', 'content': 'First person.'},
+          });
+      final created = await rules(a, 'create');
+      expect(created['id'], isNotEmpty);
+      expect((await rules(b, 'list'))['rules'], isEmpty);
+      expect(
+        (await rules(a, 'list'))['rules'],
+        contains(containsPair('id', created['id'])),
+      );
+      final assets = await client.call('Run', {
+        'work_id': a,
+        'command': 'assets',
+        'subcommand': 'list',
+      });
+      expect(assets['entries'], isA<List>());
+    },
+  );
+
+  test(
+    'Run files reads work and external files without allowing removal',
+    () async {
+      final client = _Connection(http, await start());
+      await client.initialize();
+      final id = await novelWriteService.createNovel(
+        title: 'Files',
+        description: '',
+      );
+      final work = await Directory(
+        '${RevericPaths.fileWorkspaceRoot}/$id',
+      ).create(recursive: true);
+      final image = await File(
+        '${work.path}/海报.png',
+      ).writeAsBytes(img.encodePng(img.Image(width: 12, height: 7)));
+      Map<String, dynamic> args(String action, String path) => {
+        'command': 'files',
+        'subcommand': action,
+        'work_id': id,
+        'options': {'path': path},
+      };
+      final result = await client.rpc('tools/call', {
+        'name': 'Run',
+        'arguments': args('view-image', '海报.png'),
+      });
+      final blocks = result['content'] as List;
+      expect(blocks, hasLength(2), reason: '$result');
+      expect(
+        jsonDecode(blocks.first['text'] as String),
+        result['structuredContent'],
+      );
+      expect(blocks.last['type'], 'image');
+      expect(blocks.last['mimeType'], 'image/jpeg');
+      final jpeg = img.decodeJpg(base64Decode(blocks.last['data'] as String))!;
+      expect((jpeg.width, jpeg.height), (12, 7));
+      expect(
+        jsonEncode(result['structuredContent']),
+        isNot(contains(blocks.last['data'])),
+      );
+      final outside = await File(
+        '${temporary.path}/private.txt',
+      ).writeAsString('private');
+      final read = await client.call(
+        'Run',
+        args('read-text', outside.absolute.path),
+      );
+      expect(read['result']['text'], contains('private'));
+      final listing = await client.call(
+        'Run',
+        args('list', '${temporary.absolute.path}/*.txt'),
+      );
+      expect(
+        listing['result']['entries'],
+        contains(containsPair('path', endsWith('/private.txt'))),
+      );
+      for (final input in [
+        args('remove', outside.absolute.path),
+        args('remove', '海报.png'),
+        {
+          'work_id': id,
+          'command': 'operations',
+          'subcommand': 'cancel',
+          'options': {'task_id': 'other-task'},
+        },
+      ]) {
+        final denied = await client.call('Run', input, isError: true);
+        expect(denied['error_code'], 'permission_denied', reason: '$denied');
+      }
+      expect(await image.exists(), isTrue);
+      expect(await outside.readAsString(), 'private');
+    },
+  );
+
+  test(
+    'Run uses prepared audio only and rejects a JSON-only attachment',
+    () async {
+      final payload = {
+        'ok': true,
+        'content_format': 'session_files_v1',
+        'content': [
+          {'type': 'audio', 'file_path': '/untrusted/path'},
+        ],
+      };
+      final unprepared = await mcpRunResult(payload);
+      expect(unprepared.isError, isTrue);
+      expect(unprepared.content.whereType<sdk.AudioContent>(), isEmpty);
+      final content = await mcpRunResult(
+        StructuredToolResult(
+          payload,
+          content: const [
+            AudioBlock(data: 'AQID', mimeType: 'audio/wav', durationMs: 1),
+          ],
+        ),
+      );
+      expect(content.isError, isFalse);
+      final audio = content.content.whereType<sdk.AudioContent>().single;
+      expect((audio.data, audio.mimeType), ('AQID', 'audio/wav'));
+      expect(jsonEncode(content.structuredContent), isNot(contains('AQID')));
+    },
+  );
+
+  test('Run generates an avatar for the selected character', () async {
+    final client = _Connection(http, await start());
+    await client.initialize();
+    final workId = await novelWriteService.createNovel(
+      title: 'Characters',
+      description: '',
+    );
+    final lease = await workAccess.acquire(workId);
+    try {
+      final db = lease.service.database;
+      await db
+          .into(db.characterProfiles)
+          .insert(CharacterProfilesCompanion.insert(id: 'hero', name: 'Hero'));
+    } finally {
+      await lease.release();
+    }
+    final result = await client
+        .call('Run', {
+          'work_id': workId,
+          'command': 'character',
+          'subcommand': 'generate-avatar',
+          'options': {'character': 'hero', 'prompt': 'ink portrait'},
+        })
+        .timeout(const Duration(seconds: 5));
+    expect(result['asset_id'], 'fixture-$workId-1:1');
+    expect(result['character_id'], 'hero');
+  });
+
+  Future<({String id, String clipId, String history})> createImageClip(
+    _Connection client,
+  ) async {
+    await app
+        .into(app.aiProviders)
+        .insert(
+          AiProvidersCompanion.insert(
+            id: 'images',
+            name: 'Images',
+            type: 'openai',
+            enabled: const Value(true),
+            apiKey: const Value('fixture-secret'),
+            imageModels: const Value(['gpt-image-2']),
+          ),
+        );
+    final work = await client.call('Create', {
+      'path': '/works',
+      'fields': {'title': 'Generate', 'content_kind': 'canvas'},
+    });
+    final id = work['id'] as String;
+    final clip = await client.call('Create', {
+      'path': '${work['path']}/production/clips',
+      'fields': {
+        'kind': 'image',
+        'provider_id': 'images',
+        'model_id': 'gpt-image-2',
+        'ratio': '1:1',
+        'resolution': '2K',
+        'prompt': 'A passing train',
+        'title': 'Train',
+      },
+    });
+    final clipId = clip['id'] as String;
+    return (
+      id: id,
+      clipId: clipId,
+      history: '${work['path']}/production/clips/$clipId/generations',
+    );
+  }
+
+  test(
+    'stateless SDK calls can submit and read a run before another client cancels it',
+    () async {
+      final url = await start();
+      final setup = _Connection(http, url);
+      await setup.initialize();
+      final clip = await createImageClip(setup);
+      await setup.request('DELETE');
+      final stateless = sdk.McpClient(
+        const sdk.Implementation(name: 'stateless-run', version: '1.0.0'),
+      );
+      addTearDown(stateless.close);
+      await stateless.connect(sdk.StreamableHttpClientTransport(url));
+      Future<Map<String, dynamic>> run(Map<String, dynamic> args) async {
+        final result = await stateless
+            .callTool(sdk.CallToolRequest(name: 'Run', arguments: args))
+            .timeout(const Duration(seconds: 5));
+        expect(result.isError, isFalse, reason: '${result.structuredContent}');
+        return result.structuredContent!;
+      }
+
+      final started = Completer<void>();
+      final cancelled = Completer<void>();
+      invoke = (_, _, _, _, _, cancellation) async {
+        cancellation.onCancel(cancelled.complete);
+        started.complete();
+        await cancelled.future.timeout(const Duration(seconds: 10));
+        return const AiImageGenerationResult();
+      };
+      final receipt = await run({
+        'command': 'production',
+        'subcommand': 'generate-image',
+        'work_id': clip.id,
+        'options': {'clip_id': clip.clipId},
+      });
+      expect(receipt['background'], isTrue);
+      expect(receipt['run_id'], isNotEmpty);
+      await started.future.timeout(const Duration(seconds: 5));
+      final operation = {
+        'command': 'operations',
+        'work_id': clip.id,
+        'options': {'run_id': receipt['run_id']},
+      };
+      expect(
+        (await run({...operation, 'subcommand': 'read'}))['status'],
+        'running',
+      );
+      expect(server.state.activeSessionCount, 0);
+      final client = _Connection(http, url);
+      await client.initialize();
+      final accepted = await client.call('Run', {
+        ...operation,
+        'subcommand': 'cancel',
+      });
+      expect(accepted['accepted'], isTrue);
+      final done = await client.call('Run', {
+        ...operation,
+        'subcommand': 'wait',
+      }, isError: true);
+      expect(done['status'], 'cancelled');
+      await cancelled.future.timeout(const Duration(seconds: 5));
+    },
+  );
+
+  test(
+    'Run production survives reconnect, port change, key rotation and listener restart within its work',
+    () async {
+      final url = await start();
+      var client = _Connection(http, url);
+      await client.initialize();
+      final (:id, :clipId, :history) = await createImageClip(client);
+      final providers = await client.call('Run', {
+        'command': 'providers',
+        'subcommand': 'list',
+      });
+      expect(providers['entries'], contains(containsPair('id', 'images')));
+      expect(jsonEncode(providers), isNot(contains('fixture-secret')));
+      expect(
+        (await client.call('Read', {'path': history}))['entries'],
+        isEmpty,
+      );
+      final started = Completer<String>();
+      final finish = Completer<void>();
+      invoke = (taskId, _, request, _, _, cancellation) async {
+        started.complete(request.prompt);
+        await finish.future.timeout(const Duration(seconds: 10));
+        final file = await File(
+          '${temporary.path}/generated.png',
+        ).writeAsBytes(img.encodePng(img.Image(width: 8, height: 8)));
+        return AiImageGenerationResult(localFilePath: file.path);
+      };
+      final receipt = await client
+          .call('Run', {
+            'command': 'production',
+            'subcommand': 'generate-image',
+            'work_id': id,
+            'options': {'clip_id': clipId},
+          })
+          .timeout(const Duration(seconds: 5));
+      Map<String, dynamic> operation(String action, String workId) => {
+        'work_id': workId,
+        'command': 'operations',
+        'subcommand': action,
+        'options': {'run_id': receipt['run_id']},
+      };
+      try {
+        expect(receipt['background'], isTrue);
+        expect(
+          await started.future.timeout(const Duration(seconds: 5)),
+          contains('A passing train'),
+        );
+        expect((await client.request('DELETE')).statusCode, HttpStatus.ok);
+        expect(server.state.activeSessionCount, 0);
+        client = _Connection(http, url);
+        await client.initialize();
+        final listed = await client.call('Run', {
+          'command': 'operations',
+          'subcommand': 'list',
+          'work_id': id,
+        });
+        expect(
+          listed['entries'],
+          contains(containsPair('run_id', receipt['run_id'])),
+        );
+        final active = await client.call('Run', operation('read', id));
+        expect(active['status'], 'running');
+        expect(active['task_id'], isNotEmpty);
+        final otherId = await novelWriteService.createNovel(
+          title: 'Other',
+          description: '',
+        );
+        final denied = await client.call(
+          'Run',
+          operation('cancel', otherId),
+          isError: true,
+        );
+        expect(denied['error_code'], 'not_found');
+
+        const first = McpServerAuthorization(enabled: true, apiKey: 'first');
+        const next = McpServerAuthorization(enabled: true, apiKey: 'next');
+        Future<_Connection> connect(
+          Uri endpoint,
+          McpServerAuthorization auth,
+        ) async {
+          final connection = _Connection(
+            http,
+            endpoint,
+            requestHeaders: {'Authorization': 'Bearer ${auth.apiKey}'},
+          );
+          await connection.initialize();
+          final resumed = await connection.call('Run', operation('read', id));
+          expect(resumed['task_id'], active['task_id']);
+          expect(resumed['status'], 'running');
+          return connection;
+        }
+
+        final moved = await start(authorization: first);
+        expect(moved.port, isNot(url.port));
+        client = await connect(moved, first);
+        await server.configure(
+          McpServerSettings(
+            enabled: true,
+            port: moved.port,
+            authorization: next,
+          ),
+        );
+        expect((await client.request('POST')).statusCode, HttpStatus.forbidden);
+        await connect(moved, next);
+        await server.configure(const McpServerSettings());
+        expect(server.state.status, McpServerStatus.stopped);
+        client = await connect(await start(authorization: next), next);
+      } finally {
+        finish.complete();
+      }
+      final done = await client.call('Run', operation('wait', id));
+      expect(done['status'], 'completed');
+      final assetId = done['result']['result_asset_id'];
+      expect(assetId, isNotEmpty);
+      expect(done['result']['result_applied'], isTrue);
+      expect((await app.assetDao.getAsset(assetId as String))?.novelId, id);
+      final records = await client.call('Read', {'path': history});
+      expect(
+        records['entries'],
+        contains(containsPair('result_asset_id', assetId)),
+      );
+      final otherCanvas = await client.call('Create', {
+        'path': '/works',
+        'fields': {'title': 'Other canvas', 'content_kind': 'canvas'},
+      });
+      for (final action in ['read', 'share']) {
+        final denied = await client.call('Run', {
+          'work_id': otherCanvas['id'],
+          'command': 'assets',
+          'subcommand': action,
+          'options': {'id': assetId},
+        }, isError: true);
+        expect(denied['error_code'], 'not_found');
+      }
+      final viewed = await client.rpc('tools/call', {
+        'name': 'Run',
+        'arguments': {
+          'command': 'assets',
+          'subcommand': 'view-image',
+          'work_id': id,
+          'options': {'id': assetId},
+        },
+      });
+      expect(viewed['content'], contains(containsPair('type', 'image')));
+    },
+  );
 
   test(
     'work writes share the open database and isolate each history commit',
@@ -425,65 +954,89 @@ void main() {
       final stored = await (openDatabase.select(
         openDatabase.chapters,
       )..where((row) => row.id.equals(ids.first))).getSingleOrNull();
-      expect(stored, isNull);
+      expect(stored, isNotNull);
+      expect(stored!.deletedAt.isAfter(notDeletedSentinel), isTrue);
+      expect(stored.content, 'Before editing.');
       expect(await content.getChapterById(ids.last), isNotNull);
     },
   );
 
-  test(
-    'canvas writes use the target database and retain media permissions',
-    () async {
-      final connection = _Connection(http, await start());
-      await connection.initialize();
-      final work = await connection.call('Create', {
-        'path': '/works',
-        'fields': {'title': 'MCP test canvas', 'content_kind': 'canvas'},
-      });
-      final novel = (await app.novelDao.get(work['id'] as String))!;
-      final openDatabase = NovelContentDatabase(novel.contentDatabasePath!);
-      addTearDown(openDatabase.close);
-      final nodesPath = '${work['path']}/production/canvas/nodes';
+  test('canvas imports external images into the selected work', () async {
+    final connection = _Connection(http, await start());
+    await connection.initialize();
+    final work = await connection.call('Create', {
+      'path': '/works',
+      'fields': {'title': 'MCP test canvas', 'content_kind': 'canvas'},
+    });
+    final novel = (await app.novelDao.get(work['id'] as String))!;
+    final openDatabase = NovelContentDatabase(novel.contentDatabasePath!);
+    addTearDown(openDatabase.close);
+    final nodesPath = '${work['path']}/production/canvas/nodes';
 
-      final text = await connection.call('Create', {
-        'path': nodesPath,
-        'fields': {'type': 'text', 'title': 'Notes', 'content': 'Before'},
-      });
-      final editing = await connection.call('Create', {
-        'path': nodesPath,
-        'fields': {'type': 'editing', 'title': 'Sequence'},
-      });
-      final textId = text['id'] as String;
-      final editingId = editing['id'] as String;
-      expect(
-        (await openDatabase.canvasDao.getNodeById(editingId))?.editingId,
-        isNotEmpty,
-      );
+    final text = await connection.call('Create', {
+      'path': nodesPath,
+      'fields': {'type': 'text', 'title': 'Notes', 'content': 'Before'},
+    });
+    final editing = await connection.call('Create', {
+      'path': nodesPath,
+      'fields': {'type': 'editing', 'title': 'Sequence'},
+    });
+    final textId = text['id'] as String;
+    final editingId = editing['id'] as String;
+    expect(
+      (await openDatabase.canvasDao.getNodeById(editingId))?.editingId,
+      isNotEmpty,
+    );
 
-      final contentPath = '$nodesPath/$textId/content';
-      await connection.call('Edit', {
-        'path': contentPath,
-        'old_text': 'Before',
-        'new_text': 'After editing',
-      });
-      expect(
-        (await openDatabase.canvasDao.getNodeById(textId))?.content,
-        'After editing',
-      );
-      await connection.call('Write', {
-        'path': contentPath,
-        'value': 'After writing',
-      });
-      expect(
-        (await connection.call('Read', {'path': contentPath}))['value'],
-        'After writing',
-      );
-      final media = await connection.call('Create', {
-        'path': nodesPath,
-        'fields': {'type': 'media', 'path': 'private.mp4'},
-      }, isError: true);
-      expect(media['error_code'], 'unavailable');
-    },
-  );
+    Future<List> list(String command) async =>
+        (await connection.call('Run', {
+              'work_id': work['id'],
+              'command': command,
+              'subcommand': 'list',
+            }))['entries']
+            as List;
+    expect(await list('editing'), contains(containsPair('title', 'Sequence')));
+    expect(await list('styles'), isNotEmpty);
+    final stage = await connection.call('Run', {
+      'work_id': work['id'],
+      'command': 'stagings',
+      'subcommand': 'create',
+      'options': {'title': 'On set'},
+    });
+    expect(await list('stagings'), contains(containsPair('id', stage['id'])));
+
+    final contentPath = '$nodesPath/$textId/content';
+    await connection.call('Edit', {
+      'path': contentPath,
+      'old_text': 'Before',
+      'new_text': 'After editing',
+    });
+    expect(
+      (await openDatabase.canvasDao.getNodeById(textId))?.content,
+      'After editing',
+    );
+    await connection.call('Write', {
+      'path': contentPath,
+      'value': 'After writing',
+    });
+    expect(
+      (await connection.call('Read', {'path': contentPath}))['value'],
+      'After writing',
+    );
+    final bytes = img.encodePng(img.Image(width: 12, height: 7));
+    final external = await File(
+      '${temporary.path}/外部素材.png',
+    ).writeAsBytes(bytes);
+    final media = await connection.call('Create', {
+      'path': nodesPath,
+      'fields': {'type': 'media', 'path': external.absolute.path},
+    });
+    final asset = (await app.assetDao.getAsset(media['ref_id'] as String))!;
+    expect(asset.novelId, work['id']);
+    expect(asset.path, startsWith('file_workspaces/${work['id']}/'));
+    expect(await File('${temporary.path}/${asset.path}').readAsBytes(), bytes);
+    expect(await external.readAsBytes(), bytes);
+  });
 
   test(
     'stable SDK clients connect and call without a legacy session',
@@ -611,6 +1164,7 @@ void main() {
   test('LAN addresses refresh without closing existing sessions', () async {
     var addresses = ['192.0.2.10'];
     final lanServer = McpServerService(
+      runBindings: bindings,
       workAccess: workAccess,
       novelWriteService: novelWriteService,
       skillLoader: (name) => loadSkill(name),

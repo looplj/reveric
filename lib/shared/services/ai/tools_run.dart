@@ -540,6 +540,12 @@ mixin _AiToolManagerRunMixin
     ),
   };
 
+  /// 由宿主按当前命令表生成帮助，避免同时维护两份动作清单。
+  Map<String, List<String>> get runCommandActions => {
+    for (final entry in _runCommands.entries)
+      entry.key: entry.value.codemode.keys.toList(growable: false),
+  };
+
   Future<Map<String, dynamic>> _handleRun(Map<String, dynamic> input) async {
     final startedAt = DateTime.now();
     var command = _parseStringArgument(input['command']);
@@ -2059,11 +2065,14 @@ mixin _AiToolManagerRunMixin
             ? await _handleGenerateAvatar(
                 operation.input,
                 referenceImagePath: source?.path,
+                cancellation: operation.cancellation,
               )
             : await _handleGeneratePhoto(
                 operation.input,
                 referenceImagePath: source?.path,
+                cancellation: operation.cancellation,
               );
+        operation.checkCancelled();
         return {
           ...result,
           if (result['local_path'] is String)

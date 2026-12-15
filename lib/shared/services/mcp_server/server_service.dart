@@ -15,23 +15,28 @@ import '../../models/mcp_server/config.dart';
 import '../../models/mcp_server/runtime_state.dart';
 import '../ai/tools.dart';
 import '../novel_write.dart';
+import 'run.dart';
+import 'run_bindings.dart';
 import 'tool_bridge.dart';
 import 'work_access.dart';
 
 class McpServerService {
   McpServerService({
     required this.workAccess,
+    required McpRunBindings runBindings,
     required NovelWriteService novelWriteService,
     required SkillLoaderCallback skillLoader,
     required List<AgentSkillSummary> Function() availableSkills,
     Future<List<String>> Function()? readLanAddresses,
     this._lanRefreshInterval = const Duration(seconds: 5),
-  }) : _readLanAddresses = readLanAddresses ?? _listLanAddresses {
+  }) : _readLanAddresses = readLanAddresses ?? _listLanAddresses,
+       _run = McpRun(workAccess, runBindings) {
     _tools =
         AiToolManager(
             null,
             allowCrossWorkMutation: true,
             crossWorkAccess: workAccess,
+            crossWorkProductionBuilder: runBindings.production,
             skillLoader: skillLoader,
             skillNamesProvider: () =>
                 availableSkills().map((skill) => skill.name).toList(),
@@ -48,6 +53,8 @@ class McpServerService {
   );
 
   final McpWorkAccess workAccess;
+  // 监听器可随配置重建，只有服务容器销毁时才释放作品的任务。
+  final McpRun _run;
   late final AiToolManager _tools;
   late final List<AgentSkillSummary> Function() _availableSkills;
   final Future<List<String>> Function() _readLanAddresses;
@@ -133,7 +140,11 @@ class McpServerService {
     }
 
     const localHosts = {'localhost', '127.0.0.1'};
-    final bridge = McpToolBridge(_tools, availableSkills: _availableSkills);
+    final bridge = McpToolBridge(
+      _tools,
+      _run,
+      availableSkills: _availableSkills,
+    );
     final server = sdk.StreamableMcpServer(
       host: host,
       port: settings.port,
@@ -315,7 +326,7 @@ class McpServerService {
     _bridge?.stopAccepting();
     return _closing ??= _transition.then((_) async {
       try {
-        await _stop();
+        await Future.wait([_stop(), _run.close()]);
       } finally {
         _tools.dispose();
         _publish(const McpServerRuntimeState());

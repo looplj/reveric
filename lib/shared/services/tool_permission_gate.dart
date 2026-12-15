@@ -14,7 +14,14 @@ class ToolPermissionGate {
     this.permissions,
     this.approvals, {
     this.enabled = toolApprovalEnabled,
-  });
+  }) : _mcp = false;
+
+  /// MCP 可直接读取本机文件、生成和转录媒体，仍拒绝文件删除及 Shell 执行。
+  const ToolPermissionGate.mcp(this.permissions, this.approvals)
+    : enabled = false,
+      _mcp = true;
+
+  final bool _mcp;
   final ToolPermissionService permissions;
   final AiToolApprovalController approvals;
 
@@ -44,6 +51,19 @@ class ToolPermissionGate {
 
     if (!enabled) {
       checkCancelled();
+      if (_mcp &&
+          !const {
+            'generation.image',
+            'generation.video',
+            'generation.audio',
+            'media.transcribe',
+            'files.read',
+          }.contains(request.action)) {
+        throw const ToolPermissionException(
+          'permission_denied',
+          'This action requires local approval and is unavailable over MCP.',
+        );
+      }
       await verifyTarget();
       checkCancelled();
       return;

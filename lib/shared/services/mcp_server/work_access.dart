@@ -39,6 +39,12 @@ class McpWorkAccess implements CrossWorkAccess {
   late final CrossWorkResolver _resolver;
   final _borrows = <String, Set<Completer<void>>>{};
   final _paused = <String, int>{};
+  final _onClosing = <Future<void> Function(String)>{};
+
+  void Function() onWorkClosing(Future<void> Function(String) callback) {
+    _onClosing.add(callback);
+    return () => _onClosing.remove(callback);
+  }
 
   @override
   String? get currentWorkId => null;
@@ -96,6 +102,7 @@ class McpWorkAccess implements CrossWorkAccess {
     _paused.update(workId, (count) => count + 1, ifAbsent: () => 1);
     try {
       await Future.wait([
+        for (final close in _onClosing.toList()) close(workId),
         for (final borrow in _borrows[workId] ?? <Completer<void>>{})
           borrow.future,
       ]);

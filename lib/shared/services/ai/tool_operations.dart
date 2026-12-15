@@ -822,6 +822,15 @@ class ToolOperationManager {
     _mutating = false;
   }
 
+  /// 调用方已经收到回执，后台操作仍需借用本轮资源时，等它们全部释放。
+  Future<void>? pendingTurn(String turnId) {
+    final pending = [
+      for (final run in _active.values)
+        if (run.record.sourceTurnId == turnId) run.done.future,
+    ];
+    return pending.isEmpty ? null : Future.wait(pending).then((_) {});
+  }
+
   Future<void> stopTurns(Set<String> turnIds) async {
     _pending.removeWhere(
       (_, notice) => turnIds.contains(notice.record.sourceTurnId),

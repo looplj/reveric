@@ -334,6 +334,51 @@ void main() {
   );
 
   test(
+    'cancelling before task registration drains the prepared task without invoking the provider',
+    () async {
+      final clip = (await canvas.shots.getShot(node.clipId!))!;
+      await canvas.shots.apply(clip.id, {
+        ...canvas.shots.snapshot(clip),
+        ...model,
+        'prompt': 'Waiting for registration',
+      });
+      final entered = Completer<void>();
+      final resume = Completer<void>();
+      final create = beforeCreate;
+      beforeCreate = (work, type, source) async {
+        entered.complete();
+        await resume.future;
+        await create(work, type, source);
+      };
+      final receipt = await tools.executeTool(
+        name: 'Run',
+        callId: 'pending',
+        context: context,
+        input: {
+          'command': 'production',
+          'subcommand': 'generate-image',
+          'options': {'clip_id': clip.id},
+        },
+      );
+      final runId = receipt['run_id'] as String;
+      await entered.future;
+      try {
+        operations.cancel(runId, context);
+        await Future<void>.delayed(Duration.zero);
+        expect(operations.read(runId, context)['status'], 'cancelling');
+      } finally {
+        resume.complete();
+      }
+      final done = await operations.wait(runId, context);
+      expect(done['status'], 'cancelled', reason: '$done');
+      final task = await appDb.select(appDb.generationTasks).getSingle();
+      expect(done['task_id'], task.id);
+      expect(task.status, app.GenerationTaskStatus.cancelled);
+      expect(requests, isEmpty);
+    },
+  );
+
+  test(
     'saved generate-image continues to use the shared generation execution',
     () async {
       final clip = (await canvas.shots.getShot(node.clipId!))!;

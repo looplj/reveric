@@ -3,6 +3,7 @@
 //   lib/desktop/widgets/ai/chat/runtime.dart
 //   lib/desktop/widgets/ai/chat/agent_factory.dart
 //   lib/shared/services/ai/agent_message_mapping.dart
+//   lib/shared/services/ai/run_callbacks.dart
 //   lib/shared/services/ai/agent_skills_run_command_handler.dart
 //   lib/shared/services/ai/subagents_run_command_handler.dart
 //   lib/shared/services/ai/context_message_matcher.dart
@@ -28,7 +29,6 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import '../../providers/plugin_providers.dart';
 import '../plugins/agent_dispatcher.dart';
-import '../../providers/editing.dart';
 import 'dart:math';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -54,7 +54,6 @@ import '../../database/novel_content_database.dart';
 import '../../localization/ai_run_failure_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
-import '../../models/map_studio_nav.dart' show mapTopLevelWorldOf;
 import '../../models/agent_skill.dart';
 import '../../models/ai_chat_models.dart';
 import '../../models/ai_run_failure.dart';
@@ -76,7 +75,6 @@ import '../system_notification_service.dart';
 import '../../providers/settings_navigation.dart';
 import 'pending_ask_user.dart';
 import '../../providers/canvas_providers.dart' show canvasAiActivityProvider;
-import '../../providers/map_agent_providers.dart';
 import '../../providers/maps_providers.dart';
 import '../../providers/novel_agent_skill_providers.dart';
 import '../../providers/novel_providers.dart';
@@ -90,16 +88,12 @@ import 'media/production.dart';
 import '../production/canvas_service.dart';
 import '../storyboard/service.dart';
 import '../../providers/production_media.dart';
-import '../../providers/production_images.dart';
-import '../../providers/production_audio.dart';
-import '../../providers/transcription.dart';
-import '../../providers/video_tasks.dart';
 import 'agent_message_mapping.dart';
 import 'agent_skills_run_command_handler.dart';
 import 'subagents_run_command_handler.dart';
 import 'ai_service_config.dart';
 import 'chat.dart';
-import 'image.dart';
+import 'run_callbacks.dart';
 import 'chat_agent_tool_dispatcher.dart';
 import 'codemode/orchestrator.dart';
 import 'codemode/tool.dart';
@@ -555,48 +549,6 @@ class ChatTurnRunner {
   final AiRunNotifyCallback? notifyCallback;
   final String? sourceSessionId;
 
-  Future<AiImageGenerationResult> _generateImage(
-    String prompt, {
-    String? model,
-    ImageInvocationOptions? options,
-    String? size,
-    String? quality,
-    String? complexity,
-  }) => container.withProvider(imageGenerationCallbackProvider(novel.id), (
-    callback,
-  ) async {
-    if (callback == null) {
-      throw AiImageGenerationException(tr(LocaleKeys.aiNoImageModelConfigured));
-    }
-    return callback(
-      prompt,
-      model: model,
-      options: options,
-      size: size,
-      quality: quality,
-      complexity: complexity,
-    );
-  });
-
-  Future<AiImageGenerationResult> _editImage(
-    String prompt, {
-    required String imageData,
-    String? model,
-    ImageInvocationOptions? options,
-  }) => container.withProvider(imageEditCallbackProvider(novel.id), (
-    callback,
-  ) async {
-    if (callback == null) {
-      throw AiImageGenerationException(tr(LocaleKeys.aiNoImageModelConfigured));
-    }
-    return callback(
-      prompt,
-      imageData: imageData,
-      model: model,
-      options: options,
-    );
-  });
-
   Future<AskUserResult> _askUser(
     String? sessionId,
     AskUserRequest request,
@@ -689,16 +641,8 @@ class ChatTurnRunner {
           );
     // Android 只提供本地音频检查，保留其他媒体操作的宿主边界。
     final media = container.read(mediaOperationsSupportedProvider);
-    Future<ProductionToolHost> buildProduction() async => ProductionToolHost(
-      canvas: await toolManager.productionStyleServiceBuilder!(),
-      images: container.read(imageTaskServiceProvider),
-      audio: container.read(audioTaskServiceProvider),
-      transcription: container.read(transcriptionServiceProvider),
-      video: () => container.read(videoTaskServiceProvider.future),
-      results: container.read(productionResultServiceProvider),
-      editingSessions: container.read(editingSessionsProvider),
-      assets: container.read(providerAssetServiceProvider),
-    );
+    Future<ProductionToolHost> buildProduction() async => container
+        .productionToolHost(await toolManager.productionStyleServiceBuilder!());
     toolManager.operationHost = ToolOperationHost(
       operationRuntime.operations,
       openSettings: container.read(settingsNavigationProvider).open,
@@ -763,56 +707,8 @@ class ChatTurnRunner {
           .read(sessionTodosProvider(targetSessionId).notifier)
           .saveTodos(todos);
     };
-    toolManager.mapDraftCommandCallback = (draft) async {
-      final path = databasePath;
-      if (path == null || path.trim().isEmpty) {
-        return <String, dynamic>{
-          'ok': false,
-          'output': '[error] Map cartographer is unavailable in this session.',
-          'error': 'map cartographer unavailable',
-          'error_code': ToolErrorCode.unavailable.name,
-        };
-      }
-      // 目标可以是顶层 world，也可以是它的子地点（子地图）；草案按目标地点 id 投递，
-      // 两端制图师都按当前地图的所属地点取草案。
-      final locations = await container
-          .read(locationsServiceProvider(path))
-          .getLocations();
-      final locationById = {
-        for (final location in locations) location.id: location,
-      };
-      final target = locationById[draft.worldId];
-      if (target == null) {
-        return <String, dynamic>{
-          'ok': false,
-          'output': '[error] Location not found: ${draft.worldId}',
-          'error': 'location not found',
-          'error_code': ToolErrorCode.invalid_argument.name,
-        };
-      }
-      final root = mapTopLevelWorldOf(target.id, locationById);
-      if (root == null) {
-        return <String, dynamic>{
-          'ok': false,
-          'output':
-              '[error] Map drafts require a top-level world or one of its '
-              'descendant locations.',
-          'error': 'invalid map target',
-          'error_code': ToolErrorCode.invalid_argument.name,
-        };
-      }
-      container
-          .read(mapDesignDraftsProvider.notifier)
-          .submit(databasePath: path, draft: draft);
-      return <String, dynamic>{
-        'ok': true,
-        'output': 'Map design draft is ready for review in Cartographer.',
-        'location_id': target.id,
-        'location_name': target.name,
-        'world_id': root.id,
-        'world_name': root.name,
-      };
-    };
+    toolManager.mapDraftCommandCallback = (draft) =>
+        container.submitRunMapDraft(databasePath, draft);
   }
 
   @visibleForTesting
@@ -1259,11 +1155,11 @@ class ChatTurnRunner {
       imageGenerationCallback:
           container.read(imageGenerationCallbackProvider(novel.id)) == null
           ? null
-          : _generateImage,
+          : container.runImageGeneration(novel.id),
       imageEditCallback:
           container.read(imageEditCallbackProvider(novel.id)) == null
           ? null
-          : _editImage,
+          : container.runImageEdit(novel.id),
       subAgentListProvider: () => availableSubAgents,
       skillLoader: (slug) async => null,
       agentSkillsCommandCallback: (command) => AgentSkillsRunCommandHandler(
@@ -1531,11 +1427,11 @@ class ChatTurnRunner {
       imageGenerationCallback:
           container.read(imageGenerationCallbackProvider(novel.id)) == null
           ? null
-          : _generateImage,
+          : container.runImageGeneration(novel.id),
       imageEditCallback:
           container.read(imageEditCallbackProvider(novel.id)) == null
           ? null
-          : _editImage,
+          : container.runImageEdit(novel.id),
       canvasActivityReporter: (activity) =>
           container.read(canvasAiActivityProvider.notifier).report(activity),
       subAgentListProvider: () => availableSubAgents,

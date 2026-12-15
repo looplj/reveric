@@ -126,7 +126,12 @@ import '../bundled_control_skills.dart'
     show bundledControlRunCommandToCallName, bundledControlSkillForRun;
 import '../working_overlay.dart';
 import '../../agent/agent_tool_dispatcher.dart'
-    show AgentToolDispatcher, ToolDef, ToolExecutionContext, ToolWorkingChange;
+    show
+        AgentCancellationToken,
+        AgentToolDispatcher,
+        ToolDef,
+        ToolExecutionContext,
+        ToolWorkingChange;
 import '../../models/ask_user_models.dart'
     show AskUserInput, AskUserRequest, AiAskUserCallback;
 import '../../heuristic/chat_next_action.dart';
@@ -3692,6 +3697,8 @@ abstract class _AiToolManagerBase {
   AiSubagentsCommandCallback? get subagentsCommandCallback;
   AiSessionsCommandCallback? get sessionsCommandCallback;
   ToolOperationHost? get operationHost;
+  Future<ProductionToolHost> Function(CrossWorkLease)?
+  get crossWorkProductionBuilder;
   McpRunCommandHandler? get mcpRunHandler;
   bool Function()? get mcpAllowed;
   Future<ProductionCanvasService> Function()? get productionStyleServiceBuilder;
@@ -3976,6 +3983,7 @@ class AiToolManager extends _AiToolManagerBase
     WorkingOverlayService? workingOverlayService,
     AiNovelReader? novelReader,
     this.crossWorkAccess,
+    this.crossWorkProductionBuilder,
     this.allowCrossWorkMutation = false,
     this.providerReader,
     this.supportsImageInput = false,
@@ -4026,6 +4034,10 @@ class AiToolManager extends _AiToolManagerBase
 
   @override
   final CrossWorkAccess? crossWorkAccess;
+
+  @override
+  final Future<ProductionToolHost> Function(CrossWorkLease)?
+  crossWorkProductionBuilder;
 
   @override
   final bool allowCrossWorkMutation;

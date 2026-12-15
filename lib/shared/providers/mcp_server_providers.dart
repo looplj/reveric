@@ -1,6 +1,7 @@
 // 职责: 将本地 MCP 的持久化设置、技能与桌面服务生命周期接入应用容器。
 // 关联文件:
 //   lib/shared/services/mcp_server/server_service.dart
+//   lib/shared/services/mcp_server/run_bindings.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/providers/novel_agent_skill_providers.dart
 //   lib/shared/providers/settings_providers.dart
@@ -17,6 +18,7 @@ import '../models/agent_skill.dart';
 import '../models/mcp_server/config.dart';
 import '../models/mcp_server/runtime_state.dart';
 import '../services/bundled_control_skills.dart';
+import '../services/mcp_server/run_bindings.dart';
 import '../services/mcp_server/server_service.dart';
 import '../services/mcp_server/work_access.dart';
 import '../utils/random_id.dart';
@@ -113,13 +115,15 @@ final mcpServerServiceProvider = Provider<McpServerService?>((ref) {
   final dao = ref.watch(appSettingsDatabaseProvider).appSettingsDao;
   final novelWriteService = ref.watch(novelWriteServiceProvider);
   final container = ref.container;
+  final workAccess = McpWorkAccess(
+    database: ref.watch(appDatabaseProvider),
+    novelWriteService: novelWriteService,
+    imageLibrary: ref.watch(imageLibraryServiceProvider),
+    mediaLibrary: () => container.read(mediaLibraryServiceProvider),
+  );
   final service = McpServerService(
-    workAccess: McpWorkAccess(
-      database: ref.watch(appDatabaseProvider),
-      novelWriteService: novelWriteService,
-      imageLibrary: ref.watch(imageLibraryServiceProvider),
-      mediaLibrary: () => container.read(mediaLibraryServiceProvider),
-    ),
+    workAccess: workAccess,
+    runBindings: McpRunBindings(container, workAccess),
     novelWriteService: novelWriteService,
     skillLoader: (name) async {
       final installed = await container

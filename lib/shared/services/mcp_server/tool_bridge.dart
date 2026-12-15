@@ -11,9 +11,11 @@ import '../../logger/app_logger.dart';
 import '../../models/agent_skill.dart';
 import '../ai/tool_error_normalize.dart';
 import '../ai/tools.dart';
+import 'run.dart';
+import 'run_result.dart';
 
 class McpToolBridge {
-  McpToolBridge(this._tools, {required this._availableSkills});
+  McpToolBridge(this._tools, this._run, {required this._availableSkills});
 
   static const toolNames = {
     'Read',
@@ -26,10 +28,43 @@ class McpToolBridge {
     'Replace',
     'Remove',
     skillToolName,
+    runToolName,
+  };
+  static const _globalCommands = {
+    'providers',
+    'settings',
+    'agent-skills',
+    'subagents',
+    'themes',
+  };
+  static const _workCommands = {
+    'assets',
+    'stagings',
+    'styles',
+    'operations',
+    'files',
+    'ffmpeg',
+    'production',
+    'editing',
+    'character',
+    'item',
+    'agent-rules',
+    'sessions',
+    'map',
   };
   static final _log = AppLogger.forModule('McpServer');
 
   final AiToolManager _tools;
+  final McpRun _run;
+  late final _commands = {
+    for (final entry in _tools.runCommandActions.entries)
+      if (_workCommands.contains(entry.key) ||
+          _globalCommands.contains(entry.key))
+        entry.key: [
+          for (final action in entry.value)
+            if (entry.key != 'files' || action != 'remove') action,
+        ],
+  };
   final List<AgentSkillSummary> Function() _availableSkills;
   final _calls = <Future<sdk.CallToolResult>>{};
   bool _accepting = true;
@@ -41,6 +76,8 @@ class McpToolBridge {
       'Prefix every relative path example in tool descriptions (e.g. chapters, lore) '
       'with /works/{work_id}/... (including Glob/Grep/Replace path, pattern, or glob). '
       'Each call targets one work_id (no wildcards in work_id); pass work_id to GraphSearch. '
+      'Run takes a top-level work_id for work commands. Call Run(command: "help") for actions. '
+      'Media generation and transcription run without approval and may incur charges. '
       'Read(path: "/_schema") returns resource and operation contracts. '
       'Call AgentSkill(name: "...") when a skill below matches the task.\n',
     );
@@ -75,12 +112,28 @@ class McpToolBridge {
       server.registerTool(
         tool.name,
         description: tool.description,
-        inputSchema: sdk.JsonObject.fromJson(tool.inputSchema),
+        inputSchema: sdk.JsonObject.fromJson(
+          tool.name == runToolName
+              ? {
+                  ...tool.inputSchema,
+                  'properties': {
+                    ...tool.inputSchema['properties'] as Map<String, dynamic>,
+                    'work_id': {'type': 'string', 'minLength': 1},
+                  },
+                }
+              : tool.inputSchema,
+        ),
         outputSchema: switch (tool.outputSchema) {
           final schema? => sdk.JsonObject.fromJson(schema),
           null => null,
         },
         annotations: switch (tool.name) {
+          runToolName => const sdk.ToolAnnotations(
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true,
+          ),
           'Read' ||
           'Glob' ||
           'Grep' ||
@@ -169,6 +222,9 @@ class McpToolBridge {
       (_) => cancellation.cancel(),
     );
     try {
+      if (name == runToolName) {
+        return await _invokeRun(input, callId, cancellation.token);
+      }
       final result = await _tools.executeTool(
         name: name,
         input: input,
@@ -193,6 +249,80 @@ class McpToolBridge {
     } finally {
       await subscription.cancel();
     }
+  }
+
+  Future<sdk.CallToolResult> _invokeRun(
+    Map<String, dynamic> input,
+    String callId,
+    AgentCancellationToken cancellation,
+  ) async {
+    final command = (input['command'] as String).trim();
+    final action = (input['subcommand'] as String? ?? '').trim();
+    final options = input['options'] as Map<String, dynamic>? ?? const {};
+    final help = command == 'help' || command == '--help';
+    final target = help ? action : command;
+    if (help && target.isEmpty) {
+      return _result({
+        'ok': true,
+        'exit_code': 0,
+        'output': [
+          'Use help with subcommand=<group> for command details.',
+          'Global commands:',
+          for (final key in _globalCommands)
+            '  $key: ${_commands[key]!.join(', ')}',
+          'Work commands (top-level work_id required):',
+          for (final key in _workCommands)
+            '  $key: ${_commands[key]!.join(', ')}',
+          'File inputs accept work-relative paths or absolute paths on the server. Outputs stay in the work.',
+          'Use operations with the same work_id and run_id across MCP connections until Reveric exits.',
+          'Generation and transcription may incur charges.',
+        ].join('\n'),
+      });
+    }
+    final actions = _commands[target];
+    if (actions == null) {
+      return _failure('unsupported', 'Unknown MCP Run command. Use Run help.');
+    }
+    if (!help &&
+        action.isNotEmpty &&
+        action != '--help' &&
+        !actions.contains(action)) {
+      return _failure(
+        'permission_denied',
+        'Action not exposed over MCP. Use Run help.',
+      );
+    }
+    if (command == 'operations' && options.containsKey('task_id')) {
+      return _failure('permission_denied', 'Use a run_id from this work.');
+    }
+    final workId = (input['work_id'] as String?)?.trim();
+    if (!help &&
+        _workCommands.contains(command) &&
+        (workId == null || workId.isEmpty)) {
+      return _failure(
+        'work_id_required',
+        'Specify a top-level work_id from Read /works.',
+      );
+    }
+    if (options.containsKey('work_id') && options['work_id'] != workId) {
+      return _failure(
+        'invalid_argument',
+        'options.work_id must match the top-level work_id.',
+      );
+    }
+    final result = await _run.execute(
+      {'command': command, 'subcommand': action, 'options': options},
+      workId: workId,
+      callId: callId,
+      cancellation: cancellation,
+    );
+    if (help && result['ok'] == true) {
+      return _result({
+        ...result,
+        'output': '$target: ${actions.join(', ')}\n${result['output']}',
+      });
+    }
+    return mcpRunResult(result);
   }
 
   sdk.CallToolResult _failure(String code, String message) =>

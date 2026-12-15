@@ -52,7 +52,7 @@ final class MapDesignDraftsProvider
   }
 }
 
-String _$mapDesignDraftsHash() => r'3bbae894e824003a21a61971e7afeb78fb1d53c8';
+String _$mapDesignDraftsHash() => r'26aa230810233e85870de7f82c83300d07840d32';
 
 /// 草稿需要在制图师关闭时仍可由 Agent 投递，因此保留轻量值；数量有硬上限，
 /// 应用或忽略后立即移除，不持有 controller、stream 或数据库连接。

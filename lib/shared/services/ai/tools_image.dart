@@ -9,6 +9,7 @@ part of 'tools.dart';
 mixin _AiToolManagerImageMixin on _AiToolManagerBase {
   Future<Map<String, dynamic>> _handleGenerateAvatar(
     Map<String, dynamic> input, {
+    required AgentCancellationToken cancellation,
     String? referenceImagePath,
   }) async {
     if (imageGenerationCallback == null) {
@@ -31,10 +32,17 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
     final imagePath = referenceImagePath ?? '';
     try {
       final result = imagePath.isNotEmpty
-          ? await _handleGenerateAvatarFromSource(prompt, imagePath: imagePath)
+          ? await _handleGenerateAvatarFromSource(
+              prompt,
+              imagePath: imagePath,
+              cancellation: cancellation,
+            )
           : await imageGenerationCallback!(
               prompt,
-              options: const ImageInvocationOptions(preferredRatio: '1:1'),
+              options: ImageInvocationOptions(
+                cancellation: cancellation,
+                preferredRatio: '1:1',
+              ),
             );
       if (result.assetId == null || result.assetId!.isEmpty) {
         throw StateError('Image callback returned no registered asset ID');
@@ -48,6 +56,12 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
         'character_id': characterId,
       };
     } catch (error, stackTrace) {
+      if (cancellation.isCancellationRequested) {
+        throw const ToolOperationException(
+          'cancelled',
+          'Image generation was cancelled.',
+        );
+      }
       return _imageFailure(
         operation:
             'GenerateAvatar characterId=$characterId '
@@ -62,6 +76,7 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
   Future<AiImageGenerationResult> _handleGenerateAvatarFromSource(
     String prompt, {
     required String imagePath,
+    required AgentCancellationToken cancellation,
   }) async {
     if (imageEditCallback == null) {
       throw AiImageGenerationException(tr(LocaleKeys.aiImageEditUnavailable));
@@ -72,12 +87,16 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
     return imageEditCallback!(
       prompt,
       imageData: imagePath,
-      options: const ImageInvocationOptions(preferredRatio: '1:1'),
+      options: ImageInvocationOptions(
+        cancellation: cancellation,
+        preferredRatio: '1:1',
+      ),
     );
   }
 
   Future<Map<String, dynamic>> _handleGeneratePhoto(
     Map<String, dynamic> input, {
+    required AgentCancellationToken cancellation,
     String? referenceImagePath,
   }) async {
     if (imageGenerationCallback == null) {
@@ -101,10 +120,17 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
     final imagePath = referenceImagePath ?? '';
     try {
       final result = imagePath.isNotEmpty
-          ? await _handleGeneratePhotoFromSource(prompt, imagePath: imagePath)
+          ? await _handleGeneratePhotoFromSource(
+              prompt,
+              imagePath: imagePath,
+              cancellation: cancellation,
+            )
           : await imageGenerationCallback!(
               prompt,
-              options: const ImageInvocationOptions(preferredRatio: '9:16'),
+              options: ImageInvocationOptions(
+                cancellation: cancellation,
+                preferredRatio: '9:16',
+              ),
             );
       if (result.assetId == null || result.assetId!.isEmpty) {
         throw StateError('Image callback returned no registered asset ID');
@@ -119,6 +145,12 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
         if (itemId.isNotEmpty) 'item_id': itemId,
       };
     } catch (error, stackTrace) {
+      if (cancellation.isCancellationRequested) {
+        throw const ToolOperationException(
+          'cancelled',
+          'Image generation was cancelled.',
+        );
+      }
       return _imageFailure(
         operation:
             'GeneratePhoto characterId=$characterId itemId=$itemId '
@@ -167,6 +199,7 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
   Future<AiImageGenerationResult> _handleGeneratePhotoFromSource(
     String prompt, {
     required String imagePath,
+    required AgentCancellationToken cancellation,
   }) async {
     if (imageEditCallback == null) {
       throw AiImageGenerationException(tr(LocaleKeys.aiImageEditUnavailable));
@@ -177,7 +210,10 @@ mixin _AiToolManagerImageMixin on _AiToolManagerBase {
     return imageEditCallback!(
       prompt,
       imageData: imagePath,
-      options: const ImageInvocationOptions(preferredRatio: '9:16'),
+      options: ImageInvocationOptions(
+        cancellation: cancellation,
+        preferredRatio: '9:16',
+      ),
     );
   }
 }

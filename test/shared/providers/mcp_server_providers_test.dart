@@ -1,7 +1,8 @@
-// 职责: 验证应用容器的 MCP 设置订阅、启停和作品删除协调。
+// 职责: 验证应用容器的 MCP 服务启停、Run 依赖绑定与作品删除协调。
 // 关联文件:
 //   lib/shared/providers/mcp_server_providers.dart
 //   lib/shared/providers/novel_providers.dart
+//   lib/shared/services/mcp_server/run_bindings.dart
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,13 +12,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show locationTypeWorld;
 import 'package:reveric/shared/models/mcp_server/config.dart';
 import 'package:reveric/shared/models/mcp_server/runtime_state.dart';
 import 'package:reveric/shared/models/novel_agent_skill.dart';
+import 'package:reveric/shared/providers/map_agent_providers.dart';
 import 'package:reveric/shared/providers/mcp_server_providers.dart';
 import 'package:reveric/shared/providers/novel_agent_skill_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/providers/workspace_navigation_provider.dart';
 import 'package:reveric/shared/services/agent_skill_file_store.dart';
 import 'package:reveric/shared/services/ai/tools.dart'
     show CrossWorkAccessException;
@@ -78,7 +83,7 @@ void main() {
     },
   );
 
-  test('persisted settings start and stop the desktop listener', () async {
+  test('desktop listener serves global and work-scoped Run commands', () async {
     final database = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(database.close);
     final container = ProviderContainer(
@@ -97,6 +102,7 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (_) async => temporary.path);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await RevericPaths.initialize();
     await AgentSkillFileStore(() async => temporary).migrateLegacy(database);
 
     final service = container.read(mcpServerServiceProvider)!;
@@ -180,6 +186,65 @@ void main() {
     await installed.toggleEnabled(override.id);
     expect((await callSkill()).isError, isTrue);
     expect((await callSkill('references/novel.md')).isError, isTrue);
+    Future<Map<String, dynamic>> run(
+      String command,
+      String action, {
+      String? workId,
+      Map<String, dynamic>? options,
+    }) async {
+      final result = await client.callTool(
+        sdk.CallToolRequest(
+          name: 'Run',
+          arguments: {
+            'command': command,
+            'subcommand': action,
+            'work_id': ?workId,
+            'options': ?options,
+          },
+        ),
+      );
+      expect(result.isError, isFalse, reason: '${result.structuredContent}');
+      return result.structuredContent!;
+    }
+
+    final skills = await run('agent-skills', 'list');
+    expect(
+      skills['entries'],
+      contains(
+        allOf(containsPair('id', override.id), containsPair('enabled', false)),
+      ),
+    );
+
+    final workId = await container
+        .read(novelWriteServiceProvider)
+        .createNovel(title: 'Map draft', description: '');
+    final path = (await database.novelDao.get(workId))!.contentDatabasePath!;
+    final lease = await service.workAccess.acquire(workId);
+    final String worldId;
+    try {
+      worldId = await lease.service.locationsService.createLocation(
+        name: 'Atlas',
+        type: locationTypeWorld,
+      );
+    } finally {
+      await lease.release();
+    }
+    final sessions = await run('sessions', 'list', workId: workId);
+    expect(sessions['data'], containsPair('work_id', workId));
+    final map = await run(
+      'map',
+      'draft',
+      workId: workId,
+      options: {'location': worldId, 'prompt': 'Forest'},
+    );
+    expect(map['world_id'], worldId);
+    expect(
+      container
+          .read(mapDesignDraftProvider(databasePath: path, worldId: worldId))
+          ?.prompt,
+      'Forest',
+    );
+    expect(container.read(workspaceNavigationProvider), isNull);
     await client.close();
 
     final stopped = service.states.firstWhere(

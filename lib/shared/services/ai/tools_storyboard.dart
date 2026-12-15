@@ -160,7 +160,9 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
       }
 
       Future<ProductionToolHost> productionHost() async {
-        final build = operationHost?.production;
+        final build =
+            _currentResourceCallContext?.production ??
+            operationHost?.production;
         if (build == null) {
           throw const ToolOperationException(
             'unavailable',

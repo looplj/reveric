@@ -61,6 +61,7 @@ class _ResourceCallContext {
     required this.createLocationCallback,
     required this.executionContext,
     this.productionStyleServiceBuilder,
+    this.production,
   });
 
   final _ResourceScope scope;
@@ -71,6 +72,7 @@ class _ResourceCallContext {
   final AiNovelWriter? novelWriter;
   final AiCreateLocationCallback? createLocationCallback;
   final ToolExecutionContext? executionContext;
+  final Future<ProductionToolHost> Function()? production;
   final Future<ProductionCanvasService> Function()?
   productionStyleServiceBuilder;
 }
@@ -734,6 +736,10 @@ mixin _AiToolManagerCrossWorkMixin
           absolutePaths: true,
         ),
         operation: operation,
+        production: switch (crossWorkProductionBuilder) {
+          final build? => () => build(entry.lease),
+          null => null,
+        },
         service: entry.lease.service,
         novelReader: entry.lease.novelReader,
         workingOverlay: entry.lease.workingOverlay,

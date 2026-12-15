@@ -1,7 +1,7 @@
 // 职责: 地图 Agent 瞬态状态 — 在聊天工具、地图工作台与编辑器外壳之间传递草稿和 handoff 请求。
 // 关联文件:
 //   lib/shared/models/map_agent.dart
-//   lib/shared/services/ai/chat_turn_runner.dart
+//   lib/shared/services/ai/run_callbacks.dart
 //   lib/desktop/features/map/map_cartographer_panel.dart
 //   lib/desktop/pages/novel_editor.dart
 //   lib/shared/providers/workspace_navigation_provider.dart
@@ -25,7 +25,11 @@ class MapDesignDrafts extends _$MapDesignDrafts {
   @override
   Map<MapDesignDraftKey, MapDesignDraft> build() => const {};
 
-  void submit({required String databasePath, required MapDesignDraft draft}) {
+  void submit({
+    required String databasePath,
+    required MapDesignDraft draft,
+    bool navigate = true,
+  }) {
     if (databasePath.trim().isEmpty ||
         draft.worldId.trim().isEmpty ||
         draft.prompt.trim().isEmpty ||
@@ -47,6 +51,10 @@ class MapDesignDrafts extends _$MapDesignDrafts {
       next.remove(next.keys.first);
     }
     state = next;
+    // 外部调用的目标作品可能没有打开，避免让另一作品的编辑器响应导航。
+    if (!navigate) {
+      return;
+    }
     ref
         .read(workspaceNavigationProvider.notifier)
         .request(

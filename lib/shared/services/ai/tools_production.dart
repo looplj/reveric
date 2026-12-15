@@ -156,7 +156,8 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
   Future<Map<String, dynamic>> _executeProductionMetadata(
     ParsedPath parsed,
   ) async {
-    final build = operationHost?.production;
+    final build =
+        _currentResourceCallContext?.production ?? operationHost?.production;
     if (build == null) {
       throw const ToolOperationException(
         'unavailable',
@@ -346,7 +347,9 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
             fields['ref_type'] != null) {
           throw const StoryboardException('invalid_reference');
         }
-        final build = operationHost?.production;
+        final build =
+            _currentResourceCallContext?.production ??
+            operationHost?.production;
         if (build == null) {
           throw const ToolOperationException(
             'unavailable',
@@ -361,23 +364,33 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           );
         }
         // 文件审批期间允许其他操作继续写入作品库。
-        final resolvedAssetId =
-            assetId ??
-            (await host.importPath(
-              path!,
-              _currentToolExecutionContext ??
-                  (throw const ToolOperationException(
-                    'unavailable',
-                    'Media import requires a chat session.',
-                  )),
-              operationHost?.operations ??
-                  (throw const ToolOperationException(
-                    'unavailable',
-                    'Media import requires session operations.',
-                  )),
-              _activeRunCallId ?? '',
+        Future<String> importMedia(String path) async {
+          if (_currentResourceCallContext?.production != null) {
+            return (await host.permanentAsset(
+              path,
+              allowAbsolutePath: true,
             )).id;
-        media = (canvas: host.canvas, assetId: resolvedAssetId);
+          }
+          return (await host.importPath(
+            path,
+            _currentToolExecutionContext ??
+                (throw const ToolOperationException(
+                  'unavailable',
+                  'Media import requires a chat session.',
+                )),
+            operationHost?.operations ??
+                (throw const ToolOperationException(
+                  'unavailable',
+                  'Media import requires session operations.',
+                )),
+            _activeRunCallId ?? '',
+          )).id;
+        }
+
+        media = (
+          canvas: host.canvas,
+          assetId: assetId ?? await importMedia(path!),
+        );
       }
       return await shots.write('AI_PRODUCTION', episodeId, () async {
         final canvas = await shots.ensureCanvas(episodeId);
@@ -658,11 +671,16 @@ extension _AssetCommands on _AiToolManagerBase {
     String action,
     Map<String, dynamic> options,
   ) async {
-    if (contentKind != contentKindScreenplay &&
+    final novelQuery =
+        contentKind == contentKindNovel &&
+        operationHost?.externalAssetAccess == true &&
+        const {'list', 'read', 'view-image'}.contains(action);
+    if (!novelQuery &&
+        contentKind != contentKindScreenplay &&
         contentKind != contentKindCanvas) {
       throw const ToolOperationException(
         'unavailable',
-        'Asset queries require a screenplay or canvas work.',
+        'This asset action requires a screenplay or canvas work.',
       );
     }
     if (!{
@@ -935,7 +953,10 @@ extension _AssetCommands on _AiToolManagerBase {
     String id,
   ) async {
     final asset = await host.database.assetDao.getAsset(id);
-    if (asset == null) {
+    if (asset == null ||
+        (operationHost?.externalAssetAccess == true &&
+            asset.novelId != null &&
+            asset.novelId != host.canvas.novelId)) {
       throw const ToolOperationException('not_found', 'Asset not found.');
     }
     final canvas = host.canvas;
