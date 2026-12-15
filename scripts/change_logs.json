@@ -1,4 +1,56 @@
 {
+  "0.12.0": {
+    "summary": {
+      "zh": "Android 端新增制片画布、导演台与剪辑，并可接入 ComfyUI 工作流",
+      "en": "Production canvas, 3D stage, and timeline editing on Android, plus ComfyUI workflows"
+    },
+    "added": [
+      {
+        "zh": "Android 端可在作品库创建和打开画布作品，也可在剧本中点击「进入制片画布」使用横屏制片画布、导演台与剪辑功能，搭配悬浮 AI 聊天创作并导出或分享成片。",
+        "en": "On Android, create and open canvas works from the library, or tap Open Production Canvas in a screenplay for the landscape production canvas, 3D stage, and timeline editor with floating AI chat, then export and share media."
+      },
+      {
+        "zh": "新增 ComfyUI 提供商，连接本地、局域网或远程服务后可「读取工作流」，自动识别参数映射并用于生成图片和视频。",
+        "en": "Added ComfyUI as a provider. Connect to a local, LAN, or remote server, select Read workflows, review auto-detected parameter bindings, and generate images and videos."
+      },
+      {
+        "zh": "支持向支持原生音频输入的对话模型（如 Gemini、GPT-6.3 Astra）发送音频附件（每条最多 2 段、单段不超过 60 秒），AI 也可通过音频分析图或试听检查素材、时间线和源音频。",
+        "en": "Send audio attachments (up to 2 clips per message, up to 60 seconds each) to supported chat models such as Gemini and GPT-6.3 Astra, and let AI inspect asset, timeline, or source audio via audio charts or direct listening."
+      },
+      {
+        "zh": "剪辑导出新增 480P、2K 与 4K 分辨率选项，制作规格与分镜编辑同步支持 2K 分辨率。",
+        "en": "Timeline video export now includes 480P, 2K, and 4K options alongside 720P and 1080P, and production and storyboard settings also support 2K."
+      },
+      {
+        "zh": "秘塔科技新增 HappyWan 视频生成模型，支持最长 45 秒多模态参考生成。",
+        "en": "METASO adds the HappyWan video model, supporting up to 45-second generation with multimodal references."
+      },
+      {
+        "zh": "制片画布的图片、视频和音频生成面板新增「查看提示词」，提交前可预览并复制完整提示词。",
+        "en": "Image, video, and audio composers on the production canvas now include View prompt to preview and copy the final assembled prompt."
+      },
+      {
+        "zh": "桌面端本地 MCP 服务开放 Run 命令，支持按作品执行制片、剪辑、素材和文件操作（不含删除文件和终端命令），结果可附带图片和音频，后台任务在客户端重连后仍可继续查询。",
+        "en": "The local MCP server on desktop now exposes Run commands for work-scoped production, editing, asset, and file actions (excluding file deletion and shell commands), returns image and audio blocks, and keeps background tasks accessible across reconnects."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "改进 Claude 5+、Opus 4.7+ 的自适应思考与推理强度支持，并统一 GPT-6 及后续模型的默认推理档位与 640K 上下文预算。",
+        "en": "Improved adaptive thinking and reasoning effort support for Claude 5+ and Opus 4.7+, and standardized default reasoning levels and the 640K context budget for GPT-6 and newer models."
+      },
+      {
+        "zh": "桌面端本地导出画布包时不再选择或附带已保存的 AI 对话，仅保留画廊发布时的对话选择。",
+        "en": "Local canvas package exports on desktop no longer include or prompt for saved AI conversations, keeping conversation selection for Gallery publishing."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 AI 回复中的当前作品或会话图片路径未正确渲染为内联预览图的问题。",
+        "en": "Fixed an issue where workspace-relative image paths from the current work or session failed to render inline in AI replies."
+      }
+    ]
+  },
   "0.11.3": {
     "summary": {
       "zh": "桌面端可直接在制片列表生成素材，在分集画布上管理多个剪辑版本",
