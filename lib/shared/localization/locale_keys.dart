@@ -6016,6 +6016,8 @@ abstract final class LocaleKeys {
   static const workspaceBrowseSettings = 'workspace.browse_settings';
   static const workspaceCanvas = 'workspace.canvas';
   static const workspaceChangesSummary = 'workspace.changes_summary';
+  static const workspaceChangesSummaryCompact =
+      'workspace.changes_summary_compact';
   static const workspaceChapterAutoFormat = 'workspace.chapter_auto_format';
   static const workspaceChapterFormatAll = 'workspace.chapter_format_all';
   static const workspaceChapterFormatScopeCurrent =

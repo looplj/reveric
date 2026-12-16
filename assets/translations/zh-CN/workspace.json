@@ -366,6 +366,7 @@
   "workspace.auto_save_succeeded": "{time} 自动保存成功",
   "workspace.markdown": "Markdown",
   "workspace.changes_summary": "{count} 项变更待处理",
+  "workspace.changes_summary_compact": "{count} 项变更",
   "workspace.files_changed": "{count} 项资源已更改",
   "workspace.view_changes": "查看变更",
   "workspace.no_pending_changes": "当前没有待处理变更",

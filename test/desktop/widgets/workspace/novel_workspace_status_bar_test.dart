@@ -8,6 +8,7 @@
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/workspace/novel_workspace_panel.dart';
@@ -24,6 +25,8 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
 
+  setUp(() => rootBundle.clear());
+
   test('manual autosave changes do not enter the pending review badge', () {
     expect(
       countReviewableWorkspaceChanges([
@@ -38,42 +41,51 @@ void main() {
     );
   });
 
-  testWidgets('keeps chapter metrics visible at compact widths', (
-    tester,
-  ) async {
-    Widget buildStatusBar(double width) {
-      return MaterialApp(
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: width,
-              height: 32,
-              child: const NovelWorkspaceStatusBarLayout(
-                primaryStatus: SizedBox(width: 111),
-                secondaryStatus: Text('字数 1', key: Key('secondary-status')),
-                actions: SizedBox(width: 350),
+  testWidgets(
+    'keeps status bar strictly single-line with chapter metrics visible at compact widths',
+    (tester) async {
+      Widget buildStatusBar(double width) {
+        return MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                height: 36,
+                child: const NovelWorkspaceStatusBarLayout(
+                  primaryStatus: SizedBox(width: 111, height: 16),
+                  secondaryStatus: Text('字数 1', key: Key('secondary-status')),
+                  actions: SizedBox(
+                    key: Key('status-actions'),
+                    width: 220,
+                    height: 28,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      );
-    }
+        );
+      }
 
-    await tester.pumpWidget(buildStatusBar(711.7));
-    await tester.pump();
+      for (final width in [711.7, 540.0, 460.0]) {
+        await tester.pumpWidget(buildStatusBar(width));
+        await tester.pump();
 
-    expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('secondary-status')), findsOneWidget);
-    expect(find.text('字数 1'), findsOneWidget);
-
-    await tester.pumpWidget(buildStatusBar(540));
-    await tester.pump();
-
-    expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('secondary-status')), findsOneWidget);
-    expect(find.text('字数 1'), findsOneWidget);
-  });
+        expect(tester.takeException(), isNull);
+        final metricsFinder = find.byKey(const Key('secondary-status'));
+        final actionsFinder = find.byKey(const Key('status-actions'));
+        expect(metricsFinder, findsOneWidget);
+        expect(actionsFinder, findsOneWidget);
+        expect(
+          (tester.getCenter(metricsFinder).dy -
+                  tester.getCenter(actionsFinder).dy)
+              .abs(),
+          lessThan(4),
+          reason: '底栏在 $width 宽度下必须保持单行，不能折行。',
+        );
+      }
+    },
+  );
 
   testWidgets('shows compact auto-save and reading-time feedback', (
     tester,
@@ -104,29 +116,29 @@ void main() {
     await tester.pumpAndSettle();
 
     final statusFinder = find.byType(NovelWorkspaceAutoSaveStatus);
-    final initialWidth = tester.getSize(statusFinder).width;
-    expect(_opacity(tester, 'auto-save-enabled-opacity'), 1);
-    expect(_opacity(tester, 'auto-save-success-opacity'), 0);
+    final idleWidth = tester.getSize(statusFinder).width;
+    expect(idleWidth, lessThan(32));
+    expect(find.text('已启用自动保存'), findsNothing);
+    expect(find.byType(OutlinedButton), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
     expect(find.text('保存中...'), findsNothing);
     expect(siblingBuildCount, 1);
 
     savedSignal.value += 1;
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
 
-    expect(_opacity(tester, 'auto-save-enabled-opacity'), 0);
-    expect(_opacity(tester, 'auto-save-success-opacity'), 1);
     expect(find.text('09:08:07 自动保存成功'), findsOneWidget);
-    expect(tester.getSize(statusFinder).width, initialWidth);
+    expect(tester.getSize(statusFinder).width, greaterThan(idleWidth));
     expect(find.text('保存'), findsOneWidget);
     expect(find.text('保存中...'), findsNothing);
     expect(siblingBuildCount, 1);
 
     await tester.pump(const Duration(milliseconds: 601));
+    await tester.pumpAndSettle();
 
-    expect(_opacity(tester, 'auto-save-enabled-opacity'), 1);
-    expect(_opacity(tester, 'auto-save-success-opacity'), 0);
-    expect(tester.getSize(statusFinder).width, initialWidth);
+    expect(find.text('09:08:07 自动保存成功'), findsNothing);
+    expect(tester.getSize(statusFinder).width, idleWidth);
     expect(siblingBuildCount, 1);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -156,10 +168,6 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
   });
-}
-
-double _opacity(WidgetTester tester, String key) {
-  return tester.widget<AnimatedOpacity>(find.byKey(Key(key))).opacity;
 }
 
 class _BuildProbe extends StatelessWidget {

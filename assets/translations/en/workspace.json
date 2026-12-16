@@ -366,6 +366,7 @@
   "workspace.auto_save_succeeded": "{time} Auto-saved",
   "workspace.markdown": "Markdown",
   "workspace.changes_summary": "{count} pending changes",
+  "workspace.changes_summary_compact": "{count} pending",
   "workspace.files_changed": "Resources changed: {count}",
   "workspace.view_changes": "View Changes",
   "workspace.no_pending_changes": "No pending changes",

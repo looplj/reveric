@@ -153,18 +153,20 @@ extension _LeftSidebarChapterTree on _LeftSidebarState {
         .toList();
   }
 
-  Widget _buildChapterStatBadge(
+  /// 仅在已发布章节右侧显示勾选徽章；草稿左侧已有文档图标，右侧不再重复绘制。
+  Widget? _buildChapterStatBadge(
     BuildContext context,
     String stat, {
     RevericColors? colors,
   }) {
+    if (stat != chapterStatPublished) {
+      return null;
+    }
     final c = colors ?? RevericTheme.colorsOf(context);
-    final isPublished = stat == chapterStatPublished;
-
     return _themedSvgIcon(
-      isPublished ? _iconCheckCircle : _iconFileText,
+      _iconCheckCircle,
       size: 14,
-      color: isPublished ? c.additionBorder : c.textMuted,
+      color: c.additionBorder,
     );
   }
 

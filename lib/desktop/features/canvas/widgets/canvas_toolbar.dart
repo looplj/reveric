@@ -14,6 +14,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../shared/components/reveric_button.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/theme/theme.dart';
@@ -107,14 +108,12 @@ class CanvasToolbar extends HookConsumerWidget {
                   child: SizedBox(
                     height: DesktopWindowFrame.titleBarHeight,
                     child: Center(
-                      child: FilledButton.icon(
+                      child: RevericButton.secondary(
                         key: const ValueKey('canvas_toolbar_save_button'),
+                        size: RevericButtonSize.compact,
                         onPressed: onSave,
-                        icon: const RevericIcon(
-                          RevericIcons.save_outlined,
-                          size: 16,
-                        ),
-                        label: Text(context.t(LocaleKeys.commonSave)),
+                        icon: RevericIcons.save_outlined,
+                        label: context.t(LocaleKeys.commonSave),
                       ),
                     ),
                   ),

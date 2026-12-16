@@ -205,7 +205,7 @@ class ChapterEditor extends HookConsumerWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             RevericSpacing.x6l,
-            RevericSpacing.x4l,
+            RevericSpacing.x3l,
             RevericSpacing.x6l,
             RevericSpacing.x6l,
           ),
@@ -213,8 +213,8 @@ class ChapterEditor extends HookConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Wrap(
-                spacing: RevericSpacing.lg,
-                runSpacing: RevericSpacing.xs,
+                spacing: RevericSpacing.sm,
+                runSpacing: RevericSpacing.xxs,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
@@ -227,7 +227,9 @@ class ChapterEditor extends HookConsumerWidget {
                                   '${chapter.chapterNum ?? chapterNumber ?? "?"}',
                             },
                           ),
-                    style: typo.uiSemibold.copyWith(color: colors.textMuted),
+                    style: typo.uiSmallSemibold.copyWith(
+                      color: colors.textMuted,
+                    ),
                   ),
                   _ChapterStatBadge(stat: chapter.stat),
                   // 以下三项由 chronicler 在发布后回填，旧章节为 null 时整块不渲染。
@@ -239,26 +241,54 @@ class ChapterEditor extends HookConsumerWidget {
                     _ChapterCommentBadge(session: commentSession),
                 ],
               ),
-              const SizedBox(height: RevericSpacing.sm),
+              const SizedBox(height: RevericSpacing.xs),
               _ChapterTitleField(
                 controller: titleController,
                 undoController: titleUndoController,
                 focusNode: titleFocusNode,
                 fontFamily: editorFontFamily,
               ),
-              const SizedBox(height: RevericSpacing.x2l),
-              ChapterOutlineField(
-                windowSession: outlineWindowSession,
-                windowAppearance: outlineWindowAppearance,
-                controller: outlineController,
-                undoController: outlineUndoController,
-                focusNode: outlineFocusNode,
-                fontFamily: editorFontFamily,
-                fontSize: editorFontSize,
-                letterSpacing: editorLetterSpacing,
-                lineHeight: editorLineHeight,
+              const SizedBox(height: RevericSpacing.md),
+              // 大纲与章内事件合并为同一紧凑折叠块，减少双卡片叠加吃掉的正文首屏空间。
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: RevericSpacing.x2l),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(RevericRadius.large),
+                  border: Border.all(color: colors.borderSubtle),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ChapterOutlineField(
+                      embedded: true,
+                      windowSession: outlineWindowSession,
+                      windowAppearance: outlineWindowAppearance,
+                      controller: outlineController,
+                      undoController: outlineUndoController,
+                      focusNode: outlineFocusNode,
+                      fontFamily: editorFontFamily,
+                      fontSize: editorFontSize,
+                      letterSpacing: editorLetterSpacing,
+                      lineHeight: editorLineHeight,
+                    ),
+                    if ((chapter.events ?? const <Map<String, dynamic>>[])
+                        .isNotEmpty) ...[
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: colors.borderSubtle,
+                      ),
+                      ChapterEventsCard(
+                        embedded: true,
+                        events: chapter.events,
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              ChapterEventsCard(events: chapter.events),
               _ChapterContentField(
                 controller: contentController,
                 undoController: contentUndoController,
@@ -1734,6 +1764,7 @@ class ChapterOutlineField extends StatefulWidget {
     required this.fontSize,
     required this.letterSpacing,
     required this.lineHeight,
+    this.embedded = false,
   });
 
   final ChapterOutlineWindowSession windowSession;
@@ -1745,6 +1776,9 @@ class ChapterOutlineField extends StatefulWidget {
   final int fontSize;
   final double letterSpacing;
   final double lineHeight;
+
+  /// 嵌在组合容器内时由父级绘制边框和底色，自身只渲染紧凑折叠条。
+  final bool embedded;
 
   @override
   State<ChapterOutlineField> createState() => _ChapterOutlineFieldState();
@@ -1769,119 +1803,125 @@ class _ChapterOutlineFieldState extends State<ChapterOutlineField> {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: RevericSpacing.x3l),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(RevericRadius.xl),
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header 整行可点击折叠/展开，按钮自身的 onTap 会优先吃掉事件，
-          // 不影响里面 IconButton（"独立窗口"）的独立交互。
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: _toggleExpanded,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  RevericSpacing.x2l,
-                  RevericSpacing.md,
-                  RevericSpacing.lg,
-                  RevericSpacing.md,
-                ),
-                child: Row(
-                  children: [
-                    RevericIcon(
-                      RevericIcons.timeline_outlined,
-                      size: 16,
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header 整行可点击折叠/展开，按钮自身的 onTap 会优先吃掉事件，
+        // 不影响里面 IconButton（"独立窗口"）的独立交互。
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: _toggleExpanded,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                RevericSpacing.lg,
+                RevericSpacing.xs,
+                RevericSpacing.sm,
+                RevericSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  RevericIcon(
+                    RevericIcons.timeline_outlined,
+                    size: 14,
+                    color: colors.textMuted,
+                  ),
+                  const SizedBox(width: RevericSpacing.sm),
+                  Text(
+                    context.t(LocaleKeys.workspaceChapterOutline),
+                    style: typo.uiSmallSemibold.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: context.t(LocaleKeys.workspaceOpenOutlineWindow),
+                    onPressed: _openDetachedOutline,
+                    iconSize: 14,
+                    padding: const EdgeInsets.all(RevericSpacing.xxs),
+                    constraints: const BoxConstraints(
+                      minWidth: 24,
+                      minHeight: 24,
+                    ),
+                    icon: RevericIcon(
+                      RevericIcons.open_in_full_rounded,
+                      size: 14,
                       color: colors.textMuted,
                     ),
-                    const SizedBox(width: RevericSpacing.sm),
-                    Text(
-                      context.t(LocaleKeys.workspaceChapterOutline),
-                      style: typo.uiSemibold.copyWith(
-                        color: colors.textSecondary,
-                      ),
+                  ),
+                  const SizedBox(width: RevericSpacing.xxs),
+                  // 用 AnimatedRotation 让 chevron 旋转 180°，
+                  // 与下方 body 的高度动画共享同一节奏。
+                  AnimatedRotation(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeInOutCubic,
+                    turns: _expanded ? 0.5 : 0,
+                    child: RevericIcon(
+                      RevericIcons.expand_more_rounded,
+                      size: 14,
+                      color: colors.textMuted,
                     ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: context.t(LocaleKeys.workspaceOpenOutlineWindow),
-                      onPressed: _openDetachedOutline,
-                      iconSize: 16,
-                      padding: const EdgeInsets.all(RevericSpacing.xs),
-                      constraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 28,
-                      ),
-                      icon: RevericIcon(
-                        RevericIcons.open_in_full_rounded,
-                        size: 16,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(width: RevericSpacing.xs),
-                    // 用 AnimatedRotation 让 chevron 旋转 180°，
-                    // 与下方 body 的高度动画共享同一节奏。
-                    AnimatedRotation(
-                      duration: const Duration(milliseconds: 240),
-                      curve: Curves.easeInOutCubic,
-                      turns: _expanded ? 0.5 : 0,
-                      child: RevericIcon(
-                        RevericIcons.expand_more_rounded,
-                        size: 16,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(width: RevericSpacing.xs),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: RevericSpacing.xxs),
+                ],
               ),
             ),
           ),
-          // 单一 AnimatedSize 驱动 divider+body 的整体收起/展开，
-          // 避免 AnimatedSwitcher 的 fade 与 size 互相争抢节奏。
-          AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeInOutCubic,
-            alignment: Alignment.topCenter,
-            child: _expanded
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: colors.borderSubtle,
-                      ),
-                      SizedBox(
-                        height: 220,
-                        child: Padding(
-                          padding: const EdgeInsets.all(RevericSpacing.lg),
-                          child: RevericMarkdownEditor(
-                            controller: widget.controller,
-                            undoController: widget.undoController,
-                            focusNode: widget.focusNode,
-                            hintText: context.t(
-                              LocaleKeys.workspaceOutlineContentHint,
-                            ),
-                            fontFamily: widget.fontFamily,
-                            fontSize: widget.fontSize,
-                            letterSpacing: widget.letterSpacing,
-                            lineHeight: widget.lineHeight,
+        ),
+        // 单一 AnimatedSize 驱动 divider+body 的整体收起/展开，
+        // 避免 AnimatedSwitcher 的 fade 与 size 互相争抢节奏。
+        AnimatedSize(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeInOutCubic,
+          alignment: Alignment.topCenter,
+          child: _expanded
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: colors.borderSubtle,
+                    ),
+                    SizedBox(
+                      height: 220,
+                      child: Padding(
+                        padding: const EdgeInsets.all(RevericSpacing.lg),
+                        child: RevericMarkdownEditor(
+                          controller: widget.controller,
+                          undoController: widget.undoController,
+                          focusNode: widget.focusNode,
+                          hintText: context.t(
+                            LocaleKeys.workspaceOutlineContentHint,
                           ),
+                          fontFamily: widget.fontFamily,
+                          fontSize: widget.fontSize,
+                          letterSpacing: widget.letterSpacing,
+                          lineHeight: widget.lineHeight,
                         ),
                       ),
-                    ],
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-        ],
+                    ),
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return content;
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: RevericSpacing.x2l),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(RevericRadius.large),
+        border: Border.all(color: colors.borderSubtle),
       ),
+      clipBehavior: Clip.antiAlias,
+      child: content,
     );
   }
 }
@@ -2034,19 +2074,12 @@ class _ChapterStatBadge extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: RevericSpacing.sm,
-        vertical: RevericSpacing.xxs,
+        horizontal: RevericSpacing.xs,
+        vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: isPublished
-            ? colors.additionBorder.withValues(alpha: 0.08)
-            : colors.accentWarm.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(RevericRadius.full),
-        border: Border.all(
-          color: isPublished
-              ? colors.additionBorder.withValues(alpha: 0.32)
-              : colors.accentWarm.withValues(alpha: 0.32),
-        ),
+        color: statusColor.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(RevericRadius.medium),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2055,15 +2088,18 @@ class _ChapterStatBadge extends StatelessWidget {
             isPublished
                 ? RevericIcons.check_circle
                 : RevericIcons.edit_outlined,
-            size: 14,
+            size: 12,
             color: statusColor,
           ),
-          const SizedBox(width: RevericSpacing.xs),
+          const SizedBox(width: RevericSpacing.xxs),
           Text(
             isPublished
                 ? context.t(LocaleKeys.chapterStatPublished)
                 : context.t(LocaleKeys.chapterStatDraft),
-            style: typo.uiSmallSemibold.copyWith(color: statusColor),
+            style: typo.uiTiny.copyWith(
+              color: statusColor,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -2090,25 +2126,27 @@ class _ChapterTensionBadge extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: RevericSpacing.sm,
-        vertical: RevericSpacing.xxs,
+        horizontal: RevericSpacing.xs,
+        vertical: 2,
       ),
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(RevericRadius.full),
-        border: Border.all(color: accent.withValues(alpha: 0.32)),
+        borderRadius: BorderRadius.circular(RevericRadius.medium),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          RevericIcon(RevericIcons.timeline_outlined, size: 14, color: accent),
-          const SizedBox(width: RevericSpacing.xs),
+          RevericIcon(RevericIcons.timeline_outlined, size: 12, color: accent),
+          const SizedBox(width: RevericSpacing.xxs),
           Text(
             context.t(
               LocaleKeys.workspaceChapterTension,
               namedArgs: {'value': '$tension'},
             ),
-            style: typo.uiSmallSemibold.copyWith(color: accent),
+            style: typo.uiTiny.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -2136,9 +2174,9 @@ class _ChapterCommentBadge extends StatelessWidget {
       message: context.t(LocaleKeys.commentJumpUnresolved),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(RevericRadius.full),
+        borderRadius: BorderRadius.circular(RevericRadius.medium),
         child: InkWell(
-          borderRadius: BorderRadius.circular(RevericRadius.full),
+          borderRadius: BorderRadius.circular(RevericRadius.medium),
           onTap: () {
             final target = session.comments.firstWhere(
               (comment) => !comment.isResolved,
@@ -2148,27 +2186,29 @@ class _ChapterCommentBadge extends StatelessWidget {
           },
           child: Container(
             padding: const EdgeInsets.symmetric(
-              horizontal: RevericSpacing.sm,
-              vertical: RevericSpacing.xxs,
+              horizontal: RevericSpacing.xs,
+              vertical: 2,
             ),
             decoration: BoxDecoration(
               color: accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(RevericRadius.full),
-              border: Border.all(color: accent.withValues(alpha: 0.32)),
+              borderRadius: BorderRadius.circular(RevericRadius.medium),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 RevericIcon(
                   RevericIcons.chat_outlined,
-                  size: 14,
+                  size: 12,
                   color: accent,
                 ),
-                const SizedBox(width: RevericSpacing.xs),
+                const SizedBox(width: RevericSpacing.xxs),
                 Text(
                   '${context.t(LocaleKeys.commentStatusLabel)} '
                   '${unresolved > 0 ? unresolved : session.comments.length}',
-                  style: typo.uiSmallSemibold.copyWith(color: accent),
+                  style: typo.uiTiny.copyWith(
+                    color: accent,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ],
             ),
@@ -2179,7 +2219,7 @@ class _ChapterCommentBadge extends StatelessWidget {
   }
 }
 
-/// 情绪标签 chip。纯展示，不参与交互。
+/// 情绪标签 chip。纯展示，不参与交互，保持轻量化以免与章节标题抢焦点。
 class _ChapterEmotionChip extends StatelessWidget {
   const _ChapterEmotionChip({required this.label});
 
@@ -2192,17 +2232,16 @@ class _ChapterEmotionChip extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: RevericSpacing.sm,
-        vertical: RevericSpacing.xxs,
+        horizontal: RevericSpacing.xs,
+        vertical: 2,
       ),
       decoration: BoxDecoration(
         color: colors.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(RevericRadius.full),
-        border: Border.all(color: colors.borderSubtle),
+        borderRadius: BorderRadius.circular(RevericRadius.small),
       ),
       child: Text(
         label,
-        style: typo.uiSmall.copyWith(color: colors.textSecondary),
+        style: typo.uiTiny.copyWith(color: colors.textMuted),
       ),
     );
   }
@@ -2213,9 +2252,16 @@ class _ChapterEmotionChip extends StatelessWidget {
 /// [events] 为空时整卡片不渲染：绝大多数旧章节没有 events，留一个空卡片会让
 /// 编辑器到处是占位坑。视觉沿用 [ChapterOutlineField] 的折叠卡片。
 class ChapterEventsCard extends StatefulWidget {
-  const ChapterEventsCard({super.key, required this.events});
+  const ChapterEventsCard({
+    super.key,
+    required this.events,
+    this.embedded = false,
+  });
 
   final List<Map<String, dynamic>>? events;
+
+  /// 嵌在组合容器内时由父级绘制边框和底色，自身只渲染紧凑折叠条。
+  final bool embedded;
 
   @override
   State<ChapterEventsCard> createState() => _ChapterEventsCardState();
@@ -2240,104 +2286,110 @@ class _ChapterEventsCardState extends State<ChapterEventsCard> {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: RevericSpacing.x3l),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(RevericRadius.xl),
-        border: Border.all(color: colors.borderSubtle),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: _toggleExpanded,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  RevericSpacing.x2l,
-                  RevericSpacing.md,
-                  RevericSpacing.lg,
-                  RevericSpacing.md,
-                ),
-                child: Row(
-                  children: [
-                    RevericIcon(
-                      RevericIcons.format_list_numbered,
-                      size: 16,
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: _toggleExpanded,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                RevericSpacing.lg,
+                RevericSpacing.xs,
+                RevericSpacing.sm,
+                RevericSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  RevericIcon(
+                    RevericIcons.format_list_numbered,
+                    size: 14,
+                    color: colors.textMuted,
+                  ),
+                  const SizedBox(width: RevericSpacing.sm),
+                  Text(
+                    context.t(LocaleKeys.workspaceChapterEvents),
+                    style: typo.uiSmallSemibold.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: RevericSpacing.xs),
+                  Text(
+                    '${events.length}',
+                    style: typo.uiTiny.copyWith(color: colors.textSubtle),
+                  ),
+                  const Spacer(),
+                  AnimatedRotation(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeInOutCubic,
+                    turns: _expanded ? 0.5 : 0,
+                    child: RevericIcon(
+                      RevericIcons.expand_more_rounded,
+                      size: 14,
                       color: colors.textMuted,
                     ),
-                    const SizedBox(width: RevericSpacing.sm),
-                    Text(
-                      context.t(LocaleKeys.workspaceChapterEvents),
-                      style: typo.uiSemibold.copyWith(
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: RevericSpacing.sm),
-                    Text(
-                      '${events.length}',
-                      style: typo.uiSmall.copyWith(color: colors.textSubtle),
-                    ),
-                    const Spacer(),
-                    AnimatedRotation(
-                      duration: const Duration(milliseconds: 240),
-                      curve: Curves.easeInOutCubic,
-                      turns: _expanded ? 0.5 : 0,
-                      child: RevericIcon(
-                        RevericIcons.expand_more_rounded,
-                        size: 16,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                    const SizedBox(width: RevericSpacing.xs),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: RevericSpacing.xxs),
+                ],
               ),
             ),
           ),
-          AnimatedSize(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeInOutCubic,
-            alignment: Alignment.topCenter,
-            child: _expanded
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Divider(
-                        height: 1,
-                        thickness: 1,
-                        color: colors.borderSubtle,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(RevericSpacing.lg),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (
-                              var index = 0;
-                              index < events.length;
-                              index++
-                            ) ...[
-                              if (index > 0)
-                                const SizedBox(height: RevericSpacing.lg),
-                              _ChapterEventRow(
-                                index: index + 1,
-                                event: events[index],
-                              ),
-                            ],
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeInOutCubic,
+          alignment: Alignment.topCenter,
+          child: _expanded
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: colors.borderSubtle,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(RevericSpacing.lg),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (
+                            var index = 0;
+                            index < events.length;
+                            index++
+                          ) ...[
+                            if (index > 0)
+                              const SizedBox(height: RevericSpacing.lg),
+                            _ChapterEventRow(
+                              index: index + 1,
+                              event: events[index],
+                            ),
                           ],
-                        ),
+                        ],
                       ),
-                    ],
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-        ],
+                    ),
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return content;
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: RevericSpacing.x2l),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(RevericRadius.large),
+        border: Border.all(color: colors.borderSubtle),
       ),
+      clipBehavior: Clip.antiAlias,
+      child: content,
     );
   }
 }

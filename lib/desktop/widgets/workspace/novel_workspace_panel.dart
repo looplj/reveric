@@ -45,6 +45,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/database/app_database.dart';
@@ -73,6 +74,7 @@ import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/chapter_text_formatter.dart';
 import '../../../shared/utils/number_format.dart';
+import '../../../shared/utils/text_input_composing.dart';
 import '../../../shared/utils/text_unit_count.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/chapter_copy_replace_panel.dart';
@@ -393,6 +395,12 @@ class NovelWorkspacePanel extends ConsumerWidget {
         ? ref.watch(productionSubpageProvider(databasePath))
         : null;
 
+    final selectedItemLabel = selection.itemId != null
+        ? _selectedItemLabel(context, selectedCanvasName: selectedCanvasName)
+        : null;
+    final hasSelectedItemCrumb =
+        selectedItemLabel != null && selectedItemLabel != sectionLabel;
+
     return Container(
       color: appChromeBackgroundColor(
         colors,
@@ -431,12 +439,18 @@ class NovelWorkspacePanel extends ConsumerWidget {
                   ),
                   const SizedBox(width: RevericSpacing.sm),
                 ],
-                _breadcrumb(context, novel.title),
-                _separator(context),
+                // 选中具体条目时省去左侧栏已常驻的书名前缀，避免窄中栏下把当前条目挤没、只剩悬空「>」。
+                if (!hasSelectedItemCrumb) ...[
+                  Flexible(
+                    flex: 0,
+                    child: _breadcrumb(context, novel.title),
+                  ),
+                  _separator(context),
+                ],
                 _breadcrumb(
                   context,
                   sectionLabel,
-                  active: selection.itemId == null && subpage == null,
+                  active: !hasSelectedItemCrumb && subpage == null,
                 ),
                 if (subpage != null) ...[
                   _separator(context),
@@ -444,27 +458,19 @@ class NovelWorkspacePanel extends ConsumerWidget {
                     child: _breadcrumb(context, subpage.label, active: true),
                   ),
                 ],
-                if (isCompendium && selection.itemId != null) ...[
+                if (isCompendium && hasSelectedItemCrumb) ...[
                   _separator(context),
                   _breadcrumb(
                     context,
                     _labelForSection(context, selection.section),
                   ),
                 ],
-                if (selection.itemId != null &&
-                    _selectedItemLabel(
-                          context,
-                          selectedCanvasName: selectedCanvasName,
-                        ) !=
-                        sectionLabel) ...[
+                if (hasSelectedItemCrumb) ...[
                   _separator(context),
                   Flexible(
                     child: _breadcrumb(
                       context,
-                      _selectedItemLabel(
-                        context,
-                        selectedCanvasName: selectedCanvasName,
-                      ),
+                      selectedItemLabel,
                       active: true,
                     ),
                   ),
@@ -473,7 +479,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
             ),
           ),
           if (canShowActions) ...[
-            const SizedBox(width: RevericSpacing.x2l),
+            const SizedBox(width: RevericSpacing.lg),
             // 这个 key 会被 DesktopWindowFrame 用来排除标题栏拖拽命中；
             // 否则双击 Save/History/Preview 等按钮可能同时触发窗口缩放。
             KeyedSubtree(
@@ -494,7 +500,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
               ),
             ),
           ] else if (sourceNovel?.contentDatabasePath != null) ...[
-            const SizedBox(width: RevericSpacing.x2l),
+            const SizedBox(width: RevericSpacing.lg),
             KeyedSubtree(
               key: headerGestureExclusionKey,
               child: IconButton(
@@ -994,16 +1000,14 @@ class NovelWorkspacePanel extends ConsumerWidget {
     final isLocked =
         selection.section == NovelWorkspaceSection.canvas &&
         selectedCanvasLocked;
-    final showEditorSettingsButton =
+    final isChapterSection =
         selection.section == NovelWorkspaceSection.chapters;
-    final selectedChapter = selection.section == NovelWorkspaceSection.chapters
+    final selectedChapter = isChapterSection
         ? chapters
               .where((chapter) => chapter.id == selection.itemId)
               .firstOrNull
         : null;
-    final showChapterPreviewButton =
-        selectedChapter != null && !selectedChapter.isVolume;
-    final showChapterCopyButton = showChapterPreviewButton;
+    final isChapterBody = selectedChapter != null && !selectedChapter.isVolume;
 
     return Align(
       alignment: Alignment.centerRight,
@@ -1031,97 +1035,45 @@ class NovelWorkspacePanel extends ConsumerWidget {
               resourceId: resourceId,
               resourceLabel: _resourceHistoryLabel(context),
             ),
-            const SizedBox(width: RevericSpacing.sm),
-          ],
-          if (showChapterPreviewButton) ...[
-            _ChapterUndoControls(
-              titleUndoController: chapterTitleUndoController,
-              outlineUndoController: chapterOutlineUndoController,
-              contentUndoController: chapterContentUndoController,
-              titleFocusNode: chapterTitleFocusNode,
-              outlineFocusNode: chapterOutlineFocusNode,
-              contentFocusNode: chapterContentFocusNode,
-            ),
-            const SizedBox(width: RevericSpacing.sm),
-          ],
-          if (showChapterCopyButton) ...[
-            IconButton(
-              tooltip: context.t(LocaleKeys.workspaceChapterCopy),
-              icon: RevericIcon(
-                RevericIcons.copy_outlined,
-                size: 18,
-                color: RevericTheme.colorsOf(context).textMuted,
-              ),
-              onPressed: () {
-                showChapterCopyReplace(
-                  context,
-                  contentController: chapterContentController,
-                );
-              },
-            ),
-            const SizedBox(width: RevericSpacing.sm),
-          ],
-          if (showEditorSettingsButton) ...[
-            IconButton(
-              tooltip: context.t(LocaleKeys.settingsFonts),
-              icon: RevericIcon(
-                RevericIcons.settings_outlined,
-                size: 18,
-                color: RevericTheme.colorsOf(context).textMuted,
-              ),
-              onPressed: () {
-                showSettingsSectionDialog(context, 'editor');
-              },
-            ),
-            const SizedBox(width: RevericSpacing.sm),
-          ],
-          if (supportsDesktopNarration &&
-              showChapterPreviewButton &&
-              dbPath != null) ...[
-            ChapterNarrationButton(
-              workId: novel.id,
-              databasePath: dbPath,
-              controller: chapterContentController,
-              isChapterReady: selectedChapterDetails?.id == resourceId,
-            ),
-            const SizedBox(width: RevericSpacing.sm),
-          ],
-          if (showChapterPreviewButton) ...[
-            IconButton(
-              tooltip: context.t(LocaleKeys.workspacePreview),
-              onPressed: () {
-                showDialog<void>(
-                  context: context,
-                  builder: (_) => ChapterPreviewDialog(
-                    chapterTitle: chapterTitleController.text,
-                    chapterContent: chapterContentController.text,
-                  ),
-                );
-              },
-              icon: RevericIcon(
-                RevericIcons.visibility_outlined,
-                size: 18,
-                color: RevericTheme.colorsOf(context).textMuted,
-              ),
-            ),
-            const SizedBox(width: RevericSpacing.sm),
+            const SizedBox(width: RevericSpacing.xs),
           ],
           _ShortcutActionsMenu(
             location: _shortcutLocationForSelection(),
             onRunShortcutAction: onRunShortcutAction,
           ),
+          if (isChapterSection) ...[
+            const SizedBox(width: RevericSpacing.xs),
+            _ChapterMoreActionsMenu(
+              isChapterBody: isChapterBody,
+              novelId: novel.id,
+              databasePath: dbPath,
+              isChapterReady:
+                  isChapterBody && selectedChapterDetails?.id == resourceId,
+              titleController: chapterTitleController,
+              contentController: chapterContentController,
+              onSaveChapter: onSaveChapter,
+            ),
+          ],
           const SizedBox(width: RevericSpacing.sm),
           if (selection.section == NovelWorkspaceSection.chapters ||
               selection.section == NovelWorkspaceSection.canvas)
             NovelWorkspaceSaveButton(onSave: onSave, isLocked: isLocked)
-          else
-            FilledButton(
+          else if (selection.isCreating)
+            RevericButton.primary(
+              size: RevericButtonSize.compact,
+              label: isSaving
+                  ? context.t(LocaleKeys.commonSaving)
+                  : context.t(LocaleKeys.commonSave),
               onPressed: (isSaving || isLocked) ? null : onSave,
-              child: Text(
-                isSaving
-                    ? context.t(LocaleKeys.commonSaving)
-                    : context.t(LocaleKeys.commonSave),
-              ),
+            )
+          else
+            // 已有条目的工作区编辑页均已启用防抖自动保存，保存按钮统一降噪为轻量次级样式。
+            RevericButton.secondary(
+              size: RevericButtonSize.compact,
+              label: isSaving
+                  ? context.t(LocaleKeys.commonSaving)
+                  : context.t(LocaleKeys.commonSave),
+              onPressed: (isSaving || isLocked) ? null : onSave,
             ),
         ],
       ),
@@ -1296,18 +1248,13 @@ class NovelWorkspacePanel extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (showChapterMetrics) ...[
-          _StatusBarPunctuationReplaceButton(
-            controller: chapterContentController,
-            onSave: onSaveChapter,
-          ),
-          const SizedBox(width: RevericSpacing.md),
           _StatusBarAutoFormatButton(
             controller: chapterContentController,
             onSave: onSaveChapter,
             databasePath: databasePath,
             novelId: novel.id,
           ),
-          const SizedBox(width: RevericSpacing.md),
+          const SizedBox(width: RevericSpacing.xs),
         ],
         _PendingChangesBadge(
           databasePath: databasePath,
@@ -1316,14 +1263,16 @@ class NovelWorkspacePanel extends ConsumerWidget {
         if (showHistoryButton)
           TextButton.icon(
             onPressed: onViewHistory,
-            icon: const RevericIcon(RevericIcons.history_rounded, size: 14),
+            icon: const RevericIcon(RevericIcons.history_rounded, size: 13),
             label: Text(context.t(LocaleKeys.historyOpen)),
             style: TextButton.styleFrom(
               foregroundColor: colors.textMuted,
               padding: const EdgeInsets.symmetric(
-                horizontal: RevericSpacing.sm,
+                horizontal: RevericSpacing.xs,
               ),
-              minimumSize: const Size(0, RevericSizes.buttonHeightSm),
+              minimumSize: const Size(0, 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
               textStyle: typo.uiTiny,
             ),
           ),
@@ -1337,8 +1286,8 @@ class NovelWorkspacePanel extends ConsumerWidget {
         colors.surface,
       ),
       padding: const EdgeInsets.symmetric(
-        horizontal: RevericSpacing.x3l,
-        vertical: RevericSpacing.sm,
+        horizontal: RevericSpacing.x2l,
+        vertical: RevericSpacing.xs,
       ),
       child: NovelWorkspaceStatusBarLayout(
         primaryStatus: primaryStatus,
@@ -1668,6 +1617,124 @@ class _ShortcutActionsMenu extends ConsumerWidget {
   }
 }
 
+class _ChapterMoreActionsMenu extends StatelessWidget {
+  const _ChapterMoreActionsMenu({
+    required this.isChapterBody,
+    required this.novelId,
+    required this.databasePath,
+    required this.isChapterReady,
+    required this.titleController,
+    required this.contentController,
+    required this.onSaveChapter,
+  });
+
+  final bool isChapterBody;
+  final String novelId;
+  final String? databasePath;
+  final bool isChapterReady;
+  final TextEditingController titleController;
+  final TextEditingController contentController;
+  final Future<void> Function() onSaveChapter;
+
+  @override
+  Widget build(BuildContext context) {
+    return RevericIconButton(
+      key: const Key('chapter-header-more-actions'),
+      icon: RevericIcons.more_horiz,
+      tooltip: context.t(LocaleKeys.commonMoreActions),
+      onPressed: () {
+        final box = context.findRenderObject()! as RenderBox;
+        final dbPath = databasePath;
+        final canNarrate =
+            isChapterReady &&
+            !isTextInputComposing(contentController) &&
+            contentController.text.trim().isNotEmpty;
+
+        final entries = <RevericMenuEntry>[
+          if (isChapterBody) ...[
+            RevericMenuItem(
+              icon: RevericIcons.visibility_outlined,
+              label: context.t(LocaleKeys.workspacePreview),
+              onTap: () {
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => ChapterPreviewDialog(
+                    chapterTitle: titleController.text,
+                    chapterContent: contentController.text,
+                  ),
+                );
+              },
+            ),
+            if (supportsDesktopNarration && dbPath != null)
+              RevericMenuItem(
+                icon: RevericIcons.play_arrow,
+                label: context.t(LocaleKeys.narrationTitle),
+                enabled: canNarrate,
+                onTap: () {
+                  final text = contentController.text;
+                  if (!isTextInputComposing(contentController) &&
+                      text.trim().isNotEmpty) {
+                    showNovelNarration(
+                      context,
+                      workId: novelId,
+                      databasePath: dbPath,
+                      text: text,
+                    );
+                  }
+                },
+              ),
+            const RevericMenuDivider(),
+            RevericMenuItem(
+              icon: RevericIcons.copy_outlined,
+              label: context.t(LocaleKeys.workspaceChapterCopy),
+              onTap: () {
+                showChapterCopyReplace(
+                  context,
+                  contentController: contentController,
+                );
+              },
+            ),
+            RevericMenuItem(
+              icon: RevericIcons.swap_horiz_rounded,
+              label: context.t(LocaleKeys.workspaceChapterReplace),
+              onTap: () {
+                showChapterPunctuationReplace(
+                  context,
+                  contentController: contentController,
+                  onReplace: (replaced) async {
+                    contentController.value = TextEditingValue(
+                      text: replaced,
+                      selection: TextSelection.collapsed(
+                        offset: replaced.length,
+                      ),
+                    );
+                    await onSaveChapter();
+                  },
+                );
+              },
+            ),
+            const RevericMenuDivider(),
+          ],
+          RevericMenuItem(
+            icon: RevericIcons.settings_outlined,
+            label: context.t(LocaleKeys.settingsFonts),
+            onTap: () {
+              showSettingsSectionDialog(context, 'editor');
+            },
+          ),
+        ];
+
+        showRevericContextMenu(
+          context: context,
+          position: box.localToGlobal(Offset(box.size.width, box.size.height)),
+          anchor: Alignment.topRight,
+          entries: entries,
+        );
+      },
+    );
+  }
+}
+
 @visibleForTesting
 class NovelWorkspaceAutoSaveStatus extends StatefulWidget {
   const NovelWorkspaceAutoSaveStatus({
@@ -1752,63 +1819,52 @@ class _NovelWorkspaceAutoSaveStatusState
         'time': _savedAt == null ? '00:00:00' : _formatAutoSaveTime(_savedAt!),
       },
     );
-    final sizingSucceededLabel = context.t(
-      LocaleKeys.workspaceAutoSaveSucceeded,
-      namedArgs: const {'time': '88:88:88'},
-    );
     final effectiveFadeDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : widget.fadeDuration;
     final textStyle = typo.uiTiny.copyWith(color: colors.textMuted);
 
+    // 默认仅保留轻量的自动保存图标（hover 提示），不再为「88:88:88 自动保存成功」预占固定宽；
+    // 触发自动保存时向右平滑展开短暂提示，再收回。
     return Semantics(
       key: const Key('auto-save-status-semantics'),
       liveRegion: _showSuccess,
       label: _showSuccess ? succeededLabel : enabledLabel,
-      child: ExcludeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RevericIcon(
-              RevericIcons.save_outlined,
-              size: 12,
-              color: colors.textMuted,
-            ),
-            const SizedBox(width: RevericSpacing.xs),
-            Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                Opacity(
-                  opacity: 0,
-                  child: Text(sizingSucceededLabel, style: textStyle),
-                ),
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: AnimatedOpacity(
-                      key: const Key('auto-save-enabled-opacity'),
-                      opacity: _showSuccess ? 0 : 1,
-                      duration: effectiveFadeDuration,
-                      curve: Curves.easeOutQuart,
-                      child: Text(enabledLabel, style: textStyle),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: AnimatedOpacity(
-                      key: const Key('auto-save-success-opacity'),
-                      opacity: _showSuccess ? 1 : 0,
-                      duration: effectiveFadeDuration,
-                      curve: Curves.easeOutQuart,
-                      child: Text(succeededLabel, style: textStyle),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+      child: Tooltip(
+        message: _showSuccess ? succeededLabel : enabledLabel,
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RevericIcon(
+                RevericIcons.save_outlined,
+                size: 13,
+                color: _showSuccess ? colors.textMuted : colors.textSubtle,
+              ),
+              AnimatedSize(
+                duration: effectiveFadeDuration,
+                curve: Curves.easeOutQuart,
+                alignment: Alignment.centerLeft,
+                child: _showSuccess
+                    ? Padding(
+                        padding: const EdgeInsets.only(left: RevericSpacing.xs),
+                        child: AnimatedOpacity(
+                          key: const Key('auto-save-success-opacity'),
+                          opacity: _showSuccess ? 1 : 0,
+                          duration: effectiveFadeDuration,
+                          curve: Curves.easeOutQuart,
+                          child: Text(
+                            succeededLabel,
+                            style: textStyle,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1838,25 +1894,28 @@ class NovelWorkspaceStatusBarLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 字数是章节编辑的核心状态，始终保留；空间不足时让操作区换行。
-    return OverflowBar(
-      alignment: MainAxisAlignment.spaceBetween,
-      spacing: RevericSpacing.x3l,
-      overflowAlignment: OverflowBarAlignment.start,
-      overflowSpacing: RevericSpacing.sm,
+    // 底部工具栏始终保持单行不换行：字数等核心指标优先贴左常驻，次要状态占剩余中段
+    // （空间极窄时裁切而不折行），右侧操作簇贴右对齐。
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 剧本正文的统计有六项，窄面板下要能折行；Row 直接塞会给子级
-            // 无界宽度，Wrap 就永远不折，直接溢出。
-            Flexible(child: primaryStatus),
-            if (secondaryStatus != null) ...[
-              const SizedBox(width: RevericSpacing.x3l),
-              secondaryStatus!,
-            ],
-          ],
+        if (secondaryStatus != null) ...[
+          secondaryStatus!,
+          const SizedBox(width: RevericSpacing.md),
+        ],
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ClipRect(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: primaryStatus,
+              ),
+            ),
+          ),
         ),
+        const SizedBox(width: RevericSpacing.md),
         actions,
       ],
     );
@@ -1900,182 +1959,42 @@ class _PendingChangesBadge extends ConsumerWidget {
     }
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final fullLabel = context.t(
+      LocaleKeys.workspaceChangesSummary,
+      namedArgs: {'count': '$count'},
+    );
+    final compactLabel = context.t(
+      LocaleKeys.workspaceChangesSummaryCompact,
+      namedArgs: {'count': '$count'},
+    );
     return Padding(
-      padding: const EdgeInsets.only(right: RevericSpacing.md),
-      child: TextButton(
-        onPressed: onViewPendingChanges,
-        child: Text(
-          context.t(
-            LocaleKeys.workspaceChangesSummary,
-            namedArgs: {'count': '$count'},
+      padding: const EdgeInsets.only(right: RevericSpacing.xs),
+      child: Tooltip(
+        message: fullLabel,
+        child: Material(
+          color: colors.accent.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(RevericRadius.capsule),
+          child: InkWell(
+            onTap: onViewPendingChanges,
+            borderRadius: BorderRadius.circular(RevericRadius.capsule),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RevericSpacing.sm,
+                vertical: RevericSpacing.xxs,
+              ),
+              child: Text(
+                compactLabel,
+                style: typo.uiTiny.copyWith(
+                  color: colors.accent,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                softWrap: false,
+              ),
+            ),
           ),
-          style: typo.uiTiny.copyWith(color: colors.accent),
         ),
       ),
-    );
-  }
-}
-
-/// 章节编辑即时撤销/重做：每个字段维护独立历史，工具栏只路由到最近聚焦的字段。
-class _ChapterUndoControls extends StatefulWidget {
-  const _ChapterUndoControls({
-    required this.titleUndoController,
-    required this.outlineUndoController,
-    required this.contentUndoController,
-    required this.titleFocusNode,
-    required this.outlineFocusNode,
-    required this.contentFocusNode,
-  });
-
-  final UndoHistoryController titleUndoController;
-  final UndoHistoryController outlineUndoController;
-  final UndoHistoryController contentUndoController;
-  final FocusNode titleFocusNode;
-  final FocusNode outlineFocusNode;
-  final FocusNode contentFocusNode;
-
-  @override
-  State<_ChapterUndoControls> createState() => _ChapterUndoControlsState();
-}
-
-class _ChapterUndoControlsState extends State<_ChapterUndoControls> {
-  int? _activeFieldIndex;
-  late final List<VoidCallback> _focusListeners = List<VoidCallback>.generate(
-    3,
-    (index) =>
-        () => _handleFocusChanged(index),
-  );
-
-  List<UndoHistoryController> get _controllers => [
-    widget.titleUndoController,
-    widget.outlineUndoController,
-    widget.contentUndoController,
-  ];
-
-  List<FocusNode> get _focusNodes => [
-    widget.titleFocusNode,
-    widget.outlineFocusNode,
-    widget.contentFocusNode,
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _attachListeners();
-  }
-
-  @override
-  void didUpdateWidget(covariant _ChapterUndoControls oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final controllersChanged =
-        oldWidget.titleUndoController != widget.titleUndoController ||
-        oldWidget.outlineUndoController != widget.outlineUndoController ||
-        oldWidget.contentUndoController != widget.contentUndoController;
-    final focusNodesChanged =
-        oldWidget.titleFocusNode != widget.titleFocusNode ||
-        oldWidget.outlineFocusNode != widget.outlineFocusNode ||
-        oldWidget.contentFocusNode != widget.contentFocusNode;
-    if (!controllersChanged && !focusNodesChanged) {
-      return;
-    }
-    _detachListeners(oldWidget);
-    _activeFieldIndex = null;
-    _attachListeners();
-  }
-
-  @override
-  void dispose() {
-    _detachListeners(widget);
-    super.dispose();
-  }
-
-  void _attachListeners() {
-    for (var index = 0; index < _focusNodes.length; index++) {
-      _focusNodes[index].addListener(_focusListeners[index]);
-      _controllers[index].addListener(_handleUndoHistoryChanged);
-      if (_focusNodes[index].hasFocus) {
-        _activeFieldIndex = index;
-      }
-    }
-  }
-
-  void _detachListeners(_ChapterUndoControls source) {
-    final focusNodes = [
-      source.titleFocusNode,
-      source.outlineFocusNode,
-      source.contentFocusNode,
-    ];
-    final controllers = [
-      source.titleUndoController,
-      source.outlineUndoController,
-      source.contentUndoController,
-    ];
-    for (var index = 0; index < focusNodes.length; index++) {
-      focusNodes[index].removeListener(_focusListeners[index]);
-      controllers[index].removeListener(_handleUndoHistoryChanged);
-    }
-  }
-
-  void _handleFocusChanged(int index) {
-    if (_focusNodes[index].hasFocus && _activeFieldIndex != index) {
-      setState(() => _activeFieldIndex = index);
-    }
-  }
-
-  void _handleUndoHistoryChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  void _invoke({required bool redo}) {
-    final index = _activeFieldIndex;
-    if (index == null) {
-      return;
-    }
-    final controller = _controllers[index];
-    // UndoHistory 会恢复完整 TextEditingValue（含 selection）。先恢复编辑器焦点，
-    // 避免 post-frame requestFocus 覆盖撤销刚恢复的光标位置。
-    _focusNodes[index].requestFocus();
-    if (redo) {
-      controller.redo();
-    } else {
-      controller.undo();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
-    final activeIndex = _activeFieldIndex;
-    final activeController = activeIndex == null
-        ? null
-        : _controllers[activeIndex];
-    final canUndo = activeController?.value.canUndo ?? false;
-    final canRedo = activeController?.value.canRedo ?? false;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: context.t(LocaleKeys.workspaceUndo),
-          onPressed: canUndo ? () => _invoke(redo: false) : null,
-          icon: RevericIcon(
-            RevericIcons.undo,
-            size: 18,
-            color: canUndo ? colors.textMuted : colors.textSubtle,
-          ),
-        ),
-        IconButton(
-          tooltip: context.t(LocaleKeys.workspaceRedo),
-          onPressed: canRedo ? () => _invoke(redo: true) : null,
-          icon: RevericIcon(
-            RevericIcons.redo,
-            size: 18,
-            color: canRedo ? colors.textMuted : colors.textSubtle,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -2371,60 +2290,12 @@ class _NovelWorkspaceSaveButtonState extends State<NovelWorkspaceSaveButton> {
 
   @override
   Widget build(BuildContext context) {
-    return FilledButton(
+    return RevericButton.secondary(
+      size: RevericButtonSize.compact,
+      label: _isSaving
+          ? context.t(LocaleKeys.commonSaving)
+          : context.t(LocaleKeys.commonSave),
       onPressed: (_isSaving || widget.isLocked) ? null : _save,
-      child: Text(
-        _isSaving
-            ? context.t(LocaleKeys.commonSaving)
-            : context.t(LocaleKeys.commonSave),
-      ),
-    );
-  }
-}
-
-class _StatusBarPunctuationReplaceButton extends StatelessWidget {
-  const _StatusBarPunctuationReplaceButton({
-    required this.controller,
-    required this.onSave,
-  });
-
-  final TextEditingController controller;
-  final Future<void> Function() onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
-    final typo = RevericTheme.typographyOf(context);
-
-    return Tooltip(
-      message: context.t(LocaleKeys.workspaceChapterReplace),
-      child: TextButton.icon(
-        onPressed: () {
-          showChapterPunctuationReplace(
-            context,
-            contentController: controller,
-            onReplace: (replaced) async {
-              controller.value = TextEditingValue(
-                text: replaced,
-                selection: TextSelection.collapsed(offset: replaced.length),
-              );
-              await onSave();
-            },
-          );
-        },
-        icon: RevericIcon(
-          RevericIcons.swap_horiz_rounded,
-          size: 14,
-          color: colors.textMuted,
-        ),
-        label: Text(context.t(LocaleKeys.workspaceChapterReplace)),
-        style: TextButton.styleFrom(
-          foregroundColor: colors.textMuted,
-          padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.sm),
-          minimumSize: const Size(0, RevericSizes.buttonHeightSm),
-          textStyle: typo.uiTiny,
-        ),
-      ),
     );
   }
 }
@@ -2573,7 +2444,10 @@ class _StatusBarAutoFormatButtonState
               allowSpaces: ref.watch(editorFormatAllowSpacesProvider),
             );
 
-        // 左侧按钮点击直接排版本章；右侧箭头区域才弹出「格式化全部章节」菜单。
+        // 紧凑组合式控件：左侧直接排版本章，右侧紧邻小箭头向上弹出「格式化全部章节」。
+        final foreground = alreadyFormatted
+            ? colors.textSubtle
+            : colors.textMuted;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2583,43 +2457,55 @@ class _StatusBarAutoFormatButtonState
                 onPressed: alreadyFormatted ? null : _formatCurrent,
                 icon: RevericIcon(
                   RevericIcons.auto_fix_high_outlined,
-                  size: 14,
-                  color: alreadyFormatted
-                      ? colors.textSubtle
-                      : colors.textMuted,
+                  size: 13,
+                  color: foreground,
                 ),
                 label: Text(context.t(LocaleKeys.workspaceChapterAutoFormat)),
                 style: TextButton.styleFrom(
-                  foregroundColor: alreadyFormatted
-                      ? colors.textSubtle
-                      : colors.textMuted,
+                  foregroundColor: foreground,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: RevericSpacing.sm,
+                    horizontal: RevericSpacing.xs,
                   ),
-                  minimumSize: const Size(0, RevericSizes.buttonHeightSm),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: VisualDensity.compact,
                   textStyle: typo.uiTiny,
                 ),
               ),
             ),
             Builder(
-              builder: (buttonContext) => RevericIconButton(
-                icon: RevericIcons.expand_more,
-                tooltip: context.t(LocaleKeys.commonMoreActions),
-                onPressed: () {
-                  final box = buttonContext.findRenderObject()! as RenderBox;
-                  showRevericContextMenu(
-                    context: context,
-                    position: box.localToGlobal(Offset(0, box.size.height)),
-                    entries: [
-                      RevericMenuItem(
-                        label: context.t(LocaleKeys.workspaceChapterFormatAll),
-                        icon: RevericIcons.auto_fix_high_outlined,
-                        enabled: formatAllAvailable,
-                        onTap: _formatAll,
+              builder: (buttonContext) => Tooltip(
+                message: context.t(LocaleKeys.workspaceChapterFormatAll),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(RevericRadius.small),
+                  onTap: () {
+                    final box = buttonContext.findRenderObject()! as RenderBox;
+                    showRevericContextMenu(
+                      context: context,
+                      position: box.localToGlobal(Offset(box.size.width, 0)),
+                      anchor: Alignment.bottomRight,
+                      entries: [
+                        RevericMenuItem(
+                          label: context.t(LocaleKeys.workspaceChapterFormatAll),
+                          icon: RevericIcons.auto_fix_high_outlined,
+                          enabled: formatAllAvailable,
+                          onTap: _formatAll,
+                        ),
+                      ],
+                    );
+                  },
+                  child: SizedBox(
+                    width: 20,
+                    height: 28,
+                    child: Center(
+                      child: RevericIcon(
+                        RevericIcons.expand_more,
+                        size: 12,
+                        color: colors.textMuted,
                       ),
-                    ],
-                  );
-                },
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
