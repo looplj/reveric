@@ -283,6 +283,34 @@ class NovelWriteService {
     );
   }
 
+  /// 首页快速创建短剧剧本：使用本地化默认标题建一部最小剧本，重名时自动追加序号。
+  Future<String> createQuickStartScreenplay({
+    required String defaultTitle,
+  }) async {
+    final base = defaultTitle.trim();
+    if (base.isEmpty) {
+      throw ArgumentError.value(defaultTitle, 'defaultTitle');
+    }
+    var number = 1;
+    while (true) {
+      final title = number == 1 ? base : '$base $number';
+      number++;
+      if (await _database.novelDao.getShelfByTitle(title) != null) {
+        continue;
+      }
+      try {
+        return await createNovel(
+          title: title,
+          description: '',
+          contentKind: contentKindScreenplay,
+          setNovelOnboardingEligible: false,
+        );
+      } on NovelTitleConflictException {
+        // 登记事务中被另一创建占用，重选默认标题；失败的新库已由 createNovel 收尾。
+      }
+    }
+  }
+
   /// 导入剧本：以源文件名建一部空剧本，原文整份存为同名资料，交给 AI 按提示词改编。
   /// 书架上已有同名作品时依次追加「 (2)」「 (3)」…，资料标题保持 [title]，返回新作品 id。
   Future<String> createImportedScreenplay({

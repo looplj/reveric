@@ -40,10 +40,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    // 小说库：快速开书横幅，没有计划集数，也没有类型切换。
+    // 小说库：没有快速开书横幅，没有计划集数，也没有类型切换。
     await _pumpDialog(tester, contentKindNovel);
     expect(find.text('New Novel'), findsOneWidget);
-    expect(find.text('Quick Start'), findsOneWidget);
+    expect(find.text('Quick Start'), findsNothing);
     expect(find.text('Planned episodes'), findsNothing);
     expect(find.text('Screenplay'), findsNothing);
 
@@ -137,7 +137,6 @@ Future<void> _pumpDialog(
                 builder: (_) => NovelFormDialog.create(
                   key: ValueKey(contentKind),
                   initialContentKind: contentKind,
-                  onQuickStart: () {},
                   onSubmit:
                       ({
                         required title,

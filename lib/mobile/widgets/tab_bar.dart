@@ -1,12 +1,12 @@
-// 职责: 移动端底部 Tab 栏 — 小说/剧本/画布/AI/设置的图标、文字与选中态。
+// 职责: 移动端底部 Tab 栏 — 首页/作品/AI/设置的图标、文字与选中态。
 // 关联文件:
 //   lib/mobile/app.dart
 //   lib/shared/theme/theme.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/mobile.json
 //   assets/translations/zh-CN/mobile.json
-//   assets/translations/en/library.json
-//   assets/translations/zh-CN/library.json
+//   assets/translations/en/home.json
+//   assets/translations/zh-CN/home.json
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/localization/app_localization.dart';
@@ -22,17 +22,10 @@ class MobileTabItem {
 }
 
 const List<MobileTabItem> mobileTabItems = [
+  MobileTabItem(icon: RevericIcons.home, labelKey: LocaleKeys.mobileTabHome),
   MobileTabItem(
-    icon: RevericIcons.menu_book_rounded,
-    labelKey: LocaleKeys.mobileTabNovels,
-  ),
-  MobileTabItem(
-    icon: RevericIcons.movie_outlined,
-    labelKey: LocaleKeys.mobileTabScreenplays,
-  ),
-  MobileTabItem(
-    icon: RevericIcons.flow_arrow,
-    labelKey: LocaleKeys.libraryContentKindCanvas,
+    icon: RevericIcons.auto_stories_outlined,
+    labelKey: LocaleKeys.homeNavWorks,
   ),
   MobileTabItem(
     icon: RevericIcons.auto_awesome,

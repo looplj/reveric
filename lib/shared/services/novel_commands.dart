@@ -31,6 +31,9 @@ abstract interface class NovelCommands {
 
   Future<String> createQuickStartNovel({required String untitledTitle});
 
+  /// 首页快速创建短剧剧本；书架上已有同名作品时自动追加序号。
+  Future<String> createQuickStartScreenplay({required String defaultTitle});
+
   /// [defaultTitle] 由界面本地化；书架上已有同名作品时自动追加序号。
   Future<String> createCanvas({required String defaultTitle});
 
@@ -107,6 +110,13 @@ final class LocalNovelCommands implements NovelCommands {
   Future<String> createQuickStartNovel({required String untitledTitle}) {
     return _novelWriteService.createQuickStartNovel(
       untitledTitle: untitledTitle,
+    );
+  }
+
+  @override
+  Future<String> createQuickStartScreenplay({required String defaultTitle}) {
+    return _novelWriteService.createQuickStartScreenplay(
+      defaultTitle: defaultTitle,
     );
   }
 

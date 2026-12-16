@@ -87,7 +87,6 @@ void main() {
               contentKind: contentKindScreenplay,
               novelsAsync: AsyncData(works),
               headerGestureExclusionKey: GlobalKey(),
-              onQuickStart: () {},
               onCreateNovel: () {},
               onImportNovel: () {},
               onImportScreenplay: () {},

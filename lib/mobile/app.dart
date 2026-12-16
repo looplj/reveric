@@ -24,7 +24,8 @@ import '../shared/widgets/guide/tour.dart';
 import '../shared/widgets/guide/trigger.dart';
 import 'features/agent_skills/global_skill_setup_page.dart';
 import 'pages/ai_providers_settings_page.dart';
-import 'pages/library_page.dart';
+import 'pages/home_page.dart';
+import 'pages/works_page.dart';
 import 'pages/chat_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/subagent_manage_page.dart';
@@ -44,39 +45,53 @@ class MobileApp extends HookConsumerWidget {
     final tabKeys = useMemoized(
       () => List.generate(mobileTabItems.length, (_) => GlobalKey()),
     );
+    final worksSubTabKeys = useMemoized(
+      () => {
+        contentKindNovel: GlobalKey(),
+        contentKindScreenplay: GlobalKey(),
+        contentKindCanvas: GlobalKey(),
+      },
+    );
     useAutoGuideTour(
       ref: ref,
       tourId: GuideTourId.home,
       buildSteps: (ctx) => [
         GuideStep(
           id: 'mobile_home_novel',
-          targetKey: tabKeys[MobileTab.novels],
+          targetKey: worksSubTabKeys[contentKindNovel],
           icon: RevericIcons.menu_book_rounded,
           title: ctx.t(LocaleKeys.onboardingGuideHomeNovelTitle),
           description: ctx.t(LocaleKeys.onboardingGuideHomeNovelBody),
-          onBeforeEnter: () =>
-              ref.read(mobileTabIndexProvider.notifier).set(MobileTab.novels),
+          onBeforeEnter: () {
+            ref.read(mobileTabIndexProvider.notifier).set(MobileTab.works);
+            ref.read(mobileWorksKindProvider.notifier).set(contentKindNovel);
+          },
         ),
         GuideStep(
           id: 'mobile_home_screenplay',
-          targetKey: tabKeys[MobileTab.screenplays],
+          targetKey: worksSubTabKeys[contentKindScreenplay],
           icon: RevericIcons.movie_outlined,
           title: ctx.t(LocaleKeys.onboardingGuideHomeScreenplayTitle),
           description: ctx.t(
             LocaleKeys.onboardingGuideHomeMobileScreenplayBody,
           ),
-          onBeforeEnter: () => ref
-              .read(mobileTabIndexProvider.notifier)
-              .set(MobileTab.screenplays),
+          onBeforeEnter: () {
+            ref.read(mobileTabIndexProvider.notifier).set(MobileTab.works);
+            ref
+                .read(mobileWorksKindProvider.notifier)
+                .set(contentKindScreenplay);
+          },
         ),
         GuideStep(
           id: 'mobile_home_canvas',
-          targetKey: tabKeys[MobileTab.canvases],
+          targetKey: worksSubTabKeys[contentKindCanvas],
           icon: RevericIcons.flow_arrow,
           title: ctx.t(LocaleKeys.onboardingGuideHomeCanvasTitle),
           description: ctx.t(LocaleKeys.onboardingGuideHomeCanvasBody),
-          onBeforeEnter: () =>
-              ref.read(mobileTabIndexProvider.notifier).set(MobileTab.canvases),
+          onBeforeEnter: () {
+            ref.read(mobileTabIndexProvider.notifier).set(MobileTab.works);
+            ref.read(mobileWorksKindProvider.notifier).set(contentKindCanvas);
+          },
         ),
         GuideStep(
           id: 'mobile_home_assistant',
@@ -106,7 +121,7 @@ class MobileApp extends HookConsumerWidget {
         if (!completed) {
           return;
         }
-        ref.read(mobileTabIndexProvider.notifier).set(MobileTab.novels);
+        ref.read(mobileTabIndexProvider.notifier).set(MobileTab.home);
       },
     );
     final followUpRoute = useRef<Route<void>?>(null);
@@ -173,18 +188,11 @@ class MobileApp extends HookConsumerWidget {
       body: PageView(
         controller: pageController,
         physics: const NeverScrollableScrollPhysics(),
-        children: const [
-          _KeepAliveTab(
-            child: MobileLibraryPage(contentKind: contentKindNovel),
-          ),
-          _KeepAliveTab(
-            child: MobileLibraryPage(contentKind: contentKindScreenplay),
-          ),
-          _KeepAliveTab(
-            child: MobileLibraryPage(contentKind: contentKindCanvas),
-          ),
-          _KeepAliveTab(child: MobileChatPage()),
-          _KeepAliveTab(child: SettingsPage()),
+        children: [
+          const _KeepAliveTab(child: MobileHomePage()),
+          _KeepAliveTab(child: MobileWorksPage(subTabKeys: worksSubTabKeys)),
+          const _KeepAliveTab(child: MobileChatPage()),
+          const _KeepAliveTab(child: SettingsPage()),
         ],
       ),
       bottomNavigationBar: MobileTabBar(

@@ -1057,7 +1057,9 @@ class AiChatPanel extends HookConsumerWidget {
         s.attachedReferences.value = draft.references.isNotEmpty
             ? draft.references
             : const [];
-        if (draft.references.isNotEmpty || draft.initialText != null) {
+        if (draft.references.isNotEmpty ||
+            draft.files.isNotEmpty ||
+            draft.initialText != null) {
           final handoffBody = draft.content.trim();
           final seededComposer = draft.initialText?.trim() ?? '';
           final composerAlreadyHasHandoffBody =

@@ -9,9 +9,14 @@ import '../../../../shared/theme/theme.dart';
 import 'model_selector.dart';
 
 class AiModeModelSelector extends StatelessWidget {
-  const AiModeModelSelector({super.key, required this.models});
+  const AiModeModelSelector({
+    super.key,
+    required this.models,
+    this.compactMaxWidth,
+  });
 
   final AiModeModelSelection models;
+  final double? compactMaxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +27,7 @@ class AiModeModelSelector extends StatelessWidget {
       colors: colors,
       typo: typo,
       modelName: resolved?.displayModelName ?? '',
+      compactMaxWidth: compactMaxWidth,
       resolvedId: resolved?.id ?? '',
       availableModels: models.availableModels,
       disabledModelIds: const <String>{},

@@ -3143,6 +3143,68 @@ abstract final class LocaleKeys {
   static const homeUpdateTimeSuffix = 'home.update_time_suffix';
   static const homeWritingAssistant = 'home.writing_assistant';
   static const homeYesterday = 'home.yesterday';
+  static const homeNavHome = 'home.nav_home';
+  static const homeStartHeadlinePrefix = 'home.start_headline_prefix';
+  static const homeStartHeadlineSuffix = 'home.start_headline_suffix';
+  static const homeModeNovel = 'home.mode_novel';
+  static const homeModeShortDrama = 'home.mode_short_drama';
+  static const homeModeImage = 'home.mode_image';
+  static const homeModeVideo = 'home.mode_video';
+  static const homeStartPlaceholderNovel = 'home.start_placeholder_novel';
+  static const homeStartPlaceholderShortDrama =
+      'home.start_placeholder_short_drama';
+  static const homeStartPlaceholderImage = 'home.start_placeholder_image';
+  static const homeStartPlaceholderVideo = 'home.start_placeholder_video';
+  static const homeUploadText = 'home.upload_text';
+  static const homeUploadImage = 'home.upload_image';
+  static const homeUploadMedia = 'home.upload_media';
+  static const homeUploadTooltipText = 'home.upload_tooltip_text';
+  static const homeUploadTooltipImage = 'home.upload_tooltip_image';
+  static const homeUploadTooltipVideo = 'home.upload_tooltip_video';
+  static const homeStartSendTooltip = 'home.start_send_tooltip';
+  static const homeNoModelConfigured = 'home.no_model_configured';
+  static const homeModelKindChat = 'home.model_kind_chat';
+  static const homeModelKindImage = 'home.model_kind_image';
+  static const homeModelKindVideo = 'home.model_kind_video';
+  static const homeModelKindSeparator = 'home.model_kind_separator';
+  static const homeGoModelConfig = 'home.go_model_config';
+  static const homeRecentWorks = 'home.recent_works';
+  static const homeViewAll = 'home.view_all';
+  static const homeDefaultScreenplayTitle = 'home.default_screenplay_title';
+  static const homeStarterNovel1Label = 'home.starter_novel_1_label';
+  static const homeStarterNovel1Idea = 'home.starter_novel_1_idea';
+  static const homeStarterNovel2Label = 'home.starter_novel_2_label';
+  static const homeStarterNovel2Idea = 'home.starter_novel_2_idea';
+  static const homeStarterNovel3Label = 'home.starter_novel_3_label';
+  static const homeStarterNovel3Idea = 'home.starter_novel_3_idea';
+  static const homeStarterShortDrama1Label =
+      'home.starter_short_drama_1_label';
+  static const homeStarterShortDrama1Idea = 'home.starter_short_drama_1_idea';
+  static const homeStarterShortDrama2Label =
+      'home.starter_short_drama_2_label';
+  static const homeStarterShortDrama2Idea = 'home.starter_short_drama_2_idea';
+  static const homeStarterShortDrama3Label =
+      'home.starter_short_drama_3_label';
+  static const homeStarterShortDrama3Idea = 'home.starter_short_drama_3_idea';
+  static const homeStarterShortDrama4Label =
+      'home.starter_short_drama_4_label';
+  static const homeStarterShortDrama4Idea = 'home.starter_short_drama_4_idea';
+  static const homeStarterImage1Label = 'home.starter_image_1_label';
+  static const homeStarterImage1Idea = 'home.starter_image_1_idea';
+  static const homeStarterImage2Label = 'home.starter_image_2_label';
+  static const homeStarterImage2Idea = 'home.starter_image_2_idea';
+  static const homeStarterImage3Label = 'home.starter_image_3_label';
+  static const homeStarterImage3Idea = 'home.starter_image_3_idea';
+  static const homeStarterImage4Label = 'home.starter_image_4_label';
+  static const homeStarterImage4Idea = 'home.starter_image_4_idea';
+  static const homeStarterVideo1Label = 'home.starter_video_1_label';
+  static const homeStarterVideo1Idea = 'home.starter_video_1_idea';
+  static const homeStarterVideo2Label = 'home.starter_video_2_label';
+  static const homeStarterVideo2Idea = 'home.starter_video_2_idea';
+  static const homeStarterVideo3Label = 'home.starter_video_3_label';
+  static const homeStarterVideo3Idea = 'home.starter_video_3_idea';
+  static const homeStarterVideo4Label = 'home.starter_video_4_label';
+  static const homeStarterVideo4Idea = 'home.starter_video_4_idea';
   // ── library ────────────────────────────────────────
   static const libraryActionAbandon = 'library.action_abandon';
   static const libraryActionAdapt = 'library.action_adapt';
@@ -3601,6 +3663,7 @@ abstract final class LocaleKeys {
   static const mapEditorZoomIn = 'map_editor.zoom_in';
   static const mapEditorZoomOut = 'map_editor.zoom_out';
   // ── mobile ────────────────────────────────────────
+  static const mobileTabHome = 'mobile.tab_home';
   static const mobileAssistantDesc = 'mobile.assistant_desc';
   static const mobileAssistantTitle = 'mobile.assistant_title';
   static const mobileChatHistorySubtitle = 'mobile.chat_history_subtitle';

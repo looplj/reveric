@@ -36,7 +36,6 @@ import '../../shared/components/reveric_icon_button.dart';
 import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
-import '../../shared/widgets/quick_start_idea.dart';
 import '../../shared/services/screenplay_import.dart';
 import '../../shared/widgets/screenplay/import_dialog.dart';
 import '../../shared/models/content_status.dart';
@@ -115,6 +114,7 @@ class MobileLibraryPage extends HookConsumerWidget {
     super.key,
     required this.contentKind,
     this.collectionId,
+    this.embedded = false,
   });
 
   /// 当前 Tab 呈现的作品类型。
@@ -122,6 +122,9 @@ class MobileLibraryPage extends HookConsumerWidget {
 
   /// 旧的集合路由落到书架并选中该集合。
   final String? collectionId;
+
+  /// 嵌在 [MobileWorksPage] 子 Tab 中时外层已处理顶部安全区。
+  final bool embedded;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -332,52 +335,6 @@ class MobileLibraryPage extends HookConsumerWidget {
       );
     }
 
-    Future<void> quickStart() async {
-      final idea = await showQuickStartIdea(context, mobile: true);
-      if (!context.mounted || idea == null) {
-        return;
-      }
-      final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
-      final actions = ref.read(novelCommandsProvider(localSource));
-      final queries = ref.read(novelQueriesProvider(localSource));
-      final messenger = ScaffoldMessenger.of(context);
-      final navigator = Navigator.of(context);
-      try {
-        final id = await actions.createQuickStartNovel(
-          untitledTitle: context.t(LocaleKeys.libraryUntitledNovel),
-        );
-        final created = await queries.getWork(localWorkRef(id));
-        if (!context.mounted) {
-          return;
-        }
-        if (created == null) {
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(context.t(LocaleKeys.libraryCreateNovelFailed)),
-            ),
-          );
-          return;
-        }
-        navigator.push(
-          MaterialPageRoute<void>(
-            builder: (_) => MobileWorkspaceEditorPage(
-              novel: created,
-              initialChatKickoffPrompt: kickoffPrompt,
-            ),
-          ),
-        );
-      } catch (_) {
-        if (!context.mounted) {
-          return;
-        }
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(context.t(LocaleKeys.libraryCreateNovelFailed)),
-          ),
-        );
-      }
-    }
-
     // 导入剧本：以文件名建剧本并把原文存为资料，进编辑器后由 AI 按提示词分段读取改编。
     Future<void> importScreenplay() async {
       final request = await showScreenplayImport(context, mobile: true);
@@ -494,14 +451,13 @@ class MobileLibraryPage extends HookConsumerWidget {
       );
     }
 
-    // 快速开书只落在小说库；剧本库导入走 AI 改编。
+    // 小说库支持新建/导入/蒸馏；剧本库导入走 AI 改编。
     void showCreateSheet() => _showCreateSheet(
       context: context,
       createLabelKey: isScreenplay
           ? LocaleKeys.libraryCreateScreenplay
           : LocaleKeys.libraryCreateNovel,
       onCreate: () => _openCreate(context, contentKind),
-      onQuickStart: isScreenplay ? null : quickStart,
       onDistill: isScreenplay ? null : () => openImportNovel(distill: true),
       importLabelKey: isScreenplay
           ? LocaleKeys.libraryImportScreenplay
@@ -512,6 +468,7 @@ class MobileLibraryPage extends HookConsumerWidget {
     return Scaffold(
       backgroundColor: colors.canvas,
       body: SafeArea(
+        top: !embedded,
         bottom: false,
         child: novelsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
@@ -817,7 +774,6 @@ void _showCreateSheet({
   required BuildContext context,
   required String createLabelKey,
   required VoidCallback onCreate,
-  required VoidCallback? onQuickStart,
   required VoidCallback? onDistill,
   required String importLabelKey,
   required VoidCallback onImport,
@@ -843,12 +799,6 @@ void _showCreateSheet({
           mainAxisSize: MainAxisSize.min,
           children: [
             item(RevericIcons.add, createLabelKey, onCreate),
-            if (onQuickStart != null)
-              item(
-                RevericIcons.auto_awesome,
-                LocaleKeys.libraryQuickStart,
-                onQuickStart,
-              ),
             item(RevericIcons.upload, importLabelKey, onImport),
             if (onDistill != null)
               item(

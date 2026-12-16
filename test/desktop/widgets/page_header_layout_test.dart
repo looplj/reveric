@@ -79,7 +79,6 @@ void main() {
               _ => Padding(
                 padding: const EdgeInsets.fromLTRB(40, 24, 40, 24),
                 child: GreetingHeader(
-                  onQuickStart: () {},
                   onCreateNovel: () => taps++,
                   createLabel: 'New Novel',
                   onImport: () {},
@@ -100,11 +99,9 @@ void main() {
                         matching: find.byType(Text),
                       )
                       .first;
-            final action = kind == 'greeting'
-                ? find
-                      .byWidgetPredicate((widget) => widget is OutlinedButton)
-                      .last
-                : find.byWidgetPredicate((widget) => widget is FilledButton);
+            final action = find.byWidgetPredicate(
+              (widget) => widget is FilledButton,
+            );
             if (kind == 'management') {
               expect(tester.getCenter(title).dy, closeTo(24, 1));
               expect(

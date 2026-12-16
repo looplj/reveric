@@ -35,7 +35,6 @@ String _greetingShortKey(int hour) {
 class GreetingHeader extends StatelessWidget {
   const GreetingHeader({
     super.key,
-    required this.onQuickStart,
     this.onDistill,
     required this.onCreateNovel,
     required this.createLabel,
@@ -48,8 +47,6 @@ class GreetingHeader extends StatelessWidget {
     required this.headerGestureExclusionKey,
   });
 
-  /// 为 null 时不显示快速开书（剧本库）。
-  final VoidCallback? onQuickStart;
   final VoidCallback? onDistill;
   final VoidCallback onCreateNovel;
   final String createLabel;
@@ -155,28 +152,12 @@ class GreetingHeader extends StatelessWidget {
                     onPressed: distill,
                     child: Text(context.t(LocaleKeys.libraryDistill)),
                   ),
-                // 新建作品 — 有快速开书时是次按钮（outlined），走完整表单对话框；
-                // 没有时它就是唯一的主操作。
-                if (onQuickStart case final quickStart?) ...[
-                  OutlinedButton.icon(
-                    onPressed: onCreateNovel,
-                    icon: const RevericIcon(RevericIcons.add, size: 16),
-                    label: Text(createLabel),
-                  ),
-                  // 快速开书 — 主按钮（accent）：占位建书后进编辑器走创作向导。
-                  RevericButton.primary(
-                    onPressed: quickStart,
-                    icon: RevericIcons.auto_awesome,
-                    label: context.t(LocaleKeys.libraryQuickStart),
-                    size: RevericButtonSize.prominent,
-                  ),
-                ] else
-                  RevericButton.primary(
-                    onPressed: onCreateNovel,
-                    icon: RevericIcons.add,
-                    label: createLabel,
-                    size: RevericButtonSize.prominent,
-                  ),
+                RevericButton.primary(
+                  onPressed: onCreateNovel,
+                  icon: RevericIcons.add,
+                  label: createLabel,
+                  size: RevericButtonSize.prominent,
+                ),
               ],
             ),
           ),

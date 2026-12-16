@@ -335,17 +335,24 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(_inGrid('Canvas example'), findsNothing);
-    // 小说页里没有剧本。
-    expect(_inGrid('Compact test novel'), findsWidgets);
-    expect(find.byType(MobileScreenplayMetaLabel), findsNothing);
 
     Finder tab(String label) => find.descendant(
       of: find.byType(MobileTabBar),
       matching: find.text(label),
     );
+    Finder subTab(String kind) => find.byKey(ValueKey('mobile_works_tab_$kind'));
 
-    await tester.tap(tab('Canvas'));
+    // 移动端默认落在创作首页，底部 4 个 Tab 中点「Works」切入作品页（默认落在小说子 Tab）。
+    expect(tab('Home'), findsOneWidget);
+    expect(tab('Works'), findsOneWidget);
+    await tester.tap(tab('Works'));
+    await tester.pumpAndSettle();
+    expect(_inGrid('Canvas example'), findsNothing);
+    // 小说页里没有剧本。
+    expect(_inGrid('Compact test novel'), findsWidgets);
+    expect(find.byType(MobileScreenplayMetaLabel), findsNothing);
+
+    await tester.tap(subTab(contentKindCanvas));
     await tester.pumpAndSettle();
     expect(_inGrid('Canvas example'), findsOneWidget);
     expect(_inGrid('Compact test novel'), findsNothing);
@@ -359,7 +366,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_inGrid('Canvas example'), findsOneWidget);
 
-    await tester.tap(tab('Screenplays'));
+    await tester.tap(subTab(contentKindScreenplay));
     await tester.pumpAndSettle();
     expect(_inGrid('Compact test novel'), findsNothing);
     expect(_inGrid('Canvas example'), findsNothing);
@@ -458,6 +465,7 @@ void main() {
 
       await tester.tap(find.byTooltip('New').first);
       await tester.pumpAndSettle();
+      expect(find.text('Quick Start'), findsNothing);
       expect(find.text('Import TXT'), findsOneWidget);
       expect(find.text('Distill Novel'), findsOneWidget);
       Navigator.of(tester.element(find.text('Distill Novel'))).pop();

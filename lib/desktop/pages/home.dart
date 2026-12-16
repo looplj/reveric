@@ -48,8 +48,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/components/dialog_feedback.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
-import '../../shared/widgets/quick_start_idea.dart';
+import '../../shared/services/home_quick_create.dart';
+import '../../shared/widgets/home/mode_switcher.dart';
+import '../../shared/models/ai_provider.dart' show AiModelOption;
 import '../../shared/models/content_kind.dart';
+import '../../shared/models/production/media.dart' show MediaException;
 import '../../shared/models/novel_agent_skill.dart';
 import '../../shared/models/subagent.dart';
 import '../../shared/models/novel.dart';
@@ -58,6 +61,7 @@ import '../../shared/models/optional.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
+import '../../shared/providers/production_media.dart';
 import '../../shared/services/novel_import.dart';
 import '../../shared/services/novel_write.dart'
     show NovelTitleConflictException;
@@ -88,6 +92,7 @@ import '../features/asset/asset_library_view.dart';
 import '../features/production/package_actions.dart';
 import '../features/canvas_gallery/page.dart';
 import '../widgets/home/library_home_panel.dart';
+import '../widgets/home/start_panel.dart';
 import '../widgets/settings/settings_dialog.dart';
 import '../widgets/agent_management/subagent_edit_panel.dart';
 import '../widgets/agent_management/subagent_prompt_edit_panel.dart';
@@ -103,6 +108,10 @@ final _log = AppLogger.forModule('Home');
 
 sealed class _HomeContentSelection {
   const _HomeContentSelection();
+}
+
+final class _HomeStartSelection extends _HomeContentSelection {
+  const _HomeStartSelection();
 }
 
 final class _HomeLibrarySelection extends _HomeContentSelection {
@@ -264,7 +273,7 @@ class NovelHomePage extends HookConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final novelsAsync = ref.watch(novelsProvider(localSource));
     final selection = useState<_HomeContentSelection>(
-      const _HomeLibrarySelection(contentKindNovel),
+      const _HomeStartSelection(),
     );
     final novelSerial = useState(1);
     final isDeletingNovel = useState(false);
@@ -290,43 +299,81 @@ class NovelHomePage extends HookConsumerWidget {
     final pluginPageHasChanges = useRef<bool Function()?>(null);
     // 供应商草稿、MCP 与快捷方式编辑表单沿用设置区的离开守卫，切换侧栏前由它们自行询问。
     final settingsLeave = useMemoized(SettingsLeaveController.new);
-    // 快速开书：占位建书后直接进编辑器，其余设定交给创作向导 onboarding。
-    // 从首页顶栏直接触发（无对话框可关），故不做 dialog pop。
-    Future<void> quickStartNovel() async {
-      final idea = await showQuickStartIdea(context, mobile: false);
-      if (!context.mounted || idea == null) {
-        return;
-      }
-      final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
+    // 首页一句话快速开始：按小说 / 短剧（剧本） / 图像（画布） / 视频（画布）建作品并进入编辑器启动 AI。
+    Future<bool> startCreationFromHome(
+      HomeCreationMode mode,
+      String idea,
+      List<HomeStartAttachment> attachments, {
+      AiModelOption? model,
+      String? reasoningEffort,
+    }) async {
       final actions = ref.read(novelCommandsProvider(localSource));
+      final queries = ref.read(novelQueriesProvider(localSource));
+      final mediaLibrary = ref.read(mediaLibraryServiceProvider);
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
+      final orchestrator = HomeQuickCreateOrchestrator(
+        actions,
+        importCanvasMedia: ({required novelId, required mediaFiles}) =>
+            importHomeCanvasMedia(
+              novelId: novelId,
+              mediaFiles: mediaFiles,
+              queries: queries,
+              mediaLibrary: mediaLibrary,
+            ),
+      );
+      final untitledNovelTitle = context.t(LocaleKeys.libraryUntitledNovel);
+      final defaultScreenplayTitle = context.t(
+        LocaleKeys.homeDefaultScreenplayTitle,
+      );
+      final defaultCanvasTitle = context.t(
+        LocaleKeys.libraryDefaultCanvasTitle,
+      );
+      final kickoffTitle = homeCreationModeLabel(context, mode);
+      final failedMessage = context.t(LocaleKeys.libraryCreateNovelFailed);
+      final mediaFailedMessage = context.t(LocaleKeys.mediaImportFailed);
       try {
-        final novelId = await actions.createQuickStartNovel(
-          untitledTitle: context.t(LocaleKeys.libraryUntitledNovel),
+        final launch = await orchestrator.create(
+          mode: mode,
+          idea: idea,
+          attachments: attachments,
+          model: model,
+          reasoningEffort: reasoningEffort,
+          untitledNovelTitle: untitledNovelTitle,
+          defaultScreenplayTitle: defaultScreenplayTitle,
+          defaultCanvasTitle: defaultCanvasTitle,
+          kickoffTitle: kickoffTitle,
         );
         if (!context.mounted) {
-          return;
+          return true;
         }
         novelSerial.value += 1;
         navigator.push(
           MaterialPageRoute(
             builder: (_) => WorkspaceEditorPage(
-              novelId: novelId,
-              initialChatKickoffPrompt: kickoffPrompt,
+              novelId: launch.novelId,
+              initialChatKickoffPrompt: launch.kickoffPrompt,
+              initialChatKickoffTitle: launch.kickoffTitle,
+              initialChatHandoff: launch.handoff,
+              openChatOnEntry: launch.openChatOnEntry,
             ),
           ),
         );
-      } catch (error) {
-        _log.error('quickStartNovel caught error=$error', error: error);
-        if (!context.mounted) {
-          return;
-        }
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(context.t(LocaleKeys.libraryCreateNovelFailed)),
-          ),
+        return true;
+      } catch (error, stackTrace) {
+        _log.error(
+          'startCreationFromHome caught error=$error mode=${mode.name}',
+          error: error,
+          stackTrace: stackTrace,
         );
+        if (!context.mounted) {
+          return false;
+        }
+        final message = error is MediaException
+            ? mediaFailedMessage
+            : failedMessage;
+        messenger.showSnackBar(SnackBar(content: Text(message)));
+        return false;
       }
     }
 
@@ -503,14 +550,6 @@ class NovelHomePage extends HookConsumerWidget {
               ref,
               feedbackContext: dialogContext,
             ),
-            // 快速开书和演示作品都只建小说，剧本库不提供。
-            onQuickStart: !isNovel
-                ? null
-                : () {
-                    // 先关表单对话框，再走占位建书 + 进编辑器。
-                    Navigator.of(context, rootNavigator: true).pop();
-                    quickStartNovel();
-                  },
             onCreateDemoNovel: !isNovel || hasDemo
                 ? null
                 : () => createDemoNovelWithNavigation(
@@ -706,6 +745,7 @@ class NovelHomePage extends HookConsumerWidget {
       _HomeContentSelection nextSelection,
     ) {
       return switch ((currentSelection, nextSelection)) {
+        (_HomeStartSelection(), _HomeStartSelection()) => true,
         (
           _HomeLibrarySelection(contentKind: final currentKind),
           _HomeLibrarySelection(contentKind: final nextKind),
@@ -984,7 +1024,7 @@ class NovelHomePage extends HookConsumerWidget {
         if (!completed) {
           return;
         }
-        unawaited(selectContent(const _HomeLibrarySelection(contentKindNovel)));
+        unawaited(selectContent(const _HomeStartSelection()));
       },
     );
     useOnListenableChange(guideTourChain.current, () {
@@ -1006,7 +1046,6 @@ class NovelHomePage extends HookConsumerWidget {
         contentKind: contentKind,
         novelsAsync: novelsAsync,
         headerGestureExclusionKey: greetingHeaderKeys[contentKind]!,
-        onQuickStart: quickStartNovel,
         onDistill: () => openImportNovelDialog(distill: true),
         onCreateNovel: () => openCreateNovelDialog(contentKind),
         onImportNovel: contentKind == contentKindCanvas
@@ -1060,6 +1099,23 @@ class NovelHomePage extends HookConsumerWidget {
     }
 
     final mainContent = switch (contentSelection) {
+      _HomeStartSelection() => HomeStartPanel(
+        novelsAsync: novelsAsync,
+        onStartCreate: startCreationFromHome,
+        onOpenNovel: (novel) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => WorkspaceEditorPage(novelId: novel.id),
+            ),
+          );
+        },
+        onOpenLibrary: (contentKind) {
+          selectContent(_HomeLibrarySelection(contentKind));
+        },
+        onOpenModelSettings: () {
+          selectContent(const _HomeAiProvidersSelection());
+        },
+      ),
       _HomeAiProvidersSelection() => AiProvidersPage(
         headerGestureExclusionKey: editPanelHeaderKey,
         headerTrailingInset: DesktopWindowFrame.trailingInset,
@@ -1293,6 +1349,17 @@ class NovelHomePage extends HookConsumerWidget {
             child: ListView(
               padding: EdgeInsets.zero,
               children: [
+                const SizedBox(height: RevericSpacing.sm),
+                _buildLeafNavItem(
+                  context,
+                  icon: RevericIcons.home,
+                  title: context.t(LocaleKeys.homeNavHome),
+                  isSelected: selection is _HomeStartSelection,
+                  onTap: () {
+                    onContentSelected(const _HomeStartSelection());
+                  },
+                ),
+                const SizedBox(height: RevericSpacing.xs),
                 _buildSectionGroupHeader(
                   context,
                   title: context.t(LocaleKeys.homeSectionWorks),

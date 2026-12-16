@@ -77,7 +77,7 @@ void main() {
     expect(find.text('New Screenplay'), findsOneWidget);
     expect(find.text('Novel'), findsNothing);
 
-    // 小说入口：横幅是快速开书，没有剧本专属字段，也不能切到剧本。
+    // 小说入口：不再显示快速开书横幅，没有剧本专属字段，也不能切到剧本。
     await tester.pumpWidget(
       app(
         const MobileNovelCreatePage(
@@ -88,7 +88,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Planned episodes'), findsNothing);
-    expect(find.text('Quick Start'), findsOneWidget);
+    expect(find.text('Quick Start'), findsNothing);
     expect(find.text('New Novel'), findsOneWidget);
     expect(find.text('Screenplay'), findsNothing);
     expect(tester.takeException(), isNull);

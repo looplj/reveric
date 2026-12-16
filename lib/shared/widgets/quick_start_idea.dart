@@ -25,9 +25,7 @@ import '../theme/theme.dart';
 const double _dialogMaxWidth = 480;
 
 String buildQuickStartKickoffPrompt(String idea) =>
-    '我想基于下面的想法开始一本新书。请使用「创作向导」技能，'
-    '先询问我希望全部由 AI 自己决定，还是逐步由我确认各种细节，'
-    '再结合我已经提供的信息推进，避免重复询问已明确的信息。\n\n我的故事想法：\n$idea';
+    '我想基于下面的想法开始一本新书，请使用「创作向导」技能帮我开书：\n\n$idea';
 
 Future<String?> showQuickStartIdea(
   BuildContext context, {

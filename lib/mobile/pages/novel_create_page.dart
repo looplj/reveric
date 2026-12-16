@@ -30,13 +30,11 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../shared/components/reveric_button.dart';
 import '../../shared/widgets/novel/adapt_banner.dart';
-import '../../shared/widgets/novel/start_banner.dart';
 import '../../shared/components/reveric_input_decoration.dart';
 import '../../shared/form/form.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
-import '../../shared/widgets/quick_start_idea.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/novel_form_fields.dart';
@@ -358,48 +356,6 @@ class MobileNovelCreatePage extends HookConsumerWidget {
       }
     }
 
-    Future<void> quickStart() async {
-      if (isBusy.value) {
-        return;
-      }
-
-      final idea = await showQuickStartIdea(context, mobile: true);
-      if (!context.mounted || idea == null) {
-        return;
-      }
-      final kickoffPrompt = buildQuickStartKickoffPrompt(idea);
-      isBusy.value = true;
-      try {
-        final novelCommands = ref.read(novelCommandsProvider(localSource));
-        final novelQueries = ref.read(novelQueriesProvider(localSource));
-        final id = await novelCommands.createQuickStartNovel(
-          untitledTitle: context.t(LocaleKeys.libraryUntitledNovel),
-        );
-        final created = await novelQueries.getWork(localWorkRef(id));
-        if (!context.mounted) {
-          return;
-        }
-        if (created == null) {
-          _showError(context);
-          isBusy.value = false;
-          return;
-        }
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(
-            builder: (_) => MobileWorkspaceEditorPage(
-              novel: created,
-              initialChatKickoffPrompt: kickoffPrompt,
-            ),
-          ),
-        );
-      } catch (_) {
-        if (context.mounted) {
-          _showError(context);
-          isBusy.value = false;
-        }
-      }
-    }
-
     void pickAdaptationSource(String? sourceId) {
       selectAdaptationSource(
         context,
@@ -456,46 +412,33 @@ class MobileNovelCreatePage extends HookConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 横幅槽位在新建模式下固定存在：下方表单项都带 form.fieldKey 的
-                // GlobalKey，增删子节点会让它们整体位移并触发 element move，
-                // EditableText 内的 OverlayPortal 会因此撞 traversalParentIdentifier。
-                if (!_isEditMode) ...[
-                  // 快速开书只建小说（占位建书走小说内容库）；剧本换成从小说改编。
-                  isScreenplay
-                      ? NovelAdaptBanner(
-                          picker: ListenableBuilder(
-                            listenable: form,
-                            builder: (context, _) {
-                              // 续作、同人等也会带来源小说；横幅只表达「改编自哪本」。
-                              final isAdaptation =
-                                  form.getValue<String>(NovelFormField.type) ==
-                                  novelTypeAdaptation;
-                              return _MobileSourceNovelPicker(
-                                sourceNovels: sourceNovels,
-                                selectedId: isAdaptation
-                                    ? form.getValue<String?>(
-                                        NovelFormField.sourceNovelId,
-                                      )
-                                    : null,
-                                noneLabel: context.t(
-                                  LocaleKeys.librarySourceNovelNoneAdaptation,
-                                ),
-                                emptyLabel: context.t(
-                                  LocaleKeys.libraryAdaptNoSourceNovels,
-                                ),
-                                onChanged: isBusy.value
-                                    ? null
-                                    : pickAdaptationSource,
-                              );
-                            },
+                if (!_isEditMode && isScreenplay) ...[
+                  NovelAdaptBanner(
+                    picker: ListenableBuilder(
+                      listenable: form,
+                      builder: (context, _) {
+                        // 续作、同人等也会带来源小说；横幅只表达「改编自哪本」。
+                        final isAdaptation =
+                            form.getValue<String>(NovelFormField.type) ==
+                            novelTypeAdaptation;
+                        return _MobileSourceNovelPicker(
+                          sourceNovels: sourceNovels,
+                          selectedId: isAdaptation
+                              ? form.getValue<String?>(
+                                  NovelFormField.sourceNovelId,
+                                )
+                              : null,
+                          noneLabel: context.t(
+                            LocaleKeys.librarySourceNovelNoneAdaptation,
                           ),
-                        )
-                      : NovelStartBanner(
-                          icon: RevericIcons.auto_awesome,
-                          title: context.t(LocaleKeys.libraryQuickStart),
-                          hint: context.t(LocaleKeys.libraryQuickStartHint),
-                          onTap: isBusy.value ? null : quickStart,
-                        ),
+                          emptyLabel: context.t(
+                            LocaleKeys.libraryAdaptNoSourceNovels,
+                          ),
+                          onChanged: isBusy.value ? null : pickAdaptationSource,
+                        );
+                      },
+                    ),
+                  ),
                   const SizedBox(height: RevericSpacing.x2l),
                 ],
                 _CoverField(

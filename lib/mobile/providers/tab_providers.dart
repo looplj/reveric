@@ -1,22 +1,24 @@
-// 职责: 移动端底部 Tab 当前选中项的全局状态 — 供页面内跳转其它 Tab。
+// 职责: 移动端底部 Tab 与作品页子 Tab 的全局状态 — 供页面内跳转其它 Tab 或作品库。
 // 关联文件:
 //   lib/mobile/app.dart
+//   lib/mobile/pages/works_page.dart
 //   lib/mobile/widgets/tab_bar.dart
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../shared/models/content_kind.dart';
+
 /// 底部 Tab 索引常量（与 [MobileApp] 的 PageView 顺序一致）。
 abstract final class MobileTab {
-  static const novels = 0;
-  static const screenplays = 1;
-  static const canvases = 2;
-  static const assistant = 3;
-  static const settings = 4;
+  static const home = 0;
+  static const works = 1;
+  static const assistant = 2;
+  static const settings = 3;
 }
 
 class _MobileTabIndexNotifier extends Notifier<int> {
   @override
-  int build() => MobileTab.novels;
+  int build() => MobileTab.home;
 
   void set(int index) => state = index;
 }
@@ -25,3 +27,16 @@ class _MobileTabIndexNotifier extends Notifier<int> {
 final mobileTabIndexProvider = NotifierProvider<_MobileTabIndexNotifier, int>(
   _MobileTabIndexNotifier.new,
 );
+
+class _MobileWorksKindNotifier extends Notifier<String> {
+  @override
+  String build() => contentKindNovel;
+
+  void set(String contentKind) => state = contentKind;
+}
+
+/// 作品 Tab 内当前选中的子库（小说 / 剧本 / 画布）。
+final mobileWorksKindProvider =
+    NotifierProvider<_MobileWorksKindNotifier, String>(
+      _MobileWorksKindNotifier.new,
+    );
