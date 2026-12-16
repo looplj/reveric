@@ -5,6 +5,7 @@
 //   lib/mobile/features/theater/page_widgets.dart
 import 'package:material_ui/material_ui.dart';
 
+import '../../components/reveric_send_button.dart';
 import '../../hooks/use_theater_run.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -61,16 +62,15 @@ class TheaterDirectorBar extends StatelessWidget {
                   ),
                 ),
                 prefixIconConstraints: const BoxConstraints(),
-                suffixIcon: IconButton(
-                  tooltip: context.t(LocaleKeys.theaterDirectionInsert),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: canInsert ? run.direct : null,
-                  icon: RevericIcon(
-                    RevericIcons.send_rounded,
-                    size: 16,
-                    color: canInsert ? colors.accent : colors.textSubtle,
+                suffixIcon: Padding(
+                  padding: const EdgeInsets.all(RevericSpacing.xxs),
+                  child: RevericSendButton(
+                    size: 28,
+                    tooltip: context.t(LocaleKeys.theaterDirectionInsert),
+                    onPressed: canInsert ? run.direct : null,
                   ),
                 ),
+                suffixIconConstraints: const BoxConstraints(),
                 filled: true,
                 fillColor: colors.surfaceDim,
                 border: border,

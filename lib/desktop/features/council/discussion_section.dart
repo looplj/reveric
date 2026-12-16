@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../shared/components/reveric_send_button.dart';
 import '../../../shared/hooks/use_council_run.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -459,18 +460,10 @@ class _InterjectionInput extends StatelessWidget {
           valueListenable: run.userInputController,
           builder: (context, value, _) {
             final hasText = value.text.trim().isNotEmpty;
-            final accent = hasText ? colors.accent : colors.textSubtle;
-            return IconButton(
+            return RevericSendButton(
+              size: 36,
               onPressed: hasText ? run.sendUserMessage : null,
               tooltip: context.t(LocaleKeys.commonSend),
-              icon: RevericIcon(
-                RevericIcons.arrow_upward_rounded,
-                color: accent,
-                size: 18,
-              ),
-              style: IconButton.styleFrom(
-                backgroundColor: accent.withValues(alpha: 0.12),
-              ),
             );
           },
         ),

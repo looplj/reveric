@@ -15,6 +15,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
+import '../../shared/components/reveric_send_button.dart';
 import '../../shared/hooks/use_chat_composer_hint.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
@@ -319,13 +320,12 @@ class _SendControlsState extends State<_SendControls> {
     final hasSendableContent = _hasText || widget.hasPendingHandoff;
     // 模型不可用时禁用发送/排队；停止（取消进行中的请求）不受影响。
     if (!widget.isBusy) {
-      return _CircleButton(
-        icon: RevericIcons.send_rounded,
-        background: colors.accent,
-        foreground: colors.onAccent,
-        onTap: widget.onSend,
+      return RevericSendButton(
+        size: 40,
         tooltip: context.t(LocaleKeys.mobileChatSend),
-        enabled: !widget.sendBlocked && hasSendableContent,
+        onPressed: !widget.sendBlocked && hasSendableContent
+            ? widget.onSend
+            : null,
       );
     }
     return Row(
@@ -341,13 +341,10 @@ class _SendControlsState extends State<_SendControls> {
         ),
         if (hasSendableContent && !widget.queueOccupied) ...[
           const SizedBox(width: RevericSpacing.sm),
-          _CircleButton(
-            icon: RevericIcons.send_rounded,
-            background: colors.accent,
-            foreground: colors.onAccent,
-            onTap: widget.onSend,
+          RevericSendButton(
+            size: 40,
             tooltip: context.t(LocaleKeys.mobileChatSend),
-            enabled: !widget.sendBlocked,
+            onPressed: !widget.sendBlocked ? widget.onSend : null,
           ),
         ],
       ],
@@ -363,7 +360,6 @@ class _CircleButton extends StatelessWidget {
     required this.onTap,
     required this.tooltip,
     this.border,
-    this.enabled = true,
   });
 
   final String icon;
@@ -372,35 +368,26 @@ class _CircleButton extends StatelessWidget {
   final Color? border;
   final VoidCallback onTap;
   final String tooltip;
-  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
     return Tooltip(
       message: tooltip,
       child: Semantics(
         button: true,
-        enabled: enabled,
         label: tooltip,
         child: GestureDetector(
-          onTap: enabled ? onTap : null,
+          onTap: onTap,
           child: Container(
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: enabled ? background : colors.surfaceContainer,
+              color: background,
               borderRadius: BorderRadius.circular(RevericRadius.full),
-              border: enabled
-                  ? (border == null ? null : Border.all(color: border!))
-                  : Border.all(color: colors.borderSubtle),
+              border: border == null ? null : Border.all(color: border!),
             ),
             alignment: Alignment.center,
-            child: RevericIcon(
-              icon,
-              size: 20,
-              color: enabled ? foreground : colors.textSubtle,
-            ),
+            child: RevericIcon(icon, size: 20, color: foreground),
           ),
         ),
       ),

@@ -10,6 +10,7 @@
 //   assets/translations/zh-CN/ai.json
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/components/reveric_send_button.dart';
 import '../../../shared/hooks/use_roleplay_run.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -134,20 +135,11 @@ class RoleplayComposer extends StatelessWidget {
                             valueListenable: run.inputController,
                             builder: (context, value, child) {
                               final hasDraft = value.text.trim().isNotEmpty;
-                              return IconButton(
+                              return RevericSendButton(
+                                size: 36,
                                 onPressed: enabled && hasDraft
                                     ? run.send
                                     : null,
-                                icon: RevericIcon(
-                                  RevericIcons.arrow_upward_rounded,
-                                  color: colors.accent,
-                                  size: 18,
-                                ),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: colors.accent.withValues(
-                                    alpha: 0.12,
-                                  ),
-                                ),
                               );
                             },
                           ),

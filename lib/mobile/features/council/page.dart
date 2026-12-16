@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/agent/agent_run_state.dart';
+import '../../../shared/components/reveric_send_button.dart';
 import '../../../shared/database/app_database.dart' show AiChatSession, Novel;
 import '../../../shared/hooks/use_ai_mode_model_selection.dart';
 import '../../../shared/hooks/use_council_run.dart';

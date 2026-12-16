@@ -116,27 +116,10 @@ class _RoleplayComposer extends StatelessWidget {
                           builder: (context, value, child) {
                             final hasDraft = value.text.trim().isNotEmpty;
                             final canSend = isEnabled && !isSending && hasDraft;
-                            return IconButton(
+                            return RevericSendButton(
+                              size: 40,
+                              loading: isSending,
                               onPressed: canSend ? run.send : null,
-                              icon: isSending
-                                  ? SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: colors.accent,
-                                      ),
-                                    )
-                                  : RevericIcon(
-                                      RevericIcons.arrow_upward_rounded,
-                                      color: colors.accent,
-                                      size: 18,
-                                    ),
-                              style: IconButton.styleFrom(
-                                backgroundColor: colors.accent.withValues(
-                                  alpha: 0.12,
-                                ),
-                              ),
                             );
                           },
                         ),

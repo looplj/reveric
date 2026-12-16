@@ -681,7 +681,7 @@ class _AiPromptBar extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: RevericIcon(
-                RevericIcons.send_rounded,
+                RevericIcons.arrow_upward_rounded,
                 size: 16,
                 color: colors.onAccent,
               ),

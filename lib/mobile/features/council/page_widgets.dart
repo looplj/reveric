@@ -354,18 +354,10 @@ class _InterjectionInput extends StatelessWidget {
           valueListenable: controller,
           builder: (context, value, _) {
             final hasText = value.text.trim().isNotEmpty;
-            final accent = hasText ? colors.accent : colors.textSubtle;
-            return IconButton(
+            return RevericSendButton(
+              size: 40,
               onPressed: hasText ? run.sendUserMessage : null,
               tooltip: context.t(LocaleKeys.commonSend),
-              icon: RevericIcon(
-                RevericIcons.arrow_upward_rounded,
-                color: accent,
-                size: 18,
-              ),
-              style: IconButton.styleFrom(
-                backgroundColor: accent.withValues(alpha: 0.12),
-              ),
             );
           },
         ),

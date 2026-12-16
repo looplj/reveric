@@ -2257,7 +2257,7 @@ class _QueuedMessagePreview extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(RevericSpacing.xxs),
                 child: RevericIcon(
-                  RevericIcons.send_rounded,
+                  RevericIcons.arrow_upward_rounded,
                   size: 16,
                   color: colors.accent,
                 ),

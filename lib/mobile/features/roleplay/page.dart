@@ -20,6 +20,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/widgets/novel_open_boundary.dart';
 import '../../../shared/agent/agent_run_state.dart';
+import '../../../shared/components/reveric_send_button.dart';
 import '../../../shared/database/app_database.dart' show AiChatSession;
 import '../../../shared/hooks/use_roleplay_run.dart';
 import '../../../shared/localization/app_localization.dart';

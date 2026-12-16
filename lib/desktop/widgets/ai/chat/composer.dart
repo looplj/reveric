@@ -24,6 +24,7 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/hooks/use_chat_composer_hint.dart';
+import '../../../../shared/components/reveric_send_button.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/models/ai_provider.dart';
@@ -621,12 +622,11 @@ class ChatComposer extends HookConsumerWidget {
                     queueOccupied: queueOccupied,
                   );
                   final showStop = action == DesktopChatComposerAction.stop;
-                  final buttonColor = showStop
-                      ? colors.warningText
-                      : colors.accent;
                   final allowAction =
                       action != DesktopChatComposerAction.disabled;
-                  return IconButton(
+                  return RevericSendButton(
+                    size: 36,
+                    stop: showStop,
                     onPressed: allowAction
                         ? () {
                             if (showStop) {
@@ -644,18 +644,6 @@ class ChatComposer extends HookConsumerWidget {
                             runtimeState.queued != null
                         ? context.t(LocaleKeys.aiQueuedMessageOccupied)
                         : null,
-                    icon: RevericIcon(
-                      showStop
-                          ? RevericIcons.stop_rounded
-                          : RevericIcons.arrow_upward_rounded,
-                      color: allowAction ? buttonColor : colors.textMuted,
-                      size: 18,
-                    ),
-                    style: IconButton.styleFrom(
-                      backgroundColor:
-                          (allowAction ? buttonColor : colors.textMuted)
-                              .withValues(alpha: 0.12),
-                    ),
                   );
                 },
               ),
@@ -732,7 +720,7 @@ class _QueuedMessagePreview extends StatelessWidget {
               onPressed: onSendNow,
               tooltip: context.t(LocaleKeys.aiQueuedMessageSendNow),
               icon: RevericIcon(
-                RevericIcons.send_rounded,
+                RevericIcons.arrow_upward_rounded,
                 size: 14,
                 color: colors.accent,
               ),
