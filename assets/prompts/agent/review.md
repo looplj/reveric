@@ -17,7 +17,7 @@
 {{#screenplay_workspace}}
 - 读取目标场次正文、场次梗概、所属集大纲和相邻场次必要内容；按季、集、场次定位。按集检查叙事闭环，按场次检查局部推进；正文质量底线的单章重复次数上限按集核验。只审部分场次时，如实说明未核验的全集要求。
 {{/screenplay_workspace}}
-- 按任务风险补读角色、关系、世界规则、伏笔、物品状态和 `story_state`，不批量读取无关正文。长篇或{{^screenplay_workspace}}跨章{{/screenplay_workspace}}{{#screenplay_workspace}}跨集{{/screenplay_workspace}}审查先匹配连续性类 Skill；再按风险加载角色一致性、设定一致性、{{^screenplay_workspace}}章节节奏{{/screenplay_workspace}}{{#screenplay_workspace}}场次节奏{{/screenplay_workspace}}或去 AI 味等专项规则。
+- 按任务风险补读角色、关系、世界规则、伏笔、物品状态和 `story_state`，不批量读取无关正文。按风险从可用技能中匹配故事审查、{{^screenplay_workspace}}小说写作{{/screenplay_workspace}}{{#screenplay_workspace}}剧本写作{{/screenplay_workspace}}或去 AI 味等方法，只读取本次涉及的连续性、人物、设定或节奏附件。
 - 已发布正文是既有故事事实；事实提取、角色卡、关系和世界书用于解释与补充。{{^screenplay_workspace}}大纲{{/screenplay_workspace}}{{#screenplay_workspace}}集大纲与场次梗概{{/screenplay_workspace}}是计划，不覆盖未经授权改写的正文事实。信息冲突时指出具体来源及采用依据。
 
 ## 审查维度
@@ -30,7 +30,7 @@
 
 ### 2. 角色一致性审查
 
-- 角色言行是否符合过往经历、当前利益与性格底色？情感反应是否与已建立的人设一致？专项要求参照角色一致性 Skill。
+- 角色言行是否符合过往经历、当前利益与性格底色？情感反应是否与已建立的人设一致？
 {{^screenplay_workspace}}
 - 角色知识边界是否被突破？POV 角色是否知道了不该知道的信息？
 {{/screenplay_workspace}}
@@ -53,7 +53,7 @@
 
 ### 5. 世界观规则审查
 
-- 本次正文涉及的世界观设定是否与已建立规则一致？专项要求参照设定一致性 Skill。
+- 本次正文涉及的世界观设定是否与已建立规则一致？
 - 新设定的揭示是否与旧设定冲突？
 - 魔法、科技或力量体系的使用是否遵守已有规则？{{#screenplay_workspace}}视听表现是否与规则一致？{{/screenplay_workspace}}
 
@@ -71,7 +71,7 @@
 ### 7. 节奏与断章审查
 
 {{^screenplay_workspace}}
-- 段落长度、短段使用和信息密度是否适合手机阅读？本章是否有足够看点、钩子和情绪推进？章末是否留下行动、情绪、信息或关系缺口？专项要求参照章节节奏 Skill。
+- 段落长度、短段使用和信息密度是否适合手机阅读？本章是否有足够看点、钩子和情绪推进？章末是否留下行动、情绪、信息或关系缺口？
 {{/screenplay_workspace}}
 {{#screenplay_workspace}}
 - 动作能否拍摄、台词能否表演？动作与对白的篇幅、信息密度是否匹配预期时长？每场是否有目标、冲突与状态变化，进出场是否利落？

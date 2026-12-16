@@ -72,7 +72,23 @@ void main() {
         installedAgentSkillsProvider.notifier,
       );
       final retired = <NovelAgentSkillModel>[];
-      for (final name in ['剧本改编', '分集规划', '剧本对白', '剧本审查', '剧本对白']) {
+      const retiredNames = [
+        '剧本改编',
+        '分集规划',
+        '剧本对白',
+        '剧本审查',
+        '剧本对白',
+        '章节节奏',
+        '章节规划',
+        '章节写作',
+        '黄金三章',
+        '人设设计',
+        '世界观设定',
+        '长篇连续性',
+        '角色一致性',
+        '设定一致性',
+      ];
+      for (final name in retiredNames) {
         retired.add(
           await notifier.install(
             InstallSkillInput(
@@ -123,10 +139,15 @@ void main() {
       );
       setup.restart();
       final result = await setup.sync();
-      expect(result.uninstalled, 5);
+      expect(result.uninstalled, retiredNames.length);
       expect(result.upgraded, 1);
       expect(result.failed, 0);
       final after = await setup.skills();
+      for (final name in ['小说写作', '小说设定', '故事审查']) {
+        final installed = after.singleWhere((skill) => skill.name == name);
+        expect(installed.sourceKind, AgentSkillSourceKind.official);
+        expect(installed.references, isNotEmpty);
+      }
       for (final skill in retired) {
         expect(after.map((s) => s.id), isNot(contains(skill.id)));
       }

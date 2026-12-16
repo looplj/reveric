@@ -8,7 +8,7 @@
 //   lib/shared/models/agent_skill_reference.dart
 //   lib/shared/providers/agent_skill_catalog_providers.dart
 //   lib/shared/models/official_agent_skill.dart
-//   lib/shared/widgets/md/reveric_markdown_editor.dart
+//   lib/mobile/features/agent_skills/skill_markdown.dart
 //   lib/shared/localization/locale_keys.dart
 //   lib/mobile/widgets/section_scaffold.dart
 //   assets/translations/en/agent_skill.json
@@ -33,10 +33,10 @@ import '../../../shared/providers/novel_agent_skill_providers.dart';
 import '../../../shared/providers/official_skill_sync_providers.dart';
 import '../../../shared/models/official_agent_skill.dart';
 import '../../../shared/theme/theme.dart';
-import '../../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../../../shared/widgets/promo_badge.dart';
 import '../../widgets/section_scaffold.dart';
 import 'install_conflict_dialog.dart';
+import 'skill_markdown.dart';
 
 /// 官方技能只读详情目标。
 sealed class MobileCatalogSkillDetailTarget {
@@ -287,14 +287,17 @@ class _DetailBody extends ConsumerWidget {
                   context.t(LocaleKeys.commonNone),
                   style: typo.uiSmall.copyWith(color: colors.textSubtle),
                 )
-              : RevericMarkdownPreview(data: view.prompt),
+              : MobileSkillMarkdown(
+                  data: view.prompt,
+                  references: view.references,
+                ),
         ),
         if (view.references.isNotEmpty) ...[
           const SizedBox(height: RevericSpacing.x2l),
           _SectionLabel(label: context.t(LocaleKeys.agentSkillReferences)),
           const SizedBox(height: RevericSpacing.sm),
           for (final reference in view.references) ...[
-            _ReferenceCard(reference: reference),
+            _ReferenceCard(reference: reference, references: view.references),
             const SizedBox(height: RevericSpacing.sm),
           ],
         ],
@@ -304,7 +307,9 @@ class _DetailBody extends ConsumerWidget {
 }
 
 class _ReferenceCard extends StatefulWidget {
-  const _ReferenceCard({required this.reference});
+  const _ReferenceCard({required this.reference, required this.references});
+
+  final List<AgentSkillReferenceFile> references;
 
   final AgentSkillReferenceFile reference;
 
@@ -375,7 +380,11 @@ class _ReferenceCardState extends State<_ReferenceCard> {
             ),
             if (_isExpanded) ...[
               const SizedBox(height: RevericSpacing.sm),
-              RevericMarkdownPreview(data: reference.content),
+              MobileSkillMarkdown(
+                data: reference.content,
+                path: reference.path,
+                references: widget.references,
+              ),
             ],
           ],
         ),

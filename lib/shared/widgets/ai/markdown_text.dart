@@ -89,7 +89,7 @@ class AiMarkdownText extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = imageScope;
     final markdown = GptMarkdownTheme(
-      gptThemeData: _buildMarkdownTheme(context, style),
+      gptThemeData: buildMarkdownTheme(context, style),
       child: GptMarkdown(
         _normalizeFullwidthDigits(content.trim()),
         // Markdown 缓存不比较 imageBuilder，切换会话或只读模式时需重建图片。
@@ -115,7 +115,7 @@ class AiMarkdownText extends StatelessWidget {
   ///    headlineLarge 在窄聊天气泡里比例失调；
   /// 2. 表格表头底色、边框与文字显式绑定主题色，避免深色主题下退化为浅底白字，
   ///    并通过列宽上限让长文本折行而非横向硬截断。
-  static GptMarkdownThemeData _buildMarkdownTheme(
+  static GptMarkdownThemeData buildMarkdownTheme(
     BuildContext context,
     TextStyle bodyStyle,
   ) {

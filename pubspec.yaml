@@ -252,6 +252,12 @@ flutter:
     - assets/bundled_skills/story-continuity/references/relations.md
     - assets/bundled_skills/story-continuity/references/screenplay.md
     - assets/official_skills/
+    - assets/official_skills/novel-writing/SKILL.md
+    - assets/official_skills/novel-writing/references/
+    - assets/official_skills/novel-design/SKILL.md
+    - assets/official_skills/novel-design/references/
+    - assets/official_skills/story-review/SKILL.md
+    - assets/official_skills/story-review/references/
     - assets/official_skills/map-design/SKILL.md
     - assets/official_skills/map-design/references/
     - assets/official_skills/screenplay-writing/SKILL.md

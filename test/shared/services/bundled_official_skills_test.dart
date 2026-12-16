@@ -114,7 +114,15 @@ void main() {
 
   test('list returns all official skills in sort_order', () async {
     final result = await loader.list(bundle);
-    expect(result.agentSkills, hasLength(13));
+    expect(result.agentSkills.map((skill) => skill.name), [
+      '小说写作',
+      '小说设定',
+      '故事审查',
+      '去AI味',
+      '剧本写作',
+      '地图设计指南',
+      '剧本制片',
+    ]);
     expect(
       result.agentSkills
           .where((skill) => skill.category == '剧本')
@@ -298,14 +306,31 @@ void main() {
   });
 
   test('get returns prompt and uses name as listing id', () async {
-    final detail = await loader.get(bundle, '黄金三章');
-    expect(detail.listingId, '黄金三章');
-    expect(detail.name, '黄金三章');
+    final detail = await loader.get(bundle, '小说写作');
+    expect(detail.listingId, '小说写作');
+    expect(detail.name, '小说写作');
     expect(detail.whenToUse, isNotEmpty);
     expect(detail.prompt, isNotEmpty);
-    expect(detail.sortOrder, 5);
+    expect(detail.sortOrder, 0);
     // spec 上的 badge 要透传到详情，UI 才拿得到角标。
     expect(detail.badge, '推荐');
+  });
+
+  test('novel skill entry points link to every task attachment', () async {
+    for (final name in ['小说写作', '小说设定', '故事审查']) {
+      final detail = await loader.get(bundle, name);
+      if (name != '故事审查') {
+        expect(detail.whenToUse, startsWith('适用于小说：'), reason: name);
+      }
+      final linked = RegExp(
+        r'\]\((references/[^)]+)\)',
+      ).allMatches(detail.prompt).map((match) => match.group(1)!);
+      expect(
+        linked,
+        unorderedEquals(detail.references.map((file) => file.path)),
+        reason: name,
+      );
+    }
   });
 
   test('badge from the spec table reaches the summary list', () async {
@@ -340,7 +365,9 @@ void main() {
 
   test('writing method defers resource location to the tool skill', () async {
     final skill = await loader.get(bundle, '剧本写作');
-    expect(skill.version, 4);
+    expect(skill.version, 5);
+    expect(skill.whenToUse, startsWith('适用于剧本：'));
+    expect(skill.whenToUse, isNot(contains('小说局部对白')));
     expect(skill.prompt, contains('剧本工具使用规范'));
     expect(skill.prompt, contains('当前作品没有该技能时只交付文本'));
     expect(skill.prompt, isNot(contains('画布作品工具')));
@@ -364,7 +391,7 @@ void main() {
       skill.references
           .singleWhere((ref) => ref.path == 'references/dialogue.md')
           .content,
-      contains('小说改稿保留原有叙述格式'),
+      isNot(contains('小说改稿保留原有叙述格式')),
     );
     final duration = skill.references
         .singleWhere((ref) => ref.path == 'references/duration-estimation.md')

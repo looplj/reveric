@@ -14,10 +14,16 @@ void main() {
   }
 
   test('getOfficial returns bundled detail by name', () async {
-    final result = await service().getOfficial(listingId: '章节规划');
-    expect(result.listingId, '章节规划');
+    final result = await service().getOfficial(listingId: '小说写作');
+    expect(result.listingId, '小说写作');
     expect(result.whenToUse, isNotEmpty);
-    expect(result.prompt, contains('小周期推进'));
+    const planning = 'references/chapter-planning.md';
+    expect(result.prompt, contains('($planning)'));
+    expect(result.prompt, isNot(contains('小周期推进')));
+    expect(
+      result.references.singleWhere((file) => file.path == planning).content,
+      contains('小周期推进'),
+    );
   });
   test('getOfficial rejects an unknown bundled skill name', () async {
     await expectLater(

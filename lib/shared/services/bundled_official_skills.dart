@@ -68,59 +68,54 @@ class BundledOfficialSkillSpec {
 /// 中已有的官方安装快照与附件，并查询验证，不覆盖本地自定义内容。
 const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
   BundledOfficialSkillSpec(
-    name: '章节节奏',
-    assetPath: 'assets/official_skills/章节节奏.md',
+    name: '小说写作',
+    assetPath: 'assets/official_skills/novel-writing/SKILL.md',
+    referenceAssetPaths: [
+      'assets/official_skills/novel-writing/references/chapter-planning.md',
+      'assets/official_skills/novel-writing/references/chapter-writing.md',
+      'assets/official_skills/novel-writing/references/dialogue.md',
+      'assets/official_skills/novel-writing/references/golden-opening.md',
+      'assets/official_skills/novel-writing/references/pacing.md',
+      'assets/official_skills/novel-writing/references/scene-writing.md',
+    ],
     version: 1,
     contentHash:
-        '40fc32d18111d872b0079ecda0690cced09a751a8a4a7fb53cea0751c7fe2c57',
+        '48c6fc7465f9468d4448cd970598b06ff1371fce73f57610e6f602b5ff1a2974',
     sortOrder: 0,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '章节规划',
-    assetPath: 'assets/official_skills/章节规划.md',
-    version: 1,
-    contentHash:
-        '370ba4d54fc73c0de715c1164861c1f191103040a2b6152392f5c7643e571d29',
-    sortOrder: 1,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '章节写作',
-    assetPath: 'assets/official_skills/章节写作.md',
-    version: 1,
-    contentHash:
-        '26cc8ff3ebe92fa1055f60f157cbd6e33633231a8a6623d06079d61c6ef94484',
-    sortOrder: 2,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '角色一致性',
-    assetPath: 'assets/official_skills/角色一致性.md',
-    version: 1,
-    contentHash:
-        '44a9c801b589aa3b27b243e24589507515f602aa8b7fcffc7ace2cf081862b32',
-    sortOrder: 3,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '人设设计',
-    assetPath: 'assets/official_skills/人设设计.md',
-    version: 1,
-    contentHash:
-        'cd257e4ecad0366a9ee922a6e5d5e4699c04ff14132c9e65d444d0090d7a9ea4',
-    sortOrder: 4,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '黄金三章',
-    assetPath: 'assets/official_skills/黄金三章.md',
-    version: 1,
-    contentHash:
-        '8a49035aa304e7d7dd421fac51c3163cf7e41526b30fd2aab3e3d19329ce22bc',
-    sortOrder: 5,
-    updatedAt: '2026-10-22T12:14:19+08:00',
+    updatedAt: '2026-12-16T21:30:00+08:00',
     badge: '推荐',
+  ),
+  BundledOfficialSkillSpec(
+    name: '小说设定',
+    assetPath: 'assets/official_skills/novel-design/SKILL.md',
+    referenceAssetPaths: [
+      'assets/official_skills/novel-design/references/character-arc.md',
+      'assets/official_skills/novel-design/references/character-design.md',
+      'assets/official_skills/novel-design/references/economy.md',
+      'assets/official_skills/novel-design/references/factions.md',
+      'assets/official_skills/novel-design/references/power-system.md',
+      'assets/official_skills/novel-design/references/relationships.md',
+      'assets/official_skills/novel-design/references/worldbuilding.md',
+    ],
+    version: 1,
+    contentHash:
+        '23ffeb19d79cf5ad85a4c05b33dbb5a74fa12021636944a0a595ba8b23ff70fd',
+    sortOrder: 1,
+    updatedAt: '2026-12-16T21:30:00+08:00',
+  ),
+  BundledOfficialSkillSpec(
+    name: '故事审查',
+    assetPath: 'assets/official_skills/story-review/SKILL.md',
+    referenceAssetPaths: [
+      'assets/official_skills/story-review/references/character-consistency.md',
+      'assets/official_skills/story-review/references/continuity.md',
+      'assets/official_skills/story-review/references/world-consistency.md',
+    ],
+    version: 1,
+    contentHash:
+        '81b0dd6ad2b486719b8758fef4d98f10c0146c4c3571852aa95f47d826726f7f',
+    sortOrder: 2,
+    updatedAt: '2026-12-16T20:55:00+08:00',
   ),
   BundledOfficialSkillSpec(
     name: '去AI味',
@@ -128,34 +123,7 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
     version: 1,
     contentHash:
         '92f7706c2df73f4b17f677c905c7ce70caeae2963a1df49466df48bb1a6662c5',
-    sortOrder: 6,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '长篇连续性',
-    assetPath: 'assets/official_skills/长篇连续性.md',
-    version: 1,
-    contentHash:
-        'c5e3fbef29b03c95760fb9a4982648285dddcd5598e342b78c6a188cd1bb0ccf',
-    sortOrder: 7,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '设定一致性',
-    assetPath: 'assets/official_skills/设定一致性.md',
-    version: 1,
-    contentHash:
-        '0805b7161a204eb391d66d124fef4293f0b198f00988772f2b726fe3af929089',
-    sortOrder: 8,
-    updatedAt: '2026-10-22T12:14:19+08:00',
-  ),
-  BundledOfficialSkillSpec(
-    name: '世界观设定',
-    assetPath: 'assets/official_skills/世界观设定.md',
-    version: 1,
-    contentHash:
-        'dbd8db8460a68f0a450b500781acb166c1a9225f25cbd56b5a6967fc712fe9be',
-    sortOrder: 9,
+    sortOrder: 3,
     updatedAt: '2026-10-22T12:14:19+08:00',
   ),
   BundledOfficialSkillSpec(
@@ -169,11 +137,11 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
       'assets/official_skills/screenplay-writing/references/review.md',
       'assets/official_skills/screenplay-writing/references/scene-writing.md',
     ],
-    version: 4,
+    version: 5,
     contentHash:
-        '5d017a2b0e696bfbc13c8f0dd7e2c4e173d749304ea7f1873f8d14be28ffbfe3',
-    sortOrder: 10,
-    updatedAt: '2026-12-12T00:18:00+08:00',
+        'be48c37b3e1f85268de7addb71afb20f6444d81e4eda0b3cf3b459b556ffe21d',
+    sortOrder: 4,
+    updatedAt: '2026-12-16T21:30:00+08:00',
   ),
   BundledOfficialSkillSpec(
     name: '地图设计指南',
@@ -185,7 +153,7 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
     version: 1,
     contentHash:
         '90d5b21aa57ac234f07f0cdb9a63bdf23cf083e52565a2effa932bcbc9c68111',
-    sortOrder: 11,
+    sortOrder: 5,
     updatedAt: '2026-10-22T17:37:42+08:00',
   ),
   BundledOfficialSkillSpec(
@@ -226,7 +194,7 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
     version: 11,
     contentHash:
         '77d2ccef59ae857eeb4d1a7987c5ec97924f845e88a8ecb6bc507b2bce6a95b0',
-    sortOrder: 12,
+    sortOrder: 6,
     updatedAt: '2026-12-12T14:55:00+08:00',
   ),
 ];

@@ -23,6 +23,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/agent_skills/official_tab.dart';
+import 'package:reveric/mobile/features/agent_skills/installed_skill_detail_page.dart';
+import 'package:reveric/mobile/widgets/sheet.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -43,6 +45,55 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+
+  testWidgets(
+    'mobile detail opens table references without losing the main document',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        _wrap(
+          const InstalledSkillDetailPage(
+            skill: NovelAgentSkillModel(
+              id: 'installed',
+              sourceKind: AgentSkillSourceKind.official,
+              name: 'Guide',
+              description: 'Writing guide',
+              prompt:
+                  '| Task | Read |\n|---|---|\n| Outline | [First](references/first.md) |',
+              references: [
+                AgentSkillReferenceFile(
+                  path: 'references/first.md',
+                  content: 'First attachment',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Table), findsOneWidget);
+      final link = find.text('First', findRichText: true);
+      await tester.ensureVisible(link);
+      await tester.pumpAndSettle();
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(MobileSheetScaffold),
+          matching: find.text('First attachment', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      Navigator.pop(tester.element(find.byType(MobileSheetScaffold)));
+      await tester.pumpAndSettle();
+      expect(link, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   // 两个验证阶段合并到一个 testWidgets 中,遵循 .agents/rules/testing.md
   // 的模式:阶段间用 pumpWidget(SizedBox.shrink()) 清理 widget 树。

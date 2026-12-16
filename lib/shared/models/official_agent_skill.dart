@@ -65,7 +65,7 @@ class OfficialAgentSkill extends OfficialAgentSkillSummary {
   final int sortOrder;
 }
 
-/// 官方目录列表。本地打包目录固定十余条，无分页。
+/// 本地打包的完整官方技能目录，无分页。
 class OfficialAgentSkillCatalog {
   const OfficialAgentSkillCatalog({this.agentSkills = const []});
 

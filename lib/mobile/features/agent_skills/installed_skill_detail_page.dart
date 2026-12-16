@@ -3,7 +3,7 @@
 // 关联文件:
 //   lib/mobile/features/agent_skills/novel_agent_skill_manage_page.dart
 //   lib/shared/models/novel_agent_skill.dart
-//   lib/shared/widgets/md/reveric_markdown_editor.dart
+//   lib/mobile/features/agent_skills/skill_markdown.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
@@ -24,8 +24,8 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/agent_skill_reference.dart';
 import '../../../shared/models/novel_agent_skill.dart';
 import '../../../shared/theme/theme.dart';
-import '../../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../../widgets/section_scaffold.dart';
+import 'skill_markdown.dart';
 
 /// 已安装技能只读详情页。
 class InstalledSkillDetailPage extends StatelessWidget {
@@ -224,7 +224,10 @@ class InstalledSkillDetailPage extends StatelessWidget {
                               color: colors.textSubtle,
                             ),
                           )
-                        : RevericMarkdownPreview(data: skill.prompt),
+                        : MobileSkillMarkdown(
+                            data: skill.prompt,
+                            references: skill.references,
+                          ),
                   ),
                   if (skill.references.isNotEmpty) ...[
                     const SizedBox(height: RevericSpacing.x2l),
@@ -233,7 +236,10 @@ class InstalledSkillDetailPage extends StatelessWidget {
                     ),
                     const SizedBox(height: RevericSpacing.sm),
                     for (final ref in skill.references) ...[
-                      _ReferenceCard(reference: ref),
+                      _ReferenceCard(
+                        reference: ref,
+                        references: skill.references,
+                      ),
                       const SizedBox(height: RevericSpacing.sm),
                     ],
                   ],
@@ -282,7 +288,9 @@ class _SectionLabel extends StatelessWidget {
 
 /// 只读参考文档卡片：文件名 + 内容（Markdown 预览）。
 class _ReferenceCard extends StatelessWidget {
-  const _ReferenceCard({required this.reference});
+  const _ReferenceCard({required this.reference, required this.references});
+
+  final List<AgentSkillReferenceFile> references;
 
   final AgentSkillReferenceFile reference;
 
@@ -329,7 +337,11 @@ class _ReferenceCard extends StatelessWidget {
           ),
           if (reference.content.trim().isNotEmpty) ...[
             const SizedBox(height: RevericSpacing.sm),
-            RevericMarkdownPreview(data: reference.content),
+            MobileSkillMarkdown(
+              data: reference.content,
+              path: reference.path,
+              references: references,
+            ),
           ],
         ],
       ),

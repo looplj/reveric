@@ -157,7 +157,7 @@ class AgentSkillCatalogService {
 
   /// 全量官方目录。读本地打包技能，不打网、不分页。
   ///
-  /// 目录固定十余条且完全在本地，category/tag 过滤由
+  /// category/tag 过滤由
   /// `OfficialAgentSkillsNotifier` 在内存里做，这里不再重复一套过滤真源。
   Future<OfficialAgentSkillCatalog> listOfficial() =>
       _officialSkills.list(_bundle);

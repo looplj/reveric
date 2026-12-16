@@ -96,8 +96,8 @@ Run {"command":"agent-skills","subcommand":"reference-delete","options":{"name":
 `source_id` 必须照抄搜索结果，广场条目的 `source_id` 是目录中的来源链接。
 
 ```text
-Run {"command":"agent-skills","subcommand":"search","options":{"query":"章节审稿","source":"official"}}
-Run {"command":"agent-skills","subcommand":"get","options":{"source":"official","source_id":"章节规划"}}
+Run {"command":"agent-skills","subcommand":"search","options":{"query":"小说写作","source":"official"}}
+Run {"command":"agent-skills","subcommand":"get","options":{"source":"official","source_id":"小说写作"}}
 Run {"command":"agent-skills","subcommand":"search","options":{"query":"writing-dna-skill","source":"marketplace"}}
 ```
 
@@ -110,7 +110,7 @@ Run {"command":"agent-skills","subcommand":"search","options":{"query":"writing-
 确认后再调用：
 
 ```text
-Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"章节规划"}}
+Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"小说写作"}}
 ```
 
 广场技能使用 `source: "marketplace"` 和同一条目的 `source_id`。安装成功后，用返回的 `skill.call_name` 立即调用 `AgentSkill` 继续当前任务。
@@ -128,8 +128,8 @@ Run {"command":"agent-skills","subcommand":"install","options":{"source":"offici
 示例：
 
 ```text
-Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"章节规划","conflict_resolution":"overwrite"}}
-Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"章节规划","call_name":"章节规划_自定义"}}
+Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"小说写作","conflict_resolution":"overwrite"}}
+Run {"command":"agent-skills","subcommand":"install","options":{"source":"official","source_id":"小说写作","call_name":"小说写作_自定义"}}
 ```
 
 如果新调用名再次冲突，重复以上 AskUser 流程；不要自动拼接后缀。
