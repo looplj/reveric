@@ -204,7 +204,7 @@ void main() {
   });
 
   test(
-    'rejected image generation records use once when reporting is enabled',
+    'image generation records rejection and unknown submission once when enabled',
     () async {
       SharedPreferences.setMockInitialValues({'device_id': 'test-device'});
       var enabled = true;
@@ -227,7 +227,13 @@ void main() {
       var submissions = 0;
       final service = jobs((_, _, _, _, _, _) async {
         submissions++;
-        throw StateError('Provider denied generation');
+        if (submissions == 1) {
+          throw const AiImageSubmissionException(
+            'Provider denied generation',
+            failureCode: 'rejected',
+          );
+        }
+        throw TimeoutException('Submit reply was lost');
       }, onGenerationEvent: reporter.onMediaGenerationEvent);
       addTearDown(service.shutdown);
       final preview = await ProductionImageGenerateOrchestrator().preview(
@@ -248,19 +254,45 @@ void main() {
         GenerationTaskStatus.failed,
       );
       await generate(id);
+      await generate('timed-out-image');
       enabled = false;
       await generate('opted-out-image');
-      expect(submissions, 2);
+      expect(submissions, 3);
 
-      final row = await appDb.select(appDb.anonymousOutboxEvents).getSingle();
-      final event = jsonDecode(row.payloadJson) as Map<String, dynamic>;
-      expect(event['event_type'], 'media_generation_attempted');
-      expect(event['model'], 'gpt-image-2');
-      expect(event['session_id'], row.eventId);
-      expect(jsonDecode(event['message'] as String), {
-        'media_kind': 'image',
-        'provider_type': 'openai',
-      });
+      final rows = await appDb.select(appDb.anonymousOutboxEvents).get();
+      final events = rows.map(
+        (row) => jsonDecode(row.payloadJson) as Map<String, dynamic>,
+      );
+      final attempts = events.where(
+        (event) => event['event_type'] == 'media_generation_attempted',
+      );
+      final issues = events.where(
+        (event) => event['event_type'] == 'media_generation_issue',
+      );
+      expect(rows, hasLength(4));
+      expect(attempts, hasLength(2));
+      expect(
+        issues.map(
+          (event) => (jsonDecode(event['message'] as String) as Map)['outcome'],
+        ),
+        unorderedEquals(['submit_rejected', 'submit_unknown']),
+      );
+      for (final row in rows) {
+        final event = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+        if (event['event_type'] != 'media_generation_attempted') {
+          continue;
+        }
+        expect(event['model'], 'gpt-image-2');
+        expect(event['session_id'], row.eventId);
+        expect(jsonDecode(event['message'] as String), {
+          'media_kind': 'image',
+          'provider_type': 'openai',
+        });
+      }
+      expect(
+        issues.map((event) => event['session_id']),
+        unorderedEquals(attempts.map((event) => event['session_id'])),
+      );
     },
   );
 

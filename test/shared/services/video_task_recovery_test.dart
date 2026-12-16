@@ -304,7 +304,7 @@ void main() {
   );
 
   test(
-    'rejected video generation fails and a resumed paused task creates no new trace',
+    'video rejection reports an issue without a second attempt after resume',
     () async {
       SharedPreferences.setMockInitialValues({'device_id': 'test-device'});
       final sent = <Map<String, dynamic>>[];
@@ -350,13 +350,25 @@ void main() {
       await expectLater(tasks.submit(id), rejection);
       expect((await tasks.getTask(id))!.status, GenerationTaskStatus.failed);
       await outbox.flush();
-      final event = sent.single;
+      expect(sent, hasLength(2));
+      final event = sent.firstWhere(
+        (event) => event['event_type'] == 'media_generation_attempted',
+      );
       expect(event['event_type'], 'media_generation_attempted');
       expect(event['model'], request.modelId);
       expect(event['event_id'], event['session_id']);
       expect(jsonDecode(event['message'] as String), {
         'media_kind': 'video',
         'provider_type': provider.type,
+      });
+      final issue = sent.firstWhere(
+        (event) => event['event_type'] == 'media_generation_issue',
+      );
+      expect(issue['session_id'], event['session_id']);
+      expect(jsonDecode(issue['message'] as String), {
+        'media_kind': 'video',
+        'provider_type': provider.type,
+        'outcome': 'submit_rejected',
       });
 
       final pausedId = await tasks.create(
@@ -372,7 +384,7 @@ void main() {
       await tasks.submit(pausedId);
       db.generationTaskDao.afterUploading = null;
       await outbox.flush();
-      expect(sent, hasLength(2));
+      expect(sent, hasLength(3));
 
       await expectLater(
         tasks.resumeAfterConfigurationFixed(pausedId),
@@ -380,20 +392,33 @@ void main() {
       );
       expect(posts, 2);
       await outbox.flush();
-      expect(sent, hasLength(2));
+      expect(sent, hasLength(4));
+      expect(sent.last['event_type'], 'media_generation_issue');
 
       final comfy = (await tasks.getTask(id))!.copyWith(
         id: 'other',
         providerType: 'comfyui',
         modelId: 'private/project.json',
       );
-      await reporter.onMediaGenerationEvent(
-        comfy,
+      for (final event in [
         MediaGenerationEvent.attempted,
-      );
+        MediaGenerationEvent.submit_unknown,
+        MediaGenerationEvent.submit_unknown,
+        MediaGenerationEvent.query_interrupted,
+      ]) {
+        await reporter.onMediaGenerationEvent(comfy, event);
+      }
       await outbox.flush();
-      expect(sent.last['model'], 'comfyui');
-      expect(jsonEncode(sent.last), isNot(contains('private/project')));
+      final comfyEvents = sent.where((event) => event['model'] == 'comfyui');
+      expect(comfyEvents, hasLength(3));
+      expect(
+        comfyEvents.map((event) => event['session_id']).toSet(),
+        hasLength(1),
+      );
+      expect(
+        jsonEncode(comfyEvents.toList()),
+        isNot(contains('private/project')),
+      );
     },
   );
 
@@ -505,6 +530,7 @@ void main() {
     () async {
       final entered = Completer<void>();
       final pending = Completer<http.Response>();
+      final issues = <MediaGenerationEvent>[];
       final service = make(
         respond: (r) async {
           if (r.method == 'POST') {
@@ -521,12 +547,18 @@ void main() {
         sourceId: 'clip',
         request: request,
       );
-      final results = ProductionResultService(db, (_) async => null);
+      final results = ProductionResultService(
+        db,
+        (_) async => null,
+        onGenerationEvent: (_, event) async => issues.add(event),
+      );
       await service.submit(id);
       final polling = service.refresh(id);
       await entered.future;
       try {
         expect(await results.stopVideoWait(id), isTrue);
+        expect(await results.stopVideoWait(id), isFalse);
+        expect(issues, [MediaGenerationEvent.query_interrupted]);
         final stopped = (await service.getTask(id))!;
         expect(GenerationTaskDao.blocksSource(stopped), isFalse);
         expect(stopped.cancelRequestedAt, isNotNull);
@@ -1858,7 +1890,9 @@ void main() {
   for (final anomaly in ['{"status":"succeeded"}', '{"status":"UNKNOWN"}']) {
     test('explicit refresh reconciles original ID after $anomaly', () async {
       var anomalous = true;
+      final events = <MediaGenerationEvent>[];
       final service = make(
+        onGenerationEvent: (_, event) async => events.add(event),
         respond: (r) async {
           if (r.method == 'POST') {
             return http.Response('{"id":"original"}', 200);
@@ -1897,6 +1931,13 @@ void main() {
       expect((await service.getTask(id))!.providerTaskId, 'original');
       expect(posts, 1);
       expect(queries, 2);
+      expect(events, [
+        MediaGenerationEvent.attempted,
+        MediaGenerationEvent.accepted,
+        MediaGenerationEvent.query_interrupted,
+        MediaGenerationEvent.succeeded,
+        MediaGenerationEvent.saved,
+      ]);
     });
   }
 
@@ -2070,9 +2111,11 @@ void main() {
         }
       };
       addTearDown(() => debugPrint = originalDebugPrint);
+      final events = <MediaGenerationEvent>[];
       final service = make(
         respond: (_) async =>
             http.Response('{"error":{"message":"No available channel"}}', 503),
+        onGenerationEvent: (_, event) async => events.add(event),
       );
       final id = await service.create(
         novelId: 'test-novel',
@@ -2085,6 +2128,10 @@ void main() {
       final task = (await service.getTask(id))!;
       expect(task.status, GenerationTaskStatus.failed);
       expect(task.errorCode, 'unavailable');
+      expect(events, [
+        MediaGenerationEvent.attempted,
+        MediaGenerationEvent.submit_unknown,
+      ]);
       expect(
         lines.where(
           (line) =>

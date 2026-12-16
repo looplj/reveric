@@ -80,7 +80,7 @@ void main() {
         final scenario = body['prompt'] as String;
         calls[scenario] = (calls[scenario] ?? 0) + 1;
         if (scenario.endsWith('drop')) {
-          (await request.response.detachSocket()).destroy();
+          (await request.response.detachSocket(writeHeaders: false)).destroy();
           return;
         }
         request.response.headers.contentType = ContentType.json;

@@ -40,6 +40,8 @@ import 'tool_error_normalize.dart'
 
 final _log = AppLogger.forModule('TraceReporter');
 
+const _mediaGenerationIssue = 'media_generation_issue';
+
 enum MediaGenerationEvent {
   attempted('media_generation_attempted'),
   accepted('media_generation_accepted'),
@@ -48,7 +50,14 @@ enum MediaGenerationEvent {
   cancelled('media_generation_finished', 'cancelled'),
   expired('media_generation_finished', 'expired'),
   saved('media_generation_saved'),
-  save_failed('media_generation_save_failed');
+  save_failed('media_generation_save_failed'),
+  cancelled_before_submit(_mediaGenerationIssue, 'cancelled_before_submit'),
+  prepare_failed(_mediaGenerationIssue, 'prepare_failed'),
+  submit_rate_limited(_mediaGenerationIssue, 'submit_rate_limited'),
+  submit_rejected(_mediaGenerationIssue, 'submit_rejected'),
+  submit_unknown(_mediaGenerationIssue, 'submit_unknown'),
+  query_interrupted(_mediaGenerationIssue, 'query_interrupted'),
+  query_expired(_mediaGenerationIssue, 'query_expired');
 
   const MediaGenerationEvent(this.eventType, [this.outcome]);
 
@@ -271,9 +280,11 @@ class TraceReporterService {
       final taskKey = 'media-generation:$identity';
       await _enqueue(
         sessionId: taskKey,
-        eventId: event == MediaGenerationEvent.attempted
-            ? taskKey
-            : '$taskKey:${event.eventType}',
+        eventId: switch (event.eventType) {
+          'media_generation_attempted' => taskKey,
+          _mediaGenerationIssue => '$taskKey:issue:${event.outcome}',
+          _ => '$taskKey:${event.eventType}',
+        },
         // ComfyUI 的模型 ID 是用户命名的工作流路径，不能作为匿名型号上报。
         model: task.providerType == 'comfyui' ? 'comfyui' : task.modelId,
         providerId: task.providerId,

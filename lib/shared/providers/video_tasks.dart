@@ -72,24 +72,33 @@ final productionResultServiceProvider = Provider<ProductionResultService>((
 ) {
   final app = ref.watch(appDatabaseProvider);
   final library = ref.watch(mediaLibraryServiceProvider);
-  return ProductionResultService(app, (novelId) async {
-    final novel = await app.novelDao.get(novelId);
-    if (novel == null || novel.contentDatabasePath == null) {
-      return null;
-    }
-    final databasePath = novel.contentDatabasePath!;
-    if (!await File(RevericPaths.resolveDatabasePath(databasePath)).exists()) {
-      throw StateError('Production content database is unavailable');
-    }
-    return ProductionCanvasService(
-      StoryboardService(
-        NovelContentDatabase(databasePath),
-        contentKind: novel.contentKind,
-      ),
-      library,
-      novelId,
-    );
-  }, release: (service) => service.db.close());
+  return ProductionResultService(
+    app,
+    (novelId) async {
+      final novel = await app.novelDao.get(novelId);
+      if (novel == null || novel.contentDatabasePath == null) {
+        return null;
+      }
+      final databasePath = novel.contentDatabasePath!;
+      if (!await File(
+        RevericPaths.resolveDatabasePath(databasePath),
+      ).exists()) {
+        throw StateError('Production content database is unavailable');
+      }
+      return ProductionCanvasService(
+        StoryboardService(
+          NovelContentDatabase(databasePath),
+          contentKind: novel.contentKind,
+        ),
+        library,
+        novelId,
+      );
+    },
+    release: (service) => service.db.close(),
+    onGenerationEvent: ref
+        .watch(traceReporterServiceProvider)
+        .onMediaGenerationEvent,
+  );
 });
 
 /// One instance owns the app's timers/clients; page subscriptions do not own it.

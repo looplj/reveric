@@ -325,6 +325,15 @@ class AiImageFetchException extends AiImageGenerationException {
   final bool providerSucceeded;
 }
 
+class AiImagePendingException extends AiImageFetchException {
+  const AiImagePendingException(
+    super.userMessage, {
+    required super.providerTaskId,
+    super.providerState,
+    super.debugMessage,
+  });
+}
+
 class AiImageGenerationResult {
   final List<AiImageGenerationResult> additionalImages;
   List<AiImageGenerationResult> get images => [this, ...additionalImages];
@@ -912,8 +921,17 @@ class AiImageGenerationService {
             'invalid_request',
             'authentication',
             'rate_limited',
-            'unavailable',
           }.contains(code)) {
+            throw AiImageSubmissionException(
+              resolvedMessage ?? tr(LocaleKeys.aiImageGenerationFailed),
+              failureCode: code!,
+              debugMessage: '$error',
+              code: classifyAiImageError(
+                resolved.providerMessage ?? rawMessage,
+              ),
+            );
+          }
+          if (code == 'unavailable') {
             throw AiImageGenerationException(
               resolvedMessage ?? tr(LocaleKeys.aiImageGenerationFailed),
               debugMessage: '$error',
@@ -993,7 +1011,7 @@ class AiImageGenerationService {
             }
             checkCancellation();
             if (singleQuery) {
-              throw AiImageFetchException(
+              throw AiImagePendingException(
                 tr(LocaleKeys.aiImageCandidatesFetchFailed),
                 providerTaskId: remoteId,
                 providerState: state,
