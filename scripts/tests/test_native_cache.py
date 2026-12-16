@@ -155,6 +155,30 @@ class DepthCacheTest(NativeCacheTest):
                 self.assertNotEqual(keys[0], keys[1])
                 self.assertEqual(keys[1], keys[2])
 
+    @unittest.skipUnless(sys.platform == "darwin" and sys.version_info >= (3, 10),
+                         "Needs a macOS build Python")
+    def test_macos_cold_build_skips_xcode_python_and_recreates_incomplete_venv(self):
+        xcode = self.root / "xcode"
+        xcode.mkdir()
+        old = xcode / "python3"
+        old.write_text("#!/bin/sh\nexit 1\n")
+        old.chmod(0o755)
+        (self.root / "python3").symlink_to(sys.executable)
+        venv = self.root / "venv"
+        with patch.dict(os.environ, PATH=f"{xcode}:{self.root}", DEPTH_BUILD_PYTHON=""):
+            for python in (old, Path(sys.executable)):
+                with self.subTest(python=python):
+                    (venv / "bin").mkdir(parents=True)
+                    (venv / "pyvenv.cfg").write_text(f"home = {python.parent}\n")
+                    (venv / "bin/python").symlink_to(python)
+                    env = sdk.macos_build_env(self.root)
+                    self.assertEqual(shutil.which("python3", path=env["PATH"]), str(self.root / "python3"))
+                    self.assertFalse(venv.exists())
+            with patch.dict(os.environ, DEPTH_BUILD_PYTHON=str(old)):
+                with self.assertRaisesRegex(RuntimeError, "DEPTH_BUILD_PYTHON"):
+                    sdk.macos_build_env(self.root)
+                self.assertTrue(old.is_file())
+
     def test_windows_cold_build_prefers_pwsh_when_available(self):
         pwsh = self.root / "PowerShell 7" / "pwsh.exe"
         pwsh.parent.mkdir()

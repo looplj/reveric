@@ -133,6 +133,38 @@ def prepare(project, cache, work, target, key, build):
         prune(entry, prefix, owned)
 
 
+def macos_build_env(reduced):
+    # Xcode puts its own Python 3.9 first. ONNX's build tools use match/case.
+    def usable(python, *, installed=False):
+        check = "import sys\nif sys.version_info < (3, 10): sys.exit(1)"
+        if installed:
+            check += "\nimport flatbuffers, packaging, setuptools"
+        try:
+            return subprocess.run([python, "-I", "-c", check], capture_output=True).returncode == 0
+        except OSError:
+            return False
+
+    override = os.environ.get("DEPTH_BUILD_PYTHON")
+    if override:
+        if not usable(override, installed=True):
+            raise RuntimeError("DEPTH_BUILD_PYTHON requires Python 3.10+ with flatbuffers, "
+                               f"packaging and setuptools: {override}")
+        return None
+
+    venv = reduced / "venv"
+    if usable(venv / "bin/python", installed=True):
+        return None
+    for directory in os.get_exec_path():
+        if directory and usable(Path(directory) / "python3"):
+            # The recipe installs pinned dependencies only when it creates the venv.
+            if venv.is_symlink():
+                raise RuntimeError(f"Refusing to replace symlink: {venv}")
+            if venv.exists():
+                shutil.rmtree(venv)
+            return {**os.environ, "PATH": directory + os.pathsep + os.environ.get("PATH", os.defpath)}
+    raise RuntimeError("Building ONNX Runtime requires Python 3.10+ on PATH or via DEPTH_BUILD_PYTHON")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--key", action="store_true", help="Print the CI cache key without building")
@@ -162,7 +194,8 @@ def main(argv=None):
     cache = Path(os.environ.get("REVERIC_DEPTH_CACHE") or base / "reveric/depth")
 
     def build():
-        subprocess.run(command, check=True)
+        env = macos_build_env(work.parent) if sys.platform == "darwin" else None
+        subprocess.run(command, check=True, env=env)
         if cache_key(RECIPE, target, tools) != key:
             raise RuntimeError("Depth SDK recipe changed during build")
 
