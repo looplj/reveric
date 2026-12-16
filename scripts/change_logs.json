@@ -1,4 +1,48 @@
 {
+  "0.12.1": {
+    "summary": {
+      "zh": "桌面端和 Android 端都能从首页用一句灵感开始创作小说、短剧、图像或视频",
+      "en": "Start a novel, short drama, image, or video from a single idea on the new Home screen on desktop and Android"
+    },
+    "added": [
+      {
+        "zh": "在「首页」输入想法或选用示例，选择聊天模型和推理强度，即可创建小说、剧本或画布。也可以从「最近作品」继续上次的创作。",
+        "en": "On Home, enter an idea or pick a sample prompt, choose a chat model and reasoning effort, then create a novel, screenplay, or canvas. Pick up where you left off from Recent Works."
+      },
+      {
+        "zh": "从首页创建小说或短剧时，可附上文本文件。创建图像时可上传参考图，创建视频时可上传图片、文本或视频。图片和视频会直接导入新画布。",
+        "en": "Attach text files when starting a novel or short drama from Home. Add reference images in Image mode, or images, text files, and videos in Video mode. Images and videos go straight onto the new canvas."
+      },
+      {
+        "zh": "小说创作向导会先询问你想自己决定哪些细节。可以让 AI 补齐书名、简介、核心设定和写作规则，也可以逐项确认。",
+        "en": "The novel setup wizard now asks which details you want to decide. Let AI fill in the title, synopsis, core story details, and writing rules, or review them one at a time."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "Android 端将小说、剧本和画布集中到「作品」页，切换分类时会保留各自的浏览位置。",
+        "en": "On Android, switch between novels, screenplays, and canvases in Works without losing your place in each list."
+      },
+      {
+        "zh": "原有的章节规划、角色设计、长篇连续性等技能合并为「小说写作」「小说设定」和「故事审查」。在技能详情中可直接打开链接查看配套文档和表格。",
+        "en": "Skills for chapter planning, character design, continuity checks, and related tasks are now grouped into Novel Writing, Novel Design, and Story Review. Follow links in skill details to read supporting documents and tables."
+      },
+      {
+        "zh": "桌面端章节编辑器的状态栏改为单行，保留「一键排版」，自动保存成功后只短暂显示提示。较少用到的命令移至「更多操作」菜单。",
+        "en": "The desktop chapter editor keeps One-click format in a single-line status bar and briefly confirms each autosave. Less frequent commands are now under More actions."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复调整大纲节拍顺序时可能丢失同时新增的节拍或覆盖其他修改的问题。",
+        "en": "Fixed an issue where reordering outline beats could discard newly added beats or overwrite other edits made at the same time."
+      },
+      {
+        "zh": "修复手动编辑和 AI 同时修改设定或资料时可能覆盖彼此修改的问题。",
+        "en": "Fixed an issue where simultaneous manual and AI edits to Lore or References could overwrite each other."
+      }
+    ]
+  },
   "0.12.0": {
     "summary": {
       "zh": "Android 端新增制片画布、导演台与剪辑，并可接入 ComfyUI 工作流",
