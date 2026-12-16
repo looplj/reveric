@@ -504,6 +504,13 @@ void main() {
           final setup = skills.firstWhere((s) => s.callName == '创作向导');
           expect(setup.prompt, contains('# 创作向导'));
           expect(setup.prompt, contains('前置准备：先读，再问'));
+          expect(setup.prompt, contains('确认决策方式'));
+          expect(setup.prompt, contains('全部由 AI 决定'));
+          expect(setup.prompt, contains('我来决定各种细节'));
+          expect(
+            setup.prompt.indexOf('确认决策方式'),
+            lessThan(setup.prompt.indexOf('选择创作模式与按需附件')),
+          );
           expect(setup.prompt, contains('当前作品」段中的 `type`'));
           expect(setup.prompt, isNot(contains('Novels.type')));
           expect(setup.prompt, contains('Read {"path":"/works/{work_id}"}'));

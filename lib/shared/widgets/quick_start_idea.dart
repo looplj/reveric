@@ -26,8 +26,8 @@ const double _dialogMaxWidth = 480;
 
 String buildQuickStartKickoffPrompt(String idea) =>
     '我想基于下面的想法开始一本新书。请使用「创作向导」技能，'
-    '结合我已经提供的信息，分轮引导我完善创作方向和基础设定，'
-    '避免重复询问已明确的信息。\n\n我的故事想法：\n$idea';
+    '先询问我希望全部由 AI 自己决定，还是逐步由我确认各种细节，'
+    '再结合我已经提供的信息推进，避免重复询问已明确的信息。\n\n我的故事想法：\n$idea';
 
 Future<String?> showQuickStartIdea(
   BuildContext context, {
