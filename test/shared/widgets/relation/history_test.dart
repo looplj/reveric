@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/entity_relations_service.dart';
 import 'package:reveric/shared/widgets/relation/history.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,13 +47,13 @@ void main() {
       final id = await create();
       final first = await service.recordChange(
         id: id,
-        relationType: 'enemy',
+        relationType: const Optional.present('enemy'),
         proof: 'enemy proof',
         reason: 'betrayal',
       );
       await service.recordChange(
         id: id,
-        relationType: 'lover',
+        relationType: const Optional.present('lover'),
         proof: 'lover proof',
         reason: 'reconciled',
       );
@@ -59,7 +61,7 @@ void main() {
         relationHarness(
           db,
           SingleChildScrollView(
-            child: RelationHistory(databasePath: 'test', relationId: id),
+            child: RelationHistory(work: localWorkRef('work'), relationId: id),
           ),
         ),
       );
@@ -99,7 +101,7 @@ void main() {
       final id = await create();
       final first = await service.recordChange(
         id: id,
-        relationType: 'enemy',
+        relationType: const Optional.present('enemy'),
         proof: 'enemy proof',
         reason: 'betrayal',
       );
@@ -107,7 +109,7 @@ void main() {
         relationHarness(
           db,
           SingleChildScrollView(
-            child: RelationHistory(databasePath: 'test', relationId: id),
+            child: RelationHistory(work: localWorkRef('work'), relationId: id),
           ),
         ),
       );
@@ -126,7 +128,7 @@ void main() {
       );
       await service.recordChange(
         id: id,
-        relationType: 'lover',
+        relationType: const Optional.present('lover'),
         proof: 'later',
         reason: 'later',
       );
@@ -152,13 +154,13 @@ void main() {
       final id = await create();
       final middle = await service.recordChange(
         id: id,
-        relationType: 'enemy',
+        relationType: const Optional.present('enemy'),
         proof: 'enemy proof',
         reason: 'betrayal',
       );
       final latest = await service.recordChange(
         id: id,
-        relationType: 'lover',
+        relationType: const Optional.present('lover'),
         proof: 'lover proof',
         reason: 'reconciled',
       );
@@ -166,7 +168,7 @@ void main() {
         relationHarness(
           db,
           SingleChildScrollView(
-            child: RelationHistory(databasePath: 'test', relationId: id),
+            child: RelationHistory(work: localWorkRef('work'), relationId: id),
           ),
         ),
       );
@@ -186,7 +188,7 @@ void main() {
       } else {
         await service.correctCurrentFields(
           id: id,
-          proof: 'corrected latest proof',
+          proof: const Optional.present('corrected latest proof'),
         );
       }
       final expected = (await service.getRelationById(id))!;

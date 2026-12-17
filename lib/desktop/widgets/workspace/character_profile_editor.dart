@@ -527,12 +527,11 @@ class CharacterProfileEditor extends HookConsumerWidget {
         .firstOrNull;
 
     // 关系条数只用于锚点栏角标；新建态还没有实体 id，直接记 0。
-    final relationCount =
-        (selectedItemId != null && currentDatabasePath != null)
+    final relationCount = (selectedItemId != null && novel != null)
         ? (ref
                   .watch(
                     entityRelationsProvider(
-                      path: currentDatabasePath,
+                      work: localWorkRef(novel!.id),
                       entityType: entityTypeCharacter,
                       entityId: selectedItemId,
                     ),
@@ -673,13 +672,9 @@ class CharacterProfileEditor extends HookConsumerWidget {
                           CharacterProfileSectionId.relations,
                         ),
                         section: characterProfileSections[6],
-                        child:
-                            selectedItemId != null &&
-                                currentDatabasePath != null &&
-                                novel != null
+                        child: selectedItemId != null && novel != null
                             ? CharacterRelationsOverview(
-                                novelId: novel!.id,
-                                databasePath: currentDatabasePath,
+                                work: localWorkRef(novel!.id),
                                 characterId: selectedItemId,
                                 onOpenGraph: onOpenEntityGraph,
                               )

@@ -9,91 +9,6 @@ part of 'providers.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
-@ProviderFor(entityRelationsService)
-final entityRelationsServiceProvider = EntityRelationsServiceFamily._();
-
-final class EntityRelationsServiceProvider
-    extends
-        $FunctionalProvider<
-          EntityRelationsService,
-          EntityRelationsService,
-          EntityRelationsService
-        >
-    with $Provider<EntityRelationsService> {
-  EntityRelationsServiceProvider._({
-    required EntityRelationsServiceFamily super.from,
-    required String super.argument,
-  }) : super(
-         retry: null,
-         name: r'entityRelationsServiceProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$entityRelationsServiceHash();
-
-  @override
-  String toString() {
-    return r'entityRelationsServiceProvider'
-        ''
-        '($argument)';
-  }
-
-  @$internal
-  @override
-  $ProviderElement<EntityRelationsService> $createElement(
-    $ProviderPointer pointer,
-  ) => $ProviderElement(pointer);
-
-  @override
-  EntityRelationsService create(Ref ref) {
-    final argument = this.argument as String;
-    return entityRelationsService(ref, argument);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(EntityRelationsService value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<EntityRelationsService>(value),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is EntityRelationsServiceProvider &&
-        other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$entityRelationsServiceHash() =>
-    r'82aed2fc91808a386d8f2440dd3a268d9d7438de';
-
-final class EntityRelationsServiceFamily extends $Family
-    with $FunctionalFamilyOverride<EntityRelationsService, String> {
-  EntityRelationsServiceFamily._()
-    : super(
-        retry: null,
-        name: r'entityRelationsServiceProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  EntityRelationsServiceProvider call(String databasePath) =>
-      EntityRelationsServiceProvider._(argument: databasePath, from: this);
-
-  @override
-  String toString() => r'entityRelationsServiceProvider';
-}
-
 @ProviderFor(allRelations)
 final allRelationsProvider = AllRelationsFamily._();
 
@@ -109,7 +24,7 @@ final class AllRelationsProvider
         $StreamProvider<List<RelationSummary>> {
   AllRelationsProvider._({
     required AllRelationsFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'allRelationsProvider',
@@ -136,7 +51,7 @@ final class AllRelationsProvider
 
   @override
   Stream<List<RelationSummary>> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return allRelations(ref, argument);
   }
 
@@ -151,10 +66,10 @@ final class AllRelationsProvider
   }
 }
 
-String _$allRelationsHash() => r'4b9c4c6f1990675f4b726b20bc8b75696553cab7';
+String _$allRelationsHash() => r'efa52c3ae32d2d960f6d44a17b75414a4af8aef9';
 
 final class AllRelationsFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<List<RelationSummary>>, String> {
+    with $FunctionalFamilyOverride<Stream<List<RelationSummary>>, WorkRef> {
   AllRelationsFamily._()
     : super(
         retry: null,
@@ -164,8 +79,8 @@ final class AllRelationsFamily extends $Family
         isAutoDispose: true,
       );
 
-  AllRelationsProvider call(String databasePath) =>
-      AllRelationsProvider._(argument: databasePath, from: this);
+  AllRelationsProvider call(WorkRef work) =>
+      AllRelationsProvider._(argument: work, from: this);
 
   @override
   String toString() => r'allRelationsProvider';
@@ -186,7 +101,7 @@ final class CharacterNetworkProvider
         $FutureProvider<Map<String, List<RelationSummary>>> {
   CharacterNetworkProvider._({
     required CharacterNetworkFamily super.from,
-    required ({String databasePath, String characterId}) super.argument,
+    required CharacterRef super.argument,
   }) : super(
          retry: null,
          name: r'characterNetworkProvider',
@@ -202,7 +117,7 @@ final class CharacterNetworkProvider
   String toString() {
     return r'characterNetworkProvider'
         ''
-        '$argument';
+        '($argument)';
   }
 
   @$internal
@@ -213,13 +128,8 @@ final class CharacterNetworkProvider
 
   @override
   FutureOr<Map<String, List<RelationSummary>>> create(Ref ref) {
-    final argument =
-        this.argument as ({String databasePath, String characterId});
-    return characterNetwork(
-      ref,
-      databasePath: argument.databasePath,
-      characterId: argument.characterId,
-    );
+    final argument = this.argument as CharacterRef;
+    return characterNetwork(ref, argument);
   }
 
   @override
@@ -233,13 +143,13 @@ final class CharacterNetworkProvider
   }
 }
 
-String _$characterNetworkHash() => r'9b659160c3c5edb57590d2c814b255a02b76103d';
+String _$characterNetworkHash() => r'7f3aa2821ce4a00076aa409c67983a40f78670ce';
 
 final class CharacterNetworkFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<Map<String, List<RelationSummary>>>,
-          ({String databasePath, String characterId})
+          CharacterRef
         > {
   CharacterNetworkFamily._()
     : super(
@@ -250,13 +160,8 @@ final class CharacterNetworkFamily extends $Family
         isAutoDispose: true,
       );
 
-  CharacterNetworkProvider call({
-    required String databasePath,
-    required String characterId,
-  }) => CharacterNetworkProvider._(
-    argument: (databasePath: databasePath, characterId: characterId),
-    from: this,
-  );
+  CharacterNetworkProvider call(CharacterRef target) =>
+      CharacterNetworkProvider._(argument: target, from: this);
 
   @override
   String toString() => r'characterNetworkProvider';
@@ -277,12 +182,7 @@ final class EntityGraphNodeDetailProvider
         $FutureProvider<EntityGraphNodeDetail?> {
   EntityGraphNodeDetailProvider._({
     required EntityGraphNodeDetailFamily super.from,
-    required ({
-      String databasePath,
-      String novelId,
-      String entityType,
-      String entityId,
-    })
+    required ({WorkRef work, String entityType, String entityId})
     super.argument,
   }) : super(
          retry: null,
@@ -311,17 +211,10 @@ final class EntityGraphNodeDetailProvider
   @override
   FutureOr<EntityGraphNodeDetail?> create(Ref ref) {
     final argument =
-        this.argument
-            as ({
-              String databasePath,
-              String novelId,
-              String entityType,
-              String entityId,
-            });
+        this.argument as ({WorkRef work, String entityType, String entityId});
     return entityGraphNodeDetail(
       ref,
-      databasePath: argument.databasePath,
-      novelId: argument.novelId,
+      work: argument.work,
       entityType: argument.entityType,
       entityId: argument.entityId,
     );
@@ -339,18 +232,13 @@ final class EntityGraphNodeDetailProvider
 }
 
 String _$entityGraphNodeDetailHash() =>
-    r'2ee3c140c7aa17e78a919432636090b42ada3bbb';
+    r'946f0b438e242ef448676d7bb757f6d94de8cf6e';
 
 final class EntityGraphNodeDetailFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<EntityGraphNodeDetail?>,
-          ({
-            String databasePath,
-            String novelId,
-            String entityType,
-            String entityId,
-          })
+          ({WorkRef work, String entityType, String entityId})
         > {
   EntityGraphNodeDetailFamily._()
     : super(
@@ -362,17 +250,11 @@ final class EntityGraphNodeDetailFamily extends $Family
       );
 
   EntityGraphNodeDetailProvider call({
-    required String databasePath,
-    required String novelId,
+    required WorkRef work,
     required String entityType,
     required String entityId,
   }) => EntityGraphNodeDetailProvider._(
-    argument: (
-      databasePath: databasePath,
-      novelId: novelId,
-      entityType: entityType,
-      entityId: entityId,
-    ),
+    argument: (work: work, entityType: entityType, entityId: entityId),
     from: this,
   );
 

@@ -637,7 +637,7 @@ void main() {
       expect(
         () => relations.correctCurrentFields(
           id: relationId,
-          chapterId: const Value('chapter_1'),
+          chapterId: const Optional.present('chapter_1'),
         ),
         throwsA(
           isA<ScreenplayServiceException>().having(
@@ -657,7 +657,7 @@ void main() {
       );
       final change = await relations.recordChange(
         id: relationId,
-        relationType: 'enemy',
+        relationType: const Optional.present('enemy'),
         proof: 'new',
         reason: 'new',
       );

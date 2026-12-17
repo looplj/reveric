@@ -100,6 +100,8 @@ import '../chapter_queries.dart';
 import '../character_commands.dart';
 import '../character_queries.dart';
 import '../../models/character_patch.dart';
+import '../relation_commands.dart';
+import '../relation_queries.dart';
 import '../map_queries.dart';
 import '../map_commands.dart';
 import '../maps_service.dart' show DuplicateLocationNameException;
@@ -3628,6 +3630,12 @@ abstract class _AiToolManagerBase {
         workingOverlayService,
       );
 
+  RelationRef _relationRef(String id) => (work: _work, relationId: id);
+  RelationQueries get _relationQueries =>
+      LocalRelationQueries(_contentService.forNovel(_work.workId));
+  RelationCommands get _relationCommands =>
+      LocalRelationCommands(_contentService.forNovel(_work.workId));
+
   LocationRef _locationRef(String id) => (work: _work, locationId: id);
   MapQueries get _mapQueries =>
       LocalMapQueries(_contentService.forNovel(_work.workId));
@@ -4872,7 +4880,8 @@ class AiToolManager extends _AiToolManagerBase
     if (parsed.collection == 'relations') {
       try {
         final result = await _recordToolRelationChange(
-          _contentService,
+          _relationCommands,
+          _work,
           parsed,
           prepared.fields!,
           preview: true,
@@ -4964,7 +4973,8 @@ class AiToolManager extends _AiToolManagerBase
     if (parsed.collection == 'relations') {
       try {
         final result = await _editToolRelationValue(
-          _contentService,
+          _relationCommands,
+          _work,
           parsed,
           oldTextArg,
           newTextArg,

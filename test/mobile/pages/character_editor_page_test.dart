@@ -23,6 +23,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/pages/character_editor_page.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -282,7 +283,7 @@ void main() {
       expect(count(), 1);
       await relations.recordChange(
         id: activeId,
-        status: 'ended',
+        status: const Optional.present('ended'),
         proof: 'ended',
         reason: 'ended',
       );

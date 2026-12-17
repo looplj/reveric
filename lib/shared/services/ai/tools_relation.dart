@@ -60,7 +60,8 @@ Map<String, dynamic> _relationMutationJson(RelationMutationResult result) => {
 };
 
 Future<RelationMutationResult> _recordToolRelationChange(
-  NovelContentService content,
+  RelationCommands commands,
+  WorkRef work,
   ParsedPath parsed,
   Map<String, dynamic> fields, {
   bool preview = false,
@@ -74,10 +75,10 @@ Future<RelationMutationResult> _recordToolRelationChange(
       );
     }
   }
-  return content.entityRelationsService.recordChange(
-    id: parsed.locator('relation_id')!,
-    relationType: fields['relation_type'] as String?,
-    status: fields['status'] as String?,
+  return commands.recordChange(
+    (work: work, relationId: parsed.locator('relation_id')!),
+    relationType: Optional.ofNullable(fields['relation_type'] as String?),
+    status: Optional.ofNullable(fields['status'] as String?),
     proof: fields['proof'] as String,
     reason: fields['reason'] as String,
     chapterId: _relationEvidenceId(fields['chapter_id']),
@@ -90,12 +91,18 @@ String? _relationEvidenceId(Object? value) =>
     value == null || value == '' ? null : value as String;
 
 Future<Map<String, dynamic>> _writeToolRelation(
-  NovelContentService content,
+  RelationCommands commands,
+  WorkRef work,
   ParsedPath parsed,
   Map<String, dynamic> fields,
 ) async {
   try {
-    final result = await _recordToolRelationChange(content, parsed, fields);
+    final result = await _recordToolRelationChange(
+      commands,
+      work,
+      parsed,
+      fields,
+    );
     return {..._relationMutationJson(result), 'updated': result.changed};
   } catch (error) {
     final failure = _relationFailure(parsed, error, 'write');
@@ -114,7 +121,8 @@ Future<Map<String, dynamic>> _writeToolRelation(
 }
 
 Future<RelationMutationResult> _editToolRelationValue(
-  NovelContentService content,
+  RelationCommands commands,
+  WorkRef work,
   ParsedPath parsed,
   String oldText,
   String newText,
@@ -131,8 +139,8 @@ Future<RelationMutationResult> _editToolRelationValue(
     }
     newText = _finalizeEnumValue(newText, resolved);
   }
-  return content.entityRelationsService.editCurrentField(
-    id: parsed.locator('relation_id')!,
+  return commands.editCurrentField(
+    (work: work, relationId: parsed.locator('relation_id')!),
     field: parsed.field!,
     oldText: oldText,
     newText: newText,
@@ -142,7 +150,8 @@ Future<RelationMutationResult> _editToolRelationValue(
 }
 
 Future<Map<String, dynamic>> _editToolRelation(
-  NovelContentService content,
+  RelationCommands commands,
+  WorkRef work,
   ParsedPath parsed,
   String oldText,
   String newText,
@@ -150,7 +159,8 @@ Future<Map<String, dynamic>> _editToolRelation(
 ) async {
   try {
     final result = await _editToolRelationValue(
-      content,
+      commands,
+      work,
       parsed,
       oldText,
       newText,
@@ -171,14 +181,16 @@ Future<Map<String, dynamic>> _editToolRelation(
 }
 
 Future<Map<String, dynamic>> _readToolRelationHistory(
-  NovelContentService content,
+  RelationQueries queries,
+  WorkRef work,
   ParsedPath parsed,
 ) async {
   final relationId = parsed.locator('relation_id')!;
   try {
-    final row = await content.entityRelationsService.getRelationById(
-      relationId,
-    );
+    final row = await queries.getRelationById((
+      work: work,
+      relationId: relationId,
+    ));
     if (row == null) {
       throw const RelationServiceException(
         'not_found',
@@ -217,13 +229,14 @@ Future<Map<String, dynamic>> _readToolRelationHistory(
 }
 
 Future<Map<String, dynamic>> _removeToolRelationChange(
-  NovelContentService content,
+  RelationCommands commands,
+  WorkRef work,
   ParsedPath parsed,
   bool force,
 ) async {
   try {
-    final result = await content.entityRelationsService.removeChange(
-      id: parsed.locator('relation_id')!,
+    final result = await commands.removeChange(
+      (work: work, relationId: parsed.locator('relation_id')!),
       snapshotId: parsed.locator('change_id')!,
       force: force,
     );

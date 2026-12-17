@@ -22,6 +22,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
+import '../models/work_ref.dart';
 import '../theme/theme.dart';
 import '../widgets/character_avatar.dart';
 import 'colors.dart';
@@ -36,8 +37,7 @@ import 'providers.dart';
 class EntityGraphWidget extends HookConsumerWidget {
   const EntityGraphWidget({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.nodes,
     required this.edges,
     this.selectedNodeKey,
@@ -50,8 +50,7 @@ class EntityGraphWidget extends HookConsumerWidget {
     this.exportController,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final List<EntityNodeData> nodes;
   final List<EntityEdgeData> edges;
   final String? selectedNodeKey;
@@ -151,8 +150,7 @@ class EntityGraphWidget extends HookConsumerWidget {
         ? null
         : ref.watch(
             entityGraphNodeDetailProvider(
-              novelId: novelId,
-              databasePath: databasePath,
+              work: work,
               entityType: hoveredNode.entityType,
               entityId: hoveredNode.entityId,
             ),

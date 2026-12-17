@@ -10,6 +10,7 @@ import 'package:drift/drift.dart';
 import '../database/novel_content_database.dart';
 import '../database/type_converters.dart';
 import '../logger/app_logger.dart';
+import '../models/optional.dart';
 import '../models/screenplay.dart';
 import '../models/entity_relation_history.dart';
 import '../utils/entity_relation_types.dart';
@@ -255,54 +256,55 @@ class EntityRelationsService {
   }) async {
     _validateType(sourceType, targetType, relationType);
     _validateStatus(status);
-    await _validateEvidence(chapterId, sceneId);
-    final now = _now();
-    final nextSortOrder = await _nextSortOrder();
-
     String? insertingId;
     try {
-      return await insertWithShortEntityId(
-        type: ShortEntityIdType.relation,
-        tableName: 'entity_relations',
-        idExists: _idExists,
-        buildId: _buildEntityId,
-        insert: (id) {
-          insertingId = id;
-          return _database
-              .into(_database.entityRelations)
-              .insert(
-                EntityRelationsCompanion.insert(
-                  id: id,
-                  sourceType: sourceType,
-                  sourceId: sourceId,
-                  targetType: targetType,
-                  targetId: targetId,
-                  relationType: relationType,
-                  status: Value(status),
-                  changeLogs: Value([
-                    RelationStateSnapshot(
-                      id: _buildEntityId(ShortEntityIdType.relationChange),
-                      kind: RelationSnapshotKind.baseline,
-                      relationType: relationType,
-                      status: RelationStatus.values.byName(status),
-                      proof: proof,
-                      chapterId: chapterId,
-                      sceneId: sceneId,
-                      reason: '',
-                      recordedAt: now,
-                    ),
-                  ]),
-                  chapterId: Value(chapterId),
-                  sceneId: Value(sceneId),
-                  proof: Value(proof),
-                  properties: Value(properties),
-                  sortOrder: Value(nextSortOrder),
-                  createdAt: Value(now),
-                  updatedAt: Value(now),
-                ),
-              );
-        },
-      );
+      return await _database.transaction(() async {
+        await _validateEvidence(chapterId, sceneId);
+        final now = _now();
+        final nextSortOrder = await _nextSortOrder();
+        return insertWithShortEntityId(
+          type: ShortEntityIdType.relation,
+          tableName: 'entity_relations',
+          idExists: _idExists,
+          buildId: _buildEntityId,
+          insert: (id) {
+            insertingId = id;
+            return _database
+                .into(_database.entityRelations)
+                .insert(
+                  EntityRelationsCompanion.insert(
+                    id: id,
+                    sourceType: sourceType,
+                    sourceId: sourceId,
+                    targetType: targetType,
+                    targetId: targetId,
+                    relationType: relationType,
+                    status: Value(status),
+                    changeLogs: Value([
+                      RelationStateSnapshot(
+                        id: _buildEntityId(ShortEntityIdType.relationChange),
+                        kind: RelationSnapshotKind.baseline,
+                        relationType: relationType,
+                        status: RelationStatus.values.byName(status),
+                        proof: proof,
+                        chapterId: chapterId,
+                        sceneId: sceneId,
+                        reason: '',
+                        recordedAt: now,
+                      ),
+                    ]),
+                    chapterId: Value(chapterId),
+                    sceneId: Value(sceneId),
+                    proof: Value(proof),
+                    properties: Value(properties),
+                    sortOrder: Value(nextSortOrder),
+                    createdAt: Value(now),
+                    updatedAt: Value(now),
+                  ),
+                );
+          },
+        );
+      });
     } catch (error, stackTrace) {
       _log.error(
         '[DB] INSERT entity_relations id=$insertingId error=$error',
@@ -315,8 +317,8 @@ class EntityRelationsService {
 
   Future<RelationMutationResult> recordChange({
     required String id,
-    String? relationType,
-    String? status,
+    Optional<String> relationType = const Optional.absent(),
+    Optional<String> status = const Optional.absent(),
     required String proof,
     required String reason,
     String? chapterId,
@@ -326,8 +328,8 @@ class EntityRelationsService {
   }) => _mutate(id, () async {
     final row = await _requireRelation(id);
     _assertExpected(row, expected);
-    final type = relationType ?? row.relationType;
-    final nextStatus = status ?? row.status;
+    final type = relationType.orElse(row.relationType);
+    final nextStatus = status.orElse(row.status);
     _validateType(row.sourceType, row.targetType, type);
     _validateStatus(nextStatus);
     if (proof.trim().isEmpty || reason.trim().isEmpty) {
@@ -394,25 +396,25 @@ class EntityRelationsService {
 
   Future<RelationMutationResult> correctCurrentFields({
     required String id,
-    String? relationType,
-    String? status,
-    String? proof,
-    Map<String, dynamic>? properties,
+    Optional<String> relationType = const Optional.absent(),
+    Optional<String> status = const Optional.absent(),
+    Optional<String> proof = const Optional.absent(),
+    Optional<Map<String, dynamic>?> properties = const Optional.absent(),
     bool preview = false,
     EntityRelation? expected,
-    Value<String?> chapterId = const Value.absent(),
-    Value<String?> sceneId = const Value.absent(),
+    Optional<String?> chapterId = const Optional.absent(),
+    Optional<String?> sceneId = const Optional.absent(),
   }) => _mutate(id, () async {
     final row = await _requireRelation(id);
     _assertExpected(row, expected);
-    final type = relationType ?? row.relationType;
-    final nextStatus = status ?? row.status;
-    final nextProof = proof ?? row.proof;
-    final chapter = chapterId.present ? chapterId.value : row.chapterId;
-    final scene = sceneId.present ? sceneId.value : row.sceneId;
+    final type = relationType.orElse(row.relationType);
+    final nextStatus = status.orElse(row.status);
+    final nextProof = proof.orElse(row.proof);
+    final chapter = chapterId.orElse(row.chapterId);
+    final scene = sceneId.orElse(row.sceneId);
     _validateType(row.sourceType, row.targetType, type);
     _validateStatus(nextStatus);
-    if (proof != null && proof.trim().isEmpty) {
+    if (proof.isPresent && nextProof.trim().isEmpty) {
       throw const RelationServiceException(
         'missing_required_fields',
         'Proof cannot be blank.',
@@ -424,7 +426,7 @@ class EntityRelationsService {
         nextProof == row.proof &&
         chapter == row.chapterId &&
         scene == row.sceneId &&
-        properties == null) {
+        !properties.isPresent) {
       return RelationMutationResult(row, changed: false);
     }
     final fields = EntityRelationsCompanion(
@@ -450,10 +452,10 @@ class EntityRelationsService {
         relationType: type,
         status: nextStatus,
         proof: nextProof,
-        chapterId: chapterId.present || scene != null
+        chapterId: chapterId.isPresent || scene != null
             ? chapter
             : last.chapterId,
-        sceneId: sceneId.present || chapter != null ? scene : last.sceneId,
+        sceneId: sceneId.isPresent || chapter != null ? scene : last.sceneId,
       );
     }
     await _writeState(
@@ -461,9 +463,9 @@ class EntityRelationsService {
       fields.copyWith(
         changeLogs: Value(logs),
         updatedAt: Value(_now()),
-        properties: properties == null
-            ? const Value.absent()
-            : Value(properties),
+        properties: properties is Present<Map<String, dynamic>?>
+            ? Value(properties.value)
+            : const Value.absent(),
       ),
     );
     return RelationMutationResult(
@@ -521,15 +523,21 @@ class EntityRelationsService {
     return correctCurrentFields(
       id: id,
       preview: preview,
-      relationType: field == 'relation_type' ? next : null,
-      status: field == 'status' ? next : null,
-      proof: field == 'proof' ? next : null,
+      relationType: field == 'relation_type'
+          ? Optional.present(next)
+          : const Optional.absent(),
+      status: field == 'status'
+          ? Optional.present(next)
+          : const Optional.absent(),
+      proof: field == 'proof'
+          ? Optional.present(next)
+          : const Optional.absent(),
       chapterId: field == 'chapter_id'
-          ? Value(next.isEmpty ? null : next)
-          : const Value.absent(),
+          ? Optional.present(next.isEmpty ? null : next)
+          : const Optional.absent(),
       sceneId: field == 'scene_id'
-          ? Value(next.isEmpty ? null : next)
-          : const Value.absent(),
+          ? Optional.present(next.isEmpty ? null : next)
+          : const Optional.absent(),
     );
   });
 
@@ -713,12 +721,17 @@ class EntityRelationsService {
   }
 
   // 与证据候选（relationEvidenceChoicesProvider）一致：只有正文章节和番外算证据，卷不算。
-  Future<bool> _chapterExists(String id) async =>
-      await _database.chapterDao.getById(
-        id,
-        types: const {nodeTypeChapter, nodeTypeExtra},
-      ) !=
-      null;
+  Future<bool> _chapterExists(String id) async {
+    final table = _database.chapters;
+    final query = _database.selectOnly(table)
+      ..addColumns([table.id])
+      ..where(
+        table.id.equals(id) &
+            table.type.isIn([nodeTypeChapter, nodeTypeExtra]) &
+            table.deletedAt.equals(notDeletedSentinel),
+      );
+    return await query.getSingleOrNull() != null;
+  }
 
   Future<bool> _sceneExists(String id) async =>
       await (_database.selectOnly(_database.screenplayScenes)
@@ -843,14 +856,7 @@ class EntityRelationsService {
   }
 
   Future<void> _requireScene(String sceneId) async {
-    final scene =
-        await (_database.select(_database.screenplayScenes)..where(
-              (table) =>
-                  table.id.equals(sceneId) &
-                  table.deletedAt.equals(notDeletedSentinel),
-            ))
-            .getSingleOrNull();
-    if (scene == null) {
+    if (!await _sceneExists(sceneId)) {
       throw const ScreenplayServiceException(
         'invalid_scene_ref',
         'Scene evidence must reference an active scene.',

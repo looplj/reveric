@@ -119,11 +119,7 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
       creating.value = true;
       try {
         if (section == ScreenplayWorkspaceSection.entity_graph) {
-          await RelationEditDialog.show(
-            context,
-            novelId: novel.id,
-            databasePath: path,
-          );
+          await RelationEditDialog.show(context, work: localWorkRef(novel.id));
           return;
         }
         if (simple?.isDocument == true) {
@@ -264,8 +260,8 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
         onCreate: create,
       ),
       ScreenplayWorkspaceSection.entity_graph => MobileEntityGraphPanel(
-        novelId: novel.id,
-        databasePath: path,
+        key: ValueKey(localWorkRef(novel.id)),
+        work: localWorkRef(novel.id),
         onCreate: create,
       ),
       ScreenplayWorkspaceSection.story_progress => StoryProgressPanel(

@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/entity_relations_service.dart';
 import 'package:reveric/shared/widgets/relation/change_form.dart';
 import 'package:reveric/shared/widgets/relation_edit_dialog.dart';
@@ -55,8 +57,7 @@ void main() {
         relationHarness(
           db,
           RelationChangeForm(
-            novelId: 'work',
-            databasePath: 'test',
+            work: (source: localSource, workId: 'work'),
             request: const RelationFormRequest(
               intent: RelationFormIntent.create,
               source: ('character', 'a'),
@@ -88,8 +89,7 @@ void main() {
       relationHarness(
         db,
         const RelationChangeForm(
-          novelId: 'work',
-          databasePath: 'test',
+          work: (source: localSource, workId: 'work'),
           request: RelationFormRequest(intent: RelationFormIntent.create),
         ),
         height: 570,
@@ -139,8 +139,7 @@ void main() {
       relationHarness(
         db,
         const RelationChangeForm(
-          novelId: 'work',
-          databasePath: 'test',
+          work: (source: localSource, workId: 'work'),
           request: RelationFormRequest(intent: RelationFormIntent.create),
         ),
         height: 570,
@@ -192,8 +191,7 @@ void main() {
               builder: (context) => TextButton(
                 onPressed: () => RelationEditDialog.showChange(
                   context,
-                  novelId: 'work',
-                  databasePath: 'test',
+                  work: (source: localSource, workId: 'work'),
                   relation: summary,
                   intent: RelationFormIntent.change,
                 ),
@@ -270,8 +268,7 @@ void main() {
         relationHarness(
           db,
           RelationChangeForm(
-            novelId: 'work',
-            databasePath: 'test',
+            work: (source: localSource, workId: 'work'),
             request: RelationFormRequest(
               intent: RelationFormIntent.correct,
               relation: row,
@@ -288,7 +285,8 @@ void main() {
       await tester.enterText(proof, 'my unsaved draft');
       await service.correctCurrentFields(
         id: row.id,
-        proof: 'external correction',
+        proof: const Optional.present('external correction'),
+        status: const Optional.present('ended'),
       );
       expect(
         (await service.getRelationById(row.id))!.changeLogs.single.id,
@@ -316,7 +314,9 @@ void main() {
         (await service.getRelationById(row.id))!.proof,
         'my unsaved draft',
       );
-      expect((await service.getRelationById(row.id))!.changeLogs, hasLength(1));
+      final savedRow = (await service.getRelationById(row.id))!;
+      expect(savedRow.changeLogs, hasLength(1));
+      expect(savedRow.status, 'ended');
       expect(tester.takeException(), isNull);
       await close(tester);
     },
@@ -334,8 +334,7 @@ void main() {
         relationHarness(
           db,
           RelationChangeForm(
-            novelId: 'work',
-            databasePath: 'test',
+            work: (source: localSource, workId: 'work'),
             request: RelationFormRequest(intent: intent, relation: row),
             onSaved: () => saved = true,
           ),

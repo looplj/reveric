@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/desktop/widgets/entity_graph_panel.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../shared/widgets/relation/harness.dart';
 
@@ -33,8 +34,7 @@ void main() {
         relationHarness(
           db,
           EntityGraphPanel(
-            novelId: 'work',
-            databasePath: 'test',
+            work: (source: localSource, workId: 'work'),
             selectedEntityKey: null,
             onSelectedEntityKeyChanged: (_) {},
           ),

@@ -24,9 +24,10 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_context_menu.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../database/novel_content_database.dart';
-import '../../entity_graph/providers.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
+import '../../providers/relation_providers.dart';
 import '../../theme/theme.dart';
 import '../confirm_dialog.dart';
 import '../relation_edit_dialog.dart';
@@ -37,31 +38,29 @@ import 'support.dart';
 class RelationActions extends HookConsumerWidget {
   const RelationActions({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.relation,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final RelationSummary relation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final history = ref.watch(
-      relationDetailProvider((databasePath, relation.id)),
+      relationDetailProvider((work: work, relationId: relation.id)),
     );
     final deleting = useState(false);
     final failure = useState<String?>(null);
-    final ready = history.hasValue && !history.hasError && !deleting.value;
+    final ready =
+        !history.isLoading && history.asData?.value != null && !deleting.value;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
     Future<void> change(RelationFormIntent intent) =>
         RelationEditDialog.showChange(
           context,
-          novelId: novelId,
-          databasePath: databasePath,
+          work: work,
           relation: relation,
           intent: intent,
         );
@@ -80,9 +79,8 @@ class RelationActions extends HookConsumerWidget {
       deleting.value = true;
       failure.value = null;
       try {
-        await ref
-            .read(entityRelationsServiceProvider(databasePath))
-            .deleteRelation(relation.id);
+        final commands = await ref.read(relationCommandsProvider(work).future);
+        await commands.deleteRelation((work: work, relationId: relation.id));
       } catch (error) {
         if (context.mounted) {
           failure.value = relationErrorLabel(context, error);

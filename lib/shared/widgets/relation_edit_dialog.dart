@@ -16,9 +16,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../mobile/widgets/sheet.dart';
 import '../components/reveric_dialog.dart';
 import '../database/novel_content_database.dart';
-import '../entity_graph/providers.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
+import '../models/work_ref.dart';
+import '../providers/relation_providers.dart';
 import '../theme/theme.dart';
 import 'relation/change_form.dart';
 import 'relation/support.dart';
@@ -26,8 +27,7 @@ import 'relation/support.dart';
 abstract final class RelationEditDialog {
   static Future<void> show(
     BuildContext context, {
-    required String novelId,
-    required String databasePath,
+    required WorkRef work,
     RelationSummary? relation,
     String? sourceType,
     String? sourceId,
@@ -37,16 +37,14 @@ abstract final class RelationEditDialog {
     if (relation != null) {
       return showChange(
         context,
-        novelId: novelId,
-        databasePath: databasePath,
+        work: work,
         relation: relation,
         intent: RelationFormIntent.correct,
       );
     }
     await _show(
       context,
-      novelId,
-      databasePath,
+      work,
       RelationFormRequest(
         intent: RelationFormIntent.create,
         source: sourceType == null ? null : (sourceType, sourceId ?? ''),
@@ -57,17 +55,19 @@ abstract final class RelationEditDialog {
 
   static Future<void> showChange(
     BuildContext context, {
-    required String novelId,
-    required String databasePath,
+    required WorkRef work,
     required RelationSummary relation,
     required RelationFormIntent intent,
   }) async {
     try {
-      final service = ProviderScope.containerOf(
+      final queries = await ProviderScope.containerOf(
         context,
         listen: false,
-      ).read(entityRelationsServiceProvider(databasePath));
-      final latest = await service.getRelationById(relation.id);
+      ).read(relationQueriesProvider(work).future);
+      final latest = await queries.getRelationById((
+        work: work,
+        relationId: relation.id,
+      ));
       if (!context.mounted) {
         return;
       }
@@ -79,8 +79,7 @@ abstract final class RelationEditDialog {
       }
       await _show(
         context,
-        novelId,
-        databasePath,
+        work,
         RelationFormRequest(intent: intent, relation: latest),
       );
     } catch (error) {
@@ -94,8 +93,7 @@ abstract final class RelationEditDialog {
 
   static Future<void> _show(
     BuildContext context,
-    String novelId,
-    String path,
+    WorkRef work,
     RelationFormRequest request,
   ) async {
     final platform = Theme.of(context).platform;
@@ -111,8 +109,7 @@ abstract final class RelationEditDialog {
           child: Padding(
             padding: const EdgeInsets.all(RevericSpacing.lg),
             child: RelationChangeForm(
-              novelId: novelId,
-              databasePath: path,
+              work: work,
               request: request,
               onSaved: () => Navigator.of(sheetContext).pop(),
             ),
@@ -129,8 +126,7 @@ abstract final class RelationEditDialog {
           content: SizedBox(
             width: RevericSizes.dialogWidth,
             child: RelationChangeForm(
-              novelId: novelId,
-              databasePath: path,
+              work: work,
               request: request,
               onSaved: () => Navigator.of(dialogContext).pop(),
             ),

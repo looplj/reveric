@@ -14,7 +14,6 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
 //   .agents/rules/form.md
-import 'package:drift/drift.dart' show Value;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -28,12 +27,18 @@ import '../../entity_graph/data.dart';
 import '../../form/form.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../logger/app_logger.dart';
+import '../../models/optional.dart';
+import '../../models/work_ref.dart';
+import '../../providers/relation_providers.dart';
 import '../../theme/theme.dart';
 import '../../utils/entity_relation_types.dart';
 import '../entity_search_selector.dart';
 import 'evidence.dart';
 import 'providers.dart';
 import 'support.dart';
+
+final _log = AppLogger.forModule('RelationChangeForm');
 
 enum RelationFormIntent { create, change, correct, end, restore }
 
@@ -78,13 +83,11 @@ enum RelationFormField<T> implements FieldSchema {
 class RelationChangeForm extends HookConsumerWidget {
   const RelationChangeForm({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.request,
     this.onSaved,
   });
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final RelationFormRequest request;
   final VoidCallback? onSaved;
   @override
@@ -128,14 +131,13 @@ class RelationChangeForm extends HookConsumerWidget {
                   : ''
             : '',
       },
-      keys: [original?.id, request.intent],
+      keys: [work, original?.id, original?.updatedAt, request.intent],
     );
     String value(RelationFormField field) => form.getValue<String>(field) ?? '';
     final source = original?.sourceType ?? value(RelationFormField.sourceType);
     final target = original?.targetType ?? value(RelationFormField.targetType);
     final allowed = validRelationTypesFor(source, target);
-    final service = ref.watch(entityRelationsServiceProvider(databasePath));
-    final choices = ref.watch(relationEvidenceChoicesProvider(databasePath));
+    final choices = ref.watch(relationEvidenceChoicesProvider(work));
     final typo = RevericTheme.typographyOf(context);
     final colors = RevericTheme.colorsOf(context);
     final selectHeight = _selectHeight(context);
@@ -150,8 +152,7 @@ class RelationChangeForm extends HookConsumerWidget {
           RelationFormField.sourceId,
           RelationFormField.targetId,
         ],
-        if (!correcting ||
-            value(RelationFormField.proof) != expected.value?.proof)
+        if (!correcting || value(RelationFormField.proof) != original?.proof)
           RelationFormField.proof,
         if (!creating && !correcting) RelationFormField.reason,
       ]) {
@@ -172,47 +173,54 @@ class RelationChangeForm extends HookConsumerWidget {
       final scene = location.startsWith('scene:')
           ? location.substring(6)
           : null;
+      // 保存期间即使弹层关闭也只提交本次确认的字段。
+      final type = value(RelationFormField.relationType);
+      final status = value(RelationFormField.status);
+      final proof = value(RelationFormField.proof);
+      final reason = value(RelationFormField.reason);
+      final sourceId = value(RelationFormField.sourceId);
+      final targetId = value(RelationFormField.targetId);
+      final confirmed = expected.value;
+      // 冲突刷新只更新确认版本，未修改的字段仍按打开表单时的值比较。
+      Optional<String> changed(String before, String after) =>
+          before == after ? const Optional.absent() : Optional.present(after);
       try {
+        final commands = await ref.read(relationCommandsProvider(work).future);
         if (creating) {
-          await service.createRelation(
+          await commands.createRelation(
+            work,
             sourceType: source,
-            sourceId: value(RelationFormField.sourceId),
+            sourceId: sourceId,
             targetType: target,
-            targetId: value(RelationFormField.targetId),
-            relationType: value(RelationFormField.relationType),
-            status: value(RelationFormField.status),
-            proof: value(RelationFormField.proof),
+            targetId: targetId,
+            relationType: type,
+            status: status,
+            proof: proof,
             chapterId: chapter,
             sceneId: scene,
           );
         } else if (correcting) {
-          final row = expected.value!;
-          await service.correctCurrentFields(
-            id: row.id,
-            expected: row,
-            relationType:
-                value(RelationFormField.relationType) == row.relationType
-                ? null
-                : value(RelationFormField.relationType),
-            status: value(RelationFormField.status) == row.status
-                ? null
-                : value(RelationFormField.status),
-            proof: value(RelationFormField.proof) == row.proof
-                ? null
-                : value(RelationFormField.proof),
-            chapterId: chapter == row.chapterId
-                ? const Value.absent()
-                : Value(chapter),
-            sceneId: scene == row.sceneId ? const Value.absent() : Value(scene),
+          final row = original!;
+          final moved = row.chapterId != chapter || row.sceneId != scene;
+          await commands.correctCurrentFields(
+            (work: work, relationId: row.id),
+            expected: confirmed!,
+            relationType: changed(row.relationType, type),
+            status: changed(row.status, status),
+            proof: changed(row.proof, proof),
+            chapterId: moved
+                ? Optional.present(chapter)
+                : const Optional.absent(),
+            sceneId: moved ? Optional.present(scene) : const Optional.absent(),
           );
         } else {
-          await service.recordChange(
-            id: original!.id,
-            expected: expected.value,
-            relationType: value(RelationFormField.relationType),
-            status: value(RelationFormField.status),
-            proof: value(RelationFormField.proof),
-            reason: value(RelationFormField.reason),
+          await commands.recordChange(
+            (work: work, relationId: original!.id),
+            expected: confirmed,
+            relationType: changed(original.relationType, type),
+            status: changed(original.status, status),
+            proof: proof,
+            reason: reason,
             chapterId: chapter,
             sceneId: scene,
           );
@@ -220,10 +228,50 @@ class RelationChangeForm extends HookConsumerWidget {
         if (context.mounted) {
           onSaved?.call();
         }
-      } catch (error) {
+      } catch (error, stackTrace) {
+        _log.error(
+          'Failed to save relation work=${work.workId} relation=${original?.id}',
+          error: error,
+          stackTrace: stackTrace,
+        );
         if (context.mounted) {
           failure.value = relationErrorLabel(context, error);
           conflict.value = relationErrorCode(error) == 'relation_changed';
+        }
+      } finally {
+        if (context.mounted) {
+          busy.value = false;
+        }
+      }
+    }
+
+    Future<void> refreshCurrent() async {
+      busy.value = true;
+      try {
+        final queries = await ref.read(relationQueriesProvider(work).future);
+        final latest = await queries.getRelationById((
+          work: work,
+          relationId: original!.id,
+        ));
+        if (!context.mounted) {
+          return;
+        }
+        if (latest == null) {
+          failure.value = context.t(LocaleKeys.relationNotFound);
+          return;
+        }
+        expected.value = latest;
+        conflict.value = false;
+        failure.value =
+            '${relationLabel(context, latest.relationType, latest.sourceType, latest.targetType)} · ${relationStatusLabel(context, latest.status)}\n${latest.proof}';
+      } catch (error, stackTrace) {
+        _log.error(
+          'Failed to refresh relation work=${work.workId} relation=${original?.id}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (context.mounted) {
+          failure.value = context.t(LocaleKeys.commonLoadFailed);
         }
       } finally {
         if (context.mounted) {
@@ -292,29 +340,17 @@ class RelationChangeForm extends HookConsumerWidget {
         children: [
           Flexible(
             child: SingleChildScrollView(
-              key: const PageStorageKey('relation-form-scroll'),
+              key: PageStorageKey((work, original?.id, request.intent)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (creating) ...[
-                    _EndpointFields(
-                      novelId: novelId,
-                      databasePath: databasePath,
-                      source: true,
-                    ),
+                    _EndpointFields(work: work, source: true),
                     const SizedBox(height: RevericSpacing.lg),
-                    _EndpointFields(
-                      novelId: novelId,
-                      databasePath: databasePath,
-                      source: false,
-                    ),
+                    _EndpointFields(work: work, source: false),
                   ] else ...[
-                    _FixedEndpoints(
-                      novelId: novelId,
-                      databasePath: databasePath,
-                      relation: original!,
-                    ),
+                    _FixedEndpoints(work: work, relation: original!),
                     const SizedBox(height: RevericSpacing.xs),
                     Text(
                       context.t(switch (request.intent) {
@@ -385,7 +421,7 @@ class RelationChangeForm extends HookConsumerWidget {
                           child: choices.when(
                             loading: () => const SizedBox.shrink(),
                             error: (_, _) => Text(
-                              context.t(LocaleKeys.relationSaveFailed),
+                              context.t(LocaleKeys.commonLoadFailed),
                               style: typo.uiTiny.copyWith(
                                 color: colors.warningText,
                               ),
@@ -421,24 +457,7 @@ class RelationChangeForm extends HookConsumerWidget {
                   if (conflict.value)
                     RevericButton.text(
                       label: context.t(LocaleKeys.relationRefreshCurrent),
-                      onPressed: () async {
-                        final latest = await service.getRelationById(
-                          original!.id,
-                        );
-                        if (!context.mounted) {
-                          return;
-                        }
-                        if (latest == null) {
-                          failure.value = context.t(
-                            LocaleKeys.relationNotFound,
-                          );
-                          return;
-                        }
-                        expected.value = latest;
-                        conflict.value = false;
-                        failure.value =
-                            '${relationLabel(context, latest.relationType, latest.sourceType, latest.targetType)} · ${relationStatusLabel(context, latest.status)}\n${latest.proof}';
-                      },
+                      onPressed: busy.value ? null : refreshCurrent,
                     ),
                 ],
               ),
@@ -537,13 +556,8 @@ void _syncRelationType(FormFieldsController<RelationFormField> form) {
 }
 
 class _EndpointFields extends HookWidget {
-  const _EndpointFields({
-    required this.novelId,
-    required this.databasePath,
-    required this.source,
-  });
-  final String novelId;
-  final String databasePath;
+  const _EndpointFields({required this.work, required this.source});
+  final WorkRef work;
   final bool source;
   @override
   Widget build(BuildContext context) {
@@ -668,9 +682,8 @@ class _EndpointFields extends HookWidget {
                       // 选择器只在 selectedId 非空时回填名字；类型切换或交换端点后
                       // 需要按新的 type/id 重建，否则输入框会残留上一个实体的名字。
                       child: EntitySearchSelector(
-                        key: ValueKey('$type:$id'),
-                        novelId: novelId,
-                        databasePath: databasePath,
+                        key: ValueKey((work, type, id)),
+                        work: work,
                         entityType: type,
                         selectedId: id ?? '',
                         height: selectHeight,
@@ -694,13 +707,8 @@ class _EndpointFields extends HookWidget {
 }
 
 class _FixedEndpoints extends ConsumerWidget {
-  const _FixedEndpoints({
-    required this.novelId,
-    required this.databasePath,
-    required this.relation,
-  });
-  final String novelId;
-  final String databasePath;
+  const _FixedEndpoints({required this.work, required this.relation});
+  final WorkRef work;
   final EntityRelation relation;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -708,8 +716,7 @@ class _FixedEndpoints extends ConsumerWidget {
         ref
             .watch(
               entityGraphNodeDetailProvider(
-                novelId: novelId,
-                databasePath: databasePath,
+                work: work,
                 entityType: type,
                 entityId: id,
               ),

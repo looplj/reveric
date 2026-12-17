@@ -11,7 +11,6 @@
 //   assets/translations/zh-CN/ai.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
-import '../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -20,6 +19,8 @@ import '../components/reveric_input_decoration.dart';
 import '../database/novel_content_database.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
+import '../models/work_ref.dart';
+import '../providers/maps_providers.dart';
 import '../providers/novel_providers.dart';
 import '../theme/theme.dart';
 
@@ -28,8 +29,7 @@ const double _dropdownMaxHeight = 240;
 class EntitySearchSelector extends HookConsumerWidget {
   const EntitySearchSelector({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.entityType,
     required this.selectedId,
     required this.onChanged,
@@ -37,8 +37,7 @@ class EntitySearchSelector extends HookConsumerWidget {
     this.height = RevericSizes.fieldHeight,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final String entityType;
   final String selectedId;
   final void Function(String id, String name) onChanged;
@@ -62,7 +61,7 @@ class EntitySearchSelector extends HookConsumerWidget {
     final dropdownWidth = useRef(0.0);
     final untitledChapterLabel = context.t(LocaleKeys.aiUntitledChapter);
 
-    final entitiesAsync = _watchEntities(ref, databasePath, entityType);
+    final entitiesAsync = _watchEntities(ref, entityType);
 
     useEffect(() {
       if (selectedId.isNotEmpty) {
@@ -276,36 +275,22 @@ class EntitySearchSelector extends HookConsumerWidget {
     );
   }
 
-  AsyncValue<List<dynamic>> _watchEntities(
-    WidgetRef ref,
-    String databasePath,
-    String entityType,
-  ) {
+  AsyncValue<List<dynamic>> _watchEntities(WidgetRef ref, String entityType) {
     switch (entityType) {
       case entityTypeCharacter:
-        return ref.watch(characterProfilesProvider(localWorkRef(novelId)));
+        return ref.watch(characterProfilesProvider(work));
       case entityTypeChapter:
-        return ref.watch(chapterTreeProvider(localWorkRef(novelId)));
+        return ref.watch(chapterTreeProvider(work));
       case entityTypeSkill:
-        return ref.watch(
-          itemsProvider((work: localWorkRef(novelId), type: 'skill')),
-        );
+        return ref.watch(itemsProvider((work: work, type: 'skill')));
       case entityTypeItem:
-        return ref.watch(
-          itemsProvider((work: localWorkRef(novelId), type: 'item')),
-        );
+        return ref.watch(itemsProvider((work: work, type: 'item')));
       case entityTypeFaction:
-        return ref.watch(
-          itemsProvider((work: localWorkRef(novelId), type: 'faction')),
-        );
+        return ref.watch(itemsProvider((work: work, type: 'faction')));
       case entityTypeLocation:
-        return ref.watch(
-          itemsProvider((work: localWorkRef(novelId), type: 'location')),
-        );
+        return ref.watch(locationsProvider(work));
       case entityTypeCreature:
-        return ref.watch(
-          itemsProvider((work: localWorkRef(novelId), type: 'creature')),
-        );
+        return ref.watch(itemsProvider((work: work, type: 'creature')));
       default:
         return AsyncValue.data([]);
     }
@@ -352,6 +337,9 @@ class EntitySearchSelector extends HookConsumerWidget {
     }
     if (entity is Chapter) {
       return (entity.id, entity.title ?? untitledChapterLabel);
+    }
+    if (entity is Location) {
+      return (entity.id, entity.name);
     }
     if (entity is Item) {
       return (entity.id, entity.title);

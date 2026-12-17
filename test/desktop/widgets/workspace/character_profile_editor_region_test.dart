@@ -24,6 +24,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -219,7 +220,7 @@ void main() {
     expect(relationCount(), 1);
     await relations.recordChange(
       id: activeId,
-      status: 'ended',
+      status: const Optional.present('ended'),
       proof: 'ended',
       reason: 'ended',
     );

@@ -46,13 +46,11 @@ final _log = AppLogger.forModule('MobileEntityGraphPanel');
 class MobileEntityGraphPanel extends HookConsumerWidget {
   const MobileEntityGraphPanel({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.onCreate,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
 
   /// 新建关系入口由标题栏右上角承载；空状态引导按钮复用同一回调。
   final VoidCallback onCreate;
@@ -61,48 +59,21 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
 
-    final relationsAsync = ref.watch(allRelationsProvider(databasePath));
+    final relationsAsync = ref.watch(allRelationsProvider(work));
     final characters =
-        ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
-        const [];
+        ref.watch(characterProfilesProvider(work)).value ?? const [];
     final factions =
-        ref
-            .watch(
-              itemsProvider((
-                work: localWorkRef(novelId),
-                type: entityTypeFaction,
-              )),
-            )
-            .value ??
+        ref.watch(itemsProvider((work: work, type: entityTypeFaction))).value ??
         const [];
     final skills =
-        ref
-            .watch(
-              itemsProvider((
-                work: localWorkRef(novelId),
-                type: entityTypeSkill,
-              )),
-            )
-            .value ??
+        ref.watch(itemsProvider((work: work, type: entityTypeSkill))).value ??
         const [];
     final items =
-        ref
-            .watch(
-              itemsProvider((
-                work: localWorkRef(novelId),
-                type: entityTypeItem,
-              )),
-            )
-            .value ??
+        ref.watch(itemsProvider((work: work, type: entityTypeItem))).value ??
         const [];
     final creatures =
         ref
-            .watch(
-              itemsProvider((
-                work: localWorkRef(novelId),
-                type: entityTypeCreature,
-              )),
-            )
+            .watch(itemsProvider((work: work, type: entityTypeCreature)))
             .value ??
         const [];
 
@@ -120,10 +91,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
       const [],
     );
     final isExporting = useState(false);
-    final novelTitle = ref
-        .watch(novelProvider(localWorkRef(novelId)))
-        .value
-        ?.title;
+    final novelTitle = ref.watch(novelProvider(work)).value?.title;
 
     final allRelations = relationsAsync.value ?? const <RelationSummary>[];
 
@@ -291,8 +259,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: RelationEntityPickerButton(
-            novelId: novelId,
-            databasePath: databasePath,
+            work: work,
             onSelected: (key) => selectedEntityKey.value = key,
           ),
         ),
@@ -312,8 +279,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
                 );
               }
               return EntityGraphWidget(
-                novelId: novelId,
-                databasePath: databasePath,
+                work: work,
                 nodes: graphNodes,
                 edges: graphEdges,
                 selectedNodeKey: selectedKey,
@@ -328,14 +294,16 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
               );
             },
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (error, _) => Center(
-              child: Text(
-                context.t(
-                  LocaleKeys.entityGraphLoadError,
-                  namedArgs: {'error': '$error'},
-                ),
-              ),
-            ),
+            error: (error, stackTrace) {
+              _log.error(
+                'Failed to load relations work=${work.workId}',
+                error: error,
+                stackTrace: stackTrace,
+              );
+              return Center(
+                child: Text(context.t(LocaleKeys.commonLoadFailed)),
+              );
+            },
           ),
         ),
         if (selectedKey != null)
@@ -348,13 +316,8 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
                 .where((r) => r.status == 'active')
                 .length,
             onClose: () => selectedEntityKey.value = null,
-            onViewRelations: () => showRelationListSheet(
-              context,
-              databasePath,
-              selectedKey,
-              nameMap,
-              novelId: novelId,
-            ),
+            onViewRelations: () =>
+                showRelationListSheet(context, work, selectedKey, nameMap),
           ),
       ],
     );

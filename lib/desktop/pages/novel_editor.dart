@@ -184,6 +184,7 @@ import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/novel_workspace_state_provider.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/providers/workspace_navigation_provider.dart';
+import '../../shared/models/screenplay.dart' show ScreenplayServiceException;
 import '../../shared/models/screenplay_workspace_state.dart';
 import '../../shared/providers/screenplay_providers.dart';
 import '../../shared/providers/screenplay_workspace_state_provider.dart';
@@ -414,28 +415,6 @@ class NovelEditorPage extends HookConsumerWidget {
     useEffect(() => chapterContentUndoController.dispose, [
       chapterContentUndoController,
     ]);
-    useEffect(() {
-      if (pendingNavRequest != null &&
-          pendingNavRequest.appliesTo(localWorkRef(novelId))) {
-        // 延后到构建阶段之外写入；控制器会让显式导航覆盖仍在进行的数据库恢复。
-        Future<void>(() {
-          if (!context.mounted ||
-              !identical(
-                ref.read(workspaceNavigationProvider),
-                pendingNavRequest,
-              )) {
-            return;
-          }
-          selection.value = WorkspaceSelection(
-            section: pendingNavRequest.section,
-            itemId: pendingNavRequest.itemId,
-          );
-          ref.read(workspaceNavigationProvider.notifier).clear();
-        });
-      }
-      return null;
-    }, [pendingNavRequest, selection, novelId]);
-
     // 剧本正文区挂载时交回它的落盘函数；小说作品下始终为 null。
     final screenplaySceneFlush = useRef<Future<void> Function()?>(null);
     final createDraft = useState<_WorkspaceCreateDraft?>(null);
@@ -522,8 +501,7 @@ class NovelEditorPage extends HookConsumerWidget {
       }
     }
 
-    // 「最近改动」点击条目 → 跳转到工作区对应资源（切 selection + 主内容区回工作区）。
-    ref.listen(workspaceNavigationProvider, (previous, next) async {
+    Future<void> navigateWorkspace(WorkspaceNavigationRequest? next) async {
       if (next == null || !next.appliesTo(localWorkRef(novelId))) {
         return;
       }
@@ -533,81 +511,112 @@ class NovelEditorPage extends HookConsumerWidget {
         notifyMapGenerationBlocksSwitch();
         return;
       }
-      if (next.section == NovelWorkspaceSection.storyboard &&
-          next.itemId != null) {
-        try {
+      // 关系证据可能在图谱渲染后失效或移到其他集，按原作品和 ID 重新定位。
+      final work = localWorkRef(novelId);
+      final id = next.itemId;
+      final section = next.section;
+      final sceneEvidence =
+          next.work != null &&
+          section == NovelWorkspaceSection.screenplay_script;
+      try {
+        if (id != null &&
+            next.work != null &&
+            section == NovelWorkspaceSection.chapters) {
+          final queries = await ref.read(chapterQueriesProvider(work).future);
+          final chapter = await queries.getChapterById((
+            work: work,
+            chapterId: id,
+          ));
+          if (!context.mounted) return;
+          if (chapter?.isChapter != true) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(context.t(LocaleKeys.relationEvidenceDeleted)),
+              ),
+            );
+            return;
+          }
+        } else if (id != null &&
+            (sceneEvidence ||
+                section == NovelWorkspaceSection.storyboard ||
+                section == NovelWorkspaceSection.screenplay_outline)) {
           await screenplaySceneFlush.value?.call();
-          if (!context.mounted) {
-            return;
+          if (!context.mounted) return;
+          final screenplay = screenplayWorkspaceStateControllerProvider(work);
+          if (sceneEvidence) {
+            await ref.read(screenplay.notifier).openSceneScript(id);
+          } else {
+            var episodeId = id;
+            if (section == NovelWorkspaceSection.storyboard) {
+              final path = contentDatabasePath.value!;
+              final shot = await StoryboardService(
+                ref.read(novelContentDatabaseProvider(path)),
+              ).getShot(id);
+              if (shot == null || !context.mounted) return;
+              episodeId = shot.episodeId;
+            }
+            await ref.read(screenplay.notifier).openEpisodeOutline(episodeId);
           }
-          final path = contentDatabasePath.value!;
-          final shot = await StoryboardService(
-            ref.read(novelContentDatabaseProvider(path)),
-          ).getShot(next.itemId!);
-          if (shot == null || !context.mounted) {
-            return;
-          }
-          await ref
-              .read(
-                screenplayWorkspaceStateControllerProvider(
-                  localWorkRef(novelId),
-                ).notifier,
-              )
-              .openEpisodeOutline(shot.episodeId);
-        } catch (error, stackTrace) {
+        }
+      } catch (error, stackTrace) {
+        final missing =
+            sceneEvidence &&
+            error is ScreenplayServiceException &&
+            error.errorCode == 'scene_not_found';
+        if (!missing) {
           _log.error(
-            'storyboard navigation failed',
+            'workspace navigation failed work=$novelId section=$section id=$id',
             error: error,
             stackTrace: stackTrace,
           );
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(context.t(LocaleKeys.commonLoadFailed))),
-            );
-          }
-          return;
         }
-        if (!context.mounted) {
-          return;
+        if (context.mounted) {
+          final message = missing
+              ? LocaleKeys.relationEvidenceDeleted
+              : LocaleKeys.commonLoadFailed;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(context.t(message))));
         }
+        return;
       }
-      if (next.section == NovelWorkspaceSection.screenplay_outline &&
-          next.itemId != null) {
-        try {
-          await screenplaySceneFlush.value?.call();
-          if (!context.mounted) {
-            return;
-          }
-          await ref
-              .read(
-                screenplayWorkspaceStateControllerProvider(
-                  localWorkRef(novelId),
-                ).notifier,
-              )
-              .openEpisodeOutline(next.itemId!);
-        } catch (error, stackTrace) {
-          _log.error(
-            'episode outline navigation failed',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(context.t(LocaleKeys.commonLoadFailed))),
-            );
-          }
-          return;
-        }
-        if (!context.mounted) {
-          return;
-        }
-      }
+      if (!context.mounted) return;
       selection.value = WorkspaceSelection(
         section: next.section,
         itemId: next.itemId,
       );
       contentSelection.value = const _EditorWorkspaceContentSelection();
-    });
+    }
+
+    ref.listen(
+      workspaceNavigationProvider,
+      (_, next) => navigateWorkspace(next),
+    );
+    useEffect(() {
+      if (pendingNavRequest != null &&
+          pendingNavRequest.appliesTo(localWorkRef(novelId))) {
+        // 延后到构建阶段之外写入；控制器会让显式导航覆盖仍在进行的数据库恢复。
+        Future<void>(() async {
+          if (!context.mounted ||
+              !identical(
+                ref.read(workspaceNavigationProvider),
+                pendingNavRequest,
+              )) {
+            return;
+          }
+          if (pendingNavRequest.work != null) {
+            await navigateWorkspace(pendingNavRequest);
+            return;
+          }
+          selection.value = WorkspaceSelection(
+            section: pendingNavRequest.section,
+            itemId: pendingNavRequest.itemId,
+          );
+          ref.read(workspaceNavigationProvider.notifier).clear();
+        });
+      }
+      return null;
+    }, [pendingNavRequest, selection, novelId]);
 
     final subAgentHasChanges = useState(false);
     final agentRuleHasChanges = useState(false);

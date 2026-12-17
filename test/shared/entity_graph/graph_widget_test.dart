@@ -12,6 +12,7 @@
 //   .agents/rules/i18n.md
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/entity_graph/colors.dart';
@@ -20,11 +21,13 @@ import 'package:reveric/shared/entity_graph/graph_widget.dart';
 import 'package:reveric/shared/entity_graph/layout.dart';
 import 'package:reveric/shared/entity_graph/models.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
+  setUp(() => rootBundle.clear());
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
@@ -92,8 +95,7 @@ class _GraphHarnessState extends State<_GraphHarness> {
   @override
   Widget build(BuildContext context) {
     return EntityGraphWidget(
-      novelId: 'work',
-      databasePath: 'test.sqlite',
+      work: (source: localSource, workId: 'work'),
       nodes: _nodes,
       edges: _edges,
       selectedNodeKey: widget.controller.selectedNodeKey,

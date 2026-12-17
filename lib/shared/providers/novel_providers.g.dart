@@ -2388,7 +2388,7 @@ final class EntityRelationsProvider
   EntityRelationsProvider._({
     required EntityRelationsFamily super.from,
     required ({
-      String path,
+      WorkRef work,
       String entityType,
       String entityId,
       String? relationType,
@@ -2423,14 +2423,14 @@ final class EntityRelationsProvider
     final argument =
         this.argument
             as ({
-              String path,
+              WorkRef work,
               String entityType,
               String entityId,
               String? relationType,
             });
     return entityRelations(
       ref,
-      path: argument.path,
+      work: argument.work,
       entityType: argument.entityType,
       entityId: argument.entityId,
       relationType: argument.relationType,
@@ -2448,14 +2448,14 @@ final class EntityRelationsProvider
   }
 }
 
-String _$entityRelationsHash() => r'b45ec3e6f34f231ded59d28c2002b9b81e8c2cd3';
+String _$entityRelationsHash() => r'bdd6e62423c612d030b5d7be93562275cdfc309a';
 
 final class EntityRelationsFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<RelationSummary>>,
           ({
-            String path,
+            WorkRef work,
             String entityType,
             String entityId,
             String? relationType,
@@ -2471,13 +2471,13 @@ final class EntityRelationsFamily extends $Family
       );
 
   EntityRelationsProvider call({
-    required String path,
+    required WorkRef work,
     required String entityType,
     required String entityId,
     String? relationType,
   }) => EntityRelationsProvider._(
     argument: (
-      path: path,
+      work: work,
       entityType: entityType,
       entityId: entityId,
       relationType: relationType,

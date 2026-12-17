@@ -26,6 +26,7 @@ import '../components/reveric_search_field.dart';
 import '../database/novel_content_database.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
+import '../models/work_ref.dart';
 import '../theme/theme.dart';
 import '../widgets/character_avatar.dart';
 import 'colors.dart';
@@ -46,7 +47,7 @@ class EntityListSection extends ConsumerStatefulWidget {
     required this.creatures,
     required this.selectedEntityKey,
     required this.onEntitySelected,
-    this.databasePath,
+    this.work,
     this.edges,
   });
 
@@ -58,11 +59,11 @@ class EntityListSection extends ConsumerStatefulWidget {
   final String? selectedEntityKey;
   final ValueSetter<String> onEntitySelected;
 
-  /// 关系图数据库路径 — 传入时自动 watch allRelationsProvider 构建概览环形图。
-  final String? databasePath;
+  /// 关系图的作品身份 — 传入时自动 watch allRelationsProvider 构建概览环形图。
+  final WorkRef? work;
 
   /// 全量边数据，驱动底部关系概览环形图。
-  /// 若同时传入 [databasePath] 和 [edges]，优先使用 [edges]。
+  /// 若同时传入 [work] 和 [edges]，优先使用 [edges]。
   final List<EntityEdgeData>? edges;
 
   @override
@@ -84,8 +85,8 @@ class _EntityListSectionState extends ConsumerState<EntityListSection> {
 
     final effectiveEdges =
         widget.edges ??
-        (widget.databasePath != null
-            ? _watchEdges(context, widget.databasePath!)
+        (widget.work != null
+            ? _watchEdges(context, widget.work!)
             : const <EntityEdgeData>[]);
 
     return Column(
@@ -187,9 +188,9 @@ class _EntityListSectionState extends ConsumerState<EntityListSection> {
     );
   }
 
-  List<EntityEdgeData> _watchEdges(BuildContext context, String databasePath) {
+  List<EntityEdgeData> _watchEdges(BuildContext context, WorkRef work) {
     final relations =
-        ref.watch(allRelationsProvider(databasePath)).value ??
+        ref.watch(allRelationsProvider(work)).value ??
         const <RelationSummary>[];
     return buildEntityGraphEdges(
       context: context,

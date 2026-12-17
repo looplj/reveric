@@ -678,7 +678,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
       case NovelWorkspaceSection.foreshadowings:
         return _buildForeshadowingEditor(context);
       case NovelWorkspaceSection.entity_graph:
-        return _buildEntityGraphPanel(context);
+        return _buildEntityGraphPanel();
       case NovelWorkspaceSection.canvas:
         return ideationCanvasEnabled
             ? _buildCanvasPanel(context)
@@ -872,16 +872,10 @@ class NovelWorkspacePanel extends ConsumerWidget {
     );
   }
 
-  Widget _buildEntityGraphPanel(BuildContext context) {
-    if (databasePath == null) {
-      return Center(
-        child: Text(context.t(LocaleKeys.workspaceDatabasePathLoadFailed)),
-      );
-    }
-
+  Widget _buildEntityGraphPanel() {
     return EntityGraphPanel(
-      novelId: novel.id,
-      databasePath: databasePath!,
+      key: ValueKey(localWorkRef(novel.id)),
+      work: localWorkRef(novel.id),
       selectedEntityKey: selection.itemId,
       onSelectedEntityKeyChanged: (entityKey) {
         onSelectionChanged(

@@ -123,7 +123,10 @@ class ScreenplayAppearanceView extends ConsumerWidget {
                   },
                 ),
                 const SizedBox(height: RevericSpacing.x3l),
-                _RelationsCard(path: path, profiles: appearing),
+                _RelationsCard(
+                  work: localWorkRef(novel.id),
+                  profiles: appearing,
+                ),
               ],
             ),
           ),
@@ -458,9 +461,9 @@ class _MatrixBox extends StatelessWidget {
 }
 
 class _RelationsCard extends ConsumerWidget {
-  const _RelationsCard({required this.path, required this.profiles});
+  const _RelationsCard({required this.work, required this.profiles});
 
-  final String path;
+  final WorkRef work;
   final List<CharacterProfile> profiles;
 
   @override
@@ -475,7 +478,7 @@ class _RelationsCard extends ConsumerWidget {
           ref
               .watch(
                 entityRelationsProvider(
-                  path: path,
+                  work: work,
                   entityType: entityTypeCharacter,
                   entityId: profile.id,
                 ),

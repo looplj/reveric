@@ -1,6 +1,7 @@
 // 职责: 按关系 ID 订阅详情、当前摘要和可用证据位置。
 // 关联文件:
-//   lib/shared/entity_graph/providers.dart
+//   lib/shared/providers/relation_providers.dart
+//   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/widgets/relation/detail.dart
 //   lib/shared/widgets/relation/history.dart
@@ -8,21 +9,26 @@
 //   .agents/rules/state-management.md
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../database/novel_content_database.dart';
-import '../../entity_graph/providers.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
+import '../../providers/relation_providers.dart';
+import '../../providers/screenplay_providers.dart';
 
 final relationDetailProvider = StreamProvider.autoDispose
-    .family<EntityRelation?, (String, String)>(
-      (ref, key) => ref
-          .watch(entityRelationsServiceProvider(key.$1))
-          .watchRelationById(key.$2),
-    );
+    .family<EntityRelation?, RelationRef>((ref, target) async* {
+      final queries = await ref.watch(
+        relationQueriesProvider(target.work).future,
+      );
+      yield* queries.watchRelationById(target);
+    });
+
 final relationCurrentProvider = StreamProvider.autoDispose
-    .family<RelationSummary?, (String, String)>(
-      (ref, key) => ref
-          .watch(entityRelationsServiceProvider(key.$1))
-          .watchRelationSummaryById(key.$2),
-    );
+    .family<RelationSummary?, RelationRef>((ref, target) async* {
+      final queries = await ref.watch(
+        relationQueriesProvider(target.work).future,
+      );
+      yield* queries.watchRelationSummaryById(target);
+    });
 
 class RelationEvidenceChoice {
   const RelationEvidenceChoice(this.kind, this.id, this.title);
@@ -34,24 +40,28 @@ class RelationEvidenceChoice {
 
 typedef RelationEvidenceNavigation = void Function(String kind, String id);
 
-final relationEvidenceChoicesProvider = StreamProvider.autoDispose
-    .family<List<RelationEvidenceChoice>, String>((ref, path) {
-      final db = ref.watch(novelContentDatabaseProvider(path));
-      return db
-          .customSelect(
-            "SELECT 'chapter' kind, id, COALESCE(title, '') title FROM chapter_nodes WHERE deleted_at = 0 AND type IN ('chapter','extra') UNION ALL SELECT 'scene' kind, id, title FROM screenplay_scenes WHERE deleted_at = 0",
-            readsFrom: {db.chapters, db.screenplayScenes},
-          )
-          .watch()
-          .map(
-            (rows) => rows
-                .map(
-                  (r) => RelationEvidenceChoice(
-                    r.read<String>('kind'),
-                    r.read<String>('id'),
-                    r.read<String>('title'),
-                  ),
-                )
-                .toList(),
-          );
+// 与目录及正文导航共用同一作品的订阅，卷、已删除的章节和失效场次不可选。
+final relationEvidenceChoicesProvider = FutureProvider.autoDispose
+    .family<List<RelationEvidenceChoice>, WorkRef>((ref, work) async {
+      final (chapters, root) = await (
+        ref.watch(chapterTreeProvider(work).future),
+        ref.watch(screenplayRootProvider(work).future),
+      ).wait;
+      if (!ref.mounted) {
+        throw StateError('relation.evidence_cancelled');
+      }
+      final scenes = root == null
+          ? null
+          : await ref.watch(
+              screenplayScenesOfScreenplayProvider(work, root.id).future,
+            );
+      return [
+        for (final chapter in chapters)
+          if (chapter.isChapter)
+            RelationEvidenceChoice('chapter', chapter.id, chapter.title ?? ''),
+        if (scenes != null)
+          for (final episode in scenes.values)
+            for (final scene in episode)
+              RelationEvidenceChoice('scene', scene.id, scene.title),
+      ];
     });

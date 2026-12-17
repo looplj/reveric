@@ -6,6 +6,7 @@
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:reveric/shared/models/entity_relation_history.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -69,8 +70,8 @@ void main() {
           tick = tick.add(const Duration(seconds: 1));
           final result = await service.recordChange(
             id: id,
-            relationType: state.$1,
-            status: state.$2,
+            relationType: Optional.present(state.$1),
+            status: Optional.present(state.$2),
             proof: '依据 $state',
             reason: '原因 $state',
           );
@@ -103,14 +104,14 @@ void main() {
             );
         await service.correctCurrentFields(
           id: 'legacy',
-          relationType: 'friend',
+          relationType: const Optional.present('friend'),
         );
         final corrected = await read('legacy');
         expect(corrected.changeLogs, isEmpty);
         tick = tick.add(const Duration(seconds: 30));
         await service.recordChange(
           id: 'legacy',
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: 'p',
           reason: 'r',
         );
@@ -124,7 +125,7 @@ void main() {
         final baseline = row.changeLogs.first.id;
         await service.recordChange(
           id: 'legacy',
-          relationType: 'friend',
+          relationType: const Optional.present('friend'),
           proof: 'p2',
           reason: 'r2',
         );
@@ -152,7 +153,7 @@ void main() {
             );
         final result = await service.recordChange(
           id: 'unmodified-legacy',
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: 'p',
           reason: 'r',
         );
@@ -167,13 +168,13 @@ void main() {
         await Future.wait([
           service.recordChange(
             id: id,
-            relationType: 'enemy',
+            relationType: const Optional.present('enemy'),
             proof: 'p1',
             reason: 'r1',
           ),
           service.recordChange(
             id: id,
-            relationType: 'lover',
+            relationType: const Optional.present('lover'),
             proof: 'p2',
             reason: 'r2',
           ),
@@ -190,7 +191,7 @@ void main() {
             2,
             (_) => service.recordChange(
               id: id,
-              relationType: 'friend',
+              relationType: const Optional.present('friend'),
               proof: 'same',
               reason: 'same',
             ),
@@ -205,7 +206,10 @@ void main() {
       final id = await create();
       final expected = await read(id);
       // Keep the clock fixed: field comparison must protect same-tick edits.
-      await service.correctCurrentFields(id: id, proof: 'external correction');
+      await service.correctCurrentFields(
+        id: id,
+        proof: const Optional.present('external correction'),
+      );
       final current = await read(id);
       final stored =
           (await db
@@ -220,7 +224,7 @@ void main() {
       await expectLater(
         service.correctCurrentFields(
           id: id,
-          proof: 'stale correction',
+          proof: const Optional.present('stale correction'),
           expected: expected,
         ),
         code('relation_changed'),
@@ -228,7 +232,7 @@ void main() {
       await expectLater(
         service.recordChange(
           id: id,
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: 'stale change',
           reason: 'stale reason',
           expected: expected,
@@ -247,7 +251,7 @@ void main() {
       );
       final confirmed = await service.recordChange(
         id: id,
-        relationType: 'enemy',
+        relationType: const Optional.present('enemy'),
         proof: 'confirmed change',
         reason: 'confirmed reason',
         expected: current,
@@ -262,7 +266,7 @@ void main() {
         try {
           return await service.recordChange(
             id: id,
-            relationType: type,
+            relationType: Optional.present(type),
             proof: 'proof $type',
             reason: 'reason $type',
             expected: expected,
@@ -292,7 +296,7 @@ void main() {
         final id = await create(chapterId: chapter);
         await service.recordChange(
           id: id,
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: '新依据',
           reason: '反目',
           chapterId: chapter,
@@ -300,9 +304,9 @@ void main() {
         final before = await read(id);
         final result = await service.correctCurrentFields(
           id: id,
-          relationType: 'lover',
-          status: 'ended',
-          proof: '修正依据',
+          relationType: const Optional.present('lover'),
+          status: const Optional.present('ended'),
+          proof: const Optional.present('修正依据'),
         );
         final after = result.relation;
         expect(result.historyAppended, isFalse);
@@ -338,13 +342,13 @@ void main() {
         final id = await create(chapterId: chapter);
         final first = await service.recordChange(
           id: id,
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: 'p1',
           reason: 'r1',
         );
         final second = await service.recordChange(
           id: id,
-          relationType: 'lover',
+          relationType: const Optional.present('lover'),
           proof: 'p2',
           reason: 'r2',
         );
@@ -413,13 +417,13 @@ void main() {
           final id = await create();
           final middle = await service.recordChange(
             id: id,
-            relationType: 'enemy',
+            relationType: const Optional.present('enemy'),
             proof: 'middle',
             reason: 'middle',
           );
           final latest = await service.recordChange(
             id: id,
-            relationType: 'lover',
+            relationType: const Optional.present('lover'),
             proof: 'latest',
             reason: 'latest',
           );
@@ -427,7 +431,7 @@ void main() {
           if (correction) {
             await service.correctCurrentFields(
               id: id,
-              proof: 'corrected latest',
+              proof: const Optional.present('corrected latest'),
             );
           } else {
             await service.removeChange(id: id, snapshotId: middle.changeId!);
@@ -495,7 +499,7 @@ void main() {
         expect(row.changeLogs.first.chapterId, chapter);
         final change = await service.recordChange(
           id: id,
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: 'new',
           reason: 'new',
         );
@@ -518,7 +522,7 @@ void main() {
         await expectLater(
           service.recordChange(
             id: id,
-            relationType: 'unknown',
+            relationType: const Optional.present('unknown'),
             proof: 'p',
             reason: 'r',
           ),
@@ -527,7 +531,7 @@ void main() {
         await expectLater(
           service.recordChange(
             id: id,
-            status: 'unknown',
+            status: const Optional.present('unknown'),
             proof: 'p',
             reason: 'r',
           ),
@@ -547,7 +551,10 @@ void main() {
           code('invalid_chapter_ref'),
         );
         await expectLater(
-          service.correctCurrentFields(id: id, proof: ' '),
+          service.correctCurrentFields(
+            id: id,
+            proof: const Optional.present(' '),
+          ),
           code('missing_required_fields'),
         );
         expect(
@@ -557,7 +564,7 @@ void main() {
         );
         final changed = await service.recordChange(
           id: id,
-          relationType: 'enemy',
+          relationType: const Optional.present('enemy'),
           proof: 'p',
           reason: 'r',
         );
@@ -586,7 +593,7 @@ void main() {
         final id = await create();
         await service.recordChange(
           id: id,
-          status: 'ended',
+          status: const Optional.present('ended'),
           proof: 'p',
           reason: 'r',
         );
@@ -646,7 +653,7 @@ void main() {
         );
         await service.recordChange(
           id: ab,
-          status: 'ended',
+          status: const Optional.present('ended'),
           proof: 'ended',
           reason: 'ended',
         );
@@ -695,7 +702,7 @@ void main() {
         );
         await service.recordChange(
           id: ab,
-          status: 'active',
+          status: const Optional.present('active'),
           proof: 'restored',
           reason: 'restored',
         );

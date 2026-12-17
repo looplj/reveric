@@ -714,8 +714,10 @@ mixin _AiToolManagerReadMixin
     }
 
     if (field == 'relations') {
-      final relations = await _contentService.entityRelationsService
-          .getRelationsForChapterEvidence(id);
+      final relations = await _relationQueries.getRelationsForChapterEvidence(
+        _work,
+        id,
+      );
       return {
         'path': parsed.displayPath,
         'value': relations.map(_relationToJson).toList(),
@@ -945,7 +947,7 @@ mixin _AiToolManagerReadMixin
 
   Future<Map<String, dynamic>> _readRelation(ParsedPath parsed) async {
     if (parsed.resourceSegment == 'change_logs') {
-      return _readToolRelationHistory(_contentService, parsed);
+      return _readToolRelationHistory(_relationQueries, _work, parsed);
     }
     final id = parsed.id;
     final queryParameters = parsed.queryParameters;
@@ -955,16 +957,16 @@ mixin _AiToolManagerReadMixin
     }
 
     if (id == null) {
-      final allRelations = await _contentService.entityRelationsService
-          .getAllRelations();
+      final allRelations = await _relationQueries.getAllRelations(_work);
       return {
         'type': 'listing',
         'entries': allRelations.map(_relationToJson).toList(),
       };
     }
 
-    final relation = await _contentService.entityRelationsService
-        .getRelationSummaryById(id);
+    final relation = await _relationQueries.getRelationSummaryById(
+      _relationRef(id),
+    );
     if (relation == null) {
       return AiToolManager._structuredWriteError(
         path: 'relations/$id',
@@ -981,8 +983,7 @@ mixin _AiToolManagerReadMixin
       };
     }
     try {
-      final detail = await _contentService.entityRelationsService
-          .getRelationById(id);
+      final detail = await _relationQueries.getRelationById(_relationRef(id));
       if (detail == null) {
         throw const RelationServiceException(
           'not_found',
@@ -1003,8 +1004,8 @@ mixin _AiToolManagerReadMixin
   Future<Map<String, dynamic>> _queryRelations(
     Map<String, String> query,
   ) async {
-    final service = _contentService.entityRelationsService;
-    final results = await service.queryRelationSummaries(
+    final results = await _relationQueries.queryRelationSummaries(
+      _work,
       sourceType: query['source_type'],
       sourceId: query['source_id'],
       targetType: query['target_type'],
@@ -1221,8 +1222,10 @@ mixin _AiToolManagerReadMixin
   Future<List<Map<String, dynamic>>> _readCharacterSkills(
     String characterId,
   ) async {
-    final network = await _contentService.entityRelationsService
-        .getCharacterNetwork(characterId);
+    final network = await _relationQueries.getCharacterNetwork(
+      _work,
+      characterId,
+    );
     final relations = network['skills']?.cast<RelationSummary>() ?? [];
     if (relations.isEmpty) return [];
 

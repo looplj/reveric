@@ -16,10 +16,11 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../database/novel_content_database.dart';
-import '../../entity_graph/providers.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/entity_relation_history.dart';
+import '../../models/work_ref.dart';
+import '../../providers/relation_providers.dart';
 import '../../theme/theme.dart';
 import '../confirm_dialog.dart';
 import 'evidence.dart';
@@ -29,11 +30,11 @@ import 'support.dart';
 class RelationHistory extends HookConsumerWidget {
   const RelationHistory({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.relationId,
     this.onOpenEvidence,
   });
-  final String databasePath;
+  final WorkRef work;
   final String relationId;
   final RelationEvidenceNavigation? onOpenEvidence;
   @override
@@ -42,7 +43,7 @@ class RelationHistory extends HookConsumerWidget {
     final busy = useState(false);
     final error = useState<String?>(null);
     final history = ref.watch(
-      relationDetailProvider((databasePath, relationId)),
+      relationDetailProvider((work: work, relationId: relationId)),
     );
     final row = history.value;
     final count =
@@ -83,13 +84,12 @@ class RelationHistory extends HookConsumerWidget {
       busy.value = true;
       error.value = null;
       try {
-        await ref
-            .read(entityRelationsServiceProvider(databasePath))
-            .removeChange(
-              id: relationId,
-              snapshotId: change.id,
-              expected: before,
-            );
+        final commands = await ref.read(relationCommandsProvider(work).future);
+        await commands.removeChange(
+          (work: work, relationId: relationId),
+          snapshotId: change.id,
+          expected: before,
+        );
       } catch (failure) {
         if (context.mounted) {
           error.value = relationErrorLabel(context, failure);
@@ -212,7 +212,7 @@ class RelationHistory extends HookConsumerWidget {
                               ),
                             ),
                             RelationEvidence(
-                              databasePath: databasePath,
+                              work: work,
                               chapterId: relation.changeLogs[index].chapterId,
                               sceneId: relation.changeLogs[index].sceneId,
                               onOpen: onOpenEvidence,

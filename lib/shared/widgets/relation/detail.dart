@@ -17,6 +17,7 @@ import '../../entity_graph/colors.dart';
 import '../../entity_graph/data.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
 import '../../theme/theme.dart';
 import 'actions.dart';
 import 'evidence.dart';
@@ -27,27 +28,25 @@ import 'support.dart';
 class RelationDetail extends ConsumerWidget {
   const RelationDetail({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.relationId,
     this.names = const {},
     this.onOpenEvidence,
   });
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final String relationId;
   final Map<String, String> names;
   final RelationEvidenceNavigation? onOpenEvidence;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final current = ref.watch(
-      relationCurrentProvider((databasePath, relationId)),
-    );
+    final target = (work: work, relationId: relationId);
+    final current = ref.watch(relationCurrentProvider(target));
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     return current.when(
+      skipLoadingOnRefresh: false,
       loading: () => const LinearProgressIndicator(),
-      error: (_, _) => Text(context.t(LocaleKeys.relationSaveFailed)),
+      error: (_, _) => Text(context.t(LocaleKeys.commonLoadFailed)),
       data: (row) {
         if (row == null) {
           return Text(context.t(LocaleKeys.relationNotFound));
@@ -121,16 +120,15 @@ class RelationDetail extends ConsumerWidget {
                   ),
                   const SizedBox(height: RevericSpacing.xs),
                   RelationEvidence(
-                    databasePath: databasePath,
+                    work: work,
                     chapterId: row.chapterId,
                     sceneId: row.sceneId,
                     onOpen: onOpenEvidence,
                   ),
                   const SizedBox(height: RevericSpacing.sm),
                   RelationActions(
-                    key: ValueKey(row.id),
-                    novelId: novelId,
-                    databasePath: databasePath,
+                    key: ValueKey(target),
+                    work: work,
                     relation: row,
                   ),
                 ],
@@ -138,8 +136,8 @@ class RelationDetail extends ConsumerWidget {
             ),
             const SizedBox(height: RevericSpacing.sm),
             RelationHistory(
-              key: ValueKey('history-$relationId'),
-              databasePath: databasePath,
+              key: ValueKey(target),
+              work: work,
               relationId: relationId,
               onOpenEvidence: onOpenEvidence,
             ),

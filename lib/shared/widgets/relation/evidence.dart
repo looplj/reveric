@@ -16,6 +16,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
 import '../../theme/theme.dart';
 import 'providers.dart';
 
@@ -36,12 +37,12 @@ String evidenceChoiceLabel(
 class RelationEvidence extends ConsumerWidget {
   const RelationEvidence({
     super.key,
-    required this.databasePath,
+    required this.work,
     this.chapterId,
     this.sceneId,
     this.onOpen,
   });
-  final String databasePath;
+  final WorkRef work;
   final String? chapterId;
   final String? sceneId;
   final RelationEvidenceNavigation? onOpen;
@@ -55,11 +56,11 @@ class RelationEvidence extends ConsumerWidget {
         style: typo.uiSmall.copyWith(color: colors.textMuted),
       );
     }
-    final choices = ref.watch(relationEvidenceChoicesProvider(databasePath));
+    final choices = ref.watch(relationEvidenceChoicesProvider(work));
     return choices.when(
       loading: () => const LinearProgressIndicator(),
       error: (_, _) => Text(
-        context.t(LocaleKeys.relationSaveFailed),
+        context.t(LocaleKeys.commonLoadFailed),
         style: typo.uiSmall.copyWith(color: colors.warningText),
       ),
       data: (options) {

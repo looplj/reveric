@@ -35,6 +35,8 @@ import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/workspace_navigation_provider.dart';
 import 'package:reveric/shared/models/novel_workspace_state.dart';
 import 'package:reveric/shared/providers/novel_workspace_state_provider.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
@@ -174,31 +176,69 @@ void main() {
   }
 
   testWidgets(
-    'chapter deletion finishes after the editor is unmounted',
+    'relation evidence opens the exact chapter and ignores a volume or missing chapter',
     (tester) async {
-      final chapterId = await service.createChapter(
-        title: 'Delete me',
-        siblingOrder: 0,
+      final volume = await service.createVolume(title: 'Volume');
+      await service.createChapter(title: 'First', parentId: volume);
+      final chapter = await service.createChapter(
+        title: 'Linked',
+        parentId: volume,
       );
       await mount(tester);
-      service.deleteGate = Completer<void>();
-      final pending = tester
-          .widget<LeftSidebar>(find.byType(LeftSidebar))
-          .onDeleteChapter!(chapterId);
-      // Observe failure immediately so the old callback cannot escape the test zone.
-      Object? failure;
-      final observed = pending.catchError((Object error) {
-        failure = error;
-      });
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-      service.deleteGate!.complete();
-      await observed;
-      expect(await service.getChapterById(chapterId), isNull);
-      expect(failure, isNull);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(NovelEditorPage)),
+      );
+      final workspace = novelWorkspaceStateControllerProvider('novel');
+      Future<void> openEvidence(String id) async {
+        container
+            .read(workspaceNavigationProvider.notifier)
+            .request(
+              WorkspaceNavigationRequest(
+                work: localWorkRef('novel'),
+                section: NovelWorkspaceSection.chapters,
+                itemId: id,
+              ),
+            );
+        await tester.pumpAndSettle();
+      }
+
+      await openEvidence(volume);
+      expect(container.read(workspace).selection.itemId, 'main');
+      await openEvidence(chapter);
+      final selected = container.read(workspace).selection;
+      expect(selected.section, NovelWorkspaceSection.chapters);
+      expect(selected.itemId, chapter);
+      await openEvidence('deleted-chapter');
+      expect(container.read(workspace).selection, selected);
+      expect(tester.takeException(), isNull);
     },
     timeout: const Timeout(Duration(seconds: 60)),
   );
+
+  testWidgets('chapter deletion finishes after the editor is unmounted', (
+    tester,
+  ) async {
+    final chapterId = await service.createChapter(
+      title: 'Delete me',
+      siblingOrder: 0,
+    );
+    await mount(tester);
+    service.deleteGate = Completer<void>();
+    final pending = tester
+        .widget<LeftSidebar>(find.byType(LeftSidebar))
+        .onDeleteChapter!(chapterId);
+    // Observe failure immediately so the old callback cannot escape the test zone.
+    Object? failure;
+    final observed = pending.catchError((Object error) {
+      failure = error;
+    });
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    service.deleteGate!.complete();
+    await observed;
+    expect(await service.getChapterById(chapterId), isNull);
+    expect(failure, isNull);
+  }, timeout: const Timeout(Duration(seconds: 60)));
 
   testWidgets(
     'dialog changes, cancellation, reorder, delete, rapid queue and resource switches persist identities',

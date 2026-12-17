@@ -126,7 +126,8 @@ mixin _AiToolManagerGraphMixin on _AiToolManagerBase {
 
     late final String newId;
     try {
-      newId = await _contentService.entityRelationsService.createRelation(
+      newId = await _relationCommands.createRelation(
+        _work,
         sourceType: finalSourceType,
         sourceId: sourceId,
         targetType: finalTargetType,
@@ -218,7 +219,8 @@ mixin _AiToolManagerGraphMixin on _AiToolManagerBase {
       relationType = _finalizeEnumValue(rawRelationType, correctedRelationType);
     }
 
-    final result = await _contentService.entityRelationsService.graphSearch(
+    final result = await _relationQueries.graphSearch(
+      _work,
       entityType: finalEntityType,
       entityId: entityId,
       relationType: relationType,

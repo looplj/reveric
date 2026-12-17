@@ -17,6 +17,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_type.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -935,7 +936,7 @@ void main() {
         );
         final change = await targetService.entityRelationsService.recordChange(
           id: id,
-          status: 'ended',
+          status: const Optional.present('ended'),
           proof: 'ended',
           reason: 'ended',
         );

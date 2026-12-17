@@ -11,7 +11,6 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/icons.md
 
-import '../../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -19,6 +18,7 @@ import '../../database/novel_content_database.dart';
 import '../../entity_graph/labels.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../theme/theme.dart';
 
@@ -43,14 +43,12 @@ class CharacterRelationEntry {
 class CharacterRelationsOverview extends ConsumerWidget {
   const CharacterRelationsOverview({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.characterId,
     this.onOpenGraph,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final String characterId;
 
   /// 为空时隐藏「在关系图中查看」入口（例如从聊天页推入、无法切回关系图）。
@@ -64,7 +62,7 @@ class CharacterRelationsOverview extends ConsumerWidget {
         ref
             .watch(
               entityRelationsProvider(
-                path: databasePath,
+                work: work,
                 entityType: entityTypeCharacter,
                 entityId: characterId,
               ),
@@ -75,23 +73,13 @@ class CharacterRelationsOverview extends ConsumerWidget {
     final names = <String, Map<String, String>>{
       entityTypeCharacter: {
         for (final character
-            in ref
-                    .watch(characterProfilesProvider(localWorkRef(novelId)))
-                    .value ??
-                const [])
+            in ref.watch(characterProfilesProvider(work)).value ?? const [])
           character.id: character.name,
       },
       for (final type in _relationGroupTypes.skip(1))
         type: {
           for (final item
-              in ref
-                      .watch(
-                        itemsProvider((
-                          work: localWorkRef(novelId),
-                          type: type,
-                        )),
-                      )
-                      .value ??
+              in ref.watch(itemsProvider((work: work, type: type))).value ??
                   const [])
             item.id: item.title,
         },

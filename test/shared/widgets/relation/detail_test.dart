@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/entity_relations_service.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/widgets/relation/detail.dart';
@@ -53,8 +54,7 @@ void main() {
       relationHarness(
         db,
         RelationListRegion(
-          novelId: 'work',
-          databasePath: 'test',
+          work: (source: localSource, workId: 'work'),
           entityKey: 'character_a',
           names: names,
           onOpenDetail: (id) => selected = id,
@@ -100,8 +100,7 @@ void main() {
             builder: (_) {
               graphHostBuilds++;
               return const RelationListRegion(
-                novelId: 'work',
-                databasePath: 'test',
+                work: (source: localSource, workId: 'work'),
                 entityKey: 'character_a',
                 names: names,
               );
@@ -150,10 +149,9 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => showRelationListSheet(
               context,
-              'test',
+              localWorkRef('work'),
               'character_a',
               names,
-              novelId: 'work',
             ),
             child: const Text('Open relations'),
           ),
@@ -205,8 +203,7 @@ void main() {
           db,
           SingleChildScrollView(
             child: RelationDetail(
-              novelId: 'work',
-              databasePath: 'test',
+              work: (source: localSource, workId: 'work'),
               relationId: id,
               names: names,
             ),
@@ -272,6 +269,63 @@ void main() {
   }
 
   testWidgets(
+    'scene evidence keeps its ID through a move and expires on deletion',
+    (tester) async {
+      final screenplay = NovelContentService(db).screenplayService;
+      final initial = await screenplay.createInitialStructure();
+      final root = (await db.screenplayDao.getRoot())!;
+      final scene = await screenplay.createScene(
+        screenplayId: root.id,
+        episodeId: initial.episodeId,
+        title: 'Station',
+      );
+      final id = await service.createRelation(
+        sourceType: 'character',
+        sourceId: 'a',
+        targetType: 'character',
+        targetId: 'b',
+        relationType: 'friend',
+        sceneId: scene,
+        proof: 'at the station',
+      );
+      final jumps = <(String, String)>[];
+      await tester.pumpWidget(
+        relationHarness(
+          db,
+          SingleChildScrollView(
+            child: RelationDetail(
+              work: localWorkRef('work'),
+              relationId: id,
+              names: names,
+              onOpenEvidence: (kind, id) => jumps.add((kind, id)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final episode = await screenplay.createEpisode(
+        seasonId: initial.seasonId,
+      );
+      await screenplay.moveSceneToEpisodeEnd(scene, episode);
+      await tester.pumpAndSettle();
+      final evidence = find.text('Scene · Station');
+      await tester.ensureVisible(evidence);
+      await tester.tap(evidence);
+      expect(jumps, [('scene', scene)]);
+      await screenplay.deleteScene(scene);
+      await tester.pumpAndSettle();
+      final toggle = find.byKey(const ValueKey('relation-history-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(evidence, findsNothing);
+      expect(find.text('Evidence was deleted'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    },
+  );
+
+  testWidgets(
     'narrow detail wraps long evidence and only valid evidence can navigate',
     (tester) async {
       final content = NovelContentService(db);
@@ -294,8 +348,7 @@ void main() {
           db,
           SingleChildScrollView(
             child: RelationDetail(
-              novelId: 'work',
-              databasePath: 'test',
+              work: (source: localSource, workId: 'work'),
               relationId: id,
               names: names,
               onOpenEvidence: (_, id) => jumped = id,

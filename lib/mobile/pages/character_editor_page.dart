@@ -449,7 +449,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
         ref
             .watch(
               entityRelationsProvider(
-                path: databasePath,
+                work: work,
                 entityType: entityTypeCharacter,
                 entityId: character.id,
               ),
@@ -797,8 +797,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                             ),
                             section: characterProfileSections[6],
                             child: CharacterRelationsOverview(
-                              novelId: novelId,
-                              databasePath: databasePath,
+                              work: work,
                               characterId: character.id,
                               onOpenGraph: onOpenGraph,
                             ),

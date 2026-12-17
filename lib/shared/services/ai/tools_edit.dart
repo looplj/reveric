@@ -158,7 +158,8 @@ mixin _AiToolManagerEditMixin
 
     if (parsed.collection == 'relations') {
       return _editToolRelation(
-        _contentService,
+        _relationCommands,
+        _work,
         parsed,
         oldText,
         newText,

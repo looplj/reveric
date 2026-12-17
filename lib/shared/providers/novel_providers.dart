@@ -7,6 +7,7 @@
 //   lib/shared/providers/ai_providers.dart
 import 'dart:async';
 import 'tool_operations.dart';
+import 'relation_providers.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     show FutureProvider, Provider;
@@ -511,13 +512,14 @@ Stream<List<AiChatSession>> aiChatSessionsByMode(
 @riverpod
 Stream<List<RelationSummary>> entityRelations(
   Ref ref, {
-  required String path,
+  required WorkRef work,
   required String entityType,
   required String entityId,
   String? relationType,
-}) {
-  final service = ref.watch(novelContentServiceProvider(path));
-  return service.entityRelationsService.watchRelationsForEntity(
+}) async* {
+  final queries = await ref.watch(relationQueriesProvider(work).future);
+  yield* queries.watchRelationsForEntity(
+    work,
     entityType: entityType,
     entityId: entityId,
     relationType: relationType,

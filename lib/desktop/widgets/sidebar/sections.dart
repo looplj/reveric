@@ -129,6 +129,7 @@ extension _LeftSidebarSections on _LeftSidebarState {
         );
       case NovelWorkspaceSection.entity_graph:
         return EntityListSection(
+          key: ValueKey(localWorkRef(widget.currentNovelId)),
           characters: widget.characterProfiles,
           factions: widget.factionEntries,
           skills: widget.skillEntries,
@@ -137,7 +138,7 @@ extension _LeftSidebarSections on _LeftSidebarState {
           selectedEntityKey: widget.selection.section == section
               ? widget.selection.itemId
               : null,
-          databasePath: widget.databasePath,
+          work: localWorkRef(widget.currentNovelId),
           onEntitySelected: (entityKey) {
             final nextKey =
                 widget.selection.section == section &&

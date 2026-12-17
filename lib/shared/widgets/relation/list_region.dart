@@ -21,6 +21,7 @@ import '../../models/entity_relation_history.dart';
 import '../../entity_graph/colors.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../theme/theme.dart';
 import '../relation_edit_dialog.dart';
@@ -31,15 +32,13 @@ import 'support.dart';
 class RelationListRegion extends HookConsumerWidget {
   const RelationListRegion({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.entityKey,
     this.names = const {},
     this.onOpenDetail,
     this.onOpenEvidence,
   });
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final String entityKey;
   final Map<String, String> names;
   final ValueChanged<String>? onOpenDetail;
@@ -52,11 +51,7 @@ class RelationListRegion extends HookConsumerWidget {
     final type = entityKey.substring(0, separator);
     final id = entityKey.substring(separator + 1);
     final relations = ref.watch(
-      entityRelationsProvider(
-        path: databasePath,
-        entityType: type,
-        entityId: id,
-      ),
+      entityRelationsProvider(work: work, entityType: type, entityId: id),
     );
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
@@ -105,7 +100,7 @@ class RelationListRegion extends HookConsumerWidget {
           child: relations.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (_, _) =>
-                Center(child: Text(context.t(LocaleKeys.relationSaveFailed))),
+                Center(child: Text(context.t(LocaleKeys.commonLoadFailed))),
             data: (rows) {
               final visible = rows
                   .where((r) => showEnded.value || r.status == 'active')
@@ -125,7 +120,7 @@ class RelationListRegion extends HookConsumerWidget {
                       ),
                     )
                   : ListView.builder(
-                      key: PageStorageKey('relations-$entityKey'),
+                      key: PageStorageKey((work, entityKey)),
                       shrinkWrap: inlineDetail,
                       itemCount: visible.length,
                       itemBuilder: (context, index) {
@@ -163,15 +158,17 @@ class RelationListRegion extends HookConsumerWidget {
                       Divider(height: 1, color: colors.borderSubtle),
                       Expanded(
                         child: SingleChildScrollView(
-                          key: PageStorageKey('relation-detail-$activeId'),
+                          key: PageStorageKey((
+                            work: work,
+                            relationId: activeId,
+                          )),
                           padding: const EdgeInsets.symmetric(
                             horizontal: RevericSpacing.lg,
                             vertical: RevericSpacing.md,
                           ),
                           child: RelationDetail(
-                            key: ValueKey(activeId),
-                            novelId: novelId,
-                            databasePath: databasePath,
+                            key: ValueKey((work, activeId)),
+                            work: work,
                             relationId: activeId,
                             names: names,
                             onOpenEvidence: onOpenEvidence,
@@ -191,8 +188,7 @@ class RelationListRegion extends HookConsumerWidget {
             label: context.t(LocaleKeys.relationCreate),
             onPressed: () => RelationEditDialog.show(
               context,
-              novelId: novelId,
-              databasePath: databasePath,
+              work: work,
               sourceType: type,
               sourceId: id,
             ),

@@ -301,7 +301,7 @@ mixin _AiToolManagerWriteMixin
     Map<String, dynamic> fields,
   ) async {
     if (parsed.collection == 'relations') {
-      return _writeToolRelation(_contentService, parsed, fields);
+      return _writeToolRelation(_relationCommands, _work, parsed, fields);
     }
     if (isScreenplayPath(parsed)) {
       return _executeScreenplay(

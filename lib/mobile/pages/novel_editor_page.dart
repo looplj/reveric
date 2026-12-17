@@ -785,11 +785,8 @@ class _EditorBody extends HookConsumerWidget {
         createLabel = context.t(LocaleKeys.mapEditorCreateWorldTitle);
       case _sectionEntityGraph:
         // 关系图无独立条目；新建入口直接打开关系编辑对话框（复用共享 dialog）。
-        onCreate = () => RelationEditDialog.show(
-          context,
-          novelId: novel.id,
-          databasePath: databasePath,
-        );
+        onCreate = () =>
+            RelationEditDialog.show(context, work: localWorkRef(novel.id));
         createLabel = context.t(LocaleKeys.entityGraphAddRelation);
       default:
         final simple = _supportedSectionForIndex(selectedSection.value);
@@ -811,8 +808,7 @@ class _EditorBody extends HookConsumerWidget {
         _sectionMaps => createWorld,
         _sectionEntityGraph => () => RelationEditDialog.show(
           context,
-          novelId: novel.id,
-          databasePath: databasePath,
+          work: localWorkRef(novel.id),
         ),
         _ => () {
           final simple = _supportedSectionForIndex(index);
@@ -957,8 +953,8 @@ class _EditorBody extends HookConsumerWidget {
           onCreate: sectionOnCreate,
         ),
         _sectionEntityGraph => MobileEntityGraphPanel(
-          novelId: novel.id,
-          databasePath: databasePath,
+          key: ValueKey(localWorkRef(novel.id)),
+          work: localWorkRef(novel.id),
           onCreate: sectionOnCreate,
         ),
         _sectionStoryProgress => StoryProgressPanel(

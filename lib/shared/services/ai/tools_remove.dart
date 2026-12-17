@@ -117,12 +117,18 @@ mixin _AiToolManagerRemoveMixin
 
     if (parsed.collection == 'relations') {
       if (parsed.resourceSegment == 'change_logs') {
-        return _removeToolRelationChange(_contentService, parsed, force);
+        return _removeToolRelationChange(
+          _relationCommands,
+          _work,
+          parsed,
+          force,
+        );
       }
       final relationId = parsed.id!;
 
-      final relation = await _contentService.entityRelationsService
-          .getRelationSummaryById(relationId);
+      final relation = await _relationQueries.getRelationSummaryById(
+        _relationRef(relationId),
+      );
       if (relation == null) {
         return _removeNotFound(
           parsed: parsed,
@@ -132,7 +138,7 @@ mixin _AiToolManagerRemoveMixin
         );
       }
 
-      await _contentService.entityRelationsService.deleteRelation(relationId);
+      await _relationCommands.deleteRelation(_relationRef(relationId));
 
       return _attachMutationResourcePath(parsed, {
         'ok': true,
