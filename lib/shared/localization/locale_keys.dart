@@ -6627,6 +6627,8 @@ abstract final class LocaleKeys {
   static const workspaceStoryProgressEdit = 'workspace.story_progress_edit';
   static const workspaceStoryProgressEditHint =
       'workspace.story_progress_edit_hint';
+  static const workspaceStoryProgressReviewHint =
+      'workspace.story_progress_review_hint';
   static const workspaceSidebarOutline = 'workspace.sidebar_outline';
   static const workspaceSidebarForeshadowing =
       'workspace.sidebar_foreshadowing';

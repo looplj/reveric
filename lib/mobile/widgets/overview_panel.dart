@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/providers/agent_rule_providers.dart
+//   lib/shared/providers/story_progress_providers.dart
 //   lib/shared/utils/chapter_last_sentence.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/models/novel.dart
@@ -45,7 +45,6 @@ import '../../shared/models/content_kind.dart';
 import '../../shared/models/content_status.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/work_ref.dart';
-import '../../shared/providers/agent_rule_providers.dart';
 import '../../shared/providers/cover_studio_providers.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
@@ -71,7 +70,6 @@ class MobileOverviewPanel extends ConsumerStatefulWidget {
   const MobileOverviewPanel({
     super.key,
     required this.novel,
-    required this.databasePath,
     required this.onOpenSection,
     required this.onContinueWriting,
     required this.onOpenChat,
@@ -83,7 +81,6 @@ class MobileOverviewPanel extends ConsumerStatefulWidget {
   });
 
   final Novel novel;
-  final String databasePath;
 
   /// 切换到目标分区（chapters 仅切回写作面板，保留当前选章）。
   final ValueChanged<MobileOverviewTarget> onOpenSection;
@@ -202,7 +199,7 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
         _WritingEntries(onOpenSection: widget.onOpenSection),
         const SizedBox(height: RevericSpacing.x3l),
         _AgentConfigSection(
-          databasePath: widget.databasePath,
+          work: work,
           onOpenAgentRules: widget.onOpenAgentRules,
         ),
       ],
@@ -215,19 +212,18 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
 // =============================================================================
 class _AgentConfigSection extends ConsumerWidget {
   const _AgentConfigSection({
-    required this.databasePath,
+    required this.work,
     required this.onOpenAgentRules,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final VoidCallback onOpenAgentRules;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final ruleCount =
-        ref.watch(agentRulesStreamProvider(databasePath)).value?.length ?? 0;
+    final ruleCount = ref.watch(overviewAgentRuleCountProvider(work));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,9 +239,13 @@ class _AgentConfigSection extends ConsumerWidget {
           iconBackground: colors.accentWarm.withValues(alpha: 0.14),
           label: context.t(LocaleKeys.agentRuleTitle),
           hint: context.t(LocaleKeys.agentRuleOverviewHint),
-          value: context.t(
-            LocaleKeys.agentRuleCount,
-            namedArgs: {'count': '$ruleCount'},
+          value: ruleCount.when(
+            data: (count) => context.t(
+              LocaleKeys.agentRuleCount,
+              namedArgs: {'count': '$count'},
+            ),
+            loading: () => '',
+            error: (_, _) => context.t(LocaleKeys.commonLoadFailed),
           ),
           onTap: onOpenAgentRules,
         ),

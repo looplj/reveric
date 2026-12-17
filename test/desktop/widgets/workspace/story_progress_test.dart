@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/widgets/workspace/chapter_editor.dart
 //   lib/shared/widgets/story_progress_panel.dart
-//   lib/shared/providers/novel_providers.dart
+//   lib/shared/providers/story_progress_providers.dart
 //   lib/shared/widgets/md/reveric_markdown_editor.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/zh-CN/workspace.json
@@ -25,11 +25,28 @@ import 'package:reveric/shared/components/horizontal_wheel_scroll.dart';
 import 'package:reveric/shared/widgets/story_progress_panel.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
-import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/novel_providers.dart'
+    show chapterTreeProvider;
+import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/providers/story_progress_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const _work = (source: localSource, workId: 'story-progress');
+
+class _EditorSettings extends AppSettingsNotifier {
+  @override
+  Future<AppSettings> build() async => AppSettings(
+    theme: AppTheme.reveric,
+    themeMode: AppThemeMode.light,
+    language: 'zh-CN',
+    aiSettings: AiSettings.defaults(),
+  );
+}
 
 Widget _wrap(
   Widget child, {
@@ -46,7 +63,10 @@ Widget _wrap(
     child: Builder(
       builder: (context) {
         return ProviderScope(
-          overrides: overrides,
+          overrides: [
+            appSettingsNotifierProvider.overrideWith(_EditorSettings.new),
+            ...overrides,
+          ],
           child: MaterialApp(
             localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
@@ -143,15 +163,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('本章事件'), findsNothing);
 
-    const path = '/tmp/story_progress_test.sqlite';
-
     // 1. 没有快照也没有紧张度：显示引导空态。
     await tester.pumpWidget(
       _wrap(
-        const StoryProgressPanel(databasePath: path, chapters: []),
+        const StoryProgressPanel(work: _work),
         overrides: [
+          chapterTreeProvider(_work).overrideWith((ref) => Stream.value([])),
           currentStateSnapshotProvider(
-            path,
+            _work,
           ).overrideWith((ref) => Stream.value(null)),
         ],
       ),
@@ -162,19 +181,19 @@ void main() {
     // 2. 只有四个章节有紧张度时，即使小说已有更多章节，也不足以形成趋势。
     await tester.pumpWidget(
       _wrap(
-        StoryProgressPanel(
-          databasePath: path,
-          chapters: [
-            _chapter(id: 'c1', chapterNum: 1, tension: 4, emotion: ['压抑']),
-            _chapter(id: 'c2', chapterNum: 2, tension: 5),
-            _chapter(id: 'c3', chapterNum: 3, tension: 6),
-            _chapter(id: 'c4', chapterNum: 4, tension: 7),
-            _chapter(id: 'c5', chapterNum: 5),
-          ],
-        ),
+        const StoryProgressPanel(work: _work),
         overrides: [
+          chapterTreeProvider(_work).overrideWith(
+            (ref) => Stream.value([
+              _chapter(id: 'c1', chapterNum: 1, tension: 4, emotion: ['压抑']),
+              _chapter(id: 'c2', chapterNum: 2, tension: 5),
+              _chapter(id: 'c3', chapterNum: 3, tension: 6),
+              _chapter(id: 'c4', chapterNum: 4, tension: 7),
+              _chapter(id: 'c5', chapterNum: 5),
+            ]),
+          ),
           currentStateSnapshotProvider(
-            path,
+            _work,
           ).overrideWith((ref) => Stream.value(null)),
         ],
       ),
@@ -186,21 +205,21 @@ void main() {
     // 3. 至少五个章节有紧张度且还没有快照：曲线可单独查看。
     await tester.pumpWidget(
       _wrap(
-        StoryProgressPanel(
-          databasePath: path,
-          chapters: [
-            _chapter(id: 'c1', chapterNum: 1, tension: 4, emotion: ['压抑']),
-            _chapter(id: 'c2', chapterNum: 2, tension: 9, emotion: ['决绝']),
-            _chapter(id: 'c3', chapterNum: 3, tension: 6),
-            _chapter(id: 'c4', chapterNum: 4, tension: 7),
-            _chapter(id: 'c5', chapterNum: 5, tension: 8),
-            // 未处理的章节没有 tension，不计入有效数据数量。
-            _chapter(id: 'c6', chapterNum: 6),
-          ],
-        ),
+        const StoryProgressPanel(work: _work),
         overrides: [
+          chapterTreeProvider(_work).overrideWith(
+            (ref) => Stream.value([
+              _chapter(id: 'c1', chapterNum: 1, tension: 4, emotion: ['压抑']),
+              _chapter(id: 'c2', chapterNum: 2, tension: 9, emotion: ['决绝']),
+              _chapter(id: 'c3', chapterNum: 3, tension: 6),
+              _chapter(id: 'c4', chapterNum: 4, tension: 7),
+              _chapter(id: 'c5', chapterNum: 5, tension: 8),
+              // 未处理的章节没有 tension，不计入有效数据数量。
+              _chapter(id: 'c6', chapterNum: 6),
+            ]),
+          ),
           currentStateSnapshotProvider(
-            path,
+            _work,
           ).overrideWith((ref) => Stream.value(null)),
         ],
       ),
@@ -214,16 +233,16 @@ void main() {
     // 4. 当前快照展示正文；单点曲线仍隐藏，不从正文生成章节进度标签。
     await tester.pumpWidget(
       _wrap(
-        StoryProgressPanel(
-          databasePath: path,
-          chapters: [
-            _chapter(id: 'c1', chapterNum: 1, tension: 4, emotion: ['压抑']),
-            _chapter(id: 'c2', chapterNum: 2),
-            _chapter(id: 'c3', chapterNum: 3),
-          ],
-        ),
+        const StoryProgressPanel(work: _work),
         overrides: [
-          currentStateSnapshotProvider(path).overrideWith(
+          chapterTreeProvider(_work).overrideWith(
+            (ref) => Stream.value([
+              _chapter(id: 'c1', chapterNum: 1, tension: 4, emotion: ['压抑']),
+              _chapter(id: 'c2', chapterNum: 2),
+              _chapter(id: 'c3', chapterNum: 3),
+            ]),
+          ),
+          currentStateSnapshotProvider(_work).overrideWith(
             (ref) => Stream.value(
               NovelStateSnapshot(
                 id: 'snap_1',
@@ -267,21 +286,21 @@ void main() {
     });
     await tester.pumpWidget(
       _wrap(
-        StoryProgressPanel(
-          databasePath: path,
-          chapters: [
-            for (var num = 1; num <= 120; num++)
-              _chapter(
-                id: 'c$num',
-                chapterNum: num,
-                tension: (num % 10) + 1,
-                emotion: ['压抑'],
-              ),
-          ],
-        ),
+        const StoryProgressPanel(work: _work),
         overrides: [
+          chapterTreeProvider(_work).overrideWith(
+            (ref) => Stream.value([
+              for (var num = 1; num <= 120; num++)
+                _chapter(
+                  id: 'c$num',
+                  chapterNum: num,
+                  tension: (num % 10) + 1,
+                  emotion: ['压抑'],
+                ),
+            ]),
+          ),
           currentStateSnapshotProvider(
-            path,
+            _work,
           ).overrideWith((ref) => Stream.value(null)),
         ],
       ),
@@ -316,7 +335,6 @@ void main() {
   testWidgets('replacing a selected snapshot starts a fresh selection', (
     tester,
   ) async {
-    const path = '/tmp/story_progress_selection_test.sqlite';
     final snapshots = StreamController<NovelStateSnapshot?>();
     addTearDown(snapshots.close);
     NovelStateSnapshot snapshot(String id, String content) =>
@@ -330,10 +348,11 @@ void main() {
 
     await tester.pumpWidget(
       _wrap(
-        const StoryProgressPanel(databasePath: path, chapters: []),
+        const StoryProgressPanel(work: _work),
         overrides: [
+          chapterTreeProvider(_work).overrideWith((ref) => Stream.value([])),
           currentStateSnapshotProvider(
-            path,
+            _work,
           ).overrideWith((ref) => snapshots.stream),
         ],
       ),
@@ -357,13 +376,92 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('loading, no snapshot, and query errors are distinct', (
+    tester,
+  ) async {
+    final snapshots = StreamController<NovelStateSnapshot?>();
+    addTearDown(snapshots.close);
+    await tester.pumpWidget(
+      _wrap(
+        const StoryProgressPanel(work: _work),
+        overrides: [
+          chapterTreeProvider(_work).overrideWith((ref) => Stream.value([])),
+          currentStateSnapshotProvider(
+            _work,
+          ).overrideWith((ref) => snapshots.stream),
+        ],
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('还没有故事状态快照'), findsNothing);
+    snapshots.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('还没有故事状态快照'), findsOneWidget);
+    snapshots.addError(StateError('private diagnostic'));
+    await tester.pumpAndSettle();
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('还没有故事状态快照'), findsNothing);
+    expect(find.textContaining('private diagnostic'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'a new snapshot leaves the open draft intact until cancellation',
+    (tester) async {
+      final snapshots = StreamController<NovelStateSnapshot?>();
+      addTearDown(snapshots.close);
+      final initial = NovelStateSnapshot(
+        id: 'first',
+        content: '旧进展',
+        status: novelStateSnapshotStatusActive,
+        createdBy: novelStateSnapshotCreatedByChronicler,
+        createdAt: DateTime.utc(2026),
+      );
+      await tester.pumpWidget(
+        _wrap(
+          const StoryProgressPanel(work: _work),
+          overrides: [
+            chapterTreeProvider(_work).overrideWith((ref) => Stream.value([])),
+            currentStateSnapshotProvider(
+              _work,
+            ).overrideWith((ref) => snapshots.stream),
+          ],
+        ),
+      );
+      snapshots.add(initial);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('编辑当前状态'));
+      await tester.pumpAndSettle();
+      final finder = find.byType(RevericMarkdownEditor);
+      final editor = tester.widget<RevericMarkdownEditor>(finder);
+      editor.controller.text = '未保存的草稿';
+      snapshots.add(initial.copyWith(id: 'new', content: '另一个入口的更新'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<RevericMarkdownEditor>(finder).controller.text,
+        '未保存的草稿',
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('另一个入口的更新'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('snapshot draft survives scrolling away in a short viewport', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(600, 120);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    const path = 'story-progress-scroll-draft';
     final snapshot = NovelStateSnapshot(
       id: 'scroll-draft',
       content: 'Original snapshot',
@@ -373,16 +471,16 @@ void main() {
     );
     await tester.pumpWidget(
       _wrap(
-        StoryProgressPanel(
-          databasePath: path,
-          chapters: [
-            for (var i = 1; i <= 120; i++)
-              _chapter(id: 'draft-$i', chapterNum: i, tension: i % 10),
-          ],
-        ),
+        const StoryProgressPanel(work: _work),
         overrides: [
+          chapterTreeProvider(_work).overrideWith(
+            (ref) => Stream.value([
+              for (var i = 1; i <= 120; i++)
+                _chapter(id: 'draft-$i', chapterNum: i, tension: i % 10),
+            ]),
+          ),
           currentStateSnapshotProvider(
-            path,
+            _work,
           ).overrideWith((ref) => Stream.value(snapshot)),
         ],
       ),
@@ -422,20 +520,19 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        const path = 'story-progress-intervals';
         await tester.pumpWidget(
           _wrap(
-            StoryProgressPanel(
-              databasePath: path,
-              chapters: [
-                for (var i = 1; i <= 120; i++)
-                  _chapter(id: 'c$i', chapterNum: i, tension: i % 10 + 1),
-              ],
-            ),
+            const StoryProgressPanel(work: _work),
             platform: platform,
             overrides: [
+              chapterTreeProvider(_work).overrideWith(
+                (ref) => Stream.value([
+                  for (var i = 1; i <= 120; i++)
+                    _chapter(id: 'c$i', chapterNum: i, tension: i % 10 + 1),
+                ]),
+              ),
               currentStateSnapshotProvider(
-                path,
+                _work,
               ).overrideWith((ref) => Stream.value(null)),
             ],
           ),

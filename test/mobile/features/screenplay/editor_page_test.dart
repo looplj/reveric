@@ -42,6 +42,8 @@ import 'package:reveric/shared/models/screenplay_workspace_state.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
+import 'package:reveric/shared/providers/settings_providers.dart'
+    show appSettingsDatabaseProvider;
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
@@ -133,6 +135,7 @@ void main() {
           ProviderScope(
             overrides: [
               appDatabaseProvider.overrideWithValue(appDb),
+              appSettingsDatabaseProvider.overrideWithValue(appDb),
               novelContentDatabaseProvider(path).overrideWithValue(contentDb),
               mediaLibraryServiceProvider.overrideWithValue(
                 MediaLibraryService(
@@ -292,6 +295,7 @@ void main() {
     );
     const path = 'memory:mobile_screenplay';
     final novel = _screenplay(path);
+    await appDb.into(appDb.novels).insert(novel.toCompanion(true));
     addTearDown(() async {
       await contentDb.close();
       await appDb.close();
@@ -302,6 +306,7 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(appDb),
+            appSettingsDatabaseProvider.overrideWithValue(appDb),
             novelContentDatabaseProvider(path).overrideWithValue(contentDb),
           ],
           child: MobileScreenplayEditorPage(novel: novel),
@@ -611,6 +616,11 @@ void main() {
           expect(find.byType(MobileEntityGraphPanel), findsOneWidget);
         case ScreenplayWorkspaceSection.story_progress:
           expect(find.byType(StoryProgressPanel), findsOneWidget);
+          await contentDb.novelStateSnapshotDao.createSnapshot(
+            content: 'The door is open.',
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('The door is open.'), findsOneWidget);
         default:
           fail('Unexpected destination');
       }

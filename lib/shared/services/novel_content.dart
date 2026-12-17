@@ -1578,16 +1578,26 @@ class NovelContentService {
     return _database.novelStateSnapshotDao.watchLatestActive();
   }
 
-  /// 写入当前故事状态并保留上一版本；覆盖范围由正文表达。
-  Future<void> writeCurrentStateSnapshot({
+  /// 版本检查与快照切换在同一事务中，避免编辑期间覆写别处提交的新版本。
+  Future<bool> writeCurrentStateSnapshot({
     required String content,
     String createdBy = novelStateSnapshotCreatedByChronicler,
-  }) async {
+    Optional<String?> expectedId = const Optional.absent(),
+  }) => _database.transaction(() async {
+    final current = await _database.novelStateSnapshotDao.getLatestActive();
+    if (expectedId case Present(:final value)) {
+      if (current?.id != value) {
+        throw StateError('story_progress.snapshot_changed');
+      }
+    } else if (current?.content == content) {
+      return false;
+    }
     await _database.novelStateSnapshotDao.createSnapshot(
       content: content,
       createdBy: createdBy,
     );
-  }
+    return true;
+  });
 
   void _assertAllowedStatus(
     String value,

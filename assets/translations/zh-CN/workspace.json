@@ -401,6 +401,7 @@
   "workspace.story_progress_tension_averaged": "每 {count} 章平均",
   "workspace.story_progress_edit": "编辑当前状态",
   "workspace.story_progress_edit_hint": "保存后会覆盖当前快照，续写时 AI 将以此为准。",
+  "workspace.story_progress_review_hint": "无法确认当前版本。请先复制草稿，再取消编辑并核对最新快照。",
   "workspace.sidebar_outline": "大纲",
   "workspace.sidebar_foreshadowing": "伏笔",
   "workspace.sidebar_map": "地图",

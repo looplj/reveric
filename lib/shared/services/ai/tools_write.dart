@@ -480,15 +480,17 @@ mixin _AiToolManagerWriteMixin
       );
     }
 
-    final current = await _contentService.getCurrentStateSnapshot();
-    if (current?.content == snapshotContent) {
+    final changed = await _storyProgressCommands.write(
+      _work,
+      content: snapshotContent,
+    );
+    if (!changed) {
       return {
         'path': 'story_state',
         'updated': false,
         'fields': const <String>[],
       };
     }
-    await _contentService.writeCurrentStateSnapshot(content: snapshotContent);
     return {
       'path': 'story_state',
       'updated': true,

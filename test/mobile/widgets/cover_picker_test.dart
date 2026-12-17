@@ -22,7 +22,6 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/work_ref.dart';
-import 'package:reveric/shared/providers/agent_rule_providers.dart';
 import 'package:reveric/shared/providers/cover_studio_providers.dart';
 import 'package:reveric/shared/providers/dictionary_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
@@ -84,9 +83,6 @@ void main() {
             localWorkRef(novel.id),
           ).overrideWith((ref) => Stream.value(novel)),
           novelContentServiceProvider(_databasePath).overrideWithValue(service),
-          agentRulesStreamProvider(
-            _databasePath,
-          ).overrideWith((ref) => Stream.value([])),
           canOpenCoverStudioProvider.overrideWithValue(false),
         ],
         child: EasyLocalization(
@@ -107,7 +103,6 @@ void main() {
                   ? Scaffold(
                       body: MobileOverviewPanel(
                         novel: novel,
-                        databasePath: _databasePath,
                         onOpenSection: (_) {},
                         onContinueWriting: (_) {},
                         onOpenChat: () {},

@@ -555,10 +555,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
       case NovelWorkspaceSection.novel_description:
         return _buildNovelDescriptionEditor(context);
       case NovelWorkspaceSection.story_progress:
-        return StoryProgressPanel(
-          databasePath: databasePath,
-          chapters: chapters,
-        );
+        return StoryProgressPanel(work: localWorkRef(novel.id));
       case NovelWorkspaceSection.media_assets:
         return AssetLibraryView(fixedNovelId: novel.id, showHeader: false);
       case NovelWorkspaceSection.chapters:

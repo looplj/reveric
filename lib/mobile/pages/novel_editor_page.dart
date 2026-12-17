@@ -262,8 +262,6 @@ class _EditorBody extends HookConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
 
     final chapterWork = localWorkRef(novel.id);
-    final chapters =
-        ref.watch(chapterTreeProvider(chapterWork)).value ?? const <Chapter>[];
 
     // 顶部分区切换索引（0 = 概览）；对应 _sectionLabelKeys。
     final selectedSection = useState<int>(_sectionOverview);
@@ -866,7 +864,6 @@ class _EditorBody extends HookConsumerWidget {
         ),
         _sectionOverview => MobileOverviewPanel(
           novel: novel,
-          databasePath: databasePath,
           onOpenSection: (target) =>
               selectSection(_indexForOverviewTarget(target)),
           onContinueWriting: (prompt) => Navigator.of(context).push(
@@ -966,8 +963,7 @@ class _EditorBody extends HookConsumerWidget {
           onCreate: sectionOnCreate,
         ),
         _sectionStoryProgress => StoryProgressPanel(
-          databasePath: databasePath,
-          chapters: chapters,
+          work: chapterWork,
           padding: const EdgeInsets.fromLTRB(
             RevericSpacing.x2l,
             RevericSpacing.x2l,

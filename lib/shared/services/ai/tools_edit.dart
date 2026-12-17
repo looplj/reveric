@@ -236,7 +236,8 @@ mixin _AiToolManagerEditMixin
     bool replaceAll,
   ) async {
     const path = 'story_state';
-    final snapshot = await _contentService.getCurrentStateSnapshot();
+    final work = _work;
+    final snapshot = await _storyProgressQueries.getCurrent(work);
     final updated = AiToolManager._replaceExactText(
       snapshot?.content ?? '',
       oldText,
@@ -248,10 +249,24 @@ mixin _AiToolManagerEditMixin
       return AiToolManager._replaceTextErrorResult(updated);
     }
 
-    await _contentService.writeCurrentStateSnapshot(
-      content: updated.value ?? '',
-      createdBy: novelStateSnapshotCreatedByUser,
-    );
+    try {
+      await _storyProgressCommands.edit(
+        work,
+        expectedId: snapshot?.id,
+        content: updated.value ?? '',
+      );
+    } on StateError catch (error) {
+      if (error.message != 'story_progress.snapshot_changed') {
+        rethrow;
+      }
+      return AiToolManager._structuredWriteError(
+        path: path,
+        errorCode: ToolErrorCode.failed_precondition,
+        message:
+            'Story state changed during the edit. Read it again before editing.',
+        operation: 'edit',
+      );
+    }
     return {
       'path': path,
       'edited': updated.changed,

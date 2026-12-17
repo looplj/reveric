@@ -102,6 +102,8 @@ import '../character_queries.dart';
 import '../../models/character_patch.dart';
 import '../maps_service.dart' show DuplicateLocationNameException;
 import '../screenplay_service.dart';
+import '../story_progress_queries.dart';
+import '../story_progress_commands.dart';
 import '../storyboard/service.dart';
 import '../../models/director/document.dart'
     show DocumentError, DirectorDocument;
@@ -3578,6 +3580,12 @@ abstract class _AiToolManagerBase {
     }
     return localWorkRef(targetId);
   }
+
+  StoryProgressQueries get _storyProgressQueries =>
+      LocalStoryProgressQueries(_contentService.forNovel(_work.workId));
+
+  StoryProgressCommands get _storyProgressCommands =>
+      LocalStoryProgressCommands(_contentService.forNovel(_work.workId));
 
   OutlineQueries get _outlineQueries =>
       LocalOutlineQueries(_contentService.forNovel(_work.workId));

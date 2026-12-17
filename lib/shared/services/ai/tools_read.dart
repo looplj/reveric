@@ -657,7 +657,7 @@ mixin _AiToolManagerReadMixin
   /// 快照要整份读写，所以不分页（`_applyReadOptions` 只分页 `value`）。
   Future<Map<String, dynamic>> _readStoryState(ParsedPath parsed) async {
     final field = parsed.field;
-    final snapshot = await _contentService.getCurrentStateSnapshot();
+    final snapshot = await _storyProgressQueries.getCurrent(_work);
     if (snapshot == null) {
       final empty = <String, dynamic>{'path': 'story_state', 'content': ''};
       return field == null

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/story_progress_panel.dart
 //   lib/shared/widgets/md/reveric_markdown_editor.dart
-//   lib/shared/providers/novel_providers.dart
+//   lib/shared/providers/story_progress_providers.dart
 
 import 'dart:io';
 
@@ -13,13 +13,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
-import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/novel_providers.dart'
+    show chapterTreeProvider;
+import 'package:reveric/shared/providers/story_progress_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/story_progress_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
-const _path = 'story-progress-edit-golden';
+const _work = (source: localSource, workId: 'story-progress-edit-golden');
 
 Future<void> _loadFont(String family, String path) async {
   final loader = FontLoader(family);
@@ -29,6 +32,7 @@ Future<void> _loadFont(String family, String path) async {
 }
 
 void main() {
+  setUp(() => rootBundle.clear());
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     // 编辑器读设置会在建树时打开 AppDatabase，需要给 path_provider 兜底目录。
@@ -85,8 +89,11 @@ void main() {
           builder: (context) {
             return ProviderScope(
               overrides: [
+                chapterTreeProvider(
+                  _work,
+                ).overrideWith((ref) => Stream.value(const [])),
                 currentStateSnapshotProvider(
-                  _path,
+                  _work,
                 ).overrideWith((ref) => Stream.value(snapshot)),
               ],
               child: MaterialApp(
@@ -99,9 +106,7 @@ void main() {
                 ),
                 home: RevericTheme(
                   data: RevericThemeData.reveric,
-                  child: const Scaffold(
-                    body: StoryProgressPanel(databasePath: _path, chapters: []),
-                  ),
+                  child: const Scaffold(body: StoryProgressPanel(work: _work)),
                 ),
               ),
             );

@@ -401,6 +401,7 @@
   "workspace.story_progress_tension_averaged": "Averaged every {count} chapters",
   "workspace.story_progress_edit": "Edit current state",
   "workspace.story_progress_edit_hint": "Your edit replaces the current snapshot and becomes the source of truth for future continuation.",
+  "workspace.story_progress_review_hint": "The current version could not be confirmed. Copy your draft before canceling to check the latest snapshot.",
   "workspace.sidebar_outline": "Outline",
   "workspace.sidebar_foreshadowing": "Foreshadowing",
   "workspace.sidebar_map": "Map",

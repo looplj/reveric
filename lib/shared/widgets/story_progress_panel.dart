@@ -3,7 +3,7 @@
 //   lib/desktop/widgets/workspace/novel_workspace_panel.dart
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/shared/providers/novel_providers.dart
-//   lib/shared/database/novel_content_daos/novel_state_snapshot_dao.dart
+//   lib/shared/providers/story_progress_providers.dart
 //   lib/shared/widgets/md/reveric_markdown_editor.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/workspace.json
@@ -21,13 +21,18 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../components/horizontal_wheel_scroll.dart';
+import '../components/reveric_button.dart';
+import '../components/reveric_placeholder.dart';
 import '../components/reveric_segmented_control.dart';
 import '../database/novel_content_database.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
 import '../logger/app_logger.dart';
-import '../providers/novel_providers.dart';
+import '../models/work_ref.dart';
+import '../providers/novel_providers.dart' show chapterTreeProvider;
+import '../providers/story_progress_providers.dart';
 import '../theme/theme.dart';
+import '../utils/text_input_composing.dart';
 import 'ai/markdown_code_block.dart';
 import 'md/reveric_markdown_editor.dart';
 
@@ -44,8 +49,7 @@ const int _minimumTensionPointCount = 5;
 class StoryProgressPanel extends HookConsumerWidget {
   const StoryProgressPanel({
     super.key,
-    required this.databasePath,
-    required this.chapters,
+    required this.work,
     this.padding = const EdgeInsets.fromLTRB(
       RevericSpacing.x6l,
       RevericSpacing.x4l,
@@ -54,35 +58,37 @@ class StoryProgressPanel extends HookConsumerWidget {
     ),
   });
 
-  final String? databasePath;
-  final List<Chapter> chapters;
+  final WorkRef work;
 
   /// 外层滚动区内边距；移动端传入更紧的边距。
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final editing = useState(false);
-
-    final path = databasePath;
-    if (path == null || path.trim().isEmpty) {
-      return const _StoryProgressEmptyState();
-    }
-
-    final snapshotAsync = ref.watch(currentStateSnapshotProvider(path));
-    final snapshot = snapshotAsync.asData?.value;
+    // 保存以开始编辑时的版本为准，外部写入不会替换正在输入的草稿。
+    final editing = useValueNotifier<NovelStateSnapshot?>(null, [work]);
+    final baseline = useValueListenable(editing);
+    final snapshotAsync = ref.watch(currentStateSnapshotProvider(work));
+    final snapshot = snapshotAsync.value;
+    final chapters = ref.watch(chapterTreeProvider(work));
 
     // 曲线数据来自章节自身的 tension/emotion，不依赖快照；至少五个有效点
     // 才能形成趋势，单点不展示。
-    final tensionPoints = _buildTensionPoints(chapters);
+    final tensionPoints = _buildTensionPoints(chapters.value ?? const []);
 
     final hasTensionCurve = tensionPoints.length >= _minimumTensionPointCount;
 
-    if (snapshot == null && !hasTensionCurve) {
+    if (baseline == null &&
+        snapshot == null &&
+        !hasTensionCurve &&
+        !snapshotAsync.hasError &&
+        !chapters.hasError) {
+      if (!snapshotAsync.hasValue || !chapters.hasValue) {
+        return const Center(child: CircularProgressIndicator());
+      }
       return const _StoryProgressEmptyState();
     }
-
-    final isEditing = editing.value && snapshot != null;
+    final unavailable = snapshotAsync.hasError || snapshotAsync.isLoading;
 
     return SingleChildScrollView(
       padding: padding,
@@ -90,28 +96,46 @@ class StoryProgressPanel extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _StoryProgressHeader(
-            onEdit: snapshot == null || isEditing
+            onEdit: snapshot == null || baseline != null || unavailable
                 ? null
-                : () => editing.value = true,
+                : () => editing.value = snapshot,
           ),
+          if (snapshotAsync.hasError || chapters.hasError)
+            Center(
+              child: RevericPlaceholder.error(
+                title: context.t(LocaleKeys.commonLoadFailed),
+                compact: true,
+                action: RevericButton.secondary(
+                  label: context.t(LocaleKeys.commonRetry),
+                  onPressed: () {
+                    if (snapshotAsync.hasError) {
+                      ref.invalidate(currentStateSnapshotProvider(work));
+                    }
+                    if (chapters.hasError) {
+                      ref.invalidate(chapterTreeProvider(work));
+                    }
+                  },
+                ),
+              ),
+            ),
           if (hasTensionCurve) ...[
             const SizedBox(height: RevericSpacing.x3l),
             _TensionCurveCard(points: tensionPoints),
           ],
-          if (snapshot != null) ...[
+          if (baseline != null || snapshot != null) ...[
             const SizedBox(height: RevericSpacing.x3l),
-            if (isEditing)
-              // 换快照要重建编辑态：controller 的初值只在首次挂载时取。
+            if (baseline != null)
               _SnapshotEditCard(
-                key: ValueKey<String>('storyProgressEdit_${snapshot.id}'),
-                databasePath: path,
-                snapshot: snapshot,
-                onClose: () => editing.value = false,
+                key: ValueKey((work, baseline.id)),
+                work: work,
+                snapshot: baseline,
+                canSave: !unavailable && baseline.id == snapshot?.id,
+                onClose: () => editing.value = null,
               )
-            else
+            else if (snapshot != null)
               _SnapshotBodyCard(
                 // 新快照从独立的选区开始，避免沿用上一份 Markdown 的选区索引。
-                key: ValueKey((path, snapshot.id)),
+                key: ValueKey((work, snapshot.id)),
                 content: snapshot.content,
               ),
           ],
@@ -739,13 +763,15 @@ class _StoryProgressEmptyState extends StatelessWidget {
 class _SnapshotEditCard extends HookConsumerWidget {
   const _SnapshotEditCard({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.snapshot,
+    required this.canSave,
     required this.onClose,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final NovelStateSnapshot snapshot;
+  final bool canSave;
 
   /// 保存成功或取消后退出编辑态。
   final VoidCallback onClose;
@@ -775,18 +801,22 @@ class _SnapshotEditCard extends HookConsumerWidget {
     }, const <Object?>[]);
 
     Future<void> handleSave() async {
-      if (isSaving.value || controller.text.trim().isEmpty) {
+      if (isSaving.value ||
+          !canSave ||
+          isTextInputComposing(controller) ||
+          controller.text.trim().isEmpty) {
         return;
       }
+      final content = controller.text;
       isSaving.value = true;
       try {
-        await ref
-            .read(novelContentServiceProvider(databasePath))
-            .writeCurrentStateSnapshot(
-              content: controller.text,
-              createdBy: novelStateSnapshotCreatedByUser,
-            );
-        onClose();
+        final commands = await ref.read(
+          storyProgressCommandsProvider(work).future,
+        );
+        await commands.edit(work, expectedId: snapshot.id, content: content);
+        if (context.mounted) {
+          onClose();
+        }
       } catch (error, stackTrace) {
         _log.error(
           '[DB] table=novel_state_snapshots op=USER_EDIT_SNAPSHOT '
@@ -822,7 +852,11 @@ class _SnapshotEditCard extends HookConsumerWidget {
           children: [
             Expanded(
               child: Text(
-                context.t(LocaleKeys.workspaceStoryProgressEditHint),
+                context.t(
+                  canSave
+                      ? LocaleKeys.workspaceStoryProgressEditHint
+                      : LocaleKeys.workspaceStoryProgressReviewHint,
+                ),
                 style: typo.uiSmall.copyWith(color: colors.textMuted),
               ),
             ),
@@ -844,7 +878,13 @@ class _SnapshotEditCard extends HookConsumerWidget {
               builder: (context, value, _) {
                 final hasContent = value.text.trim().isNotEmpty;
                 return FilledButton(
-                  onPressed: isSaving.value || !hasContent ? null : handleSave,
+                  onPressed:
+                      isSaving.value ||
+                          !canSave ||
+                          !hasContent ||
+                          isTextInputComposing(controller)
+                      ? null
+                      : handleSave,
                   style: FilledButton.styleFrom(
                     backgroundColor: colors.accent,
                     foregroundColor: colors.canvas,
