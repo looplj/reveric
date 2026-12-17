@@ -261,7 +261,7 @@
   "director.world_factory_gate_hint": "车棚交接，厂门口当众认亲",
   "director.world_sky_altar": "悬空剑坛",
   "director.world_sky_altar_hint": "石柱间交锋，退守传送门",
-  "director.world_empty": "从空白地面开始，或选择可逐件编辑的预设。演员、道具、机位和动画会保留。",
+  "director.world_empty": "尚未设置环境",
   "director.world_ground": "地面",
   "director.world_ground_none": "不显示地面",
   "director.world_ground_solid": "纯色地板",

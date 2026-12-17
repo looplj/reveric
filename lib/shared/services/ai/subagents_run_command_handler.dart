@@ -27,6 +27,7 @@ class SubagentsRunCommandHandler {
     final action = _text(command['action']);
     return switch (action) {
       'list' => _list(),
+      'read' => _read(command),
       'create' => _create(command),
       'update' => _update(command),
       'delete' => _delete(command),
@@ -51,6 +52,18 @@ class SubagentsRunCommandHandler {
       _log.error('subagents list failed', error: error, stackTrace: stackTrace);
       return _failure('Failed to load subagents', code: ToolErrorCode.internal);
     }
+  }
+
+  Future<Map<String, dynamic>> _read(Map<String, dynamic> command) async {
+    final id = _required(command, 'id', action: 'read');
+    if (id is Map<String, dynamic>) {
+      return id;
+    }
+    final agent = await _find(id as String);
+    if (agent == null || _isBuiltin(agent)) {
+      return _failure('subagent not found: $id', code: ToolErrorCode.not_found);
+    }
+    return {'ok': true, 'subagent': _agentJson(agent, detail: true)};
   }
 
   Future<Map<String, dynamic>> _create(Map<String, dynamic> command) async {
@@ -312,19 +325,21 @@ class SubagentsRunCommandHandler {
     };
   }
 
-  Map<String, dynamic> _agentJson(SubAgent agent) {
+  Map<String, dynamic> _agentJson(SubAgent agent, {bool detail = false}) {
     return {
       'id': agent.id,
       'slug': agent.slug,
       'name': agent.name,
       'description': agent.description,
-      'prompt': agent.prompt,
       'mode': agent.mode,
       'enabled': agent.enabled,
-      'use_custom_prompt': agent.useCustomPrompt,
-      'provider_id': agent.providerId,
-      'model': agent.model,
-      'reasoning_effort': agent.reasoningEffort,
+      if (detail) ...{
+        'prompt': agent.prompt,
+        'use_custom_prompt': agent.useCustomPrompt,
+        'provider_id': agent.providerId,
+        'model': agent.model,
+        'reasoning_effort': agent.reasoningEffort,
+      },
     };
   }
 

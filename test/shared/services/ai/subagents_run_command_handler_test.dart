@@ -42,6 +42,15 @@ class _TestGlobalSubAgents extends GlobalSubAgents {
   Future<List<SubAgent>> build() async => agents;
 
   @override
+  Future<SubAgent> createSubAgent(SubAgentDraft draft) async =>
+      _customAgent.copyWith(
+        id: 'created',
+        slug: draft.slug,
+        name: draft.name,
+        prompt: draft.prompt,
+      );
+
+  @override
   Future<void> updateSubAgent(SubAgent agent) async {
     updated.add(agent);
   }
@@ -99,6 +108,36 @@ void main() {
     expect(entries, hasLength(1));
     expect(entries.single, containsPair('id', _customAgent.id));
     expect(entries.single, containsPair('slug', _customAgent.slug));
+    expect(entries.single, isNot(contains('prompt')));
+  });
+
+  test('only read includes custom agent instructions', () async {
+    final created = await handler.run({
+      'action': 'create',
+      'slug': 'new_agent',
+      'name': '新助手',
+      'description': '检查连续性',
+      'prompt': '新助手的指令',
+    });
+    expect(created['subagent'], containsPair('id', 'created'));
+    expect(created['subagent'], isNot(contains('prompt')));
+    final read = await handler.run({'action': 'read', 'id': _customAgent.id});
+    expect(read['subagent'], containsPair('prompt', _customAgent.prompt));
+    final updated = await handler.run({
+      'action': 'update',
+      'id': _customAgent.id,
+      'enabled': false,
+    });
+    expect(updated['subagent'], containsPair('enabled', false));
+    expect(updated['subagent'], isNot(contains('prompt')));
+    expect(_TestGlobalSubAgents.updated.single.prompt, _customAgent.prompt);
+    for (final id in [_builtinAgent.id, 'unknown']) {
+      final hidden = await handler.run({'action': 'read', 'id': id});
+      expect(hidden['error_code'], 'not_found');
+      expect(hidden, isNot(contains('subagent')));
+    }
+    final missing = await handler.run({'action': 'read'});
+    expect(missing['error_code'], 'invalid_argument');
   });
 
   test('built-in subagents cannot be updated or deleted', () async {

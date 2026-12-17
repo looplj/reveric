@@ -273,7 +273,8 @@ void main() {
     () async {
       final original = await director('create', {'title': 'Coverage'});
       ok(original);
-      final id = original['id'];
+      final id = original['id'] as String;
+      final originalDoc = await readDocument(id);
       final rejected = await director('apply', {
         'staging_id': id,
         'commands': [
@@ -300,7 +301,7 @@ void main() {
       expect(rejected['error_code'], 'invalid_argument');
       final unchanged = await director('read', {'staging_id': id});
       expect(unchanged['version'], original['version']);
-      expect(unchanged['document'], original['document']);
+      expect(unchanged['document'], originalDoc);
       final saved = await director('apply', {
         'staging_id': id,
         'commands': [
@@ -484,6 +485,10 @@ void main() {
     () async {
       final first = await director('create', {'title': 'First'});
       final second = await director('create', {'title': 'Second'});
+      final originals = {
+        for (final row in [first, second])
+          row['id']: await readDocument(row['id']),
+      };
       final result = await director('apply', {
         'staging_id': first['id'],
         'stagings_id': second['id'],
@@ -498,7 +503,7 @@ void main() {
       );
       for (final before in [first, second]) {
         final after = await director('read', {'staging_id': before['id']});
-        expect(after['document'], before['document']);
+        expect(after['document'], originals[before['id']]);
         expect(after['version'], before['version']);
       }
     },
@@ -1177,10 +1182,11 @@ void main() {
       secondId,
       firstId,
     ]);
-    expect((await readDocument(base))['objects'][0]['name'], 'Renamed');
+    final updated = await readDocument(base);
+    expect(updated['objects'][0]['name'], 'Renamed');
     expect(nestedData['id'], firstId);
 
-    final camera = Map<String, dynamic>.from(created['document']['cameras'][0]);
+    final camera = Map<String, dynamic>.from(updated['cameras'][0]);
     final cameraId = camera['id'];
     camera['name'] = 'Updated camera';
     ok(
@@ -1265,7 +1271,8 @@ void main() {
       });
       ok(created);
       final base = created['id'] as String;
-      final cameraId = created['document']['cameras'][0]['id'];
+      final original = await readDocument(base);
+      final cameraId = created['default_camera_id'];
       for (final op in ['create', 'write', 'remove']) {
         final result = await director('apply', {
           'staging_id': base,
@@ -1290,7 +1297,7 @@ void main() {
         expect(result['error_code'], 'invalid_argument');
         expect(result['error'], contains('id and data.id must match'));
         final current = await stagingService.require(base);
-        expect(current.document, created['document']);
+        expect(current.document, original);
         expect(current.version, created['version']);
       }
     },
@@ -1304,7 +1311,7 @@ void main() {
       final cut = {
         'op': 'set_cut',
         'frame': 24,
-        'camera_id': created['document']['default_camera_id'],
+        'camera_id': created['default_camera_id'],
       };
       Future<Json> apply(Json command) => director('apply', {
         'staging_id': id,
@@ -1374,7 +1381,7 @@ void main() {
           {
             'op': 'upsert_move',
             'data': {
-              'camera_id': created['document']['default_camera_id'],
+              'camera_id': created['default_camera_id'],
               'kind': 'dolly_in',
               'start_frame': 0,
               'end_frame': 48,
@@ -1455,9 +1462,12 @@ void main() {
       });
       ok(replaced);
       expect(replaced['title'], 'Replacement');
-      expect(replaced['document']['motion_paths'], isEmpty);
-      expect(replaced['document']['camera_moves'], isEmpty);
-      expect(replaced['document']['objects'], whole['objects']);
+      expect(replaced, isNot(contains('document')));
+      expect(replaced['document_id'], whole['id']);
+      final replacement = await readDocument(id);
+      expect(replacement['motion_paths'], isEmpty);
+      expect(replacement['camera_moves'], isEmpty);
+      expect(replacement['objects'], whole['objects']);
       expect(replaced['version'], updated['version'] + 1);
     },
   );
@@ -1982,8 +1992,10 @@ void main() {
       final saved = await director('create', {'document': doc});
       ok(saved);
       final id = saved['id'] as String;
-      final instance = saved['document']['objects'].single['id'];
-      final tampered = cloneJson(saved['document']);
+      expect(saved, isNot(contains('document')));
+      final savedDoc = await readDocument(id);
+      final instance = savedDoc['objects'].single['id'];
+      final tampered = cloneJson(savedDoc);
       tampered['objects'].single['local_size_m'] = [1, 2, 1];
       rejected(
         await director('write', {'staging_id': id, 'document': tampered}),
@@ -2014,7 +2026,7 @@ void main() {
       );
       final unchanged = await director('read', {'staging_id': id});
       expect(unchanged['version'], saved['version']);
-      expect(unchanged['document'], saved['document']);
+      expect(unchanged['document'], savedDoc);
       expect(
         await (db.select(
           db.revisions,
@@ -2328,7 +2340,7 @@ void main() {
   test('director samples bounded frames without writes', () async {
     final created = await director('create', {'title': 'Audit'});
     final stagingId = created['id'] as String;
-    final camera = created['document']['cameras'][0];
+    final camera = (await readDocument(stagingId))['cameras'][0];
     final second = DirectorDocument.newCamera('Side', [4, 2, 0], [0, 1, 0], 35);
     ok(
       await director('apply', {
@@ -2405,7 +2417,7 @@ void main() {
       );
       final created = await director('create', {'title': 'Frames'});
       final stagingId = created['id'] as String;
-      final camera = created['document']['cameras'][0];
+      final camera = (await readDocument(stagingId))['cameras'][0];
       final before = await stagingService.require(stagingId);
       final result = await director('frames', {
         'staging_id': stagingId,
@@ -2560,7 +2572,7 @@ void main() {
       });
       ok(actorResult);
       final actorId = actorResult['id'];
-      final first = created['document']['cameras'][0] as Map;
+      final first = (await readDocument(base))['cameras'][0] as Map;
       final cameraData = Map<String, dynamic>.from(first)..remove('id');
       cameraData['name'] = 'B';
       final camera = await applyEdit(base, 'cameras', 'create', {
@@ -2634,7 +2646,13 @@ void main() {
         (await director('read', {'staging_id': base}))['document'] as Map,
       )..['title'] = 'Whole';
       ok(await director('write', {'staging_id': base, 'document': whole}));
-      ok(await director('restore', {'staging_id': base, 'version': 6}));
+      final receipt = await director('restore', {
+        'staging_id': base,
+        'version': 6,
+      });
+      ok(receipt);
+      expect(receipt, isNot(contains('document')));
+      expect(receipt['version'], 9);
       final restored = await director('read', {'staging_id': base});
       ok(restored);
       expect(restored['title'], 'Set');
@@ -2729,7 +2747,10 @@ void main() {
       final created = await director('create', {'title': 'Original Stage'});
       ok(created);
       final sourceId = created['id'] as String;
-      final sourceDoc = created['document'] as Map<String, dynamic>;
+      expect(created, isNot(contains('document')));
+      final sourceDoc = await readDocument(sourceId);
+      expect(created['document_id'], sourceDoc['id']);
+      expect(created['default_camera_id'], sourceDoc['default_camera_id']);
       final defaultCamId = sourceDoc['default_camera_id'] as String;
 
       final actorRes = await applyEdit(sourceId, 'objects', 'create', {
@@ -2809,7 +2830,10 @@ void main() {
       ok(customDup);
       final cloneId = customDup['id'] as String;
       expect(customDup['title'], 'Experiment Stage');
-      final cloneDoc = customDup['document'] as Map<String, dynamic>;
+      expect(customDup, isNot(contains('document')));
+      final cloneDoc = await readDocument(cloneId);
+      expect(customDup['document_id'], cloneDoc['id']);
+      expect(customDup['default_camera_id'], cloneDoc['default_camera_id']);
       expect(cloneDoc['id'], isNot(sourceDoc['id']));
       expect(cloneDoc['revision'], 0);
       expect(cloneDoc['default_camera_id'], isNot(defaultCamId));

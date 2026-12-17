@@ -83,15 +83,6 @@ class LocationPicker extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PanelRow(
-          key: const ValueKey('director-world:blank'),
-          title: tr(context, 'world_blank'),
-          subtitle: tr(context, 'world_blank_hint'),
-          icon: RevericIcons.terrain,
-          selected: false,
-          onTap: () => onPick('blank'),
-        ),
-        const SizedBox(height: RevericSpacing.xs),
         RevericSearchField(
           key: const ValueKey('director-location-search'),
           controller: search.controller,

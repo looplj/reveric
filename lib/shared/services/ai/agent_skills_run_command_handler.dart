@@ -52,6 +52,7 @@ class AgentSkillsRunCommandHandler {
     final action = command['action']?.toString().trim() ?? '';
     return switch (action) {
       'list' => _list(),
+      'read' => _read(command),
       'create' => _create(command),
       'update' => _update(command),
       'delete' => _delete(command),
@@ -91,6 +92,32 @@ class AgentSkillsRunCommandHandler {
         code: ToolErrorCode.internal,
       );
     }
+  }
+
+  Future<Map<String, dynamic>> _read(Map<String, dynamic> command) async {
+    final id = command['id']?.toString().trim() ?? '';
+    if (id.isEmpty) {
+      return _failure(
+        'agent-skills read requires options.id',
+        code: ToolErrorCode.invalid_argument,
+      );
+    }
+    final skill = await container
+        .read(installedAgentSkillsProvider.notifier)
+        .readPackageById(id);
+    if (skill == null) {
+      return _failure(
+        'agent skill not found: $id',
+        code: ToolErrorCode.not_found,
+      );
+    }
+    if (skill.packageReadFailed) {
+      return _failure(
+        'Failed to read installed skill package: $id',
+        code: ToolErrorCode.unavailable,
+      );
+    }
+    return {'ok': true, 'skill': _skillJson(skill, detail: true)};
   }
 
   Future<Map<String, dynamic>> _create(Map<String, dynamic> command) async {
@@ -948,20 +975,18 @@ class AgentSkillsRunCommandHandler {
     };
   }
 
-  Map<String, dynamic> _skillJson(NovelAgentSkillModel skill) {
+  Map<String, dynamic> _skillJson(
+    NovelAgentSkillModel skill, {
+    bool detail = false,
+  }) {
     return {
-      'id': skill.id,
-      'call_name': skill.name,
-      'name': skill.name,
-      'when_to_use': skill.whenToUse,
-      'description': skill.description,
-      'prompt': skill.prompt,
-      'source_kind': skill.sourceKind.dbValue,
-      'enabled': skill.enabled,
-      'sort_order': skill.sortOrder,
+      ..._skillSummaryJson(skill),
       if (skill.skillRoot != null) 'skill_root': skill.skillRoot,
-      if (skill.executionBlockedReason != null)
-        'execution_blocked_reason': skill.executionBlockedReason,
+      if (detail) ...{
+        'when_to_use': skill.whenToUse,
+        'prompt': skill.prompt,
+        'sort_order': skill.sortOrder,
+      },
     };
   }
 

@@ -5949,6 +5949,7 @@ abstract final class LocaleKeys {
   static const toolRunSearchFmt = 'tool.run_search_fmt';
   static const toolRunWebFmt = 'tool.run_web_fmt';
   static const toolRunAgentSkillsList = 'tool.run_agent_skills_list';
+  static const toolRunAgentSkillsRead = 'tool.run_agent_skills_read';
   static const toolRunAgentSkillsCreate = 'tool.run_agent_skills_create';
   static const toolRunAgentSkillsUpdate = 'tool.run_agent_skills_update';
   static const toolRunAgentSkillsDelete = 'tool.run_agent_skills_delete';
@@ -5980,6 +5981,7 @@ abstract final class LocaleKeys {
   static const toolRunAgentRulesUpdate = 'tool.run_agent_rules_update';
   static const toolRunAgentRulesDelete = 'tool.run_agent_rules_delete';
   static const toolRunSubagentsList = 'tool.run_subagents_list';
+  static const toolRunSubagentsRead = 'tool.run_subagents_read';
   static const toolRunSubagentsCreate = 'tool.run_subagents_create';
   static const toolRunSubagentsUpdate = 'tool.run_subagents_update';
   static const toolRunSubagentsDelete = 'tool.run_subagents_delete';

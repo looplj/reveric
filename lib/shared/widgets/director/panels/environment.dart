@@ -45,7 +45,7 @@ class EnvironmentPanel extends StatelessWidget {
       }
       session.attempt(
         () => session.history.execute((j) {
-          final Json target = j['world'] ??= newStudioWorld();
+          final Json target = j['world'];
           target.addAll(patch);
         }),
       );
@@ -114,7 +114,6 @@ class EnvironmentPanel extends StatelessWidget {
                 if (output) {
                   session.attempt(
                     () => session.history.execute((j) {
-                      j['world'] ??= newStudioWorld();
                       j['output']['background'] = next;
                     }),
                   );

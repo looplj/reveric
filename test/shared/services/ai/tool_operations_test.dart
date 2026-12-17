@@ -210,7 +210,14 @@ void main() {
               contains(_FailedMediaSession.diagnostic),
             );
           }
+          final entries = manager.list(owner())['entries'] as List;
+          final summary = entries.single as Map;
+          expect(summary['run_id'], runId);
+          expect(summary['status'], 'failed');
+          expect(summary, isNot(contains('result')));
+          expect(summary, isNot(contains('diagnostic')));
           final saved = await manager.wait(runId, owner());
+          expect(manager.read(runId, owner())['result'], saved['result']);
           final expectedCode = probe ? 'invalid_media' : 'encoding_failed';
           expect(saved['error_code'], expectedCode);
           expect(saved['error'], contains(_FailedMediaSession.diagnostic));

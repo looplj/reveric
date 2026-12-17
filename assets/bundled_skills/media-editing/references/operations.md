@@ -7,9 +7,11 @@
 | subcommand | 必填 options | 可选 options 与行为 |
 |---|---|---|
 | `list` | 无 | `status`、`offset=0`、`limit=50`，limit 为 1..200 |
-| `read` | `run_id` | 查询当前会话运行结果 |
+| `read` | `run_id` | 查询单次运行的完整结果与诊断日志 |
 | `wait` | `run_id` | `timeout_ms=30000`，范围 1..60000 毫秒 |
 | `cancel` | `run_id` | 请求取消，accepted 不等于已完成取消 |
+
+list 的 entries 只含任务摘要，可按 run_id、kind、target_path、status 和创建时间定位任务。需要输出或错误详情时用 read。
 
 status 可选 waiting_approval、queued、running、cancelling、completed、failed、cancelled、interrupted。offset 为非负整数。
 

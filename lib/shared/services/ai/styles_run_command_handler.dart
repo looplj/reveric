@@ -143,8 +143,6 @@ class StylesRunCommandHandler {
       'name': saved.name,
       'category': ProductionStyleCategory.custom.name,
       'source': 'custom',
-      'before': saved.before,
-      'after': saved.after,
     };
   }
 }

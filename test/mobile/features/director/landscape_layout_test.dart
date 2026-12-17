@@ -176,6 +176,11 @@ void main() {
 
     final original = session.history.document.objects;
     await tap('tab:world');
+    expect(session.history.document.world, isNull);
+    expect(byKey('world:blank'), findsOneWidget);
+    expect(byKey('world-ground'), findsNothing);
+    expect(byKey('world-hour'), findsNothing);
+    expect(byKey('world-weather'), findsNothing);
     await tap('locations-next');
     expect(byKey('world:ancient_street'), findsNothing);
     await chooseSetting('Streets & transit', 120);
@@ -185,6 +190,8 @@ void main() {
     expect(byKey('world:cafe'), findsNothing);
     await tap('world:last_bus');
     expect(session.history.document.world!['weather'], 'rain');
+    expect(byKey('world-hour'), findsOneWidget);
+    expect(byKey('world-weather'), findsOneWidget);
     expect(
       session.history.document.objects.any(
         (o) => o['geometry_key'] == 'prop.transit_city_bus.v1',

@@ -207,9 +207,7 @@ void _edit(
           };
           session.attempt(() {
             try {
-              session.history.execute(
-                (j) => change(j['world'] ??= newStudioWorld(), values),
-              );
+              session.history.execute((j) => change(j['world'], values));
               Navigator.of(context).pop();
             } on DocumentError catch (e) {
               error.value = tr(context, e.reason);

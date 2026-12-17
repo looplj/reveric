@@ -70,6 +70,7 @@ const _commands = <String, List<String>>{
   'ffmpeg': ['inspect_audio', 'visualize_audio', 'listen_audio'],
   'agent-skills': [
     'list',
+    'read',
     'create',
     'update',
     'delete',
@@ -85,7 +86,7 @@ const _commands = <String, List<String>>{
   ],
   'themes': ['list', 'read', 'create', 'update', 'apply', 'delete'],
   'agent-rules': ['list', 'read', 'create', 'update', 'delete'],
-  'subagents': ['list', 'create', 'update', 'delete'],
+  'subagents': ['list', 'read', 'create', 'update', 'delete'],
   'sessions': ['list', 'read', 'search', 'get'],
   'novel': ['add-to-library'],
   'map': ['draft'],

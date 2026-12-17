@@ -2654,6 +2654,23 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       });
     });
 
+    test('routes installed skill and subagent reads by ID', () async {
+      for (final group in ['agent-skills', 'subagents']) {
+        final result = await toolManager.executeTool(
+          name: 'Run',
+          input: {
+            'command': group,
+            'subcommand': 'read',
+            'options': {'id': 'example'},
+          },
+          callId: 'read_$group',
+        );
+        expect(result['ok'], isTrue, reason: '$result');
+      }
+      expect(agentSkillCommands.single, {'action': 'read', 'id': 'example'});
+      expect(subagentCommands.single, {'action': 'read', 'id': 'example'});
+    });
+
     test('routes agent skill Reference CRUD through Run subcommands', () async {
       final create = await toolManager.executeTool(
         name: 'Run',

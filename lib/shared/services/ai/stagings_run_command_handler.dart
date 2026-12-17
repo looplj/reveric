@@ -122,15 +122,16 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
     final service = _contentService.stagingEditService;
     final db = _contentService.database;
-    Map<String, dynamic> data(
-      VideoStagingRow row, {
-      bool includeDocument = true,
-    }) => {
-      'ok': true,
+    Map<String, dynamic> summary(VideoStagingRow row) => {
       'id': row.id,
       'title': row.title,
       'version': row.version,
-      if (includeDocument) 'document': row.document,
+    };
+    Map<String, dynamic> savedDocument(VideoStagingRow row) => {
+      'ok': true,
+      ...summary(row),
+      'document_id': row.document!['id'],
+      'default_camera_id': row.document!['default_camera_id'],
     };
     try {
       if (action == 'schema') {
@@ -173,16 +174,10 @@ extension _StagingsCommands on _AiToolManagerBase {
         final rows = await (db.select(
           db.videoStagings,
         )..where((t) => t.deletedAt.equals(notDeletedSentinel))).get();
-        return {
-          'ok': true,
-          'entries': [
-            for (final row in rows)
-              data(row, includeDocument: false)..remove('ok'),
-          ],
-        };
+        return {'ok': true, 'entries': rows.map(summary).toList()};
       }
       if (action == 'create') {
-        return data(
+        return savedDocument(
           await service.create(
             options['title'] as String? ?? 'Staging',
             document: options['document'] as Map<String, dynamic>?,
@@ -204,7 +199,7 @@ extension _StagingsCommands on _AiToolManagerBase {
           expectedVersion: expectedVersion,
         );
         return {
-          ...data(duplicated),
+          ...savedDocument(duplicated),
           'staging_id': duplicated.id,
           'source_staging_id': id,
         };
@@ -236,7 +231,7 @@ extension _StagingsCommands on _AiToolManagerBase {
           if (options.containsKey('id') || options.containsKey('frame')) {
             throw const FormatException('id and frame require a collection.');
           }
-          return data(row);
+          return {'ok': true, ...summary(row), 'document': row.document};
         }
         final collection = _productionCommandText(options, 'collection');
         if (!_stagingCollections.contains(collection)) {
@@ -387,8 +382,12 @@ extension _StagingsCommands on _AiToolManagerBase {
         commands: commands,
         commandResults: commandResults,
       );
+      if (action != 'apply') {
+        return savedDocument(saved);
+      }
       return {
-        ...data(saved, includeDocument: action != 'apply'),
+        'ok': true,
+        ...summary(saved),
         'command_results': commandResults,
         'edit_results': [
           for (final edit in edits)

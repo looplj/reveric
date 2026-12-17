@@ -32,7 +32,7 @@ editing 负责组织素材并剪辑成片，FFmpeg 负责素材加工。需要�
 
 先读取当前制作画布的剪辑节点。剧本作品用 `Read /episodes/{episode_id}/production/canvas/nodes`，画布作品用 `Read /production/canvas/nodes`。用节点的 `ref_id` 读取工程及其 revision、轨道与片段 ID。已有工程局部调整直接修改选中的时间线。
 
-`Run editing create` 会同时创建剪辑节点；剧本作品传真实 `episode_id`，画布作品省略。节点的 `ref_id` 就是 `editing_id`。同一画布有多个版本时，先确认要修改的节点；`Run editing list` 可查看整个作品中的工程。
+`Run editing create` 会同时创建剪辑节点；剧本作品传真实 `episode_id`，画布作品省略。节点的 `ref_id` 就是 `editing_id`。`create` 和 `duplicate` 都返回新工程的 `editing_id`、`revision`、`node_id` 和 `node_path`，用 `read` 获取时间线。`create` 还返回初始轨道的 `track_ids`，复制工程则沿用原轨道和片段的 ID。同一画布有多个版本时，先确认要修改的节点；`Run editing list` 可查看整个作品中的工程。
 
 ```json
 {"command":"editing","subcommand":"read","options":{"editing_id":"{editing_id}"}}
@@ -67,7 +67,7 @@ read 可选 track_id，或同时给 start_frame / end_frame 查询全局帧区�
 | `set_ratio` | `ratio`，取值与 create 相同 |
 | `rename` | `title` |
 
-每次修改前读取最新 revision，以 expected_revision 提交。apply 的 commands 一组最多 100 条、256 KiB；整组成功才提交一个 revision 和一个撤销步骤，失败不保留部分时间线修改。
+每次修改前读取最新 revision，以 expected_revision 提交。apply 的 commands 一组最多 100 条、256 KiB；整组成功才提交一个 revision 和一个撤销步骤，失败不保留部分时间线修改。成功时从 `command_results` 按命令顺序读取 `op`、`created_clip_ids`、`created_track_ids`，从顶层 `changes` 核对整组执行前后的片段区间。
 
 ```json
 {"command":"editing","subcommand":"apply","options":{"editing_id":"{editing_id}","expected_revision":0,"commands":[{"op":"rename","title":"开场剪辑"}]}}

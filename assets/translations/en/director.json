@@ -261,7 +261,7 @@
   "director.world_factory_gate_hint": "Reveal a family tie at shift change",
   "director.world_sky_altar": "Altar of the Sky Gate",
   "director.world_sky_altar_hint": "Duel among pillars and defend the portal",
-  "director.world_empty": "Start with empty terrain or an editable preset. Actors, props, cameras and animation stay in place.",
+  "director.world_empty": "No environment set",
   "director.world_ground": "Ground",
   "director.world_ground_none": "No ground",
   "director.world_ground_solid": "Solid floor",

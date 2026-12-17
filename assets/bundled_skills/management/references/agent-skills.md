@@ -27,7 +27,11 @@ Run 的 `agent-skills` 命令始终操作**应用内全局技能列表**：创�
 Run {"command":"agent-skills","subcommand":"list","options":{}}
 ```
 
-列表返回摘要：`id`、`call_name`、`name`、`description`、`source_kind`、`enabled`，以及可能的 `execution_blocked_reason`；不返回完整 `prompt` 或 `when_to_use`。更新和删除必须使用返回的 `id`，不要凭名称猜 id。
+列表、创建、更新和安装结果只含技能摘要。读取、更新和删除使用列表中的 `id`。需要核对已安装技能的触发条件或正文时，用 `read` 读取 `skill.when_to_use` 和 `skill.prompt`，停用的技能也可读取。查看安装来源中的版本用 `get`。
+
+```text
+Run {"command":"agent-skills","subcommand":"read","options":{"id":"skill_xxx"}}
+```
 
 ### 2. 判断创建还是更新
 

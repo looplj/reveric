@@ -1019,6 +1019,9 @@ void main() {
       final id = created['id'] as String;
       final ui = sessions.get(service, id);
       await ui.ensureLoaded();
+      expect(created, isNot(contains('document')));
+      expect(created['track_ids'], ui.document!.tracks.map((t) => t.id));
+      expect(created['total_frames'], 0);
       final result = await run('apply', {
         'editing_id': id,
         'expected_revision': 0,
@@ -1038,7 +1041,25 @@ void main() {
       expect(result['revision'], 1);
       expect(ui.title, 'Edited');
       expect(ui.document!.clips, hasLength(2));
-      expect(result['results'], hasLength(4));
+      expect(result, isNot(contains('results')));
+      final commands = (result['command_results'] as List).cast<Map>();
+      expect(commands.map((c) => c['op']), [
+        'add_text',
+        'split_clip',
+        'rename',
+        'set_ratio',
+      ]);
+      expect(commands.first['created_clip_ids'], ['caption']);
+      expect(commands[1]['created_clip_ids'], hasLength(1));
+      expect(commands, everyElement(isNot(contains('changes'))));
+      final changes = (result['changes'] as List).cast<Map>();
+      expect(changes, hasLength(2));
+      expect(
+        changes.singleWhere(
+          (c) => c['clip_id'] == 'caption',
+        )['after']['duration_frames'],
+        24,
+      );
       final filtered = await run('read', {
         'editing_id': id,
         'start_frame': 24,
@@ -1374,10 +1395,11 @@ void main() {
           {'op': 'extract_audio', 'clip_id': 'm2'},
         ],
       });
-      final result = (applied['results'] as List).single as Map;
+      final result = (applied['command_results'] as List).single as Map;
       expect(result['created_clip_ids'], hasLength(1));
       expect(result['created_track_ids'], hasLength(1));
-      expect(result['changes'], hasLength(2));
+      expect(result, isNot(contains('changes')));
+      expect(applied['changes'], hasLength(2));
       await expectLater(
         run('apply', {
           'editing_id': 'detach',
@@ -1684,6 +1706,8 @@ void main() {
       expect(defaultCopy['title'], 'Master Cut Copy');
       expect(defaultCopy['ratio'], '16:9');
       expect(defaultCopy['revision'], 0);
+      expect(defaultCopy, isNot(contains('document')));
+      expect(defaultCopy['node_id'], isNot(created['node_id']));
 
       final customCopy = await run('duplicate', {
         'editing_id': sourceId,
@@ -1729,7 +1753,8 @@ void main() {
     'update_clip speed retimes before fades and reports the new range',
     () async {
       final engine = EditingAgentCommands((_) async => videoSource);
-      final result = await engine.apply(fixture(), 'A', [
+      final before = fixture();
+      final result = await engine.apply(before, 'A', [
         {
           'op': 'update_clip',
           'clip_id': 'm2',
@@ -1743,9 +1768,10 @@ void main() {
       ]);
       final m2 = result.document.clips.singleWhere((c) => c.id == 'm2');
       expect((m2.media!.speed, m2.media!.fadeOutFrames), (2.0, 30));
-      final change = (result.result.single['changes'] as List).singleWhere(
-        (c) => c['clip_id'] == 'm2',
-      );
+      final change = EditingAgentCommands.changes(
+        before,
+        result.document,
+      ).singleWhere((c) => c['clip_id'] == 'm2');
       expect(change['after']['speed'], 2.0);
       expect(change['after']['duration_frames'], 60);
       for (final command in [

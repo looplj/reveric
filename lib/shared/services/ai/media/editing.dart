@@ -167,7 +167,10 @@ class EditingToolHost {
         'node_id': node.id,
         'node_path': productionNodePath(episodeId, node.id),
         'revision': (await canvas.db.editingDao.get(id))!.revision,
-        'document': doc.toJson(),
+        'fps': editingFps,
+        'ratio': doc.ratio,
+        'total_frames': doc.totalFrames,
+        'track_ids': [for (final track in doc.tracks) track.id],
       };
     }
     if (!{
@@ -331,7 +334,6 @@ class EditingToolHost {
           'fps': editingFps,
           'ratio': copyDoc.ratio,
           'total_frames': copyDoc.totalFrames,
-          'document': copyDoc.toJson(),
         };
       }
       final expected = number(options, 'expected_revision');
@@ -381,7 +383,7 @@ class EditingToolHost {
         });
         return {
           ...summary(),
-          'results': results,
+          'command_results': results,
           'changes': EditingAgentCommands.changes(before, session.document!),
         };
       }

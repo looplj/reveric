@@ -7,12 +7,15 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 // 遵循的 Rules: .agents/rules/hooks.md
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../components/reveric_button.dart';
 import '../../../components/reveric_checkbox.dart';
+import '../../../components/reveric_placeholder.dart';
 import '../../../components/reveric_select.dart';
 import '../../../components/reveric_segmented_control.dart';
 import '../../../services/director/locations.dart';
@@ -64,12 +67,13 @@ class DirectorWorldPanel extends HookWidget {
     final enabled = !session.readOnly && !session.hasPendingInput;
 
     void edit(void Function(Json) change) {
+      if (session.history.document != document) {
+        return;
+      }
       session.attempt(() => session.history.execute(change));
     }
 
-    final settings = world ?? newStudioWorld();
-    void set(String key, Object value) =>
-        edit((j) => (j['world'] ??= newStudioWorld())[key] = value);
+    void set(String key, Object value) => edit((j) => j['world'][key] = value);
     void start(String kind, {double? spacing, String? redraw}) {
       session.startBrush(kind, spacing: spacing, redraw: redraw);
       if (session.brush != null && inSheet) {
@@ -115,9 +119,7 @@ class DirectorWorldPanel extends HookWidget {
         clearLocation(j);
         if (preset == null) {
           j.remove('world');
-        } else if (preset == 'blank') {
-          j['world'] ??= newWorld();
-        } else {
+        } else if (preset != 'blank') {
           loadLocation(j, preset, chinese: chinese);
         }
       });
@@ -181,22 +183,37 @@ class DirectorWorldPanel extends HookWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  PanelTitle(tr(context, 'world_templates')),
-                  LocationPicker(onPick: replace),
-                  if (world == null) ...[
-                    const SizedBox(height: RevericSpacing.sm),
-                    Container(
-                      padding: const EdgeInsets.all(RevericSpacing.sm),
-                      decoration: BoxDecoration(
-                        color: colors.surface,
-                        border: Border.all(color: colors.borderSubtle),
-                        borderRadius: BorderRadius.circular(
-                          RevericRadius.medium,
-                        ),
+                  if (world == null)
+                    RevericPlaceholder.empty(
+                      compact: true,
+                      icon: RevericIcons.terrain,
+                      title: tr(context, 'world_empty'),
+                      description: tr(context, 'world_blank_hint'),
+                      action: RevericButton.secondary(
+                        key: const ValueKey('director-world:blank'),
+                        label: tr(context, 'new'),
+                        onPressed: enabled
+                            ? () => edit((j) => j['world'] = newWorld())
+                            : null,
                       ),
-                      child: Text(tr(context, 'world_empty'), style: help),
                     ),
-                  ] else ...[
+                  PanelTitle(tr(context, 'world_templates')),
+                  if (world != null) ...[
+                    PanelRow(
+                      key: const ValueKey('director-world:blank'),
+                      title: tr(context, 'world_blank'),
+                      subtitle: tr(context, 'world_blank_hint'),
+                      icon: RevericIcons.terrain,
+                      selected: false,
+                      onTap: enabled ? () => replace('blank') : null,
+                    ),
+                    const SizedBox(height: RevericSpacing.xs),
+                  ],
+                  LocationPicker(
+                    key: const ValueKey('director-locations'),
+                    onPick: replace,
+                  ),
+                  if (world != null) ...[
                     const SizedBox(height: RevericSpacing.sm),
                     TwoColumnGrid(
                       children: [
@@ -231,13 +248,11 @@ class DirectorWorldPanel extends HookWidget {
                             )
                           : null,
                     ),
-                  ],
-                  PanelTitle(
-                    tr(context, 'world_environment'),
-                    top: RevericSpacing.lg,
-                  ),
-                  EnvironmentPanel(session: session, settings: settings),
-                  if (world != null)
+                    PanelTitle(
+                      tr(context, 'world_environment'),
+                      top: RevericSpacing.lg,
+                    ),
+                    EnvironmentPanel(session: session, settings: world),
                     MergeSemantics(
                       child: Row(
                         children: [
@@ -255,33 +270,32 @@ class DirectorWorldPanel extends HookWidget {
                         ],
                       ),
                     ),
-                  const SizedBox(height: RevericSpacing.sm),
-                  _TimeSlider(
-                    hour: (settings['hour'] as num).toDouble(),
-                    onCommit: enabled ? (v) => set('hour', v) : null,
-                  ),
-                  const SizedBox(height: RevericSpacing.sm),
-                  RevericSelect<String>(
-                    key: const ValueKey('director-world-weather'),
-                    label: tr(context, 'world_weather'),
-                    value: settings['weather'],
-                    enabled: enabled,
-                    height: RevericSizes.fieldHeightSm,
-                    items: [
-                      for (final weather in worldWeather)
-                        RevericSelectItem(
-                          value: weather,
-                          label: tr(context, 'world_$weather'),
-                          icon: switch (weather) {
-                            'overcast' => RevericIcons.cloud,
-                            'rain' => RevericIcons.water_drop_outlined,
-                            _ => RevericIcons.light_mode_outlined,
-                          },
-                        ),
-                    ],
-                    onChanged: (v) => set('weather', v),
-                  ),
-                  if (world != null) ...[
+                    const SizedBox(height: RevericSpacing.sm),
+                    _TimeSlider(
+                      hour: (world['hour'] as num).toDouble(),
+                      onCommit: enabled ? (v) => set('hour', v) : null,
+                    ),
+                    const SizedBox(height: RevericSpacing.sm),
+                    RevericSelect<String>(
+                      key: const ValueKey('director-world-weather'),
+                      label: tr(context, 'world_weather'),
+                      value: world['weather'],
+                      enabled: enabled,
+                      height: RevericSizes.fieldHeightSm,
+                      items: [
+                        for (final weather in worldWeather)
+                          RevericSelectItem(
+                            value: weather,
+                            label: tr(context, 'world_$weather'),
+                            icon: switch (weather) {
+                              'overcast' => RevericIcons.cloud,
+                              'rain' => RevericIcons.water_drop_outlined,
+                              _ => RevericIcons.light_mode_outlined,
+                            },
+                          ),
+                      ],
+                      onChanged: (v) => set('weather', v),
+                    ),
                     const SizedBox(height: RevericSpacing.lg),
                     RevericButton.danger(
                       key: const ValueKey('director-world-clear'),

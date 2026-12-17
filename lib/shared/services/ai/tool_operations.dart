@@ -85,8 +85,20 @@ class ToolOperationRecord {
   Map<String, dynamic>? progress, result;
   String? diagnostic;
   bool get terminal => toolOperationTerminal(status);
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> _summary() => {
     'run_id': runId,
+    'kind': kind,
+    'target_path': targetPath,
+    'target_label': ?targetLabel,
+    'background': background,
+    'status': status.name,
+    'created_at': createdAt.millisecondsSinceEpoch,
+    'task_id': ?taskId,
+    'progress': ?progress,
+  };
+
+  Map<String, dynamic> toJson() => {
+    ..._summary(),
     'owner_session_id': ownerSessionId,
     'source_session_id': sourceSessionId,
     'source_turn_id': sourceTurnId,
@@ -95,15 +107,7 @@ class ToolOperationRecord {
     'display_call_id': ?displayCallId,
     'episode_id': ?episodeId,
     'capability': ?capability,
-    'target_label': ?targetLabel,
     'work_id': workId,
-    'kind': kind,
-    'target_path': targetPath,
-    'background': background,
-    'status': status.name,
-    'created_at': createdAt.millisecondsSinceEpoch,
-    'task_id': ?taskId,
-    'progress': ?progress,
     'result': ?result,
     'diagnostic': ?diagnostic,
     if (approvalRequested) 'approval_requested': true,
@@ -685,7 +689,7 @@ class ToolOperationManager {
     final more = offset + page.length < records.length;
     return {
       'ok': true,
-      'entries': page.map((r) => r.toJson()).toList(),
+      'entries': page.map((r) => r._summary()).toList(),
       'has_more': more,
       'next_offset': more ? offset + page.length : null,
     };

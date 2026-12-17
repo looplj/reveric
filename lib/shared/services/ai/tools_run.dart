@@ -453,6 +453,7 @@ mixin _AiToolManagerRunMixin
     'agent-skills': _RunCommandDefinition(
       codemode: const {
         'list': _RunCodemodeAccess.read(),
+        'read': _RunCodemodeAccess.read(),
         'search': _RunCodemodeAccess.read(),
         'get': _RunCodemodeAccess.read(),
         'reference-list': _RunCodemodeAccess.read(),
@@ -484,6 +485,7 @@ mixin _AiToolManagerRunMixin
     'subagents': _RunCommandDefinition(
       codemode: const {
         'list': _RunCodemodeAccess.read(),
+        'read': _RunCodemodeAccess.read(),
         'create': _RunCodemodeAccess.write(),
         'update': _RunCodemodeAccess.write(),
         'delete': _RunCodemodeAccess.write(),
@@ -1697,6 +1699,7 @@ mixin _AiToolManagerRunMixin
 
     if (!const {
       'list',
+      'read',
       'create',
       'update',
       'delete',
@@ -1782,7 +1785,13 @@ mixin _AiToolManagerRunMixin
         errorCode: ToolErrorCode.unavailable.name,
       );
     }
-    if (!const {'list', 'create', 'update', 'delete'}.contains(subcommand)) {
+    if (!const {
+      'list',
+      'read',
+      'create',
+      'update',
+      'delete',
+    }.contains(subcommand)) {
       throw _RunCommandException(
         _unknownSubagentsSubcommandText(subcommand),
         exitCode: 127,
@@ -2663,7 +2672,7 @@ String _usageForAgentSkills(String subcommand) {
     'reference-delete' =>
       'Usage: command=agent-skills subcommand=reference-delete options={name, path}',
     _ =>
-      'Usage: command=agent-skills subcommand=list|create|update|delete|reference-list|reference-get|reference-create|reference-update|reference-move|reference-delete|search|get|install',
+      'Usage: command=agent-skills subcommand=list|read|create|update|delete|reference-list|reference-get|reference-create|reference-update|reference-move|reference-delete|search|get|install',
   };
 }
 

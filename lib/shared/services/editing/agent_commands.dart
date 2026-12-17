@@ -468,7 +468,6 @@ class EditingAgentCommands {
             .where((t) => !before.tracks.any((b) => b.id == t.id))
             .map((t) => t.id)
             .toList(),
-        'changes': changes(before, doc),
       });
     }
     return (document: doc, title: title, result: results);

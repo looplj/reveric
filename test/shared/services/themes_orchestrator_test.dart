@@ -71,8 +71,19 @@ void main() {
       });
       expect(updated['ok'], isTrue, reason: '$updated');
       expect(updated['revision'], 2);
-      expect(updated['lightOverrides'], isEmpty);
-      expect(updated['darkOverrides'], created['darkOverrides']);
+      final entries = (await run('list'))['entries'] as List;
+      final listed = entries.singleWhere((entry) => entry['id'] == id);
+      for (final summary in [created, updated, listed]) {
+        expect(summary, isNot(contains('lightOverrides')));
+        expect(summary, isNot(contains('darkOverrides')));
+      }
+      expect(listed['revision'], updated['revision']);
+      final read = await run('read', {'id': id});
+      expect(read['lightOverrides'], isEmpty);
+      expect(read['darkOverrides'], {
+        'accent': '#A4CBA6',
+        'onAccent': '#172118',
+      });
       final stale = await run('update', {
         'id': id,
         'revision': 1,

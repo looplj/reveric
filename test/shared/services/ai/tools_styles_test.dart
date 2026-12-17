@@ -161,6 +161,12 @@ void main() {
     expect(duplicate['name'], '同名风格 (2)');
     final updated = await run('update', {'style_id': id, 'after': '无卡通'});
     expect(updated['ok'], isTrue, reason: '$updated');
+    for (final result in [created, updated]) {
+      expect(result['id'], id);
+      expect(result['name'], '同名风格');
+      expect(result, isNot(contains('before')));
+      expect(result, isNot(contains('after')));
+    }
     expect(
       await run('read', {'style_id': id}),
       allOf(

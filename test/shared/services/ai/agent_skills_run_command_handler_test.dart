@@ -318,6 +318,7 @@ void main() {
       final installed = await handler.run(command);
       expect(installed['ok'], isTrue, reason: '$installed');
       expect((installed['skill'] as Map)['call_name'], name);
+      expect(installed['skill'], isNot(contains('prompt')));
       final notifier = container.read(installedAgentSkillsProvider.notifier);
       final loaded = await notifier.readPackageByName(name, forExecution: true);
       expect(loaded?.prompt, contains('Use the sample text.'));
@@ -496,27 +497,46 @@ void main() {
     expect(after.prompt, '被 AI 改写的指令');
   });
 
-  test('AI 改写本地技能不产生脱离来源说明', () async {
-    final container = await _buildContainer(overrides: const []);
-    addTearDown(container.dispose);
-    final handler = AgentSkillsRunCommandHandler(container: container);
+  test(
+    'local mutations return summaries and read loads disabled skill details',
+    () async {
+      final container = await _buildContainer(overrides: const []);
+      addTearDown(container.dispose);
+      final handler = AgentSkillsRunCommandHandler(container: container);
 
-    final created = await handler.run({
-      'action': 'create',
-      'name': '本地技能',
-      'prompt': '本地指令',
-    });
-    final skillId = (created['skill']! as Map<String, dynamic>)['id'] as String;
+      final created = await handler.run({
+        'action': 'create',
+        'name': '本地技能',
+        'when-to-use': '撰写大纲时',
+        'prompt': '本地指令',
+      });
+      expect(created['skill'], isNot(contains('prompt')));
+      expect(created['skill'], isNot(contains('when_to_use')));
+      final skillId =
+          (created['skill']! as Map<String, dynamic>)['id'] as String;
 
-    final updated = await handler.run({
-      'action': 'update',
-      'id': skillId,
-      'prompt': '改过的指令',
-    });
+      final updated = await handler.run({
+        'action': 'update',
+        'id': skillId,
+        'prompt': '改过的指令',
+        'enabled': false,
+      });
 
-    expect(updated['ok'], isTrue);
-    expect(updated.containsKey('converted_to_local'), isFalse);
-  });
+      expect(updated['ok'], isTrue);
+      expect(updated.containsKey('converted_to_local'), isFalse);
+      expect(updated['skill'], isNot(contains('prompt')));
+      expect(updated['skill'], isNot(contains('when_to_use')));
+      final read = await handler.run({'action': 'read', 'id': skillId});
+      expect(read['skill'], containsPair('id', skillId));
+      expect(read['skill'], containsPair('prompt', '改过的指令'));
+      expect(read['skill'], containsPair('when_to_use', '撰写大纲时'));
+      expect(read['skill'], containsPair('enabled', false));
+      final unknown = await handler.run({'action': 'read', 'id': 'unknown'});
+      expect(unknown['error_code'], 'not_found');
+      final missing = await handler.run({'action': 'read'});
+      expect(missing['error_code'], 'invalid_argument');
+    },
+  );
 
   test('AI 改写官方技能的附件同样会脱离来源', () async {
     final container = await _buildContainer(overrides: const []);

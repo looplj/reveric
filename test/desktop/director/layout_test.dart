@@ -592,11 +592,14 @@ void main() {
     await tester.tap(find.text('Apply').last);
     await tester.pumpAndSettle();
     expect(session.history.document.world, isNull);
+    expect(byKey('world-hour'), findsNothing);
+    expect(byKey('world-weather'), findsNothing);
     expect(session.history.document.objects, original.objects);
     expect(session.history.document.cameras, original.cameras);
     expect(session.history.document.tracks, original.tracks);
     await tap('undo');
     expect(session.history.document.world, temple);
+    expect(byKey('world-hour'), findsOneWidget);
     await tap('tab:props');
     final field = find.descendant(
       of: byKey('prop-search'),
@@ -668,11 +671,24 @@ void main() {
       }
 
       List items() => session.history.document.world!['items'];
+      final blank = session.history.document;
       await tap('tab:world');
+      expect(session.history.document, same(blank));
+      expect(session.history.undoCount, 0);
+      expect(blank.world, isNull);
+      for (final field in ['ground', 'background', 'hour', 'weather']) {
+        expect(key('world-$field'), findsNothing);
+      }
       await tap('world:blank');
-      expect(items(), isEmpty);
+      expect(session.history.document.world, newWorld());
+      expect(session.history.undoCount, 1);
+      await tap('undo');
+      expect(session.history.document.world, isNull);
+      expect(key('world-hour'), findsNothing);
+      await tap('redo');
       await tap('world-hour');
       final custom = session.history.document.world!;
+      expect(custom, {...newWorld(), 'hour': 12.0});
       await tap('world:night_market');
       await tap('@Cancel');
       expect(session.history.document.world, custom);

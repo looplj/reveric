@@ -53,6 +53,8 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 从当前工作区上下文的 `staging_id` 或制作画布导演节点的 `ref_id` 定位导演台，用 `Run stagings read` 读取 `version` 和完整 `document`。读取、编辑、恢复、采样、预览或删除已有导演台时，包括重试，都必须携带真实 `staging_id`。`schema`、`list` 不接受参数，使用空 `options`；`create` 新建独立文档，不传 `staging_id`。省略 `document` 时从空白工程开始，选景另用 `load_location`。
 
+`create`、`duplicate`、`write`、`restore` 成功时返回 `id/title/version`、文档内部 ID `document_id` 和默认机位 ID `default_camera_id`。后续调用把 `id` 填入 `staging_id`。复制后用 `read` 查询所需集合的新 ID，完整文档也通过 `read` 获取。
+
 `read` 可按 `collection` 读取对象、机位、属性轨、路径、运镜或切镜，再按 `id` 读取单项；读取某个属性键时传轨道 `id` 和 `frame`。身份来自实际返回值，不能用人物目录 ID 代替场内人物实例 ID。
 
 ## 布景和环境
@@ -69,7 +71,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 坐标为米，`world.items` 用地面 `[x,z]`，道具、演员和机位用 `[x,y,z]`。场景结构见 `schema.document.properties.world`，几何预算和分类见 `schema.world_layout`。
 
-- `set_world` 的 `world` 可只传需要改动的 `hour`、`weather`、`seed`、`crowd` 或 `terrain`（地面边长 `size`、山地强度 `relief`）。显式传 `items` 会替换全部地面物件和路线，仅在明确要移除 `world` 时传 `world:null`，它不会移除 `objects` 中的道具。
+- `set_world` 的 `world` 可只传需要改动的 `hour`、`weather`、`seed`、`crowd` 或 `terrain`（地面边长 `size`、山地强度 `relief`）。尚无环境时，传入对象会按界面新建空白场地的默认值补齐未指定的设置，包括自然地形、天空、自然采光、自动雾、15:00 和晴天。显式传 `items` 会替换全部地面物件和路线，仅在明确要移除 `world` 时传 `world:null`，它不会移除 `objects` 中的道具。
 - 地面、背景、采光和雾可分别设置。已有自搭地板或悬空场景可用 `{"op":"set_world","world":{"ground":"none","background":"solid","sunlight":false,"fog":"none","weather":"clear"}}`。地面也可用 `solid`（`ground_color` 和 `terrain.size`）或 `terrain`。纯色背景取 `output.background`，渐变用 `gradient` 和 `gradient_top/gradient_bottom`，自然天空用 `sky`。图片用 `image` 和本机导入的 `background_image` 摘要，不能填路径或凭空生成摘要。换设备需重新选择原图。
 - `sunlight:false` 使手动灯光独立于时刻和天气。雾可选 `auto` 或 `custom`（`fog_color` 和 `fog_density`）。主光颜色 `lighting.key_color`、方向与强度、环境强度用文档内部 ID 作 `target_id`。道具 `emissive_strength` 使用道具颜色，只改变自身亮度，照亮周边需加局部灯。
 - `set_lights` 整组替换 `lights`，改前保留仍需使用的灯。最多 16 盏，空数组清空。可同传 `key_shadows` 控制主光阴影。点光示例 `{"kind":"point","position":[0,3,1],"color":"#FF8040","intensity":20,"range":8}`，射程 0 表示无限。聚光改用 `kind:"spot"` 并提供 `direction` 和半锥角 `angle`（1–89 度）。

@@ -56,7 +56,7 @@ Json newWorld() => {
   'items': <Json>[],
 };
 
-/// 无布景工程的输出外观，首次单独调整环境时保留其余设置。
+/// 显式模拟无布景工程的棚拍输出外观。
 Json newStudioWorld() => newWorld()
   ..['background'] = 'solid'
   ..['ground'] = 'solid'

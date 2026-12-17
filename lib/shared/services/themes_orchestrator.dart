@@ -56,7 +56,7 @@ class ThemesOrchestrator {
               'entries': [
                 for (final name in builtinThemePalettes.keys)
                   {'id': 'builtin:$name', 'name': name, 'builtin': true},
-                for (final row in rows) _json(row),
+                for (final row in rows) _summary(row),
               ],
             };
           case 'read':
@@ -77,7 +77,9 @@ class ThemesOrchestrator {
             final row = await readCustomTheme(db, id);
             return {
               'ok': true,
-              ..._json(row),
+              ..._summary(row),
+              'lightOverrides': row.lightOverrides,
+              'darkOverrides': row.darkOverrides,
               'applied': selected == id,
               ..._palette(row.baseTheme, row.lightOverrides, row.darkOverrides),
             };
@@ -108,7 +110,7 @@ class ThemesOrchestrator {
                 );
             return {
               'ok': true,
-              ..._json(await readCustomTheme(db, id)),
+              ..._summary(await readCustomTheme(db, id)),
               'applied': false,
             };
           case 'update':
@@ -155,7 +157,7 @@ class ThemesOrchestrator {
             );
             return {
               'ok': true,
-              ..._json(await readCustomTheme(db, row.id)),
+              ..._summary(await readCustomTheme(db, row.id)),
               'applied': selected == row.id,
             };
           case 'apply':
@@ -357,13 +359,11 @@ class ThemesOrchestrator {
     validateThemeContrast(base, Brightness.dark, dark);
   }
 
-  Map<String, dynamic> _json(CustomTheme row) => {
+  Map<String, dynamic> _summary(CustomTheme row) => {
     'id': row.id,
     'name': row.name,
     'builtin': false,
     'baseTheme': row.baseTheme,
-    'lightOverrides': row.lightOverrides,
-    'darkOverrides': row.darkOverrides,
     'revision': row.revision,
   };
 

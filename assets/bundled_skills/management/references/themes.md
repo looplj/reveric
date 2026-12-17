@@ -13,7 +13,7 @@ Run {"command":"themes","subcommand":"list","options":{}}
 Run {"command":"themes","subcommand":"read","options":{"id":"builtin:reveric"}}
 ```
 
-list 返回 entries、activeId、themeMode。read 返回主题信息、最终 lightColors / darkColors、editableColors；自定义主题还返回 baseTheme、lightOverrides、darkOverrides、revision。
+list 返回 entries、activeId、themeMode。自定义主题的列表项和 create、update 结果均包含 id、name、baseTheme 和 revision。用 read 查看最终 lightColors / darkColors、editableColors 及自定义主题的 lightOverrides、darkOverrides。
 
 ## 创建
 

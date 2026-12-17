@@ -19,6 +19,20 @@ double distance3(List a, List b) => math.sqrt(
 );
 
 void main() {
+  test('first set_world uses the same defaults as creating an environment', () {
+    final h = CommandHistory(DirectorDocument.blank('Environment'));
+    addTearDown(h.dispose);
+    applyDirectorCommands(h, [
+      {
+        'op': 'set_world',
+        'world': {'hour': 12.0},
+      },
+    ]);
+    expect(h.document.world, {...newWorld(), 'hour': 12.0});
+    h.undo();
+    expect(h.document.world, isNull);
+  });
+
   test('independent environment changes preserve scenery and custom values', () {
     final h = CommandHistory(DirectorDocument.blank('Studio'));
     addTearDown(h.dispose);

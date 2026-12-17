@@ -22,7 +22,11 @@
 Run {"command":"subagents","subcommand":"list","options":{}}
 ```
 
-返回的每项都带有 `id`；更新和删除必须使用该 `id`，不要按名称或 slug 猜测。
+列表中的每项都带有 `id`，更新和删除使用该 `id`。列表、创建和更新结果只含摘要。需要核对完整配置或修改原有指令时，用 `read` 读取目标智能体的 `subagent.prompt` 和模型设置。
+
+```text
+Run {"command":"subagents","subcommand":"read","options":{"id":"subagent_xxx"}}
+```
 
 ### 2. 判断创建还是更新
 

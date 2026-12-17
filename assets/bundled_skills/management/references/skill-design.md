@@ -58,7 +58,7 @@ Run {"command":"agent-skills","subcommand":"create","options":{"name":"<名称>"
 
 修改既有 Skill 时：
 
-- prompt、名称、触发条件等字段沿用 `agent-skills update`，先用 `list` 返回的 `id`。
+- 从 `list` 取目标 `id`。改写既有指令或触发条件前，用 `agent-skills read` 和 `options.id` 查看 `skill.prompt` 和 `skill.when_to_use`。用 `agent-skills update` 提交修改的字段。
 - Reference 用 `reference-list`、`reference-get`、`reference-create`、`reference-update`、`reference-move`、`reference-delete`，统一以全局唯一 `name` 定位 Skill。
 - 删除 Reference、移动路径或覆盖内容前必须 AskUser 确认。
 
