@@ -302,28 +302,46 @@ class MobileEntryEditorView extends HookWidget {
     useEffect(() {
       var active = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!active || hasComposingText()) {
+        if (!active) {
           return;
         }
-        final next = saver.acceptExternal((
-          title: initialTitle.trim(),
-          content: initialContent,
-          category: initialCategory,
-        ));
-        syncing.value = true;
-        try {
-          if (titleController.text.trim() != next.title) {
-            titleController.text = next.title;
-          }
-          if (contentController.text != next.content) {
-            contentController.text = next.content;
-          }
-          if (categoryController.text != next.category) {
-            categoryController.text = next.category;
-          }
-        } finally {
-          syncing.value = false;
+        // 每个字段独立同步。组词结束后再合并该字段，让本地上屏的草稿优先。
+        void syncField(
+          TextEditingController controller,
+          String Function() merge,
+        ) {
+          runAfterComposing(controller, () {
+            if (!active) {
+              return;
+            }
+            final next = merge();
+            final current = controller == titleController
+                ? controller.text.trim()
+                : controller.text;
+            if (current == next) {
+              return;
+            }
+            syncing.value = true;
+            try {
+              controller.text = next;
+            } finally {
+              syncing.value = false;
+            }
+          });
         }
+
+        syncField(
+          titleController,
+          () => saver.acceptExternal(title: initialTitle.trim()).title,
+        );
+        syncField(
+          contentController,
+          () => saver.acceptExternal(content: initialContent).content,
+        );
+        syncField(
+          categoryController,
+          () => saver.acceptExternal(category: initialCategory).category,
+        );
       });
       return () => active = false;
     }, [saver, initialTitle, initialContent, initialCategory]);

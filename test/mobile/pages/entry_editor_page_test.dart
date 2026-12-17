@@ -177,11 +177,11 @@ void main() {
     saver.update((title: '原名', content: '写入中', category: '原分类'));
     final flush = saver.flush();
     saver.update((title: '原名', content: '新草稿', category: '原分类'));
-    final merged = saver.acceptExternal((
+    final merged = saver.acceptExternal(
       title: '外部重命名',
       content: '原文',
       category: '新分类',
-    ));
+    );
     expect(merged, (title: '外部重命名', content: '新草稿', category: '新分类'));
     first.complete();
     expect(await flush, isTrue);
@@ -231,6 +231,85 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },
+  );
+
+  testWidgets(
+    'IME keeps focus and merges other fields before saving or cancelling',
+    (tester) async {
+      final rows = ValueNotifier((title: '原名', content: '原文', category: '原分类'));
+      addTearDown(rows.dispose);
+      final saves = <(EntryEditorValues, EntryEditorValues)>[];
+      await tester.pumpWidget(
+        _wrapEditor(
+          ValueListenableBuilder(
+            valueListenable: rows,
+            builder: (context, row, _) => MobileEntryEditorView(
+              sectionLabel: '素材',
+              initialTitle: row.title,
+              initialContent: row.content,
+              initialCategory: row.category,
+              titleHint: '标题',
+              contentHint: '正文',
+              categoryHint: '分类',
+              onSave: (previous, draft) async => saves.add((previous, draft)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField).first;
+      await tester.showKeyboard(field);
+      final title = tester.widget<TextField>(field).controller!;
+      const composing = TextEditingValue(
+        text: 'ni',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      title.value = composing;
+      rows.value = (title: '外部标题', content: '外部正文', category: '外部分类');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(title.value, composing);
+      expect(
+        FocusManager.instance.primaryFocus,
+        tester.widget<EditableText>(find.byType(EditableText).first).focusNode,
+      );
+      expect(find.text('外部分类'), findsOneWidget);
+      expect(
+        tester
+            .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+            .controller
+            .text,
+        '外部正文',
+      );
+      expect(saves, isEmpty);
+
+      // 取消组词还原原文时，接纳暂缓的外部改名，不能把旧标题写回。
+      title.text = '原名';
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(title.text, '外部标题');
+      expect(saves, isEmpty);
+
+      title.value = composing;
+      rows.value = (title: '外部标题', content: '新正文', category: '新分类');
+      await tester.pump();
+      title.value = const TextEditingValue(
+        text: '你',
+        selection: TextSelection.collapsed(offset: 1),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(saves, [
+        (rows.value, (title: '你', content: '新正文', category: '新分类')),
+      ]);
+      expect(
+        FocusManager.instance.primaryFocus,
+        tester.widget<EditableText>(find.byType(EditableText).first).focusNode,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
   );
 
   testWidgets('scrolls instead of overflowing on compact heights', (

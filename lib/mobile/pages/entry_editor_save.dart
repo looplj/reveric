@@ -34,7 +34,11 @@ class EntryEditorSaveController extends ChangeNotifier {
   bool get isSaving => _pending != null;
 
   /// 接受其他入口更新的未编辑字段，保留尚未提交的输入及其原始基线。
-  EntryEditorValues acceptExternal(EntryEditorValues next) {
+  EntryEditorValues acceptExternal({
+    String? title,
+    String? content,
+    String? category,
+  }) {
     if (_disposed) {
       return _draft;
     }
@@ -49,9 +53,9 @@ class EntryEditorSaveController extends ChangeNotifier {
         _draft.category != _saved.category ||
         (writing != null && writing.category != _saved.category);
     EntryEditorValues merge(EntryEditorValues values) => (
-      title: titleChanged ? values.title : next.title,
-      content: contentChanged ? values.content : next.content,
-      category: categoryChanged ? values.category : next.category,
+      title: titleChanged ? values.title : title ?? values.title,
+      content: contentChanged ? values.content : content ?? values.content,
+      category: categoryChanged ? values.category : category ?? values.category,
     );
     _saved = merge(_saved);
     _draft = merge(_draft);
