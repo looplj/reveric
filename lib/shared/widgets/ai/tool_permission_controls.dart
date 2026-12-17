@@ -64,6 +64,7 @@ class ToolPermissionSelector<T> extends StatelessWidget {
     required this.onChanged,
     this.label,
     this.compact = false,
+    this.alignEnd = false,
     this.menuWidth,
   });
   final T value;
@@ -73,6 +74,7 @@ class ToolPermissionSelector<T> extends StatelessWidget {
 
   /// Borderless inline trigger for cards and table cells.
   final bool compact;
+  final bool alignEnd;
   final double? menuWidth;
   @override
   Widget build(BuildContext context) {
@@ -85,6 +87,7 @@ class ToolPermissionSelector<T> extends StatelessWidget {
         items: items,
         label: label,
         compact: compact,
+        alignEnd: alignEnd,
         menuWidth: menuWidth,
         height: compact
             ? RevericSizes.buttonHeightSm
@@ -98,33 +101,41 @@ class ToolPermissionSelector<T> extends StatelessWidget {
     final buttonLabel = label == null
         ? selected.label
         : '$label: ${selected.label}';
-    return (compact ? RevericButton.text : RevericButton.secondary)(
-      label: buttonLabel,
-      onPressed: onChanged == null
-          ? null
-          : () async {
-              final chosen = await showMobileSheet<T>(
-                context: context,
-                showDragHandle: true,
-                builder: (sheetContext) => SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final item in items)
-                        ListTile(
-                          title: Text(item.label, style: textStyle),
-                          selected: item.value == value,
-                          onTap: () =>
-                              Navigator.of(sheetContext).pop(item.value),
-                        ),
-                    ],
-                  ),
+    final onPressed = onChanged == null
+        ? null
+        : () async {
+            final chosen = await showMobileSheet<T>(
+              context: context,
+              showDragHandle: true,
+              builder: (sheetContext) => SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final item in items)
+                      ListTile(
+                        title: Text(item.label, style: textStyle),
+                        selected: item.value == value,
+                        onTap: () =>
+                            Navigator.of(sheetContext).pop(item.value),
+                      ),
+                  ],
                 ),
-              );
-              if (chosen != null && context.mounted) {
-                onChanged?.call(chosen);
-              }
-            },
-    );
+              ),
+            );
+            if (chosen != null && context.mounted) {
+              onChanged?.call(chosen);
+            }
+          };
+    return compact
+        ? RevericButton.text(
+            label: buttonLabel,
+            size: RevericButtonSize.compact,
+            labelMaxLines: 1,
+            onPressed: onPressed,
+          )
+        : RevericButton.secondary(
+            label: buttonLabel,
+            onPressed: onPressed,
+          );
   }
 }

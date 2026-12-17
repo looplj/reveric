@@ -331,6 +331,7 @@ class _RevericSelectState<T> extends State<RevericSelect<T>> {
               Offset.zero & info.childSize,
             ),
             dropUp: widget.dropUp,
+            alignEnd: widget.alignEnd,
           ),
           child: _RevericSelectMenu<T>(
             width: widget.menuWidth ?? info.childSize.width,
@@ -357,20 +358,38 @@ class _RevericSelectState<T> extends State<RevericSelect<T>> {
   }
 }
 
-/// 菜单左缘对齐触发器，并根据实际高度和浮层边界选择展开方向。
+/// 菜单默认左缘对齐触发器（`alignEnd` 时右缘对齐），并按浮层边界夹紧横纵位置、选择展开方向。
 class _RevericSelectMenuLayout extends SingleChildLayoutDelegate {
-  const _RevericSelectMenuLayout({required this.anchor, required this.dropUp});
+  const _RevericSelectMenuLayout({
+    required this.anchor,
+    required this.dropUp,
+    required this.alignEnd,
+  });
 
   static const _gap = RevericSpacing.xs;
   final Rect anchor;
   final bool dropUp;
+  final bool alignEnd;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen().deflate(const EdgeInsets.symmetric(vertical: _gap));
+      constraints.loosen().deflate(const EdgeInsets.all(_gap));
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
+    final remainingWidth = size.width - childSize.width;
+    final double left;
+    if (remainingWidth <= 0) {
+      left = remainingWidth / 2;
+    } else {
+      final minLeft = (remainingWidth / 2).clamp(0.0, _gap);
+      final maxLeft = remainingWidth - minLeft;
+      final preferredLeft = alignEnd
+          ? anchor.right - childSize.width
+          : anchor.left;
+      left = preferredLeft.clamp(minLeft, maxLeft);
+    }
+
     final remainingHeight = size.height - childSize.height;
     final minTop = (remainingHeight / 2).clamp(0.0, _gap);
     final maxTop = remainingHeight - minTop;
@@ -379,17 +398,19 @@ class _RevericSelectMenuLayout extends SingleChildLayoutDelegate {
     final preferred = dropUp ? above : below;
     final alternate = dropUp ? below : above;
     if (preferred >= minTop && preferred <= maxTop) {
-      return Offset(anchor.left, preferred);
+      return Offset(left, preferred);
     }
     final top = alternate >= minTop && alternate <= maxTop
         ? alternate
         : preferred.clamp(minTop, maxTop);
-    return Offset(anchor.left, top);
+    return Offset(left, top);
   }
 
   @override
   bool shouldRelayout(_RevericSelectMenuLayout oldDelegate) =>
-      anchor != oldDelegate.anchor || dropUp != oldDelegate.dropUp;
+      anchor != oldDelegate.anchor ||
+      dropUp != oldDelegate.dropUp ||
+      alignEnd != oldDelegate.alignEnd;
 }
 
 class _RevericSelectMenu<T> extends StatefulWidget {

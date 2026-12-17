@@ -138,6 +138,76 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 30)),
   );
+
+  testWidgets(
+    'alignEnd aligns menu right edge with trigger and stays within viewport',
+    (tester) async {
+      tester.view.physicalSize = const Size(480, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        EasyLocalization(
+          supportedLocales: const [Locale('en')],
+          path: 'assets/translations',
+          assetLoader: const MergingAssetLoader(),
+          fallbackLocale: const Locale('en'),
+          startLocale: const Locale('en'),
+          child: Builder(
+            builder: (context) => MaterialApp(
+              localizationsDelegates: context.revericLocalizationDelegates,
+              supportedLocales: context.supportedLocales,
+              locale: context.locale,
+              theme: RevericThemeData.reveric.toThemeData(),
+              home: RevericTheme(
+                data: RevericThemeData.reveric,
+                child: Scaffold(
+                  body: Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 16),
+                      child: IntrinsicWidth(
+                        child: RevericSelect<String>(
+                          value: 'once',
+                          compact: true,
+                          alignEnd: true,
+                          menuWidth: 200,
+                          items: const [
+                            RevericSelectItem(value: 'once', label: 'Once'),
+                            RevericSelectItem(
+                              value: 'always',
+                              label: 'Always allow in this session',
+                            ),
+                          ],
+                          onChanged: (_) {},
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final trigger = find.byType(RevericSelect<String>);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+
+      final triggerRect = tester.getRect(trigger);
+      final menuOption = find.text('Always allow in this session').hitTestable();
+      expect(menuOption, findsOneWidget);
+      final optionRect = tester.getRect(menuOption);
+
+      expect(optionRect.right, lessThanOrEqualTo(triggerRect.right + 1));
+      expect(optionRect.left, greaterThanOrEqualTo(0));
+      expect(optionRect.right, lessThanOrEqualTo(480));
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 }
 
 /// 输入先在下一帧进入 hook 并开始 debounce，落定后再过一帧才写回菜单。

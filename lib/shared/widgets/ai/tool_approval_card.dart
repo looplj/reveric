@@ -370,19 +370,21 @@ class _DecisionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
     final scopes = request.permissionContext.scopes;
     final allowLabel = context.t(LocaleKeys.aiPermissionAllow);
     return Row(
       children: [
         Expanded(
           child: Align(
-            alignment: Alignment.centerLeft,
+            alignment: Alignment.centerRight,
             child: IntrinsicWidth(
               child: ValueListenableBuilder(
                 valueListenable: selection,
                 builder: (context, value, _) => ToolPermissionSelector<int>(
                   value: value,
                   compact: true,
+                  alignEnd: true,
                   menuWidth: 176,
                   items: [
                     RevericSelectItem(
@@ -409,6 +411,13 @@ class _DecisionBar extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(width: RevericSpacing.md),
+        SizedBox(
+          width: RevericSizes.dividerThickness,
+          height: RevericSpacing.xl,
+          child: ColoredBox(color: colors.borderSubtle),
+        ),
+        const SizedBox(width: RevericSpacing.xs),
         RevericButton.text(
           label: context.t(LocaleKeys.aiPermissionDeny),
           size: RevericButtonSize.compact,
