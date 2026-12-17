@@ -265,6 +265,136 @@ void main() {
   );
 
   test(
+    'Run stagings rejects impossible coverage and keeps inactive cameras playable',
+    () async {
+      final original = await director('create', {'title': 'Coverage'});
+      ok(original);
+      final id = original['id'];
+      final rejected = await director('apply', {
+        'staging_id': id,
+        'commands': [
+          {
+            'op': 'stage_script',
+            'cast': [
+              {
+                'name': 'A',
+                'geometry_key': 'actor.male.v1',
+                'position': [0, 0, 6500],
+              },
+              {
+                'name': 'B',
+                'geometry_key': 'actor.female.v1',
+                'position': [0, 0, -6500],
+              },
+            ],
+            'beats': [
+              {'actor': 'A', 'line': 'Wait!'},
+            ],
+          },
+        ],
+      });
+      expect(rejected['error_code'], 'invalid_argument');
+      final unchanged = await director('read', {'staging_id': id});
+      expect(unchanged['version'], original['version']);
+      expect(unchanged['document'], original['document']);
+      final saved = await director('apply', {
+        'staging_id': id,
+        'commands': [
+          {
+            'op': 'stage_script',
+            'cast': [
+              {'name': 'A', 'geometry_key': 'actor.male.v1'},
+            ],
+            'beats': [
+              {
+                'actor': 'A',
+                'action': 'walk',
+                'destination': [0, 0, -2.4],
+              },
+              {'actor': 'A', 'line': 'Arrived.'},
+              {
+                'actor': 'A',
+                'action': 'walk',
+                'destination': [0, 0, 3.6],
+              },
+            ],
+          },
+        ],
+      });
+      ok(saved);
+      final doc = DirectorDocument.fromJson(
+        (await director('read', {'staging_id': id}))['document'],
+      );
+      for (var frame = 0; frame <= doc.durationFrames; frame++) {
+        final sample = sampleDocument(doc, frame);
+        for (final c in sample.cameras.values) {
+          final dx = (c['position'][0] - c['target'][0]) as num;
+          final dz = (c['position'][2] - c['target'][2]) as num;
+          expect(dx * dx + dz * dz, greaterThan(.1), reason: 'frame $frame');
+        }
+      }
+    },
+  );
+  test(
+    'Run stagings stages a script and rejects partial updates atomically',
+    () async {
+      final created = await director('create', {'title': 'Script'});
+      ok(created);
+      final id = created['id'];
+      final world = newWorld('temple')..['hour'] = 9;
+      final commands = [
+        {'op': 'set_world', 'world': world},
+        {
+          'op': 'stage_script',
+          'cast': [
+            {'name': 'Z', 'geometry_key': 'actor.female.v1'},
+          ],
+          'beats': [
+            {'actor': 'Z', 'line': 'One moment.'},
+          ],
+        },
+      ];
+      final saved = await director('apply', {
+        'staging_id': id,
+        'commands': commands,
+      });
+      ok(saved);
+      expect(jsonEncode(saved), contains('One moment.'));
+      final doc = DirectorDocument.fromJson(saved['document']);
+      expect(doc.world, world);
+      expect(doc.captionAt(24), 'Z · One moment.');
+      final bad = await director('apply', {
+        'staging_id': id,
+        'commands': [
+          {'op': 'set_world', 'world': null},
+          commands.last,
+        ],
+      });
+      expect(bad['error_code'], isNotNull);
+      expect(
+        (await director('read', {'staging_id': id}))['document'],
+        saved['document'],
+      );
+      final actor = doc.objects.single['id'];
+      final performed = await director('apply', {
+        'staging_id': id,
+        'commands': [
+          {
+            'op': 'perform_actor',
+            'target_id': actor,
+            'action': 'bow',
+            'start_frame': 0,
+            'end_frame': 24,
+          },
+        ],
+      });
+      ok(performed);
+      expect(performed['command_results'][0]['id'], actor);
+      expect(performed['document']['tracks'][0]['property'], 'pose');
+    },
+  );
+
+  test(
     'stagings normalizes plural IDs without advertising the alias',
     () async {
       final created = await director('create', {'title': 'Original'});
@@ -1193,7 +1323,7 @@ void main() {
     ok(keyed);
     for (final invalid in <Json>[
       {'op': 'set_duration', 'duration_frames': 48},
-      {'op': 'set_duration', 'duration_frames': 721},
+      {'op': 'set_duration', 'duration_frames': DirectorDocument.maxFrames + 1},
       {'op': 'set_duration', 'duration_frames': 120.5},
       {'op': 'set_title', 'title': ''},
       {
@@ -1335,7 +1465,12 @@ void main() {
       expect(schema['pose']['required'], hasLength(26));
       expect(schema['pose']['properties']['root_offset_y']['minimum'], -50);
       expect(schema['properties_by_target']['actor'], contains('pose'));
-      expect(schema['limits']['shared_units'], 2048);
+      expect(schema['limits'], {'bytes': DirectorDocument.maxBytes});
+      expect(schema['commands']['stage_script']['required'], ['cast', 'beats']);
+      expect(
+        schema['command_inputs']['perform_actor']['properties']['action']['enum'],
+        contains('walk'),
+      );
       expect(schema['path']['properties']['kind']['enum'], hasLength(5));
       expect(
         schema['commands']['set_key']['required'],

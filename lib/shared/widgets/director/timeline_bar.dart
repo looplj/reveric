@@ -20,19 +20,20 @@ class DirectorTimelineBar extends StatelessWidget {
     super.key,
     required this.session,
     required this.zoom,
+    required this.maxZoom,
     required this.onZoom,
     required this.onJump,
     this.compact = false,
     this.touchLayout = false,
   });
   final DirectorSession session;
-  final double zoom;
+  final double zoom, maxZoom;
   final ValueChanged<double> onZoom;
   final ValueChanged<int> onJump;
   final bool compact;
   final bool touchLayout;
 
-  static const minZoom = 1.0, maxZoom = 8.0;
+  static const minZoom = 1.0;
 
   @override
   Widget build(BuildContext context) {
@@ -214,10 +215,15 @@ class DirectorTimelineBar extends StatelessWidget {
               ),
               SizedBox(
                 width: RevericSpacing.x5l,
-                child: Text(
-                  '${zoom.toStringAsFixed(zoom == zoom.roundToDouble() ? 0 : 1)}x',
-                  textAlign: TextAlign.end,
-                  style: figures.copyWith(color: colors.textMuted),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '${zoom.toStringAsFixed(zoom >= 10 || zoom == zoom.roundToDouble() ? 0 : 1)}x',
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    style: figures.copyWith(color: colors.textMuted),
+                  ),
                 ),
               ),
             ],

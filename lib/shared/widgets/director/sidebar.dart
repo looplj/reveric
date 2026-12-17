@@ -23,6 +23,7 @@ import 'panels/objects.dart';
 import 'panels/props.dart';
 import 'panels/world.dart';
 import 'strings.dart';
+import 'view_actions.dart';
 
 typedef DirectorPanelPresenter =
     void Function(BuildContext context, String title, WidgetBuilder builder);
@@ -31,14 +32,14 @@ class DirectorSidebar extends HookWidget {
   const DirectorSidebar({
     super.key,
     required this.session,
-    required this.onAddCameraFromView,
+    required this.views,
     required this.actorCatalog,
     this.onRecognizeImage,
     this.presentPanel,
   });
   final DirectorSession session;
   final DirectorActorCatalogController actorCatalog;
-  final void Function(String name) onAddCameraFromView;
+  final DirectorViewActions views;
 
   /// 「AI 识图」入口；宿主不支持时为 null，rail 不显示该项。
   final VoidCallback? onRecognizeImage;
@@ -76,6 +77,7 @@ class DirectorSidebar extends HookWidget {
         'world' => DirectorWorldPanel(
           session: session,
           inSheet: presentPanel != null,
+          explore: views.explore,
         ),
         'actors' => DirectorActorsPanel(
           session: session,
@@ -84,7 +86,7 @@ class DirectorSidebar extends HookWidget {
         'props' => DirectorPropsPanel(session: session),
         'cameras' => DirectorCamerasPanel(
           session: session,
-          onAlignToView: onAddCameraFromView,
+          onAlignToView: views.addCamera,
         ),
         'moves' => DirectorMovesPanel(session: session),
         _ => DirectorObjectsPanel(session: session),

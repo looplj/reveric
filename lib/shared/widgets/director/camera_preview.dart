@@ -14,6 +14,7 @@ import '../../components/reveric_select.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
 import 'strings.dart';
+import 'caption.dart';
 import 'viewport.dart';
 
 class DirectorCameraPreview extends HookWidget {
@@ -109,6 +110,13 @@ class DirectorCameraPreview extends HookWidget {
                     ),
                   ),
                 ),
+                if (current.isEmpty)
+                  Positioned(
+                    left: RevericSpacing.sm,
+                    right: RevericSpacing.sm,
+                    bottom: RevericSpacing.sm,
+                    child: DirectorCaption(session: session, compact: true),
+                  ),
                 Positioned(top: 0, left: 0, right: 0, child: header),
               ],
             ),

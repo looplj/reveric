@@ -16,10 +16,51 @@ import 'package:reveric/shared/widgets/director/frame_content.dart';
 import 'package:reveric/shared/widgets/director/viewport.dart';
 import 'package:reveric/shared/widgets/director/timeline.dart';
 import 'package:reveric/shared/widgets/director/camera_preview.dart';
+import 'package:reveric/shared/widgets/director/stage.dart';
 
 void main() {
   setUpAll(initializeDirectorTest);
   setUp(() => rootBundle.clear());
+  testWidgets(
+    'preview and playback follow sequence captions but fixed cameras do not',
+    (tester) async {
+      final s = DirectorSession(DirectorDocument.blank('Caption'));
+      addTearDown(s.dispose);
+      final view = ViewState();
+      addTearDown(view.dispose);
+      final camera = s.history.document.defaultCameraId;
+      s.history.setCut(12, camera);
+      s.history.execute((j) => j['camera_cuts'][0]['caption'] = 'First line');
+      s.history.setCut(36, camera);
+      await tester.pumpWidget(
+        directorTestApp(
+          Material(
+            child: DirectorStage(
+              session: s,
+              view: view,
+              viewportBuilder: (_, _) => const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('First line'), findsNothing);
+      s.seek(12);
+      await tester.pump();
+      expect(find.text('First line'), findsOneWidget);
+      s.viewCamera(camera);
+      await tester.pumpAndSettle();
+      expect(find.text('First line'), findsNothing);
+      s.viewCamera(null);
+      view.update(() => view.output = true);
+      await tester.pumpAndSettle();
+      expect(find.text('First line'), findsOneWidget);
+      s.seek(36);
+      await tester.pump();
+      expect(find.text('First line'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'two invalid restored cameras can be repaired separately while new errors remain atomic',
     (tester) async {

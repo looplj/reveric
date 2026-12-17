@@ -122,13 +122,15 @@ class DirectorDocument {
     moves.map(CameraMove.fromJson),
   );
   String get defaultCameraId => _value['default_camera_id'];
-  String cameraAt(num frame) {
-    var result = defaultCameraId;
+  String cameraAt(num frame) => _cutAt(frame)?['camera_id'] ?? defaultCameraId;
+  String? captionAt(num frame) => _cutAt(frame)?['caption'];
+  Json? _cutAt(num frame) {
+    Json? result;
     for (final cut in _value['camera_cuts'] as List) {
       if (cut['frame'] > frame) {
         break;
       }
-      result = cut['camera_id'];
+      result = cut;
     }
     return result;
   }
@@ -764,7 +766,10 @@ void validateDocument(Json d) {
   var previousCut = -1;
   for (final entry in list(d['camera_cuts'], 'camera_cuts').indexed) {
     final p = 'camera_cuts[${entry.$1}]', cut = entry.$2;
-    exactFields(cut, p, cameraCutRequiredFields);
+    exactFields(cut, p, cameraCutRequiredFields, optional: 'caption');
+    if (cut.containsKey('caption')) {
+      label(cut['caption'], '$p.caption', 1100);
+    }
     id(cut['id'], '$p.id');
     final frame = number(
       cut['frame'],

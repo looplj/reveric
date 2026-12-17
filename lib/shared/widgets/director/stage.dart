@@ -22,6 +22,7 @@ import '../../services/director/session.dart';
 import '../../theme/theme.dart';
 import 'brush.dart';
 import 'camera_preview.dart';
+import 'caption.dart';
 import 'history_panel.dart';
 import 'orientation.dart';
 import 'strings.dart';
@@ -79,6 +80,18 @@ class DirectorStage extends HookWidget {
                   DirectorViewport(session: session, view: view),
             ),
           ),
+          if (view.output && session.cameraMode == 'sequence')
+            Positioned(
+              left: RevericSpacing.lg,
+              right: RevericSpacing.lg,
+              bottom: session.readOnly
+                  ? RevericSpacing.lg
+                  : 2 * RevericSpacing.lg +
+                        (touch
+                            ? kMinInteractiveDimension + 2 * RevericSpacing.xxs
+                            : RevericSizes.directorDockHeight),
+              child: DirectorCaption(session: session),
+            ),
           if (!view.output && !session.readOnly && session.brush != null)
             Positioned.fill(
               child: DirectorBrush(

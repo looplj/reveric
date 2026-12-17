@@ -73,6 +73,121 @@ void main() {
     root.deleteSync(recursive: true);
   }
 
+  testWidgets(
+    'thousand prop timeline builds only visible rows and keeps labels aligned while seeking',
+    (tester) async {
+      final document = DirectorDocument.blank('Large stage').mutate((j) {
+        for (var i = 0; i < 1024; i++) {
+          j['objects'].add({
+            'id': '30000000-0000-4000-8000-${i.toString().padLeft(12, '0')}',
+            'kind': 'prop',
+            'name': 'Prop $i',
+            'geometry_key': 'prop.cube.v1',
+            'position': [i, 0, 0],
+            'scale': [1, 1, 1],
+            'rotation': [0, 0, 0, 1],
+            'color': '#FFFFFF',
+            'visible': true,
+            'pose': 'none',
+          });
+        }
+      });
+      final session = DirectorSession(document);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        directorTestApp(
+          Align(
+            alignment: Alignment.topCenter,
+            child: DirectorTimeline(session: session),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Prop 0'), findsOneWidget);
+      expect(find.text('Prop 1000'), findsNothing);
+      final lists = find.descendant(
+        of: find.byType(DirectorTimeline),
+        matching: find.byType(ListView),
+      );
+      final controller = tester.widget<ListView>(lists.first).controller!;
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final lastId = document.objects.last['id'];
+      final last = find.byKey(
+        ValueKey('director-lane-label:$lastId:Prop 1023'),
+      );
+      final plot = find.byKey(ValueKey('clip-lane:$lastId'));
+      expect(tester.getCenter(last).dy, tester.getCenter(plot).dy);
+      session.play();
+      for (var i = 0; i < 5; i++) {
+        session.frame.tick(i * 3);
+        await tester.pump();
+      }
+      session.seek(48);
+      await tester.pump();
+      expect(find.text('1023.0, 0.0, 0.0'), findsOneWidget);
+      expect(find.text('Prop 0'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'long scenes keep readable visible labels and frame precision after zoom',
+    (tester) async {
+      final session = DirectorSession(
+        DirectorDocument.blank(
+          'Long take',
+        ).mutate((j) => j['duration_frames'] = DirectorDocument.maxFrames),
+      );
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        directorTestApp(
+          Align(
+            alignment: Alignment.topCenter,
+            child: DirectorTimeline(session: session),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final ruler = find.byKey(const ValueKey('director-time-ruler'));
+      final slider = find.byKey(const ValueKey('director-timeline-zoom'));
+      final initialWidth = tester.getSize(ruler).width;
+      void labels() {
+        final text = find.descendant(of: ruler, matching: find.byType(Text));
+        expect(text.evaluate().length, inInclusiveRange(1, 20));
+        for (var i = 1; i < text.evaluate().length; i++) {
+          expect(
+            tester.getTopRight(text.at(i - 1)).dx,
+            lessThan(tester.getTopLeft(text.at(i)).dx),
+          );
+        }
+      }
+
+      labels();
+      final origin = tester.getTopLeft(ruler);
+      final slide = tester.widget<Slider>(slider);
+      slide.onChanged!(slide.max);
+      await tester.pumpAndSettle();
+      final perFrame = tester.getSize(ruler).width / DirectorDocument.maxFrames;
+      expect(perFrame, greaterThanOrEqualTo(10));
+      labels();
+      final gesture = await tester.startGesture(
+        origin + Offset(3 * perFrame, 10),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      await gesture.moveBy(Offset(perFrame * 4, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(session.range, (3, 7));
+      session.history.execute((j) => j['duration_frames'] = 120);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(ruler).width, lessThanOrEqualTo(initialWidth * 8));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('timeline displays height and all three rotation angles', (
     tester,
   ) async {
@@ -99,7 +214,8 @@ void main() {
           walk = s.history.document.moves.first['id'],
           wave = s.history.document.moves.last['id'];
       final scale =
-          tester.getSize(find.byKey(ValueKey('clip-lane:$actor'))).width / 120;
+          tester.getSize(find.byKey(ValueKey('segment-lane:$actor'))).width /
+          120;
       final clip = find.byKey(ValueKey('clip:$walk'));
       var rect = tester.getRect(clip);
       var gesture = await tester.startGesture(
@@ -135,7 +251,8 @@ void main() {
           actor = s.history.document.cameras.last['id'],
           wave = s.history.document.moves.last['id'];
       final scale =
-          tester.getSize(find.byKey(ValueKey('clip-lane:$actor'))).width / 120;
+          tester.getSize(find.byKey(ValueKey('segment-lane:$actor'))).width /
+          120;
       final gesture = await tester.startGesture(
         tester.getCenter(find.byKey(ValueKey('clip:$wave'))),
       );

@@ -167,6 +167,9 @@ class DirectorSession extends ChangeNotifier {
     if (pathEditor.active && pathEditor.visible!['target_id'] != id) {
       pathEditor.cancel();
     }
+    if (brush != null) {
+      tool = 'select';
+    }
     selected = id;
     if (history.document.camera(id) != null) {
       _viewCamera = id;

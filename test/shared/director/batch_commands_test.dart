@@ -19,6 +19,158 @@ double distance3(List a, List b) => math.sqrt(
 );
 
 void main() {
+  test(
+    'script covers elevated and widely separated actors within the frustum',
+    () {
+      final h = CommandHistory(
+        DirectorDocument.blank('Previs').mutate((j) {
+          j['output']['width'] = 1280;
+          j['output']['height'] = 720;
+        }),
+      );
+      addTearDown(h.dispose);
+      applyDirectorCommands(h, [
+        {
+          'op': 'stage_script',
+          'cast': [
+            {
+              'name': 'A',
+              'geometry_key': 'actor.male.v1',
+              'position': [-250, 8, 0],
+            },
+            {
+              'name': 'B',
+              'geometry_key': 'actor.female.v1',
+              'position': [250, 8, 0],
+            },
+          ],
+          'beats': [
+            {'actor': 'A', 'line': 'Wait!'},
+          ],
+        },
+      ]);
+      final doc = h.document;
+      final wide = sampleCamera(doc, doc.cameraAt(0), 0);
+      final depth = (wide['position'][2] as num).abs();
+      expect(wide['far'], greaterThan(depth));
+      expect(wide['target'][1], 9);
+      expect(wide['position'][1], 9);
+      expect(depth * 12 / 22 * 1280 / 720, greaterThan(250.5));
+      final close = sampleCamera(doc, doc.cameraAt(24), 24);
+      expect(distance3(close['position'], close['target']), lessThan(5));
+      expect(close['position'][1], closeTo(9.57, 1e-5));
+    },
+  );
+
+  test(
+    'script creates editable coverage and avoids walking through a camera',
+    () {
+      final h = CommandHistory(DirectorDocument.blank('Previs'));
+      addTearDown(h.dispose);
+      final before = h.document;
+      const script = <String, dynamic>{
+        'op': 'stage_script',
+        'template': 'ancient_street',
+        'cast': [
+          {'name': 'A', 'geometry_key': 'actor.male.v1'},
+          {'name': 'B', 'geometry_key': 'actor.female.v1'},
+        ],
+        'beats': [
+          {'actor': 'A', 'line': 'Where are you going?', 'seconds': 4},
+          {'actor': 'B', 'line': 'Home.'},
+          {
+            'actor': 'B',
+            'action': 'walk',
+            'destination': [.95, 0, 6],
+          },
+        ],
+      };
+      applyDirectorCommands(h, [script]);
+      final doc = DirectorDocument.parse(h.document.encode());
+      expect(doc.world!['template'], 'ancient_street');
+      expect(doc.cuts, hasLength(5));
+      expect(doc.captionAt(23), isNull);
+      expect(doc.captionAt(24), 'A · Where are you going?');
+      expect(doc.captionAt(88), doc.captionAt(24));
+      expect(doc.captionAt(120), 'B · Home.');
+      expect(
+        doc.camera(doc.cameraAt(88))!['focal_length_mm'],
+        greaterThan(doc.camera(doc.cameraAt(120))!['focal_length_mm'] as num),
+      );
+      final path = doc.samplingPaths.single;
+      expect(doc.captionAt(path.start), isNull);
+      for (var f = path.start; f <= path.end; f += 6) {
+        final camera = sampleCamera(doc, doc.cameraAt(f), f);
+        expect(
+          distance3(camera['position'], camera['target']),
+          greaterThan(2.6),
+        );
+      }
+      expect(doc.tracks.any((t) => t['property'] == 'pose'), isTrue);
+      expect(
+        () => applyDirectorCommands(h, [script]),
+        throwsA(isA<DocumentError>()),
+      );
+      expect(h.document.toJson(), doc.toJson());
+      h.undo();
+      expect(h.document.businessContent, before.businessContent);
+      h.redo();
+      h.setCut(24, h.document.defaultCameraId);
+      expect(h.document.captionAt(24), doc.captionAt(24));
+    },
+  );
+
+  test(
+    'script preserves scenery and moves the establishing camera away from walls',
+    () {
+      final h = CommandHistory(DirectorDocument.blank('Previs'));
+      addTearDown(h.dispose);
+      final world = newWorld('ancient_street')
+        ..['brushes'] = [
+          {
+            'kind': 'wall',
+            'points': [
+              [-1.5, 2],
+              [1.5, 2],
+            ],
+          },
+        ];
+      applyDirectorCommands(h, [
+        {'op': 'set_world', 'world': world},
+      ]);
+      const command = <String, dynamic>{
+        'op': 'stage_script',
+        'cast': [
+          {'name': 'A', 'geometry_key': 'actor.male.v1'},
+        ],
+        'beats': [
+          {'actor': 'A', 'line': 'Wait.'},
+        ],
+      };
+      final previous = h.document;
+      expect(
+        () => applyDirectorCommands(h, [
+          {
+            ...command,
+            'beats': [
+              {
+                'actor': 'A',
+                'action': 'walk',
+                'destination': [0, 0, 2],
+              },
+            ],
+          },
+        ]),
+        throwsA(isA<DocumentError>()),
+      );
+      expect(h.document, same(previous));
+      applyDirectorCommands(h, [command]);
+      final doc = h.document;
+      expect(doc.world, world);
+      expect(doc.camera(doc.cameraAt(0))!['position'][2], lessThan(0));
+    },
+  );
+
   test('apply_pose resolves the actor model independently of editor mode', () {
     for (final geometry in actorGeometries) {
       for (final timeline in [false, true]) {

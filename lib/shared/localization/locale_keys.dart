@@ -6848,6 +6848,8 @@ abstract final class LocaleKeys {
   static const directorGroundPathRequired = 'director.ground_path_required';
   static const directorOccupiedInterval = 'director.occupied_interval';
   static const directorInvalidInterval = 'director.invalid_interval';
+  static const directorWorldOverview = 'director.world_overview';
+  static const directorWorldStreetView = 'director.world_street_view';
   static const directorTabObjects = 'director.tab_objects';
   static const directorTabActors = 'director.tab_actors';
   static const directorTabProps = 'director.tab_props';

@@ -397,13 +397,22 @@ void main() {
       File('test/fixtures/director/motion.director.json').readAsStringSync(),
     );
     final session = DirectorSession(original);
+    ViewState? editor;
+    var stageDrags = 0;
     addTearDown(session.dispose);
     await tester.pumpWidget(
       directorTestApp(
         Material(
           child: DirectorWorkspace(
             session: session,
-            viewportBuilder: (_, _) => const SizedBox.expand(),
+            viewportBuilder: (_, view) {
+              editor ??= view;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: (_) => stageDrags++,
+                child: const SizedBox.expand(),
+              );
+            },
           ),
         ),
       ),
@@ -413,6 +422,7 @@ void main() {
     Future<void> tap(String key) async {
       final target = byKey(key);
       await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
       await tester.tap(target);
       await tester.pumpAndSettle();
     }
@@ -421,6 +431,17 @@ void main() {
     await tap('tab:world');
     await tap('world:ancient_street');
     expect(session.history.document.world, newWorld('ancient_street'));
+    final set = session.history.document;
+    final undo = session.history.undoCount;
+    editor!.update(() => editor!.output = true);
+    await tester.pumpAndSettle();
+    await tap('world-street_view');
+    expect(editor!.output, isFalse);
+    expect(editor!.eye.y, lessThan(3));
+    await tap('world-overview');
+    expect(editor!.eye.y, greaterThan(20));
+    expect(session.history.document, same(set));
+    expect(session.history.undoCount, undo);
     await tap('world-shuffle');
     expect(session.history.document.world!['seed'], 8);
     await tap('world-crowd');
@@ -447,8 +468,21 @@ void main() {
     await tap('undo');
     expect(session.history.document.world!.containsKey('brushes'), isFalse);
     await tap('redo');
-    await tap('brush-done');
+    final actor = original.objects.first;
+    final lanes = find.descendant(
+      of: find.byType(DirectorTimeline),
+      matching: find.byType(ListView),
+    );
+    await tester.drag(lanes.first, const Offset(0, -110));
+    await tester.pumpAndSettle();
+    await tap("lane-label:${actor['id']}:${actor['name']}");
     expect(surface, findsNothing);
+    expect(session.selected, actor['id']);
+    final beforeDrag = session.history.document;
+    await tester.drag(find.byType(DirectorStage), const Offset(35, 0));
+    await tester.pumpAndSettle();
+    expect(stageDrags, greaterThan(0));
+    expect(session.history.document, same(beforeDrag));
     await tap('world:temple');
     expect(session.history.document.world!['brushes'].single, stroke);
     await tap('world-clear');
@@ -471,6 +505,22 @@ void main() {
     await tester.enterText(field, '');
     await tester.pump();
     expect(byKey('prop:prop.cube.v1'), findsOneWidget);
+    session.history.execute((j) {
+      while (j['cameras'].length < 8) {
+        j['cameras'].add(
+          DirectorDocument.newCamera('Camera', [1, 2, 3], [0, 1, 0], 35),
+        );
+      }
+    });
+    await tester.pumpAndSettle();
+    await tap('tab:cameras');
+    await tap('camera-preset:current');
+    expect(session.history.document.cameras, hasLength(9));
+    expect(session.history.document.cameras.last['position'], [
+      editor!.eye.x,
+      editor!.eye.y,
+      editor!.eye.z,
+    ]);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });

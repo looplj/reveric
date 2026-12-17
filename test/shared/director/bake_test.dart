@@ -138,4 +138,41 @@ void main() {
       expect(history.document.businessContent, before);
     },
   );
+  test('short bake in a half-hour set only retains its animated channels', () {
+    final a = actor(), id = const Uuid().v4();
+    final d = DirectorDocument.blank('Long').mutate((j) {
+      j['duration_frames'] = DirectorDocument.maxFrames;
+      j['objects'].add(a);
+      for (var i = 0; i < 1024; i++) {
+        j['objects'].add({
+          ...actor(),
+          'kind': 'prop',
+          'geometry_key': 'prop.cube.v1',
+          'pose': 'none',
+        });
+      }
+      j['motion_paths'].add({
+        'id': id,
+        'target_id': a['id'],
+        'kind': 'line',
+        'orient_to_path': true,
+        'start_frame': 12,
+        'end_frame': 48,
+        'easing': 'linear',
+        'geometry': {
+          'start': [0, 0, 0],
+          'end': [3, 0, 0],
+        },
+      });
+    });
+    final baked = DirectorDocument.fromJson(bakeControl(d, 'motion_paths', id));
+    expect(baked.objects.length, 1025);
+    expect(baked.paths, isEmpty);
+    expect(animationPlan(baked).object(a['id'], d.durationFrames)['position'], [
+      3,
+      0,
+      0,
+    ]);
+    expect(animationPlan(baked).object(a['id'], 30)['position'], [1.5, 0, 0]);
+  });
 }

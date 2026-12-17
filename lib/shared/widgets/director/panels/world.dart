@@ -25,9 +25,11 @@ class DirectorWorldPanel extends StatelessWidget {
     super.key,
     required this.session,
     required this.inSheet,
+    required this.explore,
   });
   final DirectorSession session;
   final bool inSheet;
+  final void Function({required bool aerial}) explore;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +83,24 @@ class DirectorWorldPanel extends StatelessWidget {
         if (world == null)
           Text(tr(context, 'world_empty'), style: help)
         else ...[
+          const SizedBox(height: RevericSpacing.sm),
+          TwoColumnGrid(
+            children: [
+              for (final preset in ['overview', 'street_view'])
+                PresetCard(
+                  key: ValueKey('director-world-$preset'),
+                  selected: false,
+                  title: tr(context, 'world_$preset'),
+                  tooltip: tr(context, 'world_$preset'),
+                  onTap: () {
+                    explore(aerial: preset == 'overview');
+                    if (inSheet) {
+                      Navigator.of(context).maybePop();
+                    }
+                  },
+                ),
+            ],
+          ),
           const SizedBox(height: RevericSpacing.sm),
           RevericButton.secondary(
             key: const ValueKey('director-world-shuffle'),

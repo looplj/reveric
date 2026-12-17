@@ -342,6 +342,8 @@ const _keys = <String, String>{
   'ground_path_required': LocaleKeys.directorGroundPathRequired,
   'occupied_interval': LocaleKeys.directorOccupiedInterval,
   'invalid_interval': LocaleKeys.directorInvalidInterval,
+  'world_overview': LocaleKeys.directorWorldOverview,
+  'world_street_view': LocaleKeys.directorWorldStreetView,
   'tab_objects': LocaleKeys.directorTabObjects,
   'tab_actors': LocaleKeys.directorTabActors,
   'tab_props': LocaleKeys.directorTabProps,

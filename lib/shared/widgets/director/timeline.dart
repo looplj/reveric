@@ -20,6 +20,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../components/horizontal_wheel_scroll.dart';
 import '../../models/director/document.dart';
+import '../../models/director/properties.dart';
 import '../../models/director/sampling.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
@@ -27,6 +28,7 @@ import 'inspector/controls.dart';
 import 'panels/common.dart';
 import 'strings.dart';
 import 'timeline_bar.dart';
+import 'ruler_ticks.dart';
 import 'track_editor.dart';
 
 enum ClipDragMode {
@@ -86,10 +88,65 @@ class _Lane {
   final String? segments;
 
   /// 播放头处的读数。
-  final String Function(FrameSample sample)? value;
+  final String Function(int frame)? value;
+
+  String keyStatus(int frame) {
+    if (track == null) {
+      return 'off';
+    }
+    final index = trackKeyAt(track!, frame);
+    return index >= 0 && track!['keys'][index]['frame'] == frame
+        ? 'on'
+        : 'anim';
+  }
 
   /// 可在行头打关键帧的属性。
   final String? property;
+}
+
+/// 按稳定的文档快照一次建立索引。播放、滚动、选中和折叠时只查询相关行。
+class _TimelineData {
+  _TimelineData(DirectorDocument document)
+    : cameras = {for (final c in document.activeCameras) c['id']: c},
+      objects = document.objects,
+      cuts = document.cuts,
+      tracks = {
+        for (final t in document.tracks)
+          (t['target_id'] as String, t['property'] as String): t,
+      } {
+    void add(Json segment, String id, Set<String> channels) {
+      (segments[id] ??= []).add(segment);
+      for (final p in channels) {
+        (controls[(id, p)] ??= []).add(segment);
+      }
+    }
+
+    for (final path in document.paths) {
+      add(path, path['target_id'], {
+        'position',
+        if (path['orient_to_path']) 'rotation',
+      });
+    }
+    for (final move in document.moves) {
+      final id = move['camera_id'] as String;
+      add(
+        move,
+        id,
+        moveChannels(move['kind'], cameras[id]!['orientation_mode']),
+      );
+    }
+  }
+  final Map<String, Json> cameras;
+  final List<Json> objects, cuts;
+  final Map<(String, String), Json> tracks;
+  final segments = <String, List<Json>>{};
+  final controls = <(String, String), List<Json>>{};
+
+  bool controlled(_Lane lane, int frame) =>
+      controls[(lane.owner, lane.property)]?.any(
+        (c) => frame >= c['start_frame'] && frame < c['end_frame'],
+      ) ??
+      false;
 }
 
 class DirectorTimeline extends HookWidget {
@@ -109,6 +166,8 @@ class DirectorTimeline extends HookWidget {
     final collapsed = useState(<String>{});
     final focus = useFocusNode();
     final ruler = useScrollController(), lanes = useScrollController();
+    final labelScroll = useScrollController(),
+        plotScroll = useScrollController();
     useEffect(() {
       var syncing = false;
       void link(ScrollController from, ScrollController to) {
@@ -122,20 +181,26 @@ class DirectorTimeline extends HookWidget {
 
       void a() => link(lanes, ruler);
       void b() => link(ruler, lanes);
+      void c() => link(labelScroll, plotScroll);
+      void d() => link(plotScroll, labelScroll);
+      labelScroll.addListener(c);
+      plotScroll.addListener(d);
       lanes.addListener(a);
       ruler.addListener(b);
       return () {
+        labelScroll.removeListener(c);
+        plotScroll.removeListener(d);
         lanes.removeListener(a);
         ruler.removeListener(b);
       };
-    }, [ruler, lanes]);
+    }, [ruler, lanes, labelScroll, plotScroll]);
     final document = session.history.document;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final tracks = document.tracks;
-    Json? track(String id, String property) => tracks
-        .where((t) => t['target_id'] == id && t['property'] == property)
-        .firstOrNull;
+    final data = useMemoized(() => _TimelineData(document), [document]);
+    final tracks = data.tracks.values;
+    final plan = animationPlan(document);
+    Json? track(String id, String property) => data.tracks[(id, property)];
     String deg(num rad) =>
         '${(((rad * 180 / math.pi).round() % 360) + 540) % 360 - 180}°';
     final rows = <_Lane>[
@@ -155,7 +220,7 @@ class DirectorTimeline extends HookWidget {
         ),
       );
     }
-    for (final c in document.activeCameras) {
+    for (final c in data.cameras.values) {
       final id = c['id'] as String, open = !collapsed.value.contains(id);
       rows.add(
         _Lane(
@@ -187,7 +252,7 @@ class DirectorTimeline extends HookWidget {
           track: track(id, heading),
           property: heading,
           value: (s) {
-            final cam = s.cameras[id]!;
+            final cam = plan.camera(id, s);
             final p = cam['position'] as List, t = cam['target'] as List;
             return deg(math.atan2(t[0] - p[0], t[2] - p[2]));
           },
@@ -212,10 +277,10 @@ class DirectorTimeline extends HookWidget {
               track: t,
               property: property,
               value: (s) => property == 'position'
-                  ? (s.cameras[id]!['position'] as List)
+                  ? (plan.camera(id, s)['position'] as List)
                         .map((v) => (v as num).toStringAsFixed(1))
                         .join(', ')
-                  : '${(s.cameras[id]![property] as num).toStringAsFixed(1)}${switch (property) {
+                  : '${(plan.camera(id, s)[property] as num).toStringAsFixed(1)}${switch (property) {
                       'roll' => '°',
                       'focus_distance_m' => 'm',
                       'aperture_fstop' => 'f',
@@ -226,7 +291,7 @@ class DirectorTimeline extends HookWidget {
         }
       }
     }
-    for (final o in document.objects) {
+    for (final o in data.objects) {
       final id = o['id'] as String, open = !collapsed.value.contains(id);
       final actor = o['kind'] == 'actor';
       rows.add(
@@ -243,8 +308,7 @@ class DirectorTimeline extends HookWidget {
       if (!open) {
         continue;
       }
-      Map<String, dynamic> at(FrameSample s) =>
-          s.objects.firstWhere((x) => x['id'] == id);
+      Json at(int frame) => plan.object(id, frame);
       rows.add(
         _Lane(
           owner: id,
@@ -303,10 +367,9 @@ class DirectorTimeline extends HookWidget {
       }
     }
 
-    double rowHeight(_Lane r) => r.head
-        ? RevericSizes.directorTimelineHeadHeight
-        : RevericSizes.directorTimelineRowHeight;
-    final contentHeight = rows.fold<double>(0, (h, r) => h + rowHeight(r));
+    // 使用固定行高，让两侧滚动范围可精确计算，跳到底部无需逐行测量。
+    const rowHeight = RevericSizes.directorTimelineHeadHeight;
+    final contentHeight = rows.length * rowHeight;
     final (rangeStart, rangeEnd) = session.range;
     return Focus(
       focusNode: focus,
@@ -335,12 +398,17 @@ class DirectorTimeline extends HookWidget {
               1.0,
               constraints.maxWidth - labelWidth - trailing,
             );
-            final plotWidth = available * zoom.value;
+            // 长片放大至每帧至少一个可点选的间距，短片保留原先的 8 倍缩放。
+            final maxZoom = math.max(
+              8.0,
+              (document.durationFrames * RevericSpacing.lg / available)
+                  .ceilToDouble(),
+            );
+            final currentZoom = math.min(zoom.value, maxZoom);
+            final plotWidth = available * currentZoom;
             final scale = plotWidth / document.durationFrames;
             int frameAt(double x) =>
                 (x / scale).round().clamp(0, document.durationFrames);
-            final seconds = document.durationFrames / document.fps;
-            final tickEvery = zoom.value >= 2 ? 1 : 2;
             Widget band(double top, double height, Color color) => Positioned(
               left: rangeStart * scale,
               width: math.max(1, (rangeEnd - rangeStart) * scale),
@@ -380,32 +448,14 @@ class DirectorTimeline extends HookWidget {
                               ),
                             ),
                           ),
-                          for (var i = 0; i <= seconds.floor(); i++)
-                            Positioned(
-                              left: i * document.fps * scale,
-                              top: RevericSpacing.md,
-                              bottom: 0,
-                              child: IgnorePointer(
-                                child: Container(
-                                  padding: const EdgeInsets.only(
-                                    left: RevericSpacing.xxs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    border: Border(
-                                      left: BorderSide(
-                                        color: colors.borderSubtle,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    i % tickEvery == 0 ? '${i}s' : '',
-                                    style: typo.uiTiny.copyWith(
-                                      color: colors.textMuted,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                          Positioned.fill(
+                            child: RulerTicks(
+                              controller: ruler,
+                              available: available,
+                              scale: scale,
+                              fps: document.fps,
                             ),
+                          ),
                           _Playline(session: session, scale: scale),
                         ],
                       ),
@@ -415,197 +465,198 @@ class DirectorTimeline extends HookWidget {
                 ],
               ),
             );
-            final labels = Column(
-              children: [
-                for (final r in rows)
-                  _Label(
-                    key: ValueKey('director-lane-label:${r.owner}:${r.label}'),
-                    session: session,
-                    lane: r,
-                    width: labelWidth,
-                    height: rowHeight(r),
-                    onToggle: () {
-                      final next = {...collapsed.value};
-                      if (!next.remove(r.owner)) {
-                        next.add(r.owner);
-                      }
-                      collapsed.value = next;
-                    },
-                  ),
-              ],
+            Widget list(
+              ScrollController controller,
+              Widget Function(_Lane) item,
+            ) => ListView.builder(
+              controller: controller,
+              primary: false,
+              padding: EdgeInsets.zero,
+              itemCount: rows.length,
+              itemExtent: rowHeight,
+              itemBuilder: (_, i) => item(rows[i]),
             );
-            final plot = Column(
-              children: [
-                for (final r in rows)
-                  SizedBox(
-                    key: r.owner == document.id && r.track == null
-                        ? const ValueKey('director-cut-lane')
-                        : r.head
-                        ? ValueKey('clip-lane:${r.owner}')
-                        : r.track != null
-                        ? ValueKey('key-lane:${r.track!['id']}')
-                        : r.segments != null
-                        ? ValueKey('segment-lane:${r.owner}')
-                        : null,
-                    width: plotWidth,
-                    height: rowHeight(r),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: r.head
-                            ? colors.surfaceDim
-                            : colors.surfaceContainer,
-                        border: Border(
-                          bottom: BorderSide(color: colors.borderSubtle),
-                        ),
-                      ),
-                      child: Stack(
-                        clipBehavior: Clip.hardEdge,
-                        children: [
-                          Positioned.fill(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTapDown: (d) =>
-                                  session.seek(frameAt(d.localPosition.dx)),
-                            ),
-                          ),
-                          band(
-                            0,
-                            rowHeight(r),
-                            colors.accent.withValues(alpha: 0.06),
-                          ),
-                          if (r.owner == document.id && r.track == null)
-                            for (final cut in document.cuts)
-                              Positioned(
-                                left: (cut['frame'] as int) * scale,
-                                top: 0,
-                                bottom: 0,
-                                child: Tooltip(
-                                  message: document.camera(
-                                    cut['camera_id'],
-                                  )!['name'],
-                                  child: InkWell(
-                                    key: ValueKey(
-                                      'director-cut-marker:${cut['id']}',
-                                    ),
-                                    onTap: () {
-                                      session.seek(cut['frame']);
-                                      session.select(null);
-                                      session.viewCamera(null);
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: RevericSpacing.xxs,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        border: Border(
-                                          left: BorderSide(
-                                            color: colors.accent,
-                                          ),
-                                        ),
-                                      ),
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        document.camera(
-                                          cut['camera_id'],
-                                        )!['name'],
-                                        style: typo.uiTiny,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          if (r.segments != null)
-                            for (final seg
-                                in (r.segments == 'camera_moves'
-                                        ? document.moves
-                                        : document.paths)
-                                    .where(
-                                      (x) =>
-                                          x[r.segments == 'camera_moves'
-                                              ? 'camera_id'
-                                              : 'target_id'] ==
-                                          r.owner,
-                                    ))
-                              _ClipRegion(
-                                key: ValueKey('clip-region:${seg['id']}'),
-                                session: session,
-                                clip: seg,
-                                list: r.segments!,
-                                scale: scale,
-                                height: rowHeight(r) - 2 * 3,
-                                focus: focus,
-                              ),
-                          if (r.track != null) ...[
-                            Positioned(
-                              left:
-                                  (r.track!['keys'] as List).first['frame'] *
-                                  scale,
-                              width: math.max(
-                                0,
-                                ((r.track!['keys'] as List).last['frame'] -
-                                        (r.track!['keys'] as List)
-                                            .first['frame']) *
-                                    scale,
-                              ),
-                              top: rowHeight(r) / 2 - 0.5,
-                              height: 1,
-                              child: IgnorePointer(
-                                child: ColoredBox(
-                                  color: colors.accent.withValues(alpha: 0.5),
-                                ),
-                              ),
-                            ),
-                            for (final keyframe in r.track!['keys'])
-                              Positioned(
-                                left:
-                                    (keyframe['frame'] as int) * scale -
-                                    RevericSizes.directorKeyButton / 2,
-                                top:
-                                    (rowHeight(r) -
-                                        RevericSizes.directorKeyButton) /
-                                    2,
-                                child: GestureDetector(
-                                  onTap: () => session.seek(keyframe['frame']),
-                                  onDoubleTap: session.readOnly
-                                      ? null
-                                      : () => editTrackOrClip(
-                                          context,
-                                          session,
-                                          r.track!,
-                                        ),
-                                  child: SizedBox.square(
-                                    dimension: RevericSizes.directorKeyButton,
-                                    child: Center(
-                                      child: Transform.rotate(
-                                        angle: math.pi / 4,
-                                        child: Container(
-                                          width: RevericSpacing.sm,
-                                          height: RevericSpacing.sm,
-                                          color: colors.accent,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                          _Playline(session: session, scale: scale),
-                        ],
-                      ),
+            final labels = list(
+              labelScroll,
+              (r) => _Label(
+                data: data,
+                key: ValueKey('director-lane-label:${r.owner}:${r.label}'),
+                session: session,
+                lane: r,
+                width: labelWidth,
+                onToggle: () {
+                  final next = {...collapsed.value};
+                  if (!next.remove(r.owner)) {
+                    next.add(r.owner);
+                  }
+                  collapsed.value = next;
+                },
+              ),
+            );
+            final plot = list(
+              plotScroll,
+              (r) => SizedBox(
+                key: r.owner == document.id && r.track == null
+                    ? const ValueKey('director-cut-lane')
+                    : r.head
+                    ? ValueKey('clip-lane:${r.owner}')
+                    : r.track != null
+                    ? ValueKey('key-lane:${r.track!['id']}')
+                    : r.segments != null
+                    ? ValueKey('segment-lane:${r.owner}')
+                    : null,
+                width: plotWidth,
+                height: rowHeight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: r.head ? colors.surfaceDim : colors.surfaceContainer,
+                    border: Border(
+                      bottom: BorderSide(color: colors.borderSubtle),
                     ),
                   ),
-              ],
+                  child: Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: [
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: (d) =>
+                              session.seek(frameAt(d.localPosition.dx)),
+                        ),
+                      ),
+                      band(0, rowHeight, colors.accent.withValues(alpha: 0.06)),
+                      if (r.owner == document.id && r.track == null)
+                        for (final cut in data.cuts)
+                          Positioned(
+                            left: (cut['frame'] as int) * scale,
+                            top: 0,
+                            bottom: 0,
+                            child: Tooltip(
+                              message: data.cameras[cut['camera_id']]!['name'],
+                              child: InkWell(
+                                key: ValueKey(
+                                  'director-cut-marker:${cut['id']}',
+                                ),
+                                onTap: () {
+                                  session.seek(cut['frame']);
+                                  session.select(null);
+                                  session.viewCamera(null);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: RevericSpacing.xxs,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      left: BorderSide(color: colors.accent),
+                                    ),
+                                  ),
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    data.cameras[cut['camera_id']]!['name'],
+                                    style: typo.uiTiny,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      if (r.segments != null)
+                        for (final seg
+                            in data.segments[r.owner] ?? const <Json>[])
+                          _ClipRegion(
+                            key: ValueKey('clip-region:${seg['id']}'),
+                            session: session,
+                            clip: seg,
+                            list: r.segments!,
+                            scale: scale,
+                            height: rowHeight - 2 * 3,
+                            focus: focus,
+                          ),
+                      if (r.track != null) ...[
+                        Positioned(
+                          left:
+                              (r.track!['keys'] as List).first['frame'] * scale,
+                          width: math.max(
+                            0,
+                            ((r.track!['keys'] as List).last['frame'] -
+                                    (r.track!['keys'] as List).first['frame']) *
+                                scale,
+                          ),
+                          top: rowHeight / 2 - 0.5,
+                          height: 1,
+                          child: IgnorePointer(
+                            child: ColoredBox(
+                              color: colors.accent.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ),
+                        for (final keyframe in r.track!['keys'])
+                          Positioned(
+                            left:
+                                (keyframe['frame'] as int) * scale -
+                                RevericSizes.directorKeyButton / 2,
+                            top:
+                                (rowHeight - RevericSizes.directorKeyButton) /
+                                2,
+                            child: GestureDetector(
+                              onTap: () => session.seek(keyframe['frame']),
+                              onDoubleTap: session.readOnly
+                                  ? null
+                                  : () => editTrackOrClip(
+                                      context,
+                                      session,
+                                      r.track!,
+                                    ),
+                              child: SizedBox.square(
+                                dimension: RevericSizes.directorKeyButton,
+                                child: Center(
+                                  child: Transform.rotate(
+                                    angle: math.pi / 4,
+                                    child: Container(
+                                      width: RevericSpacing.sm,
+                                      height: RevericSpacing.sm,
+                                      color: colors.accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                      _Playline(session: session, scale: scale),
+                    ],
+                  ),
+                ),
+              ),
             );
             final toolbar = DirectorTimelineBar(
               session: session,
-              zoom: zoom.value,
+              zoom: currentZoom,
+              maxZoom: maxZoom,
               compact: compact,
               touchLayout: touchLayout,
               onJump: jump,
-              onZoom: (value) => zoom.value = value.clamp(
-                DirectorTimelineBar.minZoom,
-                DirectorTimelineBar.maxZoom,
-              ),
+              onZoom: (value) {
+                final next = value.clamp(DirectorTimelineBar.minZoom, maxZoom);
+                zoom.value = next;
+                if (!lanes.hasClients) {
+                  return;
+                }
+                // 以可见播放头为锚点。播放头在屏外时，保留正在编辑的画面中心。
+                final x = session.frame.value * scale - lanes.offset;
+                final anchor = x >= 0 && x <= available ? x : available / 2;
+                final target =
+                    (lanes.offset + anchor) * next / currentZoom - anchor;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (context.mounted &&
+                      lanes.hasClients &&
+                      zoom.value == next) {
+                    lanes.jumpTo(
+                      target.clamp(0.0, lanes.position.maxScrollExtent),
+                    );
+                  }
+                });
+              },
             );
             if (!session.history.timelineVisible) {
               return toolbar;
@@ -619,29 +670,30 @@ class DirectorTimeline extends HookWidget {
                 Divider(height: 1, color: colors.borderSubtle),
                 SizedBox(
                   height: math.min(contentHeight, maxLaneHeight),
-                  child: SingleChildScrollView(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        labels,
-                        Expanded(
-                          child: HorizontalWheelScroll(
-                            controller: lanes,
-                            builder: (context, controller) =>
-                                SingleChildScrollView(
-                                  controller: controller,
-                                  scrollDirection: Axis.horizontal,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(
-                                      right: trailing,
-                                    ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(width: labelWidth, child: labels),
+                      Expanded(
+                        child: HorizontalWheelScroll(
+                          controller: lanes,
+                          builder: (context, controller) =>
+                              SingleChildScrollView(
+                                controller: controller,
+                                scrollDirection: Axis.horizontal,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                    right: trailing,
+                                  ),
+                                  child: SizedBox(
+                                    width: plotWidth,
                                     child: plot,
                                   ),
                                 ),
-                          ),
+                              ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -653,7 +705,7 @@ class DirectorTimeline extends HookWidget {
   }
 }
 
-/// 标尺：单击 / 拖动定位播放头，按住 Shift 拖动设置选区，双击清除选区。
+/// 标尺：单击 / 拖动定位播放头，按住 Shift 或长按后拖动设置选区，双击清除选区。
 class _Ruler extends HookWidget {
   const _Ruler({
     required this.session,
@@ -675,6 +727,16 @@ class _Ruler extends HookWidget {
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => session.seek(frameAt(d.localPosition.dx)),
       onDoubleTap: session.readOnly ? null : () => session.setRange(0, 0),
+      onLongPressStart: session.readOnly
+          ? null
+          : (d) => anchor.value = frameAt(d.localPosition.dx),
+      onLongPressMoveUpdate: session.readOnly
+          ? null
+          : (d) {
+              if (anchor.value != null) {
+                session.setRange(anchor.value!, frameAt(d.localPosition.dx));
+              }
+            },
       onHorizontalDragStart: (d) {
         anchor.value =
             !session.readOnly && HardwareKeyboard.instance.isShiftPressed
@@ -703,13 +765,14 @@ class _Label extends StatelessWidget {
     super.key,
     required this.session,
     required this.lane,
+    required this.data,
     required this.width,
-    required this.height,
     required this.onToggle,
   });
   final DirectorSession session;
   final _Lane lane;
-  final double width, height;
+  final _TimelineData data;
+  final double width;
   final VoidCallback onToggle;
 
   @override
@@ -739,7 +802,6 @@ class _Label extends StatelessWidget {
         },
         child: Container(
           width: width,
-          height: height,
           padding: EdgeInsets.only(
             left: lane.head
                 ? RevericSpacing.xs
@@ -796,9 +858,7 @@ class _Label extends StatelessWidget {
                     builder: (context, frame, _) {
                       String value;
                       try {
-                        value = lane.value!(
-                          sampleDocument(session.history.document, frame),
-                        );
+                        value = lane.value!(frame);
                       } on DocumentError catch (error) {
                         value = tr(context, '${error.path}: ${error.reason}');
                       }
@@ -826,15 +886,9 @@ class _Label extends StatelessWidget {
                     key: ValueKey(
                       'director-lane-key:${lane.owner}:${lane.property}',
                     ),
-                    state: keyState(session, lane.owner, lane.property!),
+                    state: lane.keyStatus(frame),
                     tooltip: tr(context, 'toggle_key'),
-                    onPressed:
-                        session.playing ||
-                            session.history.controlled(
-                              lane.owner,
-                              lane.property!,
-                              frame,
-                            )
+                    onPressed: session.playing || data.controlled(lane, frame)
                         ? null
                         : () => session.attempt(
                             () => session.history.toggleKey(

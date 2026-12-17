@@ -15,16 +15,15 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:vector_math/vector_math.dart' as v;
 import '../../models/director/actor_catalog.dart';
 import '../../services/director/actor_catalog.dart';
-import '../../../shared/models/director/document.dart';
 import '../../../shared/models/director/sampling.dart';
 import '../../../shared/services/director/session.dart';
 import '../../../shared/services/director/scene_builder.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
 import 'viewport.dart';
+import 'view_actions.dart';
 import 'inspector.dart';
 import 'timeline.dart';
 import 'sidebar.dart';
@@ -149,25 +148,10 @@ class DirectorWorkspace extends HookWidget {
       }
     }
 
-    List<double> xyz(v.Vector3 p) => [p.x, p.y, p.z];
-    void addCameraFromView(String name) {
-      final camera = DirectorDocument.newCamera(
-        name,
-        xyz(view.eye),
-        xyz(view.target),
-        35,
-      );
-      session.history.execute((j) => (j['cameras'] as List).add(camera));
-      session.select(camera['id']);
-    }
-
-    void alignToView(String id) => session.attempt(
-      () => session.history.placeCamera(
-        id,
-        xyz(view.eye),
-        xyz(view.target),
-        session.frame.value,
-      ),
+    final views = DirectorViewActions(
+      session,
+      view,
+      () => compactTab.value = 0,
     );
 
     Widget viewport({required bool compact, bool landscape = false}) =>
@@ -183,15 +167,14 @@ class DirectorWorkspace extends HookWidget {
     Widget sidebar({DirectorPanelPresenter? presentPanel}) => DirectorSidebar(
       session: session,
       actorCatalog: catalog,
-      onAddCameraFromView: (name) =>
-          session.attempt(() => addCameraFromView(name)),
+      views: views,
       onRecognizeImage: session.readOnly ? null : onRecognizeImage,
       presentPanel: presentPanel,
     );
     final inspector = Inspector(
       key: inspectorKey,
       session: session,
-      onAlignToView: alignToView,
+      onAlignToView: views.alignCamera,
     );
     return Focus(
       focusNode: focus,
@@ -287,7 +270,10 @@ class DirectorWorkspace extends HookWidget {
               tr(context, 'properties'),
               (_) => _InspectorSheetGuard(
                 session: session,
-                child: Inspector(session: session, onAlignToView: alignToView),
+                child: Inspector(
+                  session: session,
+                  onAlignToView: views.alignCamera,
+                ),
               ),
             );
           }

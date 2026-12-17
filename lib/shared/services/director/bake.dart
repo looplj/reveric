@@ -64,18 +64,20 @@ Json _bakeControl(
   }
   final start = segment['start_frame'] as int,
       end = segment['end_frame'] as int;
-  final samples = [
-    for (var frame = 0; frame <= document.durationFrames; frame++)
-      sampleDocument(document, frame),
-  ];
-  Json owner(FrameSample sample) => camera
-      ? sample.cameras[targetId]!
-      : sample.objects.firstWhere((o) => o['id'] == targetId);
-  dynamic value(int frame, String property) {
-    final state = owner(samples[frame]);
-    return property == 'camera_target'
-        ? {'type': 'point', 'position': state['target']}
-        : state[property];
+  final source = animationPlan(document);
+  Json owner(AnimationPlan plan, int frame) =>
+      camera ? plan.camera(targetId, frame) : plan.object(targetId, frame);
+  dynamic value(Json state, String property) => property == 'camera_target'
+      ? {'type': 'point', 'position': state['target']}
+      : state[property];
+
+  // 稀疏化只需要控制区间内各通道的值。每帧仅取一次目标，不保留场景副本。
+  final samples = {for (final property in channels) property: <dynamic>[]};
+  for (var frame = start; frame <= end; frame++) {
+    final state = owner(source, frame);
+    for (final entry in samples.entries) {
+      entry.value.add(value(state, entry.key));
+    }
   }
 
   final next = document.toJson();
@@ -90,7 +92,7 @@ Json _bakeControl(
       // Independent authored roll already has its own keys and winding.
       continue;
     }
-    final values = [for (var f = start; f <= end; f++) value(f, property)];
+    final values = samples[property]!;
     final keep = <int>{0, values.length - 1};
     void simplify(int a, int b) {
       if (b <= a + 1) {
@@ -161,10 +163,9 @@ Json _bakeControl(
       if (i + 1 < originalKeys.length &&
           originalKeys[i + 1]['frame'] == start) {
         for (var f = (incoming['frame'] as int) + 1; f < start; f++) {
-          keys.removeWhere((k) => k['frame'] == f);
           keys.add({
             'frame': f,
-            'value': value(f, property),
+            'value': value(owner(source, f), property),
             'easing': 'linear',
           });
         }
@@ -185,16 +186,27 @@ Json _bakeControl(
       keys.removeWhere((k) => k['frame'] == end - 1);
       keys.add({
         'frame': end - 1,
-        'value': value(end - 1, property),
+        'value': values[values.length - 2],
         'easing': 'hold',
       });
     }
     keys.sort((a, b) => (a['frame'] as int).compareTo(b['frame']));
   }
   final baked = DirectorDocument.fromJson(next);
-  for (var frame = 0; frame <= document.durationFrames; frame++) {
-    final before = owner(samples[frame]),
-        after = owner(sampleDocument(baked, frame));
+  final result = animationPlan(baked);
+  final cameraEnds = {
+    if (!camera)
+      for (final c in document.cameras)
+        c['id'] as String: math.max(
+          source.cameraLastChange(c['id']),
+          result.cameraLastChange(c['id']),
+        ),
+  };
+  final last = math.max(source.lastChange, result.lastChange);
+  for (var frame = 0; frame <= last; frame++) {
+    source.auditFrame(frame);
+    result.auditFrame(frame);
+    final before = owner(source, frame), after = owner(result, frame);
     for (final property in channels) {
       final a = property == 'camera_target'
           ? {'position': before['target']}
@@ -220,10 +232,13 @@ Json _bakeControl(
     // A path can drive another camera's object/bone target. Its final view must
     // meet the same angular tolerance as a directly baked camera.
     if (!camera) {
-      final afterFrame = sampleDocument(baked, frame);
-      for (final cameraId in samples[frame].cameras.keys) {
-        final oldCamera = samples[frame].cameras[cameraId]!,
-            newCamera = afterFrame.cameras[cameraId]!;
+      for (final entry in cameraEnds.entries) {
+        if (frame > entry.value) {
+          continue;
+        }
+        final cameraId = entry.key;
+        final oldCamera = source.camera(cameraId, frame),
+            newCamera = result.camera(cameraId, frame);
         for (final property in [
           'position',
           'rotation',

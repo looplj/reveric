@@ -157,6 +157,11 @@ void main() {
       await tap('tab:world');
       await tap('world:canal_town');
       expect(session.history.document.world!['template'], 'canal_town');
+      final document = session.history.document;
+      await tap('world-overview');
+      expect(find.byType(MobileSheetScaffold), findsNothing);
+      expect(session.history.document, same(document));
+      await tap('tab:world');
       await tap('brush:tree');
       expect(find.byType(MobileSheetScaffold), findsNothing);
       final surface = find.byKey(const ValueKey('director-brush-surface'));

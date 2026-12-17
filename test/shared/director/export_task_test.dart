@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:uuid/uuid.dart';
 import 'contract_test.dart' show actor;
 import 'package:reveric/shared/services/director/renderer.dart';
@@ -356,6 +357,90 @@ void main() {
       expect(manifest['startFrame'], 1);
       expect(manifest['documentRevision'], 2);
       expect(manifest.containsKey('documentSha256'), false);
+    },
+  );
+  test(
+    'a half-hour dialogue can seek to the end then export a single frame',
+    () async {
+      final subject = actor();
+      final doc = DirectorDocument.blank('Dialogue').mutate((j) {
+        j['duration_frames'] = DirectorDocument.maxFrames;
+        j['objects'].add(subject);
+        for (var i = 1; i < 102; i++) {
+          j['cameras'].add({
+            ...j['cameras'][0] as Json,
+            'id': const Uuid().v4(),
+            'camera_target': {
+              'type': 'object',
+              'object_id': subject['id'],
+              'offset': [0, 1.4, 0],
+            },
+          });
+        }
+      });
+      final sample = sampleDocument(doc, doc.durationFrames);
+      expect(sample.cameras.length, 102);
+      expect(sample.cameras.values.last['target'], [0, 1.4, 0]);
+      final task = ExportTaskOrchestrator(), renderer = FakeFrames();
+      await task.run(
+        workspace: workspace,
+        document: doc,
+        renderer: renderer,
+        cameraMode: 'sequence',
+        singleFrame: 0,
+        spaceProbe: (_) async => 1 << 40,
+      );
+      expect(task.state, OutputState.completed);
+      expect(renderer.calls, 1);
+    },
+  );
+
+  test(
+    'cancelling during full preflight prevents even the first still',
+    () async {
+      final doc = DirectorDocument.blank('Motion').mutate((j) {
+        j['duration_frames'] = DirectorDocument.maxFrames;
+        j['tracks'].add({
+          'id': const Uuid().v4(),
+          'target_id': j['cameras'][0]['id'],
+          'property': 'position',
+          'keys': [
+            {
+              'frame': 0,
+              'easing': 'linear',
+              'value': [0, 1, 5],
+            },
+            {
+              'frame': DirectorDocument.maxFrames,
+              'easing': 'linear',
+              'value': [1, 2, 5],
+            },
+          ],
+        });
+      });
+      final task = ExportTaskOrchestrator(), renderer = FakeFrames();
+      var probes = 0;
+      var rendering = false;
+      task.addListener(() {
+        rendering = rendering || task.state == OutputState.rendering;
+      });
+      await task.run(
+        workspace: workspace,
+        document: doc,
+        renderer: renderer,
+        cameraMode: 'sequence',
+        singleFrame: 0,
+        spaceProbe: (_) async {
+          if (++probes == 2) {
+            Future<void>.delayed(Duration.zero, task.cancel);
+          }
+          return 1 << 40;
+        },
+      );
+      expect(task.state, OutputState.cancelled);
+      expect(rendering, isFalse);
+      expect(renderer.calls, 0);
+      expect(renderer.disposed, isTrue);
     },
   );
 }

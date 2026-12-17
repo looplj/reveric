@@ -345,7 +345,52 @@ Json directorSchema() {
       'id': _id,
       'frame': frame,
       'camera_id': _reference,
-    }),
+      'caption': {
+        'type': 'string',
+        'minLength': 1,
+        'maxLength': 1100,
+        'trimmed': true,
+      },
+    }, 'caption'),
+    'command_inputs': {
+      'set_world': {'world': 'document.world or null to clear'},
+      'perform_actor': _shape('target_id action start_frame end_frame', {
+        'target_id': _reference,
+        'action': _enum(poseIds),
+        'start_frame': frame,
+        'end_frame': frame,
+        'destination': _vector(objectPositionLimit),
+      }, 'destination'),
+      'stage_script': _shape('cast beats', {
+        'template': _enum(worldTemplates),
+        'cast': {
+          'type': 'array',
+          'minItems': 1,
+          'items': _shape('name geometry_key', {
+            'name': {'type': 'string', 'maxLength': 40, 'unique': true},
+            'geometry_key': _enum(actorGeometries),
+            'position': _vector(objectPositionLimit),
+            'catalog_id': {'type': 'string', 'maxLength': 256},
+          }, 'position catalog_id'),
+        },
+        'beats': {
+          'type': 'array',
+          'minItems': 1,
+          'items': _shape('actor', {
+            'actor': 'cast name',
+            'to': 'other cast name',
+            'line': {'type': 'string', 'minLength': 1, 'maxLength': 1000},
+            'action': _enum(poseIds),
+            'seconds': _number(
+              .25,
+              DirectorDocument.maxFrames / DirectorDocument.frameRate,
+              'seconds',
+            ),
+            'destination': _vector(objectPositionLimit),
+          }, 'to line action seconds destination'),
+        },
+      }, 'template'),
+    },
     'output_sizes': {
       'auto': 'even width and height between 2 and 1920',
       'fixed': [
@@ -361,7 +406,7 @@ Json directorSchema() {
     'control_rules': [
       'Integer frames. Intervals [start_frame,end_frame), start < end. Endpoint is editable/audited, MP4 excludes it.',
       'One track per target/property, ordered unique frames. Before first key use base; after last hold. Removing last key removes track.',
-      'Paths control actor position and optionally upright rotation; constant arc-length progress after easing. No automatic gait.',
+      'Paths control actor position and optionally upright rotation; constant arc-length progress after easing. Raw paths do not create gait.',
       'Pencil simplification <= $pencilTolerance meters; pen arc subdivision <= $pathArcTolerance meters. Nonzero path length; coordinates remain within world bounds.',
       'Same-target paths and same-camera moves cannot overlap. Manual interpolation cannot cross a controlled channel. Use replace=true explicitly or bake before editing.',
       'Control endpoints hold until next explicit control. Replacement preserves outside frames. Bake checks all frames including endpoint and fails atomically on capacity/error.',
@@ -369,6 +414,7 @@ Json directorSchema() {
       'Moves use smoothstep and derive starts from preceding controls. Subject moves require object/bone camera_target in look_at mode.',
       'Camera orientation mode is whole-camera configuration; mode change preserves framing and requires existing direction animation to be removed explicitly.',
       'far must be greater than near. Target must exist, differ from camera position, and produce a finite direction. Reference up starts a continuous orientation frame.',
+      'stage_script needs an empty stage with one camera. Each beat requires line or action. Matching world settings are preserved. Walk and run require a same-height destination; omit destination for other actions.',
       'Cut takes effect immediately at its frame; before first cut use default_camera_id. Deletion must handle all external references in the same raw edits batch.',
       'Unknown fields and removed action collections are rejected. Omit world for an empty stage. Numerical validation does not certify visual quality.',
     ],

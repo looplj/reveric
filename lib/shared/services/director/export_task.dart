@@ -162,7 +162,20 @@ class ExportTaskOrchestrator extends ChangeNotifier {
           throw StateError('storage_full');
         }
       }
-      animationPlan(document).audit();
+      // 即使只导出一帧也校验整个冻结版本。预检期间定期让出事件队列，
+      // 在任何渲染和写帧操作前响应暂停或取消。
+      final plan = animationPlan(document);
+      final slice = Stopwatch()..start();
+      await _checkpoint();
+      for (var frame = 0; frame <= plan.lastChange; frame++) {
+        plan.auditFrame(frame);
+        if (slice.elapsedMilliseconds >= 8) {
+          await Future<void>.delayed(Duration.zero);
+          await _checkpoint();
+          slice.reset();
+        }
+      }
+      await _checkpoint();
       state = OutputState.rendering;
       notifyListeners();
       for (var index = written; index < total; index++) {

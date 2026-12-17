@@ -69,22 +69,20 @@ class DirectorCamerasPanel extends StatelessWidget {
                 title: tr(context, 'preset_$p'),
                 icon: RevericIcons.video_camera,
                 selected: false,
-                onTap: cameras.length >= 8
-                    ? null
-                    : () => session.attempt(() {
-                        if (p == 'current') {
-                          onAlignToView(nextName(p));
-                          return;
-                        }
-                        session.select(
-                          session.history.addCamera(
-                            nextName(p),
-                            p,
-                            subject?['id'],
-                            session.frame.value,
-                          ),
-                        );
-                      }),
+                onTap: () => session.attempt(() {
+                  if (p == 'current') {
+                    onAlignToView(nextName(p));
+                    return;
+                  }
+                  session.select(
+                    session.history.addCamera(
+                      nextName(p),
+                      p,
+                      subject?['id'],
+                      session.frame.value,
+                    ),
+                  );
+                }),
               ),
           ],
         ),

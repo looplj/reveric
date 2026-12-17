@@ -811,6 +811,7 @@ class CommandHistory extends ChangeNotifier {
     cuts.removeWhere((c) => c['frame'] == frame);
     cuts.add({
       'id': prior?['id'] ?? const Uuid().v4(),
+      if (prior?['caption'] != null) 'caption': prior['caption'],
       'frame': frame,
       'camera_id': cameraId,
     });

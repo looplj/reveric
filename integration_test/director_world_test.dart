@@ -11,6 +11,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
+import 'package:reveric/shared/services/director/export_task.dart';
+import 'package:reveric/shared/services/director/storage.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/media_service.dart';
+import 'package:reveric/shared/services/director/batch_commands.dart';
+import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
 
 DirectorDocument _scene(
@@ -41,8 +47,13 @@ Future<Uint8List> _capture(
   Directory root,
   String name, {
   int frame = 0,
+  String? cameraId,
 }) async {
-  final png = await renderer.capture(document, frame, document.defaultCameraId);
+  final png = await renderer.capture(
+    document,
+    frame,
+    cameraId ?? document.defaultCameraId,
+  );
   await File('${root.path}/$name.png').writeAsBytes(png);
   final codec = await ui.instantiateImageCodec(png);
   final image = (await codec.getNextFrame()).image;
@@ -54,6 +65,45 @@ Future<Uint8List> _capture(
   } finally {
     image.dispose();
     codec.dispose();
+  }
+}
+
+Future<void> _exportDialogue(DirectorDocument doc, Directory root) async {
+  await File('${root.path}/dialogue.director.json').writeAsString(doc.encode());
+  final output = await Directory('${root.path}/output').create(recursive: true);
+  final temporary = await Directory(
+    '${root.path}/temporary',
+  ).create(recursive: true);
+  final task = ExportTaskOrchestrator();
+  try {
+    await task.run(
+      workspace: DirectorStorage(output, temporary),
+      document: doc,
+      renderer: DirectorRenderer(),
+      cameraMode: 'sequence',
+    );
+    expect(
+      task.state,
+      OutputState.completed,
+      reason: '${task.errorCode}: ${task.diagnostic}',
+    );
+    final encoded = await MediaService(FfmpegRunner())
+        .encodeVideo(
+          inputPath: '${task.result!.path}/frame_%06d.png',
+          imageSequence: true,
+          width: doc.width,
+          height: doc.height,
+          fps: doc.fps,
+        )
+        .result;
+    try {
+      expect(encoded.info.frameCount, doc.durationFrames);
+      await encoded.file.copy('${root.path}/dialogue.mp4');
+    } finally {
+      await encoded.dispose();
+    }
+  } finally {
+    task.dispose();
   }
 }
 
@@ -142,6 +192,51 @@ void main() {
               '$template-near',
             );
             expect(listEquals(close, pixels), isFalse);
+          }
+          final history = CommandHistory(day);
+          try {
+            applyDirectorCommands(history, [
+              {
+                'op': 'stage_script',
+                'cast': [
+                  {'name': 'A', 'geometry_key': 'actor.male.v1'},
+                  {'name': 'B', 'geometry_key': 'actor.female.v1'},
+                ],
+                'beats': [
+                  {'actor': 'A', 'line': 'Are you leaving?', 'seconds': 4},
+                  {'actor': 'B', 'line': 'Yes.'},
+                  {
+                    'actor': 'B',
+                    'action': 'walk',
+                    'destination': [.95, 0, 6],
+                  },
+                ],
+              },
+            ]);
+            final doc = history.document;
+            expect(doc.cuts, hasLength(5));
+            final frames = [
+              for (final c in doc.cuts) c['frame'] as int,
+              doc.durationFrames - 1,
+            ];
+            Uint8List? previous;
+            for (final frame in frames) {
+              final shot = await _capture(
+                renderer,
+                doc,
+                root,
+                'dialogue-$frame',
+                frame: frame,
+                cameraId: doc.cameraAt(frame),
+              );
+              expect(listEquals(previous, shot), isFalse);
+              previous = shot;
+            }
+            if (requested.isNotEmpty) {
+              await _exportDialogue(doc, root);
+            }
+          } finally {
+            history.dispose();
           }
           final builder = SceneBuilder(day);
           try {

@@ -209,7 +209,45 @@ class AnimationPlan {
       _baseObjects[id]!['kind'] == 'prop' &&
       tracks[id]!.isEmpty &&
       !_paths.containsKey(id);
-  final Map<String, _CameraPlan> _cameras = {};
+  late final _cameras = {
+    for (final entry in _baseCameras.entries)
+      entry.key: _CameraPlan(this, entry.value),
+  };
+
+  // 所有路径和关键帧在末端保持最后一个值。按目标共享不变的尾段，
+  // 同一角色的姿态轨不影响只引用其对象原点或局部偏移的镜头。
+  int _objectEnd(String id, {bool transformOnly = false}) {
+    var last = 0;
+    for (final t in tracks[id]!) {
+      if (!transformOnly ||
+          const {'position', 'rotation', 'scale'}.contains(t.property)) {
+        last = math.max(last, t.keys.last.frame);
+      }
+    }
+    for (final p in _paths[id] ?? const <MotionPath>[]) {
+      last = math.max(last, p.end);
+    }
+    return last;
+  }
+
+  late final _objectEnds = {
+    for (final id in _baseObjects.keys) id: _objectEnd(id),
+  };
+  late final _animatedObjects = [
+    for (final e in _objectEnds.entries)
+      if (e.value > 0) e.key,
+  ];
+  late final _animatedCameras = [
+    for (final e in _cameras.entries)
+      if (e.value.lastChange > 0) e.key,
+  ];
+  int cameraLastChange(String id) => _cameras[id]!.lastChange;
+  late final int lastChange = [
+    0,
+    ..._objectEnds.values,
+    for (final camera in _cameras.values) camera.lastChange,
+    for (final track in tracks[document.id]!) track.keys.last.frame,
+  ].reduce(math.max);
   AnimationPlan(this.document);
   List<Json> objects(num frame) => [
     for (final id in _baseObjects.keys) object(id, frame),
@@ -220,6 +258,7 @@ class AnimationPlan {
     if (stationaryProp(id)) {
       return _baseObjects[id]!;
     }
+    frame = math.min(frame, _objectEnds[id]!);
     final cached = _objects[id];
     if (cached != null && cached.$1 == frame) {
       return cached.$2;
@@ -321,14 +360,12 @@ class AnimationPlan {
     }
   }
 
-  Json camera(String id, num frame) {
+  Json camera(String id, num frame) => cloneJson(_camera(id, frame));
+
+  Json _camera(String id, num frame) {
     number(frame, 'frame', 0, document.durationFrames);
     try {
-      return cloneJson(
-        _cameras
-            .putIfAbsent(id, () => _CameraPlan(this, _baseCameras[id]!))
-            .sample(frame),
-      );
+      return _cameras[id]!.sample(frame);
     } on DocumentError catch (error) {
       invalid('frame[$frame].cameras.$id.${error.path}', error.reason);
     }
@@ -370,9 +407,27 @@ class AnimationPlan {
     return lighting;
   }
 
+  // 校验不需要生成可编辑的帧副本。静态目标只在首帧验证；末次变化后
+  // 所有依赖（含未启用机位及其动态目标）都保持，对余下帧结论相同。
+  void auditFrame(int frame) {
+    for (final id in frame == 0 ? _baseObjects.keys : _animatedObjects) {
+      if (frame <= _objectEnds[id]!) {
+        object(id, frame);
+      }
+    }
+    if (frame == 0 || tracks[document.id]!.isNotEmpty) {
+      lighting(frame);
+    }
+    for (final id in frame == 0 ? _baseCameras.keys : _animatedCameras) {
+      if (frame <= cameraLastChange(id)) {
+        _camera(id, frame);
+      }
+    }
+  }
+
   void audit() {
-    for (var frame = 0; frame <= document.durationFrames; frame++) {
-      sample(frame);
+    for (var frame = 0; frame <= lastChange; frame++) {
+      auditFrame(frame);
     }
   }
 }
@@ -397,12 +452,42 @@ class _CameraPlan {
       plan.document.cameraMoves.where((m) => m.cameraId == base['id']).toList()
         ..sort((a, b) => a.start.compareTo(b.start));
   final List<Json> _anchors = [];
-  final Map<int, Json> _frames = {};
+  // 每台机位最多保留 32 个未滚转朝向和一个完整的最近帧。
+  // 只从整数帧传递朝向，分数帧预览不参与后续采样。
+  final _checkpoints = <Json>[];
+  late final int _step = math.max(1, (lastChange / 32).ceil());
+  int _latest = -1;
+  Json? _last;
+  late final int lastChange = _lastChange();
+
+  int _lastChange() {
+    int targetEnd(Json descriptor) => switch (descriptor['type']) {
+      'object' => plan._objectEnd(descriptor['object_id'], transformOnly: true),
+      'bone' => plan._objectEnds[descriptor['actor_id']]!,
+      _ => 0,
+    };
+    var end = base['orientation_mode'] == 'look_at'
+        ? targetEnd(base['camera_target'])
+        : 0;
+    for (final track in tracks) {
+      end = math.max(end, track.keys.last.frame);
+      if (track.property == 'camera_target') {
+        for (final key in track.keys) {
+          end = math.max(end, targetEnd(key.value));
+        }
+      }
+    }
+    for (final move in moves) {
+      end = math.max(end, move.end);
+    }
+    return end;
+  }
+
   final Map<String, Json> _focusEnds = {};
   _CameraPlan(this.plan, this.base);
   List<PropertyTrack> get tracks => plan.tracks[base['id']]!;
   Json _manual(num frame) {
-    final result = cloneJson(base);
+    final result = Json.of(base);
     for (final t in tracks) {
       final property = t.property;
       if (property == 'camera_target') {
@@ -465,34 +550,44 @@ class _CameraPlan {
     return result;
   }
 
-  void _compile() {
-    while (_anchors.length < moves.length) {
-      final index = _anchors.length, move = moves[index];
-      Json? anchor;
-      for (var frame = 0; frame <= move.start; frame++) {
-        final current = _raw(frame, index);
-        _orient(current, anchor);
-        anchor = current;
-      }
-      _anchors.add(anchor!);
-    }
-  }
-
   Json sample(num frame) {
-    _compile();
-    final integer = frame.floor();
-    for (var f = _frames.length; f <= integer; f++) {
-      final raw = _raw(f, moves.length);
-      _orient(raw, _frames[f - 1]);
-      validateCamera(raw, 'frame[$f].cameras.${base['id']}');
-      _frames[f] = raw;
+    final at = math.min(frame, lastChange);
+    final integer = at.floor();
+    if (_latest != integer) {
+      var start = math.min(integer ~/ _step, _checkpoints.length) * _step;
+      Json? previous = start == 0 ? null : _checkpoints[start ~/ _step - 1];
+      if (_latest >= start && _latest < integer) {
+        start = _latest + 1;
+        previous = _last;
+      }
+      for (var f = start; f <= integer; f++) {
+        // 只在运镜起点编译锚点；此前的整数帧与未加入本段运镜时完全一致。
+        while (_anchors.length < moves.length &&
+            moves[_anchors.length].start == f) {
+          final anchor = _raw(f, _anchors.length);
+          _orient(anchor, previous);
+          _anchors.add(anchor);
+        }
+        final raw = _raw(f, _anchors.length);
+        _orient(raw, previous);
+        validateCamera(raw, 'frame[$f].cameras.${base['id']}');
+        if (f + 1 == (_checkpoints.length + 1) * _step && f < lastChange) {
+          _checkpoints.add({
+            '_forward': raw['_forward'],
+            '_reference_up': raw['_reference_up'],
+          });
+        }
+        previous = raw;
+      }
+      _latest = integer;
+      _last = previous!;
     }
-    if (frame == integer) {
-      return _frames[integer]!;
+    if (at == integer) {
+      return _last!;
     }
-    final raw = _raw(frame, moves.length);
-    _orient(raw, _frames[integer]);
-    validateCamera(raw, 'frame[$frame].cameras.${base['id']}');
+    final raw = _raw(at, _anchors.length);
+    _orient(raw, _last);
+    validateCamera(raw, 'frame[$at].cameras.${base['id']}');
     return raw;
   }
 
@@ -543,7 +638,7 @@ class _CameraPlan {
   }
 
   Json _apply(CameraMove move, Json anchor, num frame, Json current) {
-    final result = cloneJson(anchor);
+    final result = Json.of(anchor);
     final start = move.start;
     final t = ((frame - start) / (move.end - start)).clamp(0, 1).toDouble();
     final u = smooth(t);

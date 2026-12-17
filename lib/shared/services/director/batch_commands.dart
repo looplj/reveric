@@ -11,9 +11,14 @@ import '../../models/director/path.dart';
 import '../../models/director/presets.dart';
 import '../../models/director/properties.dart';
 import 'commands.dart';
+import 'performance.dart';
+import 'script.dart';
 
 // 必填与可选参数同时供执行边界与能力查询使用。
 const directorCommandFields = <String, (String, String)>{
+  'set_world': ('world', ''),
+  'perform_actor': ('target_id action start_frame end_frame', 'destination'),
+  'stage_script': ('cast beats', 'template'),
   'set_title': ('title', ''),
   'set_duration': ('duration_frames', ''),
   'set_output': ('output', ''),
@@ -61,6 +66,38 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
 
     String? resultId;
     switch (op) {
+      case 'set_world':
+        history.execute((j) {
+          if (command['world'] == null) {
+            j.remove('world');
+          } else {
+            j['world'] = command['world'];
+          }
+        });
+        resultId = history.document.id;
+      case 'perform_actor':
+        final actorId = text('target_id');
+        int at(String key) => number(
+          command[key],
+          key,
+          0,
+          history.document.durationFrames,
+          integer: true,
+        ).toInt();
+        performActor(
+          history,
+          actorId: actorId,
+          action: text('action'),
+          start: at('start_frame'),
+          end: at('end_frame'),
+          destination: command.containsKey('destination')
+              ? scriptPosition(command['destination'], 'destination')
+              : null,
+        );
+        resultId = actorId;
+      case 'stage_script':
+        stageScript(history, command);
+        resultId = history.document.id;
       case 'set_title':
         history.execute((j) => j['title'] = command['title']);
         resultId = history.document.id;
