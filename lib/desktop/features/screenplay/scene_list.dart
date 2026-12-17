@@ -55,7 +55,9 @@ class ScreenplaySceneList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
     final entries =
-        ref.watch(screenplayOutlineProvider(path, episodeId)).value ??
+        ref
+            .watch(screenplayOutlineProvider(localWorkRef(novel.id), episodeId))
+            .value ??
         const <ScreenplayOutlineEntry>[];
     final locationNames = {
       for (final location

@@ -191,6 +191,18 @@ class WorkingOverlayService {
   final Future<Novel?> Function(String novelId) _readNovel;
   final String? _novelId;
 
+  /// 按已绑定的作品与内容库核对历史写入目标，防止同 ID 的其他剧集被误写。
+  void checkScreenplayOwner(NovelContentService owner) {
+    if (owner.novelId == null ||
+        !identical(owner.database, _contentDatabase) ||
+        !identical(_contentService.database, _contentDatabase) ||
+        (_novelId != null && _novelId != owner.novelId) ||
+        (_contentService.novelId != null &&
+            _contentService.novelId != owner.novelId)) {
+      throw StateError('screenplay.work_mismatch');
+    }
+  }
+
   WorkingOverlayService forNovel(String novelId) => _novelId == novelId
       ? this
       : WorkingOverlayService(

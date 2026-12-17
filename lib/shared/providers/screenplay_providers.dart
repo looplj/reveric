@@ -20,6 +20,8 @@ import '../services/screenplay_queries.dart';
 import '../services/screenplay_service.dart';
 import 'novel_providers.dart';
 
+export 'screenplay_outline_providers.dart';
+
 part 'screenplay_providers.g.dart';
 
 @riverpod
@@ -159,30 +161,6 @@ Stream<Map<String, List<ScreenplaySceneSummary>>> screenplayScenesOfScreenplay(
 ) async* {
   final content = await ref.watch(resolvedWorkContentProvider(work).future);
   yield* content.database.screenplayDao.watchScenesOfScreenplay(screenplayId);
-}
-
-@riverpod
-Stream<List<ScreenplayOutlineEntry>> screenplayOutline(
-  Ref ref,
-  String databasePath,
-  String episodeId,
-) {
-  return ref
-      .watch(novelContentDatabaseProvider(databasePath))
-      .screenplayDao
-      .watchOutline(episodeId);
-}
-
-@riverpod
-Stream<List<ScreenplayBeatSummary>> screenplayBeats(
-  Ref ref,
-  String databasePath,
-  String episodeId,
-) {
-  return ref
-      .watch(novelContentDatabaseProvider(databasePath))
-      .screenplayDao
-      .watchBeats(episodeId);
 }
 
 @riverpod

@@ -1211,19 +1211,17 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     String current,
     String target,
   ) async {
-    final change = await workingOverlayService.stageTextChange(
-      resourcePath: 'episodes/$episodeId/outline',
-      resourceType: workingChangeResourceTypeScreenplayEpisodes,
-      resourceId: episodeId,
-      field: 'outline',
-      oldText: current,
-      newText: target,
-      source: workingChangeSourceAi,
-      sourceSessionId: _resolvedScreenplaySessionId(),
-      sourceTurnId: _currentToolExecutionContext?.sourceTurnId,
+    final commands = LocalScreenplayOutlineCommands(
+      _contentService.forNovel(_work.workId),
+      workingOverlayService,
+    );
+    final change = await commands.stageEpisodeOutline(
+      _episodeRef(episodeId),
+      expectedText: current,
+      outline: target,
+      sessionId: _resolvedScreenplaySessionId(),
+      turnId: _currentToolExecutionContext?.sourceTurnId,
       toolName: _currentStagingToolName ?? 'Write',
-      summary: 'Update screenplay episode outline',
-      expectedCurrentText: current,
     );
     _reportWorkingChange(change);
     return {

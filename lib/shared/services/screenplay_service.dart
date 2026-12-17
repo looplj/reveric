@@ -456,14 +456,24 @@ class ScreenplayService {
     required String outline,
   }) {
     return _write('screenplay_episodes', 'UPDATE', episodeId, () async {
-      await (_database.update(
-        _database.screenplayEpisodes,
-      )..where((table) => table.id.equals(episodeId))).write(
-        ScreenplayEpisodesCompanion(
-          outline: Value(outline),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
+      final changed =
+          await (_database.update(_database.screenplayEpisodes)..where(
+                (table) =>
+                    table.id.equals(episodeId) &
+                    table.deletedAt.equals(notDeletedSentinel),
+              ))
+              .write(
+                ScreenplayEpisodesCompanion(
+                  outline: Value(outline),
+                  updatedAt: Value(DateTime.now()),
+                ),
+              );
+      if (changed == 0) {
+        throw const ScreenplayServiceException(
+          'invalid_episode_ref',
+          'Episode was not found.',
+        );
+      }
     });
   }
 
@@ -813,22 +823,26 @@ class ScreenplayService {
 
   Future<void> updateBeat({
     required String beatId,
-    String? title,
-    String? description,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
   }) {
     return _write('screenplay_beats', 'UPDATE', beatId, () async {
-      await _requireBeat(beatId);
-      await (_database.update(
-        _database.screenplayBeats,
-      )..where((table) => table.id.equals(beatId))).write(
-        ScreenplayBeatsCompanion(
-          title: title == null ? const Value.absent() : Value(title.trim()),
-          description: description == null
-              ? const Value.absent()
-              : Value(description.trim()),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
+      await _database.transaction(() async {
+        await _requireBeat(beatId);
+        await (_database.update(
+          _database.screenplayBeats,
+        )..where((table) => table.id.equals(beatId))).write(
+          ScreenplayBeatsCompanion(
+            title: title is Present<String>
+                ? Value(title.value.trim())
+                : const Value.absent(),
+            description: description is Present<String>
+                ? Value(description.value.trim())
+                : const Value.absent(),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      });
     });
   }
 
