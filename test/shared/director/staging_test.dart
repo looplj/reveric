@@ -189,6 +189,190 @@ void main() {
     },
   );
 
+  // 确保本地操作以旧快照为基准，再让 AI 写入及 receive 先于本地保存完成。
+  Future<({Json? world, String? error})> interleaveWorld({
+    Json? initial,
+    required List<Json> commands,
+    required void Function(Json) local,
+  }) async {
+    final document = DirectorDocument.blank('Scene').toJson();
+    if (initial != null) {
+      document['world'] = initial;
+    }
+    final row = await service.create('Scene', document: document);
+    final binding = await open(row.id);
+    final gate = Completer<void>();
+    final blocked = db.screenplayDao.serializeStaging(
+      row.id,
+      () => gate.future,
+    );
+    final ai = service.save(row.id, turnId: 'scene', commands: commands);
+    // 在实际 receive 与 _enqueue 之间记录画面，防止只验证最终落库结果。
+    final visible = db.screenplayDao.serializeStaging(
+      row.id,
+      () async => (
+        world: binding.session.history.document.world,
+        error: binding.session.error,
+      ),
+    );
+    try {
+      binding.session.history.execute(local);
+    } finally {
+      gate.complete();
+    }
+    await blocked;
+    await ai;
+    final result = await visible;
+    await binding.flush();
+    expect(binding.session.history.document.world, result.world);
+    expect((await service.require(row.id)).document!['world'], result.world);
+    binding.dispose();
+    final reopened = await open(row.id);
+    expect(reopened.session.history.document.world, result.world);
+    return result;
+  }
+
+  Json tree(double x) => worldItem('tree', [
+    [x, 0],
+  ]);
+  test(
+    'moving a landmark preserves AI additions, removals and independent changes by ID',
+    () async {
+      final a = tree(0), b = tree(1), c = tree(2);
+      final result = await interleaveWorld(
+        initial: {
+          'items': [a, b],
+        },
+        commands: [
+          {'op': 'add_world_item', 'data': c},
+          {'op': 'remove_world_item', 'id': b['id']},
+          {
+            'op': 'edit_world_item',
+            'id': a['id'],
+            'data': {'color': '#CCDDEE'},
+          },
+          {
+            'op': 'set_world',
+            'world': {
+              'terrain': {'relief': 0.75},
+            },
+          },
+        ],
+        local: (j) {
+          j['world']['items'][0]['points'] = [
+            [4, 7],
+          ];
+          j['world']['terrain']['size'] = 320;
+        },
+      );
+      expect(result.error, isNull);
+      expect(result.world!['items'], [
+        {
+          ...a,
+          'color': '#CCDDEE',
+          'points': [
+            [4, 7],
+          ],
+        },
+        c,
+      ]);
+      expect(result.world!['terrain'], {'size': 320, 'relief': 0.75});
+    },
+  );
+
+  test(
+    'concurrent first layouts merge independent settings and landmarks',
+    () async {
+      final a = tree(0), b = tree(1);
+      final result = await interleaveWorld(
+        commands: [
+          {
+            'op': 'set_world',
+            'world': {
+              'items': [a],
+              'weather': 'rain',
+              'terrain': {'size': 480},
+            },
+          },
+        ],
+        local: (j) => j['world'] = {
+          'items': [b],
+          'hour': 11,
+          'terrain': {'relief': 0.4},
+        },
+      );
+      expect(result.error, isNull);
+      expect(result.world, {
+        ...newWorld(),
+        'items': [a, b],
+        'weather': 'rain',
+        'hour': 11,
+        'terrain': {'size': 480, 'relief': 0.4},
+      });
+    },
+  );
+
+  test('stale edits do not resurrect a removed world or item', () async {
+    final a = tree(0);
+    for (final command in <Json>[
+      {'op': 'remove_world_item', 'id': a['id']},
+      {'op': 'set_world', 'world': null},
+    ]) {
+      final result = await interleaveWorld(
+        initial: {
+          'items': [a],
+        },
+        commands: [command],
+        local: (j) => j['world']['items'][0]['scale'] = 2,
+      );
+      expect(result.error, contains('not_found'));
+      expect(result.world, command['op'] == 'set_world' ? null : newWorld());
+    }
+  });
+
+  test(
+    'clearing or replacing stale scenery reports a conflict without losing new items',
+    () async {
+      final a = tree(0), b = tree(1);
+      for (final local in <void Function(Json)>[
+        (j) => j.remove('world'),
+        (j) => j['world']['items'] = [],
+        (j) => j['world']['items'] = [tree(2)],
+      ]) {
+        final result = await interleaveWorld(
+          initial: {
+            'items': [a],
+          },
+          commands: [
+            {'op': 'add_world_item', 'data': b},
+          ],
+          local: local,
+        );
+        expect(result.error, contains('conflict'));
+        expect(result.world!['items'], [a, b]);
+      }
+    },
+  );
+
+  test('a deliberate replacement keeps concurrent environment edits', () async {
+    final replacement = [tree(5), tree(6)];
+    final result = await interleaveWorld(
+      initial: {
+        'items': [tree(0)],
+      },
+      commands: [
+        {
+          'op': 'set_world',
+          'world': {'weather': 'rain'},
+        },
+      ],
+      local: (j) => j['world']['items'] = replacement,
+    );
+    expect(result.error, isNull);
+    expect(result.world!['weather'], 'rain');
+    expect(result.world!['items'], replacement);
+  });
+
   test(
     'queued cut frame edits preserve concurrent AI camera fields by ID',
     () async {

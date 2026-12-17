@@ -373,6 +373,8 @@ void main() {
       expect(structure, contains('场景标题写进场次字段，不写进正文'));
       expect(structure, contains('不得把整场正文或整段 Markdown 塞进一个动作元素'));
       expect(byPath['references/stagings.md'], contains('本次剧情依据'));
+      expect(byPath['references/stagings.md'], contains('只有可通行的桥面会自动升降'));
+      expect(byPath['references/stagings.md'], contains('台阶、山坡等高差需手动编排三维路径'));
       expect(byPath['references/stagings.md'], isNot(contains('场次正文')));
       expect(byPath['references/production-canvas.md'], contains('## 文本节点'));
       for (final skill in [canvas, screenplay]) {

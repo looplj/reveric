@@ -34,7 +34,57 @@ class DirectorSession extends ChangeNotifier {
   bool playing = false;
   // 编辑工具：选择 / 移动、旋转环、场景画笔。
   String tool = 'select';
-  String? get brush => tool.startsWith('brush:') ? tool.substring(6) : null;
+  ({String kind, double? spacing, String? redraw})? _brush;
+  String? get brush => tool == 'brush' ? _brush?.kind : null;
+  double? get brushSpacing => brush == null ? null : _brush?.spacing;
+  String? get redrawId => brush == null ? null : _brush?.redraw;
+  String? lastWorldItemId;
+
+  void startBrush(String kind, {double? spacing, String? redraw}) {
+    if (readOnly || hasPendingInput || pathEditor.active) {
+      return;
+    }
+    pause();
+    _brush = (kind: kind, spacing: spacing, redraw: redraw);
+    setTool('brush');
+  }
+
+  void commitStroke(List<List<double>> points) {
+    final kind = brush;
+    if (kind == null || points.isEmpty) {
+      return;
+    }
+    final redraw = redrawId, spacing = brushSpacing;
+    String? placed;
+    history.execute((j) {
+      final items = j['world']['items'] as List;
+      if (redraw != null) {
+        final item = items
+            .where((e) => e['id'] == redraw && e['kind'] == kind)
+            .firstOrNull;
+        if (item == null) {
+          invalid('world.items', 'missing_target');
+        }
+        item['points'] = points;
+        placed = redraw;
+        return;
+      }
+      final additions = worldPathKinds.contains(kind)
+          ? [worldItem(kind, points)]
+          : spacing != null
+          ? layoutRow(kind, points, spacing: spacing)
+          : [
+              for (final p in points) worldItem(kind, [p]),
+            ];
+      items.addAll(additions);
+      placed = additions.last['id'];
+    });
+    lastWorldItemId = placed;
+    if (redraw != null) {
+      setTool('select');
+    }
+  }
+
   // 左栏当前分类。
   String panel = 'objects';
   (int, int)? _range;
@@ -78,8 +128,13 @@ class DirectorSession extends ChangeNotifier {
         !document.activeCameras.any((c) => c['id'] == _viewCamera)) {
       _viewCamera = null;
     }
-    if (brush != null && document.world == null) {
-      tool = 'select';
+    if (brush != null && !identical(_lastDocument, document)) {
+      final world = document.world;
+      if (world == null ||
+          redrawId != null &&
+              !(world['items'] as List).any((item) => item['id'] == redrawId)) {
+        tool = 'select';
+      }
     }
     if (!identical(_lastDocument, document)) {
       final changed = _lastDocument.businessContent != document.businessContent;

@@ -1,10 +1,11 @@
-// 职责: 按可复现的模板和种子生成布景，将同材质的静态几何合批。
+// 职责: 按可编辑地标、折线和地形生成布景，将同材质的静态几何合批。
 // 关联文件:
 //   lib/shared/models/director/document.dart
 //   lib/shared/services/director/scene_builder.dart
 //   test/shared/director/sets_test.dart
 import 'dart:math' as math;
 import 'dart:typed_data';
+import '../../models/director/document.dart';
 
 /// 右手米制坐标，三角形从外侧看逆时针，颜色为 0xRRGGBB sRGB。
 class SetMesh {
@@ -16,7 +17,7 @@ class SetMesh {
 
   SetMesh._(_Batch batch)
     : color = batch.color,
-      emissive = batch.color == _paper,
+      emissive = batch.emissive,
       positions = Float32List.fromList(batch.positions),
       normals = Float32List.fromList(batch.normals),
       indices = Uint16List.fromList(batch.indices);
@@ -28,18 +29,75 @@ class _Batch {
   final normals = <double>[];
   final indices = <int>[];
 
-  _Batch(this.color);
+  final bool emissive;
+  _Batch(this.color, this.emissive);
 }
 
-List<SetMesh> buildSet(Map<String, dynamic> world, {bool distant = false}) {
-  final set = _Set(world['seed'], distant);
-  set.landscape();
-  _layout(set, world);
+List<SetMesh> buildSet(Json world, {bool distant = false}) => [
+  ...buildTerrain(world, distant: distant),
+  ...buildItems(visibleSetItems(world), distant: distant),
+];
+
+Iterable<Json> visibleSetItems(Json world) =>
+    (world['items'] as List).cast<Json>().where(
+      (item) =>
+          item['visible'] != false &&
+          (world['crowd'] == true ||
+              !const {'person', 'route'}.contains(item['kind'])),
+    );
+
+// 将山脊和远景植被留在可编辑地标以外。按网格量化平地半径，
+// 在同一区域内移动地标时复用地形。空场景保留整块平地。
+int terrainFlatCells(Json world) {
+  final cell = (world['terrain']['size'] as num) / 52;
+  var radius = 0.0;
+  for (final item in visibleSetItems(world)) {
+    final kind = item['kind'];
+    final margin =
+        (item['scale'] as num? ?? 1) *
+        switch (kind) {
+          'gate' || 'house' || 'shop' || 'bridge' || 'pagoda' || 'hill' => 8.0,
+          'hall' => 15.0,
+          'block' => 5.0,
+          'person' || 'route' => .5,
+          _ => (item['width'] as num? ?? worldWidths[kind] ?? 3.0).toDouble(),
+        };
+    for (final p in item['points']) {
+      radius = math.max(radius, math.sqrt(p[0] * p[0] + p[1] * p[1]) + margin);
+    }
+  }
+  return radius == 0 ? 37 : (radius / cell + math.sqrt2).ceil().clamp(12, 37);
+}
+
+List<SetMesh> buildTerrain(Json world, {bool distant = false, int? flatCells}) {
+  final terrain = world['terrain'];
+  final set = _Set(distant);
+  set.landscape(
+    world['seed'],
+    (terrain['size'] as num).toDouble(),
+    (terrain['relief'] as num).toDouble(),
+    flatCells ?? terrainFlatCells(world),
+  );
   return set.meshes;
 }
 
+List<SetMesh> buildItems(Iterable<Json> items, {bool distant = false}) {
+  final set = _Set(distant);
+  for (final item in items) {
+    set.item(item);
+  }
+  return set.meshes;
+}
+
+double bridgeElevation(double offset, double halfSpan) =>
+    1.18 *
+    halfSpan /
+    5 *
+    (1 - offset * offset / (halfSpan * halfSpan)).clamp(0, 1);
+
 class SetObstacle {
   final double x, z, halfWidth, halfDepth, u, v;
+  final String? surface;
   const SetObstacle(
     this.x,
     this.z,
@@ -47,18 +105,25 @@ class SetObstacle {
     this.halfDepth, [
     this.u = 1,
     this.v = 0,
+    this.surface,
   ]);
 }
 
-/// 障碍由同一布局遍历产生。只记录离地不足两米的占地，跳过渲染网格生成。
-List<SetObstacle> setObstacles(Map<String, dynamic> world) {
+/// 障碍由同一布局遍历产生。按角色身高过滤架空构件，跳过渲染网格生成。
+List<SetObstacle> setObstacles(
+  Map<String, dynamic> world, {
+  double height = 1.85,
+}) {
   final obstacles = <SetObstacle>[];
-  _layout(_Set(world['seed'], true, obstacles), world);
+  final set = _Set(true, obstacles, height);
+  for (final item in visibleSetItems(world)) {
+    set.item(item);
+  }
   return obstacles;
 }
 
 List<SetMesh> walkerBody(int color) {
-  final set = _Set(0, false);
+  final set = _Set(false);
   set.oval(color, 0, .42, 0, .26, 1);
   set.oval(color, 0, 1.34, 0, .2, .41);
   return set.meshes;
@@ -66,32 +131,16 @@ List<SetMesh> walkerBody(int color) {
 
 const walkerHipY = .67, walkerHipOffset = .11;
 List<SetMesh> walkerLeg(int color) {
-  final set = _Set(0, false);
+  final set = _Set(false);
   set.box(color, 0, -walkerHipY, 0, .15, walkerHipY, .17);
   return set.meshes;
-}
-
-void _layout(_Set set, Map<String, dynamic> world) {
-  switch (world['template']) {
-    case 'ancient_street':
-      set.street(world['crowd']);
-    case 'canal_town':
-      set.canal(world['crowd']);
-    case 'temple':
-      set.temple(world['crowd']);
-    default:
-      throw ArgumentError.value(world['template'], 'template');
-  }
-  for (final stroke in (world['brushes'] as List? ?? const [])) {
-    set.stroke(stroke);
-  }
 }
 
 typedef _Point = (double, double, double);
 
 const _plaster = 0xf3e8d0,
     _timber = 0x754035,
-    _paper = 0xffdb96,
+    _paper = 0x1ffdb96,
     _eave = 0xc8a06b,
     _tile = 0x365769,
     _ridge = 0x567887,
@@ -104,55 +153,154 @@ const _plaster = 0xf3e8d0,
 const _sides = [-1.0, 1.0];
 
 class _Set {
-  final int seed;
   final bool distant;
   final batches = <_Batch>[];
   final _batches = <int, _Batch>{};
   double _x = 0, _z = 0;
-  int _quarter = 0;
+  double _sin = 0, _cos = 1, _scale = 1;
+  int? _tint;
+  int? _primary;
 
   final List<SetObstacle>? obstacles;
-  _Set(this.seed, this.distant, [this.obstacles]);
+  final double clearance;
+  _Set(this.distant, [this.obstacles, this.clearance = 1.85]);
   List<SetMesh> get meshes => [for (final batch in batches) SetMesh._(batch)];
 
-  void block(double x, double z, double width, double depth) {
+  void block(
+    double x,
+    double z,
+    double width,
+    double depth, {
+    String? surface,
+  }) {
     final p = point(x, 0, z);
     obstacles!.add(
       SetObstacle(
         p.$1,
         p.$3,
-        (_quarter == 0 ? width : depth) / 2,
-        (_quarter == 0 ? depth : width) / 2,
+        width * _scale / 2,
+        depth * _scale / 2,
+        _cos,
+        -_sin,
+        surface,
       ),
     );
   }
 
-  // 建筑立面朝 +Z。街道两侧使用相反的 90° 旋转，保持绕序。
-  void at(double x, double z, int turn, void Function() build) {
-    _x = x;
-    _z = z;
-    _quarter = turn;
-    build();
-    _x = _z = 0;
-    _quarter = 0;
+  _Point point(double x, double y, double z) => (
+    _x + _scale * (x * _cos + z * _sin),
+    y * _scale,
+    _z + _scale * (z * _cos - x * _sin),
+  );
+
+  void item(Json item) {
+    final kind = item['kind'];
+    final color = item['color'] as String?;
+    _tint = color == null ? null : int.parse(color.substring(1), radix: 16);
+    _primary = null;
+    if (worldPathKinds.contains(kind)) {
+      if (kind != 'route') {
+        stroke(item);
+      }
+      return;
+    }
+    final position = item['points'][0];
+    _x = (position[0] as num).toDouble();
+    _z = (position[1] as num).toDouble();
+    final yaw = (item['yaw'] as num? ?? 0) * math.pi / 180;
+    _sin = math.sin(yaw);
+    _cos = math.cos(yaw);
+    _scale = (item['scale'] as num? ?? 1).toDouble();
+    switch (kind) {
+      case 'shop' || 'house':
+        house(
+          upper: kind == 'shop',
+          wall: _tint ?? _plaster,
+          tile: kind == 'shop' ? _tile : _dark,
+        );
+      case 'gate':
+        _primary = _vermilion;
+        gate();
+      case 'hall':
+        _primary = _vermilion;
+        hall(22);
+      case 'pagoda':
+        _primary = _vermilion;
+        pagoda();
+      case 'bridge':
+        _primary = _stone;
+        bridge();
+      case 'stall':
+        stall(_tint ?? _vermilion);
+      case 'tree':
+        pine(0, 0, 0, 4.6, _tint ?? 0x2d624d);
+      case 'cherry':
+        _primary = 0xe298a4;
+        cherry(0, 0);
+      case 'lantern':
+        _primary = _paper;
+        lampPost(0, 0);
+      case 'person':
+        person(0, 0, _tint ?? _jade);
+      case 'block':
+        box(_tint ?? 0xbac6c7, 0, 0, 0, 6, 6.5, 5);
+        box(_slate, 0, 6.5, 0, 6.2, .26, 5.2);
+        if (!distant) {
+          for (final y in [1.15, 4.15]) {
+            box(_tile, 0, y, 0, 6.04, 1.23, 5.04);
+            box(_dark, 0, y - .12, 0, 6.09, .14, 5.09);
+          }
+          box(_dark, 0, 0, 2.55, 1.5, 2.42, .1);
+        }
+      case 'hill':
+        hill(_tint ?? 0x668b73);
+      default:
+        throw ArgumentError.value(kind, 'kind');
+    }
   }
 
-  _Point point(double x, double y, double z) => switch (_quarter) {
-    1 => (_x + z, y, _z - x),
-    -1 => (_x - z, y, _z + x),
-    _ => (_x + x, y, _z + z),
-  };
+  void hill(int color) {
+    if (obstacles != null) {
+      block(0, 0, 12, 10);
+      return;
+    }
+    final count = distant ? 6 : 12;
+    _Point ring(int i, double t) {
+      final angle = 2 * math.pi * i / count;
+      final r = (1 - t) * (1 + .08 * math.sin(3 * angle));
+      return point(
+        math.cos(angle) * r * 6 + t,
+        t * (2 - t) * 3.5 - .13,
+        math.sin(angle) * r * 5,
+      );
+    }
+
+    for (var i = 0; i < count; i++) {
+      for (var j = 0; j < 3; j++) {
+        final t = j / 4, b = t + .25;
+        face(color, ring(i, t), ring(i, b), ring(i + 1, b), ring(i + 1, t));
+      }
+      face(color, ring(i, .75), ring(i, 1), ring(i + 1, .75));
+    }
+  }
 
   void face(int color, _Point a, _Point b, _Point c, [_Point? d]) {
     if (obstacles != null) {
       return;
     }
-    var mesh = _batches[color];
+    // 灯罩使用独立材质位；用户给其他物体选择同一 RGB 不会发光。
+    final emissive = color == _paper;
+    if (color == _primary && _tint != null) {
+      color = _tint!;
+    }
+    color &= 0xffffff;
+    final key = emissive ? color | 0x1000000 : color;
+    var mesh = _batches[key];
     // 始终可以用 16 位索引，单个批次最多 64k 顶点。
     if (mesh == null || mesh.positions.length > (64000 - 4) * 3) {
-      mesh = _Batch(color);
+      mesh = _Batch(color, emissive);
       batches.add(mesh);
-      _batches[color] = mesh;
+      _batches[key] = mesh;
     }
     final i = mesh.positions.length ~/ 3;
     final ux = b.$1 - a.$1, uy = b.$2 - a.$2, uz = b.$3 - a.$3;
@@ -179,10 +327,11 @@ class _Set {
     double z,
     double width,
     double height,
-    double depth,
-  ) {
+    double depth, {
+    bool bottom = true,
+  }) {
     if (obstacles != null) {
-      if (y < 2 && y + height > .28) {
+      if (y * _scale < clearance && (y + height) * _scale > .04) {
         block(x, z, width, depth);
       }
       return;
@@ -204,7 +353,7 @@ class _Set {
     face(color, c0, d0, d1, c1);
     face(color, d0, a0, a1, d1);
     face(color, a1, b1, c1, d1);
-    if (y > 0) {
+    if (bottom && y > 0) {
       face(color, d0, c0, b0, a0);
     }
   }
@@ -429,54 +578,44 @@ class _Set {
     }
   }
 
-  void landscape() {
+  void landscape(int seed, double size, double relief, int flatCells) {
+    final cell = size / 52;
+    if (relief == 0 || flatCells >= 37) {
+      box(0x92b080, 0, -.12, 0, size, .12, size);
+      return;
+    }
     // 山脚以外的树木使用网格顶点作锚点，切换远近景时落点和山脊不动。
     final random = math.Random(seed);
     _Point vertex(double x, double z) {
       final distance = math.sqrt(x * x + z * z);
-      final t = ((distance - 53) / 51).clamp(0.0, 1.0);
+      final t = ((distance - flatCells * cell) / (11 * cell)).clamp(0.0, 1.0);
       final elevation =
           14 +
           5 * math.sin(x * .094 + seed % 23) +
           3 * math.sin(z * .18) +
           2 * math.cos(x * .31 + z * .16);
-      return (x, t * t * elevation - .07, z);
+      return (x, t * t * elevation * relief * math.min(1.0, size / 232), z);
     }
 
-    for (var x = -116.0; x < 116; x += 4) {
-      for (var z = -116.0; z < 116; z += 4) {
+    for (var i = -26; i < 26; i++) {
+      for (var j = -26; j < 26; j++) {
+        final x = i * cell, z = j * cell;
         final a = vertex(x, z),
-            b = vertex(x, z + 4),
-            c = vertex(x + 4, z + 4),
-            d = vertex(x + 4, z);
+            b = vertex(x, z + cell),
+            c = vertex(x + cell, z + cell),
+            d = vertex(x + cell, z);
         final color = a.$2 > 10 ? 0x668b73 : 0x92b080;
         face(color, a, b, c);
         face(color, a, c, d);
-        if (x * x + z * z > 54 * 54 && random.nextDouble() < .52) {
-          final size = 2.4 + random.nextDouble() * 4.1;
+        if (i * i + j * j > flatCells * flatCells &&
+            size >= 64 &&
+            random.nextDouble() < .52) {
+          final height =
+              (2.4 + random.nextDouble() * 4.1) * math.min(size / 232, 1.0);
           final leaf = random.nextBool() ? 0x2d624d : 0x497962;
-          if (!distant || size > 4) {
-            pine(x, a.$2, z, size, leaf);
+          if (!distant || height > 4) {
+            pine(x, a.$2, z, height, leaf);
           }
-        }
-      }
-    }
-  }
-
-  void people({double minZ = -32, double maxZ = 32, double lane = 3.16}) {
-    final random = math.Random(seed);
-    const coats = [_vermilion, _jade, 0x335790, 0x96518a, _gold];
-    for (final s in _sides) {
-      for (var group = -5; group <= 5; group++) {
-        final z = group * 5.8 + random.nextDouble() * 3.4 - 1.7;
-        final coat = coats[random.nextInt(coats.length)];
-        if (z < minZ || z > maxZ) {
-          continue;
-        }
-        person(s * (lane - .22 + random.nextDouble() * .42), z, coat);
-        person(s * (lane + .68), z - .48 - random.nextDouble() * .4, coat);
-        if (group.isOdd) {
-          person(s * (lane + .39), z + .82, coat);
         }
       }
     }
@@ -498,67 +637,17 @@ class _Set {
     oval(color, x, 1.34, z, .2, .41);
   }
 
-  void street(bool crowd) {
-    box(_slate, 0, -.18, 0, 14, .18, 81);
-    if (!distant) {
-      for (var i = -39; i <= 39; i++) {
-        for (var j = -2; j <= 2; j++) {
-          box(
-            (i + j) % 3 == 0 ? 0x9ba2a1 : 0x969d9e,
-            j * 2.2,
-            0,
-            i.toDouble(),
-            2.18,
-            .003,
-            .98,
-          );
-        }
-      }
-    }
-    final random = math.Random(seed);
-    for (final s in _sides) {
-      box(_stone, s * 6.33, 0, 0, 1.33, .19, 72);
-      for (var i = -4; i <= 4; i++) {
-        final z = 8.27 * i;
-        at(
-          s * 10.28,
-          z,
-          -s.toInt(),
-          () => house(
-            upper: i.isEven || random.nextBool(),
-            wall: random.nextBool() ? _plaster : 0xe1bd91,
-          ),
-        );
-        if (i.isOdd) {
-          at(
-            s * 5.03,
-            z + (s * 1.9),
-            -s.toInt(),
-            () => stall(i % 4 == 1 ? _vermilion : _jade),
-          );
-        }
-        cherry(s * 16.87, z);
-        at(s * 23, z, s.toInt(), () => house(upper: false, tile: _dark));
-        cherry(s * 30, z + 1.25);
-      }
-      at(0, s * 36, 0, gate);
-      at(0, s * 45, 0, () => house(upper: true, wall: _vermilion));
-      for (var i = -4; i <= 4; i++) {
-        pine(i * 5.0, 0, s * 49, 3.5 + random.nextDouble() * 2, 0x497962);
-      }
-    }
-    if (crowd) {
-      people();
-    }
-  }
-
   void bridge() {
     if (obstacles != null) {
+      block(0, 0, 10, 3.12, surface: 'bridge');
+      for (final s in _sides) {
+        block(0, s * 1.56, 10, .19);
+      }
       return;
     }
     // 桥面沿 X 轴跨越河道，拱腹与桥面之间保留石砌厚度。
     final count = distant ? 6 : 14;
-    double deck(double x) => 1.18 * (1 - x * x / 25);
+    double deck(double x) => bridgeElevation(x, 5);
     for (var i = 0; i < count; i++) {
       final x = 10 * i / count - 5, next = 10 * (i + 1) / count - 5;
       final a = deck(x), b = deck(next);
@@ -615,66 +704,6 @@ class _Set {
     oval(_gold, 0, 14.41, 0, .43, .79);
   }
 
-  void canal(bool crowd) {
-    box(_stone, 0, -.22, 0, 10.2, .22, 84);
-    box(_slate, 0, -.2, 0, 8.95, .21, 83);
-    for (final s in _sides) {
-      final bank = s * 9.93;
-      if (obstacles != null) {
-        // 地面动作不跨水面，拱桥需单独绘制带高度的三维路径。
-        block(bank, 0, 9.78, 84);
-      }
-      box(0x539cab, bank, -.08, 0, 9.78, .058, 84);
-      box(_slate, s * 15.82, -.25, 0, 2.18, .44, 84);
-      box(_stone, s * 14.94, .19, 0, .48, .12, 84);
-      for (var i = -4; i <= 4; i++) {
-        final z = i * 8.53;
-        at(
-          s * 20.38,
-          z,
-          -s.toInt(),
-          () => house(upper: i % 3 != 0, wall: 0xfffaeb, tile: _dark),
-        );
-        at(
-          s * 30.25,
-          z,
-          s.toInt(),
-          () => house(upper: i.isOdd, wall: 0xfffaeb, tile: _dark),
-        );
-        cherry(s * 36.28, z);
-      }
-      for (final z in [-26.0, -9.0, 12.0, 29.0]) {
-        at(bank, z, 0, bridge);
-      }
-      for (final z in [-34.0, -19.0, -2.0, 6.0, 20.0, 36.0]) {
-        if (z < 0 || s > 0) {
-          cherry(s * 4.41, z);
-        } else {
-          at(s * 4.66, z, 0, () => lampPost(0, 0));
-        }
-      }
-      // 水纹在固定高度，避免动画干扰走位和分镜采样。
-      final rng = math.Random(seed);
-      for (var i = 0; i < (distant ? 20 : 93); i++) {
-        final x = bank + rng.nextDouble() * 8 - 4,
-            z = rng.nextDouble() * 82 - 41;
-        final w = .25 + rng.nextDouble() * .73;
-        face(
-          0x8cc8c7,
-          point(x, -.015, z),
-          point(x + w, -.015, z),
-          point(x + w, -.015, z - .11),
-          point(x, -.015, z - .11),
-        );
-      }
-      at(0, s * 42, 0, pagoda);
-      at(s * 9.93, -44, 0, gate);
-    }
-    if (crowd) {
-      people(lane: 2.95);
-    }
-  }
-
   void hall(double width) {
     if (obstacles != null) {
       block(0, 1, width + 2.4, 9.9);
@@ -720,97 +749,87 @@ class _Set {
     roof(9, width * .87, 8.9, 2.19, tile: _dark);
   }
 
-  void temple(bool crowd) {
-    box(_stone, 0, -.24, 0, 61, .24, 88);
-    box(_slate, 0, 0, 8, 12, .012, 65);
-    for (final z in [31.0, -11.0]) {
-      at(0, z, 0, gate);
-      for (final s in _sides) {
-        box(_vermilion, s * 18, 0, z, 23.7, 4.12, .63);
-        box(_tile, s * 18, 4.12, z, 23.94, .35, 1.1);
-      }
-    }
-    at(0, -26, 0, () => hall(22));
-    at(0, -43, 0, () => hall(29));
-    for (final s in _sides) {
-      box(_vermilion, s * 30, 0, 0, .78, 4.32, 89);
-      box(_tile, s * 30, 4.32, 0, 1.21, .31, 89);
-      at(s * 19.8, 9, -s.toInt(), () => hall(19));
-      at(s * 20, -29, 0, pagoda);
-      for (final z in [-19.0, -5.0, 6.0, 16.0, 25.0, 36.0]) {
-        cherry(s * 10, z);
-        at(s * 6.7, z, -s.toInt(), () => lampPost(0, 0));
-      }
-      for (var i = -7; i <= 7; i++) {
-        pine(s * 33, 0, i * 6.0, i.isOdd ? 7 : 5.5, 0x2d624d);
-      }
-    }
-    if (crowd) {
-      people(minZ: -8, maxZ: 27);
-    }
-  }
-
   void lampPost(double x, double z) {
     box(_timber, x, 0, z, .16, 3.43, .16);
     box(_timber, x + .32, 3.3, z, .94, .13, .16);
     lamp(x + .62, 2.46, z);
   }
 
-  void stroke(Map<String, dynamic> brush) {
-    final points = brush['points'] as List;
-    final kind = brush['kind'];
-    for (var i = 0; i < points.length; i++) {
-      final p = points[i];
-      final x = (p[0] as num).toDouble(), z = (p[1] as num).toDouble();
+  void stroke(Json item) {
+    final points = item['points'] as List;
+    final kind = item['kind'] as String;
+    final width = (item['width'] as num? ?? worldWidths[kind]!).toDouble();
+    final wall = kind == 'wall', water = kind == 'water';
+    final r = width / 2;
+    _scale = 1;
+    for (var i = points.length == 1 ? 0 : 1; i < points.length; i++) {
+      final a = points[i == 0 ? 0 : i - 1], b = points[i];
+      final x = (b[0] as num).toDouble(), z = (b[1] as num).toDouble();
+      final dx = x - (a[0] as num), dz = z - (a[1] as num);
+      final length = math.sqrt(dx * dx + dz * dz);
+      final extent = length == 0 ? width : length;
+      _x = x - dx / 2;
+      _z = z - dz / 2;
+      _cos = length == 0 ? 1 : dx / length;
+      _sin = length == 0 ? 0 : -dz / length;
+      if (obstacles != null) {
+        if (wall || water) {
+          block(0, 0, extent, width, surface: kind);
+          if (i > 1) {
+            block(-extent / 2, 0, width, width, surface: kind);
+          }
+        }
+        continue;
+      }
+
+      // 每个转折点补一块同宽接头，锐角处不留地面裂隙。
+      void slab(int color, double base, double top, double radius) {
+        box(color, 0, base, 0, extent, top - base, radius * 2, bottom: false);
+        if (i > 1) {
+          box(
+            color,
+            -extent / 2,
+            base,
+            0,
+            radius * 2,
+            top - base,
+            radius * 2,
+            bottom: false,
+          );
+        }
+      }
+
       switch (kind) {
-        case 'tree':
-          pine(x, 0, z, 4.6, 0x2d624d);
-        case 'cherry':
-          cherry(x, z);
-        case 'lantern':
-          lampPost(x, z);
         case 'wall':
+          slab(_tint ?? _plaster, -.1, 2.1, r);
+          slab(_tile, 2.1, 2.25, r + .06);
         case 'paving':
-          if (i == 0 && points.length > 1) {
-            continue;
-          }
-          final previous = points[i == 0 ? 0 : i - 1];
-          final dx = x - (previous[0] as num), dz = z - (previous[1] as num);
-          final length = math.sqrt(dx * dx + dz * dz);
-          final wall = kind == 'wall';
-          final width = wall ? .34 : 1.8;
-          final u = length == 0 ? 1.0 : dx / length,
-              v = length == 0 ? 0.0 : dz / length;
-          final a = length == 0 ? width / 2 : 0.0;
-          if (obstacles != null && wall) {
-            obstacles!.add(
-              SetObstacle(x - dx / 2, z - dz / 2, length / 2 + a, .17, u, v),
-            );
-          }
-          _Point corner(double along, double y, double across) =>
-              (x + u * along - v * across, y, z + v * along + u * across);
-          void slab(int color, double y, double top, double r) {
-            final low = [
-              corner(a, y, r),
-              corner(a, y, -r),
-              corner(-length - a, y, -r),
-              corner(-length - a, y, r),
-            ];
-            final high = [for (final v in low) (v.$1, top, v.$3)];
-            face(color, high[0], high[1], high[2], high[3]);
-            for (var j = 0; j < 4; j++) {
-              final next = (j + 1) % 4;
-              face(color, low[j], low[next], high[next], high[j]);
+          slab(_tint ?? _stone, -.1, .008, r);
+        case 'road':
+          slab(_tint ?? _slate, -.1, .018, r);
+          if (!distant) {
+            for (final side in _sides) {
+              box(_stone, 0, 0, side * r * .955, extent, .022, width * .043);
             }
           }
-          if (wall) {
-            slab(_plaster, -.1, 2.1, .17);
-            slab(_tile, 2.1, 2.25, .23);
-          } else {
-            slab(_stone, -.1, .028, .9);
+        case 'water':
+          slab(_tint ?? 0x539cab, -.1, .003, r);
+          if (!distant && length > .15) {
+            final random = math.Random(i);
+            for (var j = 0; j < 10; j++) {
+              final rx = length * (random.nextDouble() - .5) * .92,
+                  rz = width * (random.nextDouble() - .5) * .84;
+              final w = math.min(.06, length * .03),
+                  d = math.min(.44, width * .065);
+              face(
+                0x8cc8c7,
+                point(rx - w, .007, rz + d),
+                point(rx + w, .007, rz + d),
+                point(rx + w, .007, rz - d),
+                point(rx - w, .007, rz - d),
+              );
+            }
           }
-        default:
-          throw ArgumentError.value(kind, 'kind');
       }
     }
   }

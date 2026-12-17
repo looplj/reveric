@@ -35,13 +35,19 @@ class SceneBuilder {
       _layouts[document] ??= _layout(document);
   static String _layout(DirectorDocument document) {
     final world = document.world;
+    final hasRoutes =
+        world != null &&
+        world['crowd'] == true &&
+        (world['items'] as List).any(
+          (item) => item['kind'] == 'route' && item['visible'] != false,
+        );
     return jsonEncode([
       world,
       for (final item in document.objects)
         [
           item['id'], item['geometry_key'],
           // 只有参与行人避障的道具基准变换会改变静态路线。
-          if (world?['crowd'] == true && item['kind'] == 'prop') ...[
+          if (hasRoutes && item['kind'] == 'prop') ...[
             item['position'],
             item['rotation'],
             item['scale'],

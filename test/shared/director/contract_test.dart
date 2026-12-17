@@ -190,87 +190,161 @@ void main() {
     final schema = directorSchema()['document'];
     expect(schema['required'], isNot(contains('world')));
     final fields = schema['properties']['world']['properties'];
-    expect(fields['template']['enum'], worldTemplates);
     expect(fields['weather']['enum'], worldWeather);
-    expect(
-      fields['brushes']['items']['properties']['kind']['enum'],
-      worldBrushKinds,
-    );
-    for (final template in worldTemplates) {
-      final world = newWorld(template)
-        ..['brushes'] = [
-          for (final kind in worldBrushKinds)
-            {
-              'kind': kind,
-              'points': [
-                [12, -8.5],
-              ],
-            },
-        ];
-      final d = original.mutate((j) => j['world'] = world);
-      final reopened = DirectorDocument.parse(d.encode());
-      expect(reopened.toJson()['version'], 1);
-      expect(reopened.world, world);
-      expect(reopened.instantiate().world, world);
-      reopened.world!['brushes'].clear();
-      expect(reopened.world, world);
-      expect(
-        reopened.mutate((j) => j.remove('world')).toJson(),
-        original.toJson(),
-      );
+    expect(fields['items']['items']['properties']['kind']['enum'], worldKinds);
+    expect(original.mutate((j) => j['world'] = {'weather': 'rain'}).world, {
+      ...newWorld(),
+      'weather': 'rain',
+    });
+    final world = newWorld()
+      ..['items'] = [
+        for (final kind in worldPointKinds)
+          worldItem(
+            kind,
+            [
+              [1, 2],
+            ],
+            scale: 1.4,
+            yaw: 30,
+            group: 'west',
+          ),
+        for (final kind in worldPathKinds)
+          worldItem(kind, [
+            [0, 0],
+            [1, 2],
+          ]),
+      ];
+    final d = original.mutate((j) => j['world'] = world);
+    final reopened = DirectorDocument.parse(d.encode());
+    expect(reopened.toJson()['version'], 1);
+    expect(reopened.world, world);
+    final copy = reopened.instantiate().world!;
+    for (final (i, item) in (copy['items'] as List).indexed) {
+      expect(item['id'], isNot(world['items'][i]['id']));
+      item['id'] = world['items'][i]['id'];
     }
+    expect(copy, world);
+    reopened.world!['items'].clear();
+    expect(reopened.world, world);
+    expect(
+      reopened.mutate((j) => j.remove('world')).toJson(),
+      original.toJson(),
+    );
   });
-  test('reject invalid world settings and malformed strokes', () {
-    final base = DirectorDocument.blank('Scene');
-    final world = newWorld('temple');
-    for (final invalid in [
-      null,
-      {...world}..remove('hour'),
-      {...world, 'seed': 1.5},
-      {...world, 'seed': -1},
-      {...world, 'seed': worldSeedMax + 1},
-      {...world, 'hour': 24.1},
-      {...world, 'template': 'missing'},
-      {...world, 'crowd': 1},
-      {...world, 'weather': 'missing'},
-      {...world, 'extra': true},
-      {...world, 'brushes': null},
-      for (final stroke in [
-        {'kind': 'wall', 'points': []},
+  test(
+    'reject invalid world settings, duplicate identities and malformed items',
+    () {
+      final base = DirectorDocument.blank('Scene');
+      final tree = worldItem('tree', [
+        [0, 1],
+      ]);
+      for (final invalid in [
+        null,
+        {'template': 'ancient_street'},
+        {'seed': 1.5},
+        {'seed': -1},
+        {'seed': worldSeedMax + 1},
+        {'hour': 24.1},
+        {'weather': 'missing'},
+        {'crowd': 1},
+        {'extra': true},
         {
-          'kind': 'unknown',
-          'points': [
+          'terrain': {'size': 1},
+        },
+        {'items': null},
+        {
+          'items': [tree, tree],
+        },
+        for (final bad in [
+          {'id': base.id},
+          {'id': 'x'},
+          {'kind': 'route'},
+          {'count': 2},
+          {'visible': 0},
+          {'yaw': null},
+          {'scale': 0},
+          {'width': 1},
+          {'group': ' '},
+          {'color': 'red'},
+          {'points': []},
+          {
+            'points': [
+              [0, 0, 0],
+            ],
+          },
+          {
+            'points': [
+              [0, 'z'],
+            ],
+          },
+          {
+            'points': [
+              [0, 0],
+              [1, 1],
+            ],
+          },
+          {
+            'kind': 'road',
+            'points': [
+              [0, 0],
+              [0, 0],
+            ],
+          },
+          {'extra': true},
+        ])
+          {
+            'items': [
+              {...tree, ...bad},
+            ],
+          },
+      ]) {
+        expect(
+          () => base.mutate((j) => j['world'] = invalid),
+          throwsA(isA<DocumentError>()),
+          reason: '$invalid',
+        );
+      }
+    },
+  );
+  test('budget estimates expanded geometry without allocating the mesh', () {
+    final base = DirectorDocument.blank('Budget');
+    final thousand = newWorld()
+      ..['items'] = [
+        for (var i = 0; i < 1024; i++)
+          worldItem('cherry', [
+            [i.toDouble(), 0],
+          ]),
+      ];
+    expect(
+      base.mutate((j) => j['world'] = thousand).world!['items'],
+      hasLength(1024),
+    );
+    for (final items in [
+      [
+        worldItem('route', [
+          [0, 0],
+          [1, 2],
+        ], count: 1000000),
+      ],
+      [
+        for (var i = 0; i < 170; i++)
+          worldItem('pagoda', [
             [0, 0],
-          ],
-        },
-        {
-          'kind': 'tree',
-          'points': [
-            [0, 0, 0],
-          ],
-        },
-        {
-          'kind': 'tree',
-          'points': [
-            [0, 'z'],
-          ],
-        },
-        {
-          'kind': 'tree',
-          'points': [
-            [0, 0],
-          ],
-          'extra': true,
-        },
-      ])
-        {
-          ...world,
-          'brushes': [stroke],
-        },
+          ], visible: false),
+      ],
+      [
+        worldItem('wall', List.generate(16000, (i) => [i / 10, 0])),
+      ],
     ]) {
       expect(
-        () => base.mutate((j) => j['world'] = invalid),
-        throwsA(isA<DocumentError>()),
+        () => base.mutate((j) => j['world'] = {'items': items}),
+        throwsA(
+          isA<DocumentError>().having(
+            (e) => e.reason,
+            'reason',
+            'geometry_budget_exceeded',
+          ),
+        ),
       );
     }
   });

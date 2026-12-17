@@ -8,6 +8,7 @@ import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/presets.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:reveric/shared/services/director/commands.dart';
+import 'package:reveric/shared/services/director/locations.dart';
 import 'package:reveric/shared/services/director/navigation.dart';
 import 'package:reveric/shared/services/director/performance.dart';
 import 'package:reveric/shared/services/director/walkers.dart';
@@ -29,7 +30,7 @@ void main() {
       history.addObject('prop.cube.v1', 'box');
       history.execute((j) {
         j['objects'][1]['position'] = [0, 0, -2];
-        j['world'] = newWorld('ancient_street');
+        j['world'] = buildLocation('ancient_street');
       });
       final initial = history.document.businessContent;
       performActor(
@@ -121,16 +122,13 @@ void main() {
     'walls steer actors but a blocked destination never partially applies',
     () {
       history.execute((j) {
-        j['world'] = newWorld('ancient_street')
-          ..['brushes'] = [
-            {
-              'kind': 'wall',
-              'points': [
-                [-1, -1],
-                [1, -3],
-              ],
-            },
-          ];
+        j['world'] = buildLocation('ancient_street')
+          ..['items'].add(
+            worldItem('wall', [
+              [-1, -1],
+              [1, -3],
+            ]),
+          );
       });
       final doc = history.document;
       expect(
@@ -155,19 +153,19 @@ void main() {
       );
       expect(history.document.samplingPaths.single.length, greaterThan(4));
       expect(
-        StageNavigation(newWorld('temple'), []).route((0, 0), (0, -26)),
+        StageNavigation(buildLocation('temple'), []).route((0, 0), (0, -26)),
         isNull,
       );
       expect(
-        StageNavigation(newWorld('canal_town'), []).route((0, 0), (9, 0)),
+        StageNavigation(buildLocation('canal_town'), []).route((0, 0), (9, 0)),
         isNull,
       );
     },
   );
 
   test('walkers use deterministic clear lanes and rewind exactly', () {
-    for (final template in worldTemplates) {
-      final world = newWorld(template);
+    for (final template in locationPresets) {
+      final world = buildLocation(template);
       final walkers = buildWalkers(world);
       expect(walkers, hasLength(14));
       expect(buildWalkers({...world, 'crowd': false}), isEmpty);
@@ -195,9 +193,186 @@ void main() {
           'position': [2.06 + i ~/ 64, 0, (i % 64) - 32],
         },
     ];
-    final world = newWorld('ancient_street');
+    final world = buildLocation('ancient_street');
     final walkers = buildWalkers(world, objects: objects);
     expect(walkers, hasLength(7));
     expect(walkers.every((w) => w.pose(1).x < 0), isTrue);
   });
+  test(
+    'arbitrary routes bend and move with their group, without hidden lanes',
+    () {
+      final world = newWorld();
+      expect(buildWalkers(world), isEmpty);
+      final route = worldItem(
+        'route',
+        [
+          [15, 26],
+          [20, 26],
+          [20, 31],
+        ],
+        count: 1,
+        group: 'dock',
+      );
+      world['items'] = [route];
+      final walker = buildWalkers(world).single;
+      final moved = buildWalkers({
+        ...world,
+        'items': moveWorldGroup(world['items'], 'dock', -20, 3),
+      }).single;
+      var xLeg = false, zLeg = false;
+      for (var i = 0; i < 200; i++) {
+        final a = walker.pose(i / 4), b = moved.pose(i / 4);
+        expect(b.x, closeTo(a.x - 20, .0001));
+        expect(b.z, closeTo(a.z + 3, .0001));
+        xLeg = xLeg || a.x < 19.9;
+        zLeg = zLeg || a.z > 26.1;
+        expect(a.x == 20 || a.z == 26, isTrue);
+      }
+      expect(xLeg && zLeg, isTrue);
+      route['visible'] = false;
+      expect(buildWalkers(world), isEmpty);
+    },
+  );
+  test(
+    'a rotated bridge carries actors and walkers over the river but leaves the banks blocked',
+    () {
+      final world = newWorld()
+        ..['items'] = [
+          worldItem('water', [
+            [-30, 0],
+            [30, 0],
+          ], width: 10),
+          worldItem('bridge', [
+            [3, 0],
+          ], yaw: 90),
+          worldItem('route', [
+            [3, -8],
+            [3, 8],
+          ], count: 1),
+        ];
+      final nav = StageNavigation(world, []);
+      expect(nav.clear((3, -8), (3, 8)), isTrue);
+      expect(nav.clear((8, -8), (8, 8)), isFalse);
+      final detour = nav.route((8, -8), (8, 8))!;
+      expect(detour.any((p) => (p.$1 - 3).abs() < .1), isTrue);
+      history.execute((j) {
+        j['objects'][0]['position'] = [3, 0, -8];
+        j['world'] = world;
+      });
+      performActor(
+        history,
+        actorId: actor,
+        action: 'walk',
+        start: 0,
+        end: 120,
+        destination: [3, 0, 8],
+      );
+      final middle = sampleDocument(
+        history.document,
+        60,
+      ).objects.first['position'];
+      expect(middle[1], closeTo(1.18, .01));
+      expect(middle[2], closeTo(0, .01));
+      final walker = buildWalkers(world).single;
+      expect(
+        [
+          for (var i = 0; i < 400; i++) walker.pose(i / 10).y,
+        ].any((y) => y > 1.17),
+        isTrue,
+      );
+      world['items'][1]['visible'] = false;
+      expect(StageNavigation(world, []).clear((3, -8), (3, 8)), isFalse);
+    },
+  );
+  for (final destinationY in [0.0, 1.18]) {
+    test(
+      'walk from shore to bridge, pause, then descend with destination Y $destinationY',
+      () {
+        history.execute((j) {
+          j['objects'][0]['position'] = [-7, 0, 0];
+          j['world'] = newWorld()
+            ..['items'] = [
+              worldItem('bridge', [
+                [0, 0],
+              ]),
+            ];
+        });
+        performActor(
+          history,
+          actorId: actor,
+          action: 'walk',
+          start: 0,
+          end: 48,
+          destination: [0, 0, 0],
+        );
+        performActor(
+          history,
+          actorId: actor,
+          action: 'walk',
+          start: 60,
+          end: 120,
+          destination: [7, destinationY, 0],
+        );
+        final plan = animationPlan(
+          DirectorDocument.parse(history.document.encode()),
+        );
+        for (final frame in [48, 54, 60]) {
+          expect(plan.object(actor, frame)['position'][1], closeTo(1.18, .001));
+        }
+        expect(
+          plan.object(actor, 90)['position'][1],
+          inExclusiveRange(0, 1.18),
+        );
+        expect(plan.object(actor, 120)['position'], [7, 0, 0]);
+      },
+    );
+  }
+  test('flat ground does not accept an unrelated vertical destination', () {
+    expect(
+      () => performActor(
+        history,
+        actorId: actor,
+        action: 'walk',
+        start: 0,
+        end: 48,
+        destination: [7, 1.18, 0],
+      ),
+      throwsA(isA<DocumentError>()),
+    );
+  });
+  test(
+    'gate clearance after scaling blocks the lintel for actors and walkers',
+    () {
+      final gate = worldItem('gate', [
+        [0, 0],
+      ]);
+      final world = newWorld()
+        ..['items'] = [
+          gate,
+          worldItem('route', [
+            [0, -3],
+            [0, 3],
+          ], count: 1),
+        ];
+      final normal = StageNavigation(world, []);
+      expect(normal.clear((0, -3), (0, 3)), isTrue);
+      gate['scale'] = .25;
+      final low = StageNavigation(world, []);
+      expect(low.clear((0, -3), (0, 3)), isFalse);
+      expect(
+        StageNavigation(world, [], height: 1).clear((0, -3), (0, 3)),
+        isTrue,
+      );
+      final route = low.route((0, -3), (0, 3))!;
+      expect(route.length, greaterThan(2));
+      for (var i = 1; i < route.length; i++) {
+        expect(low.clear(route[i - 1], route[i]), isTrue);
+      }
+      final walker = buildWalkers(world).single;
+      for (var i = 0; i < 100; i++) {
+        final p = walker.pose(i / 5);
+        expect(p.z.abs(), greaterThan(.4));
+      }
+    },
+  );
 }

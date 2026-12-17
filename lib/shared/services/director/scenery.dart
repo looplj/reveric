@@ -8,28 +8,67 @@ import 'dart:math' as math;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
+import '../../models/director/document.dart';
 import 'camera.dart';
 import 'sets.dart';
 import 'walkers.dart';
 
-/// 多个视口和导出可共用几何，父节点、可见性和选择状态归各场景独有。
+/// 地形单独缓存。将静态物体按空间分块，编辑时只让变化的区块重新上传。
+/// 每个场景有自己的节点，多个视口和导出共享不可变的几何与材质。
 class Scenery {
-  final _Geometry _geometry;
-  final _levels = <bool, Node>{};
-  bool? _current;
+  static final _recent = <String, WeakReference<_Geometry>>{};
+  final _parts = <_Part>[];
 
-  Scenery(Map<String, dynamic> world) : _geometry = _Geometry.forWorld(world);
+  Scenery(Json world) {
+    _recent.removeWhere((_, value) => value.target == null);
+    void add(String key, _Geometry Function() create) {
+      final geometry = _recent[key]?.target ?? create();
+      _recent[key] = WeakReference(geometry);
+      _parts.add(_Part(geometry));
+    }
+
+    final terrain = {'seed': world['seed'], 'terrain': world['terrain']};
+    final flatCells = terrainFlatCells(world);
+    add(
+      jsonEncode([terrain, flatCells]),
+      () => _Geometry.terrain(terrain, flatCells),
+    );
+    final cells = <(int, int), List<Json>>{};
+    for (final item in visibleSetItems(world)) {
+      if (item['kind'] == 'route') {
+        continue;
+      }
+      final p = item['points'][0];
+      final key = ((p[0] / 64).floor() as int, (p[1] / 64).floor() as int);
+      (cells[key] ??= []).add(item);
+    }
+    for (final items in cells.values) {
+      add(jsonEncode(items), () => _Geometry.items(items));
+    }
+  }
 
   void apply(Scene scene, DirectorCamera camera) {
-    // 依据场景中心在画面内的投影大小选择细节，长焦远拍保留近景装饰。
-    final distance = camera.position.length;
-    final distant = distance * math.tan(camera.fovRadiansY / 2) > 17;
+    final tangent = math.tan(camera.fovRadiansY / 2);
+    for (final part in _parts) {
+      part.apply(scene, camera.position, tangent);
+    }
+  }
+}
+
+class _Part {
+  final _Geometry geometry;
+  final _levels = <bool, Node>{};
+  bool? _current;
+  _Part(this.geometry);
+
+  void apply(Scene scene, v.Vector3 eye, double tangent) {
+    final distant = geometry.distance(eye) * tangent > 17;
     if (distant == _current) {
       return;
     }
     final level = _levels.putIfAbsent(distant, () {
       final root = Node(name: distant ? 'set-far' : 'set-near');
-      for (final mesh in _geometry.level(distant)) {
+      for (final mesh in geometry.level(distant)) {
         root.add(
           Node(mesh: mesh)
             ..raycastable = false
@@ -47,36 +86,41 @@ class Scenery {
 }
 
 class _Geometry {
-  // 仅弱引用最近使用的布景，所有视口关闭后不再保留 GPU 缓冲。
-  static WeakReference<_Geometry>? _last;
-  final String key;
-  final Map<String, dynamic> world;
+  final Json? terrain;
+  final List<Json> items;
   final _levels = <bool, List<Mesh>>{};
+  double _left = double.infinity, _right = double.negativeInfinity;
+  double _near = double.infinity, _far = double.negativeInfinity;
 
-  _Geometry(this.key, this.world);
-
-  static _Geometry forWorld(Map<String, dynamic> world) {
-    final key = jsonEncode([
-      world['template'],
-      world['seed'],
-      world['crowd'],
-      world['brushes'],
-    ]);
-    final previous = _last?.target;
-    if (previous != null && previous.key == key) {
-      return previous;
+  final int? flatCells;
+  _Geometry.terrain(this.terrain, this.flatCells) : items = const [];
+  _Geometry.items(this.items) : terrain = null, flatCells = null {
+    for (final item in items) {
+      for (final p in item['points']) {
+        final x = (p[0] as num).toDouble(), z = (p[1] as num).toDouble();
+        _left = math.min(_left, x);
+        _right = math.max(_right, x);
+        _near = math.min(_near, z);
+        _far = math.max(_far, z);
+      }
     }
-    final next = _Geometry(key, world);
-    _last = WeakReference(next);
-    return next;
   }
 
-  List<Mesh> level(bool distant) => _levels.putIfAbsent(
-    distant,
-    () => [
-      for (final batch in buildSet(world, distant: distant)) _upload(batch),
-    ],
-  );
+  double distance(v.Vector3 eye) {
+    if (terrain != null) {
+      return eye.length;
+    }
+    final dx = eye.x - eye.x.clamp(_left, _right);
+    final dz = eye.z - eye.z.clamp(_near, _far);
+    return math.sqrt(dx * dx + eye.y * eye.y + dz * dz);
+  }
+
+  List<Mesh> level(bool distant) => _levels.putIfAbsent(distant, () {
+    final batches = terrain == null
+        ? buildItems(items, distant: distant)
+        : buildTerrain(terrain!, distant: distant, flatCells: flatCells);
+    return batches.map(_upload).toList();
+  });
 }
 
 Mesh _upload(SetMesh batch) {
@@ -150,7 +194,7 @@ class PassersBy {
   void apply(double seconds) {
     for (final (walker, body, left, right) in _walkers) {
       final p = walker.pose(seconds);
-      body.position = v.Vector3(p.x, 0, p.z);
+      body.position = v.Vector3(p.x, p.y, p.z);
       body.rotation = v.Quaternion.axisAngle(v.Vector3(0, 1, 0), p.yaw);
       left.rotation = v.Quaternion.axisAngle(v.Vector3(1, 0, 0), p.stride);
       right.rotation = v.Quaternion.axisAngle(v.Vector3(1, 0, 0), -p.stride);

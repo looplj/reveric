@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/services/director/locations.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/director/export_task.dart';
 import 'package:reveric/shared/services/director/storage.dart';
@@ -24,7 +25,7 @@ DirectorDocument _scene(
   String weather = 'clear',
   double hour = 15,
 }) => DirectorDocument.blank(template).mutate((json) {
-  json['world'] = newWorld(template)
+  json['world'] = buildLocation(template)
     ..['weather'] = weather
     ..['hour'] = hour;
   json['output'] = {
@@ -68,8 +69,22 @@ Future<Uint8List> _capture(
   }
 }
 
-Future<void> _exportDialogue(DirectorDocument doc, Directory root) async {
-  await File('${root.path}/dialogue.director.json').writeAsString(doc.encode());
+Future<DirectorDocument> _save(
+  DirectorDocument doc,
+  Directory root,
+  String name,
+) async {
+  final file = await File(
+    '${root.path}/$name.director.json',
+  ).writeAsString(doc.encode());
+  final reopened = DirectorDocument.parse(await file.readAsString());
+  expect(reopened.toJson(), doc.toJson());
+  expect(reopened.world!.containsKey('template'), isFalse);
+  return reopened;
+}
+
+Future<void> _exportDock(Directory root) async {
+  final doc = await _save(_dock(), root, 'dock');
   final output = await Directory('${root.path}/output').create(recursive: true);
   final temporary = await Directory(
     '${root.path}/temporary',
@@ -98,7 +113,7 @@ Future<void> _exportDialogue(DirectorDocument doc, Directory root) async {
         .result;
     try {
       expect(encoded.info.frameCount, doc.durationFrames);
-      await encoded.file.copy('${root.path}/dialogue.mp4');
+      await encoded.file.copy('${root.path}/dock.mp4');
     } finally {
       await encoded.dispose();
     }
@@ -107,21 +122,383 @@ Future<void> _exportDialogue(DirectorDocument doc, Directory root) async {
   }
 }
 
+// 第四个场景只使用通用布景命令。它不在预设注册表里。
+DirectorDocument _dock() {
+  final h = CommandHistory(DirectorDocument.blank('River bend'));
+  try {
+    Json add(
+      String kind,
+      List<List<double>> points, {
+      double? width,
+      double? yaw,
+      double? scale,
+      String? group,
+      String? color,
+      int? count,
+    }) => {
+      'op': 'add_world_item',
+      'data': {
+        'kind': kind,
+        'points': points,
+        'width': ?width,
+        'yaw': ?yaw,
+        'scale': ?scale,
+        'group': ?group,
+        'color': ?color,
+        'count': ?count,
+      },
+    };
+    final results = applyDirectorCommands(h, [
+      {
+        'op': 'set_world',
+        'world': {
+          'hour': 16,
+          'terrain': {'size': 175, 'relief': 1.4},
+        },
+      },
+      add(
+        'water',
+        [
+          [-21, -40],
+          [1, -24],
+          [10, -15],
+          [10, 10],
+          [22, 19],
+          [20, 42],
+        ],
+        width: 8.6,
+        color: '#298EAC',
+      ),
+      add('bridge', [
+        [10, -3],
+      ], scale: 1.15),
+      add(
+        'road',
+        [
+          [-34, 10],
+          [-15, 8],
+          [-6, -3],
+          [4.4, -3],
+        ],
+        width: 4.3,
+        color: '#BDAD8D',
+      ),
+      add(
+        'road',
+        [
+          [15.6, -3],
+          [23, -3],
+          [31, -14],
+          [46, -14],
+        ],
+        width: 4.3,
+        color: '#BDAD8D',
+      ),
+      add('paving', [
+        [3, -12],
+        [3, 9],
+      ], width: 4.7),
+      add(
+        'paving',
+        [
+          [2, 5],
+          [8, 5],
+        ],
+        width: 2.3,
+        color: '#A9703B',
+      ),
+      add(
+        'paving',
+        [
+          [2, 8],
+          [8, 8],
+        ],
+        width: 2.3,
+        color: '#A9703B',
+      ),
+      add('route', [
+        [-28, 9],
+        [-15, 8],
+        [-6, -3],
+        [4, -3],
+      ], count: 12),
+      add('route', [
+        [3, -11],
+        [3, 9],
+      ], count: 7),
+      add('route', [
+        [16, -3],
+        [23, -3],
+        [31, -14],
+      ], count: 8),
+      add(
+        'house',
+        [
+          [-6, -11],
+        ],
+        group: 'docks',
+        yaw: 24,
+      ),
+      add(
+        'stall',
+        [
+          [-2, 2],
+        ],
+        group: 'docks',
+        yaw: 65,
+      ),
+      add(
+        'stall',
+        [
+          [-2, 7],
+        ],
+        group: 'docks',
+        yaw: 85,
+      ),
+      add(
+        'shop',
+        [
+          [-14, -6],
+        ],
+        yaw: 31,
+        scale: 1.2,
+      ),
+      add(
+        'block',
+        [
+          [20, -12],
+        ],
+        yaw: -12,
+        scale: 1.2,
+        color: '#BF8F77',
+        group: 'warehouses',
+      ),
+      add(
+        'block',
+        [
+          [27, -20],
+        ],
+        yaw: -19,
+        scale: .87,
+        color: '#E8C996',
+        group: 'warehouses',
+      ),
+      add(
+        'block',
+        [
+          [36, -22],
+        ],
+        yaw: 8,
+        scale: 1.3,
+        color: '#B9C5C1',
+        group: 'warehouses',
+      ),
+      add('shop', [
+        [20, 5],
+      ], yaw: -95),
+      add('house', [
+        [26, 9],
+      ], yaw: -147),
+      add('hill', [
+        [-26, -19],
+      ], scale: 2.7),
+      add('hill', [
+        [41, 5],
+      ], scale: 2.1),
+      {
+        'op': 'layout_row',
+        'kind': 'lantern',
+        'group': 'lights',
+        'points': [
+          [-27, 9],
+          [-15, 8],
+          [-6, -3],
+          [3, -3],
+        ],
+        'spacing': 5,
+        'offset': -2.6,
+      },
+      {
+        'op': 'layout_row',
+        'kind': 'tree',
+        'points': [
+          [-33, 1],
+          [-22, -1],
+          [-10, -18],
+          [1, -16],
+        ],
+        'spacing': 2.8,
+      },
+      {
+        'op': 'layout_row',
+        'kind': 'cherry',
+        'points': [
+          [-27, 15],
+          [-13, 15],
+          [0, 14],
+        ],
+        'spacing': 5.6,
+      },
+      {
+        'op': 'layout_row',
+        'kind': 'tree',
+        'points': [
+          [14, -23],
+          [26, -29],
+          [44, -31],
+        ],
+        'spacing': 3.2,
+      },
+      {
+        'op': 'layout_row',
+        'kind': 'cherry',
+        'points': [
+          [27, 1],
+          [34, -8],
+          [46, -7],
+        ],
+        'spacing': 5,
+      },
+    ]);
+    final before = h.document;
+    final warehouse = (before.world!['items'] as List)
+        .where((item) => item['group'] == 'warehouses')
+        .elementAt(1)['id'];
+    expect(results.map((result) => result['id']), contains(warehouse));
+    applyDirectorCommands(h, [
+      {
+        'op': 'edit_world_item',
+        'id': warehouse,
+        'data': {'color': '#E0B47F', 'yaw': -24},
+      },
+      {
+        'op': 'move_world_group',
+        'group': 'warehouses',
+        'offset': [-1.1, 1],
+      },
+    ]);
+    final after = h.document;
+    h.undo();
+    h.undo();
+    expect(h.document.businessContent, before.businessContent);
+    h.redo();
+    h.redo();
+    expect(h.document.businessContent, after.businessContent);
+    final items = (h.document.world!['items'] as List).cast<Json>();
+    expect(items.singleWhere((i) => i['id'] == warehouse)['points'], [
+      [25.9, -19],
+    ]);
+    h.addObject('actor.female.v1', 'Courier');
+    final actor = h.document.objects.single['id'];
+    final camera = h.document.defaultCameraId;
+    applyDirectorCommands(h, [
+      {
+        'op': 'set_output',
+        'output': {
+          'width': 1280,
+          'height': 720,
+          'aspect_mode': 'auto',
+          'background': '#E8E8E8',
+        },
+      },
+      {
+        'op': 'set_base',
+        'target_id': actor,
+        'property': 'position',
+        'value': [4, 0, -3],
+      },
+      {
+        'op': 'set_base',
+        'target_id': actor,
+        'property': 'color',
+        'value': '#CF4038',
+      },
+      {
+        'op': 'perform_actor',
+        'target_id': actor,
+        'action': 'run',
+        'start_frame': 0,
+        'end_frame': 120,
+        'destination': [16, 0, -3],
+      },
+      {
+        'op': 'set_base',
+        'target_id': camera,
+        'property': 'camera_target',
+        'value': {
+          'type': 'point',
+          'position': [10, 1, -3],
+        },
+      },
+      {
+        'op': 'set_base',
+        'target_id': camera,
+        'property': 'focal_length_mm',
+        'value': 26,
+      },
+      {
+        'op': 'set_key',
+        'target_id': camera,
+        'property': 'position',
+        'frame': 0,
+        'value': [26, 30, 38],
+        'easing': 'smoothstep',
+      },
+      {
+        'op': 'set_key',
+        'target_id': camera,
+        'property': 'position',
+        'frame': 120,
+        'value': [12, 6, 12],
+      },
+    ]);
+    final doc = DirectorDocument.parse(h.document.encode());
+    expect(doc.world!.containsKey('template'), isFalse);
+    expect(doc.world, after.world);
+    expect(doc.samplingPaths.single.sample(60, 0).position[1], greaterThan(0));
+    return doc;
+  } finally {
+    h.dispose();
+  }
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
   tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
+  const requested = String.fromEnvironment('DIRECTOR_ACCEPTANCE_DIR');
+  if (requested.isNotEmpty) {
+    testWidgets(
+      'export the reopened custom dock with the full camera sequence',
+      (tester) async {
+        await tester.runAsync(() async {
+          await _exportDock(await Directory(requested).create(recursive: true));
+        });
+      },
+      semanticsEnabled: false,
+      timeout: const Timeout(Duration(minutes: 5)),
+    );
+  }
   testWidgets(
     'world time and rain reach exported frames',
     (tester) async {
       await tester.runAsync(() async {
-        const requested = String.fromEnvironment('DIRECTOR_ACCEPTANCE_DIR');
         final root = requested.isEmpty
             ? await Directory.systemTemp.createTemp('reveric_world_')
             : await Directory(requested).create(recursive: true);
         debugPrint('DIRECTOR_WORLD_ARTIFACTS=${root.path}');
         final renderer = DirectorRenderer();
         try {
+          final dock = _dock();
+          final first = await _capture(renderer, dock, root, 'dock');
+          final last = await _capture(
+            renderer,
+            dock,
+            root,
+            'dock-close',
+            frame: dock.durationFrames - 1,
+          );
+          expect(listEquals(first, last), isFalse);
           const street = 'ancient_street';
           final day = _scene(street);
           final daylight = await _capture(renderer, day, root, 'street');
@@ -172,7 +549,7 @@ void main() {
             isTrue,
           );
           final views = <Uint8List>[];
-          for (final template in worldTemplates) {
+          for (final template in locationPresets) {
             final wide = _scene(template).mutate((json) {
               final camera = json['cameras'][0];
               camera['position'] = [24, 33, 42];
@@ -233,7 +610,7 @@ void main() {
               previous = shot;
             }
             if (requested.isNotEmpty) {
-              await _exportDialogue(doc, root);
+              await _save(doc, root, 'dialogue');
             }
           } finally {
             history.dispose();

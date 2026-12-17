@@ -10,6 +10,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/director/properties.dart';
+import '../../models/director/document.dart';
 import '../../services/director/camera.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
@@ -30,7 +31,8 @@ class DirectorBrush extends HookWidget {
     final pointer = useRef<int?>(null);
     final points = useRef(<List<double>>[]);
     final draft = useState(<Offset>[]);
-    final linked = kind == 'wall' || kind == 'paving';
+    final linked =
+        worldPathKinds.contains(kind) || session.brushSpacing != null;
     final color = RevericTheme.colorsOf(context).accent;
     void cancel() {
       pointer.value = null;
@@ -64,9 +66,12 @@ class DirectorBrush extends HookWidget {
             // 树木和灯笼按地面距离采样，避免缩放视口改变布置密度。
             final spacing = linked
                 ? .25
-                : kind == 'lantern'
-                ? 2.0
-                : 3.0;
+                : switch (kind) {
+                    'person' => 1.2,
+                    'lantern' => 2.0,
+                    'tree' || 'cherry' || 'stall' => 3.0,
+                    _ => 10.0,
+                  };
             if (dx * dx + dz * dz < spacing * spacing) {
               return;
             }
@@ -107,12 +112,7 @@ class DirectorBrush extends HookWidget {
             if (stroke.isEmpty || session.brush != kind) {
               return;
             }
-            session.attempt(
-              () => session.history.execute((j) {
-                final brushes = j['world']['brushes'] ??= [];
-                brushes.add({'kind': kind, 'points': stroke});
-              }),
-            );
+            session.attempt(() => session.commitStroke(stroke));
           },
           child: CustomPaint(
             size: size,

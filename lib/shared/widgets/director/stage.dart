@@ -95,7 +95,12 @@ class DirectorStage extends HookWidget {
           if (!view.output && !session.readOnly && session.brush != null)
             Positioned.fill(
               child: DirectorBrush(
-                key: ValueKey((session.history.document, session.brush)),
+                key: ValueKey((
+                  session.history.document,
+                  session.brush,
+                  session.redrawId,
+                  session.brushSpacing,
+                )),
                 session: session,
                 camera: view.camera(),
                 kind: session.brush!,

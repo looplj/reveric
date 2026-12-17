@@ -8,7 +8,7 @@
 
 用户要求“搭导演台”或“做一场预演”时，默认先把空间关系、运动方向和镜头节奏表达清楚。按镜头需要选择粒度：构图用站位与静态姿势；动态调度再加起止位置、运动路径、运镜和切镜；需要表达姿态变化时才补少量完整姿态关键帧。不要默认把整场戏拆成逐关节的精细表演，也不要为补齐正文描写自行制作呼吸、表情或特效动画。
 
-静态动作使用姿势预设。普通路径只移动人物，走路或跑步需要用 `perform_actor` 同时编排步态。路径按地面占地避开布景与起始帧道具，动态群演沿固定通道活动。检查人物之间的穿插、支撑物接触和地面高度，跨台阶或桥面时手动编排高度。没有通用物理碰撞、自动握持或 IK 解算。
+静态动作使用姿势预设。普通路径只移动人物，走路或跑步需要用 `perform_actor` 同时编排步态。自动走位按占地避开布景和起始帧道具，动态群演沿布设的路线往返。检查人物之间的穿插、支撑物接触和地面高度。没有通用物理碰撞、自动握持或 IK 解算。
 
 道具只搭建影响站位、遮挡、运动终点或构图的必要占位，优先使用内置 GLB 的基础几何、家具、建筑环境、剧情道具和武器轮廓。精细外观、表演和特效交给后续生成。需要更精确的动作参考时，说明能力边界和所需外部素材，不把静态姿势或整体位移说成完整动作。
 
@@ -52,18 +52,35 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 `read` 可按 `collection` 读取对象、机位、属性轨、路径、运镜或切镜，再按 `id` 读取单项；读取某个属性键时传轨道 `id` 和 `frame`。身份来自实际返回值，不能用人物目录 ID 代替场内人物实例 ID。
 
+## 布景和环境
+
+先读现有 `world`，根据用户的空间关系从空地搭建或修改已有物件。用 `Run stagings apply` 的 `commands`，坐标为米，静态物件用地面 `[x,z]`，演员和机位用 `[x,y,z]`。场景结构见 `schema.document.properties.world`，几何预算和分类见 `schema.world_layout`。
+
+- `set_world` 的 `world` 可只传需要改动的 `hour`、`weather`、`seed`、`crowd` 或 `terrain`（地面边长 `size`、山地强度 `relief`）。显式传 `items` 会替换全部静态物件；仅在明确要移除整套布景时传 `world:null`。
+- `add_world_item` 的 `data` 提供 `kind`、`points`，可指定 `group` 和 `visible`。单体用一个点，`yaw` 以度为单位，从 +Z 向 +X 为正，`scale` 等比缩放。线型用世界坐标折线，宽度用 `width`。群演路线用 `route` 和人数 `count`，至少两点，避开建筑物。除路线外可设置 `color`。可将房屋、方块、地形、河道等自由组合，不限于样例。
+- `layout_row` 用单体 `kind` 沿 `points` 折线按 `spacing` 间隔创建独立物件。`yaw` 在切线方向上附加旋转，`offset` 为右侧偏移，建议用 `group` 便于后续整体调整。单个物件身份看 `command_results[].id`，沿线排布看 `ids`。
+- `edit_world_item` 传 `id` 和局部 `data`，可改点位或外观，保留身份与类型。`move_world_group` 传 `group` 和 `offset:[dx,dz]`。`edit_world_group` 传 `group` 和 `data`，可改组名或显隐。`remove_world_item` 按 `id` 移除单件，`remove_world_group` 按 `group` 移除整组。
+- 需要整套起点且现有物件列表为空时，可以 `load_location` 的 `preset` 选 `ancient_street`、`canal_town` 或 `temple`。载入后按普通物件编辑。已有布局禁止通过先清空来绕开限制。
+
+例如沿转弯道路一侧布置树木，两条命令按顺序放入同一批。
+
+```json
+[{"op":"add_world_item","data":{"kind":"road","points":[[8,12],[20,12],[27,19]],"width":6}},{"op":"layout_row","kind":"tree","points":[[8,12],[20,12],[27,19]],"spacing":4,"offset":4,"group":"行道树"}]
+```
+
 ## 按剧情预演
 
 先读取文档。把剧情按发生顺序拆成动作与对白节拍，用 `Run stagings apply` 的 `commands` 提交。完整字段见 `schema.command_inputs`。
 
-- 空白调度用 `stage_script`。可保留已有布景，要求仅一个机位且没有对象、轨道、路径、运镜或切镜。按剧情选择 `template`，古街集市用 `ancient_street`，江南水乡用 `canal_town`，寺院用 `temple`。已有布景时省略模板，避免改掉用户选择。
-- `cast` 逐人填写唯一的 `name` 和 `geometry_key`，可带实际 `catalog_id` 与站位 `position`。省略站位会在中央通道两侧排开。每个 `beats` 条目用 `actor` 填角色名，填写 `line` 或 `action`，两者可同时提供。`to` 是对话对象的名字。需要控制节奏时给出 `seconds`，否则按台词长度和移动距离估时。自动分镜包括开场全景、对话过肩和长台词反应镜头。切镜的 `caption` 只在序列监看中显示，导出画面不嵌字幕。
-- 已有编排时按需修改具体资源。单独调整环境用 `set_world`，完整 `world` 沿用当前值并修改目标字段，保留已有画笔；仅在明确要移除整套布景时传 `null`。已有演员用 `perform_actor`，提供实例 `target_id`、动作 `action`、`start_frame`、`end_frame`。动作使用姿势目录中的 ID。`walk`、`run` 还需要同高度的三维终点 `destination`，其余动作不传终点。与手工编排冲突时检查现有轨道，不要清空它们重试。
+- 空白调度用 `stage_script`，读取已有布局，要求仅一个机位且没有对象、轨道、路径、运镜或切镜。需要布景时先按上节搭好。演员未指定位置时优先选择道路、铺装或通行路线附近的空地，落在可通行的桥上时按桥面定高。显式填写的站位保留原坐标。
+- `cast` 逐人填写唯一的 `name` 和 `geometry_key`，可带实际 `catalog_id` 与站位 `position`。每个 `beats` 条目用 `actor` 填角色名，填写 `line` 或 `action`，两者可同时提供。`to` 是对话对象的名字。需要控制节奏时给出 `seconds`，否则按台词长度和移动距离估时。自动分镜包括开场全景、对话过肩和长台词反应镜头。切镜的 `caption` 只在序列监看中显示，导出画面不嵌字幕。
+- 已有编排时按需修改具体资源。已有演员用 `perform_actor`，提供实例 `target_id`、动作 `action`、`start_frame`、`end_frame`。动作使用姿势目录中的 ID。与手工编排冲突时检查现有轨道，不要清空它们重试。
+- 两种命令都仅在 `walk`、`run` 时传三维终点 `destination`。平地沿用起点 Y。只有可通行的桥面会自动升降，过桥时也可填岸面基准高度或按桥面算出的终点高度。连续走位从桥心下桥时，可继续填上岸后的地面高度。台阶、山坡等高差需手动编排三维路径。
 
-例如为离别场面安排对白后转身离开，命令条目如下。提交后按返回的实际切点检查双方视线、走位终点与反应镜头。
+例如在原点附近的空地为离别场面安排对白后转身离开，命令条目如下。提交后按返回的实际切点检查双方视线、走位终点与反应镜头。
 
 ```json
-{"op":"stage_script","template":"canal_town","cast":[{"name":"甲","geometry_key":"actor.male.v1"},{"name":"乙","geometry_key":"actor.female.v1"}],"beats":[{"actor":"甲","to":"乙","line":"那封信我一直留着，等你回来的时候再交给你。"},{"actor":"乙","action":"walk","destination":[0.95,0,6]}]}
+{"op":"stage_script","cast":[{"name":"甲","geometry_key":"actor.male.v1","position":[-0.95,0,0]},{"name":"乙","geometry_key":"actor.female.v1","position":[0.95,0,0]}],"beats":[{"actor":"甲","to":"乙","line":"那封信我一直留着，等你回来的时候再交给你。"},{"actor":"乙","action":"walk","destination":[0.95,0,6]}]}
 ```
 
 ## 编辑与原子批次

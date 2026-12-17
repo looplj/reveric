@@ -15,7 +15,7 @@ import '../production/settings.dart';
 
 Json _shape(String required, Json properties, [String optional = '']) => {
   'type': 'object',
-  'required': required.split(' '),
+  'required': required.isEmpty ? <String>[] : required.split(' '),
   'additionalProperties': false,
   'properties': {
     for (final name in [...required.split(' '), ...optional.split(' ')])
@@ -209,37 +209,47 @@ Json directorSchema() {
     },
     'deleted_at': cameraFields['deleted_at'],
   };
+  final xz = {
+    'type': 'array',
+    'length': 2,
+    'axes': ['x', 'z'],
+    'items': _number(-objectPositionLimit, objectPositionLimit, 'meters'),
+  };
+  final points = {'type': 'array', 'items': xz, 'minItems': 1};
+  final yaw = _number(-3600, 3600, 'degrees');
+  final group = {
+    'type': 'string',
+    'minLength': 1,
+    'maxLength': 80,
+    'trimmed': true,
+  };
+  final item = _shape('id kind points', {
+    'id': _id,
+    'kind': _enum(worldKinds),
+    'points': points,
+    'visible': _boolean,
+    'group': group,
+    'color': _color,
+    'yaw': yaw,
+    'scale': _number(.1, 10),
+    'width': _number(.05, 500, 'meters'),
+    'count': {'type': 'integer', 'minimum': 1, 'default': worldRouteCount},
+  }, 'visible group color yaw scale width count');
   return {
     'document': _shape(DirectorDocument.requiredFields, {
       'format': _enum(['reveric.director']),
       'version': _enum([1]),
-      'world': _shape(worldRequiredFields, {
-        'template': _enum(worldTemplates),
+      'world': _shape('', {
         'seed': {'type': 'integer', 'minimum': 0, 'maximum': worldSeedMax},
         'hour': _number(0, 24, 'hours'),
         'weather': _enum(worldWeather),
         'crowd': _boolean,
-        'brushes': {
-          'type': 'array',
-          'items': _shape('kind points', {
-            'kind': _enum(worldBrushKinds),
-            'points': {
-              'type': 'array',
-              'minItems': 1,
-              'items': {
-                'type': 'array',
-                'length': 2,
-                'items': _number(
-                  -objectPositionLimit,
-                  objectPositionLimit,
-                  'meters',
-                ),
-                'axes': ['x', 'z'],
-              },
-            },
-          }),
-        },
-      }, 'brushes'),
+        'terrain': _shape('', {
+          'size': _number(10, 8192, 'meters'),
+          'relief': _number(0, 2),
+        }, 'size relief'),
+        'items': {'type': 'array', 'items': item},
+      }, 'seed hour weather crowd terrain items'),
       'id': _id,
       'revision': {
         'type': 'integer',
@@ -353,7 +363,31 @@ Json directorSchema() {
       },
     }, 'caption'),
     'command_inputs': {
-      'set_world': {'world': 'document.world or null to clear'},
+      'set_world': {
+        'world':
+            'document.world patch, explicit items replaces all, null clears world',
+      },
+      'load_location': {'preset': 'location preset on empty layout'},
+      'add_world_item': {'data': 'world item, id optional'},
+      'edit_world_item': {
+        'id': _reference,
+        'data':
+            'partial world item, id and kind immutable, null clears optional fields',
+      },
+      'remove_world_item': {'id': _reference},
+      'move_world_group': {'group': group, 'offset': xz},
+      'edit_world_group': {'group': group, 'data': 'group, visible or both'},
+      'remove_world_group': {'group': group},
+      'layout_row': _shape('kind points spacing', {
+        'kind': _enum(worldPointKinds),
+        'points': {...points, 'minItems': 2},
+        'spacing': _number(.05, objectPositionLimit * 4, 'meters'),
+        'offset': _number(-objectPositionLimit, objectPositionLimit, 'meters'),
+        'yaw': yaw,
+        'group': group,
+        'color': _color,
+        'scale': _number(.1, 10),
+      }, 'offset yaw group color scale'),
       'perform_actor': _shape('target_id action start_frame end_frame', {
         'target_id': _reference,
         'action': _enum(poseIds),
@@ -362,7 +396,6 @@ Json directorSchema() {
         'destination': _vector(objectPositionLimit),
       }, 'destination'),
       'stage_script': _shape('cast beats', {
-        'template': _enum(worldTemplates),
         'cast': {
           'type': 'array',
           'minItems': 1,
@@ -389,7 +422,21 @@ Json directorSchema() {
             'destination': _vector(objectPositionLimit),
           }, 'to line action seconds destination'),
         },
-      }, 'template'),
+      }),
+    },
+    'world_layout': {
+      'defaults': newWorld(),
+      'single_point': worldPointKinds,
+      'path': worldPathKinds,
+      'default_widths': worldWidths,
+      'vertex_budget': worldVertexBudget,
+      'terrain_vertices': terrainVertices,
+      'vertex_costs': worldVertexCosts,
+      'rules': [
+        'Single points accept yaw (+Z toward +X) and scale. Paths use absolute XZ points and width, at least two distinct adjacent points, except single wall/paving stamps.',
+        'Only route takes count; it has neither width nor color. Budget counts point units, path segments (at least one), route count plus 8 vertices per route segment. Hidden items count too.',
+        'layout_row returns generated ids, yaw relative to tangent, offset positive toward local +X. Groups are exact names.',
+      ],
     },
     'output_sizes': {
       'auto': 'even width and height between 2 and 1920',
@@ -414,7 +461,8 @@ Json directorSchema() {
       'Moves use smoothstep and derive starts from preceding controls. Subject moves require object/bone camera_target in look_at mode.',
       'Camera orientation mode is whole-camera configuration; mode change preserves framing and requires existing direction animation to be removed explicitly.',
       'far must be greater than near. Target must exist, differ from camera position, and produce a finite direction. Reference up starts a continuous orientation frame.',
-      'stage_script needs an empty stage with one camera. Each beat requires line or action. Matching world settings are preserved. Walk and run require a same-height destination; omit destination for other actions.',
+      'stage_script needs an empty stage with one camera. Each beat requires line or action. Existing world layout and explicit cast positions are preserved. Automatic marks on a passable bridge use deck height.',
+      'stage_script and perform_actor require destination for walk/run only. Use the starting Y on level ground. Only passable bridges adjust height automatically. For bridge travel Y may also be the bank level or the calculated end height. Author stairs and other elevation changes with manual 3D paths.',
       'Cut takes effect immediately at its frame; before first cut use default_camera_id. Deletion must handle all external references in the same raw edits batch.',
       'Unknown fields and removed action collections are rejected. Omit world for an empty stage. Numerical validation does not certify visual quality.',
     ],

@@ -156,18 +156,25 @@ void main() {
 
       await tap('tab:world');
       await tap('world:canal_town');
-      expect(session.history.document.world!['template'], 'canal_town');
+      final items = session.history.document.world!['items'] as List;
+      expect(items.any((item) => item['kind'] == 'water'), isTrue);
       final document = session.history.document;
       await tap('world-overview');
       expect(find.byType(MobileSheetScaffold), findsNothing);
       expect(session.history.document, same(document));
       await tap('tab:world');
+      await tester.tap(find.text('Place'));
+      await tester.pumpAndSettle();
       await tap('brush:tree');
       expect(find.byType(MobileSheetScaffold), findsNothing);
       final surface = find.byKey(const ValueKey('director-brush-surface'));
       await tester.tap(surface);
       await tester.pumpAndSettle();
-      expect(session.history.document.world!['brushes'].single['kind'], 'tree');
+      expect(session.history.document.world!['items'].last['kind'], 'tree');
+      expect(
+        session.history.document.world!['items'],
+        hasLength(items.length + 1),
+      );
       await tap('brush-done');
       expect(surface, findsNothing);
       await tester.drag(find.byKey(_stage), const Offset(20, -40));

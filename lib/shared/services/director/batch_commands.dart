@@ -11,14 +11,23 @@ import '../../models/director/path.dart';
 import '../../models/director/presets.dart';
 import '../../models/director/properties.dart';
 import 'commands.dart';
+import 'locations.dart';
 import 'performance.dart';
 import 'script.dart';
 
 // 必填与可选参数同时供执行边界与能力查询使用。
 const directorCommandFields = <String, (String, String)>{
   'set_world': ('world', ''),
+  'load_location': ('preset', ''),
+  'add_world_item': ('data', ''),
+  'edit_world_item': ('id data', ''),
+  'remove_world_item': ('id', ''),
+  'move_world_group': ('group offset', ''),
+  'edit_world_group': ('group data', ''),
+  'remove_world_group': ('group', ''),
+  'layout_row': ('kind points spacing', 'offset yaw group color scale'),
   'perform_actor': ('target_id action start_frame end_frame', 'destination'),
-  'stage_script': ('cast beats', 'template'),
+  'stage_script': ('cast beats', ''),
   'set_title': ('title', ''),
   'set_duration': ('duration_frames', ''),
   'set_output': ('output', ''),
@@ -66,15 +75,17 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
 
     String? resultId;
     switch (op) {
-      case 'set_world':
-        history.execute((j) {
-          if (command['world'] == null) {
-            j.remove('world');
-          } else {
-            j['world'] = command['world'];
-          }
-        });
-        resultId = history.document.id;
+      case 'set_world' ||
+          'load_location' ||
+          'add_world_item' ||
+          'edit_world_item' ||
+          'remove_world_item' ||
+          'move_world_group' ||
+          'edit_world_group' ||
+          'remove_world_group' ||
+          'layout_row':
+        results.add(_layoutCommand(history, command));
+        continue;
       case 'perform_actor':
         final actorId = text('target_id');
         int at(String key) => number(
@@ -258,4 +269,139 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
     results.add({'op': op, 'id': resultId});
   }
   return results;
+}
+
+Json _layoutCommand(CommandHistory history, Json command) {
+  final String op = command['op'];
+  final ids = <String>[];
+  Json data() {
+    if (command['data'] is! Json) {
+      invalid('data', 'expected_object');
+    }
+    return cloneJson(command['data']);
+  }
+
+  history.execute((j) {
+    if (op == 'set_world' && command['world'] == null) {
+      j.remove('world');
+      return;
+    }
+    final Json world = j['world'] ??= newWorld();
+    final items = world['items'] as List;
+    switch (op) {
+      case 'set_world':
+        if (command['world'] is! Json) {
+          invalid('world', 'expected_object');
+        }
+        final patch = cloneJson(command['world']);
+        if (patch['terrain'] is Json) {
+          patch['terrain'] = {
+            ...world['terrain'] as Json,
+            ...patch['terrain'] as Json,
+          };
+        }
+        world.addAll(patch);
+      case 'load_location':
+        if (items.isNotEmpty) {
+          invalid('world.items', 'empty_layout_required');
+        }
+        choice(command['preset'], 'preset', locationPresets);
+        items.addAll(
+          buildLocation(command['preset'], seed: world['seed'])['items'],
+        );
+      case 'add_world_item':
+        final item = data();
+        if (!item.containsKey('id')) {
+          item['id'] = const Uuid().v4();
+        }
+        items.add(item);
+        if (item['id'] is String) {
+          ids.add(item['id']);
+        }
+      case 'layout_row':
+        double value(String key, num min, num max) => command.containsKey(key)
+            ? number(command[key], key, min, max).toDouble()
+            : 0;
+        choice(command['kind'], 'kind', worldPointKinds);
+        if (command.containsKey('group')) {
+          label(command['group'], 'group', 80);
+        }
+        final row = layoutRow(
+          command['kind'],
+          worldPoints(command['points'], 'points'),
+          spacing: value('spacing', .05, objectPositionLimit * 4),
+          offset: value('offset', -objectPositionLimit, objectPositionLimit),
+          yaw: value('yaw', -3600, 3600),
+          group: command['group'],
+        );
+        for (final item in row) {
+          for (final key in ['scale', 'color']) {
+            if (command.containsKey(key)) {
+              item[key] = command[key];
+            }
+          }
+          ids.add(item['id']);
+        }
+        items.addAll(row);
+      case 'move_world_group':
+        label(command['group'], 'group', 80);
+        final offset = worldPoints([command['offset']], 'offset').single;
+        world['items'] = moveWorldGroup(
+          items,
+          command['group'],
+          offset[0],
+          offset[1],
+        );
+      case 'edit_world_item' ||
+          'remove_world_item' ||
+          'edit_world_group' ||
+          'remove_world_group':
+        final target = op.endsWith('_group') ? 'group' : 'id';
+        label(command[target], target, 80);
+        final selected = items
+            .cast<Json>()
+            .where((item) => item[target] == command[target])
+            .toList();
+        if (selected.isEmpty) {
+          invalid(target, 'not_found');
+        }
+        ids.addAll(selected.map((item) => item['id'] as String));
+        if (op.startsWith('remove_')) {
+          items.removeWhere((item) => item[target] == command[target]);
+          break;
+        }
+        final patch = data();
+        if (patch.isEmpty ||
+            patch.keys.any(
+              (key) => target == 'group'
+                  ? key != 'visible' && key != 'group'
+                  : !const {
+                      'points',
+                      'group',
+                      'visible',
+                      'color',
+                      'yaw',
+                      'scale',
+                      'width',
+                      'count',
+                    }.contains(key),
+            )) {
+          invalid('data', 'invalid_patch');
+        }
+        for (final item in selected) {
+          for (final entry in patch.entries) {
+            if (entry.value == null) {
+              item.remove(entry.key);
+            } else {
+              item[entry.key] = entry.value;
+            }
+          }
+        }
+    }
+  });
+  return {
+    'op': op,
+    'id': ids.length == 1 ? ids.first : history.document.id,
+    if (ids.length > 1 || op == 'layout_row') 'ids': ids,
+  };
 }

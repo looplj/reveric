@@ -54,7 +54,7 @@ void performActor(
     final from = (actor['position'] as List)
         .map((p) => (p as num).toDouble())
         .toList();
-    if ((destination[1] - from[1]).abs() > .00001 || end - start < 2) {
+    if (end - start < 2) {
       invalid('destination', 'ground_path_required');
     }
     final scale = (actor['scale'][1] as num).toDouble();
@@ -70,10 +70,17 @@ void performActor(
             (actor['scale'][2] as num).toDouble(),
           ),
     );
-    final route = navigation.route(
-      (from[0], from[2]),
-      (destination[0], destination[2]),
-    );
+    final origin = (from[0], from[2]), goal = (destination[0], destination[2]);
+    // 界面沿用起点 Y，连续剧本也可按同一地面标高填写。实际路径
+    // 随桥面升降，接受对应的真实终点 Y，不放宽平地动作的高度约束。
+    final base = navigation.groundLevel(origin, from[1]);
+    final y = destination[1];
+    if ((y - from[1]).abs() > .00001 &&
+        (y - base).abs() > .00001 &&
+        (y - (base + navigation.bridgeHeight(goal))).abs() > .00001) {
+      invalid('destination', 'ground_path_required');
+    }
+    final route = navigation.route(origin, goal);
     if (route == null || route.length < 2) {
       invalid('destination', 'blocked_or_empty_path');
     }
@@ -87,9 +94,7 @@ void performActor(
       'orient_to_path': true,
       'geometry': {
         'closed': false,
-        'points': [
-          for (final p in route) [p.$1, from[1], p.$2],
-        ],
+        'points': navigation.groundPath(route, ground: from[1]),
       },
     };
     var length = 0.0;

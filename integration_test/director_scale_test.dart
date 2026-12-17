@@ -12,6 +12,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/services/director/locations.dart';
 import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/prop_models.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
@@ -23,7 +24,7 @@ DirectorDocument _largeScene() {
     history.addObject('prop.cube.v1', 'Block');
     final prop = history.document.objects.single;
     return history.document.mutate((json) {
-      json['world'] = newWorld('ancient_street');
+      json['world'] = buildLocation('ancient_street');
       json['cameras'][0]['position'] = [0, 6, 15];
       json['cameras'][0]['focal_length_mm'] = 20;
       json['objects'] = [

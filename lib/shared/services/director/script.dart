@@ -40,6 +40,96 @@ typedef _Beat = ({
   int end,
 });
 
+// 未指定站位时，优先沿场内可通行道路和铺装方向组织人物，最后再尝试空地。
+class _Axis {
+  const _Axis(this.center, this.angle);
+  final FloorPoint center;
+  final double angle;
+
+  FloorPoint floor(double x, double z) => (
+    center.$1 + x * math.cos(angle) + z * math.sin(angle),
+    center.$2 - x * math.sin(angle) + z * math.cos(angle),
+  );
+  FloorPoint local(List<double> position) {
+    final x = position[0] - center.$1, z = position[2] - center.$2;
+    return (
+      x * math.cos(angle) - z * math.sin(angle),
+      x * math.sin(angle) + z * math.cos(angle),
+    );
+  }
+
+  static _Axis choose(
+    Json? world,
+    StageNavigation navigation,
+    List<Json> cast,
+  ) {
+    final visible = (world?['items'] as List? ?? const [])
+        .cast<Json>()
+        .where((i) => i['visible'] != false)
+        .toList();
+    bool fits(_Axis axis) {
+      for (final (i, member) in cast.indexed) {
+        if (member.containsKey('position')) {
+          continue;
+        }
+        final p = axis.mark(i, cast.length);
+        if (!navigation.clear(p, p)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    for (final kind in ['road', 'paving', 'route']) {
+      for (final item in visible.where((v) => v['kind'] == kind)) {
+        final points = worldPoints(item['points'], 'points');
+        for (var i = 1; i < points.length; i++) {
+          final a = points[i - 1], b = points[i];
+          final axis = _Axis((
+            (a[0] + b[0]) / 2,
+            (a[1] + b[1]) / 2,
+          ), math.atan2(b[0] - a[0], b[1] - a[1]));
+          if (fits(axis)) {
+            return axis;
+          }
+        }
+      }
+    }
+    if (visible.isNotEmpty) {
+      final points = visible
+          .expand((v) => worldPoints(v['points'], 'points'))
+          .toList();
+      final x = points.map((p) => p[0]), z = points.map((p) => p[1]);
+      final middle = (
+        (x.reduce(math.min) + x.reduce(math.max)) / 2,
+        (z.reduce(math.min) + z.reduce(math.max)) / 2,
+      );
+      for (final r in [0, 4, 9, 18]) {
+        for (var i = 0; i < (r == 0 ? 1 : 8); i++) {
+          final angle = i * math.pi / 4;
+          final axis = _Axis((
+            middle.$1 + math.sin(angle) * r,
+            middle.$2 + math.cos(angle) * r,
+          ), 0);
+          if (fits(axis)) {
+            return axis;
+          }
+        }
+      }
+    }
+    return const _Axis((0, 0), 0);
+  }
+
+  FloorPoint mark(int index, int count) => floor(
+    count == 1
+        ? 0
+        : index.isEven
+        ? -.95
+        : .95,
+    -(index ~/ 2) * 1.6,
+  );
+}
+
 /// 草稿编译成功后再写一次历史，避免后续走位或机位无解时留下半场戏。
 void stageScript(CommandHistory history, Json command) {
   final doc = history.document;
@@ -51,16 +141,10 @@ void stageScript(CommandHistory history, Json command) {
       doc.cameras.length != 1) {
     invalid('stage_script', 'empty_stage_required');
   }
-  var world = doc.world;
-  if (command.containsKey('template')) {
-    choice(command['template'], 'template', worldTemplates);
-    if (world != null && world['template'] != command['template']) {
-      invalid('template', 'world_already_set');
-    }
-    world ??= newWorld(command['template']);
-  }
+  final world = doc.world;
   final navigation = StageNavigation(world, const []);
   final cast = _entries(command, 'cast');
+  final axis = _Axis.choose(world, navigation, cast);
   final people = <String, Json>{};
   final positions = <String, List<double>>{};
   for (final (i, member) in cast.indexed) {
@@ -77,17 +161,10 @@ void stageScript(CommandHistory history, Json command) {
     if (people.containsKey(name)) {
       invalid('$p.name', 'duplicate_actor');
     }
+    final mark = axis.mark(i, cast.length);
     final pos = member.containsKey('position')
         ? scriptPosition(member['position'], '$p.position')
-        : [
-            cast.length == 1
-                ? 0.0
-                : i.isEven
-                ? -.95
-                : .95,
-            0.0,
-            -(i ~/ 2) * 1.6,
-          ];
+        : [mark.$1, navigation.bridgeHeight(mark), mark.$2];
     final floor = (pos[0], pos[2]);
     if (!navigation.clear(floor, floor) ||
         positions.values.any(
@@ -104,11 +181,12 @@ void stageScript(CommandHistory history, Json command) {
       if (member.containsKey('catalog_id')) 'catalog_id': member['catalog_id'],
       'position': pos,
       'rotation': yawQuaternion(
-        cast.length == 1
-            ? 0
-            : i.isEven
-            ? 1.24
-            : -1.24,
+        axis.angle +
+            (cast.length == 1
+                ? 0
+                : i.isEven
+                ? 1.24
+                : -1.24),
       ),
       'scale': [1, 1, 1],
       'visible': true,
@@ -204,7 +282,7 @@ void stageScript(CommandHistory history, Json command) {
       }
     }
     final staged = draft.document;
-    final shots = _Coverage(staged, navigation);
+    final shots = _Coverage(staged, navigation, axis);
     shots.establish();
     for (final b in beats) {
       shots.cover(b, people);
@@ -225,7 +303,8 @@ class _Coverage {
   final DirectorDocument doc;
   final StageNavigation navigation;
   final cameras = <Json>[], cuts = <Json>[];
-  _Coverage(this.doc, this.navigation);
+  final _Axis axis;
+  _Coverage(this.doc, this.navigation, this.axis);
 
   void _cut(int frame, Json camera, String? caption) {
     cameras.add(camera);
@@ -241,9 +320,10 @@ class _Coverage {
     final positions = doc.objects
         .map((o) => scriptPosition(o['position'], 'position'))
         .toList();
-    final xs = positions.map((p) => p[0]),
+    final local = positions.map(axis.local).toList();
+    final xs = local.map((p) => p.$1),
         ys = positions.map((p) => p[1]),
-        zs = positions.map((p) => p[2]);
+        zs = local.map((p) => p.$2);
     final x = (xs.reduce(math.min) + xs.reduce(math.max)) / 2;
     final y = (ys.reduce(math.min) + ys.reduce(math.max)) / 2 + 1;
     final z = (zs.reduce(math.min) + zs.reduce(math.max)) / 2;
@@ -254,27 +334,31 @@ class _Coverage {
       3.6,
       2 * math.max(halfHeight, halfWidth * doc.height / doc.width),
     );
-    final eye =
-        [
-              (x, zs.reduce(math.max) + distance),
-              (x, zs.reduce(math.min) - distance),
-            ]
-            .where(
-              (p) =>
-                  p.$2.abs() <= cameraPositionLimit &&
-                  positions.every((o) => navigation.clear(p, (o[0], o[2]))),
-            )
-            .firstOrNull;
-    if (eye == null) {
-      invalid('stage_script', 'no_clear_establishing_camera');
+    final target = axis.floor(x, z);
+    for (final depth in [
+      zs.reduce(math.max) + distance,
+      zs.reduce(math.min) - distance,
+    ]) {
+      final eye = axis.floor(x, depth);
+      if (eye.$1.abs() > cameraPositionLimit ||
+          eye.$2.abs() > cameraPositionLimit ||
+          !positions.every((o) => navigation.clear(eye, (o[0], o[2])))) {
+        continue;
+      }
+      final far = _far(zs.map((v) => (v - depth).abs()).reduce(math.max));
+      _cut(
+        0,
+        DirectorDocument.newCamera(
+          '01',
+          [eye.$1, y, eye.$2],
+          [target.$1, y, target.$2],
+          22,
+        )..['far'] = far,
+        null,
+      );
+      return;
     }
-    final far = _far(zs.map((v) => (v - eye.$2).abs()).reduce(math.max));
-    _cut(
-      0,
-      DirectorDocument.newCamera('01', [eye.$1, y, eye.$2], [x, y, z], 22)
-        ..['far'] = far,
-      null,
-    );
+    invalid('stage_script', 'no_clear_establishing_camera');
   }
 
   double _far(double depth) {
@@ -393,8 +477,8 @@ class _Coverage {
       ]) {
         final dist = moving ? 3.6 : 2.4;
         candidates.add((
-          anchor.$1 + math.sin(angle) * dist,
-          anchor.$2 + math.cos(angle) * dist,
+          anchor.$1 + math.sin(angle + axis.angle) * dist,
+          anchor.$2 + math.cos(angle + axis.angle) * dist,
         ));
       }
     }

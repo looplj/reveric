@@ -430,7 +430,9 @@ void main() {
     expect(byKey('brush-surface'), findsNothing);
     await tap('tab:world');
     await tap('world:ancient_street');
-    expect(session.history.document.world, newWorld('ancient_street'));
+    expect(session.history.document.world!.containsKey('template'), isFalse);
+    final setItems = session.history.document.world!['items'] as List;
+    expect(setItems, isNotEmpty);
     final set = session.history.document;
     final undo = session.history.undoCount;
     editor!.update(() => editor!.output = true);
@@ -452,6 +454,11 @@ void main() {
     await tester.tap(find.text('Rain').last);
     await tester.pumpAndSettle();
     expect(session.history.document.world!['weather'], 'rain');
+    expect(session.history.document.world!['items'], setItems);
+    await tester.ensureVisible(find.text('Place'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Place'));
+    await tester.pumpAndSettle();
     await tap('brush:wall');
     final surface = byKey('brush-surface');
     final before = session.history.undoCount;
@@ -462,11 +469,11 @@ void main() {
     await tester.drag(surface, const Offset(-65, 0));
     await tester.pumpAndSettle();
     expect(session.history.undoCount, before + 1);
-    final stroke = session.history.document.world!['brushes'].single;
+    final stroke = session.history.document.world!['items'].last;
     expect(stroke['kind'], 'wall');
     expect(stroke['points'].length, greaterThan(1));
     await tap('undo');
-    expect(session.history.document.world!.containsKey('brushes'), isFalse);
+    expect(session.history.document.world!['items'], setItems);
     await tap('redo');
     final actor = original.objects.first;
     final lanes = find.descendant(
@@ -483,15 +490,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(stageDrags, greaterThan(0));
     expect(session.history.document, same(beforeDrag));
+    await tester.ensureVisible(find.text('Set'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Set'));
+    await tester.pumpAndSettle();
     await tap('world:temple');
-    expect(session.history.document.world!['brushes'].single, stroke);
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    expect(session.history.document.world!['items'].last, stroke);
+    await tap('world:temple');
+    await tester.tap(find.text('Apply').last);
+    await tester.pumpAndSettle();
+    final temple = session.history.document.world!;
+    expect(temple['hour'], 12.0);
+    expect(temple['weather'], 'rain');
+    expect(temple['crowd'], isFalse);
+    expect(temple['seed'], 8);
+    expect((temple['items'] as List).any((e) => e['kind'] == 'pagoda'), isTrue);
     await tap('world-clear');
+    await tester.tap(find.text('Apply').last);
+    await tester.pumpAndSettle();
     expect(session.history.document.world, isNull);
     expect(session.history.document.objects, original.objects);
     expect(session.history.document.cameras, original.cameras);
     expect(session.history.document.tracks, original.tracks);
     await tap('undo');
-    expect(session.history.document.world!['template'], 'temple');
+    expect(session.history.document.world, temple);
     await tap('tab:props');
     final field = find.descendant(
       of: byKey('prop-search'),
@@ -524,6 +548,132 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'empty terrain supports editing independent items, groups and redrawn routes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(tester.view.reset);
+      final session = DirectorSession(DirectorDocument.blank('Layout'));
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        directorTestApp(
+          Material(
+            child: DirectorWorkspace(
+              session: session,
+              viewportBuilder: (_, _) => const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder key(String id) => find.byKey(ValueKey('director-$id'));
+      Future<void> tap(String id) async {
+        final f = id.startsWith('@')
+            ? find.text(id.substring(1)).last
+            : key(id);
+        await tester.ensureVisible(f);
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> edit(String field, String value) async {
+        final input = key('scenery:$field');
+        await tester.ensureVisible(input);
+        await tester.enterText(input, value);
+        await tester.pump();
+      }
+
+      List items() => session.history.document.world!['items'];
+      await tap('tab:world');
+      await tap('world:blank');
+      expect(items(), isEmpty);
+      await tap('terrain');
+      await edit('size', '280');
+      await edit('relief', '0');
+      await tap('scenery-apply');
+      expect(session.history.document.world!['terrain'], {
+        'size': 280,
+        'relief': 0,
+      });
+      await tap('world:ancient_street');
+      expect(session.history.document.world!['terrain'], {
+        'size': 280,
+        'relief': 0,
+      });
+      await tap('world:blank');
+      await tap('@Apply');
+      expect(items(), isEmpty);
+      expect(session.history.document.world!['terrain'], {
+        'size': 280,
+        'relief': 0,
+      });
+      await tap('world-overview');
+      await tap('@Place');
+      await tap('brush:shop');
+      final surface = key('brush-surface');
+      await tester.tap(surface);
+      await tester.pumpAndSettle();
+      final shop = items().single;
+      await tap('brush-done');
+      await tap('@Items');
+      await tap('scenery-edit');
+      await edit('x', '17');
+      await edit('z', '-9');
+      await edit('yaw', '90');
+      await edit('scale', '1.5');
+      await edit('group', 'Port');
+      await edit('color', '#FF7744');
+      await tap('scenery-apply');
+      expect(items().single['id'], shop['id']);
+      expect(items().single['yaw'], 90);
+      expect(items().single['scale'], 1.5);
+      expect(items().single['color'], '#FF7744');
+      await tap('scenery-group');
+      await tap('@Port');
+      await tap('group-move');
+      await edit('dx', '-2');
+      await edit('dz', '4');
+      await tap('scenery-apply');
+      expect(items().single['points'], [
+        [15, -5],
+      ]);
+      await tap('scenery-visible');
+      expect(items().single['visible'], false);
+      await tap('scenery-remove');
+      await tap('@Delete');
+      expect(items(), isEmpty);
+      await tap('undo');
+      expect(items().single['id'], shop['id']);
+      await tap('@Place');
+      await tap('row-mode');
+      await tap('brush:tree');
+      await tester.drag(surface, const Offset(-140, 0));
+      await tester.pumpAndSettle();
+      expect(items().length, greaterThan(2));
+      expect(items().map((e) => e['id']).toSet(), hasLength(items().length));
+      await tap('brush-done');
+      await tap('brush:route');
+      await tester.drag(surface, const Offset(80, 0));
+      await tester.pumpAndSettle();
+      final route = items().last;
+      expect(route['kind'], 'route');
+      await tap('brush-done');
+      await tap('@Items');
+      await tap('scenery-redraw');
+      await tester.drag(surface, const Offset(-88, 0));
+      await tester.pumpAndSettle();
+      expect(items().last['id'], route['id']);
+      expect(items().last['points'], isNot(route['points']));
+      expect(surface, findsNothing);
+      await tap('undo');
+      expect(items().last, route);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('playback previews the cut sequence in the main viewport', (
     tester,

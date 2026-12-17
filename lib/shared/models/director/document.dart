@@ -9,6 +9,7 @@ import 'pose.dart';
 import 'properties.dart';
 import 'path.dart';
 import 'entities.dart';
+import 'layout.dart';
 import '../production/settings.dart';
 import 'dart:math' as math;
 
@@ -16,21 +17,21 @@ import 'package:uuid/uuid.dart';
 
 import 'package:reveric/shared/models/director/presets.dart';
 
+export 'layout.dart';
+
 typedef Json = Map<String, dynamic>;
 Json cloneJson(Json value) => jsonDecode(jsonEncode(value)) as Json;
 
-const worldTemplates = ['ancient_street', 'canal_town', 'temple'];
 const worldWeather = ['clear', 'overcast', 'rain'];
-const worldRequiredFields = 'template seed hour weather crowd';
-const worldBrushKinds = ['tree', 'cherry', 'lantern', 'paving', 'wall'];
 const worldSeedMax = 0x7fffffff;
 
-Json newWorld(String template) => {
-  'template': template,
+Json newWorld() => {
   'seed': 7,
   'hour': 15.0,
   'weather': 'clear',
   'crowd': true,
+  'terrain': {'size': 232.0, 'relief': 1.0},
+  'items': <Json>[],
 };
 
 class DocumentError implements Exception {
@@ -237,6 +238,11 @@ class DirectorDocument {
     ]) {
       ids[old] = const Uuid().v4();
     }
+    if (j.containsKey('world')) {
+      for (final item in j['world']['items']) {
+        item['id'] = const Uuid().v4();
+      }
+    }
     j['id'] = ids[id];
     j['revision'] = 0;
     void target(Json? value) {
@@ -415,41 +421,29 @@ void validateDocument(Json d) {
     invalid('version', 'expected_integer');
   }
   if (d.containsKey('world')) {
-    final world = d['world'];
-    exactFields(world, 'world', worldRequiredFields, optional: 'brushes');
-    choice(world['template'], 'world.template', worldTemplates);
+    if (d['world'] is! Json) {
+      invalid('world', 'expected_object');
+    }
+    final defaults = newWorld();
+    final world = d['world'] = {...defaults, ...d['world'] as Json};
+    exactFields(world, 'world', defaults.keys.join(' '));
     number(world['seed'], 'world.seed', 0, worldSeedMax, integer: true);
     number(world['hour'], 'world.hour', 0, 24);
     choice(world['weather'], 'world.weather', worldWeather);
     if (world['crowd'] is! bool) {
       invalid('world.crowd', 'expected_boolean');
     }
-    if (world.containsKey('brushes')) {
-      final strokes = list(world['brushes'], 'world.brushes');
-      for (final (i, stroke) in strokes.indexed) {
-        final path = 'world.brushes[$i]';
-        exactFields(stroke, path, 'kind points');
-        choice(stroke['kind'], '$path.kind', worldBrushKinds);
-        final points = list(stroke['points'], '$path.points');
-        if (points.isEmpty) {
-          invalid('$path.points', 'points_required');
-        }
-        for (final (index, point) in points.indexed) {
-          final at = '$path.points[$index]';
-          if (point is! List || point.length != 2) {
-            invalid(at, 'expected_vector2');
-          }
-          for (var axis = 0; axis < 2; axis++) {
-            number(
-              point[axis],
-              '$at[$axis]',
-              -objectPositionLimit,
-              objectPositionLimit,
-            );
-          }
-        }
-      }
+    if (world['terrain'] is! Json) {
+      invalid('world.terrain', 'expected_object');
     }
+    final terrain = world['terrain'] = {
+      ...defaults['terrain'] as Json,
+      ...world['terrain'] as Json,
+    };
+    exactFields(terrain, 'world.terrain', 'size relief');
+    number(terrain['size'], 'world.terrain.size', 10, 8192);
+    number(terrain['relief'], 'world.terrain.relief', 0, 2);
+    validateWorldItems(world['items'], id);
   }
   id(d['id'], 'id');
   number(d['revision'], 'revision', 0, 9007199254740991, integer: true);

@@ -336,12 +336,61 @@ void main() {
     },
   );
   test(
+    'Run stagings expands presets and edits a specific layout item without replacing its neighbors',
+    () async {
+      final created = await director('create', {'title': 'Layout'});
+      final id = created['id'];
+      Future<Json> apply(List<Json> commands) =>
+          director('apply', {'staging_id': id, 'commands': commands});
+      final loaded = await apply([
+        {'op': 'load_location', 'preset': 'ancient_street'},
+      ]);
+      ok(loaded);
+      final world = loaded['document']['world'];
+      expect(world, isNot(contains('template')));
+      final items = world['items'] as List;
+      final first = items.first['id'];
+      final edited = await apply([
+        {
+          'op': 'edit_world_item',
+          'id': first,
+          'data': {'visible': false},
+        },
+        {
+          'op': 'set_world',
+          'world': {'weather': 'overcast'},
+        },
+      ]);
+      ok(edited);
+      expect(edited['document']['world']['items'].first['visible'], false);
+      expect(edited['document']['world']['items'].skip(1), items.skip(1));
+      final bad = await apply([
+        {'op': 'remove_world_item', 'id': first},
+        {
+          'op': 'layout_row',
+          'kind': 'hall',
+          'points': [
+            [0, 0],
+            [1000, 0],
+          ],
+          'spacing': .05,
+        },
+      ]);
+      expect(bad['error_code'], 'invalid_argument');
+      expect(bad['error'], contains('geometry_budget_exceeded'));
+      final read = await director('read', {'staging_id': id});
+      expect(read['document'], edited['document']);
+      expect(read['version'], edited['version']);
+    },
+  );
+
+  test(
     'Run stagings stages a script and rejects partial updates atomically',
     () async {
       final created = await director('create', {'title': 'Script'});
       ok(created);
       final id = created['id'];
-      final world = newWorld('temple')..['hour'] = 9;
+      final world = newWorld()..['hour'] = 9;
       final commands = [
         {'op': 'set_world', 'world': world},
         {
