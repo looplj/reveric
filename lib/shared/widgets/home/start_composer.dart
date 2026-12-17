@@ -400,21 +400,13 @@ class HomeStartComposer extends HookConsumerWidget {
                       else
                         const Spacer(),
                       const SizedBox(width: RevericSpacing.sm),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: controller,
-                        builder: (context, value, _) {
-                          final canSubmit =
-                              (value.text.trim().isNotEmpty ||
-                                  attachments.value.isNotEmpty) &&
-                              !isSubmitting.value;
-                          return RevericSendButton(
-                            key: const ValueKey('home_start_submit'),
-                            size: 36,
-                            loading: isSubmitting.value,
-                            tooltip: context.t(LocaleKeys.homeStartSendTooltip),
-                            onPressed: canSubmit ? handleSubmit : null,
-                          );
-                        },
+                      _HomeStartSendButton(
+                        controller: controller,
+                        hasAttachments: attachments.value.isNotEmpty,
+                        isSubmitting: isSubmitting.value,
+                        size: 36,
+                        tooltip: context.t(LocaleKeys.homeStartSendTooltip),
+                        onSubmit: handleSubmit,
                       ),
                     ],
                   ),
@@ -479,23 +471,13 @@ class HomeStartComposer extends HookConsumerWidget {
                             onTap: handlePickAttachments,
                           ),
                           const Spacer(),
-                          ValueListenableBuilder<TextEditingValue>(
-                            valueListenable: controller,
-                            builder: (context, value, _) {
-                              final canSubmit =
-                                  (value.text.trim().isNotEmpty ||
-                                      attachments.value.isNotEmpty) &&
-                                  !isSubmitting.value;
-                              return RevericSendButton(
-                                key: const ValueKey('home_start_submit'),
-                                size: 40,
-                                loading: isSubmitting.value,
-                                tooltip: context.t(
-                                  LocaleKeys.homeStartSendTooltip,
-                                ),
-                                onPressed: canSubmit ? handleSubmit : null,
-                              );
-                            },
+                          _HomeStartSendButton(
+                            controller: controller,
+                            hasAttachments: attachments.value.isNotEmpty,
+                            isSubmitting: isSubmitting.value,
+                            size: 40,
+                            tooltip: context.t(LocaleKeys.homeStartSendTooltip),
+                            onSubmit: handleSubmit,
                           ),
                         ],
                       ),
@@ -609,6 +591,78 @@ class HomeStartComposer extends HookConsumerWidget {
         ),
       ],
     };
+  }
+}
+
+class _HomeStartSendButton extends StatefulWidget {
+  const _HomeStartSendButton({
+    required this.controller,
+    required this.hasAttachments,
+    required this.isSubmitting,
+    required this.size,
+    required this.tooltip,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final bool hasAttachments;
+  final bool isSubmitting;
+  final double size;
+  final String tooltip;
+  final VoidCallback onSubmit;
+
+  @override
+  State<_HomeStartSendButton> createState() => _HomeStartSendButtonState();
+}
+
+class _HomeStartSendButtonState extends State<_HomeStartSendButton> {
+  late bool _hasText = widget.controller.text.trim().isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(_HomeStartSendButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _hasText = widget.controller.text.trim().isNotEmpty;
+    }
+  }
+
+  void _onControllerChanged() {
+    if (isTextInputComposing(widget.controller)) {
+      return;
+    }
+    final nextHasText = widget.controller.text.trim().isNotEmpty;
+    if (nextHasText != _hasText) {
+      setState(() {
+        _hasText = nextHasText;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSubmit =
+        (_hasText || widget.hasAttachments) && !widget.isSubmitting;
+    return RevericSendButton(
+      key: const ValueKey('home_start_submit'),
+      size: widget.size,
+      loading: widget.isSubmitting,
+      tooltip: widget.tooltip,
+      onPressed: canSubmit ? widget.onSubmit : null,
+    );
   }
 }
 

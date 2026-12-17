@@ -49,6 +49,7 @@ import '../../../../shared/heuristic/chat_next_action.dart';
 import '../../../../shared/models/feature_id.dart';
 import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/providers/session_access.dart';
+import '../../../../shared/services/ai/session_queries.dart';
 import '../../../../shared/providers/novel_providers.dart';
 import '../../../../shared/providers/subagent_providers.dart';
 import '../../../../shared/providers/agent_skill_providers.dart';
@@ -474,6 +475,10 @@ class AiChatPanel extends HookConsumerWidget {
     }
 
     void refreshSlashSuggestions() {
+      // CJK 输入法合成期（composing region 非空）不读文本匹配 slash，避免干扰合成输入。
+      if (isTextInputComposing(s.composerController)) {
+        return;
+      }
       final value = s.composerController.text.trimLeft();
       if (value.contains('\n') || !value.startsWith('/')) {
         s.slashMatches.value = const [];
@@ -1493,14 +1498,17 @@ class AiChatPanel extends HookConsumerWidget {
                 ),
                 if (runtime.hasError)
                   Text(context.t(LocaleKeys.aiChatSessionUnavailable))
-                else if (runtimeState == null)
-                  const CircularProgressIndicator()
                 else
+                  // runtimeState 加载期间保持 ChatComposer 挂载，避免卸载重建 TextField
+                  // 丢失焦点并反复触发 macOS 无障碍 FlutterTextField 重建（Flutter #194199）。
                   ChatComposer(
                     state: s,
                     isConfigured: isConfigured,
+                    isRuntimeReady: runtimeState != null,
                     sessionState: sessionState,
-                    runtimeState: runtimeState,
+                    runtimeState:
+                        runtimeState ??
+                        const SessionRuntimeSnapshot(phase: SessionPhase.idle),
                     availableModels: availableModels,
                     availableSubAgents: availableSubAgents,
                     promptBuilder: promptBuilder,

@@ -37,6 +37,7 @@ import '../../../../shared/services/ai/chat_prompt_builder.dart';
 import '../../../../shared/services/ai/session_queries.dart';
 import '../../../../shared/services/ai/session_commands.dart';
 import '../../../../shared/theme/theme.dart';
+import '../../../../shared/utils/text_input_composing.dart';
 import '../../../../shared/widgets/ai/chat/composer_notice.dart';
 import '../../../../shared/widgets/app_background.dart';
 import '../../../../shared/widgets/ai/chat/chat_message_parts.dart';
@@ -56,13 +57,14 @@ enum DesktopChatComposerAction { disabled, send, queue, stop }
 @visibleForTesting
 DesktopChatComposerAction resolveDesktopChatComposerAction({
   required bool isConfigured,
+  bool isRuntimeReady = true,
   required bool isRequestInFlight,
   required String draftText,
   required bool hasPendingHandoff,
   required bool queueOccupied,
 }) {
   final hasSendableContent = draftText.trim().isNotEmpty || hasPendingHandoff;
-  if (!isConfigured) {
+  if (!isConfigured || !isRuntimeReady) {
     return DesktopChatComposerAction.disabled;
   }
   if (isRequestInFlight) {
@@ -82,6 +84,7 @@ class ChatComposer extends HookConsumerWidget {
     super.key,
     required this.state,
     required this.isConfigured,
+    this.isRuntimeReady = true,
     required this.sessionState,
     required this.runtimeState,
     required this.availableModels,
@@ -104,6 +107,7 @@ class ChatComposer extends HookConsumerWidget {
 
   final AiChatPanelState state;
   final bool isConfigured;
+  final bool isRuntimeReady;
   final AiChatSessionState sessionState;
   final SessionRuntimeSnapshot runtimeState;
   final List<AiModelOption> availableModels;
@@ -208,7 +212,7 @@ class ChatComposer extends HookConsumerWidget {
           runtimeState.queued != null || runtimeState.isPreparingQueuedMessage;
       final action = resolveDesktopChatComposerAction(
         isConfigured: isConfigured,
-
+        isRuntimeReady: isRuntimeReady,
         isRequestInFlight: runtimeState.isRequestInFlight,
         draftText: state.composerController.text,
         hasPendingHandoff: state.pendingHandoff.value != null,
@@ -518,6 +522,8 @@ class ChatComposer extends HookConsumerWidget {
             ),
           ),
         Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
           onKeyEvent: (node, event) => handleComposerKey(node, event),
           child: ChatAttachmentInput(
             controller: state.composerController,
@@ -604,48 +610,18 @@ class ChatComposer extends HookConsumerWidget {
               else
                 const Spacer(),
               const SizedBox(width: RevericSpacing.sm),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: state.composerController,
-                builder: (context, value, child) {
-                  final hasDraftText = value.text.trim().isNotEmpty;
-                  final hasSendableContent =
-                      hasDraftText || state.pendingHandoff.value != null;
-                  final queueOccupied =
-                      runtimeState.queued != null ||
-                      runtimeState.isPreparingQueuedMessage;
-                  final action = resolveDesktopChatComposerAction(
-                    isConfigured: isConfigured,
-
-                    isRequestInFlight: runtimeState.isRequestInFlight,
-                    draftText: value.text,
-                    hasPendingHandoff: state.pendingHandoff.value != null,
-                    queueOccupied: queueOccupied,
-                  );
-                  final showStop = action == DesktopChatComposerAction.stop;
-                  final allowAction =
-                      action != DesktopChatComposerAction.disabled;
-                  return RevericSendButton(
-                    size: 36,
-                    stop: showStop,
-                    onPressed: allowAction
-                        ? () {
-                            if (showStop) {
-                              onCancelRequest();
-                              return;
-                            }
-                            state.composerNotice.value = null;
-                            state.userScrolledUp.value = false;
-                            onSendMessage(state.composerController.text);
-                          }
-                        : null,
-                    tooltip:
-                        runtimeState.isRequestInFlight &&
-                            hasSendableContent &&
-                            runtimeState.queued != null
-                        ? context.t(LocaleKeys.aiQueuedMessageOccupied)
-                        : null,
-                  );
+              _DesktopSendButton(
+                controller: state.composerController,
+                isConfigured: isConfigured,
+                isRuntimeReady: isRuntimeReady,
+                runtimeState: runtimeState,
+                hasPendingHandoff: state.pendingHandoff.value != null,
+                onSend: () {
+                  state.composerNotice.value = null;
+                  state.userScrolledUp.value = false;
+                  onSendMessage(state.composerController.text);
                 },
+                onCancelRequest: onCancelRequest,
               ),
             ],
           ),
@@ -659,6 +635,106 @@ class ChatComposer extends HookConsumerWidget {
     if (context.mounted) {
       state.composerFocusNode.requestFocus();
     }
+  }
+}
+
+/// 桌面发送/停止按钮：仅在「草稿是否有非空内容」翻转时重建，并在 IME 组词期跳过重建，
+/// 避免首键组词期间无谓刷新发送按钮及其无障碍状态。
+class _DesktopSendButton extends StatefulWidget {
+  const _DesktopSendButton({
+    required this.controller,
+    required this.isConfigured,
+    required this.isRuntimeReady,
+    required this.runtimeState,
+    required this.hasPendingHandoff,
+    required this.onSend,
+    required this.onCancelRequest,
+  });
+
+  final TextEditingController controller;
+  final bool isConfigured;
+  final bool isRuntimeReady;
+  final SessionRuntimeSnapshot runtimeState;
+  final bool hasPendingHandoff;
+  final VoidCallback onSend;
+  final VoidCallback onCancelRequest;
+
+  @override
+  State<_DesktopSendButton> createState() => _DesktopSendButtonState();
+}
+
+class _DesktopSendButtonState extends State<_DesktopSendButton> {
+  late bool _hasDraftText = widget.controller.text.trim().isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(_DesktopSendButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _hasDraftText = widget.controller.text.trim().isNotEmpty;
+    }
+  }
+
+  void _onControllerChanged() {
+    if (isTextInputComposing(widget.controller)) {
+      return;
+    }
+    final nextHasDraftText = widget.controller.text.trim().isNotEmpty;
+    if (nextHasDraftText != _hasDraftText) {
+      setState(() {
+        _hasDraftText = nextHasDraftText;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSendableContent = _hasDraftText || widget.hasPendingHandoff;
+    final queueOccupied =
+        widget.runtimeState.queued != null ||
+        widget.runtimeState.isPreparingQueuedMessage;
+    final action = resolveDesktopChatComposerAction(
+      isConfigured: widget.isConfigured,
+      isRuntimeReady: widget.isRuntimeReady,
+      isRequestInFlight: widget.runtimeState.isRequestInFlight,
+      draftText: _hasDraftText ? widget.controller.text : '',
+      hasPendingHandoff: widget.hasPendingHandoff,
+      queueOccupied: queueOccupied,
+    );
+    final showStop = action == DesktopChatComposerAction.stop;
+    final allowAction = action != DesktopChatComposerAction.disabled;
+    return RevericSendButton(
+      size: 36,
+      stop: showStop,
+      onPressed: allowAction
+          ? () {
+              if (showStop) {
+                widget.onCancelRequest();
+                return;
+              }
+              widget.onSend();
+            }
+          : null,
+      tooltip:
+          widget.runtimeState.isRequestInFlight &&
+              hasSendableContent &&
+              widget.runtimeState.queued != null
+          ? context.t(LocaleKeys.aiQueuedMessageOccupied)
+          : null,
+    );
   }
 }
 

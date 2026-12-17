@@ -106,6 +106,94 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(origin.y, 120, accuracy: 0.001)
   }
 
+  func testTextInputSemanticsWorkaroundInstallsOnPinnedFlutterEngine() {
+    XCTAssertTrue(MainFlutterWindow.installTextInputSemanticsWorkaround())
+    XCTAssertTrue(MainFlutterWindow.installTextInputSemanticsWorkaround())
+  }
+
+  func testTextInputSemanticsWorkaroundGuardsComposingDefersAttachAndClearsClient() {
+    var voiceOverEnabled = false
+    XCTAssertTrue(
+      MainFlutterWindow.installTextInputSemanticsWorkaround(
+        textFieldClass: FakeFlutterTextField.self,
+        inputPluginClass: FakeFlutterTextInputPlugin.self,
+        isVoiceOverEnabled: { voiceOverEnabled }
+      )
+    )
+
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+      styleMask: [.titled], backing: .buffered, defer: false
+    )
+    let container = NSView(frame: window.contentView!.bounds)
+    window.contentView = container
+
+    let plugin = FakeFlutterTextInputPlugin(frame: NSRect(x: 0, y: 0, width: 100, height: 24))
+    let textField = FakeFlutterTextField(fieldEditor: plugin)
+    container.addSubview(textField)
+    container.addSubview(plugin)
+    window.makeKeyAndOrderFront(nil)
+    defer { window.orderOut(nil) }
+    window.makeFirstResponder(plugin)
+
+    // 0. VoiceOver disabled: startEditing must never hijack the text input plugin.
+    textField.startEditing()
+    drainMainQueue()
+    XCTAssertEqual(textField.originalStartEditingCount, 0)
+    XCTAssertTrue(window.firstResponder === plugin)
+
+    // Enable VoiceOver for the remaining checks.
+    voiceOverEnabled = true
+
+    // 1. IME composing active: startEditing must not run synchronously or asynchronously.
+    plugin.composing = true
+    textField.startEditing()
+    XCTAssertEqual(textField.originalStartEditingCount, 0)
+    drainMainQueue()
+    XCTAssertEqual(textField.originalStartEditingCount, 0)
+
+    // 2. Focus moved away before the deferred turn: startEditing must not steal focus.
+    plugin.composing = false
+    textField.startEditing()
+    XCTAssertEqual(textField.originalStartEditingCount, 0)
+    window.makeFirstResponder(container)
+    drainMainQueue()
+    XCTAssertEqual(textField.originalStartEditingCount, 0)
+
+    // 3. Idle and plugin is firstResponder: startEditing is deferred out of the frame
+    //    and coalesced to a single invocation on the next main-queue turn.
+    window.makeFirstResponder(plugin)
+    textField.startEditing()
+    textField.startEditing()
+    XCTAssertEqual(textField.originalStartEditingCount, 0)
+    drainMainQueue()
+    XCTAssertEqual(textField.originalStartEditingCount, 1)
+
+    // 4. Removing the textField while plugin is its field editor rescues firstResponder
+    //    onto the parent view instead of stranding firstResponder on NSWindow.
+    textField.selectText(textField)
+    plugin.client = textField
+    XCTAssertTrue(textField.currentEditor() === plugin)
+    textField.removeFromSuperview()
+    XCTAssertTrue(plugin.superview === container)
+    XCTAssertTrue(window.firstResponder === plugin)
+    XCTAssertNil(plugin.client)
+
+    // 5. Resigning / clearing client clears the stale weak `client` reference.
+    plugin.client = textField
+    plugin.resignAndRemoveFromSuperview()
+    XCTAssertEqual(plugin.originalResignCount, 1)
+    XCTAssertNil(plugin.client)
+  }
+
+  private func drainMainQueue() {
+    let expectation = expectation(description: "drain main queue")
+    DispatchQueue.main.async {
+      expectation.fulfill()
+    }
+    wait(for: [expectation], timeout: 2.0)
+  }
+
 }
 
 private final class KeyEquivalentProbeView: NSView {
@@ -119,4 +207,55 @@ private final class KeyEquivalentProbeView: NSView {
     return event !== unhandledEvent
   }
 
+}
+
+private final class FakeFlutterTextFieldCell: NSTextFieldCell {
+  private weak var editor: NSTextView?
+
+  init(editor: NSTextView) {
+    self.editor = editor
+    super.init(textCell: "")
+    isEditable = true
+    isSelectable = true
+  }
+
+  required init(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func fieldEditor(for controlView: NSView) -> NSTextView? {
+    editor
+  }
+}
+
+private final class FakeFlutterTextField: NSTextField {
+  var originalStartEditingCount = 0
+
+  init(fieldEditor: NSTextView) {
+    super.init(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+    self.cell = FakeFlutterTextFieldCell(editor: fieldEditor)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  @objc dynamic func startEditing() {
+    originalStartEditingCount += 1
+  }
+}
+
+private final class FakeFlutterTextInputPlugin: NSTextView {
+  var composing = false
+  var originalResignCount = 0
+  @objc dynamic weak var client: NSTextField?
+
+  override func hasMarkedText() -> Bool {
+    composing
+  }
+
+  @objc dynamic func resignAndRemoveFromSuperview() {
+    originalResignCount += 1
+    removeFromSuperview()
+  }
 }

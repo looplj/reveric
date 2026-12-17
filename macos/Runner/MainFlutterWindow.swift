@@ -1,6 +1,7 @@
 import Cocoa
 import FlutterMacOS
 import Darwin
+import ObjectiveC.runtime
 
 class MainFlutterWindow: NSWindow {
   private static var directorStorageChannel: FlutterMethodChannel?
@@ -52,7 +53,11 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
+  private static var textInputSemanticsWorkaroundInstalled = false
+  private static var pendingStartEditingAssociationKey: UInt8 = 0
+
   override func awakeFromNib() {
+    MainFlutterWindow.installTextInputSemanticsWorkaround()
     let flutterViewController = FlutterViewController()
     MainFlutterWindow.prepareEngineForMultiView(flutterViewController)
     let windowFrame = self.frame
@@ -339,6 +344,178 @@ class MainFlutterWindow: NSWindow {
         NSApp.isActive
       )
     #endif
+  }
+
+  /// 规避 Flutter macOS 无障碍文本输入缺陷（Flutter #194199 + `clearClient` 残留 `_client`）。
+  ///
+  /// 详见 `.agents/rules/flutter-workarounds.md` 与
+  /// https://github.com/flutter/flutter/issues/194199 ：
+  /// 1. 只要本机有任意无障碍客户端（如 Raycast、窗口管理工具、`cua-driver`）查询窗口，macOS
+  ///    就会开启 Flutter `Semantics`，即使 VoiceOver 并未启用。`AccessibilityBridgeMac` 随后会在
+  ///    `updateSemantics` 帧内同步调用 `-[FlutterTextField startEditing]` → `[self selectText:self]`：
+  ///    - 触发 `unmarkText` 强行提交正在组词的 IME marked text，并同步重入 Dart 引发
+  ///      `Build scheduled during frame.`；
+  ///    - 把 `FlutterTextInputPlugin` 劫持为隐藏 `FlutterTextField` 的 field editor（触发一次
+  ///      `resignFirstResponder`，且当 `FlutterTextField` 重建或 `removeFromSuperview` 时会连带把
+  ///      `FlutterTextInputPlugin` 从窗口摘除，令 `window.firstResponder` 退回 `NSWindow`，输入框失灵）。
+  ///    规避：VoiceOver 未开启时直接跳过 `startEditing`（`FlutterTextInputPlugin` 保持直接挂在
+  ///    `FlutterViewController.view` 下，与无障碍关闭时完全一致）；VoiceOver 开启时仍在组词期跳过、
+  ///    其余情况推迟到下一轮主队列挂载，并在 `FlutterTextField.removeFromSuperview` 前救回活跃的
+  ///    field editor，避免丢失 `firstResponder`。
+  /// 2. `-[FlutterTextInputPlugin resignAndRemoveFromSuperview]`（由 `hide`/`clearClient` 调用）
+  ///    没有清空弱引用 `client`，导致下次 `show` 跳过 `addSubview`、`makeFirstResponder` 变成
+  ///    对 `nil` 发消息而静默失败。规避：在 `resignAndRemoveFromSuperview` 收尾将 `client` 置为 `nil`。
+  @discardableResult
+  static func installTextInputSemanticsWorkaround() -> Bool {
+    if textInputSemanticsWorkaroundInstalled {
+      return true
+    }
+    guard
+      let textFieldClass = NSClassFromString("FlutterTextField"),
+      let inputPluginClass = NSClassFromString("FlutterTextInputPlugin")
+    else {
+      return false
+    }
+    let installed = installTextInputSemanticsWorkaround(
+      textFieldClass: textFieldClass,
+      inputPluginClass: inputPluginClass
+    )
+    if installed {
+      textInputSemanticsWorkaroundInstalled = true
+    }
+    return installed
+  }
+
+  /// 对指定的 textField / inputPlugin 类安装规避实现，供运行时与 `RunnerTests` 共用。
+  @discardableResult
+  static func installTextInputSemanticsWorkaround(
+    textFieldClass: AnyClass,
+    inputPluginClass: AnyClass,
+    isVoiceOverEnabled: @escaping () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
+  ) -> Bool {
+    let startEditingSelector = NSSelectorFromString("startEditing")
+    let resignSelector = NSSelectorFromString("resignAndRemoveFromSuperview")
+    let setClientSelector = NSSelectorFromString("setClient:")
+
+    guard
+      let startEditingMethod = class_getInstanceMethod(textFieldClass, startEditingSelector),
+      let resignMethod = class_getInstanceMethod(inputPluginClass, resignSelector),
+      let setClientMethod = class_getInstanceMethod(inputPluginClass, setClientSelector)
+    else {
+      return false
+    }
+
+    typealias VoidMethodIMP = @convention(c) (AnyObject, Selector) -> Void
+    typealias SetObjectIMP = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
+
+    let setClient = unsafeBitCast(
+      method_getImplementation(setClientMethod),
+      to: SetObjectIMP.self
+    )
+
+    let originalStartEditing = unsafeBitCast(
+      method_getImplementation(startEditingMethod),
+      to: VoidMethodIMP.self
+    )
+    let startEditingBlock: @convention(block) (AnyObject) -> Void = { instance in
+      guard isVoiceOverEnabled() else {
+        return
+      }
+      guard let textField = instance as? NSTextField else {
+        originalStartEditing(instance, startEditingSelector)
+        return
+      }
+      guard textField.window != nil else {
+        return
+      }
+      let editor = textField.cell?.fieldEditor(for: textField)
+      if let editor, textField.currentEditor() === editor {
+        return
+      }
+      if let editor, editor.hasMarkedText() {
+        return
+      }
+      if objc_getAssociatedObject(textField, &MainFlutterWindow.pendingStartEditingAssociationKey) != nil {
+        return
+      }
+      objc_setAssociatedObject(
+        textField,
+        &MainFlutterWindow.pendingStartEditingAssociationKey,
+        NSNumber(value: true),
+        .OBJC_ASSOCIATION_RETAIN_NONATOMIC
+      )
+      DispatchQueue.main.async { [weak textField] in
+        guard let textField else { return }
+        objc_setAssociatedObject(
+          textField,
+          &MainFlutterWindow.pendingStartEditingAssociationKey,
+          nil,
+          .OBJC_ASSOCIATION_ASSIGN
+        )
+        guard isVoiceOverEnabled(), let window = textField.window else { return }
+        if let editor = textField.cell?.fieldEditor(for: textField) {
+          if textField.currentEditor() === editor {
+            return
+          }
+          if editor.hasMarkedText() {
+            return
+          }
+          if window.firstResponder !== editor {
+            return
+          }
+        }
+        originalStartEditing(textField, startEditingSelector)
+      }
+    }
+    method_setImplementation(startEditingMethod, imp_implementationWithBlock(startEditingBlock))
+
+    let removeSelector = #selector(NSView.removeFromSuperview)
+    if let superClass = class_getSuperclass(textFieldClass),
+       let superMethod = class_getInstanceMethod(superClass, removeSelector) {
+      let superRemove = unsafeBitCast(
+        method_getImplementation(superMethod),
+        to: VoidMethodIMP.self
+      )
+      let removeBlock: @convention(block) (AnyObject) -> Void = { instance in
+        guard let textField = instance as? NSTextField else {
+          superRemove(instance, removeSelector)
+          return
+        }
+        if let window = textField.window,
+           let parent = textField.superview,
+           let editor = textField.cell?.fieldEditor(for: textField),
+           textField.currentEditor() === editor || window.firstResponder === editor {
+          editor.removeFromSuperview()
+          parent.addSubview(editor)
+          window.makeFirstResponder(editor)
+          if editor.responds(to: setClientSelector) {
+            setClient(editor, setClientSelector, nil)
+          }
+        }
+        superRemove(textField, removeSelector)
+      }
+      let removeImp = imp_implementationWithBlock(removeBlock)
+      if !class_addMethod(
+        textFieldClass,
+        removeSelector,
+        removeImp,
+        method_getTypeEncoding(superMethod)
+      ), let ownMethod = class_getInstanceMethod(textFieldClass, removeSelector) {
+        method_setImplementation(ownMethod, removeImp)
+      }
+    }
+
+    let originalResign = unsafeBitCast(
+      method_getImplementation(resignMethod),
+      to: VoidMethodIMP.self
+    )
+    let resignBlock: @convention(block) (AnyObject) -> Void = { instance in
+      originalResign(instance, resignSelector)
+      setClient(instance, setClientSelector, nil)
+    }
+    method_setImplementation(resignMethod, imp_implementationWithBlock(resignBlock))
+
+    return true
   }
 
   static func prepareEngineForMultiView(_ flutterViewController: FlutterViewController) {

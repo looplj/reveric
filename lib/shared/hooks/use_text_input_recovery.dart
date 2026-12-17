@@ -1,4 +1,4 @@
-// 职责: 桌面端文本输入连接恢复 — 窗口重获焦点时强制重连 IME，绕过 embedder 静默失效
+// 职责: macOS 桌面端文本输入连接恢复 — 窗口重获焦点时按条件重连 IME，绕过 embedder 静默失效
 // 关联文件:
 //   lib/shared/utils/text_input_composing.dart
 //   lib/desktop/widgets/ai/chat/composer.dart
@@ -6,20 +6,36 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/text-input-ime.md
+//   .agents/rules/flutter-workarounds.md
 
 import 'dart:io';
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../utils/text_input_composing.dart';
 
-bool get _isDesktopPlatform =>
-    Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+/// 判定当前窗口重获焦点时是否应主动重建文本输入连接。
+///
+/// 仅针对 macOS 生效；当 macOS 无障碍语义开启时跳过：见
+/// https://github.com/flutter/flutter/issues/194199 与
+/// `.agents/rules/flutter-workarounds.md`，此时反复 `unfocus`/`requestFocus`
+/// 会拆卸 `FlutterTextField` 并触发 `clearClient` 残留 `_client` 与 `startEditing`
+/// 中断 IME 的路径。
+@visibleForTesting
+bool shouldRecoverTextInputConnection({
+  required bool isMacOS,
+  required bool semanticsEnabled,
+  required bool hasFocus,
+  required bool isComposing,
+}) {
+  return isMacOS && !semanticsEnabled && hasFocus && !isComposing;
+}
 
-/// 桌面端：窗口重新获得焦点时强制重建文本输入连接，恢复被卡死的输入法。
+/// macOS 桌面端：窗口重新获得焦点时强制重建文本输入连接，恢复被卡死的输入法。
 ///
 /// macOS embedder 的 `FlutterTextInputPlugin` 在 `show` 分支里对 nil view
 /// controller 执行 `addSubview`、对 nil window 执行 `makeFirstResponder`，两者都
@@ -31,10 +47,9 @@ bool get _isDesktopPlatform =>
 /// `setClient`（重新按 viewId 解析 view controller）+ `show`（重新挂回 view
 /// hierarchy 并重新 `makeFirstResponder`）。
 ///
-/// **这是缓解不是根因修复**：Dart 侧无法探测「已卡死」状态（框架认为一切正常），只能
-/// 在安全时机机会性重连。组词期间一律跳过，否则恢复动作本身会丢掉正在输入的拼音。
-///
-/// 移动端不注册：那里 `unfocus`/`requestFocus` 会收起再弹出软键盘，纯打扰。
+/// Windows / Linux 与移动端均不注册：Windows / Linux 不存在该 macOS embedder 缺陷，
+/// 移动端 `unfocus`/`requestFocus` 会收起再弹出软键盘。macOS 无障碍语义开启时同样跳过，
+/// 避免触发 Flutter #194199（见 `.agents/rules/flutter-workarounds.md`）。
 void useTextInputConnectionRecovery({
   required FocusNode focusNode,
   required TextEditingController controller,
@@ -46,12 +61,13 @@ void useTextInputConnectionRecovery({
   controllerRef.value = controller;
 
   final reattach = useCallback(() {
-    if (!_isDesktopPlatform) {
-      return;
-    }
     final node = focusNodeRef.value;
-    // 没焦点时不抢焦点；组词期间重连会丢掉正在输入的拼音。
-    if (!node.hasFocus || isTextInputComposing(controllerRef.value)) {
+    if (!shouldRecoverTextInputConnection(
+      isMacOS: Platform.isMacOS,
+      semanticsEnabled: SemanticsBinding.instance.semanticsEnabled,
+      hasFocus: node.hasFocus,
+      isComposing: isTextInputComposing(controllerRef.value),
+    )) {
       return;
     }
     node.unfocus();
@@ -63,7 +79,7 @@ void useTextInputConnectionRecovery({
   }, const []);
 
   useEffect(() {
-    if (!_isDesktopPlatform) {
+    if (!Platform.isMacOS) {
       return null;
     }
     final listener = _TextInputRecoveryListener(reattach);

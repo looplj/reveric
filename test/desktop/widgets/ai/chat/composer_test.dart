@@ -11,6 +11,7 @@ void main() {
   test('resolves send, queue, stop, and disabled actions consistently', () {
     DesktopChatComposerAction resolve({
       bool isConfigured = true,
+      bool isRuntimeReady = true,
       bool isRequestInFlight = false,
       String draftText = '',
       bool hasPendingHandoff = false,
@@ -18,7 +19,7 @@ void main() {
     }) {
       return resolveDesktopChatComposerAction(
         isConfigured: isConfigured,
-
+        isRuntimeReady: isRuntimeReady,
         isRequestInFlight: isRequestInFlight,
         draftText: draftText,
         hasPendingHandoff: hasPendingHandoff,
@@ -32,6 +33,14 @@ void main() {
     expect(resolve(hasPendingHandoff: true), DesktopChatComposerAction.send);
     expect(
       resolve(draftText: 'hello', isConfigured: false),
+      DesktopChatComposerAction.disabled,
+    );
+    expect(
+      resolve(draftText: 'hello', isRuntimeReady: false),
+      DesktopChatComposerAction.disabled,
+    );
+    expect(
+      resolve(isRequestInFlight: true, isRuntimeReady: false),
       DesktopChatComposerAction.disabled,
     );
     expect(resolve(isRequestInFlight: true), DesktopChatComposerAction.stop);
