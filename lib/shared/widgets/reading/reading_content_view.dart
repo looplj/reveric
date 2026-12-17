@@ -18,6 +18,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/chapter.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../utils/chapter_text_formatter.dart';
 import 'chapter_title.dart';
@@ -269,7 +270,7 @@ class _ParagraphsLayout extends StatelessWidget {
 class ReadingContinuousChapterStream extends ConsumerStatefulWidget {
   const ReadingContinuousChapterStream({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.chapters,
     required this.initialChapterIndex,
     required this.palette,
@@ -285,7 +286,7 @@ class ReadingContinuousChapterStream extends ConsumerStatefulWidget {
     this.initialScrollOffset = 0,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final List<Chapter> chapters;
   final int initialChapterIndex;
   final ReadingPalette palette;
@@ -623,7 +624,7 @@ class _ReadingContinuousChapterStreamState
     final chapter = widget.chapters[index];
     return _ReadingStreamChapter(
       key: _keyFor(chapter.id),
-      databasePath: widget.databasePath,
+      work: widget.work,
       chapterId: chapter.id,
       title: readingChapterTitle(context, chapter),
       palette: widget.palette,
@@ -682,7 +683,7 @@ class _ReadingContinuousChapterStreamState
 class _ReadingStreamChapter extends ConsumerWidget {
   const _ReadingStreamChapter({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.chapterId,
     required this.title,
     required this.palette,
@@ -697,7 +698,7 @@ class _ReadingStreamChapter extends ConsumerWidget {
     required this.onContentReady,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final String chapterId;
 
   /// 取自章节树条目：正文详情直查原表，不带章号。
@@ -716,7 +717,7 @@ class _ReadingStreamChapter extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chapterAsync = ref.watch(
-      chapterContentByIdProvider(path: databasePath, chapterId: chapterId),
+      chapterContentByIdProvider((work: work, chapterId: chapterId)),
     );
     final padding = EdgeInsets.fromLTRB(
       horizontalMargin,

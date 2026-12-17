@@ -40,6 +40,7 @@ import '../../models/subagent.dart';
 import '../../heuristic/chat_next_action.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/maps_providers.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/production_view.dart';
 import '../../providers/settings_providers.dart';
@@ -2137,10 +2138,13 @@ class ChatSessionController {
         title: target.name.trim(),
       );
     }
-    if (section == NovelWorkspaceSection.chapters && databasePath != null) {
-      final chapter = await container
-          .read(novelContentServiceProvider(databasePath))
-          .getChapterById(itemId);
+    if (section == NovelWorkspaceSection.chapters) {
+      final work = localWorkRef(scope.novel.id);
+      final queries = await container.read(chapterQueriesProvider(work).future);
+      final chapter = await queries.getChapterById((
+        work: work,
+        chapterId: itemId,
+      ));
       if (chapter == null) {
         return null;
       }

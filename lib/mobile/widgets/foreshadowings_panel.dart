@@ -85,6 +85,7 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
       for (final target in watchForeshadowingPositionTargets(
         context,
         ref,
+        localWorkRef(novelId),
         databasePath,
       ).options)
         target.id: target.shortLabel,

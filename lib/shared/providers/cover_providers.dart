@@ -106,8 +106,7 @@ Future<bool> coverBriefStale(Ref ref, String databasePath) async {
 
 /// 作品卡片的体量：章节数与总字数，取自内容库当前值。
 ///
-/// 一次性读取而不是订阅：封面面板打开期间体量不会变到影响判断，订阅全量章节
-/// （`chaptersProvider` 走的是带正文的 VIEW）只为数两个数字并不划算。
+/// 封面面板只需一次性读取统计值，无需订阅目录或加载正文。
 @riverpod
 Future<ChapterListStats> coverWorkStats(Ref ref, String databasePath) {
   final contentDb = ref.watch(novelContentDatabaseProvider(databasePath));

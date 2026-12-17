@@ -516,8 +516,8 @@ class CharacterProfileEditor extends HookConsumerWidget {
     final isScreenplay = novel?.contentKind == contentKindScreenplay;
 
     // Watch chapters for the chapter selector
-    final chaptersAsync = currentDatabasePath != null && !isScreenplay
-        ? ref.watch(chaptersProvider(currentDatabasePath))
+    final chaptersAsync = novel != null && !isScreenplay
+        ? ref.watch(chapterTreeProvider(localWorkRef(novel!.id)))
         : null;
     final chapters = chaptersAsync?.value ?? const [];
 

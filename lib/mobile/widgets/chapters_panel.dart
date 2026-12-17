@@ -30,6 +30,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/chapter.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
@@ -43,7 +44,6 @@ class MobileChaptersPanel extends HookConsumerWidget {
   const MobileChaptersPanel({
     super.key,
     required this.novel,
-    required this.databasePath,
     required this.onOpenChapter,
     required this.onCreate,
     required this.onCreateVolume,
@@ -53,7 +53,6 @@ class MobileChaptersPanel extends HookConsumerWidget {
   });
 
   final Novel novel;
-  final String databasePath;
 
   /// 点击章节卡片打开编辑页；由 page 层统一 push，panel 不直接导航。
   final ValueChanged<String> onOpenChapter;
@@ -85,18 +84,19 @@ class MobileChaptersPanel extends HookConsumerWidget {
     if (!confirmed) {
       return;
     }
-    final service = ref.read(
-      workContentServiceProvider((path: databasePath, novelId: novel.id)),
-    );
-    await service.deleteChapter(chapter.id);
+    final work = localWorkRef(novel.id);
+    final commands = await ref.read(chapterCommandsProvider(work).future);
+    await commands.deleteChapter((work: work, chapterId: chapter.id));
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final chaptersAsync = ref.watch(chapterTreeProvider(databasePath));
+    final chaptersAsync = ref.watch(
+      chapterTreeProvider(localWorkRef(novel.id)),
+    );
     // 最近所写章节：列表中以 accentWarm 高亮其章号，对齐设计稿的「当前」标记。
     final lastWrittenId = ref
-        .watch(lastWrittenChapterProvider(databasePath))
+        .watch(lastWrittenChapterProvider(localWorkRef(novel.id)))
         .asData
         ?.value
         ?.id;

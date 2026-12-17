@@ -24,6 +24,7 @@ import '../../database/novel_content_database.dart'
     show ScreenplaySeasonRow, ScreenplayEpisodeRow;
 import '../../models/foreshadowing.dart';
 import '../../models/screenplay.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../theme/theme.dart';
@@ -55,6 +56,7 @@ class ForeshadowingPositionTarget {
 watchForeshadowingPositionTargets(
   BuildContext context,
   WidgetRef ref,
+  WorkRef work,
   String databasePath,
 ) {
   final root = ref.watch(screenplayRootProvider(databasePath));
@@ -102,7 +104,7 @@ watchForeshadowingPositionTargets(
       }
     }
   } else if (root.hasValue) {
-    final chapters = ref.watch(chaptersProvider(databasePath));
+    final chapters = ref.watch(chapterTreeProvider(work));
     ready = ready && chapters.hasValue;
     for (final chapter in chapters.value ?? const <Chapter>[]) {
       if (chapter.type != nodeTypeVolume) {
@@ -179,6 +181,7 @@ ForeshadowingPositionIds _withPosition(
 class ForeshadowingPositionLinks extends HookConsumerWidget {
   const ForeshadowingPositionLinks({
     super.key,
+    required this.work,
     required this.databasePath,
     required this.value,
     required this.onChanged,
@@ -187,6 +190,7 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
     this.positions = const ['setup', 'payoff'],
     this.rowBuilder,
   });
+  final WorkRef work;
   final String databasePath;
   final ForeshadowingPositionIds value;
   final ValueChanged<ForeshadowingPositionIds> onChanged;
@@ -202,19 +206,20 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final retainedOptions =
-        useRef<({String path, List<ForeshadowingPositionTarget> options})?>(
+        useRef<({WorkRef work, List<ForeshadowingPositionTarget> options})?>(
           null,
         );
     final resolved = watchForeshadowingPositionTargets(
       context,
       ref,
+      work,
       databasePath,
     );
     final ready = resolved.ready;
     if (ready) {
-      retainedOptions.value = (path: databasePath, options: resolved.options);
+      retainedOptions.value = (work: work, options: resolved.options);
     }
-    final visibleOptions = ready || retainedOptions.value?.path != databasePath
+    final visibleOptions = ready || retainedOptions.value?.work != work
         ? resolved.options
         : retainedOptions.value!.options;
     final typo = RevericTheme.typographyOf(context);

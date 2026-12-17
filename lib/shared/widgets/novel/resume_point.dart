@@ -22,6 +22,7 @@ import '../../models/content_kind.dart';
 import '../../models/novel.dart';
 import '../../models/novel_workspace.dart';
 import '../../models/screenplay.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/novel_workspace_state_provider.dart';
 import '../../providers/screenplay_providers.dart';
@@ -52,15 +53,15 @@ WorkResumePoint watchWorkResumePoint(
   final path = work.contentDatabasePath!;
   return work.contentKind == contentKindScreenplay
       ? _screenplayResumePoint(context, ref, work, path)
-      : _novelResumePoint(context, ref, path);
+      : _novelResumePoint(context, ref, localWorkRef(work.id));
 }
 
 WorkResumePoint _novelResumePoint(
   BuildContext context,
   WidgetRef ref,
-  String path,
+  WorkRef work,
 ) {
-  final chapter = ref.watch(lastEditedChapterProvider(path)).asData?.value;
+  final chapter = ref.watch(lastEditedChapterProvider(work)).asData?.value;
   if (chapter == null) {
     return const WorkResumePoint();
   }

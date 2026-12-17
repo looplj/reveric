@@ -25,9 +25,11 @@ import 'package:reveric/mobile/pages/chapter_editor_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -58,7 +60,10 @@ void main() {
     rootBundle.clear();
     contentDatabase = NovelContentDatabase.forTest(NativeDatabase.memory());
     appDatabase = AppDatabase.forTest(NativeDatabase.memory());
-    contentService = NovelContentService(contentDatabase);
+    contentService = NovelContentService(
+      contentDatabase,
+      novelId: 'novel_test',
+    );
     overlayService = WorkingOverlayService(
       contentDatabase,
       contentService,
@@ -98,9 +103,12 @@ void main() {
             novelContentServiceProvider(
               _databasePath,
             ).overrideWithValue(contentService),
-            workingOverlayServiceProvider(
-              _databasePath,
-            ).overrideWithValue(overlayService),
+            resolvedWorkContentProvider(
+              localWorkRef('novel_test'),
+            ).overrideWith((ref) async => contentService),
+            resolvedWorkOverlayProvider(
+              localWorkRef('novel_test'),
+            ).overrideWith((ref) async => overlayService),
             editorFontFamilyProvider.overrideWithValue('Georgia'),
             editorFontSizeProvider.overrideWithValue(16),
             editorFontColorProvider.overrideWithValue(const Color(0xFF175CD3)),
@@ -214,7 +222,7 @@ void main() {
     body.selection = const TextSelection.collapsed(offset: 1);
     await contentService.updateChapterContentPartial(
       chapterId: chapterId,
-      content: aiContent,
+      content: Optional.present(aiContent),
     );
     await tester.pumpAndSettle();
 
@@ -252,7 +260,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await contentService.updateChapterContentPartial(
       chapterId: chapterId,
-      content: 'AI 第二次改写',
+      content: const Optional.present('AI 第二次改写'),
     );
     await tester.pumpAndSettle();
 
@@ -269,6 +277,40 @@ void main() {
       'AI 第二次改写',
       reason: '标题的自动保存不能把回灌前的旧正文写回去，覆盖 AI 已落盘的正文',
     );
+
+    // 组词跨过防抖窗口不应写入拼音，另一字段仍可接收外部写入。
+    await tester.showKeyboard(bodyField);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'ni',
+        composing: TextRange(start: 0, end: 2),
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    await tester.pump(_pastAutoSaveDebounce);
+    expect(
+      (await contentService.getChapterById(chapterId))?.content,
+      'AI 第二次改写',
+    );
+    await contentService.updateChapterContentPartial(
+      chapterId: chapterId,
+      title: const Optional.present('外部改名'),
+    );
+    await tester.pumpAndSettle();
+    expect(title.text, '外部改名');
+    expect(body.value.composing, const TextRange(start: 0, end: 2));
+    // 上屏后文本未变，仍需提交之前暂缓的内容。
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'ni',
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    await tester.pump(_pastAutoSaveDebounce);
+    await tester.pumpAndSettle();
+    final committed = await contentService.getChapterById(chapterId);
+    expect(committed?.title, '外部改名');
+    expect(committed?.content, 'ni');
 
     // 直接标记刚写入的选区，无需等自动保存防抖。
     const highlightedBody = '刚写的标记。';

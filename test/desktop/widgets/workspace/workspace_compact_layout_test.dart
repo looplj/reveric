@@ -10,6 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,6 +67,7 @@ Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
 
 Widget _foreshadowingEditor() {
   return ForeshadowingEditor(
+    work: localWorkRef('work'),
     selectedItemId: null,
     isCreating: true,
     foreshadowings: const [],

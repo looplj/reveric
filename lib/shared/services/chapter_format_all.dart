@@ -30,23 +30,26 @@ Future<int> formatAllChapterContents({
   var processed = 0;
   var changed = 0;
   for (final id in chapterIds) {
-    final content = await contentService.getChapterBodyById(id);
-    // 确认后被删除的章节直接跳过，不中断其余章节。
-    if (content != null) {
-      final formatted = formatText(
-        content,
-        indentCount: indentCount,
-        blankLineBetweenParagraphs: blankLineBetweenParagraphs,
-        allowSpaces: allowSpaces,
-      );
-      if (formatted != content) {
-        await contentService.updateFormattedChapterContent(
-          chapterId: id,
-          content: formatted,
+    // 逐章提交，避免在读取与格式化写回之间覆盖同章的并发编辑。
+    await contentService.database.transaction(() async {
+      final content = await contentService.getChapterBodyById(id);
+      // 确认后被删除的章节直接跳过，不中断其余章节。
+      if (content != null) {
+        final formatted = formatText(
+          content,
+          indentCount: indentCount,
+          blankLineBetweenParagraphs: blankLineBetweenParagraphs,
+          allowSpaces: allowSpaces,
         );
-        changed++;
+        if (formatted != content) {
+          await contentService.updateFormattedChapterContent(
+            chapterId: id,
+            content: formatted,
+          );
+          changed++;
+        }
       }
-    }
+    });
     processed++;
     onProgress?.call(processed, chapterIds.length);
   }

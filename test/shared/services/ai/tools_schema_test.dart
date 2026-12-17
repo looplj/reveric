@@ -985,7 +985,7 @@ AiToolManager _manager(
 }) {
   final app = AppDatabase.forTest(NativeDatabase.memory());
   addTearDown(app.close);
-  final service = NovelContentService(db);
+  final service = NovelContentService(db, novelId: 'test-work');
   return AiToolManager(
     service,
     contentKind: kind,

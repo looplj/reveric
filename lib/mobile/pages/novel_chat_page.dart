@@ -2471,7 +2471,7 @@ class _ReferencePickerSheet extends HookConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
 
     final chapters =
-        ref.watch(chaptersProvider(databasePath)).value ?? const [];
+        ref.watch(chapterTreeProvider(localWorkRef(novelId))).value ?? const [];
     final characters =
         ref.watch(characterProfilesProvider(localWorkRef(novelId))).value ??
         const [];

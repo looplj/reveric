@@ -137,40 +137,27 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
   @override
   Widget build(BuildContext context) {
     // 监听 novelProvider 取最新作品信息，编辑页保存后概览即时刷新；流未就绪时回退到传入值。
-    final novel =
-        ref.watch(novelProvider(localWorkRef(widget.novel.id))).asData?.value ??
-        widget.novel;
+    final work = localWorkRef(widget.novel.id);
+    final novel = ref.watch(novelProvider(work)).asData?.value ?? widget.novel;
     final chapters =
-        ref.watch(chapterTreeProvider(widget.databasePath)).asData?.value ??
-        const <Chapter>[];
+        ref.watch(chapterTreeProvider(work)).asData?.value ?? const <Chapter>[];
     final lastWritten = ref
-        .watch(lastWrittenChapterProvider(widget.databasePath))
+        .watch(lastWrittenChapterProvider(work))
         .asData
         ?.value;
     final characters =
-        ref
-            .watch(characterProfilesProvider(localWorkRef(widget.novel.id)))
-            .asData
-            ?.value ??
+        ref.watch(characterProfilesProvider(work)).asData?.value ??
         const <CharacterProfile>[];
     final worldbuilding =
         ref
-            .watch(
-              documentsProvider((
-                work: localWorkRef(widget.novel.id),
-                type: documentTypeLore,
-              )),
-            )
+            .watch(documentsProvider((work: work, type: documentTypeLore)))
             .asData
             ?.value
             .where((d) => !d.isFolder)
             .toList() ??
         const <Document>[];
     final foreshadowings =
-        ref
-            .watch(foreshadowingsProvider(localWorkRef(widget.novel.id)))
-            .asData
-            ?.value ??
+        ref.watch(foreshadowingsProvider(work)).asData?.value ??
         const <Foreshadowing>[];
     final canOpenCoverStudio = ref.watch(canOpenCoverStudioProvider);
 

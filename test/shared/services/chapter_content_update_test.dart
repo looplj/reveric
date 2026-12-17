@@ -13,6 +13,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/chapter_format_all.dart';
 import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -135,7 +136,7 @@ void main() {
         );
     await service.updateChapterContentPartial(
       chapterId: 'chapter',
-      content: '新正文',
+      content: const Optional.present('新正文'),
     );
     await service.updateFormattedChapterContent(
       chapterId: 'chapter',
@@ -153,7 +154,7 @@ void main() {
   test('partial save reads once without computing chapter numbers', () async {
     await service.updateChapterContentPartial(
       chapterId: 'chapter',
-      content: '新正文\n\n',
+      content: const Optional.present('新正文\n\n'),
     );
     expect(reads.statements, hasLength(1));
     expect(reads.statements.single, contains('FROM chapter_nodes'));
@@ -185,7 +186,7 @@ void main() {
   test('partial metadata save keeps content', () async {
     await service.updateChapterContentPartial(
       chapterId: 'chapter',
-      brief: '新摘要',
+      brief: const Optional.present('新摘要'),
     );
     final saved = (await service.getChapterById('chapter'))!;
     expect(saved.content, '旧正文');
@@ -235,7 +236,10 @@ void main() {
         throwsStateError,
       );
       await expectLater(
-        service.updateChapterContentPartial(chapterId: id, content: 'changed'),
+        service.updateChapterContentPartial(
+          chapterId: id,
+          content: const Optional.present('changed'),
+        ),
         throwsException,
       );
       await expectLater(

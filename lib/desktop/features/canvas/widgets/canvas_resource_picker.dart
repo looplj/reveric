@@ -278,7 +278,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }
 
     final chapters =
-        ref.watch(chaptersProvider(databasePath)).asData?.value ??
+        ref.watch(chapterTreeProvider(localWorkRef(novelId))).asData?.value ??
         const <Chapter>[];
     for (final c in chapters) {
       add(entityTypeChapter, c.id, c.title ?? '');

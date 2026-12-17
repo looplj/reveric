@@ -33,6 +33,7 @@ void main() {
       );
       toolManager = AiToolManager(
         contentService,
+        workId: 'story-state',
         workingOverlayService: overlay,
       )..registerAllTools();
     });

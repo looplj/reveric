@@ -14,6 +14,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_view.dart';
 import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
@@ -43,6 +44,9 @@ void main() {
       overrides: [
         novelContentDatabaseProvider(dbPath).overrideWithValue(contentDb),
         novelContentServiceProvider(dbPath).overrideWithValue(contentService),
+        resolvedWorkContentProvider(
+          localWorkRef('test_work'),
+        ).overrideWith((ref) async => contentService.forNovel('test_work')),
       ],
     );
   });

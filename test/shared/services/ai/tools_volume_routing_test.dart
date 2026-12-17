@@ -10,6 +10,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
@@ -29,7 +30,7 @@ void main() {
     setUp(() async {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'work');
       overlay = WorkingOverlayService(
         db,
         contentService,
@@ -59,7 +60,7 @@ void main() {
     test('Read chapters lists chapters but not volumes', () async {
       await contentService.updateChapterContentPartial(
         chapterId: chapterId,
-        content: '四字正文',
+        content: const Optional.present('四字正文'),
       );
 
       final result = await toolManager.executeTool(
@@ -126,7 +127,7 @@ void main() {
       () async {
         await contentService.updateChapterContentPartial(
           chapterId: chapterId,
-          content: '旧的正文。',
+          content: const Optional.present('旧的正文。'),
         );
 
         final result = await toolManager.executeTool(
@@ -513,8 +514,8 @@ void main() {
       () async {
         await contentService.updateChapterContentPartial(
           chapterId: chapterId,
-          content: '原文',
-          brief: '旧摘要',
+          content: const Optional.present('原文'),
+          brief: const Optional.present('旧摘要'),
         );
         await contentService.updateChapterStat(
           chapterId: chapterId,

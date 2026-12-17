@@ -193,7 +193,7 @@ import '../../shared/services/ai/chat_session_controller.dart';
 import '../../shared/services/app_initialization.dart'
     show appStateKeyChatOnboardingShown;
 import '../../shared/services/novel_write.dart';
-import '../../shared/services/chapter_save.dart';
+import '../../shared/utils/text_input_composing.dart';
 import '../../shared/services/working_overlay.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/logger/app_logger.dart';
@@ -446,12 +446,9 @@ class NovelEditorPage extends HookConsumerWidget {
     final autoSaveTimer = useRef<Timer?>(null);
     final chapterAutoSaveFeedback = useValueNotifier(0);
     final isSyncingControllerText = useRef(false);
-    // 编辑器与正文列的同步基线：编辑器自己加载、保存或接受过的正文。同步 effect
-    // 用它区分本地脏输入、保存回声与外部写入，避免 DB 回流覆盖正在编辑的内容。
-    final lastSyncedChapterContent = useRef<String?>(null);
-    final pendingLocalChapterId = useRef<String?>(null);
-    final pendingLocalChapterContent = useRef<String?>(null);
-    final pendingLocalChapterSaveToken = useRef<Object?>(null);
+    // 只保存用户改过的字段。流回传的其他字段独立更新，不能吞掉正在输入的草稿。
+    final syncedChapter = useRef<_ChapterSnapshot?>(null);
+    final pendingChapter = useRef<_ChapterSnapshot?>(null);
     final chapterSaveInFlight = useRef<Future<void>?>(null);
     final chapterSaveRequested = useRef(false);
     final chapterSaveAllowEmpty = useRef(false);
@@ -754,23 +751,24 @@ class NovelEditorPage extends HookConsumerWidget {
 
     // 首屏关键 provider（默认 overview/chapters 视图渲染所需）。
     // 章节树只订阅元数据；正文按当前选中章节或搜索页按需读取。
+    final chapterWork = localWorkRef(novelId);
     final chaptersAsync = databasePath == null
         ? const AsyncValue<List<Chapter>>.loading()
-        : ref.watch(chapterTreeProvider(databasePath));
+        : ref.watch(chapterTreeProvider(chapterWork));
     final selectedChapterAsync =
         databasePath == null ||
             selection.value.section != NovelWorkspaceSection.chapters ||
             selection.value.itemId == null
         ? const AsyncValue<Chapter?>.data(null)
         : ref.watch(
-            chapterContentByIdProvider(
-              path: databasePath,
+            chapterContentByIdProvider((
+              work: chapterWork,
               chapterId: selection.value.itemId!,
-            ),
+            )),
           );
     final lastWrittenChapterAsync = databasePath == null
         ? const AsyncValue<Chapter?>.data(null)
-        : ref.watch(lastWrittenChapterProvider(databasePath));
+        : ref.watch(lastWrittenChapterProvider(chapterWork));
     // 次要 provider：等首帧渲染完后再订阅，避免一次性触发 12 个 Drift watch
     // 阻塞导航转场动画。
     final secondaryReady = databasePath != null && hydrated.value;
@@ -998,18 +996,21 @@ class NovelEditorPage extends HookConsumerWidget {
     }
 
     Future<void> onPublishChapter(String chapterId, bool useChronicler) async {
-      final path = databasePath;
-      if (path == null) return;
+      final target = (work: chapterWork, chapterId: chapterId);
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
+      );
+      await commands.updateChapterStat(target, stat: chapterStatPublished);
 
-      await ref
-          .read(workContentServiceProvider((path: path, novelId: novelId)))
-          .updateChapterStat(chapterId: chapterId, stat: chapterStatPublished);
-
-      if (!useChronicler) return;
+      if (!useChronicler || !context.mounted) {
+        return;
+      }
 
       try {
-        final db = ref.read(novelContentDatabaseProvider(path));
-        final chapter = await db.chapterDao.getById(chapterId);
+        final queries = await ref.read(
+          chapterQueriesProvider(chapterWork).future,
+        );
+        final chapter = await queries.getChapterById(target);
         if (chapter == null || chapter.content.trim().isEmpty) return;
 
         if (!context.mounted) return;
@@ -1508,38 +1509,20 @@ class NovelEditorPage extends HookConsumerWidget {
     }
 
     Future<String?> createChapter(Novel novel) async {
-      final path = databasePath;
-      if (path == null) {
-        return null;
-      }
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
       );
-      final nextOrder = await service.getNextSiblingOrderAtRoot();
-      return service.createChapter(siblingOrder: nextOrder, title: '');
+      return commands.createChapter(chapterWork, title: '');
     }
 
     Future<String?> createChapterInVolume(Novel novel, String volumeId) async {
-      final path = databasePath;
-      if (path == null) {
-        return null;
-      }
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
       );
-      final nextOrder = await service.getNextSiblingOrderInVolume(volumeId);
-      return service.createChapter(
-        siblingOrder: nextOrder,
-        parentId: volumeId,
-        title: '',
-      );
+      return commands.createChapter(chapterWork, parentId: volumeId, title: '');
     }
 
     Future<String?> createVolume(Novel novel) async {
-      final path = databasePath;
-      if (path == null) {
-        return null;
-      }
       final colors = RevericTheme.colorsOf(context);
       final typo = RevericTheme.typographyOf(context);
       final controller = TextEditingController();
@@ -1586,10 +1569,13 @@ class NovelEditorPage extends HookConsumerWidget {
         return null;
       }
 
-      final service = ref.read(
-        workContentServiceProvider((path: path, novelId: novelId)),
+      if (!context.mounted) {
+        return null;
+      }
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
       );
-      return service.createVolume(title: title);
+      return commands.createVolume(chapterWork, title: title);
     }
 
     void showSaveSuccess() {
@@ -1601,50 +1587,64 @@ class NovelEditorPage extends HookConsumerWidget {
       );
     }
 
-    Future<bool> saveChapterSnapshot({required bool skipEmptyContent}) async {
-      final path = databasePath;
-      final chapterId = selection.value.itemId;
-      final overlay = workingOverlayService;
-      if (path == null || chapterId == null || overlay == null) {
-        return false;
-      }
-      // Autosave / Save 也可能发生在独立窗口 debounce 完成前。
-      chapterOutlineWindowSession.flushDetachedOutlineSync();
-      final selectedChapter = selectedChapterAsync.asData?.value;
-      if (selectedChapter == null || selectedChapter.id != chapterId) {
-        return false;
-      }
-      final title = chapterTitleController.text.trim();
-      final outline = chapterOutlineController.text;
-      final content = chapterContentController.text;
-      if (skipEmptyContent && content.trim().isEmpty) {
-        return false;
-      }
+    bool chapterIsComposing() =>
+        isTextInputComposing(chapterTitleController) ||
+        isTextInputComposing(chapterOutlineController) ||
+        isTextInputComposing(chapterContentController);
 
-      // 在 await 写库之前登记本地快照。Drift 的 watch stream 可能先于保存 Future
-      // 完成而回流；同步 effect 可据此识别本地回声，避免重写正在输入的 controller。
-      final saveToken = Object();
-      pendingLocalChapterId.value = chapterId;
-      pendingLocalChapterContent.value = content;
-      pendingLocalChapterSaveToken.value = saveToken;
+    Future<bool> saveChapterSnapshot({required bool skipEmptyContent}) async {
+      final chapterId = selection.value.itemId;
+      final baseline = syncedChapter.value;
+      if (chapterId == null ||
+          baseline == null ||
+          baseline.target != (work: chapterWork, chapterId: chapterId)) {
+        return false;
+      }
+      chapterOutlineWindowSession.flushDetachedOutlineSync();
+      if (chapterIsComposing()) {
+        return false;
+      }
+      final draft = (
+        target: baseline.target,
+        title: chapterTitleController.text.trim(),
+        outline: chapterOutlineController.text,
+        content: chapterContentController.text,
+      );
+      if (skipEmptyContent && draft.content.trim().isEmpty) {
+        return false;
+      }
+      Optional<String> changed(String before, String after) =>
+          before == after ? const Optional.absent() : Optional.present(after);
+      final title = changed(baseline.title.trim(), draft.title);
+      final outline = changed(baseline.outline, draft.outline);
+      final content = changed(baseline.content, draft.content);
+      if (!title.isPresent && !outline.isPresent && !content.isPresent) {
+        return true;
+      }
+      // 订阅可能先于保存完成，记录本次快照用来识别本地回声。
+      pendingChapter.value = draft;
       try {
-        await commitChapterManualSave(
-          overlay,
-          ref.read(workContentServiceProvider((path: path, novelId: novelId))),
-          chapterId: chapterId,
-          newTitle: title,
-          newOutline: outline,
-          newContent: content,
+        final commands = await ref.read(
+          chapterCommandsProvider(chapterWork).future,
         );
-        // 即使 stream 晚于 Future 回流，也能通过同步基线识别为本地保存回声。
-        lastSyncedChapterContent.value = content;
+        await commands.saveChapterChanges(
+          draft.target,
+          title: title,
+          outline: outline,
+          content: content,
+        );
+        final latest = syncedChapter.value;
+        if (latest != null && latest.target == draft.target) {
+          syncedChapter.value = (
+            target: draft.target,
+            title: title.orElse(latest.title),
+            outline: outline.orElse(latest.outline),
+            content: content.orElse(latest.content),
+          );
+        }
         return true;
       } finally {
-        if (identical(pendingLocalChapterSaveToken.value, saveToken)) {
-          pendingLocalChapterId.value = null;
-          pendingLocalChapterContent.value = null;
-          pendingLocalChapterSaveToken.value = null;
-        }
+        pendingChapter.value = null;
       }
     }
 
@@ -1689,6 +1689,33 @@ class NovelEditorPage extends HookConsumerWidget {
       final operation = runSaveQueue();
       chapterSaveInFlight.value = operation;
       return operation;
+    }
+
+    Future<bool> flushChapter() async {
+      if (chapterIsComposing()) {
+        return false;
+      }
+      autoSaveTimer.value?.cancel();
+      autoSaveTimer.value = null;
+      final target = syncedChapter.value?.target;
+      try {
+        await saveChapter();
+        return context.mounted &&
+            !chapterIsComposing() &&
+            target == syncedChapter.value?.target;
+      } catch (error, stackTrace) {
+        _log.error(
+          'Chapter save failed id=${target?.chapterId}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+          );
+        }
+        return false;
+      }
     }
 
     Future<void> saveNovelDescription({bool showSuccess = false}) async {
@@ -3471,6 +3498,9 @@ class NovelEditorPage extends HookConsumerWidget {
           }
           return flushed;
         }
+        if (selection.value.section == NovelWorkspaceSection.chapters) {
+          return flushChapter();
+        }
         await saveCurrentSelection();
         return true;
       }
@@ -3774,47 +3804,62 @@ class NovelEditorPage extends HookConsumerWidget {
               selectedChapter.id != selectedChapterMeta.id) {
             return null;
           }
-          final nextTitle = selectedChapter.title ?? '';
-          final nextOutline = selectedChapter.outline;
-          final nextContent = selectedChapter.content;
-          syncControllerText(
-            chapterTitleController,
-            nextTitle,
-            focusNode: chapterTitleFocusNode,
-            force: targetChanged,
-          );
-          syncControllerText(
-            chapterOutlineController,
-            nextOutline,
-            focusNode: chapterOutlineFocusNode,
-            force: targetChanged,
-          );
-          final pendingSaveContent =
-              pendingLocalChapterId.value == current.itemId
-              ? pendingLocalChapterContent.value
-              : null;
-          final shouldApplyContent = shouldApplyChapterContentStreamValue(
-            incomingContent: nextContent,
-            controllerContent: chapterContentController.text,
-            lastSyncedContent: lastSyncedChapterContent.value,
-            pendingLocalSaveContent: pendingSaveContent,
-            targetChanged: targetChanged,
-          );
-          if (shouldApplyContent) {
-            syncControllerText(
+          final target = (work: chapterWork, chapterId: selectedChapter.id);
+          final previous = syncedChapter.value;
+          final pending = pendingChapter.value;
+          final changed = targetChanged || previous?.target != target;
+          String mergeField(
+            TextEditingController controller,
+            FocusNode focus,
+            String incoming,
+            String? baseline,
+            String? saving,
+          ) {
+            final echo = pending?.target == target ? saving : null;
+            if (shouldApplyChapterContentStreamValue(
+              incomingContent: incoming,
+              controllerContent: controller.text,
+              lastSyncedContent: baseline,
+              pendingLocalSaveContent: echo,
+              targetChanged: changed,
+            )) {
+              syncControllerText(
+                controller,
+                incoming,
+                focusNode: focus,
+                force: changed,
+                acceptWhileFocused: true,
+              );
+            }
+            return controller.text == incoming || incoming == echo
+                ? incoming
+                : baseline ?? incoming;
+          }
+
+          syncedChapter.value = (
+            target: target,
+            title: mergeField(
+              chapterTitleController,
+              chapterTitleFocusNode,
+              selectedChapter.title ?? '',
+              previous?.title,
+              pending?.title,
+            ),
+            outline: mergeField(
+              chapterOutlineController,
+              chapterOutlineFocusNode,
+              selectedChapter.outline,
+              previous?.outline,
+              pending?.outline,
+            ),
+            content: mergeField(
               chapterContentController,
-              nextContent,
-              focusNode: chapterContentFocusNode,
-              force: targetChanged,
-              acceptWhileFocused: true,
-            );
-          }
-          // 只把实际接收的外部正文或本地保存回声推进为同步基线。编辑器有未保存
-          // 输入时，外部写入不覆盖 controller，也不能冒充它已经接受过的内容。
-          if (chapterContentController.text == nextContent ||
-              nextContent == pendingSaveContent) {
-            lastSyncedChapterContent.value = nextContent;
-          }
+              chapterContentFocusNode,
+              selectedChapter.content,
+              previous?.content,
+              pending?.content,
+            ),
+          );
           chapterNumber.value =
               selectedChapterMeta.chapterNum ?? selectedChapter.chapterNum;
           loadedWorkspaceSection.value = current.section;
@@ -4616,12 +4661,7 @@ class NovelEditorPage extends HookConsumerWidget {
                     scheduleAutoSave();
                   },
                   onSaveChapter: () => saveChapter(showSuccess: true),
-                  onFlushChapterForHighlight: () async {
-                    autoSaveTimer.value?.cancel();
-                    autoSaveTimer.value = null;
-                    await saveChapter();
-                    return true;
-                  },
+                  onFlushChapter: flushChapter,
                   onSaveEntry: () => saveEntry(showSuccess: true),
                   onDiscardCreateDraft: discardCreateDraft,
                   onStatusChanged: (value) {
@@ -5449,12 +5489,10 @@ class NovelEditorPage extends HookConsumerWidget {
                                     }
                                   },
                                   onDeleteChapter: (chapterId) async {
-                                    final path = databasePath;
-                                    final service = ref.read(
-                                      workContentServiceProvider((
-                                        path: path,
-                                        novelId: novelId,
-                                      )),
+                                    final commands = await ref.read(
+                                      chapterCommandsProvider(
+                                        chapterWork,
+                                      ).future,
                                     );
                                     final deletingIds = {
                                       chapterId,
@@ -5462,7 +5500,10 @@ class NovelEditorPage extends HookConsumerWidget {
                                         if (chapter.parentId == chapterId)
                                           chapter.id,
                                     };
-                                    await service.deleteChapter(chapterId);
+                                    await commands.deleteChapter((
+                                      work: chapterWork,
+                                      chapterId: chapterId,
+                                    ));
                                     if (!context.mounted) {
                                       return;
                                     }
@@ -5520,29 +5561,26 @@ class NovelEditorPage extends HookConsumerWidget {
                                     }
                                   },
                                   onMoveToVolume: (chapterId, volumeId) async {
-                                    final path = databasePath;
-                                    await ref
-                                        .read(
-                                          workContentServiceProvider((
-                                            path: path,
-                                            novelId: novelId,
-                                          )),
-                                        )
-                                        .moveToVolume(chapterId, volumeId);
+                                    final commands = await ref.read(
+                                      chapterCommandsProvider(
+                                        chapterWork,
+                                      ).future,
+                                    );
+                                    await commands.moveToVolume((
+                                      work: chapterWork,
+                                      chapterId: chapterId,
+                                    ), volumeId);
                                   },
                                   onUpdateChapterStat: (chapterId, stat) async {
-                                    final path = databasePath;
-                                    await ref
-                                        .read(
-                                          workContentServiceProvider((
-                                            path: path,
-                                            novelId: novelId,
-                                          )),
-                                        )
-                                        .updateChapterStat(
-                                          chapterId: chapterId,
-                                          stat: stat,
-                                        );
+                                    final commands = await ref.read(
+                                      chapterCommandsProvider(
+                                        chapterWork,
+                                      ).future,
+                                    );
+                                    await commands.updateChapterStat((
+                                      work: chapterWork,
+                                      chapterId: chapterId,
+                                    ), stat: stat);
                                   },
                                   onPublishChapter: onPublishChapter,
                                   aiChatSessions: aiChatSessions,

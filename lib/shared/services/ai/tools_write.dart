@@ -503,7 +503,7 @@ mixin _AiToolManagerWriteMixin
   ) async {
     final id = parsed.id!;
     final field = parsed.field;
-    final chapter = await _contentService.getChapterById(id);
+    final chapter = await _chapterQueries.getChapterById(_chapterRef(id));
     if (chapter == null) {
       return AiToolManager._structuredWriteError(
         path: parsed.displayPath,
@@ -538,9 +538,11 @@ mixin _AiToolManagerWriteMixin
       volumeUpdated = nextVolumeId != chapter.parentId;
       if (volumeUpdated) {
         if (nextVolumeId == null || nextVolumeId.isEmpty) {
-          await _contentService.moveOutOfVolume(id);
+          await _chapterCommands.moveOutOfVolume(_chapterRef(id));
         } else {
-          final volume = await _contentService.getChapterById(nextVolumeId);
+          final volume = await _chapterQueries.getChapterById(
+            _chapterRef(nextVolumeId),
+          );
           if (volume == null) {
             return AiToolManager._structuredWriteError(
               path: 'chapters/$id/volume_id',
@@ -555,7 +557,7 @@ mixin _AiToolManagerWriteMixin
               message: 'Resource "$nextVolumeId" is not a volume.',
             );
           }
-          await _contentService.moveToVolume(id, nextVolumeId);
+          await _chapterCommands.moveToVolume(_chapterRef(id), nextVolumeId);
         }
       }
     }
@@ -570,55 +572,39 @@ mixin _AiToolManagerWriteMixin
       return _writeChapterAnalysisField(id, field, fields[field]);
     }
 
-    final originalText = <String, String?>{
-      'title': chapter.title ?? '',
-      'outline': chapter.outline,
-      'brief': chapter.brief,
-      'content': chapter.content,
-    };
+    final changes = await _chapterCommands.saveChapterChanges(
+      _chapterRef(id),
+      title: Optional.ofNullable(fields['title'] as String?),
+      outline: Optional.ofNullable(fields['outline'] as String?),
+      brief: Optional.ofNullable(fields['brief'] as String?),
+      content: Optional.ofNullable(fields['content'] as String?),
+      agent: _entryEditSource('Write'),
+    );
+    for (final change in changes) {
+      _reportWorkingChange(change);
+    }
     final changedFields = <String>[];
-    String? updatedContent;
     for (final name in parsed._resource!.schema.writeFields) {
-      if (name == 'volume_id') {
-        if (volumeUpdated) {
-          changedFields.add(name);
-        }
-        continue;
-      }
       if (!fields.containsKey(name)) {
         continue;
       }
-      final value = fields[name];
       if (_chapterAnalysisFields.contains(name)) {
-        final result = await _writeChapterAnalysisField(id, name, value);
+        final result = await _writeChapterAnalysisField(id, name, fields[name]);
         if (result['ok'] == false) {
           return result;
         }
-        if (result['updated'] != true) {
-          continue;
+        if (result['updated'] == true) {
+          changedFields.add(name);
         }
-      } else {
-        final text = value as String;
-        if ((originalText[name] ?? '') == text) {
-          continue;
-        }
-        await _stageTextChange(
-          resourcePath: 'chapters/$id/$name',
-          resourceType: 'chapters',
-          resourceId: id,
-          field: name,
-          oldText: originalText[name],
-          newText: text,
-          source: workingChangeSourceAi,
-          toolName: 'Write',
-          summary: 'AI updated chapter $name',
-        );
-        if (name == 'content') {
-          updatedContent = text;
-        }
+      } else if (name == 'volume_id'
+          ? volumeUpdated
+          : changes.any((change) => change.field == name)) {
+        changedFields.add(name);
       }
-      changedFields.add(name);
     }
+    final updatedContent = changedFields.contains('content')
+        ? fields['content'] as String
+        : null;
     return {
       'path': parsed.displayPath,
       'updated': changedFields.isNotEmpty,
@@ -635,17 +621,16 @@ mixin _AiToolManagerWriteMixin
     Object? value,
   ) async {
     final path = 'chapters/$id/$field';
-    final chapter = await _contentService.getChapterById(id);
+    final chapter = await _chapterQueries.getChapterById(_chapterRef(id));
     switch (field) {
       case 'tension':
         final tension = value as int?;
         if (chapter?.tension == tension) {
           return {'path': path, 'updated': false, 'value': tension};
         }
-        await _contentService.updateChapterAnalysis(
-          chapterId: id,
-          tension: tension,
-          clearTension: tension == null,
+        await _chapterCommands.updateChapterAnalysis(
+          _chapterRef(id),
+          tension: Optional.present(tension),
         );
         return {'path': path, 'updated': true, 'value': tension};
       case 'emotion':
@@ -656,9 +641,9 @@ mixin _AiToolManagerWriteMixin
         )) {
           return {'path': path, 'updated': false, 'value': emotion};
         }
-        await _contentService.updateChapterAnalysis(
-          chapterId: id,
-          emotion: emotion,
+        await _chapterCommands.updateChapterAnalysis(
+          _chapterRef(id),
+          emotion: Optional.present(emotion),
         );
         return {'path': path, 'updated': true, 'value': emotion};
       case 'events':
@@ -678,9 +663,9 @@ mixin _AiToolManagerWriteMixin
         )) {
           return {'path': path, 'updated': false, 'count': events.length};
         }
-        await _contentService.updateChapterAnalysis(
-          chapterId: id,
-          events: events,
+        await _chapterCommands.updateChapterAnalysis(
+          _chapterRef(id),
+          events: Optional.present(events),
         );
         return {'path': path, 'updated': true, 'count': events.length};
       default:
@@ -693,7 +678,7 @@ mixin _AiToolManagerWriteMixin
     Map<String, dynamic> fields,
   ) async {
     final id = parsed.id!;
-    final volume = await _contentService.getChapterById(id);
+    final volume = await _chapterQueries.getChapterById(_chapterRef(id));
     if (volume == null || !volume.isVolume) {
       return AiToolManager._structuredWriteError(
         path: 'volumes/$id',
@@ -701,29 +686,16 @@ mixin _AiToolManagerWriteMixin
         message: 'Volume not found: $id',
       );
     }
-    final originalText = {
-      'title': volume.title ?? '',
-      'outline': volume.outline,
-    };
-    final changedFields = <String>[];
-    for (final name in parsed._resource!.schema.writeFields) {
-      final value = fields[name] as String?;
-      if (value == null || (originalText[name] ?? '') == value) {
-        continue;
-      }
-      await _stageTextChange(
-        resourcePath: 'volumes/$id/$name',
-        resourceType: 'volumes',
-        resourceId: id,
-        field: name,
-        oldText: originalText[name],
-        newText: value,
-        source: workingChangeSourceAi,
-        toolName: 'Write',
-        summary: 'AI updated volume $name',
-      );
-      changedFields.add(name);
+    final changes = await _chapterCommands.saveChapterChanges(
+      _chapterRef(id),
+      title: Optional.ofNullable(fields['title'] as String?),
+      outline: Optional.ofNullable(fields['outline'] as String?),
+      agent: _entryEditSource('Write'),
+    );
+    for (final change in changes) {
+      _reportWorkingChange(change);
     }
+    final changedFields = [for (final change in changes) change.field!];
     return {
       'path': parsed.displayPath,
       'updated': changedFields.isNotEmpty,
@@ -760,7 +732,9 @@ mixin _AiToolManagerWriteMixin
     Future<void> validateFirstAppearance() async {
       final chapterId = fields['first_appear_chapter_id'] as String?;
       if (chapterId != null && chapterId.isNotEmpty) {
-        final target = await _contentService.getChapterById(chapterId);
+        final target = await _chapterQueries.getChapterById(
+          _chapterRef(chapterId),
+        );
         if (target == null || !target.isChapter) {
           throw _CharacterWriteFailure(
             AiToolManager._structuredWriteError(

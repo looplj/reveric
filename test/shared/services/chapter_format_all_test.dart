@@ -9,6 +9,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/chapter_format_all.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 
@@ -94,7 +95,7 @@ void main() {
       final ids = await service.getChapterIdsWithContent();
       await service.updateChapterContentPartial(
         chapterId: 'chapter',
-        content: '确认后新正文',
+        content: const Optional.present('确认后新正文'),
       );
       await insert('new', '后来创建的章节');
       final progress = <(int, int)>[];

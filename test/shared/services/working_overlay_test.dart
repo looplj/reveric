@@ -522,7 +522,7 @@ void main() {
       final review = (await service.resolveFieldReviews([change])).single;
       await contentService.updateChapterContentPartial(
         chapterId: id,
-        content: 'later manual',
+        content: const Optional.present('later manual'),
       );
       expect(
         await service.rollbackFieldLines(review, {'d:1', 'i:1'}),

@@ -58,8 +58,6 @@ Future<EntityGraphNodeDetail?> entityGraphNodeDetail(
   required String entityType,
   required String entityId,
 }) async {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-
   switch (entityType) {
     case entityTypeCharacter:
       final character = await ref.watch(
@@ -99,7 +97,12 @@ Future<EntityGraphNodeDetail?> entityGraphNodeDetail(
         metaValue: item.status,
       );
     case entityTypeChapter:
-      final chapter = await service.getChapterById(entityId);
+      final chapter = await ref.watch(
+        chapterByIdProvider((
+          work: localWorkRef(novelId),
+          chapterId: entityId,
+        )).future,
+      );
       if (chapter == null) {
         return null;
       }

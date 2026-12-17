@@ -95,6 +95,8 @@ import '../item_commands.dart';
 import '../../models/optional.dart';
 import '../novel_write.dart';
 import '../novel_content.dart';
+import '../chapter_commands.dart';
+import '../chapter_queries.dart';
 import '../character_commands.dart';
 import '../character_queries.dart';
 import '../../models/character_patch.dart';
@@ -3593,6 +3595,16 @@ abstract class _AiToolManagerBase {
         _contentService.forNovel(_work.workId),
         workingOverlayService,
       );
+
+  ChapterRef _chapterRef(String id) => (work: _work, chapterId: id);
+
+  ChapterQueries get _chapterQueries =>
+      LocalChapterQueries(_contentService.forNovel(_work.workId));
+
+  ChapterCommands get _chapterCommands => LocalChapterCommands(
+    _contentService.forNovel(_work.workId),
+    workingOverlayService,
+  );
 
   CharacterQueries get _characterQueries =>
       LocalCharacterQueries(_work, _contentService.forNovel(_work.workId));

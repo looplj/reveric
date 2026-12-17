@@ -31,6 +31,7 @@ import 'production_media.dart' show mediaLibraryServiceProvider;
 import 'ai_providers.dart' show AiChatCancelSource, aiChatRuntimeProvider;
 import 'mcp_server_providers.dart' show mcpServerServiceProvider;
 
+export 'chapter_providers.dart';
 export 'character_providers.dart';
 export 'foreshadowing_providers.dart';
 export 'document_providers.dart';
@@ -263,57 +264,11 @@ final workOverlayServiceProvider = Provider.autoDispose
           .forNovel(work.novelId),
     );
 
-@riverpod
-Stream<List<Chapter>> chapters(Ref ref, String databasePath) {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-  return service.watchChapters();
-}
-
-@riverpod
-Stream<List<Chapter>> chapterTree(Ref ref, String databasePath) {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-  return service.watchChapterTree();
-}
-
 /// 当前故事状态快照（最新 active）。没有快照时发出 null。
 @riverpod
 Stream<NovelStateSnapshot?> currentStateSnapshot(Ref ref, String databasePath) {
   final service = ref.watch(novelContentServiceProvider(databasePath));
   return service.watchCurrentStateSnapshot();
-}
-
-@riverpod
-Stream<Chapter?> chapterById(
-  Ref ref, {
-  required String path,
-  required String chapterId,
-}) {
-  final service = ref.watch(novelContentServiceProvider(path));
-  return service.watchChapterById(chapterId);
-}
-
-/// 编辑器正文加载专用：只含原表正文列，不含 VIEW 计算章号（章号走章节树）。
-/// 避开 `chapters` VIEW 的窗口函数开销，详见 [ChapterDao.watchContentById]。
-@riverpod
-Stream<Chapter?> chapterContentById(
-  Ref ref, {
-  required String path,
-  required String chapterId,
-}) {
-  final service = ref.watch(novelContentServiceProvider(path));
-  return service.watchChapterContentById(chapterId);
-}
-
-@riverpod
-Stream<Chapter?> lastWrittenChapter(Ref ref, String databasePath) {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-  return service.watchLastWrittenChapter();
-}
-
-@riverpod
-Stream<Chapter?> lastEditedChapter(Ref ref, String databasePath) {
-  final service = ref.watch(novelContentServiceProvider(databasePath));
-  return service.watchLastEditedChapter();
 }
 
 @riverpod

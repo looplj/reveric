@@ -261,11 +261,9 @@ class _EditorBody extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
 
-    final service = ref.watch(
-      workContentServiceProvider((path: databasePath, novelId: novel.id)),
-    );
+    final chapterWork = localWorkRef(novel.id);
     final chapters =
-        ref.watch(chaptersProvider(databasePath)).value ?? const <Chapter>[];
+        ref.watch(chapterTreeProvider(chapterWork)).value ?? const <Chapter>[];
 
     // 顶部分区切换索引（0 = 概览）；对应 _sectionLabelKeys。
     final selectedSection = useState<int>(_sectionOverview);
@@ -314,8 +312,10 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createChapter() async {
-      final order = await service.getNextSiblingOrderAtRoot();
-      final id = await service.createChapter(siblingOrder: order, title: '');
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
+      );
+      final id = await commands.createChapter(chapterWork, title: '');
       if (!context.mounted) {
         return;
       }
@@ -369,13 +369,21 @@ class _EditorBody extends HookConsumerWidget {
         return;
       }
       // 列表由 chapterTreeProvider stream 自动刷新，无需手动 invalidate。
-      await service.createVolume(title: title);
+      if (!context.mounted) {
+        return;
+      }
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
+      );
+      await commands.createVolume(chapterWork, title: title);
     }
 
     Future<void> createChapterInVolume(String volumeId) async {
-      final order = await service.getNextSiblingOrderInVolume(volumeId);
-      final id = await service.createChapter(
-        siblingOrder: order,
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
+      );
+      final id = await commands.createChapter(
+        chapterWork,
         parentId: volumeId,
         title: '',
       );
@@ -386,7 +394,11 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> renameVolume(String volumeId) async {
-      final existing = await service.getChapterById(volumeId);
+      final target = (work: chapterWork, chapterId: volumeId);
+      final queries = await ref.read(
+        chapterQueriesProvider(chapterWork).future,
+      );
+      final existing = await queries.getChapterById(target);
       if (existing == null || !context.mounted) {
         return;
       }
@@ -435,11 +447,21 @@ class _EditorBody extends HookConsumerWidget {
       if (title == null || title.isEmpty) {
         return;
       }
-      await service.renameVolume(volumeId, title);
+      if (!context.mounted) {
+        return;
+      }
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
+      );
+      await commands.renameVolume(target, title);
     }
 
     Future<void> deleteVolume(String volumeId) async {
-      final existing = await service.getChapterById(volumeId);
+      final target = (work: chapterWork, chapterId: volumeId);
+      final queries = await ref.read(
+        chapterQueriesProvider(chapterWork).future,
+      );
+      final existing = await queries.getChapterById(target);
       if (existing == null || !context.mounted) {
         return;
       }
@@ -450,7 +472,13 @@ class _EditorBody extends HookConsumerWidget {
       if (!confirmed) {
         return;
       }
-      await service.deleteChapter(volumeId);
+      if (!context.mounted) {
+        return;
+      }
+      final commands = await ref.read(
+        chapterCommandsProvider(chapterWork).future,
+      );
+      await commands.deleteChapter(target);
     }
 
     Future<void> showCreateChapterOrVolumeSheet() async {
@@ -904,7 +932,6 @@ class _EditorBody extends HookConsumerWidget {
         ),
         _sectionChapters => MobileChaptersPanel(
           novel: novel,
-          databasePath: databasePath,
           onOpenChapter: openChapter,
           onCreate: sectionOnCreate,
           onCreateVolume: createVolume,

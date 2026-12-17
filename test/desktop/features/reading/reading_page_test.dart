@@ -216,24 +216,24 @@ Future<void> _pumpReadingPage(
           characterProfilesProvider(
             localWorkRef('reading_test_novel'),
           ).overrideWith((ref) => Stream.value(const [])),
-          chapterTreeProvider('reading_test_db').overrideWith(
+          chapterTreeProvider(localWorkRef('reading_test_novel')).overrideWith(
             // 章号只由章节树计算；正文详情直查原表，chapterNum 为空。
             (ref) => Stream.value([
               _chapter(content: '', chapterNum: 7),
               if (secondChapter != null) _secondChapter(),
             ]),
           ),
-          chapterContentByIdProvider(
-            path: 'reading_test_db',
+          chapterContentByIdProvider((
+            work: localWorkRef('reading_test_novel'),
             chapterId: 'chapter_test',
-          ).overrideWith(
+          )).overrideWith(
             (ref) => Stream.value(_chapter(content: 'Reader content')),
           ),
           if (secondChapter != null)
-            chapterContentByIdProvider(
-              path: 'reading_test_db',
+            chapterContentByIdProvider((
+              work: localWorkRef('reading_test_novel'),
               chapterId: 'chapter_two',
-            ).overrideWith((ref) => secondChapter),
+            )).overrideWith((ref) => secondChapter),
         ],
         child: DesktopReadingPage(
           novelId: 'reading_test_novel',

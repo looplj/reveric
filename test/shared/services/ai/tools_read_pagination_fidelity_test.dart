@@ -23,7 +23,7 @@ void main() {
     setUp(() {
       db = NovelContentDatabase.forTest(NativeDatabase.memory());
       appDb = AppDatabase.forTest(NativeDatabase.memory());
-      contentService = NovelContentService(db);
+      contentService = NovelContentService(db, novelId: 'test-work');
       toolManager = AiToolManager(
         contentService,
         workingOverlayService: WorkingOverlayService(

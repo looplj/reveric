@@ -17,7 +17,7 @@
 //   lib/shared/models/ai_shortcut_action.dart
 //   lib/shared/providers/ai_shortcut_action_providers.dart
 //   lib/shared/utils/chapter_text_formatter.dart
-//   lib/shared/services/chapter_format_all.dart
+//   lib/shared/services/chapter_commands.dart
 //   lib/shared/widgets/confirm_dialog.dart
 //   lib/shared/widgets/format_all_progress_dialog.dart
 //   lib/shared/utils/number_format.dart
@@ -61,7 +61,6 @@ import '../../../shared/providers/workspace_navigation_provider.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/services/ai/chat.dart';
-import '../../../shared/services/chapter_format_all.dart';
 import '../../../shared/services/working_overlay.dart';
 import '../../../shared/services/name_generator_service.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -171,7 +170,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
     required this.onCreateEntry,
     required this.onOutlineChanged,
     required this.onSaveChapter,
-    this.onFlushChapterForHighlight,
+    this.onFlushChapter,
     required this.onSaveEntry,
     this.onDiscardCreateDraft,
     required this.onStatusChanged,
@@ -261,7 +260,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
   final Future<void> Function() onCreateEntry;
   final ValueChanged<OutlineDraft> onOutlineChanged;
   final Future<void> Function() onSaveChapter;
-  final Future<bool> Function()? onFlushChapterForHighlight;
+  final Future<bool> Function()? onFlushChapter;
   final Future<void> Function() onSaveEntry;
   final VoidCallback? onDiscardCreateDraft;
   final ValueSetter<String> onStatusChanged;
@@ -606,7 +605,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
           outlineFocusNode: chapterOutlineFocusNode,
           contentFocusNode: chapterContentFocusNode,
           onCreateChapter: onCreateEntry,
-          onFlushForHighlight: onFlushChapterForHighlight,
+          onFlushForHighlight: onFlushChapter,
           databasePath: databasePath,
           onAddSelectionToChat: onAddChapterSelectionToChat,
           onNarrateSelection: canNarrateSelection && narrationPath != null
@@ -815,6 +814,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
 
   Widget _buildForeshadowingEditor(BuildContext context) {
     return ForeshadowingEditor(
+      work: localWorkRef(novel.id),
       selectedItemId: selection.itemId,
       isCreating: selection.isCreating,
       foreshadowings: foreshadowings,
@@ -1250,9 +1250,8 @@ class NovelWorkspacePanel extends ConsumerWidget {
         if (showChapterMetrics) ...[
           _StatusBarAutoFormatButton(
             controller: chapterContentController,
-            onSave: onSaveChapter,
-            databasePath: databasePath,
-            novelId: novel.id,
+            flush: onFlushChapter,
+            work: localWorkRef(novel.id),
           ),
           const SizedBox(width: RevericSpacing.xs),
         ],
@@ -2304,17 +2303,13 @@ class _NovelWorkspaceSaveButtonState extends State<NovelWorkspaceSaveButton> {
 class _StatusBarAutoFormatButton extends ConsumerStatefulWidget {
   const _StatusBarAutoFormatButton({
     required this.controller,
-    required this.onSave,
-    required this.novelId,
-    this.databasePath,
+    required this.flush,
+    required this.work,
   });
 
   final TextEditingController controller;
-  final Future<void> Function() onSave;
-  final String novelId;
-
-  /// 当前小说内容库路径。为 null 时「格式化全部章节」不可用。
-  final String? databasePath;
+  final Future<bool> Function()? flush;
+  final WorkRef work;
 
   @override
   ConsumerState<_StatusBarAutoFormatButton> createState() =>
@@ -2326,6 +2321,9 @@ class _StatusBarAutoFormatButtonState
   bool _formatAllRunning = false;
 
   void _formatCurrent() {
+    if (isTextInputComposing(widget.controller)) {
+      return;
+    }
     final original = widget.controller.text;
     final formatted = formatText(
       original,
@@ -2345,25 +2343,25 @@ class _StatusBarAutoFormatButtonState
   }
 
   Future<void> _formatAll() async {
-    final databasePath = widget.databasePath;
-    if (databasePath == null || _formatAllRunning) {
+    final work = widget.work;
+    final flush = widget.flush;
+    if (flush == null ||
+        _formatAllRunning ||
+        isTextInputComposing(widget.controller)) {
       return;
     }
-    // 先落盘当前章节，避免批量排版读到过期基线、或保存时把排版结果盖回旧文。
-    await widget.onSave();
-    if (!mounted) {
+    // 保存失败或正在组词时保留编辑态，禁止按旧正文继续批量排版。
+    if (!await flush() || !mounted || widget.work != work) {
       return;
     }
-    final service = ref.read(
-      workContentServiceProvider((path: databasePath, novelId: widget.novelId)),
-    );
     final indentCount = ref.read(editorFormatIndentCountProvider);
     final blankLineBetweenParagraphs =
         ref.read(editorFormatParagraphSpacingProvider) ==
         EditorParagraphSpacing.one_blank_line;
     final allowSpaces = ref.read(editorFormatAllowSpacesProvider);
-    final chapterIds = await service.getChapterIdsWithContent();
-    if (!mounted) {
+    final queries = await ref.read(chapterQueriesProvider(work).future);
+    final chapterIds = await queries.getChapterIdsWithContent(work);
+    if (!mounted || widget.work != work) {
       return;
     }
     final pendingCount = chapterIds.length;
@@ -2385,10 +2383,14 @@ class _StatusBarAutoFormatButtonState
       _formatAllRunning = true;
     });
     try {
+      final commands = await ref.read(chapterCommandsProvider(work).future);
+      if (!mounted || widget.work != work) {
+        return;
+      }
       final (count, error) = await showFormatAllProgressDialog(
         context,
-        run: (onProgress) => formatAllChapterContents(
-          contentService: service,
+        run: (onProgress) => commands.formatAllChapterContents(
+          work,
           chapterIds: chapterIds,
           indentCount: indentCount,
           blankLineBetweenParagraphs: blankLineBetweenParagraphs,
@@ -2427,8 +2429,7 @@ class _StatusBarAutoFormatButtonState
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final formatAllAvailable =
-        widget.databasePath != null && !_formatAllRunning;
+    final formatAllAvailable = widget.flush != null && !_formatAllRunning;
 
     return FrameSafeTextEditingValueBuilder(
       controller: widget.controller,

@@ -123,6 +123,7 @@ void main() {
                                   entries.single,
                                 );
                                 return ForeshadowingPositionLinks(
+                                  work: localWorkRef('work'),
                                   databasePath: 'test',
                                   value: positions!,
                                   onChanged: (next) =>

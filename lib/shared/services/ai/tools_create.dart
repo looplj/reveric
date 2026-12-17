@@ -717,9 +717,10 @@ mixin _AiToolManagerCreateMixin
         ? null
         : volumeValue;
     String? parentId;
-    int siblingOrder;
     if (requestedVolumeId != null) {
-      final volume = await _contentService.getChapterById(requestedVolumeId);
+      final volume = await _chapterQueries.getChapterById(
+        _chapterRef(requestedVolumeId),
+      );
       if (volume == null) {
         return AiToolManager._structuredWriteError(
           path: 'chapters',
@@ -737,11 +738,8 @@ mixin _AiToolManagerCreateMixin
         );
       }
       parentId = volume.id;
-      siblingOrder = await _contentService.getNextSiblingOrderInVolume(
-        volume.id,
-      );
     } else {
-      final chapters = await _contentService.getChapters();
+      final chapters = await _chapterQueries.getChapterTree(_work);
       final latestChapter = chapters
           .where((chapter) => chapter.isNumberedChapter)
           .fold<Chapter?>(
@@ -754,21 +752,10 @@ mixin _AiToolManagerCreateMixin
           );
       if (latestChapter != null) {
         parentId = latestChapter.parentId;
-        siblingOrder = parentId == null
-            ? await _contentService.getNextSiblingOrderAtRoot()
-            : await _contentService.getNextSiblingOrderInVolume(parentId);
       } else {
         final volumes = chapters.where((c) => c.isVolume).toList()
           ..sort((a, b) => a.siblingOrder.compareTo(b.siblingOrder));
-        if (volumes.isEmpty) {
-          siblingOrder = await _contentService.getNextSiblingOrderAtRoot();
-        } else {
-          final lastVolume = volumes.last;
-          parentId = lastVolume.id;
-          siblingOrder = await _contentService.getNextSiblingOrderInVolume(
-            lastVolume.id,
-          );
-        }
+        parentId = volumes.lastOrNull?.id;
       }
     }
 
@@ -776,14 +763,10 @@ mixin _AiToolManagerCreateMixin
     final content = input['content'] as String? ?? '';
     final brief = input['brief'] as String? ?? '';
 
-    final newId = await _contentService.createChapter(
-      siblingOrder: siblingOrder,
+    final newId = await _chapterCommands.createChapter(
+      _work,
       title: title,
       parentId: parentId,
-    );
-    await _contentService.updateChapterContent(
-      chapterId: newId,
-      title: title,
       outline: outline,
       content: content,
       brief: brief,
@@ -831,7 +814,8 @@ mixin _AiToolManagerCreateMixin
   ) async {
     final title = input['title'] as String;
     final outline = input['outline'] as String? ?? '';
-    final newId = await _contentService.createVolume(
+    final newId = await _chapterCommands.createVolume(
+      _work,
       title: title,
       description: outline.isEmpty ? null : outline,
     );

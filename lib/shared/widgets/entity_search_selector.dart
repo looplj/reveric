@@ -285,7 +285,7 @@ class EntitySearchSelector extends HookConsumerWidget {
       case entityTypeCharacter:
         return ref.watch(characterProfilesProvider(localWorkRef(novelId)));
       case entityTypeChapter:
-        return ref.watch(chaptersProvider(databasePath));
+        return ref.watch(chapterTreeProvider(localWorkRef(novelId)));
       case entityTypeSkill:
         return ref.watch(
           itemsProvider((work: localWorkRef(novelId), type: 'skill')),

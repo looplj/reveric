@@ -32,6 +32,8 @@ import 'screenplay_service.dart';
 import 'storyboard/service.dart';
 import '../logger/app_logger.dart';
 
+part 'chapter_save.dart';
+
 final _log = AppLogger.forModule('WorkingOverlay');
 
 List<String> _decodeCharacterAliases(String value) {
@@ -1349,10 +1351,18 @@ class WorkingOverlayService {
         }
         await _contentService.updateChapterContentPartial(
           chapterId: id,
-          title: row.field == 'title' ? value : null,
-          outline: row.field == 'outline' ? value : null,
-          content: row.field == 'content' ? value : null,
-          brief: row.field == 'brief' ? value : null,
+          title: row.field == 'title'
+              ? Optional.present(value)
+              : const Optional.absent(),
+          outline: row.field == 'outline'
+              ? Optional.present(value)
+              : const Optional.absent(),
+          content: row.field == 'content'
+              ? Optional.present(value)
+              : const Optional.absent(),
+          brief: row.field == 'brief'
+              ? Optional.present(value)
+              : const Optional.absent(),
           preserveHighlightSelection: row.source == workingChangeSourceManual,
         );
         return true;
@@ -1485,8 +1495,12 @@ class WorkingOverlayService {
         }
         await _contentService.updateChapterContentPartial(
           chapterId: id,
-          title: row.field == 'title' ? value : null,
-          outline: row.field == 'outline' ? value : null,
+          title: row.field == 'title'
+              ? Optional.present(value)
+              : const Optional.absent(),
+          outline: row.field == 'outline'
+              ? Optional.present(value)
+              : const Optional.absent(),
         );
         return true;
       case 'characters':

@@ -43,6 +43,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/chapter.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/reading_progress_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
@@ -67,12 +68,10 @@ class MobileReadingPage extends HookConsumerWidget {
     super.key,
     required this.novelId,
     required this.novelTitle,
-    required this.databasePath,
   });
 
   final String novelId;
   final String novelTitle;
-  final String databasePath;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -99,7 +98,7 @@ class MobileReadingPage extends HookConsumerWidget {
     final readingMode = ref.watch(mobileReadingModeProvider);
     final palette = ReadingPalette.of(backgroundTheme);
 
-    final chaptersAsync = ref.watch(chapterTreeProvider(databasePath));
+    final chaptersAsync = ref.watch(chapterTreeProvider(localWorkRef(novelId)));
     final readableChapters =
         chaptersAsync.value?.where((chapter) => chapter.isChapter).toList() ??
         const <Chapter>[];
@@ -254,10 +253,10 @@ class MobileReadingPage extends HookConsumerWidget {
     final currentChapterAsync = selectedChapterId == null
         ? null
         : ref.watch(
-            chapterContentByIdProvider(
-              path: databasePath,
+            chapterContentByIdProvider((
+              work: localWorkRef(novelId),
               chapterId: selectedChapterId,
-            ),
+            )),
           );
     final currentChapter = currentChapterAsync?.value;
 
@@ -281,10 +280,10 @@ class MobileReadingPage extends HookConsumerWidget {
         nextChapterId != null) {
       // 仅预取下一章的数据，不在后台构建正文页面。
       ref.watch(
-        chapterContentByIdProvider(
-          path: databasePath,
+        chapterContentByIdProvider((
+          work: localWorkRef(novelId),
           chapterId: nextChapterId,
-        ),
+        )),
       );
     }
 
@@ -452,10 +451,12 @@ class MobileReadingPage extends HookConsumerWidget {
                     },
                     child: readingMode == MobileReadingMode.vertical_scroll
                         ? ReadingContinuousChapterStream(
-                            key: ValueKey(
-                              'continuous-${continuousAnchorChapterId.value ?? selectedChapterId}',
-                            ),
-                            databasePath: databasePath,
+                            key: ValueKey((
+                              localWorkRef(novelId),
+                              continuousAnchorChapterId.value ??
+                                  selectedChapterId,
+                            )),
+                            work: localWorkRef(novelId),
                             chapters: readableChapters,
                             initialChapterIndex: continuousAnchorIndex,
                             palette: palette,

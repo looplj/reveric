@@ -67,7 +67,7 @@ void main() {
     var treeReads = 0;
     final container = ProviderContainer.test(
       overrides: [
-        chapterTreeProvider('labels').overrideWith((ref) {
+        chapterTreeProvider(localWorkRef('work')).overrideWith((ref) {
           treeReads++;
           return Stream.value(<Chapter>[]);
         }),
@@ -95,7 +95,9 @@ void main() {
       addTearDown(stream.close);
       final container = ProviderContainer.test(
         overrides: [
-          chapterTreeProvider('labels').overrideWith((ref) => stream.stream),
+          chapterTreeProvider(
+            localWorkRef('work'),
+          ).overrideWith((ref) => stream.stream),
           novelContentServiceProvider(
             'labels',
           ).overrideWithValue(contentService),
@@ -404,9 +406,11 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          novelContentServiceProvider(
-            databasePath,
-          ).overrideWithValue(contentService),
+          resolvedWorkContentProvider(
+            localWorkRef('current-work'),
+          ).overrideWith(
+            (ref) async => contentService.forNovel('current-work'),
+          ),
         ],
       );
       final resourceProvider = toolResolvedResourceProvider((

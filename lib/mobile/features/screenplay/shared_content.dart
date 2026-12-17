@@ -274,7 +274,9 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
       ),
       ScreenplayWorkspaceSection.story_progress => StoryProgressPanel(
         databasePath: path,
-        chapters: ref.watch(chaptersProvider(path)).value ?? const [],
+        chapters:
+            ref.watch(chapterTreeProvider(localWorkRef(novel.id))).value ??
+            const [],
         padding: const EdgeInsets.all(RevericSpacing.x2l),
       ),
       _ => throw StateError('Unsupported shared screenplay section: $section'),

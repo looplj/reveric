@@ -9,7 +9,7 @@
 //   lib/shared/providers/maps_providers.dart
 //   lib/shared/providers/settings_providers.dart
 //   lib/shared/services/novel_content.dart
-//   lib/shared/services/chapter_save.dart
+//   lib/shared/services/chapter_commands.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/models/novel.dart
 //   lib/shared/models/character_profile.dart
@@ -41,7 +41,6 @@
 //   lib/shared/components/reveric_context_menu.dart
 //   lib/shared/models/novel_workspace.dart
 //   lib/shared/services/ai/chat_session_controller.dart
-//   lib/shared/services/chapter_format_all.dart
 //   lib/shared/widgets/confirm_dialog.dart
 //   lib/shared/widgets/format_all_progress_dialog.dart
 // 遵循的 Rules:
@@ -62,6 +61,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/logger/app_logger.dart';
+import '../../shared/models/optional.dart';
 import '../../shared/models/character_profile.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/providers/maps_providers.dart' show locationsProvider;
@@ -71,8 +72,6 @@ import '../../shared/components/reveric_checkbox.dart';
 import '../../shared/components/reveric_context_menu.dart';
 import '../../shared/models/novel_workspace.dart';
 import '../../shared/services/ai/chat_session_controller.dart';
-import '../../shared/services/chapter_format_all.dart';
-import '../../shared/services/chapter_save.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/chapter_entity_recognition.dart';
 import '../../shared/utils/chapter_text_formatter.dart';
@@ -95,6 +94,8 @@ import 'editor_settings_page.dart';
 import 'novel_chat_page.dart';
 import '../../shared/components/reveric_dialog.dart';
 import '../../shared/components/reveric_button.dart';
+
+final _log = AppLogger.forModule('MobileChapterEditor');
 
 /// 非空白字符计数，作为编辑中实时「字数」展示（持久化字数由 service 计算）。
 int _countChars(String text) =>
@@ -210,21 +211,21 @@ class _ChapterEditSession {
   /// 标题按 trim 后比较（落盘前会 trim，controller 里可能还留着尾随空格）；
   /// 正文/大纲原样落盘，直接全等比较。保存期间用户又改过的字段保持脏。
   void markPersisted({
-    required String title,
-    required String outline,
-    required String content,
+    required String? title,
+    required String? outline,
+    required String? content,
   }) {
-    _syncedTitle = title;
-    _syncedOutline = outline;
-    _syncedContent = content;
-    if (titleController.text.trim() == title) {
-      dirtyTitle = false;
+    if (title != null) {
+      _syncedTitle = title;
+      dirtyTitle = titleController.text.trim() != title;
     }
-    if (outlineController.text == outline) {
-      dirtyOutline = false;
+    if (outline != null) {
+      _syncedOutline = outline;
+      dirtyOutline = outlineController.text != outline;
     }
-    if (contentController.text == content) {
-      dirtyContent = false;
+    if (content != null) {
+      _syncedContent = content;
+      dirtyContent = contentController.text != content;
     }
   }
 
@@ -238,14 +239,14 @@ class _ChapterEditSession {
     final title = chapter.title ?? '';
     if (title != _syncedTitle) {
       _syncedTitle = title;
-      if (!dirtyTitle) {
+      if (!dirtyTitle && !isTextInputComposing(titleController)) {
         _writeControllerText(titleController, title);
         adopted.add(_ChapterEditField.title);
       }
     }
     if (chapter.outline != _syncedOutline) {
       _syncedOutline = chapter.outline;
-      if (!dirtyOutline) {
+      if (!dirtyOutline && !isTextInputComposing(outlineController)) {
         suppressOutlineListener = true;
         try {
           _writeControllerText(outlineController, chapter.outline);
@@ -257,7 +258,7 @@ class _ChapterEditSession {
     }
     if (chapter.content != _syncedContent) {
       _syncedContent = chapter.content;
-      if (!dirtyContent) {
+      if (!dirtyContent && !isTextInputComposing(contentController)) {
         _writeControllerText(contentController, chapter.content);
         adopted.add(_ChapterEditField.content);
       }
@@ -287,10 +288,9 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       editorEntityRecognitionEnabledProvider,
     );
 
-    final service = ref.watch(
-      workContentServiceProvider((path: databasePath, novelId: novel.id)),
-    );
-    final chaptersAsync = ref.watch(chapterTreeProvider(databasePath));
+    final work = localWorkRef(novel.id);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final chaptersAsync = ref.watch(chapterTreeProvider(work));
 
     // 工作区资料（角色/地点/技能/物品/生物/势力），用于正文实体提及目录与角色面板。
     final charactersAsync = ref.watch(
@@ -324,12 +324,13 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     final selectedChapterId = useState<String>(initialChapterId);
 
     final activeChapterAsync = ref.watch(
-      chapterContentByIdProvider(
-        path: databasePath,
+      chapterContentByIdProvider((
+        work: work,
         chapterId: selectedChapterId.value,
-      ),
+      )),
     );
-    final activeChapter = activeChapterAsync.asData?.value;
+    final result = activeChapterAsync.asData?.value;
+    final activeChapter = result?.id == selectedChapterId.value ? result : null;
     final chapters = chaptersAsync.asData?.value ?? const <Chapter>[];
     // 正文流（watchContentById）不含 VIEW 计算章号，章号从章节树 meta 解析。
     final activeChapterNumber = activeChapter == null
@@ -360,56 +361,46 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       String content, {
       bool rethrowOnFailure = false,
     }) {
-      final before = activeChapter;
-      final overlay = before != null && before.id == id
-          ? ref.read(
-              workOverlayServiceProvider((
-                path: databasePath,
-                novelId: novel.id,
-              )),
-            )
-          : null;
-      // 落盘的标题以 trim 后为准，历史记录与 chapters 表保持同一份值。
-      final storedTitle = title.trim();
+      // 入队时固定所属章节和脏字段，切章后不能再读取下一章的 controller。
+      final storedTitle = session.dirtyTitle ? title.trim() : null;
+      final storedOutline = session.dirtyOutline ? outline : null;
+      final storedContent = session.dirtyContent ? content : null;
+      if (storedTitle == null &&
+          storedOutline == null &&
+          storedContent == null) {
+        return Future.value(true);
+      }
 
       Future<bool> run() async {
         if (context.mounted) {
           saveState.value = (true, saveState.value.$2);
         }
         try {
-          // 与桌面 saveChapter 一致：先按字段 stage 变更并提交 manual commit，
-          // 再写 chapters 表，保证修改历史可回溯/回滚。
-          if (before != null && overlay != null) {
-            await commitChapterManualSave(
-              overlay,
-              service,
-              chapterId: id,
-              newTitle: storedTitle,
-              newOutline: outline,
-              newContent: content,
-            );
-          }
-          await service.updateChapterContent(
-            chapterId: id,
-            title: storedTitle,
-            outline: outline,
-            content: content,
-            preserveHighlightSelection: true,
+          final commands = await container.read(
+            chapterCommandsProvider(work).future,
           );
-          if (session.loadedChapterId == id) {
+          await commands.saveChapterChanges(
+            (work: work, chapterId: id),
+            title: Optional.ofNullable(storedTitle),
+            outline: Optional.ofNullable(storedOutline),
+            content: Optional.ofNullable(storedContent),
+          );
+          if (context.mounted && session.loadedChapterId == id) {
             session.markPersisted(
               title: storedTitle,
-              outline: outline,
-              content: content,
+              outline: storedOutline,
+              content: storedContent,
             );
-          }
-          if (context.mounted) {
             saveState.value = (false, DateTime.now());
           }
           return true;
         } catch (error, stackTrace) {
-          // service 已记录 [DB] 日志；UI 仅回到非保存中状态，不透出底层异常。
-          if (context.mounted) {
+          _log.error(
+            '[DB] table=chapters operation=UPDATE id=$id',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          if (context.mounted && session.loadedChapterId == id) {
             saveState.value = (false, saveState.value.$2);
           }
           if (rethrowOnFailure) {
@@ -435,6 +426,26 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       session.markEdited(field);
       session.autoSaveTimer?.cancel();
       session.autoSaveTimer = Timer(const Duration(milliseconds: 800), () {
+        if (session.loadedChapterId != id) {
+          return;
+        }
+        // 上屏后文本本身可能没变化，onChanged 不一定再触发。
+        for (final controller in [
+          titleController,
+          outlineController,
+          bodyController,
+        ]) {
+          if (isTextInputComposing(controller)) {
+            runAfterComposing(controller, () {
+              if (context.mounted &&
+                  session.loadedChapterId == id &&
+                  session.dirty) {
+                scheduleSave(field);
+              }
+            });
+            return;
+          }
+        }
         persist(
           id,
           outlineController.text,
@@ -458,32 +469,23 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       return () => outlineController.removeListener(outlineListener);
     }, const []);
 
-    // 退出页面时若仍有未落盘的改动，立即冲刷一次（直接走 service，不再 setState）。
-    // 底层内容库 provider 为 keepAlive，即便本页 service provider 释放也能写入。
+    // 退出冲刷也走同一串行队列，保留历史与部分更新语义。
     useEffect(
       () => () {
         session.autoSaveTimer?.cancel();
         final id = session.loadedChapterId;
-        if (!session.dirty || id == null) {
-          return;
-        }
-        // controller 先于本 effect dispose，文本必须在此同步取出再挂到队列上。
-        final title = titleController.text.trim();
-        final outline = outlineController.text;
-        final content = bodyController.text;
-        unawaited(
-          session.saveQueue.then(
-            (_) => service.updateChapterContent(
-              chapterId: id,
-              title: title,
-              outline: outline,
-              content: content,
-              preserveHighlightSelection: true,
+        if (session.dirty && id != null) {
+          unawaited(
+            persist(
+              id,
+              outlineController.text,
+              titleController.text,
+              bodyController.text,
             ),
-          ),
-        );
+          );
+        }
       },
-      const [],
+      [work, session],
     );
 
     // 切章时整章灌入；同一章节被 AI 等外部写入更新时，按字段回灌「相对基线真正
@@ -510,10 +512,6 @@ class MobileChapterEditorPage extends HookConsumerWidget {
         saveState.value = (false, ch.updatedAt);
         return null;
       }
-      // IME 组词期间回灌会误触发上屏，等下一次回流再处理。
-      if (session.composing) {
-        return null;
-      }
       final adopted = session.adoptExternalChanges(ch);
       if (adopted.isEmpty) {
         return null;
@@ -526,8 +524,14 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     }, [activeChapter]);
 
     Future<bool> flushPendingEdit() async {
+      if (session.composing) {
+        return false;
+      }
       session.autoSaveTimer?.cancel();
       await session.saveQueue;
+      if (!context.mounted || session.composing) {
+        return false;
+      }
       final id = session.loadedChapterId;
       if (!session.dirty || id == null) {
         return true;
@@ -540,18 +544,20 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       );
     }
 
+    Future<bool> flushBeforeAction() async {
+      final saved = await flushPendingEdit();
+      if (!saved && context.mounted && !session.composing) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+        );
+      }
+      return saved && context.mounted && !session.dirty;
+    }
+
     Future<void> openAssistant() async {
       // 先把未落盘的改动冲刷掉，AI 才能读到最新正文；落盘失败必须明确告知，
       // 否则用户点了没反应，且 AI 会基于旧内容改写。
-      if (!await flushPendingEdit()) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
-          );
-        }
-        return;
-      }
-      if (!context.mounted) {
+      if (!await flushBeforeAction() || !context.mounted) {
         return;
       }
       // AI 经 working overlay 写 chapters 表后，本页的 chapter 流会回流，
@@ -586,13 +592,19 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                 context,
                 chapters: chapters,
                 selectedChapterId: selectedChapterId.value,
-                onSelect: (id) => selectedChapterId.value = id,
+                onSelect: (id) async {
+                  if (await flushBeforeAction()) {
+                    selectedChapterId.value = id;
+                  }
+                },
                 onCreateChapter: () async {
-                  final order = await service.getNextSiblingOrderAtRoot();
-                  final id = await service.createChapter(
-                    siblingOrder: order,
-                    title: '',
+                  if (!await flushBeforeAction()) {
+                    return;
+                  }
+                  final commands = await container.read(
+                    chapterCommandsProvider(work).future,
                   );
+                  final id = await commands.createChapter(work, title: '');
                   if (context.mounted) {
                     selectedChapterId.value = id;
                   }
@@ -651,18 +663,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                       },
                     );
                   },
-                  flushSave: () async {
-                    session.autoSaveTimer?.cancel();
-                    final id = session.loadedChapterId;
-                    if (id != null) {
-                      await persist(
-                        id,
-                        outlineController.text,
-                        titleController.text,
-                        bodyController.text,
-                      );
-                    }
-                  },
+                  flushSave: flushBeforeAction,
                 );
               },
             ),
@@ -766,7 +767,7 @@ Future<void> _showChapterMoreMenu({
   required String content,
   required VoidCallback onCopy,
   required VoidCallback onReplace,
-  required Future<void> Function() flushSave,
+  required Future<bool> Function() flushSave,
 }) async {
   final colors = RevericTheme.colorsOf(context);
   final isPublished = chapter.stat == chapterStatPublished;
@@ -804,7 +805,6 @@ Future<void> _showChapterMoreMenu({
         context,
         novel: novel,
         ref: ref,
-        databasePath: databasePath,
         flushSave: flushSave,
       ),
     ),
@@ -841,18 +841,15 @@ Future<void> _showChapterMoreMenu({
         iconColor: colors.textMuted,
         label: context.t(LocaleKeys.chapterUnpublish),
         onTap: () async {
-          await flushSave();
-          if (!context.mounted) {
+          if (!await flushSave() || !context.mounted) {
             return;
           }
-          await ref
-              .read(
-                workContentServiceProvider((
-                  path: databasePath,
-                  novelId: novel.id,
-                )),
-              )
-              .updateChapterStat(chapterId: chapter.id, stat: chapterStatDraft);
+          final work = localWorkRef(novel.id);
+          final commands = await ref.read(chapterCommandsProvider(work).future);
+          await commands.updateChapterStat((
+            work: work,
+            chapterId: chapter.id,
+          ), stat: chapterStatDraft);
         },
       ),
   ];
@@ -870,22 +867,19 @@ Future<void> _formatAllChapters(
   BuildContext context, {
   required WidgetRef ref,
   required Novel novel,
-  required String databasePath,
-  required Future<void> Function() flushSave,
+  required Future<bool> Function() flushSave,
 }) async {
-  await flushSave();
-  if (!context.mounted) {
+  if (!await flushSave() || !context.mounted) {
     return;
   }
-  final service = ref.read(
-    workContentServiceProvider((path: databasePath, novelId: novel.id)),
-  );
+  final work = localWorkRef(novel.id);
   final indentCount = ref.read(editorFormatIndentCountProvider);
   final blankLine =
       ref.read(editorFormatParagraphSpacingProvider) ==
       EditorParagraphSpacing.one_blank_line;
   final allowSpaces = ref.read(editorFormatAllowSpacesProvider);
-  final chapterIds = await service.getChapterIdsWithContent();
+  final queries = await ref.read(chapterQueriesProvider(work).future);
+  final chapterIds = await queries.getChapterIdsWithContent(work);
   if (!context.mounted) {
     return;
   }
@@ -904,10 +898,14 @@ Future<void> _formatAllChapters(
   if (!confirmed || !context.mounted) {
     return;
   }
+  final commands = await ref.read(chapterCommandsProvider(work).future);
+  if (!context.mounted) {
+    return;
+  }
   final (count, error) = await showFormatAllProgressDialog(
     context,
-    run: (onProgress) => formatAllChapterContents(
-      contentService: service,
+    run: (onProgress) => commands.formatAllChapterContents(
+      work,
       chapterIds: chapterIds,
       indentCount: indentCount,
       blankLineBetweenParagraphs: blankLine,
@@ -943,7 +941,7 @@ void _confirmPublishChapter(
   required Chapter chapter,
   required List<Chapter> chapters,
   required String content,
-  required Future<void> Function() flushSave,
+  required Future<bool> Function() flushSave,
 }) {
   final colors = RevericTheme.colorsOf(context);
   final typo = RevericTheme.typographyOf(context);
@@ -1037,16 +1035,18 @@ Future<void> _publishChapter(
   required Chapter chapter,
   required List<Chapter> chapters,
   required bool useChronicler,
-  required Future<void> Function() flushSave,
+  required Future<bool> Function() flushSave,
 }) async {
-  await flushSave();
-  if (!context.mounted) {
+  if (!await flushSave() || !context.mounted) {
     return;
   }
 
-  await ref
-      .read(workContentServiceProvider((path: databasePath, novelId: novel.id)))
-      .updateChapterStat(chapterId: chapter.id, stat: chapterStatPublished);
+  final work = localWorkRef(novel.id);
+  final commands = await ref.read(chapterCommandsProvider(work).future);
+  await commands.updateChapterStat((
+    work: work,
+    chapterId: chapter.id,
+  ), stat: chapterStatPublished);
 
   if (!useChronicler || !context.mounted) {
     return;

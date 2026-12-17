@@ -26,12 +26,14 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/widgets/foreshadowing/position_links.dart';
 import '../../../shared/models/foreshadowing.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/md/reveric_markdown_editor.dart';
 
 class ForeshadowingEditor extends HookConsumerWidget {
   const ForeshadowingEditor({
     super.key,
+    required this.work,
     required this.selectedItemId,
     this.isCreating = false,
     required this.foreshadowings,
@@ -54,6 +56,7 @@ class ForeshadowingEditor extends HookConsumerWidget {
     this.onNavigateToPosition,
   });
 
+  final WorkRef work;
   final String? selectedItemId;
   final bool isCreating;
   final List<Foreshadowing> foreshadowings;
@@ -87,6 +90,7 @@ class ForeshadowingEditor extends HookConsumerWidget {
     }
 
     Widget positionField(String position) => ForeshadowingPositionLinks(
+      work: work,
       databasePath: databasePath!,
       value: positions,
       onChanged: onPositionsChanged,

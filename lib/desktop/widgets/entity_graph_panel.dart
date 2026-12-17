@@ -115,7 +115,7 @@ class EntityGraphPanel extends HookConsumerWidget {
             .value ??
         const [];
     final chapters =
-        ref.watch(chaptersProvider(databasePath)).value ?? const [];
+        ref.watch(chapterTreeProvider(localWorkRef(novelId))).value ?? const [];
     final chapterMap = {for (final chapter in chapters) chapter.id: chapter};
 
     final showLabels = useState(true);

@@ -339,7 +339,7 @@ final class EntityGraphNodeDetailProvider
 }
 
 String _$entityGraphNodeDetailHash() =>
-    r'8a2648385da2329d5f1ab97cd757287ef017a5a0';
+    r'2ee3c140c7aa17e78a919432636090b42ada3bbb';
 
 final class EntityGraphNodeDetailFamily extends $Family
     with

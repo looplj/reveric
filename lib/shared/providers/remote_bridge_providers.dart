@@ -601,9 +601,9 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
       if (path == null || path.isEmpty) {
         return {'ok': false, 'error': 'novel content database is unavailable'};
       }
-      final chapters = await ref
-          .read(novelContentServiceProvider(path))
-          .getChapters();
+      final work = localWorkRef(novelId);
+      final queries = await ref.read(chapterQueriesProvider(work).future);
+      final chapters = await queries.getChapterTree(work);
       return {
         'ok': true,
         'novel_id': novel.id,

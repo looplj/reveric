@@ -209,7 +209,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
     // 剧本作品没有章节，「本作首次出场」整行隐藏，也不必订阅章节列表。
     final chaptersAsync = isScreenplay
         ? null
-        : ref.watch(chaptersProvider(databasePath));
+        : ref.watch(chapterTreeProvider(work));
     final chapters = chaptersAsync?.asData?.value ?? const <Chapter>[];
 
     // 仅保存相对编辑器基线发生变化的字段，不回写其他入口更新的内容。

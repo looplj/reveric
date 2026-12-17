@@ -281,7 +281,9 @@ final toolResolvedResourceProvider =
           return fallback();
         }
         return ref.watch(
-          chapterTreeProvider(params.databasePath).selectAsync((nodes) {
+          chapterTreeProvider(localWorkRef(params.novelId)).selectAsync((
+            nodes,
+          ) {
             if (parsed.collection == 'chapters') {
               if (idOrName != null) {
                 final chapter = _findNodeById(nodes, idOrName);
@@ -861,7 +863,12 @@ Future<String?> resolveEntityDisplayName(
         )).future,
       ))?.name;
     case entityTypeChapter:
-      final chapter = await service.getChapterById(trimmedId);
+      final chapter = await ref.watch(
+        chapterByIdProvider((
+          work: localWorkRef(novelId),
+          chapterId: trimmedId,
+        )).future,
+      );
       if (chapter == null || !chapter.isChapter) {
         return null;
       }

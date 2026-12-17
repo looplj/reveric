@@ -257,8 +257,8 @@ mixin _AiToolManagerRemoveMixin
       switch (parsed.collection) {
         case 'chapters':
         case 'volumes':
-          final chapter = await _contentService.getChapterById(
-            resourceId,
+          final chapter = await _chapterQueries.getChapterById(
+            _chapterRef(resourceId),
             types: parsed.collection == 'volumes'
                 ? const {nodeTypeVolume}
                 : const {nodeTypeChapter, nodeTypeExtra},
@@ -271,7 +271,7 @@ mixin _AiToolManagerRemoveMixin
               force: force,
             );
           }
-          await _contentService.deleteChapter(resourceId);
+          await _chapterCommands.deleteChapter(_chapterRef(resourceId));
         case 'characters':
           final character = await _characterQueries.getProfile(resourceId);
           if (character == null) {

@@ -310,6 +310,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                                 ),
                               ),
                               ForeshadowingPositionLinks(
+                                work: localWorkRef(novelId),
                                 databasePath: databasePath,
                                 mobile: true,
                                 value: positions.value,
@@ -326,6 +327,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                                 onNavigate: openPosition,
                               ),
                               ForeshadowingPositionLinks(
+                                work: localWorkRef(novelId),
                                 databasePath: databasePath,
                                 mobile: true,
                                 value: positions.value,

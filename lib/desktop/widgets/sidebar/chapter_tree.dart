@@ -531,11 +531,12 @@ extension _LeftSidebarChapterTree on _LeftSidebarState {
   }
 
   Future<void> _moveToPosition(String nodeId, int newPosition) async {
-    if (widget.databasePath == null) {
-      return;
-    }
-    final service = ref.read(novelContentServiceProvider(widget.databasePath!));
-    await service.moveSiblingToPosition(nodeId, newPosition);
+    final work = localWorkRef(widget.currentNovelId);
+    final commands = await ref.read(chapterCommandsProvider(work).future);
+    await commands.moveSiblingToPosition((
+      work: work,
+      chapterId: nodeId,
+    ), newPosition);
   }
 
   void _confirmPublishChapter(BuildContext context, Chapter chapter) {

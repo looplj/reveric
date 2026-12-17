@@ -277,7 +277,11 @@ class ChapterDao {
 
   /// 单章正文处理不加载大纲、批注等无关字段。
   Future<String?> getBodyById(String id) async {
-    final row = await _getActiveChapterRow(id, 'content');
+    final row = await _getActiveChapterRow(id, 'type, content');
+    final type = row?.read<String>('type');
+    if (type != nodeTypeChapter && type != nodeTypeExtra) {
+      return null;
+    }
     return row?.read<String>('content');
   }
 
@@ -628,8 +632,8 @@ class ChapterDao {
     final result = await _db
         .customSelect(
           parentId != null
-              ? '$_viewQuery AND parent_id = ? ORDER BY sibling_order ASC'
-              : '$_viewQuery AND parent_id IS NULL ORDER BY sibling_order ASC',
+              ? '$_treeQuery AND parent_id = ? ORDER BY sibling_order ASC'
+              : '$_treeQuery AND parent_id IS NULL ORDER BY sibling_order ASC',
           variables: parentId != null ? [Variable.withString(parentId)] : [],
         )
         .get();

@@ -198,10 +198,11 @@ Future<void> _openEvidence(
     );
     return;
   }
-  final db = ref.read(novelContentDatabaseProvider(path));
   Widget? page;
   if (kind == 'chapter') {
-    if (await db.chapterDao.getById(id) != null) {
+    final work = localWorkRef(novelId);
+    final queries = await ref.read(chapterQueriesProvider(work).future);
+    if (await queries.getChapterById((work: work, chapterId: id)) != null) {
       page = MobileChapterEditorPage(
         novel: novel,
         databasePath: path,
@@ -209,6 +210,7 @@ Future<void> _openEvidence(
       );
     }
   } else {
+    final db = ref.read(novelContentDatabaseProvider(path));
     final row = await db.screenplayDao.getScene(id);
     if (row != null) {
       final scene = (await db.screenplayDao.watchScenes(row.episodeId).first)

@@ -4,6 +4,13 @@
 //   lib/desktop/pages/novel_editor_content_selection.dart
 part of 'novel_editor.dart';
 
+typedef _ChapterSnapshot = ({
+  ChapterRef target,
+  String title,
+  String outline,
+  String content,
+});
+
 @visibleForTesting
 bool shouldApplyChapterContentStreamValue({
   required String incomingContent,

@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/utils/chapter_highlight_anchor.dart';
 
@@ -109,7 +110,7 @@ void main() {
         for (final body in [prefixed, edited]) {
           await service.updateChapterContentPartial(
             chapterId: chapter.id,
-            content: body,
+            content: Optional.present(body),
             preserveHighlightSelection: true,
           );
         }
@@ -167,7 +168,7 @@ void main() {
     const body = '甲乙丙丁戊己庚辛壬';
     await service.updateChapterContentPartial(
       chapterId: chapterId,
-      content: body,
+      content: Optional.present(body),
     );
 
     Future<void> write(int start, int end, {bool clear = false}) =>
@@ -242,7 +243,7 @@ void main() {
       const block = '$prefix对白$suffix';
       await service.updateChapterContentPartial(
         chapterId: chapterId,
-        content: block,
+        content: Optional.present(block),
       );
       await service.writeChapterHighlight(
         chapterId: chapterId,
@@ -252,7 +253,7 @@ void main() {
       const rewritten = '$block\n$block';
       await service.updateChapterContentPartial(
         chapterId: chapterId,
-        content: rewritten,
+        content: Optional.present(rewritten),
       );
       final mark =
           (await service.watchChapterHighlights(chapterId).first).single;

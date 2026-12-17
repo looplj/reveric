@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -50,15 +51,15 @@ void main() {
       _wrap(
         ProviderScope(
           overrides: [
-            chapterContentByIdProvider(
-              path: 'reading_loading_test_db',
+            chapterContentByIdProvider((
+              work: localWorkRef('reading_test_novel'),
               chapterId: chapter.id,
-            ).overrideWith((ref) => chapterController.stream),
+            )).overrideWith((ref) => chapterController.stream),
           ],
           child: SizedBox(
             height: 500,
             child: ReadingContinuousChapterStream(
-              databasePath: 'reading_loading_test_db',
+              work: localWorkRef('reading_test_novel'),
               chapters: [chapter],
               initialChapterIndex: 0,
               palette: ReadingPalette.of(ReadingBackgroundTheme.white),

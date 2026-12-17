@@ -678,7 +678,7 @@ mixin _AiToolManagerReadMixin
     final id = parsed.id;
     final field = parsed.field;
     if (id == null) {
-      final nodes = await _contentService.getChapters();
+      final nodes = await _chapterQueries.getChapterTree(_work);
       final chapters = nodes.where((c) => c.isChapter).toList()
         ..sort((a, b) => (b.chapterNum ?? 0).compareTo(a.chapterNum ?? 0));
 
@@ -703,7 +703,7 @@ mixin _AiToolManagerReadMixin
       };
     }
 
-    final chapter = await _contentService.getChapterById(id);
+    final chapter = await _chapterQueries.getChapterById(_chapterRef(id));
     if (chapter == null || !chapter.isChapter) {
       return AiToolManager._structuredWriteError(
         path: 'chapters/$id',
@@ -751,7 +751,7 @@ mixin _AiToolManagerReadMixin
     final id = parsed.id;
     final field = parsed.field;
     if (id == null) {
-      final nodes = await _contentService.getChapters();
+      final nodes = await _chapterQueries.getChapterTree(_work);
       final volumes = nodes.where((c) => c.isVolume).toList();
       return {
         'type': 'listing',
@@ -767,7 +767,7 @@ mixin _AiToolManagerReadMixin
       };
     }
 
-    final volume = await _contentService.getChapterById(id);
+    final volume = await _chapterQueries.getChapterById(_chapterRef(id));
     if (volume == null || !volume.isVolume) {
       return AiToolManager._structuredWriteError(
         path: 'volumes/$id',

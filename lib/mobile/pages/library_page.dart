@@ -100,11 +100,8 @@ void _openReader(BuildContext context, Novel novel) {
   }
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => MobileReadingPage(
-        novelId: novel.id,
-        novelTitle: novel.title,
-        databasePath: novel.contentDatabasePath!,
-      ),
+      builder: (_) =>
+          MobileReadingPage(novelId: novel.id, novelTitle: novel.title),
     ),
   );
 }

@@ -32,6 +32,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/chapter.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/reading_progress_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
@@ -104,7 +105,7 @@ class DesktopReadingPage extends HookConsumerWidget {
     final palette = ReadingPalette.of(backgroundTheme);
 
     // 章节树
-    final chaptersAsync = ref.watch(chapterTreeProvider(databasePath));
+    final chaptersAsync = ref.watch(chapterTreeProvider(localWorkRef(novelId)));
     final readableChapters =
         chaptersAsync.value?.where((chapter) => chapter.isChapter).toList() ??
         const <Chapter>[];
@@ -226,10 +227,10 @@ class DesktopReadingPage extends HookConsumerWidget {
     final currentChapterAsync = selectedChapterId == null
         ? null
         : ref.watch(
-            chapterContentByIdProvider(
-              path: databasePath,
+            chapterContentByIdProvider((
+              work: localWorkRef(novelId),
               chapterId: selectedChapterId,
-            ),
+            )),
           );
     final currentChapter = currentChapterAsync?.value;
     final narrationChapter =
@@ -251,10 +252,10 @@ class DesktopReadingPage extends HookConsumerWidget {
     if (readingMode == DesktopReadingMode.chapter && nextChapterId != null) {
       // 仅预取下一章的数据，不在当前页面构建隐藏正文，避免连续阅读卡顿。
       ref.watch(
-        chapterContentByIdProvider(
-          path: databasePath,
+        chapterContentByIdProvider((
+          work: localWorkRef(novelId),
           chapterId: nextChapterId,
-        ),
+        )),
       );
     }
 
@@ -431,10 +432,12 @@ class DesktopReadingPage extends HookConsumerWidget {
                         child:
                             readingMode == DesktopReadingMode.continuous_scroll
                             ? ReadingContinuousChapterStream(
-                                key: ValueKey(
-                                  'continuous-${continuousAnchorChapterId.value ?? selectedChapterId}',
-                                ),
-                                databasePath: databasePath,
+                                key: ValueKey((
+                                  localWorkRef(novelId),
+                                  continuousAnchorChapterId.value ??
+                                      selectedChapterId,
+                                )),
+                                work: localWorkRef(novelId),
                                 chapters: readableChapters,
                                 initialChapterIndex: continuousAnchorIndex,
                                 palette: palette,

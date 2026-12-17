@@ -21,6 +21,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/reading/reading_page.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,19 +94,18 @@ void main() {
           ProviderScope(
             overrides: [
               chapterTreeProvider(
-                'reading_test_db',
+                localWorkRef('reading_test_novel'),
               ).overrideWith((ref) => Stream.value([_chapter(content: '')])),
-              chapterContentByIdProvider(
-                path: 'reading_test_db',
+              chapterContentByIdProvider((
+                work: localWorkRef('reading_test_novel'),
                 chapterId: 'chapter_test',
-              ).overrideWith(
+              )).overrideWith(
                 (ref) => Stream.value(_chapter(content: 'Reader content')),
               ),
             ],
             child: const MobileReadingPage(
               novelId: 'reading_test_novel',
               novelTitle: 'A long work title',
-              databasePath: 'reading_test_db',
             ),
           ),
         ),

@@ -268,7 +268,7 @@ mixin _AiToolManagerEditMixin
   ) async {
     final id = parsed.id!;
     final field = parsed.field!;
-    final chapter = await _contentService.getChapterById(id);
+    final chapter = await _chapterQueries.getChapterById(_chapterRef(id));
     if (chapter == null) {
       return AiToolManager._structuredWriteError(
         path: 'chapters/$id',
@@ -314,17 +314,21 @@ mixin _AiToolManagerEditMixin
       return AiToolManager._replaceTextErrorResult(updated);
     }
     final nextValue = updated.value ?? '';
-    await _stageTextChange(
-      resourcePath: 'chapters/$id/$field',
-      resourceType: 'chapters',
-      resourceId: id,
-      field: field,
-      oldText: current,
-      newText: nextValue,
-      source: workingChangeSourceAi,
-      toolName: 'Edit',
-      summary: 'AI edited chapter $field',
+    Optional<String> edit(String name) => field == name
+        ? Optional.present(updated.value!)
+        : const Optional.absent();
+    final changes = await _chapterCommands.saveChapterChanges(
+      _chapterRef(id),
+      title: edit('title'),
+      outline: edit('outline'),
+      content: edit('content'),
+      brief: edit('brief'),
+      agent: _entryEditSource('Edit'),
+      expectedText: current,
     );
+    for (final change in changes) {
+      _reportWorkingChange(change);
+    }
     return {
       'path': 'chapters/$id/$field',
       'edited': updated.changed,
@@ -463,7 +467,7 @@ mixin _AiToolManagerEditMixin
   ) async {
     final id = parsed.id!;
     final field = parsed.field!;
-    final volume = await _contentService.getChapterById(id);
+    final volume = await _chapterQueries.getChapterById(_chapterRef(id));
     if (volume == null || !volume.isVolume) {
       return AiToolManager._structuredWriteError(
         path: 'volumes/$id',
@@ -490,17 +494,19 @@ mixin _AiToolManagerEditMixin
     if (updated.error != null) {
       return AiToolManager._replaceTextErrorResult(updated);
     }
-    await _stageTextChange(
-      resourcePath: 'volumes/$id/$field',
-      resourceType: 'volumes',
-      resourceId: id,
-      field: field,
-      oldText: current,
-      newText: updated.value!,
-      source: workingChangeSourceAi,
-      toolName: 'Edit',
-      summary: 'AI edited volume $field',
+    Optional<String> edit(String name) => field == name
+        ? Optional.present(updated.value!)
+        : const Optional.absent();
+    final changes = await _chapterCommands.saveChapterChanges(
+      _chapterRef(id),
+      title: edit('title'),
+      outline: edit('outline'),
+      agent: _entryEditSource('Edit'),
+      expectedText: current,
     );
+    for (final change in changes) {
+      _reportWorkingChange(change);
+    }
     return {
       'path': 'volumes/$id/$field',
       'edited': updated.changed,

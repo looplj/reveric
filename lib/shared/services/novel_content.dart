@@ -16,7 +16,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../database/novel_content_database.dart';
-import '../database/novel_content_daos/chapter_dao.dart';
 import '../models/chapter_comment.dart';
 import '../models/character_patch.dart';
 import '../models/content_status.dart';
@@ -224,10 +223,6 @@ class NovelContentService {
     };
   }
 
-  Stream<List<Chapter>> watchChapters() => _database.chapterDao.watchAll();
-
-  Stream<List<Chapter>> watchChapterTree() => _database.chapterDao.watchTree();
-
   Future<List<Chapter>> getChapters() => _database.chapterDao.getAll();
 
   Future<List<String>> getChapterIdsWithContent() =>
@@ -237,33 +232,8 @@ class NovelContentService {
   Future<String?> getChapterBodyById(String chapterId) =>
       _database.chapterDao.getBodyById(chapterId);
 
-  Future<ChapterListStats> getChapterListStats() =>
-      _database.chapterDao.getListStats();
-
-  Stream<Chapter?> watchChapterById(String chapterId) {
-    return _database.chapterDao.watchById(chapterId);
-  }
-
-  /// 编辑器正文加载专用：只订阅原表正文列，避开 `chapters` VIEW 的窗口函数
-  /// 开销（详见 [ChapterDao.watchContentById]）。章号由章节树提供。
-  Stream<Chapter?> watchChapterContentById(String chapterId) {
-    return _database.chapterDao.watchContentById(chapterId);
-  }
-
-  Stream<Chapter?> watchLastWrittenChapter() {
-    return _database.chapterDao.watchLastWritten();
-  }
-
-  Stream<Chapter?> watchLastEditedChapter() {
-    return _database.chapterDao.watchLastEdited();
-  }
-
   Future<Chapter?> getChapterById(String chapterId, {Set<String>? types}) {
     return _database.chapterDao.getById(chapterId, types: types);
-  }
-
-  Future<Chapter?> getPreviousChapter(String chapterId) {
-    return _database.chapterDao.getPrevious(chapterId);
   }
 
   Future<List<Item>> getItemsByType(String type) {
@@ -512,20 +482,94 @@ class NovelContentService {
     return _database.foreshadowingDao.getById(entryId);
   }
 
+  Future<T> _chapterTransaction<T>(
+    String operation,
+    Future<T> Function() action,
+  ) async {
+    try {
+      return await _database.transaction(action);
+    } catch (error, stackTrace) {
+      _log.error(
+        '[DB] table=chapter_nodes operation=$operation work=$novelId error=$error',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  /// 在变更所在的事务内校验归卷目标和节点类型，也排除已软删除的记录。
+  Future<void> _requireChapterNode(String id, {bool volume = false}) async {
+    final table = _database.chapters;
+    final query = _database.selectOnly(table)
+      ..addColumns([table.type])
+      ..where(table.id.equals(id) & table.deletedAt.equals(notDeletedSentinel));
+    final type = (await query.getSingleOrNull())?.read(table.type);
+    if (volume
+        ? type != nodeTypeVolume
+        : type != nodeTypeChapter && type != nodeTypeExtra) {
+      throw StateError(
+        volume ? 'chapter.volume_unavailable' : 'chapter.unavailable',
+      );
+    }
+  }
+
   Future<String> createChapter({
-    required int siblingOrder,
+    int? siblingOrder,
     required String title,
     String type = nodeTypeChapter,
     String? parentId,
+    String outline = '',
+    String content = '',
+    String brief = '',
   }) async {
+    if (type != nodeTypeChapter && type != nodeTypeExtra) {
+      throw ArgumentError.value(type, 'type', 'Unsupported chapter type.');
+    }
+    final id = await _insertChapterNode(
+      type: type,
+      title: title,
+      parentId: parentId,
+      siblingOrder: siblingOrder,
+      outline: outline,
+      content: content,
+      brief: brief,
+    );
+    await _syncNovelWordCount();
+    return id;
+  }
+
+  Future<String> createVolume({required String title, String? description}) =>
+      _insertChapterNode(
+        type: nodeTypeVolume,
+        title: title,
+        outline: description ?? '',
+      );
+
+  Future<String> _insertChapterNode({
+    required String type,
+    required String title,
+    required String outline,
+    int? siblingOrder,
+    String? parentId,
+    String content = '',
+    String brief = '',
+  }) => _chapterTransaction('INSERT type=$type parent=$parentId', () async {
+    if (parentId != null) {
+      await _requireChapterNode(parentId, volume: true);
+    }
+    final order =
+        siblingOrder ??
+        (parentId == null
+            ? await _database.chapterDao.nextSiblingOrderAtRoot()
+            : await _database.chapterDao.nextSiblingOrderInVolume(parentId));
     final now = DateTime.now();
-    final idType = switch (type) {
-      nodeTypeChapter => ShortEntityIdType.chapter,
-      nodeTypeExtra => ShortEntityIdType.extra,
-      _ => throw ArgumentError.value(type, 'type', 'Unsupported chapter type.'),
-    };
-    final id = await insertWithShortEntityId(
-      type: idType,
+    return insertWithShortEntityId(
+      type: switch (type) {
+        nodeTypeVolume => ShortEntityIdType.volume,
+        nodeTypeExtra => ShortEntityIdType.extra,
+        _ => ShortEntityIdType.chapter,
+      },
       tableName: 'chapter_nodes',
       idExists: (candidate) => _idExists('chapter_nodes', candidate),
       buildId: _buildEntityId,
@@ -534,57 +578,31 @@ class NovelContentService {
           id: candidate,
           type: type,
           parentId: Value(parentId),
-          siblingOrder: siblingOrder,
+          siblingOrder: order,
           title: Value(title),
-          outline: const Value(''),
-          content: const Value(''),
-          wordCount: const Value(0),
+          outline: Value(outline),
+          content: Value(content),
+          brief: Value(brief),
+          wordCount: Value(_countWords(content)),
           createdAt: Value(now),
           updatedAt: Value(now),
         ),
       ),
     );
-    await _syncNovelWordCount();
-    return id;
-  }
+  });
 
-  Future<String> createVolume({
-    required String title,
-    String? description,
-  }) async {
-    final now = DateTime.now();
-    final siblingOrder = await _database.chapterDao.nextSiblingOrderAtRoot();
-    return insertWithShortEntityId(
-      type: ShortEntityIdType.volume,
-      tableName: 'chapter_nodes',
-      idExists: (candidate) => _idExists('chapter_nodes', candidate),
-      buildId: _buildEntityId,
-      insert: (candidate) => _database.chapterDao.insert(
-        ChaptersCompanion.insert(
-          id: candidate,
-          type: nodeTypeVolume,
-          parentId: const Value(null),
-          siblingOrder: siblingOrder,
-          title: Value(title),
-          outline: Value(description ?? ''),
-          content: const Value(''),
-          wordCount: const Value(0),
-          createdAt: Value(now),
-          updatedAt: Value(now),
-        ),
-      ),
-    );
-  }
-
-  /// 重命名卷（仅更新 title，不动 content/wordCount）。
-  /// 列表由 watchChapterTree stream 自动刷新。
-  Future<void> renameVolume(String volumeId, String title) {
-    return (_database.update(
-      _database.chapters,
-    )..where((table) => table.id.equals(volumeId))).write(
-      ChaptersCompanion(title: Value(title), updatedAt: Value(DateTime.now())),
-    );
-  }
+  Future<void> renameVolume(String volumeId, String title) =>
+      _chapterTransaction('UPDATE volume id=$volumeId', () async {
+        await _requireChapterNode(volumeId, volume: true);
+        await (_database.update(
+          _database.chapters,
+        )..where((table) => table.id.equals(volumeId))).write(
+          ChaptersCompanion(
+            title: Value(title),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      });
 
   Future<void> replaceChaptersForImport(List<ImportedChapterNode> chapters) {
     return _database.transaction(() async {
@@ -673,24 +691,31 @@ class NovelContentService {
     });
   }
 
-  Future<void> moveToVolume(String chapterId, String volumeId) {
-    return _database.chapterDao.moveToVolume(chapterId, volumeId);
-  }
+  Future<void> moveToVolume(String chapterId, String volumeId) =>
+      _chapterTransaction(
+        'UPDATE move id=$chapterId parent=$volumeId',
+        () async {
+          await _requireChapterNode(chapterId);
+          await _requireChapterNode(volumeId, volume: true);
+          await _database.chapterDao.moveToVolume(chapterId, volumeId);
+        },
+      );
 
-  Future<void> moveOutOfVolume(String chapterId) {
-    return _database.chapterDao.moveOutOfVolume(chapterId);
-  }
+  Future<void> moveOutOfVolume(String chapterId) =>
+      _chapterTransaction('UPDATE move id=$chapterId parent=null', () async {
+        await _requireChapterNode(chapterId);
+        await _database.chapterDao.moveOutOfVolume(chapterId);
+      });
 
   /// 正文 ⇄ 番外互转；[type] 取 [nodeTypeChapter] 或 [nodeTypeExtra]。
-  Future<void> updateChapterNodeType(String chapterId, String type) {
-    return _database.chapterDao.updateNodeType(chapterId, type);
-  }
-
-  Future<int> getNextSiblingOrderAtRoot() =>
-      _database.chapterDao.nextSiblingOrderAtRoot();
-
-  Future<int> getNextSiblingOrderInVolume(String volumeId) =>
-      _database.chapterDao.nextSiblingOrderInVolume(volumeId);
+  Future<void> updateChapterNodeType(String chapterId, String type) =>
+      _chapterTransaction('UPDATE type id=$chapterId', () async {
+        if (type != nodeTypeChapter && type != nodeTypeExtra) {
+          throw ArgumentError.value(type, 'type');
+        }
+        await _requireChapterNode(chapterId);
+        await _database.chapterDao.updateNodeType(chapterId, type);
+      });
 
   Future<void> updateChapterContent({
     required String chapterId,
@@ -699,93 +724,50 @@ class NovelContentService {
     required String content,
     String? brief,
     bool preserveHighlightSelection = false,
-  }) async {
-    await _database.transaction(() async {
-      final baseline = await _database.chapterDao.getContentForWrite(chapterId);
-      if (baseline == null) {
-        throw Exception('Chapter not found: $chapterId');
-      }
-      final (chapter: existing, :hasHighlights) = baseline;
-      await _writeChapterContent(
-        existing: existing,
-        title: title,
-        outline: outline,
-        content: content,
-        brief: brief ?? existing.brief,
-        hasHighlights: hasHighlights,
-        preserveHighlightSelection: preserveHighlightSelection,
-      );
-    });
-    await _syncNovelWordCount();
-  }
-
-  /// 完整保存与部分保存共用已读取的原表基线，避免部分保存二次查库。
-  Future<void> _writeChapterContent({
-    required Chapter existing,
-    required String title,
-    required String outline,
-    required String content,
-    required String brief,
-    required bool hasHighlights,
-    required bool preserveHighlightSelection,
-  }) async {
-    // 不对 outline/content 做 trim：编辑器把落盘值当作回流基线，任何写入侧的
-    // 归一化都会让「自己刚存的内容」在回流时被误判成外部改写并回灌，吃掉用户
-    // 正在输入的段末空行。空白的展示与导出由各消费方自行 trim。
-    final wordCount = _countWords(content);
-    try {
-      if (hasHighlights) {
-        await _database.chapterDao.rebaseHighlights(
-          chapterId: existing.id,
-          before: existing.content,
-          after: content,
-          preserveSelection: preserveHighlightSelection,
-        );
-      }
-      await (_database.update(
-        _database.chapters,
-      )..where((table) => table.id.equals(existing.id))).write(
-        ChaptersCompanion(
-          title: Value(title),
-          outline: Value(outline),
-          content: Value(content),
-          brief: Value(brief),
-          wordCount: Value(wordCount),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-    } catch (error, stackTrace) {
-      _log.error(
-        '[DB] chapter_nodes UPDATE failed, id=${existing.id}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
-  }
+  }) => updateChapterContentPartial(
+    chapterId: chapterId,
+    title: Optional.present(title),
+    outline: Optional.present(outline),
+    content: Optional.present(content),
+    brief: Optional.ofNullable(brief),
+    preserveHighlightSelection: preserveHighlightSelection,
+  );
 
   Future<void> updateChapterContentPartial({
     required String chapterId,
-    String? title,
-    String? outline,
-    String? content,
-    String? brief,
+    Optional<String> title = const Optional.absent(),
+    Optional<String> outline = const Optional.absent(),
+    Optional<String> content = const Optional.absent(),
+    Optional<String> brief = const Optional.absent(),
     bool preserveHighlightSelection = false,
   }) async {
-    await _database.transaction(() async {
+    await _chapterTransaction('UPDATE content id=$chapterId', () async {
       final baseline = await _database.chapterDao.getContentForWrite(chapterId);
       if (baseline == null) {
         throw Exception('Chapter not found: $chapterId');
       }
-      final (chapter: existing, :hasHighlights) = baseline;
-      await _writeChapterContent(
-        existing: existing,
-        title: title ?? (existing.title ?? ''),
-        outline: outline ?? existing.outline,
-        content: content ?? existing.content,
-        brief: brief ?? existing.brief,
-        hasHighlights: hasHighlights,
-        preserveHighlightSelection: preserveHighlightSelection,
+      if (baseline.hasHighlights && content is Present<String>) {
+        await _database.chapterDao.rebaseHighlights(
+          chapterId: chapterId,
+          before: baseline.chapter.content,
+          after: content.value,
+          preserveSelection: preserveHighlightSelection,
+        );
+      }
+      // 不 trim：回流基线必须等于编辑器提交的原文，保留输入中的尾部空行。
+      await (_database.update(
+        _database.chapters,
+      )..where((table) => table.id.equals(chapterId))).write(
+        ChaptersCompanion(
+          title: _fieldValue(title),
+          outline: _fieldValue(outline),
+          content: _fieldValue(content),
+          brief: _fieldValue(brief),
+          wordCount: content is Present<String>
+              ? Value(_countWords(content.value))
+              : const Value.absent(),
+          updatedAt: Value(DateTime.now()),
+        ),
       );
     });
     await _syncNovelWordCount();
@@ -837,12 +819,13 @@ class NovelContentService {
   }
 
   Future<void> deleteChapter(String chapterId) async {
-    final existing = await getChapterById(chapterId);
-    if (existing == null) {
-      return;
-    }
-    try {
-      await _database.transaction(() async {
+    final deleted = await _chapterTransaction(
+      'UPDATE soft delete id=$chapterId',
+      () async {
+        final existing = await _database.chapterDao.getContentById(chapterId);
+        if (existing == null) {
+          return false;
+        }
         final chapterIdsToDelete = <String>[chapterId];
         if (existing.isVolume) {
           final chapters = _database.chapters;
@@ -870,70 +853,55 @@ class NovelContentService {
         // 删除与顺序修复一起提交，订阅者只观察完整的新树。
         await _database.chapterDao.repairOrphanChapterParents();
         await _database.chapterDao.compactSiblingOrders(existing.parentId);
-      });
+        return true;
+      },
+    );
+    if (deleted) {
       await _syncNovelWordCount();
-    } catch (e, st) {
-      _log.error(
-        '[DB] UPDATE chapter_nodes soft delete id=$chapterId type=${existing.type} error=$e',
-        error: e,
-        stackTrace: st,
-      );
-      rethrow;
     }
   }
 
-  Future<void> moveSiblingToPosition(String nodeId, int newPosition) async {
-    final node = await getChapterById(nodeId);
-    if (node == null) return;
-    final siblings = await _database.chapterDao.getSiblings(node.parentId);
-    if (newPosition < 1 || newPosition > siblings.length) return;
+  Future<void> moveSiblingToPosition(String nodeId, int newPosition) =>
+      _chapterTransaction('UPDATE sort id=$nodeId', () async {
+        final node = await _database.chapterDao.getContentById(nodeId);
+        if (node == null) {
+          throw StateError('chapter.unavailable');
+        }
+        final siblings = await _database.chapterDao.getSiblings(node.parentId);
+        if (newPosition < 1 || newPosition > siblings.length) {
+          throw RangeError.range(
+            newPosition,
+            1,
+            siblings.length,
+            'newPosition',
+          );
+        }
+        final reordered = siblings.where((s) => s.id != nodeId).toList();
+        reordered.insert(newPosition - 1, node);
+        for (var i = 0; i < reordered.length; i++) {
+          await _database.chapterDao.updateSiblingOrder(reordered[i].id, i + 1);
+        }
+      });
 
-    final reordered = siblings.where((s) => s.id != nodeId).toList();
-    reordered.insert(newPosition - 1, node);
-
-    await _database.transaction(() async {
-      for (var i = 0; i < reordered.length; i++) {
-        await _database.chapterDao.updateSiblingOrder(reordered[i].id, i + 1);
-      }
-    });
-  }
-
-  /// 更新 chronicler 的写后分析字段（紧张度 / 情绪标签 / 章内事件）。
-  ///
-  /// 直写 DB，不走 working change：这些是结构化分析结果，不是用户会逐字审阅的正文，
-  /// 做成可回滚文本 diff 既无意义也读不懂（与 volume_id 同类直写）。
-  /// 省略值表示本次不动；clearTension 显式清除紧张度评分。
+  /// 分析字段不走审阅历史；tension 显式传入 null 清空评分。
   Future<void> updateChapterAnalysis({
     required String chapterId,
-    int? tension,
-    bool clearTension = false,
-    List<String>? emotion,
-    List<Map<String, dynamic>>? events,
-  }) async {
-    try {
-      await (_database.update(
-        _database.chapters,
-      )..where((table) => table.id.equals(chapterId))).write(
-        ChaptersCompanion(
-          tension: clearTension
-              ? const Value(null)
-              : tension == null
-              ? const Value.absent()
-              : Value(tension),
-          emotion: emotion == null ? const Value.absent() : Value(emotion),
-          events: events == null ? const Value.absent() : Value(events),
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
-    } catch (error, stackTrace) {
-      _log.error(
-        '[DB] table=chapters operation=UPDATE id=$chapterId error=$error',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
-    }
-  }
+    Optional<int?> tension = const Optional.absent(),
+    Optional<List<String>> emotion = const Optional.absent(),
+    Optional<List<Map<String, dynamic>>> events = const Optional.absent(),
+  }) => _chapterTransaction('UPDATE analysis id=$chapterId', () async {
+    await _requireChapterNode(chapterId);
+    await (_database.update(
+      _database.chapters,
+    )..where((table) => table.id.equals(chapterId))).write(
+      ChaptersCompanion(
+        tension: _fieldValue(tension),
+        emotion: _fieldValue(emotion),
+        events: _fieldValue(events),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  });
 
   Stream<List<ChapterHighlight>> watchChapterHighlights(String chapterId) =>
       _database.chapterDao.watchHighlights(chapterId);
@@ -982,13 +950,17 @@ class NovelContentService {
   Future<void> updateChapterStat({
     required String chapterId,
     required String stat,
-  }) {
-    return (_database.update(
+  }) => _chapterTransaction('UPDATE stat id=$chapterId', () async {
+    if (stat != chapterStatPublished && stat != chapterStatDraft) {
+      throw ArgumentError.value(stat, 'stat');
+    }
+    await _requireChapterNode(chapterId);
+    await (_database.update(
       _database.chapters,
     )..where((table) => table.id.equals(chapterId))).write(
       ChaptersCompanion(stat: Value(stat), updatedAt: Value(DateTime.now())),
     );
-  }
+  });
 
   Future<String> createCharacterProfile({
     String? defaultName,

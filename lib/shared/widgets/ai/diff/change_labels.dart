@@ -61,7 +61,14 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
   if (id != null) {
     switch (type) {
       case 'chapters':
-        final chapter = await service.getChapterById(id);
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          chapterQueriesProvider(work).future,
+        );
+        final chapter = await queries.getChapterById((
+          work: work,
+          chapterId: id,
+        ));
         title = chapter?.title;
         if (chapter != null && (title == null || title.trim().isEmpty)) {
           if (chapter.isExtra) {
@@ -71,7 +78,14 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
           }
         }
       case 'volumes':
-        final volume = await service.getChapterById(id);
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          chapterQueriesProvider(work).future,
+        );
+        final volume = await queries.getChapterById((
+          work: work,
+          chapterId: id,
+        ));
         title = volume?.title;
         if (volume?.volumeNum != null) {
           ordinals[LocaleKeys.workspaceVolumeNumber] = volume!.volumeNum!;

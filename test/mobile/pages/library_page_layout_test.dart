@@ -201,17 +201,16 @@ void main() {
               localSource,
             ).overrideWith((ref) => Stream.value([])),
             chapterTreeProvider(
-              'reading_test_db',
+              localWorkRef('reading_test_novel'),
             ).overrideWith((ref) => Stream.value([_chapter()])),
-            chapterContentByIdProvider(
-              path: 'reading_test_db',
+            chapterContentByIdProvider((
+              work: localWorkRef('reading_test_novel'),
               chapterId: 'chapter_test',
-            ).overrideWith((ref) => Stream.value(_chapter())),
+            )).overrideWith((ref) => Stream.value(_chapter())),
           ],
           child: const MobileReadingPage(
             novelId: 'reading_test_novel',
             novelTitle: 'A long work title',
-            databasePath: 'reading_test_db',
           ),
         ),
       ),
