@@ -25,6 +25,41 @@ Json key(int frame, dynamic value, [String easing = 'linear']) => {
   'easing': easing,
 };
 void main() {
+  test('static and animated props stay isolated across random seeks', () {
+    final doc = DirectorDocument.blank('Set').mutate((j) {
+      for (var i = 0; i < 2; i++) {
+        j['objects'].add({
+          ...actor(),
+          'kind': 'prop',
+          'geometry_key': 'prop.cube.v1',
+          'pose': 'none',
+        });
+      }
+      j['tracks'].add(
+        track(j['objects'][1]['id'], 'position', [
+          key(0, [0, 0, 0]),
+          key(120, [120, 0, 0]),
+        ]),
+      );
+    });
+    for (final frame in [0, 84, 40, 84, 120]) {
+      final objects = sampleDocument(doc, frame).objects;
+      expect(objects.first['position'], [0, 0, 0]);
+      expect(objects.last['position'], [frame, 0, 0]);
+      for (final item in objects) {
+        item['position'][0] = 999;
+        item['rotation'][3] = -1;
+        item['scale'][0] = 2;
+      }
+      expect(sampleDocument(doc, frame).objects.first, doc.objects.first);
+      expect(sampleDocument(doc, frame).objects.last['position'], [
+        frame,
+        0,
+        0,
+      ]);
+    }
+  });
+
   test(
     'late single key preserves base and full pose interpolates height atomically',
     () {

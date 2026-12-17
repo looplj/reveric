@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as v;
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:reveric/shared/services/director/camera.dart';
 import 'package:reveric/shared/services/director/session.dart';
 import 'package:reveric/shared/widgets/director/paths/panel.dart';
@@ -62,6 +63,48 @@ void main() {
     return tester.getTopLeft(viewport) +
         camera.worldToScreen(v.Vector3.array(point), tester.getSize(viewport))!;
   }
+
+  testWidgets(
+    'actors walk and change pose in adjacent selections',
+    (tester) async {
+      final s = session();
+      addTearDown(s.dispose);
+      s.setRange(12, 60);
+      await tester.pumpWidget(harness(s, camera()));
+      await tester.pumpAndSettle();
+      const submit = 'director-performance-apply';
+      final start = s.history.document;
+      await click(tester, submit);
+      expect(s.history.document, same(start));
+      final x = find.byKey(const ValueKey('director-destination:x'));
+      final z = find.byKey(const ValueKey('director-destination:z'));
+      await tester.enterText(x, '1.5');
+      await tester.enterText(z, '-2');
+      await click(tester, submit);
+      expect(s.error, isNull);
+      final walk = s.history.document;
+      expect(walk.paths.single['start_frame'], 12);
+      expect(walk.paths.single['end_frame'], 60);
+      expect(sampleDocument(walk, 60).objects.single['position'], [1.5, 0, -2]);
+      s.setRange(60, 96);
+      await tester.pumpAndSettle();
+      await click(tester, 'director-performance-action');
+      await tester.tap(find.text('Neutral').last);
+      await tester.pumpAndSettle();
+      expect(x, findsNothing);
+      await click(tester, submit);
+      expect(s.history.document.tracks.single['keys'].last['frame'], 96);
+      expect(s.history.document.paths, walk.paths);
+      s.history.undo();
+      expect(s.history.document.businessContent, walk.businessContent);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
+  );
 
   testWidgets(
     'line circle rectangle create edit cancel delete and bake through the panel',

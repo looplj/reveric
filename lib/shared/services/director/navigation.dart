@@ -1,0 +1,174 @@
+// 职责: 按演员占地扩张场景和道具的障碍，规划地面可见折线。
+// 关联文件:
+//   lib/shared/services/director/sets.dart
+//   lib/shared/services/director/performance.dart
+//   lib/shared/services/director/walkers.dart
+//   lib/shared/models/director/prop_catalog.dart
+import 'dart:math' as math;
+import 'package:collection/collection.dart';
+import '../../models/director/prop_catalog.dart';
+import '../../models/director/sampling.dart';
+import 'sets.dart';
+
+typedef FloorPoint = (double, double);
+
+double floorDistance(FloorPoint a, FloorPoint b) =>
+    math.sqrt(math.pow(a.$1 - b.$1, 2) + math.pow(a.$2 - b.$2, 2));
+
+/// 以几何中心、底面半长和半宽及局部 X 轴定义障碍。对角线墙按墙的朝向计算，
+/// 不用整块轴对齐外框阻断墙边的可行走区域。
+extension on SetObstacle {
+  double get w => halfWidth;
+  double get d => halfDepth;
+
+  bool blocks(FloorPoint from, FloorPoint to) {
+    final dx = from.$1 - x, dz = from.$2 - z;
+    final ex = to.$1 - from.$1, ez = to.$2 - from.$2;
+    double lo = 0, hi = 1;
+    bool axis(double p, double delta, double r) {
+      if (delta.abs() < 1e-10) {
+        return p.abs() <= r;
+      }
+      final a = (-r - p) / delta, b = (r - p) / delta;
+      lo = math.max(lo, math.min(a, b));
+      hi = math.min(hi, math.max(a, b));
+      return lo <= hi;
+    }
+
+    return axis(dx * u + dz * v, ex * u + ez * v, w) &&
+        axis(dz * u - dx * v, ez * u - ex * v, d);
+  }
+
+  Iterable<FloorPoint> get corners sync* {
+    for (final a in [-w - .02, w + .02]) {
+      for (final b in [-d - .02, d + .02]) {
+        yield (x + a * u - b * v, z + a * v + b * u);
+      }
+    }
+  }
+}
+
+class StageNavigation {
+  final _boxes = <SetObstacle>[];
+  StageNavigation(
+    Map<String, dynamic>? world,
+    List<Map<String, dynamic>> objects, {
+    double radius = .36,
+    double ground = 0,
+    double height = 1.85,
+  }) {
+    if (world != null) {
+      for (final b in setObstacles(world)) {
+        _boxes.add(
+          SetObstacle(
+            b.x,
+            b.z,
+            b.halfWidth + radius,
+            b.halfDepth + radius,
+            b.u,
+            b.v,
+          ),
+        );
+      }
+    }
+    final props = {for (final p in propPresets) p.geometry: p};
+    for (final object in objects) {
+      if (object['kind'] != 'prop' || object['visible'] != true) {
+        continue;
+      }
+      final prop = props[object['geometry_key']]!;
+      final low = prop.minimum, high = prop.maximum;
+      final points = [
+        for (final x in [low[0], high[0]])
+          for (final y in [low[1], high[1]])
+            for (final z in [low[2], high[2]])
+              objectWorldPoint(object, [x, y, z]),
+      ];
+      double min(int i) => points.map((p) => p[i]).reduce(math.min);
+      double max(int i) => points.map((p) => p[i]).reduce(math.max);
+      if (max(1) <= ground + .04 || min(1) >= ground + height) {
+        continue;
+      }
+      _boxes.add(
+        SetObstacle(
+          (min(0) + max(0)) / 2,
+          (min(2) + max(2)) / 2,
+          (max(0) - min(0)) / 2 + radius,
+          (max(2) - min(2)) / 2 + radius,
+        ),
+      );
+    }
+  }
+
+  bool clear(FloorPoint a, FloorPoint b) => !_boxes.any((o) => o.blocks(a, b));
+
+  // 逐次加入阻断当前最短路线的障碍边角。直线可见时无需构建整座城的可见图。
+  List<FloorPoint>? route(FloorPoint from, FloorPoint to) {
+    if (!clear(from, from) || !clear(to, to)) {
+      return null;
+    }
+    final known = <SetObstacle>{};
+    final points = {from, to};
+    while (true) {
+      final path = _shortestPath(from, to, points, known);
+      if (path == null) {
+        return null;
+      }
+      var changed = false;
+      for (var i = 1; i < path.length; i++) {
+        for (final box in _boxes) {
+          if (!known.contains(box) && box.blocks(path[i - 1], path[i])) {
+            known.add(box);
+            points.addAll(box.corners);
+            changed = true;
+          }
+        }
+      }
+      if (!changed) {
+        return path;
+      }
+    }
+  }
+
+  List<FloorPoint>? _shortestPath(
+    FloorPoint from,
+    FloorPoint to,
+    Set<FloorPoint> points,
+    Set<SetObstacle> obstacles,
+  ) {
+    final open = PriorityQueue<(double, FloorPoint)>(
+      (a, b) => a.$1.compareTo(b.$1),
+    );
+    final distance = {from: 0.0};
+    final previous = <FloorPoint, FloorPoint>{};
+    final visited = <FloorPoint>{};
+    open.add((0, from));
+    while (open.isNotEmpty) {
+      final p = open.removeFirst().$2;
+      if (p == to) {
+        final path = [p];
+        while (path.last != from) {
+          path.add(previous[path.last]!);
+        }
+        return path.reversed.toList();
+      }
+      if (!visited.add(p)) {
+        continue;
+      }
+      for (final q in points) {
+        if (visited.contains(q)) {
+          continue;
+        }
+        final candidate = distance[p]! + floorDistance(p, q);
+        if (candidate >= (distance[q] ?? double.infinity) ||
+            obstacles.any((b) => b.blocks(p, q))) {
+          continue;
+        }
+        previous[q] = p;
+        distance[q] = candidate;
+        open.add((candidate + floorDistance(q, to), q));
+      }
+    }
+    return null;
+  }
+}

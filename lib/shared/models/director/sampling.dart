@@ -8,6 +8,7 @@
 import 'dart:math' as math;
 import 'document.dart';
 import 'pose.dart';
+import 'path.dart';
 import 'entities.dart';
 import 'rig.dart';
 import 'properties.dart';
@@ -173,11 +174,41 @@ class AnimationPlan {
   late final Map<String, Json> _baseCameras = {
     for (final camera in document.cameras) camera['id']: camera,
   };
-  late final Map<String, List<PropertyTrack>> tracks = {
-    for (final id in [document.id, ..._baseObjects.keys, ..._baseCameras.keys])
-      id: document.propertyTracks.where((t) => t.targetId == id).toList(),
-  };
-  final Map<(String, num), Json> _objects = {};
+  late final tracks = _indexTracks();
+  late final _paths = _indexPaths();
+
+  Map<String, List<PropertyTrack>> _indexTracks() {
+    final index = <String, List<PropertyTrack>>{
+      for (final id in [
+        document.id,
+        ..._baseObjects.keys,
+        ..._baseCameras.keys,
+      ])
+        id: [],
+    };
+    for (final track in document.propertyTracks) {
+      index[track.targetId]!.add(track);
+    }
+    return index;
+  }
+
+  Map<String, List<MotionPath>> _indexPaths() {
+    final index = <String, List<MotionPath>>{};
+    for (final path in document.samplingPaths) {
+      (index[path.targetId] ??= []).add(path);
+    }
+    for (final paths in index.values) {
+      paths.sort((a, b) => a.start.compareTo(b.start));
+    }
+    return index;
+  }
+
+  // 只保留每个目标最近一次求值，避免长时间播放的内存随帧数增长。
+  final Map<String, (num, Json)> _objects = {};
+  bool stationaryProp(String id) =>
+      _baseObjects[id]!['kind'] == 'prop' &&
+      tracks[id]!.isEmpty &&
+      !_paths.containsKey(id);
   final Map<String, _CameraPlan> _cameras = {};
   AnimationPlan(this.document);
   List<Json> objects(num frame) => [
@@ -185,7 +216,14 @@ class AnimationPlan {
   ];
 
   /// 求值单个对象；相机只依赖实际引用的对象，不受无关对象错误阻塞。
-  Json object(String id, num frame) => _objects.putIfAbsent((id, frame), () {
+  Json object(String id, num frame) {
+    if (stationaryProp(id)) {
+      return _baseObjects[id]!;
+    }
+    final cached = _objects[id];
+    if (cached != null && cached.$1 == frame) {
+      return cached.$2;
+    }
     final object = cloneJson(_baseObjects[id]!);
     for (final track in tracks[object['id']]!) {
       final property = track.property;
@@ -195,12 +233,10 @@ class AnimationPlan {
         base: object[property],
       );
     }
-    final paths =
-        document.samplingPaths
-            .where((p) => p.targetId == object['id'] && p.start <= frame)
-            .toList()
-          ..sort((a, b) => a.start.compareTo(b.start));
-    for (final path in paths) {
+    for (final path in _paths[id] ?? const <MotionPath>[]) {
+      if (path.start > frame) {
+        break;
+      }
       final initial = objectsBeforePath(object['id'], path.start, path.id);
       final sampled = path.sample(frame, quaternionYaw(initial['rotation']));
       bool manualAfter(String property) => tracks[object['id']]!.any(
@@ -234,8 +270,10 @@ class AnimationPlan {
         );
       }
     }
+    _objects[id] = (frame, object);
     return object;
-  });
+  }
+
   Json objectsBeforePath(String id, num frame, String excluded) {
     final object = cloneJson(_baseObjects[id]!);
     for (final track in tracks[id]!) {
@@ -245,13 +283,10 @@ class AnimationPlan {
         base: object[track.property],
       );
     }
-    for (final path
-        in document.samplingPaths
-            .where(
-              (p) => p.targetId == id && p.id != excluded && p.end <= frame,
-            )
-            .toList()
-          ..sort((a, b) => a.start.compareTo(b.start))) {
+    for (final path in _paths[id] ?? const <MotionPath>[]) {
+      if (path.id == excluded || path.end > frame) {
+        continue;
+      }
       final manualRotation = tracks[id]!.any(
         (t) =>
             t.property == 'rotation' &&
@@ -304,7 +339,18 @@ class AnimationPlan {
     final os = objects(frame);
     final light = lighting(frame);
     return FrameSample(
-      os.map(cloneJson).toList(),
+      // 道具仅有三组向量可变，逐帧无需经 JSON 编解码复制。
+      [
+        for (final o in os)
+          if (o['kind'] == 'prop')
+            {
+              ...o,
+              for (final key in ['position', 'rotation', 'scale'])
+                key: List.of(o[key] as List),
+            }
+          else
+            cloneJson(o),
+      ],
       {for (final id in _baseCameras.keys) id: camera(id, frame)},
       {
         for (final o in os.where((o) => o['kind'] == 'actor'))

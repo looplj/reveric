@@ -6838,6 +6838,16 @@ abstract final class LocaleKeys {
   static const directorWorldRemove = 'director.world_remove';
   static const directorWorldRemoveHint = 'director.world_remove_hint';
   static const directorSearchProps = 'director.search_props';
+  static const directorPerformance = 'director.performance';
+  static const directorPerformanceRange = 'director.performance_range';
+  static const directorPerformanceHint = 'director.performance_hint';
+  static const directorPerformanceApply = 'director.performance_apply';
+  static const directorDestinationX = 'director.destination_x';
+  static const directorDestinationZ = 'director.destination_z';
+  static const directorBlockedOrEmptyPath = 'director.blocked_or_empty_path';
+  static const directorGroundPathRequired = 'director.ground_path_required';
+  static const directorOccupiedInterval = 'director.occupied_interval';
+  static const directorInvalidInterval = 'director.invalid_interval';
   static const directorTabObjects = 'director.tab_objects';
   static const directorTabActors = 'director.tab_actors';
   static const directorTabProps = 'director.tab_props';

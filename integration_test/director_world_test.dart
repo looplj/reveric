@@ -75,6 +75,14 @@ void main() {
           const street = 'ancient_street';
           final day = _scene(street);
           final daylight = await _capture(renderer, day, root, 'street');
+          final walking = await _capture(
+            renderer,
+            day,
+            root,
+            'walking',
+            frame: 24,
+          );
+          expect(listEquals(daylight, walking), isFalse);
           final night = await _capture(
             renderer,
             _scene(street, hour: 0),
@@ -93,7 +101,10 @@ void main() {
           // 镜头顶部正中朝向天空，不让地面光照差异掩盖天空未切换。
           const sky = (12 * 1280 + 640) * 4 + 1;
           expect(daylight[sky], greaterThan(night[sky] + 35));
-          final storm = _scene(street, weather: 'rain');
+          final storm = _scene(
+            street,
+            weather: 'rain',
+          ).mutate((j) => j['world']['crowd'] = false);
           final rain = await _capture(renderer, storm, root, 'rain');
           final next = await _capture(
             renderer,
@@ -110,6 +121,28 @@ void main() {
             ),
             isTrue,
           );
+          final views = <Uint8List>[];
+          for (final template in worldTemplates) {
+            final wide = _scene(template).mutate((json) {
+              final camera = json['cameras'][0];
+              camera['position'] = [24, 33, 42];
+              camera['camera_target']['position'] = [0, 0, -8];
+              camera['focal_length_mm'] = 32;
+            });
+            final pixels = await _capture(renderer, wide, root, template);
+            expect(
+              views.any((previous) => listEquals(previous, pixels)),
+              isFalse,
+            );
+            views.add(pixels);
+            final close = await _capture(
+              renderer,
+              _scene(template),
+              root,
+              '$template-near',
+            );
+            expect(listEquals(close, pixels), isFalse);
+          }
           final builder = SceneBuilder(day);
           try {
             builder.apply(day, 0, day.defaultCameraId);

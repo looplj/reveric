@@ -13,8 +13,9 @@ import 'package:vector_math/vector_math.dart' as v;
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/actor_models.dart';
 import 'package:reveric/shared/services/director/camera.dart';
-import 'atmosphere.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
+import 'atmosphere.dart';
+import 'scenery.dart';
 
 v.Vector3 vec(List a) => v.Vector3(
   (a[0] as num).toDouble(),
@@ -31,14 +32,31 @@ v.Quaternion quat(List a) => v.Quaternion(
 class SceneBuilder {
   static final _layouts = Expando<String>();
   static String layoutOf(DirectorDocument document) =>
-      _layouts[document] ??= jsonEncode([
-        document.world,
-        for (final item in document.objects) [item['id'], item['geometry_key']],
-      ]);
+      _layouts[document] ??= _layout(document);
+  static String _layout(DirectorDocument document) {
+    final world = document.world;
+    return jsonEncode([
+      world,
+      for (final item in document.objects)
+        [
+          item['id'], item['geometry_key'],
+          // 只有参与行人避障的道具基准变换会改变静态路线。
+          if (world?['crowd'] == true && item['kind'] == 'prop') ...[
+            item['position'],
+            item['rotation'],
+            item['scale'],
+            item['visible'],
+          ],
+        ],
+    ]);
+  }
 
   late FrameSample sample;
   final Scene scene = Scene();
   Atmosphere? _atmosphere;
+  Scenery? _scenery;
+  PassersBy? _walkers;
+  Object? _applied;
   bool get hasWorld => _atmosphere != null;
   final Map<String, String> _colors = {};
   final Map<MeshPrimitive, Material> _original = {};
@@ -59,15 +77,17 @@ class SceneBuilder {
     );
     scene.antiAliasingMode = AntiAliasingMode.msaa;
     final world = document.world;
+    final objects = document.objects;
     if (world != null) {
       _atmosphere = Atmosphere(scene, world);
-    }
-    if (showGround) {
+      _scenery = Scenery(world);
+      _walkers = PassersBy(scene, world, objects);
+    } else if (showGround) {
       final ground = Node();
       _box(ground, 'ground', [20, 0.02, 20], [0, -0.01, 0], '#DDDDDD');
       scene.add(ground);
     }
-    for (final o in document.objects) {
+    for (final o in objects) {
       final root = Node(name: o['id']);
       roots[o['id']] = root;
       scene.add(root);
@@ -140,8 +160,13 @@ class SceneBuilder {
     String cameraId, {
     DirectorCamera? editor,
   }) {
-    sample = sampleDocument(document, frame);
+    final plan = animationPlan(document);
+    sample = plan.sample(frame);
     for (final o in sample.objects) {
+      if (_applied == document.animationIdentity &&
+          plan.stationaryProp(o['id'])) {
+        continue;
+      }
       final root = roots[o['id']]!;
       root.position = vec(o['position']);
       root.rotation = quat(o['rotation']);
@@ -192,7 +217,10 @@ class SceneBuilder {
           fovNear: (c['near'] as num).toDouble(),
           fovFar: (c['far'] as num).toDouble(),
         )..up = vec(c['up']));
+    _scenery?.apply(scene, camera);
+    _walkers?.apply(frame / document.fps);
     _atmosphere?.apply(scene, camera.position, frame / document.fps);
+    _applied = document.animationIdentity;
     scene.update(0);
     return camera;
   }
@@ -208,6 +236,9 @@ class SceneBuilder {
     _colors.clear();
     _original.clear();
     _atmosphere = null;
+    _scenery = null;
+    _walkers = null;
+    _applied = null;
   }
 }
 

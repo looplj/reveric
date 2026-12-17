@@ -34,6 +34,44 @@ class _Batch {
 List<SetMesh> buildSet(Map<String, dynamic> world, {bool distant = false}) {
   final set = _Set(world['seed'], distant);
   set.landscape();
+  _layout(set, world);
+  return set.meshes;
+}
+
+class SetObstacle {
+  final double x, z, halfWidth, halfDepth, u, v;
+  const SetObstacle(
+    this.x,
+    this.z,
+    this.halfWidth,
+    this.halfDepth, [
+    this.u = 1,
+    this.v = 0,
+  ]);
+}
+
+/// 障碍由同一布局遍历产生。只记录离地不足两米的占地，跳过渲染网格生成。
+List<SetObstacle> setObstacles(Map<String, dynamic> world) {
+  final obstacles = <SetObstacle>[];
+  _layout(_Set(world['seed'], true, obstacles), world);
+  return obstacles;
+}
+
+List<SetMesh> walkerBody(int color) {
+  final set = _Set(0, false);
+  set.oval(color, 0, .42, 0, .26, 1);
+  set.oval(color, 0, 1.34, 0, .2, .41);
+  return set.meshes;
+}
+
+const walkerHipY = .67, walkerHipOffset = .11;
+List<SetMesh> walkerLeg(int color) {
+  final set = _Set(0, false);
+  set.box(color, 0, -walkerHipY, 0, .15, walkerHipY, .17);
+  return set.meshes;
+}
+
+void _layout(_Set set, Map<String, dynamic> world) {
   switch (world['template']) {
     case 'ancient_street':
       set.street(world['crowd']);
@@ -47,7 +85,6 @@ List<SetMesh> buildSet(Map<String, dynamic> world, {bool distant = false}) {
   for (final stroke in (world['brushes'] as List? ?? const [])) {
     set.stroke(stroke);
   }
-  return [for (final batch in set.batches) SetMesh._(batch)];
 }
 
 typedef _Point = (double, double, double);
@@ -74,7 +111,21 @@ class _Set {
   double _x = 0, _z = 0;
   int _quarter = 0;
 
-  _Set(this.seed, this.distant);
+  final List<SetObstacle>? obstacles;
+  _Set(this.seed, this.distant, [this.obstacles]);
+  List<SetMesh> get meshes => [for (final batch in batches) SetMesh._(batch)];
+
+  void block(double x, double z, double width, double depth) {
+    final p = point(x, 0, z);
+    obstacles!.add(
+      SetObstacle(
+        p.$1,
+        p.$3,
+        (_quarter == 0 ? width : depth) / 2,
+        (_quarter == 0 ? depth : width) / 2,
+      ),
+    );
+  }
 
   // 建筑立面朝 +Z。街道两侧使用相反的 90° 旋转，保持绕序。
   void at(double x, double z, int turn, void Function() build) {
@@ -93,6 +144,9 @@ class _Set {
   };
 
   void face(int color, _Point a, _Point b, _Point c, [_Point? d]) {
+    if (obstacles != null) {
+      return;
+    }
     var mesh = _batches[color];
     // 始终可以用 16 位索引，单个批次最多 64k 顶点。
     if (mesh == null || mesh.positions.length > (64000 - 4) * 3) {
@@ -127,6 +181,12 @@ class _Set {
     double height,
     double depth,
   ) {
+    if (obstacles != null) {
+      if (y < 2 && y + height > .28) {
+        block(x, z, width, depth);
+      }
+      return;
+    }
     final l = x - width / 2,
         r = x + width / 2,
         f = z + depth / 2,
@@ -185,6 +245,9 @@ class _Set {
     double rise, {
     int tile = _tile,
   }) {
+    if (obstacles != null) {
+      return;
+    }
     final w = width / 2, d = depth / 2;
     final spans = distant ? 4 : 10;
     final courses = distant ? 2 : 5;
@@ -231,6 +294,9 @@ class _Set {
   }
 
   void lamp(double x, double y, double z) {
+    if (obstacles != null) {
+      return;
+    }
     box(_dark, x, y + .45, z, .055, .48, .055);
     oval(_paper, x, y, z, .23, .55);
     if (!distant) {
@@ -241,6 +307,10 @@ class _Set {
   }
 
   void house({required bool upper, int wall = _plaster, int tile = _tile}) {
+    if (obstacles != null) {
+      block(0, 0, 7.7, 6.9);
+      return;
+    }
     final height = upper ? 6.0 : 3.3;
     box(_stone, 0, 0, 0, 7.7, .36, 6.9);
     box(wall, 0, .36, -.48, 7.4, height - .36, 5.2);
@@ -300,6 +370,10 @@ class _Set {
   }
 
   void stall(int cloth) {
+    if (obstacles != null) {
+      block(0, 0, 2.5, 1.26);
+      return;
+    }
     box(_timber, 0, .12, 0, 2.3, .76, 1.1);
     box(_eave, 0, .88, 0, 2.5, .09, 1.26);
     for (final s in _sides) {
@@ -313,6 +387,10 @@ class _Set {
   }
 
   void pine(double x, double y, double z, double size, int color) {
+    if (obstacles != null) {
+      block(x, z, .4, .4);
+      return;
+    }
     final sides = distant ? 4 : 6;
     final h = size * .48;
     if (!distant) {
@@ -337,6 +415,10 @@ class _Set {
   }
 
   void cherry(double x, double z) {
+    if (obstacles != null) {
+      block(x, z, .4, .4);
+      return;
+    }
     box(_timber, x, 0, z, .33, 3.1, .33);
     oval(0xe298a4, x, 2.14, z, 1.93, 2.46);
     if (!distant) {
@@ -401,6 +483,10 @@ class _Set {
   }
 
   void person(double x, double z, int color) {
+    if (obstacles != null) {
+      block(x, z, .52, .52);
+      return;
+    }
     if (distant) {
       box(color, x, 0, z, .43, 1.36, .35);
     } else {
@@ -467,6 +553,9 @@ class _Set {
   }
 
   void bridge() {
+    if (obstacles != null) {
+      return;
+    }
     // 桥面沿 X 轴跨越河道，拱腹与桥面之间保留石砌厚度。
     final count = distant ? 6 : 14;
     double deck(double x) => 1.18 * (1 - x * x / 25);
@@ -508,6 +597,10 @@ class _Set {
   }
 
   void pagoda() {
+    if (obstacles != null) {
+      block(0, 0, 8.2, 7.81);
+      return;
+    }
     box(_stone, 0, 0, 0, 8.2, .58, 7.81);
     for (var i = 0; i < 4; i++) {
       final y = .58 + i * 3.0, w = 6.8 - i * .94;
@@ -527,6 +620,10 @@ class _Set {
     box(_slate, 0, -.2, 0, 8.95, .21, 83);
     for (final s in _sides) {
       final bank = s * 9.93;
+      if (obstacles != null) {
+        // 地面动作不跨水面，拱桥需单独绘制带高度的三维路径。
+        block(bank, 0, 9.78, 84);
+      }
       box(0x539cab, bank, -.08, 0, 9.78, .058, 84);
       box(_slate, s * 15.82, -.25, 0, 2.18, .44, 84);
       box(_stone, s * 14.94, .19, 0, .48, .12, 84);
@@ -579,6 +676,10 @@ class _Set {
   }
 
   void hall(double width) {
+    if (obstacles != null) {
+      block(0, 1, width + 2.4, 9.9);
+      return;
+    }
     final w = width * .5;
     for (var i = 0; i < 4; i++) {
       box(
@@ -681,6 +782,11 @@ class _Set {
           final u = length == 0 ? 1.0 : dx / length,
               v = length == 0 ? 0.0 : dz / length;
           final a = length == 0 ? width / 2 : 0.0;
+          if (obstacles != null && wall) {
+            obstacles!.add(
+              SetObstacle(x - dx / 2, z - dz / 2, length / 2 + a, .17, u, v),
+            );
+          }
           _Point corner(double along, double y, double across) =>
               (x + u * along - v * across, y, z + v * along + u * across);
           void slab(int color, double y, double top, double r) {

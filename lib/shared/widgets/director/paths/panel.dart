@@ -21,6 +21,7 @@ import '../../../theme/theme.dart';
 import '../inspector/controls.dart';
 import '../strings.dart';
 import 'geometry.dart';
+import 'performance.dart';
 
 /// 角色属性里的「运动轨迹」分区：列出该角色的路径、新建路径并编辑选中的一条。
 class DirectorPathSection extends HookWidget {
@@ -46,6 +47,8 @@ class DirectorPathSection extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!session.readOnly && path == null)
+          ActorPerformance(session: session, actorId: actorId),
         SectionTitle(tr(context, 'path')),
         for (final p in paths)
           Padding(
