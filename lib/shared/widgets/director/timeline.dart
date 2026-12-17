@@ -121,6 +121,13 @@ class _TimelineData {
       }
     }
 
+    for (final object in objects) {
+      for (final link in object['attachments'] ?? const []) {
+        for (final field in ['position', 'rotation']) {
+          (controls[(object['id'] as String, field)] ??= []).add(link);
+        }
+      }
+    }
     for (final path in document.paths) {
       add(path, path['target_id'], {
         'position',
@@ -144,7 +151,8 @@ class _TimelineData {
 
   bool controlled(_Lane lane, int frame) =>
       controls[(lane.owner, lane.property)]?.any(
-        (c) => frame >= c['start_frame'] && frame < c['end_frame'],
+        (c) => frame >= c['start_frame'] &&
+            (c['end_frame'] == null || frame < c['end_frame']),
       ) ??
       false;
 }
@@ -330,7 +338,12 @@ class DirectorTimeline extends HookWidget {
           value: (s) => quaternionEuler(at(s)['rotation']).map(deg).join(', '),
         ),
       );
-      for (final property in ['scale', 'color', 'visible', if (actor) 'pose']) {
+      for (final property in [
+        'scale',
+        'color',
+        'visible',
+        if (actor) 'pose' else 'emissive_strength',
+      ]) {
         final value = track(id, property);
         if (value != null || property == 'pose') {
           rows.add(

@@ -615,6 +615,66 @@ void main() {
           } finally {
             history.dispose();
           }
+          final empty = DirectorDocument.blank('Studio').mutate((j) {
+            j['world'] = newStudioWorld()
+              ..['ground'] = 'none'
+              ..['hour'] = 0;
+          });
+          final studio = SceneBuilder(empty);
+          try {
+            studio.apply(empty, 0, empty.defaultCameraId);
+            expect(studio.scene.skybox, isNull);
+            expect(studio.scene.fog.enabled, isFalse);
+            expect(
+              studio.scene.environmentIntensity,
+              empty.lighting['ambient_intensity'],
+            );
+            expect(
+              studio.scene.directionalLight!.intensity,
+              empty.lighting['key_intensity'],
+            );
+            expect(
+              studio.scene.root.children.where(
+                (n) =>
+                    n.name == 'ground' ||
+                    n.name == 'set-near' ||
+                    n.name == 'set-far',
+              ),
+              isEmpty,
+            );
+          } finally {
+            studio.dispose();
+          }
+          final custom = empty.mutate((j) {
+            j['world'].addAll({
+              'ground': 'solid',
+              'background': 'gradient',
+              'fog': 'custom',
+              'fog_density': .125,
+              'weather': 'rain',
+            });
+          });
+          final stage = SceneBuilder(custom);
+          try {
+            stage.apply(custom, 0, custom.defaultCameraId);
+            expect(stage.scene.skybox, isNotNull);
+            expect(stage.scene.fog.enabled, isTrue);
+            expect(stage.scene.fog.density, .125);
+            expect(
+              stage.scene.root.children.where((n) => n.name == 'ground'),
+              hasLength(1),
+            );
+            expect(
+              stage.scene.environmentIntensity,
+              empty.lighting['ambient_intensity'],
+            );
+            expect(
+              stage.scene.directionalLight!.intensity,
+              empty.lighting['key_intensity'],
+            );
+          } finally {
+            stage.dispose();
+          }
           final builder = SceneBuilder(day);
           try {
             builder.apply(day, 0, day.defaultCameraId);

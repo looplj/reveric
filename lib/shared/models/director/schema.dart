@@ -8,6 +8,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
+import 'catalog_search.dart';
 import 'document.dart';
 import 'entities.dart';
 import 'local_prop.dart';
@@ -106,6 +107,7 @@ Json directorSchema() {
             'length': 3,
             'items': _number(property.min!, property.max!),
             'actor_uniform': true,
+            'actor_maximum': actorScaleLimit,
           },
           PropertyKind.color => _color,
           PropertyKind.visible => _boolean,
@@ -197,10 +199,27 @@ Json directorSchema() {
           'present nonzero handles point in opposite collinear directions',
     },
   };
+  final attachment = {
+    'actor_id': _reference,
+    'bone': _enum(humanoidBones),
+    'start_frame': frame,
+    'end_frame': frame,
+    'offset': _vector(objectPositionLimit, 'bone local meters'),
+    'rotation': _quaternion,
+  };
   final objectFields = <String, dynamic>{
+    'attachments': {
+      'type': 'array',
+      'items': _shape(attachmentRequiredFields, attachment, 'end_frame'),
+      'rule': 'Prop only. Sorted by start_frame without overlaps.',
+    },
     'id': _id,
     'kind': _enum(['actor', 'prop']),
     'name': cameraFields['name'],
+    'emissive_strength': {
+      ...propertyValues['emissive_strength']!,
+      'rule': 'Props only. Defaults to 0. Emits the sampled prop color.',
+    },
     'geometry_key': {
       'actor': actorGeometries,
       'prop': propGeometries,
@@ -251,7 +270,7 @@ Json directorSchema() {
     'group': group,
     'color': _color,
     'yaw': yaw,
-    'scale': _number(.1, 10),
+    'scale': _number(.1, renderScaleLimit),
     'width': _number(.05, 500, 'meters'),
     'count': {'type': 'integer', 'minimum': 1, 'default': worldRouteCount},
   }, 'visible group color yaw scale width count');
@@ -263,13 +282,27 @@ Json directorSchema() {
         'seed': {'type': 'integer', 'minimum': 0, 'maximum': worldSeedMax},
         'hour': _number(0, 24, 'hours'),
         'weather': _enum(worldWeather),
+        'ground': _enum(worldGrounds),
+        'ground_color': _color,
+        'background': _enum(worldBackgrounds),
+        'background_image': {
+          'type': 'string',
+          'pattern': r'^[0-9a-f]{64}$',
+          'reference': 'Local background SHA-256, required for image mode',
+        },
+        'gradient_top': _color,
+        'gradient_bottom': _color,
+        'sunlight': _boolean,
+        'fog': _enum(worldFogModes),
+        'fog_color': _color,
+        'fog_density': _number(0, 1),
         'crowd': _boolean,
         'terrain': _shape('', {
           'size': _number(10, 8192, 'meters'),
           'relief': _number(0, 2),
         }, 'size relief'),
         'items': {'type': 'array', 'items': item},
-      }, 'seed hour weather crowd terrain items'),
+      }, '${newWorld().keys.join(' ')} background_image'),
       'id': _id,
       'revision': {
         'type': 'integer',
@@ -301,9 +334,25 @@ Json directorSchema() {
           'ambient_intensity',
           'key_intensity',
           'key_direction',
+          'key_color',
         ])
           key: propertyValues['lighting.$key'],
-      }),
+        'key_shadows': _boolean,
+        'lights': {
+          'type': 'array',
+          'maxItems': maxLocalLights,
+          'items': _shape('kind position color intensity range', {
+            'kind': _enum(['point', 'spot']),
+            'position': _vector(objectPositionLimit),
+            'color': _color,
+            'intensity': _number(0, maxLightIntensity, 'intensity at 1 meter'),
+            'range': _number(0, objectPositionLimit, 'meters; 0 means infinite'),
+            'direction': _direction,
+            'angle': _number(1, 89, 'cone half-angle in degrees'),
+          }, 'direction angle')..['rule'] =
+              'direction and angle required for spot, forbidden for point',
+        },
+      }, 'key_color key_shadows lights'),
       'objects': {'type': 'array', 'items': 'object'},
       'cameras': {'type': 'array', 'items': 'camera'},
       'tracks': {'type': 'array', 'items': 'track'},
@@ -383,9 +432,24 @@ Json directorSchema() {
       },
     }, 'caption'),
     'command_inputs': {
+      'set_lights': {
+        'lights': 'Replaces document.lighting.lights; [] clears local lights.',
+        'key_shadows': _boolean,
+      },
+      'attach_prop': _shape(
+        'prop_id actor_id bone',
+        {'prop_id': _reference, ...attachment},
+        'start_frame end_frame offset rotation',
+      ),
+      'detach_prop': _shape('prop_id frame', {
+        'prop_id': _reference,
+        'frame': frame,
+      }),
       'set_world': {
         'world':
             'document.world patch, explicit items replaces all, null clears world',
+        'environment':
+            'Solid ground uses terrain.size and ground_color. Solid background uses output.background. sunlight=false keeps manual lighting independent of hour and weather. Custom fog uses fog_color and fog_density.',
       },
       'load_location': {
         'preset': _enum(locationPresets),
@@ -411,7 +475,7 @@ Json directorSchema() {
         'yaw': yaw,
         'group': group,
         'color': _color,
-        'scale': _number(.1, 10),
+        'scale': _number(.1, renderScaleLimit),
       }, 'offset yaw group color scale'),
       'perform_actor': _shape('target_id action start_frame end_frame', {
         'target_id': _reference,
@@ -476,6 +540,8 @@ Json directorSchema() {
     },
     'limits': {'bytes': DirectorDocument.maxBytes},
     'control_rules': [
+      'attach_prop defaults to frame 0 through the last frame, zero offset and identity rotation. Same start replaces the segment. Bone-local transforms override world position and rotation, preserving prop scale and visibility.',
+      'detach_prop at start removes the segment. At end_frame or later the release transform holds or interpolates toward the next manual key. Keys from end_frame take precedence.',
       'Integer frames. Intervals [start_frame,end_frame), start < end. Endpoint is editable/audited, MP4 excludes it.',
       'One track per target/property, ordered unique frames. Before first key use base; after last hold. Removing last key removes track.',
       'Paths control actor position and optionally upright rotation; constant arc-length progress after easing. Raw paths do not create gait.',
@@ -650,14 +716,8 @@ Json _assetCatalog(Json options, List<LocalProp> localProps) {
     groups: [...propGroups, 'world', 'local'],
     available: [...propGeometries, ...worldKinds, ...local.keys],
     entry: entry,
-    searchText: (id, item) =>
-        propByGeometry(id)?.searchText ??
-        [
-          id,
-          item['group'],
-          item['name'],
-          item['en'],
-        ].whereType<String>().join(' ').toLowerCase(),
+    searchEntry: (id, item) =>
+        builtinSearchEntries[id] ?? CatalogEntry.local(local[id]!),
   );
 }
 
@@ -687,11 +747,7 @@ Json _locationCatalog(Json options, Json zh, Json en) {
         if (details) 'preserves_environment': landscapePresets.contains(id),
       };
     },
-    searchText: (id, item) => [
-      id,
-      item['name'],
-      (item['name'] as String).replaceAll('·', ''),
-      item['en'],
+    searchEntry: (id, item) => CatalogEntry(id, [item['name'], item['en']], [
       item['description'],
       en['director.world_${id}_hint'],
       locationSearchTerms[id]!,
@@ -699,7 +755,7 @@ Json _locationCatalog(Json options, Json zh, Json en) {
       item['group_name'],
       en['director.world_setting_${item['group']}'],
       for (final type in item['types']) ...[type, zh['director.world_$type']],
-    ].join(' ').toLowerCase(),
+    ].join(' ')),
   );
 }
 
@@ -708,7 +764,7 @@ Json _searchCatalog(
   required List<String> groups,
   required List<String> available,
   required Json Function(String id, bool details) entry,
-  required String Function(String id, Json item) searchText,
+  required CatalogEntry Function(String id, Json item) searchEntry,
 }) {
   final catalog = options['catalog'] as String;
   final group = options['group'];
@@ -718,9 +774,7 @@ Json _searchCatalog(
   if (options.containsKey('query')) {
     label(options['query'], 'query', 128);
   }
-  final terms =
-      (options['query'] as String?)?.toLowerCase().split(RegExp(r'\s+')) ??
-      const <String>[];
+  final query = options['query'] as String?;
   final limit = options.containsKey('limit')
       ? options['limit']
       : (catalog == 'locations' ? 8 : 20);
@@ -749,25 +803,21 @@ Json _searchCatalog(
     };
   }
 
-  final matches = <Json>[];
+  final candidates = <String, Json>{};
   for (final id in available) {
     final item = entry(id, false);
     if (group != null && group != item['group']) {
       continue;
     }
-    if (terms.isEmpty) {
-      matches.add(item);
-      continue;
-    }
-    final text = searchText(id, item);
-    if (terms.every(text.contains)) {
-      matches.add(item);
-    }
+    candidates[id] = item;
   }
+  final matches = query == null
+      ? candidates.keys
+      : searchCatalog(query, candidates.entries.map((e) => searchEntry(e.key, e.value)));
   return {
     'groups': groups,
     'total': matches.length,
-    catalog: matches.skip(offset).take(limit).toList(),
+    catalog: [for (final id in matches.skip(offset).take(limit)) candidates[id]!],
     if (offset + limit < matches.length) 'next_offset': offset + limit,
   };
 }

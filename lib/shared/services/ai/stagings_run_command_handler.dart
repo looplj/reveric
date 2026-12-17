@@ -72,6 +72,7 @@ extension _StagingsCommands on _AiToolManagerBase {
       'list' || 'schema' => <String>{},
       'presets' => {'catalog', 'ids', 'query', 'group', 'limit', 'offset'},
       'sample' => {'staging_id', 'frames'},
+      'inspect' => {'staging_id', 'checks'},
       'frames' => {'staging_id', 'frames', 'camera_mode', 'camera_id'},
       'create' => {'title', 'document'},
       'duplicate' => {'staging_id', 'title', 'expected_version'},
@@ -121,18 +122,22 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
     final service = _contentService.stagingEditService;
     final db = _contentService.database;
-    Map<String, dynamic> data(VideoStagingRow row) => {
+    Map<String, dynamic> data(
+      VideoStagingRow row, {
+      bool includeDocument = true,
+    }) => {
       'ok': true,
       'id': row.id,
       'title': row.title,
       'version': row.version,
-      'document': row.document,
+      if (includeDocument) 'document': row.document,
     };
     try {
       if (action == 'schema') {
         return {
           'ok': true,
           ...director.directorSchema(),
+          'inspect': director.contactSpec,
           'commands': {
             for (final entry in directorCommandFields.entries)
               entry.key: {
@@ -172,9 +177,7 @@ extension _StagingsCommands on _AiToolManagerBase {
           'ok': true,
           'entries': [
             for (final row in rows)
-              data(row)
-                ..remove('document')
-                ..remove('ok'),
+              data(row, includeDocument: false)..remove('ok'),
           ],
         };
       }
@@ -210,7 +213,7 @@ extension _StagingsCommands on _AiToolManagerBase {
       if (row == null) {
         throw _stagingNotFound(id);
       }
-      if (action == 'sample') {
+      if (action == 'sample' || action == 'inspect') {
         if (row.document == null) {
           throw const DocumentError('document', 'not_initialized');
         }
@@ -219,7 +222,10 @@ extension _StagingsCommands on _AiToolManagerBase {
           'ok': true,
           'staging_id': id,
           'version': row.version,
-          ...director.sampleDirector(frozen, options['frames']),
+          if (action == 'inspect')
+            ...director.inspectContacts(frozen, options['checks'])
+          else
+            ...director.sampleDirector(frozen, options['frames']),
         };
       }
       if (action == 'frames') {
@@ -382,9 +388,9 @@ extension _StagingsCommands on _AiToolManagerBase {
         commandResults: commandResults,
       );
       return {
-        ...data(saved),
+        ...data(saved, includeDocument: action != 'apply'),
         'command_results': commandResults,
-        'results': [
+        'edit_results': [
           for (final edit in edits)
             {
               'op': edit['op'],

@@ -15,6 +15,7 @@ import '../../../components/reveric_filter_chip.dart';
 import '../../../components/reveric_icon_button.dart';
 import '../../../components/reveric_search_field.dart';
 import '../../../components/reveric_select.dart';
+import '../../../models/director/catalog_search.dart';
 import '../../../models/director/locations.dart';
 import '../../../theme/theme.dart';
 import '../strings.dart';
@@ -38,7 +39,8 @@ class LocationPicker extends HookWidget {
     };
     final pool = locationSettings[setting.value] ?? locationPresets;
     final allowed = locationTypes[type.value];
-    final matches = <(String, String)>[];
+    final groups = <String, String>{};
+    final entries = <CatalogEntry>[];
     for (final group in locationSettings.entries) {
       if (setting.value != 'all' && setting.value != group.key) {
         continue;
@@ -47,18 +49,32 @@ class LocationPicker extends HookWidget {
         if (allowed != null && !allowed.contains(id)) {
           continue;
         }
+        groups[id] = group.key;
         if (search.active) {
-          final text =
-              '${labels[group.key]} $id ${locationSearchTerms[id]!} '
-              '${tr(context, 'world_$id')} '
-              '${tr(context, 'world_${id}_hint')}';
-          if (!text.toLowerCase().contains(search.query)) {
-            continue;
-          }
+          entries.add(
+            CatalogEntry(
+              id,
+              [tr(context, 'world_$id')],
+              [
+                group.key,
+                labels[group.key]!,
+                locationSearchTerms[id]!,
+                tr(context, 'world_${id}_hint'),
+                for (final tag in locationTypes.entries)
+                  if (tag.value.contains(id)) ...[
+                    tag.key,
+                    tr(context, 'world_${tag.key}'),
+                  ],
+              ].join(' '),
+            ),
+          );
         }
-        matches.add((group.key, id));
       }
     }
+    final ids = search.active
+        ? searchCatalog(search.query, entries)
+        : groups.keys;
+    final matches = [for (final id in ids) (groups[id]!, id)];
     const size = 6;
     final pages = (matches.length / size).ceil();
     final current = pages == 0 ? 0 : page.value.clamp(0, pages - 1);

@@ -22,6 +22,7 @@
   "tool.run_director": "Director",
   "tool.run_director_schema": "Read director schema",
   "tool.run_director_presets": "Read director presets",
+  "tool.run_director_inspect": "Check director contact distances",
   "tool.run_director_sample": "Sample director frame data",
   "tool.run_director_list": "List director documents",
   "tool.run_director_read": "Read director document",

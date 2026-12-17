@@ -180,6 +180,9 @@ void main() {
     input: {'command': 'stagings', 'subcommand': action, 'options': options},
     context: ToolExecutionContext(sourceTurnId: turnId),
   );
+  Future<Json> readDocument(String id) async =>
+      (await director('read', {'staging_id': id}))['document'] as Json;
+
   Future<Map<String, dynamic>> applyEdit(
     String stagingId,
     String collection,
@@ -195,7 +198,7 @@ void main() {
     if (result['ok'] != true) {
       return result;
     }
-    return {...result, 'id': (result['results'] as List).single['id']};
+    return {...result, 'id': (result['edit_results'] as List).single['id']};
   }
 
   void ok(Map value) => expect(value['error_code'], isNull, reason: '$value');
@@ -347,7 +350,7 @@ void main() {
         {'op': 'load_location', 'preset': 'ancient_street'},
       ]);
       ok(loaded);
-      final world = loaded['document']['world'];
+      final world = (await readDocument(id))['world'];
       expect(world, isNot(contains('template')));
       final items = world['items'] as List;
       final first = items.first['id'];
@@ -363,8 +366,9 @@ void main() {
         },
       ]);
       ok(edited);
-      expect(edited['document']['world']['items'].first['visible'], false);
-      expect(edited['document']['world']['items'].skip(1), items.skip(1));
+      final editedDoc = await readDocument(id);
+      expect(editedDoc['world']['items'].first['visible'], false);
+      expect(editedDoc['world']['items'].skip(1), items.skip(1));
       final bad = await apply([
         {'op': 'remove_world_item', 'id': first},
         {
@@ -380,7 +384,7 @@ void main() {
       expect(bad['error_code'], 'invalid_argument');
       expect(bad['error'], contains('geometry_budget_exceeded'));
       final read = await director('read', {'staging_id': id});
-      expect(read['document'], edited['document']);
+      expect(read['document'], editedDoc);
       expect(read['version'], edited['version']);
     },
   );
@@ -409,8 +413,9 @@ void main() {
         'commands': commands,
       });
       ok(saved);
-      expect(jsonEncode(saved), contains('One moment.'));
-      final doc = DirectorDocument.fromJson(saved['document']);
+      expect(jsonEncode(saved), isNot(contains('One moment.')));
+      final script = await readDocument(id);
+      final doc = DirectorDocument.fromJson(script);
       expect(doc.world, world);
       expect(doc.captionAt(24), 'Z · One moment.');
       final bad = await director('apply', {
@@ -421,10 +426,7 @@ void main() {
         ],
       });
       expect(bad['error_code'], isNotNull);
-      expect(
-        (await director('read', {'staging_id': id}))['document'],
-        saved['document'],
-      );
+      expect((await director('read', {'staging_id': id}))['document'], script);
       final actor = doc.objects.single['id'];
       final performed = await director('apply', {
         'staging_id': id,
@@ -440,7 +442,7 @@ void main() {
       });
       ok(performed);
       expect(performed['command_results'][0]['id'], actor);
-      expect(performed['document']['tracks'][0]['property'], 'pose');
+      expect((await readDocument(id))['tracks'][0]['property'], 'pose');
     },
   );
 
@@ -1170,8 +1172,12 @@ void main() {
       ],
     });
     ok(result);
-    expect(result['results'].map((r) => r['id']), [firstId, secondId, firstId]);
-    expect(result['document']['objects'][0]['name'], 'Renamed');
+    expect(result['edit_results'].map((r) => r['id']), [
+      firstId,
+      secondId,
+      firstId,
+    ]);
+    expect((await readDocument(base))['objects'][0]['name'], 'Renamed');
     expect(nestedData['id'], firstId);
 
     final camera = Map<String, dynamic>.from(created['document']['cameras'][0]);
@@ -1273,6 +1279,7 @@ void main() {
         ],
       });
       ok(animated);
+      final animatedDoc = await readDocument(id);
       final output = {'width': 1280, 'height': 720, 'background': '#112233'};
       final updated = await director('apply', {
         'staging_id': id,
@@ -1284,16 +1291,14 @@ void main() {
       });
       ok(updated);
       expect(updated['title'], 'Updated');
-      expect(updated['document']['duration_frames'], 240);
-      expect(updated['document']['output'], output);
+      final updatedDoc = await readDocument(id);
+      expect(updatedDoc['duration_frames'], 240);
+      expect(updatedDoc['output'], output);
       expect(updated['version'], animated['version'] + 1);
       for (final collection in ['objects', 'motion_paths', 'camera_moves']) {
-        expect(
-          updated['document'][collection],
-          animated['document'][collection],
-        );
+        expect(updatedDoc[collection], animatedDoc[collection]);
       }
-      final whole = cloneJson(updated['document']);
+      final whole = cloneJson(updatedDoc);
       final wrongApply = await director('apply', {
         'staging_id': id,
         'document': whole,
@@ -1371,6 +1376,7 @@ void main() {
       ],
     });
     ok(keyed);
+    final keyedDoc = await readDocument(id);
     for (final invalid in <Json>[
       {'op': 'set_duration', 'duration_frames': 48},
       {'op': 'set_duration', 'duration_frames': DirectorDocument.maxFrames + 1},
@@ -1391,7 +1397,7 @@ void main() {
       });
       expect(result['error_code'], 'invalid_argument');
       final after = await director('read', {'staging_id': id});
-      expect(after['document'], keyed['document']);
+      expect(after['document'], keyedDoc);
       expect(after['version'], keyed['version']);
     }
     for (final options in <Json>[
@@ -1422,7 +1428,7 @@ void main() {
         'geometry_key': 'prop.cube.v1',
         'pose': 'none',
       };
-      for (final scale in [0.01, 10.01]) {
+      for (final scale in [0.01, 1e100]) {
         final result = await applyEdit(id, 'objects', 'create', {
           'data': {
             ...prop,
@@ -1438,12 +1444,12 @@ void main() {
       final added = await applyEdit(id, 'objects', 'create', {
         'data': {
           ...prop,
-          'scale': [0.1, 1, 10],
+          'scale': [52, 0.6, 44],
         },
       });
       ok(added);
       final propId = added['id'];
-      for (final scale in [0.01, 10.01]) {
+      for (final scale in [0.01, 1e100]) {
         final result = await director('apply', {
           'staging_id': id,
           'commands': [
@@ -1466,7 +1472,7 @@ void main() {
             'target_id': propId,
             'property': 'scale',
             'frame': 24,
-            'value': [10, 1, 0.1],
+            'value': [104, 1, 0.1],
           },
           {
             'op': 'set_key',
@@ -1487,11 +1493,16 @@ void main() {
         ],
       });
       ok(valid);
-      final document = DirectorDocument.fromJson(valid['document']);
+      final document = DirectorDocument.fromJson(await readDocument(id));
       expect(sampleDocument(document, 0).objects.single['visible'], isFalse);
       expect(sampleDocument(document, 24).objects.single['visible'], isTrue);
+      expect(sampleDocument(document, 0).objects.single['scale'], [
+        52,
+        0.6,
+        44,
+      ]);
       expect(sampleDocument(document, 24).objects.single['scale'], [
-        10,
+        104,
         1,
         0.1,
       ]);
@@ -1596,7 +1607,7 @@ void main() {
         ],
       });
       ok(staged);
-      final doc = DirectorDocument.fromJson(staged['document']);
+      final doc = DirectorDocument.fromJson(await readDocument(created['id']));
       expect(doc.world!['items'], isNotEmpty);
       expect(
         doc.objects.any((o) => o['geometry_key'] == 'prop.counter.v1'),
@@ -1656,7 +1667,19 @@ void main() {
       ],
     });
     ok(staged);
-    final instance = staged['results'].single['id'];
+    expect(
+      staged.keys,
+      unorderedEquals([
+        'ok',
+        'id',
+        'version',
+        'title',
+        'edit_results',
+        'command_results',
+      ]),
+    );
+    expect(staged['command_results'].single['op'], 'add_world_item');
+    final instance = staged['edit_results'].single['id'];
     final updated = await applyEdit(created['id'], 'objects', 'write', {
       'id': instance,
       'data': {
@@ -1665,7 +1688,7 @@ void main() {
       },
     });
     ok(updated);
-    final doc = updated['document'];
+    final doc = await readDocument(created['id']);
     expect(doc['objects'].single['geometry_key'], inn['id']);
     expect(doc['objects'].single['position'], [2, 0, 0]);
     expect(doc['objects'].single['scale'], [.9, 1, 1]);
@@ -1820,12 +1843,12 @@ void main() {
         ],
       });
       ok(renamed);
-      expect(renamed['document']['title'], 'Repair');
+      expect(renamed['title'], 'Repair');
       final repaired = await applyEdit(id, 'objects', 'remove', {
         'id': instance,
       });
       ok(repaired);
-      expect(repaired['document']['objects'], isEmpty);
+      expect((await readDocument(id))['objects'], isEmpty);
     },
   );
 
@@ -1930,7 +1953,7 @@ void main() {
         ],
       });
       ok(keyed);
-      final document = DirectorDocument.fromJson(keyed['document']);
+      final document = DirectorDocument.fromJson(await readDocument(stagingId));
       for (final frame in [0, 24]) {
         final sampled = sampleDocument(document, frame);
         for (final id in actors) {
@@ -2027,7 +2050,7 @@ void main() {
         result['command_results'][0]['id'],
         result['command_results'][1]['id'],
       );
-      final saved = DirectorDocument.fromJson(result['document']);
+      final saved = DirectorDocument.fromJson(await readDocument(stagingId));
       expect(saved.tracks.single['keys'], ui.document.tracks.single['keys']);
       expect(sampleDocument(saved, 24).objects.single['pose'], pose);
       expect(session.history.document.businessContent, saved.businessContent);
@@ -2072,6 +2095,43 @@ void main() {
         (await stagingService.require(stagingId)).document!['tracks'],
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'director contact checks use the saved version without writing',
+    () async {
+      final created = await director('create', {'title': 'Contact'});
+      final id = created['id'] as String;
+      final object = await applyEdit(id, 'objects', 'create', {
+        'data': actor(),
+      });
+      final before = await stagingService.require(id);
+      final check = {
+        'frame': 0,
+        'from': {'actor_id': object['id'], 'bone': 'rightHand'},
+        'to': {'actor_id': object['id'], 'bone': 'leftHand'},
+      };
+      final result = await director('inspect', {
+        'staging_id': id,
+        'checks': [check],
+      });
+      ok(result);
+      expect(result['version'], before.version);
+      expect(result['checks'].single['gap_m'], greaterThan(0));
+      expect(result['checks'].single['from_visible'], isTrue);
+      expect(jsonEncode(result), contains('bone_point'));
+      final invalid = await director('inspect', {
+        'staging_id': id,
+        'checks': [
+          {...check, 'after': 13},
+        ],
+      });
+      expect(invalid['error_code'], 'invalid_argument');
+      expect(invalid['error'], contains('checks[0].after'));
+      final after = await stagingService.require(id);
+      expect(after.document, before.document);
+      expect(after.version, before.version);
     },
   );
 

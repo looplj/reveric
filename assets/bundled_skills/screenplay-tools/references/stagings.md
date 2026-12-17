@@ -8,7 +8,7 @@
 
 用户要求“搭导演台”或“做一场预演”时，默认先把空间关系、运动方向和镜头节奏表达清楚。按镜头需要选择粒度：构图用站位与静态姿势；动态调度再加起止位置、运动路径、运镜和切镜；需要表达姿态变化时才补少量完整姿态关键帧。不要默认把整场戏拆成逐关节的精细表演，也不要为补齐正文描写自行制作呼吸、表情或特效动画。
 
-静态动作使用姿势预设。普通路径只移动人物，走路或跑步需要用 `perform_actor` 同时编排步态。自动走位按占地避开布景和起始帧道具，动态群演沿布设的路线往返。检查人物之间的穿插、支撑物接触和地面高度。没有通用物理碰撞、自动握持或 IK 解算。
+静态动作使用姿势预设。普通路径只移动人物，走路或跑步需要用 `perform_actor` 同时编排步态。自动走位按占地避开布景和起始帧道具，动态群演沿布设的路线往返。检查人物之间的穿插、支撑物接触和地面高度。持物用骨骼挂载，接触可测距，手指握合、碰撞响应和 IK 需另行编排。
 
 按站位、遮挡、运动终点和构图选择素材。可组合内置 GLB、用户已导入的模型和程序化布景。精细外观、表演和特效交给后续生成。需要更精确的动作参考时，说明能力边界和所需外部素材，不把静态姿势或整体位移说成完整动作。
 
@@ -30,6 +30,7 @@
 | `write` | `staging_id`、完整 `document` | 整份替换，不接受 edits、commands 或单独 title |
 | `restore` | `staging_id`、`version` | version 为非负整数历史快照版本，整份替换 |
 | `remove` | `staging_id` | 被引用的导演文档不可删除 |
+| `inspect` | `staging_id`、`checks` | 只读检查指定骨骼或道具的接触时机和间隙 |
 | `sample` | `staging_id`、`frames` | 1–12 个整数帧，可以包含可编辑终点 |
 | `frames` | `staging_id`、`frames` | 1–16 个整数帧；`camera_mode=sequence` 默认按切镜，fixed 必须传 `camera_id` |
 | `preview` | `staging_id` | 刷新画布预览 |
@@ -56,7 +57,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 ## 布景和环境
 
-只查场景名称、说明或推荐选景时，直接用 `Run stagings presets` 指定 `catalog=locations`，无需创建或读取工程。用中文片场名、地点词、说明中的动作或戏份搜索，空格分隔的词需要同时命中。例如查客栈里适合拍对话的场景。
+只查场景名称、说明或推荐选景时，直接用 `Run stagings presets` 指定 `catalog=locations`，无需创建或读取工程。用中文片场名、地点词、说明中的动作或戏份搜索，空格表示同时满足，`|` 分隔候选分支。例如查客栈里适合拍对话的场景。
 
 ```json
 {"command":"stagings","subcommand":"presets","options":{"catalog":"locations","query":"听风客栈 文戏","limit":3}}
@@ -69,6 +70,9 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 坐标为米，`world.items` 用地面 `[x,z]`，道具、演员和机位用 `[x,y,z]`。场景结构见 `schema.document.properties.world`，几何预算和分类见 `schema.world_layout`。
 
 - `set_world` 的 `world` 可只传需要改动的 `hour`、`weather`、`seed`、`crowd` 或 `terrain`（地面边长 `size`、山地强度 `relief`）。显式传 `items` 会替换全部地面物件和路线，仅在明确要移除 `world` 时传 `world:null`，它不会移除 `objects` 中的道具。
+- 地面、背景、采光和雾可分别设置。已有自搭地板或悬空场景可用 `{"op":"set_world","world":{"ground":"none","background":"solid","sunlight":false,"fog":"none","weather":"clear"}}`。地面也可用 `solid`（`ground_color` 和 `terrain.size`）或 `terrain`。纯色背景取 `output.background`，渐变用 `gradient` 和 `gradient_top/gradient_bottom`，自然天空用 `sky`。图片用 `image` 和本机导入的 `background_image` 摘要，不能填路径或凭空生成摘要。换设备需重新选择原图。
+- `sunlight:false` 使手动灯光独立于时刻和天气。雾可选 `auto` 或 `custom`（`fog_color` 和 `fog_density`）。主光颜色 `lighting.key_color`、方向与强度、环境强度用文档内部 ID 作 `target_id`。道具 `emissive_strength` 使用道具颜色，只改变自身亮度，照亮周边需加局部灯。
+- `set_lights` 整组替换 `lights`，改前保留仍需使用的灯。最多 16 盏，空数组清空。可同传 `key_shadows` 控制主光阴影。点光示例 `{"kind":"point","position":[0,3,1],"color":"#FF8040","intensity":20,"range":8}`，射程 0 表示无限。聚光改用 `kind:"spot"` 并提供 `direction` 和半锥角 `angle`（1–89 度）。
 - `add_world_item` 的 `data` 提供 `kind`、`points`，可指定 `group` 和 `visible`。单体用一个点，`yaw` 以度为单位，从 +Z 向 +X 为正，`scale` 等比缩放。线型用世界坐标折线，宽度用 `width`。群演路线用 `route` 和人数 `count`，至少两点，避开建筑物。除路线外可设置 `color`。可将房屋、方块、地形、河道等自由组合，不限于样例。
 - `layout_row` 用单体 `kind` 沿 `points` 折线按 `spacing` 间隔创建独立物件。`yaw` 在切线方向上附加旋转，`offset` 为右侧偏移，建议用 `group` 便于后续整体调整。单个物件身份看 `command_results[].id`，沿线排布看 `ids`。
 - `edit_world_item` 传 `id` 和局部 `data`，可改点位或外观，保留身份与类型。`move_world_group` 传 `group` 和 `offset:[dx,dz]`。`edit_world_group` 传 `group` 和 `data`，可改组名或显隐。`remove_world_item` 按 `id` 移除单件，`remove_world_group` 按 `group` 移除整组。
@@ -98,16 +102,16 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 局部修改用 `apply`，整份替换用 `write`。
 
-`apply` 只接收 `staging_id`、局部资源 `edits` 和编辑命令 `commands`；后两者至少提供一种，不接收 `document` 或顶层 `title`。先合并所有 `edits`，再按顺序执行 `commands`；整个请求成功才保存，失败不留下部分修改。未涉及的内容保持原样，无需重传 `motion_paths`、`camera_moves` 等集合。批次命令字段由 `schema.commands` 查询。
+`apply` 只接收 `staging_id`、局部资源 `edits` 和编辑命令 `commands`；后两者至少提供一种，不接收 `document` 或顶层 `title`。先合并所有 `edits`，再按顺序执行 `commands`；整个请求成功才保存，失败不留下部分修改。未涉及的内容保持原样，无需重传 `motion_paths`、`camera_moves` 等集合。批次命令字段由 `schema.commands` 查询。成功返回 `ok/id/title/version` 与按各自输入顺序排列的 `edit_results`、`command_results`，没有对应操作时为空数组，不返回 `document`。需要验证保存内容时用 `read` 按需读取。
 
 `write` 只接收 `staging_id` 和完整 `document`，不接收 `edits/commands`。先完整读取再替换，保留文档和内部资源 ID，以及所有必填字段；没有运动路径或运镜时，`motion_paths` 和 `camera_moves` 也必须显式写 `[]`。已有内容不能为了补齐字段直接清空。`create` 若显式传入 `document`，同样要求完整；省略则创建空白文档。
 
-- `edits` 是对象数组，每项用 `op` 指定 `create/write/remove`，用 `collection` 指定集合、`id` 定位资源、`data` 提供字段。新资源用 `create`；已有资源用 `write`，它不会创建不存在的资源。创建时可省略 `id`，`results` 按输入顺序返回实际 ID；同批需引用新资源时显式提供唯一 UUID。修改只传需要改动的字段。编辑 tracks 中的单个姿态或属性键时，额外传 `frame` 定位该键。
+- `edits` 是对象数组，每项用 `op` 指定 `create/write/remove`，用 `collection` 指定集合、`id` 定位资源、`data` 提供字段。新资源用 `create`；已有资源用 `write`，它不会创建不存在的资源。创建时可省略 `id`，`edit_results` 按输入顺序返回实际 ID；同批需引用新资源时显式提供唯一 UUID。修改只传需要改动的字段。编辑 tracks 中的单个姿态或属性键时，额外传 `frame` 定位该键。
 - `commands` 复用编辑器的行为。`set_key` 按 `target_id/property/frame` 新建或更新键，不必先创建轨道；未提供 `easing` 时保留当前键的缓动。`remove_key` 删除末键时移除轨道。
-- 文档级修改也用命令：`set_title` 传 `title`；`set_duration` 传 `duration_frames`，缩短后存在越界动画时拒绝，不自动裁剪；`set_output` 传完整 `output`（width、height、background 及可选 aspect_mode），只替换输出设置。灯光使用已有的 `set_base/set_key`。
+- 文档级修改也用命令：`set_title` 传 `title`；`set_duration` 传 `duration_frames`，缩短后存在越界动画时拒绝，不自动裁剪；`set_output` 传完整 `output`（width、height、background 及可选 aspect_mode），只替换输出设置。主光、环境强度和道具发光强度用 `set_base/set_key`。
 - `set_base` 只改没有动画控制的基础属性。有动画时用属性键，不能改一个最终又被动画覆盖的基础值。
 - `upsert_path/upsert_move` 的 `data` 使用领域 schema。改变控制区间若会替换已有控制，必须显式传 `replace:true`；先读现有控制再决定。`bake` 将指定路径或运镜转换为键，保留模式与区间外结果，无法满足误差或容量时整次失败。
-- `add_camera` 使用机位预设；`set_camera_mode` 在指定帧保留构图，已有方向动画必须先显式处理。`set_cut` 按帧 upsert 切镜，`set_default_camera` 设置首切点前使用的机位。`command_results` 返回实际资源 ID。
+- `add_camera` 使用机位预设；`set_camera_mode` 在指定帧保留构图，已有方向动画必须先显式处理。`set_cut` 按帧 upsert 切镜，`set_default_camera` 设置首切点前使用的机位。`command_results` 每项含 `op` 和 `id`，无对应资源时 ID 可为 null，批量布置可附带 `ids`。
 
 例如创建一个立方体道具，由接口生成 ID：
 
@@ -138,7 +142,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 }
 ```
 
-成功后从 `result.results[0].id` 取得新对象 ID，再用它修改位置：
+成功后从 `result.edit_results[0].id` 取得新对象 ID，再用它修改位置：
 
 ```json
 {
@@ -166,7 +170,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 {"command":"stagings","subcommand":"apply","options":{"staging_id":"{staging_id}","commands":[{"op":"set_key","target_id":"{actor_id}","property":"position","frame":24,"value":[2,0,0],"easing":"smoothstep"},{"op":"set_cut","frame":48,"camera_id":"{camera_id}"}]}}
 ```
 
-`scale` 是 `[x,y,z]` 三轴缩放，每个分量必须在 **0.1 至 10（含边界）**。对象基础值和动画关键帧都受此限制；演员必须三轴等比，道具可以非等比。不要用 0 或 0.01 表示隐藏；隐藏和出现使用 `visible`，对应动画键使用 `hold`。
+`scale` 是 `[x,y,z]` 三轴缩放，分量至少 0.1。演员必须等比且不超过 10 倍。道具可非等比，基础值与动画键均可超过 10 倍，按实际尺寸设置。不要用 0 或 0.01 表示隐藏；隐藏和出现使用 `visible`，对应动画键使用 `hold`。
 
 批次失败表示其中所有改动均未保存。重试前核对错误与当前内容，重新提交该批尚未完成的改动；不能只补一个修正项就认为整批已完成。参数不完整的调用未执行，需要重新提交合法调用。大量动画按独立动作阶段分批，前批成功后再继续；相互依赖的创建、引用和引用修复留在同一批，不反复重写整份大文档。
 
@@ -206,7 +210,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 ### 道具
 
-选型先用 `Run stagings presets` 查询统一素材目录。按中英文名称、ID 或关键词搜索，空格分隔的词需要同时命中。首次查询可省略 `group`，从返回的 `groups` 选择分类。下例查询古建中的客栈。
+选型先用 `Run stagings presets` 查询统一素材目录。先查有明确用途的物件，再为缺少合适模型的部分搭几何占位。按中英文名称、ID 或关键词搜索，空格表示同时满足，`|` 表示或。例如 `剑|盾|工业 栈桥`。各分支轮流取结果，去重后分页。分支无直接结果时，至少三个汉字或五个英文字母的词可容一次增删替换，选用前核对名称与尺寸。首次查询可省略 `group`，从返回的 `groups` 选择分类。下例查询古建中的客栈。
 
 ```json
 {"command":"stagings","subcommand":"presets","options":{"catalog":"assets","group":"heritage","query":"客栈"}}
@@ -251,11 +255,19 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 模型顶点已按米建好，通常保持 `scale=[1,1,1]`。需要指定外尺寸时，按目标尺寸除以模型基础尺寸计算三轴缩放。平面高度为零，放在 XZ 平面，可从两面观察；缩放不能把它变成有厚度的实体。GLB 已采用 Y 向上坐标，不再补转 90 度。
 
-底面原点的道具在无旋转、`position.y=0` 时落地。武器使用握持点原点，坐标零点以下可能仍有柄或杆；新建的默认位置只负责初始落地，持物时把对象位置移到手掌对应的世界位置，再调整旋转。刀剑和长杆沿 +Y，枪和弓瞄向 +Z，具体方向仍以目录为准。没有自动握持、骨骼挂载、接触解算或物理模拟；人物运动时不会自动带动武器。
+底面原点的道具在无旋转、`position.y=0` 时落地。武器使用握持点原点，坐标零点以下可能仍有柄或杆；刀剑和长杆沿 +Y，枪和弓瞄向 +Z，具体方向以目录为准。
+
+持物时在 `commands` 使用 `{"op":"attach_prop","prop_id":"{prop_id}","actor_id":"{actor_id}","bone":"rightHand","offset":[0,0.08,0],"rotation":[0.70710678,0,0,0.70710678]}`。这里是持剑起点。骨骼局部偏移以米计并随演员缩放，旋转为 xyzw 四元数，省略时分别为零和单位旋转。道具跟随骨骼位置与旋转，缩放和显隐独立。按 `schema` 选骨骼，调整偏移和朝向，不用逐帧搬动武器。
+
+`start_frame` 默认 0，`end_frame` 不含该帧，省略则持续挂载。同一起帧替换，其余时段不可重叠。用 `detach_prop` 传 `prop_id` 和 `frame` 松手，起帧松手会取消该段。松手时保留世界变换并过渡到后续手工键，松手帧已有手工键时以键为准。删除演员前须处理关联挂载。
 
 坐面、桌面、床面和架面用 `support_heights_m`，不要拿包围盒总高度代替。无旋转时，世界支撑高度为对象位置 Y 加上局部支撑高度乘以 Y 缩放；旋转后需要按对象完整变换计算并检查画面。窗框需按窗台位置抬高，门板与门框分别摆放；灯具、屏幕、轮子、抽屉等只提供静态轮廓，不会自动发光、转动或开合。手机、文件和书默认平放，具体朝向与支撑关系以目录及实际画面为准。
 
 ## 采样与画面检查
+
+需要核对接触时用 `Run stagings inspect`。例如检查手掌与道具的间隙，传 `checks:[{"from":{"actor_id":"{actor_id}","bone":"rightHand","offset":[0,0.08,0]},"to":{"object_id":"{prop_id}"},"frame":48}]`。每次 1–12 项。两端均可用骨骼锚点（可加局部偏移）或道具定向包围盒，匕首、单手剑和弯长刀可加 `part:"blade"` 只检查刃身包围盒。每项前后帧窗 `before/after` 默认各 2，最多各 12，`tolerance_m` 默认 0.05 米。
+
+按请求顺序读取 `checks`。目标帧在容差内为 `on_time`，前后窗命中为 `early/late`，未命中为 `miss`，目标隐藏或采样不足且未命中为 `unconfirmed`。核对 `target_gap_m`、最近样本 `closest_frame/gap_m`、从前者指向后者的世界偏差 `delta_m` 和 `incomplete`。仅检查显式可见对象，帧间加密采样不能证明网格相交、镜头可见或碰撞响应。
 
 `sample` 传 `staging_id` 和最多 12 个整数帧，返回对象、完整姿态、各机位、有效机位、灯光和诊断。按关键姿势、运动起止、切镜前后和终点抽样；涉及接触关系时补查对应帧。随机读取不改变播放状态。
 

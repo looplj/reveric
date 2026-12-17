@@ -1,4 +1,4 @@
-// 职责: 将世界时刻与天气转换为天空、雾、日月光和按帧求值的降雨。
+// 职责: 独立应用背景、雾、自然采光和按帧求值的降雨。
 // 关联文件:
 //   lib/shared/models/director/document.dart
 //   lib/shared/services/director/scene_builder.dart
@@ -8,15 +8,29 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
+v.Vector3 linearColor(String hex) {
+  final color = int.parse(hex.substring(1), radix: 16);
+  double channel(int shift) {
+    final c = ((color >> shift) & 255) / 255;
+    return c <= .04045
+        ? c / 12.92
+        : math.pow((c + .055) / 1.055, 2.4).toDouble();
+  }
+
+  return v.Vector3(channel(16), channel(8), channel(0));
+}
+
 class Atmosphere {
   final _sky = GradientSkySource();
   final List<Node> _rain = [];
+  final bool _sunlight;
   final double _angle;
   late final double _ambient;
   late final double _key;
 
   Atmosphere(Scene scene, Map<String, dynamic> world)
-    : _angle = ((world['hour'] as num) - 12) * math.pi / 12 {
+    : _sunlight = world['sunlight'],
+      _angle = ((world['hour'] as num) - 12) * math.pi / 12 {
     final clear = world['weather'] == 'clear';
     final rain = world['weather'] == 'rain';
     final height = math.cos(_angle);
@@ -28,35 +42,58 @@ class Atmosphere {
           daylight,
         )
         .lerp(v.Vector3(1.0, .41, .18), sunset);
-    _sky
-      ..horizonColor = horizon
-      ..zenithColor = (v.Vector3(.002, .005, .024).lerp(
-        clear ? v.Vector3(.10, .33, .80) : v.Vector3(.13, .19, .30),
-        daylight,
-      ))
-      ..groundColor = horizon * .60
-      ..sunColor = clear ? v.Vector3(3, 2.7, 2.2) * daylight : v.Vector3.zero();
-    scene.skybox = Skybox(_sky);
-    scene.fog
-      ..enabled = true
-      ..color = horizon
-      ..start = rain ? 3 : 16
-      ..density = rain
-          ? .021
-          : clear
-          ? .003
-          : .010;
-    _ambient = .24 + daylight * (rain ? .40 : .78);
-    _key = .75 + daylight * (clear ? 2.12 : .11);
-    scene.directionalLight = DirectionalLight(
-      color: v.Vector3(.33, .49, 1)
-          .lerp(v.Vector3(1, .94, .83), daylight)
-          .lerp(v.Vector3(1, .52, .25), sunset),
-      castsShadow: true,
-      shadowCascadeCount: 2,
-      shadowMaxDistance: 55,
-      shadowSoftness: clear ? .08 : .18,
-    );
+    if (world['background'] == 'sky') {
+      _sky
+        ..horizonColor = horizon
+        ..zenithColor = (v.Vector3(.002, .005, .024).lerp(
+          clear ? v.Vector3(.10, .33, .80) : v.Vector3(.13, .19, .30),
+          daylight,
+        ))
+        ..groundColor = horizon * .60
+        ..sunDirection = v.Vector3(math.sin(_angle), height, 0)
+        ..sunColor = clear
+            ? v.Vector3(3, 2.7, 2.2) * daylight
+            : v.Vector3.zero();
+      scene.skybox = Skybox(_sky);
+    } else if (world['background'] == 'gradient') {
+      final top = linearColor(world['gradient_top']);
+      final bottom = linearColor(world['gradient_bottom']);
+      _sky
+        ..zenithColor = top
+        ..horizonColor = (top + bottom) * .5
+        ..groundColor = bottom
+        ..sunColor = v.Vector3.zero();
+      scene.skybox = Skybox(_sky);
+    }
+    if (world['fog'] == 'auto') {
+      scene.fog
+        ..enabled = true
+        ..color = horizon
+        ..start = rain ? 3 : 16
+        ..density = rain
+            ? .021
+            : clear
+            ? .003
+            : .010;
+    } else if (world['fog'] == 'custom') {
+      scene.fog
+        ..enabled = true
+        ..color = linearColor(world['fog_color'])
+        ..density = (world['fog_density'] as num).toDouble();
+    }
+    if (_sunlight) {
+      _ambient = .24 + daylight * (rain ? .40 : .78);
+      _key = .75 + daylight * (clear ? 2.12 : .11);
+      scene.directionalLight = DirectionalLight(
+        color: v.Vector3(.33, .49, 1)
+            .lerp(v.Vector3(1, .94, .83), daylight)
+            .lerp(v.Vector3(1, .52, .25), sunset),
+        castsShadow: true,
+        shadowCascadeCount: 2,
+        shadowMaxDistance: 55,
+        shadowSoftness: clear ? .08 : .18,
+      );
+    }
     if (rain) {
       final drops = _rainMesh(world['seed']);
       // 上下相邻两块使用同一份网格，按时间在世界坐标平移。
@@ -71,12 +108,16 @@ class Atmosphere {
   }
 
   void apply(Scene scene, v.Vector3 eye, double seconds) {
-    final light = scene.directionalLight!;
-    scene.environmentIntensity *= _ambient;
-    light.intensity *= _key;
-    // 保留用户主光方向和关键帧，随时刻绕竖轴移动太阳。
-    light.direction = v.Matrix3.rotationY(_angle).transformed(light.direction);
-    _sky.sunDirection = -light.direction;
+    if (_sunlight) {
+      final light = scene.directionalLight!;
+      scene.environmentIntensity *= _ambient;
+      light.intensity *= _key;
+      // 保留用户主光方向和关键帧，随时刻绕竖轴移动太阳。
+      light.direction = v.Matrix3.rotationY(
+        _angle,
+      ).transformed(light.direction);
+      _sky.sunDirection = -light.direction;
+    }
     if (_rain.isNotEmpty) {
       final y = ((eye.y + 10 * seconds) % 24);
       for (var i = 0; i < _rain.length; i++) {

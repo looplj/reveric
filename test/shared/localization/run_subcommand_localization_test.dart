@@ -42,7 +42,15 @@ const _commands = <String, List<String>>{
     'visualize_audio',
     'listen_audio',
   ],
-  'stagings': ['schema', 'presets', 'sample', 'frames', 'create', 'duplicate'],
+  'stagings': [
+    'schema',
+    'presets',
+    'sample',
+    'inspect',
+    'frames',
+    'create',
+    'duplicate',
+  ],
   'editing': [
     'list',
     'read',

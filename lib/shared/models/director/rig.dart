@@ -138,3 +138,24 @@ List<double> boneWorldPoint(Json actor, String bone, List offset) {
       rigVector(actor['position']);
   return [world.x, world.y, world.z];
 }
+
+/// 局部偏移随演员缩放，物件本身的大小仍由道具的缩放轨控制。
+Json attachedTransform(Json actor, RigPose rig, Json link) {
+  final bone = link['bone'] as String;
+  final offset = rig.localPoint(bone, link['offset'])
+    ..multiply(rigVector(actor['scale']));
+  final root = rigQuaternion(actor['rotation']);
+  final position =
+      root.asRotationMatrix().transformed(offset) +
+      rigVector(actor['position']);
+  final joint = rig.transforms[rigBoneNames[bone]]!;
+  final rotation =
+      root *
+      v.Quaternion.fromRotation(joint.getRotation()) *
+      rigQuaternion(link['rotation']);
+  rotation.normalize();
+  return {
+    'position': [position.x, position.y, position.z],
+    'rotation': [rotation.x, rotation.y, rotation.z, rotation.w],
+  };
+}

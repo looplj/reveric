@@ -61,7 +61,10 @@ void performActor(
     final origin = (from[0], from[2]), goal = (destination[0], destination[2]);
     final navigation = StageNavigation(
       doc.world,
-      objects,
+      // 手持道具会跟随本人移动，不属于阻挡自身走位的静态布景。
+      objects
+          .where((o) => attachmentAt(o, start)?['actor_id'] != actorId)
+          .toList(),
       ground: from[1],
       origin: origin,
       height: 1.85 * scale,

@@ -123,6 +123,81 @@ void main() {
     }
   });
 
+  test(
+    'asset alternatives are ranked, interleaved and deduplicated before paging',
+    () {
+      Json search(String query, {int offset = 0, int limit = 50}) =>
+          directorPresets(
+            options: {
+              'catalog': 'assets',
+              'query': query,
+              'offset': offset,
+              'limit': limit,
+            },
+          );
+      List<String> ids(Json page) => [
+        for (final item in page['assets']) item['id'] as String,
+      ];
+      const request = '武器 | 反应炉 | 科幻 栈桥 | 大剑 | 厚盾 | 双刃 | 大剑';
+      final first = search(request, limit: 6);
+      expect(ids(first), [
+        'prop.dagger.v1',
+        'prop.fantasy_power_core.v1',
+        'prop.fantasy_gantry.v1',
+        'prop.sword.v1',
+        'prop.shield.v1',
+        'prop.saber.v1',
+      ]);
+      final all = ids(search(request));
+      expect(all.toSet(), hasLength(all.length));
+      expect([
+        ...ids(first),
+        ...ids(search(request, offset: first['next_offset'])),
+      ], all);
+      expect(ids(search('悬空栈桥 | 绝不匹配的词 | catwalk')), [
+        'prop.fantasy_gantry.v1',
+      ]);
+      expect(
+        ids(search('SMARTPHONE | 咖啡杯 | fridge')),
+        containsAll(['prop.phone.v1', 'prop.cup.v1', 'prop.refrigerator.v1']),
+      );
+      expect(
+        ids(search('树 cherry | 厚盾')),
+        containsAll(['cherry', 'prop.shield.v1']),
+      );
+      expect(ids(search('武器 栈桥')), isEmpty);
+      expect(ids(search('||')), isEmpty);
+      expect(ids(search('PHONE')).first, 'prop.phone.v1');
+    },
+  );
+
+  test('only a missed branch permits one typo in a sufficiently long term', () {
+    final custom = LocalProp(
+      geometry: 'prop.local.${'b' * 64}.v1',
+      name: '青瓷茶杯',
+      size: [.2, .2, .2],
+    );
+    List<String> ids(String query, {String? group}) => [
+      for (final item in directorPresets(
+        options: {'catalog': 'assets', 'query': query, 'group': ?group},
+        localProps: [custom],
+      )['assets'])
+        item['id'] as String,
+    ];
+    expect(
+      ids('shield | 反应卢'),
+      containsAll(['prop.shield.v1', 'prop.fantasy_power_core.v1']),
+    );
+    expect(ids('武器 shild'), ['prop.shield.v1']);
+    expect(ids('shieeld'), contains('prop.shield.v1'));
+    expect(ids('青瓷荼杯', group: 'local'), [custom.geometry]);
+    expect(ids('青瓷茶杯 | 大剑').first, custom.geometry);
+    expect(ids('shil', group: 'weapons'), isEmpty);
+    expect(ids('厚顿', group: 'weapons'), isEmpty);
+    expect(ids('青瓷茶杯', group: 'weapons'), isEmpty);
+    expect(ids('青稵荼杯', group: 'local'), isEmpty);
+  });
+
   test('unified assets paginate GLBs, world kinds and local imports', () {
     final imported = LocalProp(
       geometry: 'prop.local.${'a' * 64}.v1',

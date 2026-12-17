@@ -11,7 +11,12 @@ import 'entities.dart';
 
 // GPU 使用 float32，8 km 内保持毫米级空间精度。
 const objectPositionLimit = 8192.0;
+// 道具和布景没有创作倍率上限。仅为 GPU 的三轴矩阵行列式留出 float32 数值空间。
+const renderScaleLimit = 1e12;
+const actorScaleLimit = 10.0;
 const cameraPositionLimit = objectPositionLimit;
+const maxLocalLights = 16;
+const maxLightIntensity = 100000;
 const cameraOpticsRanges = <String, (double, double)>{
   'sensor_height_mm': (1, 100),
   'near': (.001, 10),
@@ -45,8 +50,14 @@ const directorProperties = {
     objectPositionLimit,
   ),
   'rotation': DirectorProperty('rotation', PropertyKind.rotation),
-  'scale': DirectorProperty('scale', PropertyKind.scale, 0.1, 10),
+  'scale': DirectorProperty('scale', PropertyKind.scale, 0.1, renderScaleLimit),
   'color': DirectorProperty('color', PropertyKind.color),
+  'emissive_strength': DirectorProperty(
+    'emissive_strength',
+    PropertyKind.scalar,
+    0,
+    100,
+  ),
   'visible': DirectorProperty('visible', PropertyKind.visible),
   'pose': DirectorProperty('pose', PropertyKind.pose),
   'camera_target': DirectorProperty('camera_target', PropertyKind.target),
@@ -90,6 +101,7 @@ const directorProperties = {
     'lighting.key_direction',
     PropertyKind.direction,
   ),
+  'lighting.key_color': DirectorProperty('lighting.key_color', PropertyKind.color),
 };
 
 List<String> propertiesFor({
@@ -123,6 +135,7 @@ List<String> propertiesFor({
     'color',
     'visible',
     if (object?['kind'] == 'actor') 'pose',
+    if (object?['kind'] == 'prop') 'emissive_strength',
   ];
 }
 
@@ -197,12 +210,12 @@ dynamic validatePropertyValue(
       );
     case PropertyKind.scale:
       final definition = directorProperties[property]!;
-      vector(value, path, definition.max!);
+      final actor = object?['kind'] == 'actor';
+      vector(value, path, actor ? actorScaleLimit : definition.max!);
       for (final n in value) {
         number(n, path, definition.min!, definition.max!);
       }
-      if (object?['kind'] == 'actor' &&
-          (value as List).any((v) => v != value[0])) {
+      if (actor && (value as List).any((v) => v != value[0])) {
         invalid(path, 'uniform_required');
       }
     case PropertyKind.color:

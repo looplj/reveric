@@ -7,10 +7,13 @@
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
 import 'package:material_ui/material_ui.dart';
+import '../../../components/reveric_checkbox.dart';
 import '../../../models/director/sampling.dart';
 import '../../../services/director/session.dart';
+import '../../../theme/theme.dart';
 import '../strings.dart';
 import 'controls.dart';
+import 'local_lights.dart';
 import 'property.dart';
 
 class LightingInspector extends StatelessWidget {
@@ -20,6 +23,7 @@ class LightingInspector extends StatelessWidget {
   Widget build(BuildContext context) {
     final document = session.history.visible, frame = session.frame.value;
     final lighting = document.lighting;
+    final editable = !session.readOnly && !session.playing;
     for (final track in document.propertyTracks.where(
       (t) => t.targetId == document.id,
     )) {
@@ -37,6 +41,7 @@ class LightingInspector extends StatelessWidget {
         for (final field in [
           'ambient_intensity',
           'key_intensity',
+          'key_color',
           'key_direction',
         ])
           LabeledField(
@@ -73,7 +78,8 @@ class LightingInspector extends StatelessWidget {
                   : CommitField(
                       fieldKey: ValueKey('director-field:lighting.$field'),
                       session: session,
-                      value: (lighting[field] as num).toString(),
+                      value: lighting[field].toString(),
+                      numeric: field != 'key_color',
                       enabled:
                           !session.readOnly &&
                           !session.playing &&
@@ -84,7 +90,9 @@ class LightingInspector extends StatelessWidget {
                               ) ==
                               null,
                       onCommit: (text) {
-                        final value = double.tryParse(text);
+                        final value = field == 'key_color'
+                            ? text.toUpperCase()
+                            : double.tryParse(text);
                         return value != null &&
                             commitEdit(
                               session,
@@ -99,6 +107,31 @@ class LightingInspector extends StatelessWidget {
                     ),
             ),
           ),
+        Row(
+          children: [
+            RevericCheckbox(
+              semanticLabel: tr(context, 'lighting.key_shadows'),
+              value: document.keyShadows,
+              onChanged: editable
+                  ? (value) => session.attempt(
+                      () => session.history.execute(
+                        (j) => j['lighting']['key_shadows'] = value,
+                      ),
+                    )
+                  : null,
+            ),
+            Expanded(
+              child: Text(
+                tr(context, 'lighting.key_shadows'),
+                style: RevericTheme.typographyOf(context).uiSmall,
+              ),
+            ),
+          ],
+        ),
+        LocalLightsInspector(
+          session: session,
+          lights: (lighting['lights'] as List? ?? const []).cast(),
+        ),
       ],
     );
   }

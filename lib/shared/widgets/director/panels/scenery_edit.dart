@@ -48,16 +48,24 @@ enum _Field<T> implements FieldSchema {
   List<Validator<T>>? get validators => null;
 }
 
-void editTerrain(BuildContext context, DirectorSession session, Json terrain) {
+void editTerrain(
+  BuildContext context,
+  DirectorSession session,
+  Json terrain, {
+  bool solid = false,
+}) {
   _edit(
     context,
     session,
-    tr(context, 'world_terrain'),
-    {_Field.size: terrain['size'], _Field.relief: terrain['relief']},
+    tr(context, solid ? 'world_ground' : 'world_terrain'),
+    {
+      _Field.size: terrain['size'],
+      if (!solid) _Field.relief: terrain['relief'],
+    },
     (world, value) {
       world['terrain'] = {
         'size': value[_Field.size],
-        'relief': value[_Field.relief],
+        'relief': solid ? terrain['relief'] : value[_Field.relief],
       };
     },
   );
@@ -199,7 +207,9 @@ void _edit(
           };
           session.attempt(() {
             try {
-              session.history.execute((j) => change(j['world'], values));
+              session.history.execute(
+                (j) => change(j['world'] ??= newStudioWorld(), values),
+              );
               Navigator.of(context).pop();
             } on DocumentError catch (e) {
               error.value = tr(context, e.reason);

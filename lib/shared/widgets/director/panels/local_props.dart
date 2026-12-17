@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../components/reveric_button.dart';
 import '../../../components/reveric_placeholder.dart';
+import '../../../models/director/catalog_search.dart';
 import '../../../services/director/prop_library.dart';
 import '../../../services/director/session.dart';
 import '../../../theme/theme.dart';
@@ -59,10 +60,14 @@ class LocalPropsPanel extends HookWidget {
     }
     final items = previous.value;
     final matches = useMemoized(() {
-      final terms = query.split(RegExp(r'\s+'));
-      return items
-          ?.where((prop) => terms.every(prop.name.toLowerCase().contains))
-          .toList();
+      if (items == null || query.isEmpty) {
+        return items;
+      }
+      final byId = {for (final prop in items) prop.geometry: prop};
+      return [
+        for (final id in searchCatalog(query, items.map(CatalogEntry.local)))
+          byId[id]!,
+      ];
     }, [items, query]);
     final enabled =
         !session.readOnly &&

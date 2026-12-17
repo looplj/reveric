@@ -27,12 +27,14 @@ class Scenery {
       _parts.add(_Part(geometry));
     }
 
-    final terrain = {'seed': world['seed'], 'terrain': world['terrain']};
-    final flatCells = terrainFlatCells(world);
-    add(
-      jsonEncode([terrain, flatCells]),
-      () => _Geometry.terrain(terrain, flatCells),
-    );
+    if (world['ground'] == 'terrain') {
+      final terrain = {'seed': world['seed'], 'terrain': world['terrain']};
+      final flatCells = terrainFlatCells(world);
+      add(
+        jsonEncode([terrain, flatCells]),
+        () => _Geometry.terrain(terrain, flatCells),
+      );
+    }
     final cells = <(int, int), List<Json>>{};
     for (final item in visibleSetItems(world)) {
       if (item['kind'] == 'route') {

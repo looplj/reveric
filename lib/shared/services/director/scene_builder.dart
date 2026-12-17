@@ -71,7 +71,10 @@ class SceneBuilder {
   String? _walkerKey;
   Object? _applied;
   bool get hasWorld => _atmosphere != null;
-  final Map<String, String> _colors = {};
+  final Map<String, (String, double)> _colors = {};
+  final _localLights = <Node>[];
+  String? _localLightKey;
+  late final v.Vector3 _keyColor;
   final Map<MeshPrimitive, Material> _original = {};
   final _levels = <(Node, Node, Node, v.Vector3)>[];
   final Map<String, Node> roots = {};
@@ -97,9 +100,18 @@ class SceneBuilder {
       _scenery = Scenery(world);
       _walkers = PassersBy(scene, world, objects);
       _walkerKey = _walkerObstacles(document);
-    } else if (showGround) {
-      final ground = Node();
-      _box(ground, 'ground', [20, 0.02, 20], [0, -0.01, 0], '#DDDDDD');
+    }
+    _keyColor = scene.directionalLight!.color.clone();
+    if (world == null ? showGround : world['ground'] == 'solid') {
+      final size = (world?['terrain']['size'] as num?)?.toDouble() ?? 20.0;
+      final ground = Node(name: 'ground');
+      _box(
+        ground,
+        'ground',
+        [size, 0.02, size],
+        [0, -0.01, 0],
+        world?['ground_color'] ?? '#DDDDDD',
+      );
       scene.add(ground);
     }
     for (final o in objects) {
@@ -148,6 +160,49 @@ class SceneBuilder {
       register(root);
     }
   }
+
+  // 仅当局部灯配置改变时挂卸组件，调整灯位不重建布景、角色和 GLB。
+  void _syncLights(List lights) {
+    final key = jsonEncode(lights);
+    if (_localLightKey == key) {
+      return;
+    }
+    for (final node in _localLights) {
+      scene.remove(node);
+    }
+    _localLights.clear();
+    for (final light in lights) {
+      final node = Node()..position = vec(light['position']);
+      final color = linearColor(light['color']);
+      final intensity = (light['intensity'] as num).toDouble();
+      final range = (light['range'] as num).toDouble();
+      if (light['kind'] == 'spot') {
+        final angle = (light['angle'] as num) * math.pi / 180;
+        node.addComponent(
+          SpotLightComponent(
+            SpotLight(
+              color: color,
+              intensity: intensity,
+              range: range,
+              direction: vec(light['direction']),
+              innerConeAngle: angle * .75,
+              outerConeAngle: angle,
+            ),
+          ),
+        );
+      } else {
+        node.addComponent(
+          PointLightComponent(
+            PointLight(color: color, intensity: intensity, range: range),
+          ),
+        );
+      }
+      scene.add(node);
+      _localLights.add(node);
+    }
+    _localLightKey = key;
+  }
+
   PhysicallyBasedMaterial _material(String color) {
     final c = int.parse(color.substring(1), radix: 16);
     return PhysicallyBasedMaterial()
@@ -186,6 +241,9 @@ class SceneBuilder {
   }) {
     final plan = animationPlan(document);
     sample = plan.sample(frame);
+    if (_applied != document.animationIdentity) {
+      _syncLights(sample.lighting['lights'] ?? const []);
+    }
     for (final o in sample.objects) {
       if (_applied == document.animationIdentity &&
           plan.stationaryProp(o['id'])) {
@@ -197,19 +255,36 @@ class SceneBuilder {
       root.scale = vec(o['scale']);
       root.visible = o['visible'];
       final String color = o['color'];
-      if (_colors[o['id']] != color) {
-        _colors[o['id']] = color;
+      final strength = (o['emissive_strength'] as num?)?.toDouble() ?? 0.0;
+      final appearance = (color, strength);
+      if (_colors[o['id']] != appearance) {
+        _colors[o['id']] = appearance;
+        final emission = strength > 0 ? linearColor(color) : null;
         for (final node in root.meshNodes) {
           for (final primitive in node.mesh!.primitives) {
             // 白色道具保留 GLB 各部件材质，显式改色仍支持恢复原材质。
             final original = _original[primitive];
-            primitive.material =
-                original != null && color.toUpperCase() == '#FFFFFF'
-                ? original
-                : (_material(color)
-                    // 显式指定道具颜色时，不再与 GLB 原始顶点色相乘。
-                    ..vertexColorWeight = o['kind'] == 'prop' ? 0 : 1
-                    ..doubleSided = primitive.material.doubleSided);
+            if (original != null &&
+                color.toUpperCase() == '#FFFFFF' &&
+                emission == null) {
+              primitive.material = original;
+              continue;
+            }
+            // 克隆的 GLB 共享原始材质。只给当前实例替换材质，避免点亮同款道具。
+            final material = _material(color)
+              ..vertexColorWeight = o['kind'] == 'prop' ? 0 : 1
+              ..doubleSided = primitive.material.doubleSided;
+            if (emission != null) {
+              material
+                ..emissiveFactor = v.Vector4(
+                  emission.x,
+                  emission.y,
+                  emission.z,
+                  1,
+                )
+                ..emissiveStrength = strength;
+            }
+            primitive.material = material;
           }
         }
       }
@@ -224,6 +299,8 @@ class SceneBuilder {
     scene.environmentIntensity = (sample.lighting['ambient_intensity'] as num)
         .toDouble();
     scene.directionalLight!
+      ..color = (linearColor(sample.lighting['key_color'])..multiply(_keyColor))
+      ..castsShadow = document.keyShadows
       ..direction = normalizedDirection(sample.lighting['key_direction'])
       ..intensity = (sample.lighting['key_intensity'] as num).toDouble();
     final c = sample.cameras[cameraId]!;
@@ -284,6 +361,7 @@ class SceneBuilder {
     owners.clear();
     _geometry.clear();
     _colors.clear();
+    _localLights.clear();
     _original.clear();
     _levels.clear();
     _atmosphere = null;

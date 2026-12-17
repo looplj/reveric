@@ -245,7 +245,7 @@ void validateWorldItems(dynamic items, void Function(dynamic, String) id) {
       number(item['yaw'], '$p.yaw', -3600, 3600);
     }
     if (item.containsKey('scale')) {
-      number(item['scale'], '$p.scale', .1, 10);
+      number(item['scale'], '$p.scale', .1, renderScaleLimit);
     }
     if (item.containsKey('width')) {
       number(item['width'], '$p.width', .05, 500);

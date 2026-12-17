@@ -192,6 +192,7 @@ const _runActionKeys = <(String, String), String>{
   ('providers', 'models'): LocaleKeys.toolRunProvidersModels,
   ('stagings', 'schema'): LocaleKeys.toolRunDirectorSchema,
   ('stagings', 'presets'): LocaleKeys.toolRunDirectorPresets,
+  ('stagings', 'inspect'): LocaleKeys.toolRunDirectorInspect,
   ('stagings', 'sample'): LocaleKeys.toolRunDirectorSample,
   ('stagings', 'list'): LocaleKeys.toolRunDirectorList,
   ('stagings', 'read'): LocaleKeys.toolRunDirectorRead,

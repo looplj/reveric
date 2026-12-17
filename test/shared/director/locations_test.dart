@@ -53,6 +53,11 @@ void main() {
     expect(search({'query': '客栈前堂'})['locations'].single['id'], 'inn_hall');
     expect(search({'query': '客栈上房'})['locations'].single['id'], 'inn_room');
     expect(
+      (search({'query': '客栈前唐 | WINDWARD Guest | 客栈前堂'})['locations'] as List)
+          .map((item) => item['id']),
+      ['inn_hall', 'inn_room'],
+    );
+    expect(
       search({
         'query': '雨夜 感情戏',
         'group': 'transport',

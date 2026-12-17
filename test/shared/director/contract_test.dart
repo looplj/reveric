@@ -190,6 +190,9 @@ void main() {
     final schema = directorSchema()['document'];
     expect(schema['required'], isNot(contains('world')));
     final fields = schema['properties']['world']['properties'];
+    expect(fields['ground']['enum'], worldGrounds);
+    expect(fields['background']['enum'], worldBackgrounds);
+    expect(fields['fog']['enum'], worldFogModes);
     expect(fields['weather']['enum'], worldWeather);
     expect(fields['items']['items']['properties']['kind']['enum'], worldKinds);
     expect(original.mutate((j) => j['world'] = {'weather': 'rain'}).world, {
@@ -246,6 +249,17 @@ void main() {
         {'seed': worldSeedMax + 1},
         {'hour': 24.1},
         {'weather': 'missing'},
+        {'ground': 'grass'},
+        {'ground_color': 'red'},
+        {'background': 'image'},
+        {'background_image': '../directory'},
+        {'background': 'invalid'},
+        {'gradient_top': '#gggggg'},
+        {'gradient_bottom': 'white'},
+        {'fog': true},
+        {'fog_color': 0},
+        {'fog_density': 1.1},
+        {'sunlight': 'false'},
         {'crowd': 1},
         {'extra': true},
         {

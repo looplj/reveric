@@ -702,7 +702,53 @@ class CommandHistory extends ChangeNotifier {
   bool timelineVisible = true;
   bool autoKey = false;
 
+  Json _prop(Json document, String id) {
+    final object = (document['objects'] as List)
+        .where((o) => o['id'] == id)
+        .firstOrNull;
+    if (object == null || object['kind'] != 'prop') {
+      invalid('prop_id', 'prop_required');
+    }
+    return object;
+  }
+
+  /// 起始帧标识一段挂载；同帧修改挂点或局部变换不会生成额外片段。
+  void attachProp(String id, Json link) => execute((j) {
+    final prop = _prop(j, id);
+    final links = (prop['attachments'] ??= <Json>[]) as List;
+    final start = number(
+      link['start_frame'],
+      'start_frame',
+      0,
+      document.durationFrames,
+      integer: true,
+    );
+    links.removeWhere((a) => a['start_frame'] == start);
+    links.add(link);
+    links.sort((a, b) => (a['start_frame'] as int).compareTo(b['start_frame']));
+  });
+
+  void detachProp(String id, int frame) => execute((j) {
+    final prop = _prop(j, id);
+    final links = prop['attachments'] as List?;
+    final link = links?.where((a) => _activeAt(a, frame)).firstOrNull;
+    if (link == null || links == null) {
+      invalid('frame', 'not_attached');
+    }
+    if (frame == link['start_frame']) {
+      links.remove(link);
+      if (links.isEmpty) {
+        prop.remove('attachments');
+      }
+    } else {
+      link['end_frame'] = frame;
+    }
+  });
+
   Iterable<Json> _controlsFor(String id, String property) sync* {
+    if (property == 'position' || property == 'rotation') {
+      yield* document.attachmentsFor(id);
+    }
     yield* document.paths.where(
       (p) =>
           p['target_id'] == id &&
@@ -723,19 +769,26 @@ class CommandHistory extends ChangeNotifier {
   }
 
   static bool _activeAt(Json control, int frame) =>
-      frame >= control['start_frame'] && frame < control['end_frame'];
+      frame >= control['start_frame'] &&
+      (control['end_frame'] == null || frame < control['end_frame']);
 
   bool controlled(String id, String property, int frame) =>
       _controlsFor(id, property).any((c) => _activeAt(c, frame));
 
   String? editBlock(String id, String property, int frame) {
     final controls = _controlsFor(id, property).toList();
-    if (controls.any((c) => _activeAt(c, frame))) {
-      return 'controlled_channel';
+    for (final control in controls) {
+      if (_activeAt(control, frame)) {
+        return control.containsKey('bone')
+            ? 'attachment_controlled'
+            : 'controlled_channel';
+      }
     }
     final track = _track(document.toJson(), id, property);
     final animated = track != null || controls.isNotEmpty;
-    final heldControl = controls.any((c) => c['end_frame'] <= frame);
+    final heldControl = controls.any(
+      (c) => c['end_frame'] != null && c['end_frame'] <= frame,
+    );
     if (timelineVisible && !autoKey && track == null && heldControl) {
       return 'add_key_first';
     }

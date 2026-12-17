@@ -19,6 +19,43 @@ double distance3(List a, List b) => math.sqrt(
 );
 
 void main() {
+  test('independent environment changes preserve scenery and custom values', () {
+    final h = CommandHistory(DirectorDocument.blank('Studio'));
+    addTearDown(h.dispose);
+    applyDirectorCommands(h, [
+      {'op': 'load_location', 'preset': 'temple'},
+    ]);
+    final original = h.document.world!;
+    expect(original['ground'], 'terrain');
+    expect(original['background'], 'sky');
+    expect(original['sunlight'], isTrue);
+    expect(original['fog'], 'auto');
+    final patch = {
+      'ground': 'none',
+      'background': 'gradient',
+      'gradient_top': '#012345',
+      'gradient_bottom': '#FEDCBA',
+      'sunlight': false,
+      'fog': 'custom',
+      'fog_color': '#123ABC',
+      'fog_density': 0.016,
+    };
+    applyDirectorCommands(h, [
+      {'op': 'set_world', 'world': patch},
+      {
+        'op': 'set_world',
+        'world': {'hour': 0, 'weather': 'rain'},
+      },
+    ]);
+    expect(DirectorDocument.parse(h.document.encode()).world, {
+      ...original,
+      ...patch,
+      'hour': 0,
+      'weather': 'rain',
+    });
+    h.undo();
+    expect(h.document.world, {...original, ...patch});
+  });
   test(
     'arbitrary roads orient cast and cameras, row and group edits keep ids',
     () {

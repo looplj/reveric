@@ -25,6 +25,7 @@ import 'package:reveric/shared/services/director/session.dart';
 import 'package:reveric/shared/widgets/director/gizmo.dart';
 import 'package:reveric/shared/widgets/director/pointer_gesture.dart';
 import 'grid.dart';
+import 'panels/background_image.dart';
 import 'frame_content.dart';
 import 'prop_content.dart';
 import 'overlay.dart';
@@ -191,6 +192,7 @@ class _LoadedDirectorViewport extends HookWidget {
               );
         final gizmo =
             selected == null ||
+                attachmentAt(selected, session.frame.value) != null ||
                 preview ||
                 session.readOnly ||
                 session.pathEditor.active
@@ -281,6 +283,10 @@ class _LoadedDirectorViewport extends HookWidget {
                       document,
                       session.frame.value,
                     ).objects.where((o) => o['id'] == id).firstOrNull;
+                    if (gesture.original != null &&
+                        attachmentAt(gesture.original!, session.frame.value) != null) {
+                      gesture.original = null;
+                    }
                     if (gesture.original != null) {
                       gesture.ground = gesture.planePoint(e.position);
                     }
@@ -417,7 +423,7 @@ class _LoadedDirectorViewport extends HookWidget {
                   }
                 },
                 child: ColoredBox(
-                  color: view.output
+                  color: view.output || builder.hasWorld
                       ? Color(
                           0xFF000000 |
                               int.parse(
@@ -429,6 +435,8 @@ class _LoadedDirectorViewport extends HookWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
+                      if (document.backgroundImage case final String digest)
+                        IgnorePointer(child: DirectorBackdrop(digest)),
                       if (!view.output && !builder.hasWorld)
                         IgnorePointer(
                           child: CustomPaint(

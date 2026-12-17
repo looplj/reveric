@@ -105,6 +105,7 @@ import '../../models/director/document.dart'
     show DocumentError, DirectorDocument;
 import '../../models/director/schema.dart' as director;
 import '../director/query.dart' as director;
+import '../director/contact.dart' as director;
 import '../director/prop_library.dart' show DirectorPropLibrary, LocalProp;
 import '../director/contact_sheet.dart' as director;
 import '../director/renderer.dart' show FrameRenderer;

@@ -5,6 +5,7 @@
 //   lib/shared/services/director/commands.dart
 import 'dart:convert';
 import 'aspect_ratio.dart';
+import 'background_image.dart';
 import 'pose.dart';
 import 'properties.dart';
 import 'path.dart';
@@ -23,17 +24,45 @@ export 'layout.dart';
 typedef Json = Map<String, dynamic>;
 Json cloneJson(Json value) => jsonDecode(jsonEncode(value)) as Json;
 
+Json? attachmentAt(Json prop, num frame) => (prop['attachments'] as List?)
+    ?.where(
+      (a) =>
+          a['start_frame'] <= frame &&
+          (a['end_frame'] == null || frame < a['end_frame']),
+    )
+    .firstOrNull;
+
 const worldWeather = ['clear', 'overcast', 'rain'];
+const worldGrounds = ['none', 'solid', 'terrain'];
+const worldBackgrounds = ['solid', 'gradient', 'sky', 'image'];
+const worldFogModes = ['none', 'auto', 'custom'];
 const worldSeedMax = 0x7fffffff;
 
 Json newWorld() => {
   'seed': 7,
   'hour': 15.0,
   'weather': 'clear',
+  'ground': 'terrain',
+  'ground_color': '#DDDDDD',
+  'background': 'sky',
+  'gradient_top': '#203454',
+  'gradient_bottom': '#C0D2E8',
+  'sunlight': true,
+  'fog': 'auto',
+  'fog_color': '#BFCBDF',
+  'fog_density': .01,
   'crowd': true,
   'terrain': {'size': 232.0, 'relief': 1.0},
   'items': <Json>[],
 };
+
+/// 无布景工程的输出外观，首次单独调整环境时保留其余设置。
+Json newStudioWorld() => newWorld()
+  ..['background'] = 'solid'
+  ..['ground'] = 'solid'
+  ..['terrain']['size'] = 20.0
+  ..['sunlight'] = false
+  ..['fog'] = 'none';
 
 class DocumentError implements Exception {
   final String path;
@@ -106,6 +135,16 @@ class DirectorDocument {
   // 编辑一律改 JSON。
   List<Json> get objects =>
       (_value['objects'] as List).map((v) => cloneJson(v)).toList();
+  Iterable<Json> attachmentsFor(String id) sync* {
+    for (final object in _value['objects']) {
+      if (object['id'] == id) {
+        for (final link in object['attachments'] ?? const []) {
+          yield cloneJson(link);
+        }
+        return;
+      }
+    }
+  }
   late final List<MotionPath> samplingPaths = List.unmodifiable(
     (_value['motion_paths'] as List).map(
       (v) => MotionPath.fromJson(cloneJson(v)),
@@ -145,8 +184,13 @@ class DirectorDocument {
   Json? camera(String? id) => cameras.where((c) => c['id'] == id).firstOrNull;
   bool isCamera(String? id) => cameras.any((c) => c['id'] == id);
   Json get lighting => cloneJson(_value['lighting']);
+  bool get keyShadows =>
+      _value['lighting']['key_shadows'] ?? _value['world']?['sunlight'] == true;
   Json? get world =>
       _value.containsKey('world') ? cloneJson(_value['world']) : null;
+  String? get backgroundImage => _value['world']?['background'] == 'image'
+      ? _value['world']['background_image'] as String
+      : null;
   String get background => _value['output']['background'];
   String get businessContent {
     final j = toJson()..remove('revision');
@@ -268,6 +312,9 @@ class DirectorDocument {
     }
     for (final o in j['objects']) {
       o['id'] = ids[o['id']];
+      for (final link in o['attachments'] ?? const []) {
+        target(link);
+      }
     }
     for (final t in j['tracks']) {
       t['id'] = ids[t['id']];
@@ -427,12 +474,32 @@ void validateDocument(Json d) {
     }
     final defaults = newWorld();
     final world = d['world'] = {...defaults, ...d['world'] as Json};
-    exactFields(world, 'world', defaults.keys.join(' '));
+    exactFields(
+      world,
+      'world',
+      defaults.keys.join(' '),
+      optional: 'background_image',
+    );
     number(world['seed'], 'world.seed', 0, worldSeedMax, integer: true);
     number(world['hour'], 'world.hour', 0, 24);
     choice(world['weather'], 'world.weather', worldWeather);
-    if (world['crowd'] is! bool) {
-      invalid('world.crowd', 'expected_boolean');
+    choice(world['ground'], 'world.ground', worldGrounds);
+    choice(world['background'], 'world.background', worldBackgrounds);
+    if (world['background'] == 'image' && !world.containsKey('background_image')) {
+      invalid('world.background_image', 'missing_field');
+    }
+    if (world.containsKey('background_image')) {
+      validateBackgroundImage(world['background_image'], 'world.background_image');
+    }
+    choice(world['fog'], 'world.fog', worldFogModes);
+    number(world['fog_density'], 'world.fog_density', 0, 1);
+    for (final key in ['ground_color', 'gradient_top', 'gradient_bottom', 'fog_color']) {
+      color(world[key], 'world.$key');
+    }
+    for (final key in ['crowd', 'sunlight']) {
+      if (world[key] is! bool) {
+        invalid('world.$key', 'expected_boolean');
+      }
     }
     if (world['terrain'] is! Json) {
       invalid('world.terrain', 'expected_object');
@@ -542,8 +609,44 @@ void validateDocument(Json d) {
     d['lighting'],
     'lighting',
     'ambient_intensity key_intensity key_direction',
+    optional: 'key_color key_shadows lights',
   );
-  final light = d['lighting'];
+  final light = d['lighting'] as Json;
+  light.putIfAbsent('key_color', () => '#FFFFFF');
+  color(light['key_color'], 'lighting.key_color');
+  if (light.containsKey('key_shadows') && light['key_shadows'] is! bool) {
+    invalid('lighting.key_shadows', 'expected_boolean');
+  }
+  if (light.containsKey('lights')) {
+    final sources = list(light['lights'], 'lighting.lights');
+    if (sources.length > maxLocalLights) {
+      invalid('lighting.lights', 'out_of_range');
+    }
+    for (final (index, source) in sources.indexed) {
+      final path = 'lighting.lights[$index]';
+      fields(source, path, 'kind');
+      choice(source['kind'], '$path.kind', ['point', 'spot']);
+      final spot = source['kind'] == 'spot';
+      exactFields(
+        source,
+        path,
+        spot
+            ? 'kind position color intensity range direction angle'
+            : 'kind position color intensity range',
+      );
+      vector(source['position'], '$path.position', objectPositionLimit);
+      color(source['color'], '$path.color');
+      number(source['intensity'], '$path.intensity', 0, maxLightIntensity);
+      number(source['range'], '$path.range', 0, objectPositionLimit);
+      if (spot) {
+        source['direction'] = unitDirection(
+          source['direction'],
+          '$path.direction',
+        );
+        number(source['angle'], '$path.angle', 1, 89);
+      }
+    }
+  }
   for (final key in ['ambient_intensity', 'key_intensity']) {
     validatePropertyValue('lighting.$key', light[key], 'lighting.$key');
   }
@@ -594,8 +697,17 @@ void validateDocument(Json d) {
       );
     }
     if (actor) {
+      if (o.containsKey('emissive_strength')) {
+        invalid('$p.emissive_strength', 'unknown_field');
+      }
       o['pose'] = ActorPose.fromJson(o['pose'], '$p.pose').toJson();
     } else {
+      o.putIfAbsent('emissive_strength', () => 0);
+      validatePropertyValue(
+        'emissive_strength',
+        o['emissive_strength'],
+        '$p.emissive_strength',
+      );
       choice(o['pose'], '$p.pose', ['none']);
     }
     if (o['visible'] is! bool) {
@@ -606,6 +718,46 @@ void validateDocument(Json d) {
     validatePropertyValue('scale', o['scale'], '$p.scale', object: o);
     color(o['color'], '$p.color');
     objects[o['id']] = o;
+  }
+  // 先收齐演员，再解析挂载引用，允许道具排在演员前面。
+  for (final (index, prop) in objects.values.indexed) {
+    if (!prop.containsKey('attachments')) {
+      continue;
+    }
+    final path = 'objects[$index].attachments';
+    if (prop['kind'] != 'prop') {
+      invalid(path, 'prop_required');
+    }
+    var nextStart = 0;
+    for (final (i, link) in list(prop['attachments'], path).indexed) {
+      final p = '$path[$i]';
+      exactFields(link, p, attachmentRequiredFields, optional: 'end_frame');
+      if (objects[link['actor_id']]?['kind'] != 'actor') {
+        invalid('$p.actor_id', 'attachment_missing_actor');
+      }
+      choice(link['bone'], '$p.bone', humanoidBones);
+      vector(link['offset'], '$p.offset', objectPositionLimit);
+      link['rotation'] = normalizeQuaternion(link['rotation'], '$p.rotation');
+      final start = number(
+        link['start_frame'],
+        '$p.start_frame',
+        0,
+        duration,
+        integer: true,
+      );
+      if (start < nextStart) {
+        invalid(p, 'unordered_or_overlapping_attachment');
+      }
+      nextStart = link.containsKey('end_frame')
+          ? number(
+              link['end_frame'],
+              '$p.end_frame',
+              start + 1,
+              duration,
+              integer: true,
+            ).toInt()
+          : duration + 1;
+    }
   }
   if (!cameras.containsKey(d['default_camera_id'])) {
     invalid('default_camera_id', 'camera_required');

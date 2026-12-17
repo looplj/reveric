@@ -115,7 +115,7 @@ dynamic _sampleSegment(
       return {
         for (final p in poseParameters) p.id: x[p.id] + (y[p.id] - x[p.id]) * u,
       };
-    case 'color':
+    case 'color' || 'lighting.key_color':
       return _color(x, y, u);
     case 'visible':
       return x;
@@ -205,8 +205,11 @@ class AnimationPlan {
 
   // 只保留每个目标最近一次求值，避免长时间播放的内存随帧数增长。
   final Map<String, (num, Json)> _objects = {};
+  final _rigs = <String, RigPose>{};
+  final _releases = <String, (int, Json)>{};
   bool stationaryProp(String id) =>
       _baseObjects[id]!['kind'] == 'prop' &&
+      !_baseObjects[id]!.containsKey('attachments') &&
       tracks[id]!.isEmpty &&
       !_paths.containsKey(id);
   late final _cameras = {
@@ -226,6 +229,14 @@ class AnimationPlan {
     }
     for (final p in _paths[id] ?? const <MotionPath>[]) {
       last = math.max(last, p.end);
+    }
+    for (final link in _baseObjects[id]!['attachments'] ?? const []) {
+      // 即使只追踪道具原点，持有者姿态变化也会移动机位目标。
+      final end = link['end_frame'] as int?;
+      last = math.max(last, end ?? math.max<int>(
+        link['start_frame'],
+        _objectEnd(link['actor_id']),
+      ));
     }
     return last;
   }
@@ -290,6 +301,9 @@ class AnimationPlan {
         object['rotation'] = yawQuaternion(sampled.yaw);
       }
     }
+    if (object.containsKey('attachments')) {
+      _applyAttachment(object, frame);
+    }
     vector(
       object['position'],
       'frame[$frame].${object['id']}.position',
@@ -308,9 +322,52 @@ class AnimationPlan {
           objectPositionLimit,
         );
       }
+      _rigs[id] = rig;
     }
     _objects[id] = (frame, object);
     return object;
+  }
+
+  void _applyAttachment(Json prop, num frame) {
+    final id = prop['id'] as String;
+    final links = prop['attachments'] as List;
+    final link = links.lastWhere(
+      (a) => a['start_frame'] <= frame,
+      orElse: () => null,
+    ) as Json?;
+    if (link == null) {
+      return;
+    }
+    Json transform(num at) {
+      final actor = object(link['actor_id'], at);
+      return attachedTransform(actor, _rigs[actor['id']]!, link);
+    }
+
+    final end = link['end_frame'] as int?;
+    if (end == null || frame < end) {
+      prop.addAll(transform(frame));
+      return;
+    }
+    // 把松手时的世界变换视作隐式线性首键。改演员姿态后自动重算，
+    // 不向手工轨插入会影响拾取前插值的关键帧。
+    if (_releases[id]?.$1 != end) {
+      _releases[id] = (end, transform(end));
+    }
+    final release = _releases[id]!.$2;
+    for (final field in ['position', 'rotation']) {
+      final track = tracks[id]!.where((t) => t.property == field).firstOrNull;
+      final index = track?.keyAt(frame) ?? -1;
+      if (index >= 0 && track!.keys[index].frame >= end) {
+        continue;
+      }
+      final keys = track?.keys;
+      prop[field] = _sampleSegment(
+        field,
+        {'frame': end, 'value': release[field], 'easing': 'linear'},
+        keys != null && index + 1 < keys.length ? keys[index + 1].toJson() : null,
+        frame,
+      );
+    }
   }
 
   Json objectsBeforePath(String id, num frame, String excluded) {
@@ -379,7 +436,7 @@ class AnimationPlan {
       // 道具仅有三组向量可变，逐帧无需经 JSON 编解码复制。
       [
         for (final o in os)
-          if (o['kind'] == 'prop')
+          if (o['kind'] == 'prop' && !o.containsKey('attachments'))
             {
               ...o,
               for (final key in ['position', 'rotation', 'scale'])

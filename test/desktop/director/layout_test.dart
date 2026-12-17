@@ -76,6 +76,59 @@ void main() {
     }),
   );
 
+  testWidgets('stage inspector edits both light types and prop emission', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1040, 760);
+    addTearDown(tester.view.reset);
+    final session = DirectorSession(DirectorDocument.blank('Studio'));
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      directorTestApp(
+        Material(
+          child: DirectorWorkspace(
+            session: session,
+            viewportBuilder: (_, _) => const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String key) async {
+      final target = find.byKey(ValueKey(key));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enter(String key, String value) async {
+      final target = find.byKey(ValueKey('director-field:$key'));
+      await tester.ensureVisible(target);
+      await tester.enterText(target, value);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    List lights() => session.history.document.lighting['lights'];
+    await tap('director-add-light:point');
+    await enter('light:0:color', '#cc0000');
+    await tap('director-add-light:spot');
+    await enter('light:1:angle', '25');
+    expect(lights().first['color'], '#CC0000');
+    expect(lights().last['angle'], 25);
+    await tap('director-remove-light');
+    expect(lights().single['kind'], 'point');
+    session.history.addObject('prop.cube.v1', 'Emitter');
+    session.select(session.history.document.objects.single['id']);
+    await tester.pumpAndSettle();
+    await enter('emissive_strength', '3');
+    expect(session.history.document.objects.single['emissive_strength'], 3);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
     for (final size in [
       const Size(1440, 900),
@@ -471,6 +524,17 @@ void main() {
     await tester.tap(find.text('Rain').last);
     await tester.pumpAndSettle();
     expect(session.history.document.world!['weather'], 'rain');
+    await tap('world-ground');
+    await tester.tap(find.text('No ground').last);
+    await tester.pumpAndSettle();
+    await tap('world-background');
+    await tester.tap(find.text('Gradient').last);
+    await tester.pumpAndSettle();
+    expect(byKey('world-gradient_top'), findsOneWidget);
+    await tap('world-sunlight');
+    expect(session.history.document.world!['ground'], 'none');
+    expect(session.history.document.world!['background'], 'gradient');
+    expect(session.history.document.world!['sunlight'], isFalse);
     expect(session.history.document.world!['items'], setItems);
     await tester.ensureVisible(find.text('Place'));
     await tester.pumpAndSettle();

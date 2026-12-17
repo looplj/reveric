@@ -22,6 +22,7 @@
   "tool.run_director": "导演台",
   "tool.run_director_schema": "读取导演台结构",
   "tool.run_director_presets": "读取导演台预设",
+  "tool.run_director_inspect": "检查导演台接触距离",
   "tool.run_director_sample": "采样导演台帧数据",
   "tool.run_director_list": "查询导演文档",
   "tool.run_director_read": "读取导演文档",

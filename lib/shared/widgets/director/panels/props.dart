@@ -20,6 +20,7 @@ import '../../../components/reveric_icon_button.dart';
 import '../../../components/reveric_placeholder.dart';
 import '../../../components/reveric_search_field.dart';
 import '../../../components/reveric_select.dart';
+import '../../../models/director/catalog_search.dart';
 import '../../../models/director/document.dart';
 import '../../../models/director/presets.dart';
 import '../../../services/director/session.dart';
@@ -180,8 +181,33 @@ final _previewGroups = {
 };
 final _orderedGroups = {'basic', ..._previewGroups, ...propGroups};
 
-// 索引仅由随包目录生成，语言切换时中英文都能命中。
-final _searchTerms = {for (final p in propPresets) p: p.searchText};
+// 空搜索沿用浏览顺序；搜索结果只合并相邻的同组项目，保留跨组的分支轮转顺序。
+final _browse = [
+  for (final group in _orderedGroups)
+    for (final prop in propPresets)
+      if (prop.group == group) prop.geometry,
+  ...worldKinds,
+];
+
+List<(String, List<String>)> _sections(String group, String query) {
+  bool accepts(String id) =>
+      group == 'builtin' || (propByGeometry(id)?.group ?? 'brush') == group;
+  final ids = query.isEmpty
+      ? _browse.where(accepts)
+      : searchCatalog(
+          query,
+          builtinSearchEntries.values.where((e) => accepts(e.id)),
+        );
+  final sections = <(String, List<String>)>[];
+  for (final id in ids) {
+    final key = propByGeometry(id)?.group ?? 'brush';
+    if (sections.isEmpty || sections.last.$1 != key) {
+      sections.add((key, []));
+    }
+    sections.last.$2.add(id);
+  }
+  return sections;
+}
 
 class _BuiltInProps extends HookWidget {
   const _BuiltInProps({
@@ -200,39 +226,7 @@ class _BuiltInProps extends HookWidget {
   Widget build(BuildContext context) {
     useListenableSelector(session.pathEditor, () => session.pathEditor.active);
     final enabled = !session.readOnly && !session.hasPendingInput;
-    final categoryNames = {
-      for (final id in _orderedGroups)
-        id: tr(context, 'props_$id').toLowerCase(),
-    };
-    final terms = useMemoized(() => query.split(RegExp(r'\s+')), [query]);
-    final groups = useMemoized(() {
-      final results = <String, List<PropPreset>>{};
-      for (final prop in propPresets) {
-        if (group != 'builtin' && prop.group != group) {
-          continue;
-        }
-        if (query.isEmpty ||
-            terms.every(
-              (term) =>
-                  categoryNames[prop.group]!.contains(term) ||
-                  _searchTerms[prop]!.contains(term),
-            )) {
-          (results[prop.group] ??= []).add(prop);
-        }
-      }
-      return results;
-    }, [group, terms, ...categoryNames.values]);
-    final brushLabel = tr(context, 'world_brush').toLowerCase();
-    final brushes = [
-      if (group == 'builtin' || group == 'brush')
-        for (final kind in worldKinds)
-          if (terms.every(
-            'world $brushLabel $kind ${worldTitles[kind]!.$1} ${worldTitles[kind]!.$2}'
-                .toLowerCase()
-                .contains,
-          ))
-            kind,
-    ];
+    final sections = useMemoized(() => _sections(group, query), [group, query]);
     void paint(String kind) {
       if (session.brush == kind) {
         session.setTool('select');
@@ -246,7 +240,7 @@ class _BuiltInProps extends HookWidget {
 
     return SliverMainAxisGroup(
       slivers: [
-        if (groups.isEmpty && brushes.isEmpty)
+        if (sections.isEmpty)
           SliverToBoxAdapter(
             child: RevericPlaceholder.empty(
               compact: true,
@@ -254,9 +248,8 @@ class _BuiltInProps extends HookWidget {
               title: tr(context, 'no_match'),
             ),
           ),
-        // 搜索时按预设顺序展示，先呈现基础道具，再展示相关衍生款式。
-        for (final id in query.isEmpty ? _orderedGroups : groups.keys)
-          if (groups[id] case final results?) ...[
+        for (final (id, results) in sections)
+          if (id != 'brush') ...[
             SliverToBoxAdapter(
               child: PanelTitle(
                 tr(context, 'props_$id'),
@@ -276,7 +269,7 @@ class _BuiltInProps extends HookWidget {
                           RevericSizes.touchTargetSize,
               ),
               itemBuilder: (context, i) {
-                final prop = results[i];
+                final prop = propByGeometry(results[i])!;
                 final title = tr(context, 'prop_${prop.name}');
                 final thumbnail = alternate
                     ? prop.alternateThumbnail
@@ -309,47 +302,46 @@ class _BuiltInProps extends HookWidget {
                 );
               },
             ),
-          ],
-        if (brushes.isNotEmpty)
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PanelTitle(
-                  tr(context, 'world_brush'),
-                  note: '${brushes.length}',
-                  top: RevericSpacing.sm,
-                ),
-                Text(
-                  tr(context, 'brush_hint'),
-                  style: RevericTheme.typographyOf(context).uiTiny.copyWith(
-                    color: RevericTheme.colorsOf(context).textMuted,
+          ] else
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PanelTitle(
+                    tr(context, 'world_brush'),
+                    note: '${results.length}',
+                    top: RevericSpacing.sm,
                   ),
-                ),
-                const SizedBox(height: RevericSpacing.sm),
-                TwoColumnGrid(
-                  children: [
-                    for (final kind in brushes)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: RevericSizes.touchTargetSize,
+                  Text(
+                    tr(context, 'brush_hint'),
+                    style: RevericTheme.typographyOf(context).uiTiny.copyWith(
+                      color: RevericTheme.colorsOf(context).textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: RevericSpacing.sm),
+                  TwoColumnGrid(
+                    children: [
+                      for (final kind in results)
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: RevericSizes.touchTargetSize,
+                          ),
+                          child: PresetCard(
+                            key: ValueKey('director-prop-brush:$kind'),
+                            title: tr(context, 'brush_$kind'),
+                            tooltip: tr(context, 'brush_$kind'),
+                            selected: session.brush == kind,
+                            icon: worldKindIcon(kind),
+                            onTap: !enabled || session.pathEditor.active
+                                ? null
+                                : () => paint(kind),
+                          ),
                         ),
-                        child: PresetCard(
-                          key: ValueKey('director-prop-brush:$kind'),
-                          title: tr(context, 'brush_$kind'),
-                          tooltip: tr(context, 'brush_$kind'),
-                          selected: session.brush == kind,
-                          icon: worldKindIcon(kind),
-                          onTap: !enabled || session.pathEditor.active
-                              ? null
-                              : () => paint(kind),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
         const SliverToBoxAdapter(child: SizedBox(height: RevericSpacing.lg)),
       ],
     );

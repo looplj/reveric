@@ -31,10 +31,13 @@ const directorCommandFields = <String, (String, String)>{
   'set_title': ('title', ''),
   'set_duration': ('duration_frames', ''),
   'set_output': ('output', ''),
+  'set_lights': ('lights', 'key_shadows'),
   'set_key': ('target_id property frame value', 'easing'),
   'remove_key': ('target_id property frame', ''),
   'set_base': ('target_id property value', ''),
   'apply_pose': ('target_id preset', 'frame'),
+  'attach_prop': ('prop_id actor_id bone', 'start_frame end_frame offset rotation'),
+  'detach_prop': ('prop_id frame', ''),
   'upsert_path': ('data', 'replace'),
   'upsert_move': ('data', 'replace'),
   'bake': ('collection id', ''),
@@ -123,6 +126,14 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
         }
         history.execute((j) => j['output'] = cloneJson(command['output']));
         resultId = history.document.id;
+      case 'set_lights':
+        history.execute((j) {
+          j['lighting']['lights'] = command['lights'];
+          if (command.containsKey('key_shadows')) {
+            j['lighting']['key_shadows'] = command['key_shadows'];
+          }
+        });
+        resultId = history.document.id;
       case 'set_key' || 'remove_key' || 'set_base':
         final target = text('target_id'), property = text('property');
         final document = history.document;
@@ -167,6 +178,18 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
         resultId = history.document.tracks
             .where((t) => t['target_id'] == target && t['property'] == property)
             .firstOrNull?['id'];
+      case 'attach_prop':
+        resultId = text('prop_id');
+        history.attachProp(resultId, {
+          'start_frame': 0,
+          'offset': [0, 0, 0],
+          'rotation': [0, 0, 0, 1],
+          for (final field in ['actor_id', 'bone', 'start_frame', 'end_frame', 'offset', 'rotation'])
+            if (command.containsKey(field)) field: command[field],
+        });
+      case 'detach_prop':
+        resultId = text('prop_id');
+        history.detachProp(resultId, frame());
       case 'apply_pose':
         final target = text('target_id'), preset = text('preset');
         final actor = history.document.objects

@@ -17,6 +17,7 @@ import 'package:reveric/shared/widgets/director/panels/local_props.dart';
 import 'package:reveric/shared/widgets/director/panels/common.dart';
 import 'package:reveric/shared/widgets/director/panels/props.dart';
 import 'package:reveric/shared/widgets/director/prop_content.dart';
+import 'package:reveric/shared/widgets/director/inspector.dart';
 
 import 'harness.dart';
 
@@ -24,6 +25,52 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeDirectorTest);
   setUp(() => rootBundle.clear());
+
+  testWidgets(
+    'the prop inspector attaches to a hand and releases at the playhead',
+    (tester) async {
+      final session = DirectorSession(DirectorDocument.blank('Scene'));
+      addTearDown(session.dispose);
+      session.history.addObject('actor.male.v1', 'Knight');
+      session.history.addObject('prop.sword.v1', 'Sword');
+      final id = session.history.document.objects.last['id'] as String;
+      session.select(id);
+      session.seek(6);
+      await tester.pumpWidget(
+        directorTestApp(
+          SizedBox(
+            width: 248,
+            height: 314,
+            child: Inspector(session: session, onAlignToView: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('director-attachment-actor')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Knight').hitTestable().first);
+      await tester.pumpAndSettle();
+      Json segment() => session.history.document.attachmentsFor(id).single;
+      expect(segment()['start_frame'], 6);
+      expect(segment()['bone'], 'rightHand');
+      session.seek(22);
+      await tester.pumpAndSettle();
+      final release = find.byKey(const ValueKey('director-attachment-release'));
+      await tester.ensureVisible(release);
+      await tester.pumpAndSettle();
+      await tester.tap(release);
+      await tester.pumpAndSettle();
+      expect(segment()['end_frame'], 22);
+      expect(release, findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.android,
+    }),
+    timeout: const Timeout(Duration(seconds: 45)),
+  );
 
   Future<DirectorSession> open(
     WidgetTester tester,
@@ -97,6 +144,20 @@ void main() {
       expect(cube, findsOneWidget);
       await searchFor(tester, '电脑 NOTEBOOK');
       expect(card, findsOneWidget);
+      await searchFor(tester, '厚盾 | 科幻 栈桥');
+      expect(
+        find.byKey(const ValueKey('director-prop:prop.shield.v1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('director-prop:prop.fantasy_gantry.v1')),
+        findsOneWidget,
+      );
+      await searchFor(tester, '反应卢');
+      expect(
+        find.byKey(const ValueKey('director-prop:prop.fantasy_power_core.v1')),
+        findsOneWidget,
+      );
       await tester.enterText(search, '');
       await tester.pump();
       expect(cube, findsOneWidget);

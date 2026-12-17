@@ -65,7 +65,8 @@ void clearLocation(Json document) {
     if (o['set_dressing'] != true) {
       return false;
     }
-    if (keep.contains(o['id'])) {
+    if (keep.contains(o['id']) ||
+        (o['attachments'] as List?)?.isNotEmpty == true) {
       o.remove('set_dressing');
       return false;
     }

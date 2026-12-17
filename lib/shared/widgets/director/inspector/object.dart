@@ -14,6 +14,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../components/reveric_checkbox.dart';
 import '../../../components/reveric_segmented_control.dart';
+import '../../../models/director/document.dart';
+import 'attachment.dart';
 import 'pose.dart';
 import '../../../models/director/sampling.dart';
 import '../../../services/director/session.dart';
@@ -22,6 +24,7 @@ import '../panels/common.dart';
 import '../paths/panel.dart';
 import '../strings.dart';
 import 'controls.dart';
+import 'property.dart';
 
 class ObjectInspector extends StatelessWidget {
   const ObjectInspector({
@@ -50,6 +53,7 @@ class ObjectInspector extends StatelessWidget {
         ? 'properties'
         : this.section;
     final frame = session.frame.value;
+    final link = attachmentAt(object, frame);
     final position = [
       for (final v in sampled['position']) (v as num).toDouble(),
     ];
@@ -114,6 +118,8 @@ class ObjectInspector extends StatelessWidget {
         else if (section == 'path')
           DirectorPathSection(session: session, actorId: id)
         else ...[
+          if (!actor)
+            AttachmentInspector(session: session, prop: object, link: link),
           SectionTitle(tr(context, 'transform')),
           KeyRow(
             label: tr(context, 'position'),
@@ -124,7 +130,7 @@ class ObjectInspector extends StatelessWidget {
                     state: keyState(session, id, 'position'),
                     tooltip: tr(context, 'toggle_key'),
                     onPressed:
-                        session.playing || !session.history.timelineVisible
+                        link != null || session.playing || !session.history.timelineVisible
                         ? null
                         : () => session.attempt(
                             () => session.history.toggleKey(
@@ -154,7 +160,7 @@ class ObjectInspector extends StatelessWidget {
                     state: keyState(session, id, 'rotation'),
                     tooltip: tr(context, 'toggle_key'),
                     onPressed:
-                        session.playing || !session.history.timelineVisible
+                        link != null || session.playing || !session.history.timelineVisible
                         ? null
                         : () => session.attempt(
                             () => session.history.toggleKey(
@@ -212,6 +218,24 @@ class ObjectInspector extends StatelessWidget {
                     onCommit: (axis, v) => set('scale', [...scale]..[axis] = v),
                   ),
           ),
+          if (!actor)
+            PropertyKeyControl(
+              session: session,
+              id: id,
+              property: 'emissive_strength',
+              label: tr(context, 'emissive_strength'),
+              child: CommitField(
+                fieldKey: const ValueKey('director-field:emissive_strength'),
+                session: session,
+                value: sampled['emissive_strength'].toString(),
+                enabled: enabled('emissive_strength'),
+                onCommit: (text) {
+                  final value = double.tryParse(text);
+                  return value != null &&
+                      commitEdit(session, () => set('emissive_strength', value));
+                },
+              ),
+            ),
           KeyRow(
             label: tr(context, 'color'),
             keyButton: session.readOnly
@@ -266,8 +290,8 @@ class ObjectInspector extends StatelessWidget {
             ),
           ),
           for (final property in [
-            'position',
-            'rotation',
+            if (link == null) 'position',
+            if (link == null) 'rotation',
             'scale',
             'color',
             'visible',
