@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/screenplay/season_edit_form.dart
 //   lib/shared/widgets/screenplay/episode_count.dart
-//   lib/shared/services/screenplay_service.dart
+//   lib/shared/services/screenplay_commands.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -14,7 +14,6 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -28,7 +27,7 @@ import '../../database/novel_content_database.dart'
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
-import '../../providers/novel_providers.dart';
+import '../../models/work_ref.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../providers/screenplay_workspace_state_provider.dart';
 import '../../theme/theme.dart';
@@ -43,14 +42,12 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
   const ScreenplaySeasonManager({
     super.key,
     required this.novelId,
-    required this.databasePath,
     required this.screenplayId,
     required this.onFlush,
     this.editSeasonId,
   });
 
   final String novelId;
-  final String databasePath;
   final String screenplayId;
   final Future<bool> Function() onFlush;
 
@@ -69,30 +66,17 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
     final busy = useState(false);
     final error = useState(false);
     final scrollController = useScrollController();
-    final stateProvider = screenplayWorkspaceStateControllerProvider(
-      novelId,
-      databasePath,
-    );
+    final work = localWorkRef(novelId);
+    final stateProvider = screenplayWorkspaceStateControllerProvider(work);
     final workspace = ref.watch(stateProvider);
-    final seasonData = ref.watch(
-      screenplaySeasonsProvider(databasePath, screenplayId),
-    );
+    final seasonData = ref.watch(screenplaySeasonsProvider(work, screenplayId));
     final seasons = seasonData.value ?? const <ScreenplaySeasonRow>[];
     final counts = screenplaySeasonEpisodeCounts(
       ref
-              .watch(
-                screenplayEpisodesOfScreenplayProvider(
-                  databasePath,
-                  screenplayId,
-                ),
-              )
+              .watch(screenplayEpisodesOfScreenplayProvider(work, screenplayId))
               .value ??
           const <ScreenplayEpisodeRow>[],
     );
-    final service = ref.read(
-      screenplayServiceProvider(databasePath, novelId: novelId),
-    );
-
     Future<void> run(Future<void> Function() action) async {
       if (busy.value) {
         return;
@@ -121,10 +105,8 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
       if (!await onFlush() || !context.mounted) {
         return;
       }
-      final rows = await ref
-          .read(novelContentDatabaseProvider(databasePath))
-          .screenplayDao
-          .getEpisodes(season.id);
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final rows = await queries.getEpisodes((work: work, seasonId: season.id));
       if (!context.mounted) {
         return;
       }
@@ -147,7 +129,11 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
       if (!await onFlush() || !context.mounted) {
         return;
       }
-      final created = await service.createSeason(screenplayId: screenplayId);
+      final commands = await ref.read(screenplayCommandsProvider(work).future);
+      final created = await commands.createSeason((
+        work: work,
+        screenplayId: screenplayId,
+      ));
       if (!context.mounted) {
         return;
       }
@@ -169,7 +155,11 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
       if (!await onFlush() || !context.mounted) {
         return;
       }
-      await service.moveSeason(seasons[index].id, index + offset + 1);
+      final commands = await ref.read(screenplayCommandsProvider(work).future);
+      await commands.moveSeason((
+        work: work,
+        seasonId: seasons[index].id,
+      ), index + offset + 1);
     }
 
     Future<void> remove(int index) async {
@@ -185,7 +175,8 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
       if (!confirmed || !context.mounted) {
         return;
       }
-      await service.deleteSeason(seasons[index].id);
+      final commands = await ref.read(screenplayCommandsProvider(work).future);
+      await commands.deleteSeason((work: work, seasonId: seasons[index].id));
       if (context.mounted) {
         await ref
             .read(stateProvider.notifier)
@@ -270,10 +261,13 @@ class ScreenplaySeasonManager extends HookConsumerWidget {
               busy: busy.value,
               onCancel: closeEdit,
               onSave: (title, planned) => run(() async {
-                await service.updateSeason(
-                  seasonId: editedSeason.id,
+                final commands = await ref.read(
+                  screenplayCommandsProvider(work).future,
+                );
+                await commands.updateSeason(
+                  (work: work, seasonId: editedSeason.id),
                   title: title,
-                  plannedEpisodeCount: Value(planned),
+                  plannedEpisodeCount: planned,
                 );
                 if (context.mounted) {
                   FocusScope.of(context).unfocus();

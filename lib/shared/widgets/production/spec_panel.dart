@@ -3,7 +3,7 @@
 //   lib/shared/widgets/production/popover.dart
 //   lib/desktop/features/production/region.dart
 //   lib/shared/models/production/settings.dart
-//   lib/shared/providers/storyboard.dart
+//   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -17,11 +17,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_switch.dart';
+import '../../models/optional.dart';
+import '../../models/work_ref.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/image/channels.dart';
 import '../../models/production/settings.dart';
-import '../../providers/storyboard.dart';
+import '../../providers/screenplay_providers.dart';
 import '../../services/production/canvas_service.dart';
 import '../../theme/theme.dart';
 import 'platform_adapter.dart';
@@ -518,28 +520,25 @@ class _SpecChipContent extends StatelessWidget {
 
 /// 顶栏的剧本制作设置：比例框 + 「9:16 · 720p」▾，整部剧共用，不受某个模型限制。
 class ProductionSpecChip extends ConsumerWidget {
-  const ProductionSpecChip({
-    super.key,
-    required this.path,
-    required this.episodeId,
-  });
-  final String path;
-  final String episodeId;
+  const ProductionSpecChip({super.key, required this.work});
+  final WorkRef work;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref
-        .watch(episodeProductionProvider(path, episodeId))
-        .value;
+    final settings = ref.watch(screenplayRootProvider(work)).value;
     if (settings == null) {
       return const SizedBox.shrink();
     }
-    void change({String? ratio, String? resolution}) => productionRun(
-      context,
-      () => ref.read(storyboardServiceProvider(path)).saveSettings({
-        'ratio': ?ratio,
-        'resolution': ?resolution,
-      }),
-    );
+    void change({String? ratio, String? resolution}) =>
+        productionRun(context, () async {
+          final commands = await ref.read(
+            screenplayCommandsProvider(work).future,
+          );
+          await commands.updateSettings(
+            work,
+            ratio: Optional.ofNullable(ratio),
+            resolution: Optional.ofNullable(resolution),
+          );
+        });
     return ProductionPopover(
       alignEnd: true,
       trigger: (context, open, toggle) => ProductionPill(
@@ -578,7 +577,7 @@ class ProductionReadOnlySpecChip extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final root = useStream(
-      useMemoized(() => service.db.screenplayDao.watchRoot(), [service]),
+      useMemoized(() => service.shots.watchSettings(), [service]),
     ).data;
     if (root == null) {
       return const SizedBox.shrink();

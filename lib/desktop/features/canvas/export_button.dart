@@ -16,6 +16,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
@@ -70,6 +71,7 @@ class CanvasExportButton extends HookConsumerWidget {
         ref
             .watch(
               canvasInvalidNodeIdsProvider((
+                work: localWorkRef(source.workId),
                 canvasId: source.canvasId,
                 databasePath: source.databasePath,
               )),
@@ -78,7 +80,9 @@ class CanvasExportButton extends HookConsumerWidget {
             ?.value ??
         const <String>{};
     final scenes =
-        ref.watch(canvasSceneReferencesProvider(source.databasePath)).value ??
+        ref
+            .watch(canvasSceneReferencesProvider(localWorkRef(source.workId)))
+            .value ??
         const <String, CanvasSceneReference>{};
     Future<void> export() async {
       if (onBlocked != null) {

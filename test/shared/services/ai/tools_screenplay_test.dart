@@ -20,6 +20,7 @@ import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/models/foreshadowing_edit.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 
@@ -257,7 +258,10 @@ void main() {
       screenplayId: root.id,
       title: 'text',
     );
-    await service.updateSeason(seasonId: initial.seasonId, title: 'synopsis');
+    await service.updateSeason(
+      seasonId: initial.seasonId,
+      title: const Optional.present('synopsis'),
+    );
     final third = await service.createEpisode(
       seasonId: second.seasonId,
       title: 'text',
@@ -276,7 +280,10 @@ void main() {
     final characters = <String>[];
     for (var i = 0; i < episodes.length; i++) {
       final episode = episodes[i];
-      await service.updateEpisode(episodeId: episode, title: 'text');
+      await service.updateEpisode(
+        episodeId: episode,
+        title: const Optional.present('text'),
+      );
       await service.updateEpisodeOutline(
         episodeId: episode,
         outline: '/线索大纲$i\n/下一行',
@@ -2300,10 +2307,13 @@ void main() {
       final service = ScreenplayService(database);
       final initial = await service.createInitialStructure();
       final root = (await database.screenplayDao.getRoot())!;
-      await service.updateSeason(seasonId: initial.seasonId, title: 'synopsis');
+      await service.updateSeason(
+        seasonId: initial.seasonId,
+        title: const Optional.present('synopsis'),
+      );
       await service.updateEpisode(
         episodeId: initial.episodeId,
-        title: 'synopsis',
+        title: const Optional.present('synopsis'),
       );
       final scene = await service.createScene(
         screenplayId: root.id,
@@ -3536,7 +3546,7 @@ void main() {
       final remote = await remoteService.createInitialStructure();
       await remoteService.updateSeason(
         seasonId: remote.seasonId,
-        title: 'remote season',
+        title: const Optional.present('remote season'),
       );
       final tools = manager(
         seasonId: local.seasonId,

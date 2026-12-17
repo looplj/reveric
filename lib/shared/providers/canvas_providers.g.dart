@@ -220,7 +220,7 @@ final class CanvasSceneReferencesProvider
   /// 一条整剧摘要流供所有场次节点共享；父级变化也使标题、位置与有效性刷新。
   CanvasSceneReferencesProvider._({
     required CanvasSceneReferencesFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'canvasSceneReferencesProvider',
@@ -247,7 +247,7 @@ final class CanvasSceneReferencesProvider
 
   @override
   FutureOr<Map<String, CanvasSceneReference>> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return canvasSceneReferences(ref, argument);
   }
 
@@ -263,7 +263,7 @@ final class CanvasSceneReferencesProvider
 }
 
 String _$canvasSceneReferencesHash() =>
-    r'967a1ec56e65d68991074e4a5001de07e7888270';
+    r'5cd03c1d8d8e8eafe5c2f7b0471ca80adcaa632e';
 
 /// 一条整剧摘要流供所有场次节点共享；父级变化也使标题、位置与有效性刷新。
 
@@ -271,7 +271,7 @@ final class CanvasSceneReferencesFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<Map<String, CanvasSceneReference>>,
-          String
+          WorkRef
         > {
   CanvasSceneReferencesFamily._()
     : super(
@@ -284,8 +284,8 @@ final class CanvasSceneReferencesFamily extends $Family
 
   /// 一条整剧摘要流供所有场次节点共享；父级变化也使标题、位置与有效性刷新。
 
-  CanvasSceneReferencesProvider call(String databasePath) =>
-      CanvasSceneReferencesProvider._(argument: databasePath, from: this);
+  CanvasSceneReferencesProvider call(WorkRef work) =>
+      CanvasSceneReferencesProvider._(argument: work, from: this);
 
   @override
   String toString() => r'canvasSceneReferencesProvider';

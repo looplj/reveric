@@ -26,6 +26,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/models/screenplay.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/providers/storyboard.dart';
@@ -46,7 +47,9 @@ void _openScript(
   required String episodeId,
   String? sceneId,
 }) {
-  final provider = screenplayWorkspaceStateControllerProvider(novelId, path);
+  final provider = screenplayWorkspaceStateControllerProvider(
+    localWorkRef(novelId),
+  );
   final workspace = ref.read(provider);
   ref
       .read(provider.notifier)
@@ -89,7 +92,9 @@ class ScreenplayContinueCard extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final selectedSceneId = ref
-        .watch(screenplayWorkspaceStateControllerProvider(novelId, path))
+        .watch(
+          screenplayWorkspaceStateControllerProvider(localWorkRef(novelId)),
+        )
         .sceneId;
     final previews =
         ref

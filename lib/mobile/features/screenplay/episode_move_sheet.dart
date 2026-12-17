@@ -1,7 +1,7 @@
 // 职责: 移动端分集跨季移动 Sheet — 选择目标季并跟随移动后的当前集。
 // 关联文件:
 //   lib/mobile/features/screenplay/episode_picker_sheet.dart
-//   lib/shared/services/screenplay_service.dart
+//   lib/shared/services/screenplay_commands.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -18,6 +18,8 @@ import '../../../shared/database/novel_content_database.dart'
     show ScreenplayEpisodeRow, ScreenplaySeasonRow;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -57,13 +59,19 @@ Future<void> showMobileScreenplayEpisodeMoveSheet(
     ),
   );
   if (target == null || !context.mounted) return;
-  final container = ProviderScope.containerOf(context);
-  final path = novel.contentDatabasePath!;
-  final service = container.read(
-    screenplayServiceProvider(path, novelId: novel.id),
+  final container = ProviderScope.containerOf(context, listen: false);
+  final work = localWorkRef(novel.id);
+  final commands = await container.read(
+    screenplayCommandsProvider(work).future,
   );
-  await service.updateEpisode(episodeId: episode.id, targetSeasonId: target);
-  final provider = screenplayWorkspaceStateControllerProvider(novel.id, path);
+  await commands.updateEpisode((
+    work: work,
+    episodeId: episode.id,
+  ), targetSeasonId: Optional.present(target));
+  if (!context.mounted) {
+    return;
+  }
+  final provider = screenplayWorkspaceStateControllerProvider(work);
   final workspace = container.read(provider);
   container
       .read(provider.notifier)

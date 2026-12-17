@@ -10,6 +10,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/database/app_database.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/widgets/screenplay/document_editor.dart';
 import 'character_picker_sheet.dart';
@@ -27,9 +28,8 @@ class MobileScreenplayDocument extends ConsumerWidget {
   final VoidCallback onOpenAssistant;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(novel.id, path),
+      screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
     final episode = workspace.episodeId;
     if (episode == null) {

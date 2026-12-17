@@ -186,6 +186,103 @@ class ScreenplayDao extends DatabaseAccessor<NovelContentDatabase>
         .getSingleOrNull();
   }
 
+  Future<({int seasonCount, int episodeCount})> getCounts(
+    String screenplayId,
+  ) => _countsQuery(screenplayId).getSingle();
+
+  Stream<({int seasonCount, int episodeCount})> watchCounts(
+    String screenplayId,
+  ) => _countsQuery(screenplayId).watchSingle();
+
+  Selectable<({int seasonCount, int episodeCount})> _countsQuery(
+    String screenplayId,
+  ) => customSelect(
+    'SELECT COUNT(DISTINCT s.id) AS season_count, COUNT(e.id) AS episode_count '
+    'FROM screenplay_seasons s LEFT JOIN screenplay_episodes e '
+    'ON e.season_id = s.id AND e.screenplay_id = s.screenplay_id AND e.deleted_at = 0 '
+    'WHERE s.screenplay_id = ? AND s.deleted_at = 0',
+    variables: [Variable.withString(screenplayId)],
+    readsFrom: {screenplaySeasons, screenplayEpisodes},
+  ).map((row) => (
+    seasonCount: row.read<int>('season_count'),
+    episodeCount: row.read<int>('episode_count'),
+  ));
+
+  /// 单条查询只投影目录 ID 和场头归属，保留空季、空集和正文中的真实场序。
+  Future<ScreenplayWorkspaceIndex> getWorkspaceIndex() async {
+    final rows = await customSelect(
+      'SELECT s.id AS season_id, e.id AS episode_id, c.id AS scene_id, '
+      'h.episode_id AS heading_episode_id '
+      'FROM screenplays r JOIN screenplay_seasons s '
+      'ON s.screenplay_id = r.id AND s.deleted_at = 0 '
+      'LEFT JOIN screenplay_episodes e '
+      'ON e.season_id = s.id AND e.screenplay_id = r.id AND e.deleted_at = 0 '
+      'LEFT JOIN screenplay_scenes c '
+      'ON c.episode_id = e.id AND c.screenplay_id = r.id AND c.deleted_at = 0 '
+      'LEFT JOIN screenplay_scene_elements h '
+      "ON h.scene_id = c.id AND h.type = 'scene_heading' AND h.deleted_at = 0 "
+      'WHERE r.deleted_at = 0 ORDER BY s.season_number, e.episode_number, h.sort_order',
+    ).get();
+    final episodes = <String, List<String>>{};
+    final scenes = <String, List<String>>{};
+    for (final row in rows) {
+      final seasonId = row.read<String>('season_id');
+      final episodeIds = episodes.putIfAbsent(seasonId, () => []);
+      final episodeId = row.readNullable<String>('episode_id');
+      if (episodeId == null) {
+        continue;
+      }
+      final sceneIds = scenes.putIfAbsent(episodeId, () {
+        episodeIds.add(episodeId);
+        return [];
+      });
+      final sceneId = row.readNullable<String>('scene_id');
+      if (sceneId != null) {
+        _checkHeading(
+          row.readNullable<String>('heading_episode_id'),
+          episodeId,
+        );
+        sceneIds.add(sceneId);
+      }
+    }
+    return (
+      seasonIds: episodes.keys.toList(growable: false),
+      episodeIdsBySeason: episodes,
+      sceneIdsByEpisode: scenes,
+    );
+  }
+
+  Future<({String seasonId, String episodeId})?> getSceneLocation(
+    String sceneId,
+  ) async {
+    final row = await customSelect(
+      'SELECT s.id AS season_id, e.id AS episode_id, h.episode_id AS heading_episode_id '
+      'FROM screenplay_scenes c JOIN screenplays r ON r.id = c.screenplay_id '
+      'JOIN screenplay_episodes e ON e.id = c.episode_id AND e.screenplay_id = r.id '
+      'JOIN screenplay_seasons s ON s.id = e.season_id AND s.screenplay_id = r.id '
+      'LEFT JOIN screenplay_scene_elements h '
+      "ON h.scene_id = c.id AND h.type = 'scene_heading' AND h.deleted_at = 0 "
+      'WHERE c.id = ? AND c.deleted_at = 0 AND e.deleted_at = 0 '
+      'AND s.deleted_at = 0 AND r.deleted_at = 0',
+      variables: [Variable.withString(sceneId)],
+    ).getSingleOrNull();
+    if (row == null) {
+      return null;
+    }
+    final episodeId = row.read<String>('episode_id');
+    _checkHeading(row.readNullable<String>('heading_episode_id'), episodeId);
+    return (seasonId: row.read<String>('season_id'), episodeId: episodeId);
+  }
+
+  void _checkHeading(String? headingEpisodeId, String episodeId) {
+    if (headingEpisodeId != episodeId) {
+      throw const ScreenplayServiceException(
+        'invalid_screenplay_document',
+        'Scene heading is missing or belongs to another episode.',
+      );
+    }
+  }
+
   Future<ScreenplaySeasonRow?> getSeason(String id) {
     return (select(screenplaySeasons)..where(
           (table) =>
@@ -240,15 +337,21 @@ class ScreenplayDao extends DatabaseAccessor<NovelContentDatabase>
   /// 整剧的集，按集号排序；调用方自行按 [ScreenplayEpisodeRow.seasonId] 分组。
   Stream<List<ScreenplayEpisodeRow>> watchEpisodesOfScreenplay(
     String screenplayId,
-  ) {
-    return (select(screenplayEpisodes)
-          ..where(
-            (table) =>
-                table.screenplayId.equals(screenplayId) &
-                table.deletedAt.equals(notDeletedSentinel),
-          )
-          ..orderBy([(table) => OrderingTerm(expression: table.episodeNumber)]))
-        .watch();
+  ) => _episodesOfScreenplayQuery(screenplayId).watch();
+
+  Future<List<ScreenplayEpisodeRow>> getEpisodesOfScreenplay(
+    String screenplayId,
+  ) => _episodesOfScreenplayQuery(screenplayId).get();
+
+  SimpleSelectStatement<$ScreenplayEpisodesTable, ScreenplayEpisodeRow>
+  _episodesOfScreenplayQuery(String screenplayId) {
+    return select(screenplayEpisodes)
+      ..where(
+        (table) =>
+            table.screenplayId.equals(screenplayId) &
+            table.deletedAt.equals(notDeletedSentinel),
+      )
+      ..orderBy([(table) => OrderingTerm(expression: table.episodeNumber)]);
   }
 
   SimpleSelectStatement<$ScreenplayEpisodesTable, ScreenplayEpisodeRow>
@@ -346,13 +449,8 @@ class ScreenplayDao extends DatabaseAccessor<NovelContentDatabase>
   ScreenplaySceneRecord _sceneRecord(TypedResult result) {
     final scene = result.readTable(screenplayScenes);
     final heading = result.readTableOrNull(screenplaySceneElements);
-    if (heading == null || heading.episodeId != scene.episodeId) {
-      throw const ScreenplayServiceException(
-        'invalid_screenplay_document',
-        'Scene heading is missing or belongs to another episode.',
-      );
-    }
-    return ScreenplaySceneRecord(scene, heading);
+    _checkHeading(heading?.episodeId, scene.episodeId);
+    return ScreenplaySceneRecord(scene, heading!);
   }
 
   Future<ScreenplayBeatRow?> getBeat(String id) {
@@ -982,7 +1080,17 @@ class ScreenplayDao extends DatabaseAccessor<NovelContentDatabase>
   Stream<ScreenplayOverview> watchOverview(
     String screenplayId, {
     String? seasonId,
-  }) {
+  }) => _overviewQuery(screenplayId, seasonId).watchSingle();
+
+  Future<ScreenplayOverview> getOverview(
+    String screenplayId, {
+    String? seasonId,
+  }) => _overviewQuery(screenplayId, seasonId).getSingle();
+
+  Selectable<ScreenplayOverview> _overviewQuery(
+    String screenplayId,
+    String? seasonId,
+  ) {
     const seasonFilter =
         ' AND episode_id IN (SELECT id FROM screenplay_episodes '
         'WHERE season_id = ? AND deleted_at = 0)';
@@ -1028,7 +1136,7 @@ class ScreenplayDao extends DatabaseAccessor<NovelContentDatabase>
         screenplayEpisodes,
       },
     );
-    return query.watchSingle().map(
+    return query.map(
       (row) => ScreenplayOverview(
         sceneCount: row.read<int>('scene_count'),
         pageEighths: row.read<int>('page_eighths'),

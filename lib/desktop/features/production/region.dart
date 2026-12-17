@@ -15,6 +15,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/app_database.dart' show AssetRow, Novel;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -77,10 +78,7 @@ class ProductionRegion extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(
-        novel.id,
-        novel.contentDatabasePath!,
-      ),
+      screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
     final askRef = useRef(onAsk)..value = onAsk;
     final flushRef = useRef(registerFlush)..value = registerFlush;

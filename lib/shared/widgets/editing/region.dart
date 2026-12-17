@@ -25,6 +25,8 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../components/reveric_surfaces.dart';
+import '../../providers/screenplay_providers.dart';
+import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AssetRow;
 import '../../hooks/use_production_subpage.dart';
 import '../production/canvas_overlay.dart';
@@ -34,7 +36,6 @@ import '../../models/editing/document.dart';
 import '../../models/production/settings.dart';
 import '../../providers/editing.dart';
 import '../../providers/novel_providers.dart';
-import '../../providers/storyboard.dart';
 import '../../services/editing/service.dart';
 import '../../theme/theme.dart';
 import 'assets.dart';
@@ -121,7 +122,9 @@ class _WorkEditingRegion extends HookConsumerWidget {
     final renderer = ref.watch(editingRenderServiceProvider(work));
     final sessions = ref.watch(editingSessionsProvider);
     final appDb = ref.watch(appDatabaseProvider);
-    final storyboard = ref.watch(storyboardServiceProvider(identity.path));
+    final screenplay = ref.watch(
+      screenplayQueriesProvider(localWorkRef(novelId)).future,
+    );
     final host = useMemoized(
       () => WorkEditingHost(
         platform: platform,
@@ -132,7 +135,7 @@ class _WorkEditingRegion extends HookConsumerWidget {
         renderer: renderer,
         sessions: sessions,
         appDb: appDb,
-        storyboard: storyboard,
+        screenplay: screenplay,
       ),
       [
         novelId,
@@ -142,7 +145,7 @@ class _WorkEditingRegion extends HookConsumerWidget {
         renderer,
         sessions,
         appDb,
-        storyboard,
+        screenplay,
         platform,
       ],
     );
@@ -276,9 +279,20 @@ class _EditingWorkspace extends HookWidget {
       }
       await session.flush();
       final episodeId = host.episodeId;
+      if (!context.mounted) {
+        return;
+      }
+      final container = ProviderScope.containerOf(context, listen: false);
+      late final work = localWorkRef(host.novelId!);
+      late final queries = container.read(
+        screenplayQueriesProvider(work).future,
+      );
       final episode = episodeId == null
           ? null
-          : await host.projects.database.screenplayDao.getEpisode(episodeId);
+          : await (await queries).getEpisode((
+              work: work,
+              episodeId: episodeId,
+            ));
       if (episodeId != null && episode == null) {
         throw StateError('The episode no longer exists.');
       }

@@ -40,7 +40,6 @@ Future<void> showMobileScreenplaySeasonManager(
           padding: const EdgeInsets.only(bottom: RevericSpacing.x5l),
           child: ScreenplaySeasonManager(
             novelId: novel.id,
-            databasePath: novel.contentDatabasePath!,
             screenplayId: screenplayId,
             onFlush: onFlush,
             editSeasonId: editSeasonId,

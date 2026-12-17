@@ -58,8 +58,7 @@ class ScreenplayScenesRegion extends HookConsumerWidget {
     final path = novel.contentDatabasePath!;
     final view = useState(_SceneView.list);
     final workspaceProvider = screenplayWorkspaceStateControllerProvider(
-      novel.id,
-      path,
+      localWorkRef(novel.id),
     );
     final workspace = ref.watch(workspaceProvider);
     final episodeId = workspace.episodeId;
@@ -69,7 +68,12 @@ class ScreenplayScenesRegion extends HookConsumerWidget {
               const <ScreenplaySceneSummary>[];
 
     Future<void> addScene() async {
-      final screenplayId = ref.read(screenplayRootProvider(path)).value?.id;
+      final work = localWorkRef(novel.id);
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final screenplayId = (await queries.getRoot(work))?.id;
+      if (!context.mounted) {
+        return;
+      }
       if (screenplayId == null || episodeId == null) return;
       final sceneId = await ref
           .read(screenplayServiceProvider(path, novelId: novel.id))

@@ -46,6 +46,7 @@ void main() {
     final root = (await contentDb.screenplayDao.getRoot())!;
     const databasePath = 'memory:desktop_screenplay';
     final novel = _screenplay(databasePath);
+    await appDb.into(appDb.novels).insert(novel.toCompanion(true));
     addTearDown(() async {
       await contentDb.close();
       await appDb.close();
@@ -173,6 +174,7 @@ void main() {
     await service.createEpisode(seasonId: season.id);
     const databasePath = 'memory:desktop_screenplay_context_menu';
     final novel = _screenplay(databasePath);
+    await appDb.into(appDb.novels).insert(novel.toCompanion(true));
     addTearDown(() async {
       await contentDb.close();
       await appDb.close();
@@ -237,6 +239,7 @@ void main() {
     );
     const databasePath = 'memory:desktop_screenplay_scene_context_menu';
     final novel = _screenplay(databasePath);
+    await appDb.into(appDb.novels).insert(novel.toCompanion(true));
     addTearDown(() async {
       await contentDb.close();
       await appDb.close();

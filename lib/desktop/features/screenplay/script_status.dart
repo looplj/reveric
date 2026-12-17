@@ -16,6 +16,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
 import '../../../shared/models/screenplay_element.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -32,7 +33,7 @@ class ScreenplayScriptStatusItems extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
     final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(novel.id, path),
+      screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
     final episodeId = workspace.episodeId;
     final previews = episodeId == null

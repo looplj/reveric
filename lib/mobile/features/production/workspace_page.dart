@@ -21,6 +21,7 @@ import 'package:path/path.dart' as p;
 import '../../../shared/components/landscape_scope.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_placeholder.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/app_database.dart' show Novel;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -140,8 +141,7 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
         if (!context.mounted) return;
         if (sceneId != null) {
           final state = screenplayWorkspaceStateControllerProvider(
-            novel.id,
-            path!,
+            localWorkRef(novel.id),
           );
           final controller = ref.read(state.notifier);
           controller.update(

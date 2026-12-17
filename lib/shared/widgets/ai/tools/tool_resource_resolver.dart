@@ -228,7 +228,7 @@ final toolResolvedResourceProvider =
               parsed.target.isResourceListing)) {
         return _resolveScreenplayResource(
           ref,
-          params.databasePath,
+          localWorkRef(params.novelId),
           parsed.target,
         );
       }
@@ -447,7 +447,7 @@ const _screenplayCollections = {'seasons', 'episodes', 'scenes'};
 
 Future<AiToolResolvedResource?> _resolveScreenplayResource(
   Ref ref,
-  String databasePath,
+  WorkRef work,
   ParsedPath parsed,
 ) async {
   final collection = parsed.collection;
@@ -468,21 +468,19 @@ Future<AiToolResolvedResource?> _resolveScreenplayResource(
   // ref.watch 尽量在 await 之前同步登记：本 provider 是 autoDispose，跨 await 再
   // watch 会在订阅者中途消失时用到已失效的 ref。root 之后的三个 family 都要
   // root.id，没法再往前提，所以集中在下面这一处一次性登记，然后统一 await。
-  final root = await ref.watch(screenplayRootProvider(databasePath).future);
+  final root = await ref.watch(screenplayRootProvider(work).future);
   if (root == null) {
     return null;
   }
   final seasonsFuture = ref.watch(
-    screenplaySeasonsProvider(databasePath, root.id).future,
+    screenplaySeasonsProvider(work, root.id).future,
   );
   final episodesFuture = ref.watch(
-    screenplayEpisodesOfScreenplayProvider(databasePath, root.id).future,
+    screenplayEpisodesOfScreenplayProvider(work, root.id).future,
   );
   final scenesFuture = sceneId == null
       ? null
-      : ref.watch(
-          screenplayScenesOfScreenplayProvider(databasePath, root.id).future,
-        );
+      : ref.watch(screenplayScenesOfScreenplayProvider(work, root.id).future);
   final seasons = await seasonsFuture;
   final episodes = await episodesFuture;
 

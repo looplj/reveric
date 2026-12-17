@@ -42,6 +42,7 @@ import '../../providers/ai_providers.dart';
 import '../../providers/maps_providers.dart';
 import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
+import '../../providers/screenplay_providers.dart';
 import '../../providers/production_view.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/subagent_providers.dart';
@@ -1841,19 +1842,21 @@ class ChatSessionController {
     if (databasePath == null) {
       return null;
     }
-    final dao = container
-        .read(novelContentServiceProvider(databasePath))
-        .database
-        .screenplayDao;
+    final work = localWorkRef(scope.novel.id);
+    final queries = await container.read(
+      screenplayQueriesProvider(work).future,
+    );
     final selectedEpisodeId = promptContext.currentEpisodeId?.trim();
     var episode = selectedEpisodeId == null || selectedEpisodeId.isEmpty
         ? null
-        : await dao.getEpisode(selectedEpisodeId);
+        : await queries.getEpisode((work: work, episodeId: selectedEpisodeId));
     final selectedSeasonId = promptContext.currentSeasonId?.trim();
     final seasonId = selectedSeasonId == null || selectedSeasonId.isEmpty
         ? episode?.seasonId
         : selectedSeasonId;
-    final season = seasonId == null ? null : await dao.getSeason(seasonId);
+    final season = seasonId == null
+        ? null
+        : await queries.getSeason((work: work, seasonId: seasonId));
     if (season == null) {
       return null;
     }
@@ -2176,14 +2179,17 @@ class ChatSessionController {
     }
 
     if (databasePath != null) {
-      final screenplayDao = container
-          .read(novelContentServiceProvider(databasePath))
-          .database
-          .screenplayDao;
+      final work = localWorkRef(scope.novel.id);
+      late final queries = container.read(
+        screenplayQueriesProvider(work).future,
+      );
       switch (section) {
         // outline 按 /episodes/{id}/outline 寻址，itemId 即集 id。
         case NovelWorkspaceSection.screenplay_outline:
-          final episode = await screenplayDao.getEpisode(itemId);
+          final episode = await (await queries).getEpisode((
+            work: work,
+            episodeId: itemId,
+          ));
           if (episode == null) {
             return null;
           }
@@ -2191,11 +2197,19 @@ class ChatSessionController {
         // script/scenes 按 /scenes/{scene_id} 寻址，经场反查所属集。
         case NovelWorkspaceSection.screenplay_script:
         case NovelWorkspaceSection.screenplay_scenes:
-          final scene = await screenplayDao.getScene(itemId);
+          final structure = await queries;
+          final scene = await container
+              .read(novelContentServiceProvider(databasePath))
+              .database
+              .screenplayDao
+              .getScene(itemId);
           if (scene == null) {
             return null;
           }
-          final episode = await screenplayDao.getEpisode(scene.episodeId);
+          final episode = await structure.getEpisode((
+            work: work,
+            episodeId: scene.episodeId,
+          ));
           if (episode != null) {
             fillFromEpisode(episode);
           }

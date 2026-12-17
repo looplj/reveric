@@ -10,6 +10,7 @@
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/screenplay.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
@@ -253,8 +254,8 @@ void main() {
       final extra = await service.createEpisode(seasonId: initial.seasonId);
       await service.updateEpisode(
         episodeId: extra,
-        targetSeasonId: second.seasonId,
-        episodeNumber: 1,
+        targetSeasonId: Optional.present(second.seasonId),
+        episodeNumber: const Optional.present(1),
       );
       expect(
         (await db.screenplayDao.getEpisodes(

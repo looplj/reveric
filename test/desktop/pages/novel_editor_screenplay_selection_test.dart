@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -231,8 +232,7 @@ void main() {
           _workId,
         );
         final screenplayProvider = screenplayWorkspaceStateControllerProvider(
-          _workId,
-          _path,
+          localWorkRef(_workId),
         );
         if (isProduction) {
           final beforeWorkspace = container.read(screenplayProvider);

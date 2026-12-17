@@ -192,7 +192,10 @@ extension _LeftSidebarSections on _LeftSidebarState {
     if (path == null || path.trim().isEmpty) {
       return const SizedBox.shrink();
     }
-    final screenplayId = ref.watch(screenplayRootProvider(path)).value?.id;
+    final screenplayId = ref
+        .watch(screenplayRootProvider(localWorkRef(widget.currentNovelId)))
+        .value
+        ?.id;
     if (screenplayId == null) {
       return const SizedBox.shrink();
     }

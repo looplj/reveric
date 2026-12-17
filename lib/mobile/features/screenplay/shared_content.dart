@@ -101,8 +101,7 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
 
     void openGraph() {
       final provider = screenplayWorkspaceStateControllerProvider(
-        novel.id,
-        path,
+        localWorkRef(novel.id),
       );
       ref
           .read(provider.notifier)

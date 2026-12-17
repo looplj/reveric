@@ -45,7 +45,7 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           ? 'production/settings'
           : 'screenplay';
       return await service.write('UPDATE_SETTINGS', settingsPath, () async {
-        final root = await service.getSettings();
+        final root = await _screenplayQueries.getRoot(_work);
         if (root == null) {
           return _notFound(parsed, 'screenplay');
         }
@@ -118,7 +118,13 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
         }
         final saved = settings.isEmpty
             ? root
-            : await service.saveSettings(settings);
+            : await _screenplayCommands.updateSettings(
+                _work,
+                ratio: Optional.ofNullable(settings['ratio'] as String?),
+                resolution: Optional.ofNullable(
+                  settings['resolution'] as String?,
+                ),
+              );
         final updated =
             next != root.styleId ||
             saved.ratio != root.ratio ||
@@ -281,7 +287,9 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
         if (canvasWork) {
           return shots.ensureCanvas('');
         }
-        final episode = (await db.screenplayDao.getEpisode(episodeId))!;
+        final episode = (await _screenplayQueries.getEpisode(
+          _episodeRef(episodeId),
+        ))!;
         final canvas = episode.canvasId == null
             ? null
             : await db.canvasDao.getCanvasById(episode.canvasId!);

@@ -3,7 +3,7 @@
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
 //   lib/desktop/features/screenplay/context_panel.dart
-//   lib/shared/services/screenplay_service.dart
+//   lib/shared/services/screenplay_commands.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -12,19 +12,22 @@
 //   .agents/rules/design-system.md
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/theme/theme.dart';
 
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
-import '../../../shared/services/screenplay_service.dart';
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/work_ref.dart';
+import '../../../shared/providers/screenplay_providers.dart';
 import 'support.dart';
 import '../../../shared/components/reveric_dialog.dart';
 import '../../../shared/components/reveric_button.dart';
 
 Future<void> showScreenplayEpisodeMoveSheet(
   BuildContext context, {
-  required ScreenplayService service,
+  required WorkRef work,
   required ScreenplayEpisodeRow episode,
   required List<ScreenplayEpisodeRow> currentSeasonEpisodes,
   required List<ScreenplaySeasonRow> seasons,
@@ -60,10 +63,19 @@ Future<void> showScreenplayEpisodeMoveSheet(
       ],
     ),
   );
-  if (targetSeasonId == null) return;
-  await service.updateEpisode(
+  if (targetSeasonId == null || !context.mounted) {
+    return;
+  }
+  final commands = await ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(screenplayCommandsProvider(work).future);
+  await commands.updateEpisode((
+    work: work,
     episodeId: episode.id,
-    targetSeasonId: targetSeasonId,
-  );
+  ), targetSeasonId: Optional.present(targetSeasonId));
+  if (!context.mounted) {
+    return;
+  }
   await onMoved(targetSeasonId);
 }

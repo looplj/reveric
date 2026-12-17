@@ -13,19 +13,24 @@ import '../database/app_database.dart';
 import '../models/tool_permission.dart';
 import 'ai_providers.dart';
 import 'novel_providers.dart';
+import 'screenplay_providers.dart';
+import '../models/work_ref.dart';
 
 final toolPermissionServiceProvider = Provider<ToolPermissionService>((ref) {
   final database = ref.watch(appDatabaseProvider);
   return ToolPermissionService(
     database,
     episodeExists: (workId, episodeId) async {
-      final work = await database.novelDao.get(workId);
-      final path = work?.contentDatabasePath;
-      if (path == null || path.isEmpty) {
+      final work = localWorkRef(workId);
+      final novel = await ref
+          .read(novelQueriesProvider(localSource))
+          .getWork(work);
+      if (novel?.contentDatabasePath?.isNotEmpty != true) {
         return false;
       }
-      final content = ref.read(novelContentDatabaseProvider(path));
-      return await content.screenplayDao.getEpisode(episodeId) != null;
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      return await queries.getEpisode((work: work, episodeId: episodeId)) !=
+          null;
     },
   );
 });

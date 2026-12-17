@@ -279,10 +279,7 @@ class CanvasWorkHeader extends HookConsumerWidget {
                           ),
                           color: colors.borderSubtle,
                         ),
-                        ProductionSpecChip(
-                          path: novel.contentDatabasePath!,
-                          episodeId: '',
-                        ),
+                        ProductionSpecChip(work: localWorkRef(novel.id)),
                       ],
                     ),
                   ),

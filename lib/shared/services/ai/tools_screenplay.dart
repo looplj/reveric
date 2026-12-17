@@ -12,11 +12,15 @@
 part of 'tools.dart';
 
 mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
-  ScreenplayService get _screenplayService => ScreenplayService(
-    _contentService.database,
-    novelWriteService: _contentService.novelWriteService,
-    novelId: _contentService.novelId,
-  );
+  ScreenplayRef _screenplayRef(String id) => (work: _work, screenplayId: id);
+  SeasonRef _seasonRef(String id) => (work: _work, seasonId: id);
+  EpisodeRef _episodeRef(String id) => (work: _work, episodeId: id);
+  ScreenplayQueries get _screenplayQueries =>
+      LocalScreenplayQueries(_contentService.forNovel(_work.workId));
+  ScreenplayService get _screenplayService =>
+      _contentService.forNovel(_work.workId).screenplayService;
+  ScreenplayCommands get _screenplayCommands =>
+      LocalScreenplayCommands(_screenplayService);
 
   @override
   String get _targetContentKind =>
@@ -134,8 +138,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   ) async {
     try {
       final resource = parsed._resource!;
-      final dao = _contentService.database.screenplayDao;
-      final root = await dao.getRoot();
+      final root = await _screenplayQueries.getRoot(_work);
       if (root == null) {
         return _resourceError(
           parsed.displayPath,
@@ -144,12 +147,9 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
         );
       }
       if (parsed.collection == 'screenplay') {
-        final seasons = await dao.getSeasons(root.id);
-        var episodeCount = 0;
-        for (final season in seasons) {
-          episodeCount += (await dao.getEpisodes(season.id)).length;
-        }
-        final overview = await dao.watchOverview(root.id).first;
+        final target = _screenplayRef(root.id);
+        final counts = await _screenplayQueries.getCounts(target);
+        final overview = await _screenplayQueries.getOverview(target);
         final data = <String, dynamic>{
           'id': root.id,
           'path': 'screenplay',
@@ -160,8 +160,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
           'height': root.height,
           'kind': root.kind,
           'format': root.format,
-          'season_count': seasons.length,
-          'episode_count': episodeCount,
+          'season_count': counts.seasonCount,
+          'episode_count': counts.episodeCount,
           'scene_count': overview.sceneCount,
           'page_eighths': overview.pageEighths,
           'dialogue_line_count': overview.dialogueLineCount,
@@ -202,15 +202,18 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     ParsedPath parsed,
     String screenplayId,
   ) async {
-    final dao = _contentService.database.screenplayDao;
     if (parsed._resource!.listing) {
-      final rows = await dao.getSeasons(screenplayId);
+      final rows = await _screenplayQueries.getSeasons(
+        _screenplayRef(screenplayId),
+      );
       return {
         'type': 'listing',
         'entries': [for (final row in rows) _seasonJson(row)],
       };
     }
-    final row = await dao.getSeason(parsed.locator('season_id')!);
+    final row = await _screenplayQueries.getSeason(
+      _seasonRef(parsed.locator('season_id')!),
+    );
     if (row == null) {
       return _notFound(parsed, 'season');
     }
@@ -224,7 +227,6 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     ParsedPath parsed,
     String screenplayId,
   ) async {
-    final dao = _contentService.database.screenplayDao;
     if (parsed._resource!.listing) {
       final scope = await _resolveReadSeasons(screenplayId, parsed);
       if (scope.error != null) {
@@ -232,7 +234,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       }
       final entries = <Map<String, dynamic>>[];
       for (final seasonId in scope.ids) {
-        final rows = await dao.getEpisodes(seasonId);
+        final rows = await _screenplayQueries.getEpisodes(_seasonRef(seasonId));
         entries.addAll([for (final row in rows) _episodeJson(row)]);
       }
       return {
@@ -241,7 +243,9 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
         'entries': entries,
       };
     }
-    final row = await dao.getEpisode(parsed.locator('episode_id')!);
+    final row = await _screenplayQueries.getEpisode(
+      _episodeRef(parsed.locator('episode_id')!),
+    );
     if (row == null) {
       return _notFound(parsed, 'episode');
     }
@@ -359,7 +363,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   ) async {
     final resource = parsed._resource!;
     try {
-      final root = await _contentService.database.screenplayDao.getRoot();
+      final root = await _screenplayQueries.getRoot(_work);
       if (root == null) {
         return _resourceError(
           parsed.displayPath,
@@ -413,8 +417,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       }
       switch (resource.schema.segment) {
         case 'seasons':
-          final created = await _screenplayService.createSeason(
-            screenplayId: root.id,
+          final created = await _screenplayCommands.createSeason(
+            _screenplayRef(root.id),
             title: fields['title'] as String? ?? '',
             plannedEpisodeCount: fields['planned_episode_count'] as int?,
           );
@@ -431,8 +435,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
           if (season.error != null) {
             return season.error!;
           }
-          final id = await _screenplayService.createEpisode(
-            seasonId: season.id!,
+          final id = await _screenplayCommands.createEpisode(
+            _seasonRef(season.id!),
             title: fields['title'] as String? ?? '',
           );
           return {
@@ -590,11 +594,15 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
           switch (resource.schema.segment) {
             case 'seasons':
               return businessFields(
-                (await dao.getSeason(resource.ids['season_id']!))?.toJson(),
+                (await _screenplayQueries.getSeason(
+                  _seasonRef(resource.ids['season_id']!),
+                ))?.toJson(),
               );
             case 'episodes':
               return businessFields(
-                (await dao.getEpisode(resource.ids['episode_id']!))?.toJson(),
+                (await _screenplayQueries.getEpisode(
+                  _episodeRef(resource.ids['episode_id']!),
+                ))?.toJson(),
               );
             case 'elements':
               if (await dao.getScene(resource.ids['scene_id']!) == null) {
@@ -674,14 +682,14 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     final resource = parsed._resource!;
     switch (resource.schema.segment) {
       case 'seasons':
-        await _screenplayService.updateSeason(
-          seasonId: resource.ids['season_id']!,
+        await _screenplayCommands.updateSeason(
+          _seasonRef(resource.ids['season_id']!),
           title: fields.containsKey('title')
-              ? fields['title'] as String? ?? ''
-              : null,
+              ? Optional.present(fields['title'] as String? ?? '')
+              : const Optional.absent(),
           plannedEpisodeCount: fields.containsKey('planned_episode_count')
-              ? Value(fields['planned_episode_count'] as int?)
-              : const Value.absent(),
+              ? Optional.present(fields['planned_episode_count'] as int?)
+              : const Optional.absent(),
         );
         return {'ok': true, 'path': 'seasons/${resource.ids['season_id']}'};
       case 'episodes':
@@ -715,21 +723,19 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     // 而大纲改动本身要走待审阅，不该顺带产生结构写入。
     final hasStructuralFields = fields.keys.any((key) => key != 'outline');
     if (hasStructuralFields) {
-      await _screenplayService.updateEpisode(
-        episodeId: episodeId,
+      await _screenplayCommands.updateEpisode(
+        _episodeRef(episodeId),
         title: fields.containsKey('title')
-            ? fields['title'] as String? ?? ''
-            : null,
-        episodeNumber: fields.containsKey('episode_number')
-            ? fields['episode_number'] as int
-            : null,
-        targetSeasonId: _screenplayOptionalField(fields, 'season_id'),
+            ? Optional.present(fields['title'] as String? ?? '')
+            : const Optional.absent(),
+        episodeNumber: Optional.ofNullable(fields['episode_number'] as int?),
+        targetSeasonId: Optional.ofNullable(
+          _screenplayOptionalField(fields, 'season_id'),
+        ),
       );
     }
     // 重读：上面可能刚把该集移到别的季。
-    final episode = await _contentService.database.screenplayDao.getEpisode(
-      episodeId,
-    );
+    final episode = await _screenplayQueries.getEpisode(_episodeRef(episodeId));
     if (fields.containsKey('outline')) {
       if (episode == null) {
         return _notFound(parsed, 'episode');
@@ -970,8 +976,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       }
       if (resource.schema.segment == 'episodes' &&
           operation.field == 'outline') {
-        final episode = await _contentService.database.screenplayDao.getEpisode(
-          resource.ids['episode_id']!,
+        final episode = await _screenplayQueries.getEpisode(
+          _episodeRef(resource.ids['episode_id']!),
         );
         if (episode == null) {
           return _notFound(parsed, 'episode');
@@ -1021,7 +1027,9 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     final resource = parsed._resource!;
     try {
       if (resource.schema.segment == 'episodes') {
-        await _screenplayService.deleteEpisode(resource.ids['episode_id']!);
+        await _screenplayCommands.deleteEpisode(
+          _episodeRef(resource.ids['episode_id']!),
+        );
       } else if (resource.schema.segment == 'scenes') {
         await _screenplayService.deleteScene(resource.ids['scene_id']!);
       } else if (resource.schema.segment == 'elements') {
@@ -1254,10 +1262,11 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   /// 而 `scene_number` 是集内位置，跨集拼接时不重编号。
   Future<({List<String> ids, String? scopedId, Map<String, dynamic>? error})>
   _resolveReadEpisodes(String screenplayId, ParsedPath parsed) async {
-    final dao = _contentService.database.screenplayDao;
     final episodeId = parsed.queryParameters['episode_id'];
     if (episodeId != null && episodeId.isNotEmpty) {
-      final episode = await dao.getEpisode(episodeId);
+      final episode = await _screenplayQueries.getEpisode(
+        _episodeRef(episodeId),
+      );
       if (episode == null) {
         return (
           ids: const <String>[],
@@ -1274,8 +1283,12 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       return (ids: [episode.id], scopedId: episode.id, error: null);
     }
     final ids = <String>[];
-    for (final season in await dao.getSeasons(screenplayId)) {
-      for (final episode in await dao.getEpisodes(season.id)) {
+    for (final season in await _screenplayQueries.getSeasons(
+      _screenplayRef(screenplayId),
+    )) {
+      for (final episode in await _screenplayQueries.getEpisodes(
+        _seasonRef(season.id),
+      )) {
         ids.add(episode.id);
       }
     }
@@ -1288,10 +1301,9 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   /// listing 连同 `total` 一起缩成一季，模型会把一季的集数当成全剧的。
   Future<({List<String> ids, String? scopedId, Map<String, dynamic>? error})>
   _resolveReadSeasons(String screenplayId, ParsedPath parsed) async {
-    final dao = _contentService.database.screenplayDao;
     final seasonId = parsed.queryParameters['season_id'];
     if (seasonId != null && seasonId.isNotEmpty) {
-      final season = await dao.getSeason(seasonId);
+      final season = await _screenplayQueries.getSeason(_seasonRef(seasonId));
       if (season == null || season.screenplayId != screenplayId) {
         return (
           ids: const <String>[],
@@ -1308,7 +1320,12 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       return (ids: [season.id], scopedId: season.id, error: null);
     }
     return (
-      ids: [for (final season in await dao.getSeasons(screenplayId)) season.id],
+      ids: [
+        for (final season in await _screenplayQueries.getSeasons(
+          _screenplayRef(screenplayId),
+        ))
+          season.id,
+      ],
       scopedId: null,
       error: null,
     );
@@ -1324,9 +1341,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
         parsed.queryParameters['season_id'] ??
         _screenplayOptionalField(fields ?? const {}, 'season_id');
     if (explicit != null) {
-      final season = await _contentService.database.screenplayDao.getSeason(
-        explicit,
-      );
+      final season = await _screenplayQueries.getSeason(_seasonRef(explicit));
       if (season == null || season.screenplayId != screenplayId) {
         return (
           id: null,

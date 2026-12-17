@@ -8,6 +8,7 @@
 //   assets/translations/zh-CN/screenplay.json
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show Novel;
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
@@ -28,7 +29,9 @@ class ProductionStatusItems extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
     final episodeId = ref
-        .watch(screenplayWorkspaceStateControllerProvider(novel.id, path))
+        .watch(
+          screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
+        )
         .episodeId;
     if (episodeId == null) {
       return const SizedBox.shrink();

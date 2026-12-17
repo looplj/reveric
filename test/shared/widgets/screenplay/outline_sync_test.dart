@@ -23,6 +23,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -87,6 +88,8 @@ void main() {
             }
           }
           const path = 'memory:outline-sync';
+          final novel = _screenplay(path);
+          await appDb.into(appDb.novels).insert(novel.toCompanion(true));
           Future<void> Function()? flush;
           void registerFlush(Future<void> Function()? callback) {
             flush = callback;
@@ -109,11 +112,11 @@ void main() {
                 child: _wrap(
                   mobile
                       ? MobileScreenplayOutlinePage(
-                          novel: _screenplay(path),
+                          novel: novel,
                           registerFlush: registerFlush,
                         )
                       : ScreenplayOutlineRegion(
-                          novel: _screenplay(path),
+                          novel: novel,
                           registerFlush: registerFlush,
                         ),
                 ),
@@ -219,8 +222,7 @@ void main() {
             await container
                 .read(
                   screenplayWorkspaceStateControllerProvider(
-                    _screenplay(path).id,
-                    path,
+                    localWorkRef(novel.id),
                   ).notifier,
                 )
                 .openEpisodeOutline(target.episodeId);

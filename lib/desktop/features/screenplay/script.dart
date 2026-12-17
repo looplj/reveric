@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/database/app_database.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/widgets/screenplay/document_editor.dart';
 import 'character_picker.dart';
@@ -28,10 +29,8 @@ class ScreenplayScriptRegion extends HookConsumerWidget {
   final ValueChanged<Future<void> Function()?> registerFlush;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final stateProvider = screenplayWorkspaceStateControllerProvider(
-      novel.id,
-      path,
+      localWorkRef(novel.id),
     );
     final workspace = ref.watch(stateProvider);
     // 正文滚到哪一场，中栏场次列表就跟到哪一场。回调读最新 state 而不是捕获

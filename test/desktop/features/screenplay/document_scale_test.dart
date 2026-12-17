@@ -79,6 +79,7 @@ void main() {
       'CREATE TEMP TRIGGER record_element_update AFTER UPDATE ON screenplay_scene_elements BEGIN INSERT INTO changed_elements VALUES (new.id); END',
     );
     const path = 'memory:screenplay_scale';
+    await app.into(app.novels).insert(_screenplay(path).toCompanion(true));
     Future<void> Function()? flush;
     final initialWatch = Stopwatch()..start();
     await tester.pumpWidget(

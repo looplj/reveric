@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/widgets.dart';
 
+import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AppDatabase, AssetRow;
 import '../../database/novel_content_database.dart'
     show
@@ -26,7 +27,7 @@ import '../../services/editing/session.dart';
 import '../../services/editing/sessions.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/ffmpeg_runner.dart';
-import '../../services/storyboard/service.dart';
+import '../../services/screenplay_queries.dart';
 
 typedef EditingSpec = ({String? ratio, String? resolution});
 typedef EditingDelivery = ({String? path});
@@ -136,14 +137,14 @@ class WorkEditingHost extends EditingWorkspaceHost {
     required this.renderer,
     required this.sessions,
     required this.appDb,
-    required this.storyboard,
+    required this.screenplay,
   });
 
   @override
   final EditingPlatform platform;
   final EditingSessions sessions;
   final AppDatabase appDb;
-  final StoryboardService storyboard;
+  final Future<ScreenplayQueries> screenplay;
 
   @override
   bool get readOnly => false;
@@ -184,10 +185,16 @@ class WorkEditingHost extends EditingWorkspaceHost {
   Stream<List<AssetRow>> watchSources() => appDb.assetDao.watchAssets();
 
   @override
-  Stream<EditingSpec?> watchSpec() => storyboard.watchSettings().map(
-    (row) =>
-        row == null ? null : (ratio: row.ratio, resolution: row.resolution),
-  );
+  Stream<EditingSpec?> watchSpec() async* {
+    final queries = await screenplay;
+    yield* queries
+        .watchRoot(localWorkRef(novelId))
+        .map(
+          (row) => row == null
+              ? null
+              : (ratio: row.ratio, resolution: row.resolution),
+        );
+  }
 
   @override
   Future<void> dispose() async {}
@@ -264,7 +271,7 @@ class GalleryEditingHost extends EditingWorkspaceHost {
       canvas.library.database.assetDao.watchAssets();
 
   @override
-  Stream<EditingSpec?> watchSpec() => canvas.db.screenplayDao.watchRoot().map(
+  Stream<EditingSpec?> watchSpec() => canvas.shots.watchSettings().map(
     (row) =>
         row == null ? null : (ratio: row.ratio, resolution: row.resolution),
   );

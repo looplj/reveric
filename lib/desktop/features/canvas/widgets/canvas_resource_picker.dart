@@ -341,7 +341,9 @@ class _CanvasResourcePicker extends HookConsumerWidget {
       add(canvasNodeRefTypeDocument, d.id, d.title);
     }
 
-    final scenes = ref.watch(canvasSceneReferencesProvider(databasePath)).value;
+    final scenes = ref
+        .watch(canvasSceneReferencesProvider(localWorkRef(novelId)))
+        .value;
     if (scenes != null) {
       final ordered = scenes.values.toList()
         ..sort((a, b) {

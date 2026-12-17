@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
@@ -165,6 +166,7 @@ class CanvasRegion extends HookConsumerWidget {
         ref
             .watch(
               canvasInvalidNodeIdsProvider((
+                work: localWorkRef(workId),
                 canvasId: canvasId,
                 databasePath: databasePath,
               )),
@@ -317,8 +319,7 @@ class CanvasRegion extends HookConsumerWidget {
         await ref
             .read(
               screenplayWorkspaceStateControllerProvider(
-                workId,
-                databasePath,
+                localWorkRef(workId),
               ).notifier,
             )
             .openSceneScript(sceneId);
@@ -360,6 +361,7 @@ class CanvasRegion extends HookConsumerWidget {
           ),
         Expanded(
           child: CanvasBoard(
+            work: localWorkRef(workId),
             canvasId: canvasId,
             databasePath: databasePath,
             controller: controller,

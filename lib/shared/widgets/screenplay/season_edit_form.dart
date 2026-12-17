@@ -20,6 +20,7 @@ import '../../database/novel_content_database.dart' show ScreenplaySeasonRow;
 import '../../form/form.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/optional.dart';
 import '../../theme/theme.dart';
 
 enum _SeasonEditField<T> implements FieldSchema {
@@ -43,15 +44,19 @@ class ScreenplaySeasonEditForm extends HookWidget {
 
   final ScreenplaySeasonRow season;
   final VoidCallback onCancel;
-  final Future<void> Function(String title, int? planned) onSave;
+  final Future<void> Function(Optional<String> title, Optional<int?> planned)
+  onSave;
   final bool busy;
 
   @override
   Widget build(BuildContext context) {
+    // 表单草稿以打开时的值为基线，只提交用户实际改过的字段。
+    final baseline = useMemoized(() => season, [season.id]);
     final form = useForm<_SeasonEditField>(
       initialValues: {
-        _SeasonEditField.title: season.title,
-        _SeasonEditField.planned: season.plannedEpisodeCount?.toString() ?? '',
+        _SeasonEditField.title: baseline.title,
+        _SeasonEditField.planned:
+            baseline.plannedEpisodeCount?.toString() ?? '',
       },
     );
 
@@ -62,7 +67,16 @@ class ScreenplaySeasonEditForm extends HookWidget {
       final raw = (form.getValue<String>(_SeasonEditField.planned) ?? '')
           .trim();
       final planned = raw.isEmpty ? null : int.tryParse(raw);
-      onSave(form.getValue<String>(_SeasonEditField.title) ?? '', planned);
+      final title = (form.getValue<String>(_SeasonEditField.title) ?? '')
+          .trim();
+      onSave(
+        title == baseline.title
+            ? const Optional.absent()
+            : Optional.present(title),
+        planned == baseline.plannedEpisodeCount
+            ? const Optional.absent()
+            : Optional.present(planned),
+      );
     }
 
     return Column(

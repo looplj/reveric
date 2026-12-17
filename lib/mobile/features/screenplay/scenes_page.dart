@@ -21,8 +21,8 @@ import '../../../shared/database/novel_content_database.dart' show Location;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/maps_providers.dart';
-import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -42,7 +42,9 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
-    final provider = screenplayWorkspaceStateControllerProvider(novel.id, path);
+    final provider = screenplayWorkspaceStateControllerProvider(
+      localWorkRef(novel.id),
+    );
     final workspace = ref.watch(provider);
     final episodeId = workspace.episodeId;
     final scenes = episodeId == null
@@ -55,11 +57,15 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
 
     Future<void> add() async {
       if (episodeId == null) return;
-      final episode = await ref
-          .read(novelContentDatabaseProvider(path))
-          .screenplayDao
-          .getEpisode(episodeId);
-      if (episode == null) return;
+      final work = localWorkRef(novel.id);
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final episode = await queries.getEpisode((
+        work: work,
+        episodeId: episodeId,
+      ));
+      if (episode == null || !context.mounted) {
+        return;
+      }
       final id = await service.createScene(
         screenplayId: episode.screenplayId,
         episodeId: episodeId,

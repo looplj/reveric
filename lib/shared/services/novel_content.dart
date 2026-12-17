@@ -8,6 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/json.md
 import 'screenplay/staging_edit.dart';
+import 'screenplay_service.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'dart:io';
 
@@ -170,6 +171,13 @@ class NovelContentService {
 
   Future<List<Document>> getDocumentsByType(String type) =>
       _database.documentDao.getByType(type);
+
+  late final screenplayService = ScreenplayService(
+    _database,
+    novelId: novelId,
+    novelWriteService: novelWriteService,
+    idBuilder: _buildEntityId,
+  );
 
   late final DocumentsService documentsService = DocumentsService(
     _database,

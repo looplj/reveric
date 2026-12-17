@@ -1,4 +1,4 @@
-// 职责: 提供片段服务和随内容库写入更新的片段、制作设置流。
+// 职责: 提供片段服务和随内容库写入更新的片段流。
 // 关联文件:
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/services/storyboard/service.dart
@@ -38,9 +38,3 @@ Stream<List<ProductionClipRow>> storyboardShots(
   String databasePath,
   String episodeId,
 ) => ref.watch(storyboardServiceProvider(databasePath)).watchShots(episodeId);
-@riverpod
-Stream<ScreenplayRow?> episodeProduction(
-  Ref ref,
-  String databasePath,
-  String episodeId,
-) => ref.watch(storyboardServiceProvider(databasePath)).watchSettings();

@@ -7,6 +7,7 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +25,7 @@ import 'package:reveric/shared/localization/app_localization.dart';
 
 class _RestoringWorkspace extends ScreenplayWorkspaceStateController {
   @override
-  ScreenplayWorkspaceState build(String workId, String databasePath) =>
+  ScreenplayWorkspaceState build(WorkRef work) =>
       ScreenplayWorkspaceState.initial();
 
   void finishWithoutEpisodes() {
@@ -64,8 +65,7 @@ void main() {
         ProviderScope(
           overrides: [
             screenplayWorkspaceStateControllerProvider(
-              'work',
-              'test',
+              localWorkRef('work'),
             ).overrideWith(() => controller),
           ],
           child: EasyLocalization(

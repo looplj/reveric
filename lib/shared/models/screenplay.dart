@@ -61,6 +61,13 @@ class ScreenplaySceneReference {
   final List<String> sources;
 }
 
+/// 同一份结构快照中的目录顺序，供工作区恢复选中项。
+typedef ScreenplayWorkspaceIndex = ({
+  List<String> seasonIds,
+  Map<String, List<String>> episodeIdsBySeason,
+  Map<String, List<String>> sceneIdsByEpisode,
+});
+
 class CreatedSeason {
   const CreatedSeason({required this.seasonId, required this.episodeId});
 

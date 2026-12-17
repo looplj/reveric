@@ -2942,8 +2942,7 @@ Future<void> _openWorkspaceResource(
     case NovelWorkspaceSection.screenplay_outline:
     case NovelWorkspaceSection.screenplay_scenes:
       final provider = screenplayWorkspaceStateControllerProvider(
-        novelId,
-        databasePath,
+        localWorkRef(novelId),
       );
       final current = ref.read(provider);
       final section = switch (request.section) {

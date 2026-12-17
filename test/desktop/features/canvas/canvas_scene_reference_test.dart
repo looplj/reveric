@@ -74,8 +74,13 @@ void main() {
         ).overrideWithValue(NovelContentService(db)),
       ],
     );
-    container.listen(canvasSceneReferencesProvider(path), (_, _) {});
-    await container.read(canvasSceneReferencesProvider(path).future);
+    container.listen(
+      canvasSceneReferencesProvider(localWorkRef('work')),
+      (_, _) {},
+    );
+    await container.read(
+      canvasSceneReferencesProvider(localWorkRef('work')).future,
+    );
   });
   tearDown(() async {
     container.dispose();
@@ -86,17 +91,18 @@ void main() {
     bool Function(Map<String, CanvasSceneReference>) predicate,
   ) async {
     final done = Completer<void>();
-    final sub = container.listen(canvasSceneReferencesProvider(path), (
-      _,
-      value,
-    ) {
-      if (!value.isLoading &&
-          value.value != null &&
-          predicate(value.value!) &&
-          !done.isCompleted) {
-        done.complete();
-      }
-    }, fireImmediately: true);
+    final sub = container.listen(
+      canvasSceneReferencesProvider(localWorkRef('work')),
+      (_, value) {
+        if (!value.isLoading &&
+            value.value != null &&
+            predicate(value.value!) &&
+            !done.isCompleted) {
+          done.complete();
+        }
+      },
+      fireImmediately: true,
+    );
     try {
       await done.future.timeout(const Duration(seconds: 5));
     } finally {
@@ -141,12 +147,12 @@ void main() {
                 SizedBox(
                   width: 320,
                   height: 80,
-                  child: CanvasNodeCard(node: node, databasePath: path),
+                  child: CanvasNodeCard(node: node, work: localWorkRef('work')),
                 ),
               SizedBox(
                 width: 320,
                 child: CanvasSceneReferenceDetails(
-                  databasePath: path,
+                  work: localWorkRef('work'),
                   sceneId: sceneId,
                   onOpen: (id) => opened = id,
                 ),

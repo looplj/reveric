@@ -7,13 +7,13 @@
 //   lib/shared/services/screenplay_service.dart
 //   lib/shared/utils/storage_paths.dart
 
-import 'package:drift/drift.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:flutter/services.dart';
 
 import '../../database/app_database.dart';
 import '../../database/novel_content_database.dart';
 import '../../logger/app_logger.dart';
+import '../../models/optional.dart';
 import '../../models/content_kind.dart';
 import '../../models/novel_type.dart';
 import '../../models/screenplay_element.dart';
@@ -105,8 +105,8 @@ Future<void> _seedDemoContent(
   );
   await screenplayService.updateSeason(
     seasonId: structure.seasonId,
-    title: demoScreenplaySeasonTitle,
-    plannedEpisodeCount: Value<int?>(demoScreenplayEpisodes.length),
+    title: Optional.present(demoScreenplaySeasonTitle),
+    plannedEpisodeCount: Optional.present(demoScreenplayEpisodes.length),
   );
 
   final episodeIds = <int, String>{1: structure.episodeId};
@@ -120,7 +120,7 @@ Future<void> _seedDemoContent(
     episodeIds[episode.number] = episodeId;
     await screenplayService.updateEpisode(
       episodeId: episodeId,
-      title: episode.title,
+      title: Optional.present(episode.title),
     );
     await screenplayService.updateEpisodeOutline(
       episodeId: episodeId,

@@ -14,6 +14,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/file-access.md
+import '../../models/work_ref.dart';
 import '../../models/provider_model.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -214,7 +215,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     }, [chatState]);
     final workspace = canvasWork
         ? null
-        : ref.watch(screenplayWorkspaceStateControllerProvider(novel.id, path));
+        : ref.watch(
+            screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
+          );
     final clips =
         ref.watch(storyboardShotsProvider(path, episodeId)).value ??
         <ProductionClipRow>[];
@@ -414,8 +417,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
           final provider = screenplayWorkspaceStateControllerProvider(
-            novel.id,
-            path,
+            localWorkRef(novel.id),
           );
           ref
               .read(provider.notifier)
@@ -548,8 +550,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         return;
       }
       final provider = screenplayWorkspaceStateControllerProvider(
-        novel.id,
-        path,
+        localWorkRef(novel.id),
       );
       ref
           .read(provider.notifier)
@@ -1186,7 +1187,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       trailing: [
         Flexible(child: ProductionScreenplayStyle(service: service)),
         const _TopSeparator(),
-        ProductionSpecChip(path: path, episodeId: episodeId),
+        ProductionSpecChip(work: localWorkRef(novel.id)),
       ],
     );
 

@@ -39,6 +39,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/screenplay_workspace_state.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
@@ -263,7 +264,7 @@ void main() {
         tester.element(find.byType(MobileScreenplayEditorPage)),
       );
       final state = container.read(
-        screenplayWorkspaceStateControllerProvider(novel.id, path),
+        screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
       );
       expect(state.episodeId, secondEpisodeId);
       expect(state.sceneId, sourceId);
@@ -326,8 +327,7 @@ void main() {
       tester.element(find.byType(MobileScreenplayEditorPage)),
     );
     final workspaceProvider = screenplayWorkspaceStateControllerProvider(
-      novel.id,
-      path,
+      localWorkRef(novel.id),
     );
     await tester.tap(find.text('Keep writing').last);
     expect(

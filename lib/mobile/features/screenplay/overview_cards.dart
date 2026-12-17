@@ -23,6 +23,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -48,7 +49,9 @@ class MobileScreenplayContinueCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final provider = screenplayWorkspaceStateControllerProvider(novelId, path);
+    final provider = screenplayWorkspaceStateControllerProvider(
+      localWorkRef(novelId),
+    );
     final workspace = ref.watch(provider);
     final previews =
         ref

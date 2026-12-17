@@ -101,6 +101,8 @@ import '../character_commands.dart';
 import '../character_queries.dart';
 import '../../models/character_patch.dart';
 import '../maps_service.dart' show DuplicateLocationNameException;
+import '../screenplay_commands.dart';
+import '../screenplay_queries.dart';
 import '../screenplay_service.dart';
 import '../story_progress_queries.dart';
 import '../story_progress_commands.dart';

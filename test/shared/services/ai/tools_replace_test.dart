@@ -15,6 +15,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import '../../../helpers/novel_write_fixture.dart';
@@ -77,8 +78,14 @@ void main() {
       final service = ScreenplayService(db);
       final initial = await service.createInitialStructure();
       final root = (await db.screenplayDao.getRoot())!;
-      await service.updateSeason(seasonId: initial.seasonId, title: '线索季');
-      await service.updateEpisode(episodeId: initial.episodeId, title: '线索集');
+      await service.updateSeason(
+        seasonId: initial.seasonId,
+        title: const Optional.present('线索季'),
+      );
+      await service.updateEpisode(
+        episodeId: initial.episodeId,
+        title: const Optional.present('线索集'),
+      );
       await service.updateEpisodeOutline(
         episodeId: initial.episodeId,
         outline: '线索大纲',

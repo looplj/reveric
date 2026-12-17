@@ -24,6 +24,7 @@ import '../../../shared/database/novel_content_database.dart'
     show ScreenplayEpisodeRow;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/providers/novel_providers.dart';
@@ -47,9 +48,9 @@ class ScreenplayOutlineRegion extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
+    final work = localWorkRef(novel.id);
     final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(novel.id, path),
+      screenplayWorkspaceStateControllerProvider(work),
     );
     final episodeId = workspace.episodeId;
 
@@ -68,7 +69,7 @@ class ScreenplayOutlineRegion extends HookConsumerWidget {
         title: context.t(LocaleKeys.screenplayNoOutline),
       );
     }
-    final episode = ref.watch(screenplayEpisodeProvider(path, episodeId)).value;
+    final episode = ref.watch(screenplayEpisodeProvider(work, episodeId)).value;
     // 行还没读出来时先留白，不闪空编辑器。
     if (episode == null) {
       return const SizedBox.shrink();

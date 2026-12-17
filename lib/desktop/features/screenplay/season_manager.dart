@@ -10,7 +10,6 @@ import '../../../shared/widgets/screenplay/season_manager.dart';
 Future<void> showScreenplaySeasonManager(
   BuildContext context, {
   required String novelId,
-  required String databasePath,
   required String screenplayId,
   required Future<bool> Function() onFlush,
   String? editSeasonId,
@@ -28,7 +27,6 @@ Future<void> showScreenplaySeasonManager(
           width: RevericSizes.screenplaySeasonManagerWidth,
           child: ScreenplaySeasonManager(
             novelId: novelId,
-            databasePath: databasePath,
             screenplayId: screenplayId,
             onFlush: onFlush,
             editSeasonId: editSeasonId,

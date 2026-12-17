@@ -16,11 +16,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/novel.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/theme/theme.dart';
 
 /// 剧本没有字数，网格卡把小说的「万字」那一行换成季 / 集 / 场。
-/// 统计数存在作品自己的 content DB 里，所以要顺着 root → season → episode 取。
+/// 只订阅统计投影，书架不用为每一季加载包含大纲的分集列表。
 class MobileScreenplayMetaLabel extends ConsumerWidget {
   const MobileScreenplayMetaLabel({super.key, required this.novel});
 
@@ -30,47 +31,39 @@ class MobileScreenplayMetaLabel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final path = novel.contentDatabasePath;
-    final root = path == null || path.isEmpty
-        ? null
-        : ref.watch(screenplayRootProvider(path));
-    final screenplay = root?.value;
+    final work = localWorkRef(novel.id);
+    final root = ref.watch(screenplayRootProvider(work));
+    final screenplay = root.value;
     var meta = '';
-    if (screenplay != null && path != null) {
-      final seasons = ref
-          .watch(screenplaySeasonsProvider(path, screenplay.id))
-          .value;
-      final overview = ref
-          .watch(screenplayOverviewProvider(path, screenplay.id))
-          .value;
-      final episodes = [
-        for (final season in seasons ?? [])
-          ref.watch(screenplayEpisodesProvider(path, season.id)).value,
-      ];
-      if (seasons != null &&
-          overview != null &&
-          episodes.every((rows) => rows != null)) {
+    if (screenplay != null) {
+      final counts = ref.watch(
+        screenplayCountsProvider((work: work, screenplayId: screenplay.id)),
+      );
+      final overview = ref.watch(
+        screenplayOverviewProvider(work, screenplay.id),
+      );
+      final totals = counts.value;
+      final stats = overview.value;
+      if (totals != null && stats != null) {
         meta = [
-          if (seasons.length > 1)
+          if (totals.seasonCount > 1)
             context.t(
               LocaleKeys.screenplaySeasonCount,
-              namedArgs: {'count': '${seasons.length}'},
+              namedArgs: {'count': '${totals.seasonCount}'},
             ),
           context.t(
             LocaleKeys.screenplayEpisodeCount,
-            namedArgs: {
-              'count':
-                  '${episodes.fold<int>(0, (sum, rows) => sum + rows!.length)}',
-            },
+            namedArgs: {'count': '${totals.episodeCount}'},
           ),
           context.t(
             LocaleKeys.screenplaySceneCount,
-            namedArgs: {'count': '${overview.sceneCount}'},
+            namedArgs: {'count': '${stats.sceneCount}'},
           ),
         ].join(' · ');
+      } else if (counts.hasError || overview.hasError) {
+        meta = context.t(LocaleKeys.libraryWorkspaceLoadFailed);
       }
-    }
-    if (path == null || path.isEmpty || root?.hasError == true) {
+    } else if (root.hasError || root.hasValue) {
       meta = context.t(LocaleKeys.libraryWorkspaceLoadFailed);
     }
     // 加载中保持空串：网格格子高度是算出来的，这一行必须占位不塌。

@@ -14,6 +14,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../providers/screenplay_providers.dart';
 import '../../../database/novel_content_database.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
@@ -132,30 +133,41 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
         title = (await StoryboardService(service.database).getShot(id))?.title;
         labelKey = LocaleKeys.storyboardBoard;
       case 'screenplay_episodes':
-        final episode = await service.database.screenplayDao.getEpisode(id);
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          screenplayQueriesProvider(work).future,
+        );
+        final episode = await queries.getEpisode((work: work, episodeId: id));
         if (episode != null) {
           title = episode.title;
-          final season = await service.database.screenplayDao.getSeason(
-            episode.seasonId,
-          );
+          final season = await queries.getSeason((
+            work: work,
+            seasonId: episode.seasonId,
+          ));
           if (season != null) {
             ordinals[LocaleKeys.screenplaySeason] = season.seasonNumber;
           }
           ordinals[LocaleKeys.screenplayEpisode] = episode.episodeNumber;
         }
       case 'screenplay_scenes':
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(
+          screenplayQueriesProvider(work).future,
+        );
         final scene = await service.database.screenplayDao.getScene(id);
         if (scene != null) {
           final number = await service.database.screenplayDao.getSceneNumber(
             scene,
           );
-          final episode = await service.database.screenplayDao.getEpisode(
-            scene.episodeId,
-          );
+          final episode = await queries.getEpisode((
+            work: work,
+            episodeId: scene.episodeId,
+          ));
           if (episode != null) {
-            final season = await service.database.screenplayDao.getSeason(
-              episode.seasonId,
-            );
+            final season = await queries.getSeason((
+              work: work,
+              seasonId: episode.seasonId,
+            ));
             if (season != null) {
               ordinals[LocaleKeys.screenplaySeason] = season.seasonNumber;
             }

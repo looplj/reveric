@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -69,11 +70,12 @@ void main() {
           ),
           // 真实 provider 挂在 drift .watch() 上，testWidgets 的假时钟里会让 pumpAndSettle 挂死。
           canvasInvalidNodeIdsProvider((
+            work: localWorkRef('work'),
             canvasId: canvas,
             databasePath: 'memory:export',
           )).overrideWith((ref) async => const <String>{}),
           canvasSceneReferencesProvider(
-            'memory:export',
+            localWorkRef('work'),
           ).overrideWith((ref) async => const {}),
         ],
       );
@@ -208,11 +210,12 @@ void main() {
             ),
             // 真实 provider 挂在 drift .watch() 上，testWidgets 的假时钟里会让 pumpAndSettle 挂死。
             canvasInvalidNodeIdsProvider((
+              work: localWorkRef('work'),
               canvasId: 'canvas',
               databasePath: 'memory:export',
             )).overrideWith((ref) async => const <String>{}),
             canvasSceneReferencesProvider(
-              'memory:export',
+              localWorkRef('work'),
             ).overrideWith((ref) async => const {}),
           ],
         );

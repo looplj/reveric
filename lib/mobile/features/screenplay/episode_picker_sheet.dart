@@ -25,6 +25,7 @@ import '../../../shared/database/novel_content_database.dart'
     show ScreenplayEpisodeRow, ScreenplaySeasonRow;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -68,28 +69,24 @@ class _EpisodePickerSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
-    final stateProvider = screenplayWorkspaceStateControllerProvider(
-      novel.id,
-      path,
-    );
+    final work = localWorkRef(novel.id);
+    final stateProvider = screenplayWorkspaceStateControllerProvider(work);
     final workspace = ref.watch(stateProvider);
     final seasons =
-        ref.watch(screenplaySeasonsProvider(path, screenplayId)).value ??
+        ref.watch(screenplaySeasonsProvider(work, screenplayId)).value ??
         const <ScreenplaySeasonRow>[];
     final season = seasons
         .where((row) => row.id == workspace.seasonId)
         .firstOrNull;
     final episodes = season == null
         ? const <ScreenplayEpisodeRow>[]
-        : ref.watch(screenplayEpisodesProvider(path, season.id)).value ??
+        : ref.watch(screenplayEpisodesProvider(work, season.id)).value ??
               const <ScreenplayEpisodeRow>[];
-    final service = ref.read(
-      screenplayServiceProvider(path, novelId: novel.id),
-    );
 
     Future<void> select(ScreenplayEpisodeRow episode) async {
-      if (!await onFlush()) return;
+      if (!await onFlush() || !context.mounted) {
+        return;
+      }
       ref
           .read(stateProvider.notifier)
           .update(
@@ -99,8 +96,17 @@ class _EpisodePickerSheet extends ConsumerWidget {
     }
 
     Future<void> addEpisode() async {
-      if (season == null || !await onFlush()) return;
-      final id = await service.createEpisode(seasonId: season.id);
+      if (season == null || !await onFlush() || !context.mounted) {
+        return;
+      }
+      final commands = await ref.read(screenplayCommandsProvider(work).future);
+      final id = await commands.createEpisode((
+        work: work,
+        seasonId: season.id,
+      ));
+      if (!context.mounted) {
+        return;
+      }
       ref
           .read(stateProvider.notifier)
           .update(workspace.copyWith(episodeId: id, clearSceneId: true));
@@ -108,8 +114,17 @@ class _EpisodePickerSheet extends ConsumerWidget {
     }
 
     Future<void> addSeason() async {
-      if (!await onFlush()) return;
-      final created = await service.createSeason(screenplayId: screenplayId);
+      if (!await onFlush() || !context.mounted) {
+        return;
+      }
+      final commands = await ref.read(screenplayCommandsProvider(work).future);
+      final created = await commands.createSeason((
+        work: work,
+        screenplayId: screenplayId,
+      ));
+      if (!context.mounted) {
+        return;
+      }
       ref
           .read(stateProvider.notifier)
           .update(
@@ -188,8 +203,16 @@ class _EpisodePickerSheet extends ConsumerWidget {
                     : DismissDirection.none,
                 confirmDismiss: (_) => confirmDelete(episode),
                 onDismissed: (_) async {
-                  await service.deleteEpisode(episode.id);
-                  await ref.read(stateProvider.notifier).reconcile();
+                  final commands = await ref.read(
+                    screenplayCommandsProvider(work).future,
+                  );
+                  await commands.deleteEpisode((
+                    work: work,
+                    episodeId: episode.id,
+                  ));
+                  if (context.mounted) {
+                    await ref.read(stateProvider.notifier).reconcile();
+                  }
                 },
                 background: _DeleteBackground(
                   label: context.t(LocaleKeys.commonDelete),

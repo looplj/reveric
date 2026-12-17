@@ -48,6 +48,13 @@ void main() {
       addTearDown(tester.view.reset);
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final app = AppDatabase.forTest(NativeDatabase.memory());
+      await app.novelDao.create(
+        id: 'work',
+        title: 'Screenplay',
+        description: '',
+        contentKind: 'screenplay',
+        contentDatabasePath: 'test',
+      );
       final screenplay = ScreenplayService(db);
       final initial = await screenplay.createInitialStructure();
       final root = (await db.screenplayDao.getRoot())!.id;

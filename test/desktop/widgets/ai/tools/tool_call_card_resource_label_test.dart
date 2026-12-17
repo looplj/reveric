@@ -705,7 +705,9 @@ void main() {
     final initial = await ScreenplayService(db).createInitialStructure();
     final container = ProviderContainer(
       overrides: [
-        novelContentDatabaseProvider(databasePath).overrideWithValue(db),
+        resolvedWorkContentProvider(
+          localWorkRef('current-work'),
+        ).overrideWith((ref) async => contentService.forNovel('current-work')),
       ],
     );
     addTearDown(container.dispose);
@@ -985,7 +987,11 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
-          novelContentDatabaseProvider(databasePath).overrideWithValue(db),
+          resolvedWorkContentProvider(
+            localWorkRef('current-work'),
+          ).overrideWith(
+            (ref) async => contentService.forNovel('current-work'),
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -1042,7 +1048,10 @@ void main() {
         }
       });
       await container.read(episodeProvider.future);
-      await service.updateEpisode(episodeId: initial.episodeId, title: '新标题');
+      await service.updateEpisode(
+        episodeId: initial.episodeId,
+        title: const Optional.present('新标题'),
+      );
       await updated.future.timeout(const Duration(seconds: 5));
       subscription.close();
       final missing = await container.read(

@@ -21,7 +21,7 @@ final class ScreenplayWorkspaceStateControllerProvider
         > {
   ScreenplayWorkspaceStateControllerProvider._({
     required ScreenplayWorkspaceStateControllerFamily super.from,
-    required (String, String) super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'screenplayWorkspaceStateControllerProvider',
@@ -38,7 +38,7 @@ final class ScreenplayWorkspaceStateControllerProvider
   String toString() {
     return r'screenplayWorkspaceStateControllerProvider'
         ''
-        '$argument';
+        '($argument)';
   }
 
   @$internal
@@ -67,7 +67,7 @@ final class ScreenplayWorkspaceStateControllerProvider
 }
 
 String _$screenplayWorkspaceStateControllerHash() =>
-    r'c15d0d8997ece6deee5fe88155ff07508aaf612f';
+    r'f9a323ebe18d3f09c9fe149388a9e9e73dce84df';
 
 final class ScreenplayWorkspaceStateControllerFamily extends $Family
     with
@@ -76,7 +76,7 @@ final class ScreenplayWorkspaceStateControllerFamily extends $Family
           ScreenplayWorkspaceState,
           ScreenplayWorkspaceState,
           ScreenplayWorkspaceState,
-          (String, String)
+          WorkRef
         > {
   ScreenplayWorkspaceStateControllerFamily._()
     : super(
@@ -87,13 +87,8 @@ final class ScreenplayWorkspaceStateControllerFamily extends $Family
         isAutoDispose: true,
       );
 
-  ScreenplayWorkspaceStateControllerProvider call(
-    String workId,
-    String databasePath,
-  ) => ScreenplayWorkspaceStateControllerProvider._(
-    argument: (workId, databasePath),
-    from: this,
-  );
+  ScreenplayWorkspaceStateControllerProvider call(WorkRef work) =>
+      ScreenplayWorkspaceStateControllerProvider._(argument: work, from: this);
 
   @override
   String toString() => r'screenplayWorkspaceStateControllerProvider';
@@ -101,11 +96,10 @@ final class ScreenplayWorkspaceStateControllerFamily extends $Family
 
 abstract class _$ScreenplayWorkspaceStateController
     extends $Notifier<ScreenplayWorkspaceState> {
-  late final _$args = ref.$arg as (String, String);
-  String get workId => _$args.$1;
-  String get databasePath => _$args.$2;
+  late final _$args = ref.$arg as WorkRef;
+  WorkRef get work => _$args;
 
-  ScreenplayWorkspaceState build(String workId, String databasePath);
+  ScreenplayWorkspaceState build(WorkRef work);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -119,6 +113,6 @@ abstract class _$ScreenplayWorkspaceStateController
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, () => build(_$args.$1, _$args.$2));
+    return element.handleCreate(ref, () => build(_$args));
   }
 }

@@ -28,6 +28,7 @@ import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/screenplay.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -53,7 +54,7 @@ void main() {
     final root = (await contentDb.screenplayDao.getRoot())!;
     await service.updateEpisode(
       episodeId: initial.episodeId,
-      title: 'Boarding',
+      title: const Optional.present('Boarding'),
     );
     await service.createEpisode(seasonId: initial.seasonId, title: 'Fog');
     final sceneIds = <String>[];
@@ -89,6 +90,7 @@ void main() {
     await storyboard.create(sceneIds.first);
     const databasePath = 'memory:mobile_screenplay_overview';
     final novel = _screenplay(databasePath);
+    await appDb.into(appDb.novels).insert(novel.toCompanion(true));
     addTearDown(() async {
       await contentDb.close();
       await appDb.close();

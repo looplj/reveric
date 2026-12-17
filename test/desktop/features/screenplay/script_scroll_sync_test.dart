@@ -19,6 +19,7 @@ import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
@@ -65,6 +66,7 @@ void main() {
     }
 
     const path = 'memory:desktop_screenplay_scroll_sync';
+    await appDb.into(appDb.novels).insert(_screenplay(path).toCompanion(true));
     await tester.pumpWidget(
       _wrap(
         ProviderScope(
@@ -96,8 +98,7 @@ void main() {
       tester.element(find.byType(ScreenplayEditingScope)),
     );
     final stateProvider = screenplayWorkspaceStateControllerProvider(
-      'screenplay_1',
-      path,
+      localWorkRef('screenplay_1'),
     );
     final before = container.read(stateProvider).sceneId;
 

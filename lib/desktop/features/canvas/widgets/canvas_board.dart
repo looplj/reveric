@@ -29,6 +29,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
@@ -66,6 +67,7 @@ class CanvasBoard extends HookConsumerWidget {
   const CanvasBoard({
     super.key,
     required this.canvasId,
+    required this.work,
     required this.databasePath,
     required this.controller,
     required this.detailLayer,
@@ -84,6 +86,7 @@ class CanvasBoard extends HookConsumerWidget {
   });
 
   final String canvasId;
+  final WorkRef work;
   final String databasePath;
   final CanvasFlowController controller;
 
@@ -698,7 +701,7 @@ class CanvasBoard extends HookConsumerWidget {
                 events: events,
                 nodeBuilder: (context, node) => CanvasNodeCard(
                   node: node,
-                  databasePath: databasePath,
+                  work: work,
                   // 仅新增节点在入场窗口内播放动画。
                   animateEntry: recentEntryNodeIds.value.contains(node.id),
                 ),
@@ -709,7 +712,7 @@ class CanvasBoard extends HookConsumerWidget {
           // 视为画布空白点击并清选中态，导致便签输入框刚点开就消失。
           detailLayer.buildOverlay(
             controller,
-            databasePath: databasePath,
+            work: work,
             ignoreInput: editSession?.editingLocked ?? false,
           ),
           // AI 状态条(顶部居中):把「AI 正在干什么」说成一句人话,并给回跟随开关。

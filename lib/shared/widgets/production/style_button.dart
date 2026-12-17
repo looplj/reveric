@@ -73,7 +73,7 @@ _StyleState _useStyle(
   String? clipId,
 ) {
   final screenplay = useStream(
-    useMemoized(() => service.db.screenplayDao.watchRoot(), [service]),
+    useMemoized(() => service.shots.watchSettings(), [service]),
   );
   final clip = useStream(
     useMemoized(

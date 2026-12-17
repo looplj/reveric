@@ -24,6 +24,7 @@ import '../../../shared/database/novel_content_database.dart' show Location;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/providers/production_view.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
@@ -256,8 +257,7 @@ class _ScreenplaySceneListRowState extends State<ScreenplaySceneListRow> {
                           );
                           final provider =
                               screenplayWorkspaceStateControllerProvider(
-                                widget.novel.id,
-                                widget.novel.contentDatabasePath!,
+                                localWorkRef(widget.novel.id),
                               );
                           ref
                               .read(provider.notifier)

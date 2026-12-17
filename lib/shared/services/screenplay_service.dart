@@ -15,6 +15,7 @@ import 'package:drift/drift.dart';
 
 import '../database/novel_content_database.dart';
 import '../logger/app_logger.dart';
+import '../models/optional.dart';
 import '../models/screenplay.dart';
 import '../models/screenplay_element.dart';
 import '../models/screenplay_document.dart';
@@ -25,6 +26,7 @@ import '../utils/short_entity_id_allocator.dart';
 import 'entity_relations_service.dart';
 import 'novel_write.dart';
 import 'screenplay_metrics.dart';
+import 'storyboard/service.dart';
 
 final _log = AppLogger.forModule('ScreenplayService');
 
@@ -87,6 +89,16 @@ class ScreenplayService {
       insert: insert,
     );
   }
+
+  late final _storyboard = StoryboardService(_database);
+
+  Future<ScreenplayRow> updateSettings({
+    Optional<String> ratio = const Optional.absent(),
+    Optional<String> resolution = const Optional.absent(),
+  }) => _storyboard.saveSettings({
+    if (ratio case Present(:final value)) 'ratio': value,
+    if (resolution case Present(:final value)) 'resolution': value,
+  });
 
   /// 画布作品只初始化制作默认设置和一张画布，不生成隐藏的季、集或场次。
   Future<void> createCanvasStructure() =>
@@ -238,23 +250,29 @@ class ScreenplayService {
 
   Future<void> updateSeason({
     required String seasonId,
-    String? title,
-    Value<int?> plannedEpisodeCount = const Value.absent(),
+    Optional<String> title = const Optional.absent(),
+    Optional<int?> plannedEpisodeCount = const Optional.absent(),
   }) {
-    if (plannedEpisodeCount.present) {
-      _validatePlannedEpisodeCount(plannedEpisodeCount.value);
+    if (plannedEpisodeCount case Present(:final value)) {
+      _validatePlannedEpisodeCount(value);
     }
     return _write('screenplay_seasons', 'UPDATE', seasonId, () async {
-      await _requireSeason(seasonId);
-      await (_database.update(
-        _database.screenplaySeasons,
-      )..where((table) => table.id.equals(seasonId))).write(
-        ScreenplaySeasonsCompanion(
-          title: title == null ? const Value.absent() : Value(title.trim()),
-          plannedEpisodeCount: plannedEpisodeCount,
-          updatedAt: Value(DateTime.now()),
-        ),
-      );
+      await _database.transaction(() async {
+        await _requireSeason(seasonId);
+        await (_database.update(
+          _database.screenplaySeasons,
+        )..where((table) => table.id.equals(seasonId))).write(
+          ScreenplaySeasonsCompanion(
+            title: title is Present<String>
+                ? Value(title.value.trim())
+                : const Value.absent(),
+            plannedEpisodeCount: plannedEpisodeCount is Present<int?>
+                ? Value(plannedEpisodeCount.value)
+                : const Value.absent(),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      });
     });
   }
 
@@ -349,14 +367,14 @@ class ScreenplayService {
 
   Future<void> updateEpisode({
     required String episodeId,
-    String? title,
-    int? episodeNumber,
-    String? targetSeasonId,
+    Optional<String> title = const Optional.absent(),
+    Optional<int> episodeNumber = const Optional.absent(),
+    Optional<String> targetSeasonId = const Optional.absent(),
   }) {
     return _write('screenplay_episodes', 'UPDATE', episodeId, () async {
       await _database.transaction(() async {
         final episode = await _requireEpisode(episodeId);
-        final destinationSeasonId = targetSeasonId ?? episode.seasonId;
+        final destinationSeasonId = targetSeasonId.orElse(episode.seasonId);
         final destinationSeason = await _requireSeason(destinationSeasonId);
         if (destinationSeason.screenplayId != episode.screenplayId) {
           throw const ScreenplayServiceException(
@@ -365,20 +383,22 @@ class ScreenplayService {
           );
         }
         if (destinationSeasonId == episode.seasonId) {
-          final siblings = await _database.screenplayDao.getEpisodes(
-            episode.seasonId,
-          );
-          final target = episodeNumber ?? episode.episodeNumber;
-          if (target < 1 || target > siblings.length) {
-            throw const ScreenplayServiceException(
-              'invalid_episode_number',
-              'Episode number is outside the valid range.',
+          final target = episodeNumber.orElse(episode.episodeNumber);
+          if (target != episode.episodeNumber) {
+            final siblings = await _database.screenplayDao.getEpisodes(
+              episode.seasonId,
             );
+            if (target < 1 || target > siblings.length) {
+              throw const ScreenplayServiceException(
+                'invalid_episode_number',
+                'Episode number is outside the valid range.',
+              );
+            }
+            final ordered = [...siblings]
+              ..removeWhere((row) => row.id == episodeId)
+              ..insert(target - 1, episode);
+            await _renumberEpisodes(ordered, episode.seasonId);
           }
-          final ordered = [...siblings]
-            ..removeWhere((row) => row.id == episodeId)
-            ..insert(target - 1, episode);
-          await _renumberEpisodes(ordered, episode.seasonId);
         } else {
           final source = await _database.screenplayDao.getEpisodes(
             episode.seasonId,
@@ -392,7 +412,7 @@ class ScreenplayService {
           final destination = await _database.screenplayDao.getEpisodes(
             destinationSeasonId,
           );
-          final target = episodeNumber ?? destination.length + 1;
+          final target = episodeNumber.orElse(destination.length + 1);
           if (target < 1 || target > destination.length + 1) {
             throw const ScreenplayServiceException(
               'invalid_episode_number',
@@ -420,7 +440,9 @@ class ScreenplayService {
           _database.screenplayEpisodes,
         )..where((table) => table.id.equals(episodeId))).write(
           ScreenplayEpisodesCompanion(
-            title: title == null ? const Value.absent() : Value(title.trim()),
+            title: title is Present<String>
+                ? Value(title.value.trim())
+                : const Value.absent(),
             updatedAt: Value(DateTime.now()),
           ),
         );

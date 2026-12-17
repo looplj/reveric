@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
@@ -43,11 +44,11 @@ class CanvasNodeCard extends StatelessWidget {
     super.key,
     required this.node,
     this.animateEntry = false,
-    this.databasePath,
+    this.work,
   });
 
   final CanvasFlowNode node;
-  final String? databasePath;
+  final WorkRef? work;
 
   /// 首次出现时播一次入场动效。
   ///
@@ -64,11 +65,11 @@ class CanvasNodeCard extends StatelessWidget {
         if (data.node.type == canvasNodeTypeSticky) {
           card = CanvasStickyNodeCard(node: data.node, isSelected: isSelected);
         } else if (data.node.refType == canvasNodeRefTypeScreenplayScene &&
-            databasePath != null) {
+            work != null) {
           card = Consumer(
             builder: (context, ref, _) {
               final reference = ref
-                  .watch(canvasSceneReferencesProvider(databasePath!))
+                  .watch(canvasSceneReferencesProvider(work!))
                   .value?[data.node.refId];
               return CanvasReferenceNodeCard(
                 node: data.node,

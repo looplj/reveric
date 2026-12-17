@@ -24,6 +24,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -55,6 +56,7 @@ void main() {
       final root = (await contentDb.screenplayDao.getRoot())!;
       const path = 'memory:mobile_season_manager';
       final novel = _screenplay(path);
+      await appDb.into(appDb.novels).insert(novel.toCompanion(true));
       addTearDown(() async {
         await contentDb.close();
         await appDb.close();
@@ -206,6 +208,26 @@ void main() {
           8,
         );
         expect(tester.takeException(), isNull);
+
+        // 用户只清空规划集数时，不把表单打开时的旧标题写回。
+        await tester.tap(find.byTooltip('More actions').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Season settings'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, '');
+        await service.updateSeason(
+          seasonId: initialSeasons.last.id,
+          title: const Optional.present('Renamed elsewhere'),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        final changed = await contentDb.screenplayDao.getSeason(
+          initialSeasons.last.id,
+        );
+        expect(changed?.title, 'Renamed elsewhere');
+        expect(changed?.plannedEpisodeCount, isNull);
+        expect(find.textContaining('Renamed elsewhere'), findsOneWidget);
 
         // 外部新增季必须直接进入当前弹层的列表，并且新增入口始终可见。
         for (var index = 0; index < 8; index += 1) {

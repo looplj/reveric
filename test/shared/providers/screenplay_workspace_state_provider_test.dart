@@ -10,6 +10,7 @@
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/models/screenplay.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,6 +60,12 @@ void main() {
       await service.moveSceneToEpisodeEnd(sceneId, target.episodeId);
       const path = 'memory:scene-navigation';
       const workId = 'scene-navigation';
+      await appDb.novelDao.create(
+        id: workId,
+        title: 'Test',
+        description: '',
+        contentDatabasePath: path,
+      );
       await appDb.appStateDao.set(
         key: screenplayWorkspaceAppStateKey(workId),
         value: jsonEncode({
@@ -80,7 +87,9 @@ void main() {
         await db.close();
         await appDb.close();
       });
-      final provider = screenplayWorkspaceStateControllerProvider(workId, path);
+      final provider = screenplayWorkspaceStateControllerProvider(
+        localWorkRef(workId),
+      );
       // 只 read 发起，验证 command 自己持有异步生命周期。
       final notifier = container.read(provider.notifier);
       await notifier.openSceneScript(sceneId);
@@ -133,6 +142,12 @@ void main() {
       final target = await service.createSeason(screenplayId: root.id);
       const workId = 'outline_navigation';
       const databasePath = 'memory:outline-navigation';
+      await appDb.novelDao.create(
+        id: workId,
+        title: 'Test',
+        description: '',
+        contentDatabasePath: databasePath,
+      );
       await appDb.appStateDao.set(
         key: screenplayWorkspaceAppStateKey(workId),
         value: jsonEncode({
@@ -157,8 +172,7 @@ void main() {
         await appDb.close();
       });
       final provider = screenplayWorkspaceStateControllerProvider(
-        workId,
-        databasePath,
+        localWorkRef(workId),
       );
       // 和导航入口一样只 read，不用监听者掩盖异步 command 的生命周期问题。
       final notifier = container.read(provider.notifier);
@@ -199,6 +213,12 @@ void main() {
     final created = await ScreenplayService(contentDb).createInitialStructure();
     const workId = 'work_1';
     const databasePath = 'memory:screenplay';
+    await appDb.novelDao.create(
+      id: workId,
+      title: 'Test',
+      description: '',
+      contentDatabasePath: databasePath,
+    );
     await appDb.appStateDao.set(
       key: screenplayWorkspaceAppStateKey(workId),
       value: jsonEncode(<String, dynamic>{
@@ -216,8 +236,7 @@ void main() {
       ],
     );
     final provider = screenplayWorkspaceStateControllerProvider(
-      workId,
-      databasePath,
+      localWorkRef(workId),
     );
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(() async {

@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/models/screenplay_workspace_state.dart
 //   lib/shared/database/daos/app_state_dao.dart
-//   lib/shared/database/novel_content_daos/screenplay_dao.dart
+//   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/novel_providers.dart
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
@@ -16,7 +16,9 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../logger/app_logger.dart';
 import '../models/screenplay.dart';
 import '../models/screenplay_workspace_state.dart';
+import '../models/work_ref.dart';
 import 'novel_providers.dart';
+import 'screenplay_providers.dart';
 
 part 'screenplay_workspace_state_provider.g.dart';
 
@@ -36,7 +38,7 @@ class ScreenplayWorkspaceStateController
   ScreenplayWorkspaceState? _pendingState;
 
   @override
-  ScreenplayWorkspaceState build(String workId, String databasePath) {
+  ScreenplayWorkspaceState build(WorkRef work) {
     _writeChain = Future<void>.value();
     _pendingState = null;
     final lease = ref.keepAlive();
@@ -50,6 +52,11 @@ class ScreenplayWorkspaceStateController
     return ScreenplayWorkspaceState.initial();
   }
 
+  // 设备导航偏好保留原有本机键，同 ID 的其他来源不能复用它。
+  String get _stateKey => work.source == localSource
+      ? screenplayWorkspaceAppStateKey(work.workId)
+      : 'screenplay_workspace_source:${jsonEncode([work.source.sourceId, work.workId])}';
+
   Future<void> get ready => _restoreFuture;
 
   Future<void> flush() => _writeChain;
@@ -59,37 +66,20 @@ class ScreenplayWorkspaceStateController
     final lease = ref.keepAlive();
     try {
       await ready;
-      final database = ref.read(novelContentDatabaseProvider(databasePath));
-      final target = await database.transaction(() async {
-        final dao = database.screenplayDao;
-        final scene = await dao.getScene(sceneId);
-        final episode = scene == null
-            ? null
-            : await dao.getEpisode(scene.episodeId);
-        final season = episode == null
-            ? null
-            : await dao.getSeason(episode.seasonId);
-        final root = await dao.getRoot();
-        if (scene == null ||
-            episode == null ||
-            season == null ||
-            root == null ||
-            scene.screenplayId != root.id ||
-            episode.screenplayId != root.id ||
-            season.screenplayId != root.id) {
-          throw const ScreenplayServiceException(
-            'scene_not_found',
-            'Scene or its parent is no longer available.',
-          );
-        }
-        return (sceneId: scene.id, episodeId: episode.id, seasonId: season.id);
-      });
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final target = await queries.getSceneLocation(work, sceneId);
+      if (target == null) {
+        throw const ScreenplayServiceException(
+          'scene_not_found',
+          'Scene or its parent is no longer available.',
+        );
+      }
       update(
         state.copyWith(
           section: ScreenplayWorkspaceSection.script,
           seasonId: target.seasonId,
           episodeId: target.episodeId,
-          sceneId: target.sceneId,
+          sceneId: sceneId,
         ),
       );
     } finally {
@@ -103,10 +93,11 @@ class ScreenplayWorkspaceStateController
     try {
       // 等恢复完成再导航，避免启动时的旧快照把显式选择覆盖回去。
       await ready;
-      final episode = await ref
-          .read(novelContentDatabaseProvider(databasePath))
-          .screenplayDao
-          .getEpisode(episodeId);
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final episode = await queries.getEpisode((
+        work: work,
+        episodeId: episodeId,
+      ));
       if (episode == null) {
         throw StateError('Episode $episodeId was not found.');
       }
@@ -137,21 +128,27 @@ class ScreenplayWorkspaceStateController
   }
 
   Future<void> reconcile({int? preferredSeasonIndex}) async {
-    final repaired = await _reconcileState(
-      state,
-      preferredSeasonIndex: preferredSeasonIndex,
-    );
-    if (!ref.mounted) {
-      return;
-    }
-    if (!_sameSelection(state, repaired) || !state.isHydrated) {
-      state = repaired;
-      _enqueuePersist();
+    final lease = ref.keepAlive();
+    try {
+      final before = state;
+      final repaired = await _reconcileState(
+        before,
+        preferredSeasonIndex: preferredSeasonIndex,
+      );
+      if (!ref.mounted || state != before) {
+        return;
+      }
+      if (!_sameSelection(state, repaired) || !state.isHydrated) {
+        state = repaired;
+        _enqueuePersist();
+      }
+    } finally {
+      lease.close();
     }
   }
 
   Future<void> _restore() async {
-    final key = screenplayWorkspaceAppStateKey(workId);
+    final key = _stateKey;
     ScreenplayWorkspaceState restored;
     try {
       final raw = await ref.read(appDatabaseProvider).appStateDao.get(key);
@@ -160,15 +157,20 @@ class ScreenplayWorkspaceStateController
           : ScreenplayWorkspaceState.fromJson(
               Map<String, dynamic>.from(jsonDecode(raw) as Map),
             );
-      restored = await _reconcileState(_pendingState ?? restored);
     } catch (error, stackTrace) {
       _log.error(
         '[DB] table=app_states operation=SELECT id=$key failed',
         error: error,
         stackTrace: stackTrace,
       );
-      restored = await _reconcileState(ScreenplayWorkspaceState.initial());
+      restored = ScreenplayWorkspaceState.initial();
     }
+    // 恢复期间收到的显式选择优先，旧目录查询不得把它覆盖。
+    ScreenplayWorkspaceState? pending;
+    do {
+      pending = _pendingState;
+      restored = await _reconcileState(pending ?? restored);
+    } while (ref.mounted && pending != _pendingState);
     if (!ref.mounted) {
       return;
     }
@@ -181,42 +183,20 @@ class ScreenplayWorkspaceStateController
     ScreenplayWorkspaceState candidate, {
     int? preferredSeasonIndex,
   }) async {
-    final dao = ref
-        .read(novelContentDatabaseProvider(databasePath))
-        .screenplayDao;
-    final root = await dao.getRoot();
-    if (root == null) {
-      return candidate.copyWith(
-        clearSeasonId: true,
-        clearEpisodeId: true,
-        clearSceneId: true,
-        isHydrated: true,
-      );
-    }
-    final seasons = await dao.getSeasons(root.id);
-    final episodeIdsBySeason = <String, List<String>>{};
-    final sceneIdsByEpisode = <String, List<String>>{};
-    for (final season in seasons) {
-      final episodes = await dao.getEpisodes(season.id);
-      episodeIdsBySeason[season.id] = episodes.map((row) => row.id).toList();
-      for (final episode in episodes) {
-        sceneIdsByEpisode[episode.id] = (await dao.getSceneRows(
-          episode.id,
-        )).map((row) => row.id).toList();
-      }
-    }
+    final queries = await ref.read(screenplayQueriesProvider(work).future);
+    final index = await queries.getWorkspaceIndex(work);
     return reconcileScreenplayWorkspaceState(
       state: candidate,
-      seasonIds: seasons.map((row) => row.id).toList(),
-      episodeIdsBySeason: episodeIdsBySeason,
-      sceneIdsByEpisode: sceneIdsByEpisode,
+      seasonIds: index.seasonIds,
+      episodeIdsBySeason: index.episodeIdsBySeason,
+      sceneIdsByEpisode: index.sceneIdsByEpisode,
       preferredSeasonIndex: preferredSeasonIndex,
     );
   }
 
   void _enqueuePersist() {
     final snapshot = state;
-    final key = screenplayWorkspaceAppStateKey(workId);
+    final key = _stateKey;
     final lease = ref.keepAlive();
     _writeChain = _writeChain.then((_) async {
       try {

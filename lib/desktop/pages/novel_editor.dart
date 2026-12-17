@@ -549,8 +549,7 @@ class NovelEditorPage extends HookConsumerWidget {
           await ref
               .read(
                 screenplayWorkspaceStateControllerProvider(
-                  novelId,
-                  path,
+                  localWorkRef(novelId),
                 ).notifier,
               )
               .openEpisodeOutline(shot.episodeId);
@@ -581,8 +580,7 @@ class NovelEditorPage extends HookConsumerWidget {
           await ref
               .read(
                 screenplayWorkspaceStateControllerProvider(
-                  novelId,
-                  contentDatabasePath.value!,
+                  localWorkRef(novelId),
                 ).notifier,
               )
               .openEpisodeOutline(next.itemId!);
@@ -678,7 +676,7 @@ class NovelEditorPage extends HookConsumerWidget {
         databasePath.isNotEmpty;
     final screenplayWorkspace = isScreenplayWork
         ? ref.watch(
-            screenplayWorkspaceStateControllerProvider(novelId, databasePath),
+            screenplayWorkspaceStateControllerProvider(localWorkRef(novelId)),
           )
         : null;
     if (isScreenplayWork) {
@@ -688,7 +686,7 @@ class NovelEditorPage extends HookConsumerWidget {
       ) {
         // 剧本监听会在下一帧 build 前同步写回 selection，必须读取最新状态。
         final current = ref.read(
-          screenplayWorkspaceStateControllerProvider(novelId, databasePath),
+          screenplayWorkspaceStateControllerProvider(localWorkRef(novelId)),
         );
         final reconciled = reconcileScreenplayWorkspaceSelection(
           selection: next,
@@ -701,7 +699,7 @@ class NovelEditorPage extends HookConsumerWidget {
         }
       });
       ref.listen(
-        screenplayWorkspaceStateControllerProvider(novelId, databasePath),
+        screenplayWorkspaceStateControllerProvider(localWorkRef(novelId)),
         (previous, next) {
           final reconciled = reconcileScreenplayWorkspaceSelection(
             selection: selection.value,
@@ -717,10 +715,13 @@ class NovelEditorPage extends HookConsumerWidget {
     }
     final hasMultipleScreenplaySeasons = () {
       if (!isScreenplayWork) return false;
-      final rootId = ref.watch(screenplayRootProvider(databasePath)).value?.id;
+      final rootId = ref
+          .watch(screenplayRootProvider(localWorkRef(novelId)))
+          .value
+          ?.id;
       if (rootId == null) return false;
       final seasons = ref
-          .watch(screenplaySeasonsProvider(databasePath, rootId))
+          .watch(screenplaySeasonsProvider(localWorkRef(novelId), rootId))
           .value;
       return (seasons?.length ?? 0) > 1;
     }();

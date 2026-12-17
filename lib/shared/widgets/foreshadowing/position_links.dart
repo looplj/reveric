@@ -59,19 +59,17 @@ watchForeshadowingPositionTargets(
   WorkRef work,
   String databasePath,
 ) {
-  final root = ref.watch(screenplayRootProvider(databasePath));
+  final root = ref.watch(screenplayRootProvider(work));
   final screenplay = root.value;
   var ready = root.hasValue;
   final options = <ForeshadowingPositionTarget>[];
   if (screenplay != null) {
-    final seasons = ref.watch(
-      screenplaySeasonsProvider(databasePath, screenplay.id),
-    );
+    final seasons = ref.watch(screenplaySeasonsProvider(work, screenplay.id));
     final episodes = ref.watch(
-      screenplayEpisodesOfScreenplayProvider(databasePath, screenplay.id),
+      screenplayEpisodesOfScreenplayProvider(work, screenplay.id),
     );
     final scenes = ref.watch(
-      screenplayScenesOfScreenplayProvider(databasePath, screenplay.id),
+      screenplayScenesOfScreenplayProvider(work, screenplay.id),
     );
     ready = ready && seasons.hasValue && episodes.hasValue && scenes.hasValue;
     final episodesBySeason = <String, List<ScreenplayEpisodeRow>>{};

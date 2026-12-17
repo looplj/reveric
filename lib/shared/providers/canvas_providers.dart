@@ -10,6 +10,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../models/work_ref.dart';
 import '../database/novel_content_database.dart';
 import '../models/canvas_ai_activity.dart';
 import '../models/canvas_scene_reference.dart';
@@ -43,20 +44,20 @@ Stream<List<CanvasEntry>> canvases(Ref ref, String databasePath) {
 @riverpod
 Future<Map<String, CanvasSceneReference>> canvasSceneReferences(
   Ref ref,
-  String databasePath,
+  WorkRef work,
 ) async {
-  final root = await ref.watch(screenplayRootProvider(databasePath).future);
+  final root = await ref.watch(screenplayRootProvider(work).future);
   if (root == null) {
     return const {};
   }
   final seasonsFuture = ref.watch(
-    screenplaySeasonsProvider(databasePath, root.id).future,
+    screenplaySeasonsProvider(work, root.id).future,
   );
   final episodesFuture = ref.watch(
-    screenplayEpisodesOfScreenplayProvider(databasePath, root.id).future,
+    screenplayEpisodesOfScreenplayProvider(work, root.id).future,
   );
   final scenesFuture = ref.watch(
-    screenplayScenesOfScreenplayProvider(databasePath, root.id).future,
+    screenplayScenesOfScreenplayProvider(work, root.id).future,
   );
   final seasons = {for (final season in await seasonsFuture) season.id: season};
   final episodes = await episodesFuture;
@@ -160,17 +161,20 @@ final canvasEntryProvider =
 final canvasInvalidNodeIdsProvider =
     FutureProvider.family<
       Set<String>,
-      ({String canvasId, String databasePath})
+      ({String canvasId, String databasePath, WorkRef work})
     >((ref, key) async {
-      final content = await ref.watch(canvasContentStreamProvider(key).future);
+      final content = await ref.watch(
+        canvasContentStreamProvider((
+          canvasId: key.canvasId,
+          databasePath: key.databasePath,
+        )).future,
+      );
       final service = ref.watch(canvasServiceProvider(key.databasePath));
       final scenes =
           content.nodes.any(
             (node) => node.refType == canvasNodeRefTypeScreenplayScene,
           )
-          ? await ref.watch(
-              canvasSceneReferencesProvider(key.databasePath).future,
-            )
+          ? await ref.watch(canvasSceneReferencesProvider(key.work).future)
           : const <String, CanvasSceneReference>{};
       final invalid = <String>{};
       for (final node in content.nodes) {

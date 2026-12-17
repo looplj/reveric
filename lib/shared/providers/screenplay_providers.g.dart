@@ -112,7 +112,7 @@ final class ScreenplayRootProvider
     with $FutureModifier<ScreenplayRow?>, $StreamProvider<ScreenplayRow?> {
   ScreenplayRootProvider._({
     required ScreenplayRootFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'screenplayRootProvider',
@@ -139,7 +139,7 @@ final class ScreenplayRootProvider
 
   @override
   Stream<ScreenplayRow?> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return screenplayRoot(ref, argument);
   }
 
@@ -154,10 +154,10 @@ final class ScreenplayRootProvider
   }
 }
 
-String _$screenplayRootHash() => r'b101ef4d63ab2fd43f995c2015186afdfb89f6b3';
+String _$screenplayRootHash() => r'49840b33d85017f96a03bfb32bd6e0856e4f030d';
 
 final class ScreenplayRootFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<ScreenplayRow?>, String> {
+    with $FunctionalFamilyOverride<Stream<ScreenplayRow?>, WorkRef> {
   ScreenplayRootFamily._()
     : super(
         retry: null,
@@ -167,8 +167,8 @@ final class ScreenplayRootFamily extends $Family
         isAutoDispose: true,
       );
 
-  ScreenplayRootProvider call(String databasePath) =>
-      ScreenplayRootProvider._(argument: databasePath, from: this);
+  ScreenplayRootProvider call(WorkRef work) =>
+      ScreenplayRootProvider._(argument: work, from: this);
 
   @override
   String toString() => r'screenplayRootProvider';
@@ -189,7 +189,7 @@ final class ScreenplaySeasonsProvider
         $StreamProvider<List<ScreenplaySeasonRow>> {
   ScreenplaySeasonsProvider._({
     required ScreenplaySeasonsFamily super.from,
-    required (String, String) super.argument,
+    required (WorkRef, String) super.argument,
   }) : super(
          retry: null,
          name: r'screenplaySeasonsProvider',
@@ -216,7 +216,7 @@ final class ScreenplaySeasonsProvider
 
   @override
   Stream<List<ScreenplaySeasonRow>> create(Ref ref) {
-    final argument = this.argument as (String, String);
+    final argument = this.argument as (WorkRef, String);
     return screenplaySeasons(ref, argument.$1, argument.$2);
   }
 
@@ -231,13 +231,13 @@ final class ScreenplaySeasonsProvider
   }
 }
 
-String _$screenplaySeasonsHash() => r'dac7aefba30b7b59cf4390fa043782945986053f';
+String _$screenplaySeasonsHash() => r'b046505a6fcb3f535799e76909b1a91a8fd30f65';
 
 final class ScreenplaySeasonsFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<ScreenplaySeasonRow>>,
-          (String, String)
+          (WorkRef, String)
         > {
   ScreenplaySeasonsFamily._()
     : super(
@@ -248,11 +248,8 @@ final class ScreenplaySeasonsFamily extends $Family
         isAutoDispose: true,
       );
 
-  ScreenplaySeasonsProvider call(String databasePath, String screenplayId) =>
-      ScreenplaySeasonsProvider._(
-        argument: (databasePath, screenplayId),
-        from: this,
-      );
+  ScreenplaySeasonsProvider call(WorkRef work, String screenplayId) =>
+      ScreenplaySeasonsProvider._(argument: (work, screenplayId), from: this);
 
   @override
   String toString() => r'screenplaySeasonsProvider';
@@ -273,7 +270,7 @@ final class ScreenplayEpisodesProvider
         $StreamProvider<List<ScreenplayEpisodeRow>> {
   ScreenplayEpisodesProvider._({
     required ScreenplayEpisodesFamily super.from,
-    required (String, String) super.argument,
+    required (WorkRef, String) super.argument,
   }) : super(
          retry: null,
          name: r'screenplayEpisodesProvider',
@@ -300,7 +297,7 @@ final class ScreenplayEpisodesProvider
 
   @override
   Stream<List<ScreenplayEpisodeRow>> create(Ref ref) {
-    final argument = this.argument as (String, String);
+    final argument = this.argument as (WorkRef, String);
     return screenplayEpisodes(ref, argument.$1, argument.$2);
   }
 
@@ -316,13 +313,13 @@ final class ScreenplayEpisodesProvider
 }
 
 String _$screenplayEpisodesHash() =>
-    r'72191d87db60e30efee3928fa79f9cbcf90dcf1e';
+    r'55281c12850b3ea9cb5b609c9c7cbfead10ac13f';
 
 final class ScreenplayEpisodesFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<ScreenplayEpisodeRow>>,
-          (String, String)
+          (WorkRef, String)
         > {
   ScreenplayEpisodesFamily._()
     : super(
@@ -333,11 +330,8 @@ final class ScreenplayEpisodesFamily extends $Family
         isAutoDispose: true,
       );
 
-  ScreenplayEpisodesProvider call(String databasePath, String seasonId) =>
-      ScreenplayEpisodesProvider._(
-        argument: (databasePath, seasonId),
-        from: this,
-      );
+  ScreenplayEpisodesProvider call(WorkRef work, String seasonId) =>
+      ScreenplayEpisodesProvider._(argument: (work, seasonId), from: this);
 
   @override
   String toString() => r'screenplayEpisodesProvider';
@@ -364,7 +358,7 @@ final class ScreenplayEpisodesOfScreenplayProvider
   /// 整剧的集，一条流覆盖所有季，供需要全剧目录的场景使用。
   ScreenplayEpisodesOfScreenplayProvider._({
     required ScreenplayEpisodesOfScreenplayFamily super.from,
-    required (String, String) super.argument,
+    required (WorkRef, String) super.argument,
   }) : super(
          retry: null,
          name: r'screenplayEpisodesOfScreenplayProvider',
@@ -391,7 +385,7 @@ final class ScreenplayEpisodesOfScreenplayProvider
 
   @override
   Stream<List<ScreenplayEpisodeRow>> create(Ref ref) {
-    final argument = this.argument as (String, String);
+    final argument = this.argument as (WorkRef, String);
     return screenplayEpisodesOfScreenplay(ref, argument.$1, argument.$2);
   }
 
@@ -408,7 +402,7 @@ final class ScreenplayEpisodesOfScreenplayProvider
 }
 
 String _$screenplayEpisodesOfScreenplayHash() =>
-    r'079b07d4aba85ebdeabf73bd0ed3d55b5e3ac973';
+    r'14ee4d010b1b95e6d9cfedcd5a96e41180f7a132';
 
 /// 整剧的集，一条流覆盖所有季，供需要全剧目录的场景使用。
 
@@ -416,7 +410,7 @@ final class ScreenplayEpisodesOfScreenplayFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<ScreenplayEpisodeRow>>,
-          (String, String)
+          (WorkRef, String)
         > {
   ScreenplayEpisodesOfScreenplayFamily._()
     : super(
@@ -430,10 +424,10 @@ final class ScreenplayEpisodesOfScreenplayFamily extends $Family
   /// 整剧的集，一条流覆盖所有季，供需要全剧目录的场景使用。
 
   ScreenplayEpisodesOfScreenplayProvider call(
-    String databasePath,
+    WorkRef work,
     String screenplayId,
   ) => ScreenplayEpisodesOfScreenplayProvider._(
-    argument: (databasePath, screenplayId),
+    argument: (work, screenplayId),
     from: this,
   );
 
@@ -456,7 +450,7 @@ final class ScreenplayEpisodeProvider
         $StreamProvider<ScreenplayEpisodeRow?> {
   ScreenplayEpisodeProvider._({
     required ScreenplayEpisodeFamily super.from,
-    required (String, String) super.argument,
+    required (WorkRef, String) super.argument,
   }) : super(
          retry: null,
          name: r'screenplayEpisodeProvider',
@@ -483,7 +477,7 @@ final class ScreenplayEpisodeProvider
 
   @override
   Stream<ScreenplayEpisodeRow?> create(Ref ref) {
-    final argument = this.argument as (String, String);
+    final argument = this.argument as (WorkRef, String);
     return screenplayEpisode(ref, argument.$1, argument.$2);
   }
 
@@ -498,13 +492,13 @@ final class ScreenplayEpisodeProvider
   }
 }
 
-String _$screenplayEpisodeHash() => r'8f59a36c417a0599873a52504a61d6d382ecc657';
+String _$screenplayEpisodeHash() => r'82dc8214dcafefbfb74f478dc20d91b2cbc12bac';
 
 final class ScreenplayEpisodeFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<ScreenplayEpisodeRow?>,
-          (String, String)
+          (WorkRef, String)
         > {
   ScreenplayEpisodeFamily._()
     : super(
@@ -515,11 +509,8 @@ final class ScreenplayEpisodeFamily extends $Family
         isAutoDispose: true,
       );
 
-  ScreenplayEpisodeProvider call(String databasePath, String episodeId) =>
-      ScreenplayEpisodeProvider._(
-        argument: (databasePath, episodeId),
-        from: this,
-      );
+  ScreenplayEpisodeProvider call(WorkRef work, String episodeId) =>
+      ScreenplayEpisodeProvider._(argument: (work, episodeId), from: this);
 
   @override
   String toString() => r'screenplayEpisodeProvider';
@@ -630,7 +621,7 @@ final class ScreenplayScenesOfScreenplayProvider
   /// 整剧场次，按 episodeId 分组，一条流替代逐集订阅。
   ScreenplayScenesOfScreenplayProvider._({
     required ScreenplayScenesOfScreenplayFamily super.from,
-    required (String, String) super.argument,
+    required (WorkRef, String) super.argument,
   }) : super(
          retry: null,
          name: r'screenplayScenesOfScreenplayProvider',
@@ -656,7 +647,7 @@ final class ScreenplayScenesOfScreenplayProvider
 
   @override
   Stream<Map<String, List<ScreenplaySceneSummary>>> create(Ref ref) {
-    final argument = this.argument as (String, String);
+    final argument = this.argument as (WorkRef, String);
     return screenplayScenesOfScreenplay(ref, argument.$1, argument.$2);
   }
 
@@ -673,7 +664,7 @@ final class ScreenplayScenesOfScreenplayProvider
 }
 
 String _$screenplayScenesOfScreenplayHash() =>
-    r'89bb8c43560a535190104da388d60d18fcd38df8';
+    r'82d4c028bc9279293ec4cd38a89e7f0b19e73e0a';
 
 /// 整剧场次，按 episodeId 分组，一条流替代逐集订阅。
 
@@ -681,7 +672,7 @@ final class ScreenplayScenesOfScreenplayFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<Map<String, List<ScreenplaySceneSummary>>>,
-          (String, String)
+          (WorkRef, String)
         > {
   ScreenplayScenesOfScreenplayFamily._()
     : super(
@@ -695,10 +686,10 @@ final class ScreenplayScenesOfScreenplayFamily extends $Family
   /// 整剧场次，按 episodeId 分组，一条流替代逐集订阅。
 
   ScreenplayScenesOfScreenplayProvider call(
-    String databasePath,
+    WorkRef work,
     String screenplayId,
   ) => ScreenplayScenesOfScreenplayProvider._(
-    argument: (databasePath, screenplayId),
+    argument: (work, screenplayId),
     from: this,
   );
 
@@ -1063,7 +1054,7 @@ final class ScreenplayOverviewProvider
         $StreamProvider<ScreenplayOverview> {
   ScreenplayOverviewProvider._({
     required ScreenplayOverviewFamily super.from,
-    required (String, String, {String? seasonId}) super.argument,
+    required (WorkRef, String, {String? seasonId}) super.argument,
   }) : super(
          retry: null,
          name: r'screenplayOverviewProvider',
@@ -1090,7 +1081,7 @@ final class ScreenplayOverviewProvider
 
   @override
   Stream<ScreenplayOverview> create(Ref ref) {
-    final argument = this.argument as (String, String, {String? seasonId});
+    final argument = this.argument as (WorkRef, String, {String? seasonId});
     return screenplayOverview(
       ref,
       argument.$1,
@@ -1111,13 +1102,13 @@ final class ScreenplayOverviewProvider
 }
 
 String _$screenplayOverviewHash() =>
-    r'e94c6727c32de3a53a9eedbfb0b50f2df5eb94f6';
+    r'b43ff7b6984a54898044bec06e866c1484bc7d08';
 
 final class ScreenplayOverviewFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<ScreenplayOverview>,
-          (String, String, {String? seasonId})
+          (WorkRef, String, {String? seasonId})
         > {
   ScreenplayOverviewFamily._()
     : super(
@@ -1129,11 +1120,11 @@ final class ScreenplayOverviewFamily extends $Family
       );
 
   ScreenplayOverviewProvider call(
-    String databasePath,
+    WorkRef work,
     String screenplayId, {
     String? seasonId,
   }) => ScreenplayOverviewProvider._(
-    argument: (databasePath, screenplayId, seasonId: seasonId),
+    argument: (work, screenplayId, seasonId: seasonId),
     from: this,
   );
 

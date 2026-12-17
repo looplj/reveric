@@ -17,6 +17,9 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_select.dart';
+import '../../providers/screenplay_providers.dart';
+import '../../models/optional.dart';
+import '../../models/work_ref.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/ai_provider.dart';
 import '../../models/production/settings.dart';
@@ -109,7 +112,21 @@ class ShotEditForm extends HookConsumerWidget {
           'resolution': text(ShotField.resolution),
         };
         if (settings) {
-          await service.saveSettings(values);
+          final work = localWorkRef(novelId);
+          final commands = await ref.read(
+            screenplayCommandsProvider(work).future,
+          );
+          final ratio = text(ShotField.ratio);
+          final resolution = text(ShotField.resolution);
+          await commands.updateSettings(
+            work,
+            ratio: ratio == production!.ratio
+                ? const Optional.absent()
+                : Optional.present(ratio),
+            resolution: resolution == production!.resolution
+                ? const Optional.absent()
+                : Optional.present(resolution),
+          );
         } else {
           final durationText = text(ShotField.duration).trim();
           final duration = double.tryParse(durationText);

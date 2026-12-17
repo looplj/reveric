@@ -718,7 +718,10 @@ class NovelWorkspacePanel extends ConsumerWidget {
     }
     return Consumer(
       builder: (context, ref, _) {
-        final screenplayId = ref.watch(screenplayRootProvider(path)).value?.id;
+        final screenplayId = ref
+            .watch(screenplayRootProvider(localWorkRef(novel.id)))
+            .value
+            ?.id;
         if (screenplayId == null) {
           return const SizedBox.shrink();
         }
@@ -846,8 +849,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
         // 与消费方 ScreenplayScriptRegion 一致。
         final container = ProviderScope.containerOf(context);
         final provider = screenplayWorkspaceStateControllerProvider(
-          novel.id,
-          path,
+          localWorkRef(novel.id),
         );
         container
             .read(provider.notifier)

@@ -17,6 +17,12 @@ WorkRef localWorkRef(String workId) => (source: localSource, workId: workId);
 /// 会话身份随作品和来源隔离。
 typedef SessionRef = ({WorkRef work, String sessionId});
 
+typedef ScreenplayRef = ({WorkRef work, String screenplayId});
+typedef SeasonRef = ({WorkRef work, String seasonId});
+typedef EpisodeRef = ({WorkRef work, String episodeId});
+typedef BeatRef = ({WorkRef work, String beatId});
+typedef SceneRef = ({WorkRef work, String sceneId});
+
 typedef ChapterRef = ({WorkRef work, String chapterId});
 typedef CharacterRef = ({WorkRef work, String characterId});
 typedef ItemRef = ({WorkRef work, String itemId});

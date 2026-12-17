@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/components/reveric_button.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/canvas_scene_reference.dart';
@@ -62,19 +63,19 @@ String canvasSceneLocationLabel(
 class CanvasSceneReferenceDetails extends ConsumerWidget {
   const CanvasSceneReferenceDetails({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.sceneId,
     this.onOpen,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final String sceneId;
   final ValueChanged<String>? onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reference = ref
-        .watch(canvasSceneReferencesProvider(databasePath))
+        .watch(canvasSceneReferencesProvider(work))
         .value?[sceneId];
     if (reference == null) {
       return const SizedBox.shrink();

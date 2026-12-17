@@ -34,6 +34,7 @@ import '../../../shared/database/novel_content_database.dart'
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -85,8 +86,9 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
         ),
       );
     }
-    final root = ref.watch(screenplayRootProvider(path));
-    final provider = screenplayWorkspaceStateControllerProvider(novel.id, path);
+    final work = localWorkRef(novel.id);
+    final root = ref.watch(screenplayRootProvider(work));
+    final provider = screenplayWorkspaceStateControllerProvider(work);
     final workspace = ref.watch(provider);
     final flushRef = useRef<Future<void> Function()?>(null);
     final createHandlers = useRef(
@@ -144,7 +146,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
               }
               final seasons =
                   ref
-                      .watch(screenplaySeasonsProvider(path, screenplay.id))
+                      .watch(screenplaySeasonsProvider(work, screenplay.id))
                       .value ??
                   const <ScreenplaySeasonRow>[];
               final season = seasons
@@ -153,7 +155,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
               final episodes = season == null
                   ? const <ScreenplayEpisodeRow>[]
                   : ref
-                            .watch(screenplayEpisodesProvider(path, season.id))
+                            .watch(screenplayEpisodesProvider(work, season.id))
                             .value ??
                         const <ScreenplayEpisodeRow>[];
               final episode = episodes

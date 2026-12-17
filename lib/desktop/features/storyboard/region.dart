@@ -18,6 +18,7 @@ import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_placeholder.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/app_database.dart' show Novel;
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
@@ -65,7 +66,7 @@ class StoryboardRegion extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
     final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(novel.id, path),
+      screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
     final busy = useState(false);
     final episodeId = workspace.episodeId;
@@ -156,7 +157,12 @@ class StoryboardRegion extends HookConsumerWidget {
     }
 
     Future<void> edit(String sceneId, [ProductionClipRow? shot]) async {
-      final production = episodeId == null ? null : await service.getSettings();
+      final work = localWorkRef(novel.id);
+      final production = episodeId == null
+          ? null
+          : await (await ref.read(
+              screenplayQueriesProvider(work).future,
+            )).getRoot(work);
       if (context.mounted) {
         await showDialog<void>(
           context: context,
@@ -175,7 +181,9 @@ class StoryboardRegion extends HookConsumerWidget {
     void source(String id) {
       ref
           .read(
-            screenplayWorkspaceStateControllerProvider(novel.id, path).notifier,
+            screenplayWorkspaceStateControllerProvider(
+              localWorkRef(novel.id),
+            ).notifier,
           )
           .update(workspace.copyWith(sceneId: id));
       ref
@@ -189,7 +197,9 @@ class StoryboardRegion extends HookConsumerWidget {
     }
 
     Future<void> transfer(ProductionClipRow shot, bool copy) async {
-      final root = await service.database.screenplayDao.getRoot();
+      final work = localWorkRef(novel.id);
+      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final root = await queries.getRoot(work);
       if (root == null) {
         return;
       }
@@ -199,12 +209,14 @@ class StoryboardRegion extends HookConsumerWidget {
                 .first
           : {episodeId!: scenes};
       final episodes = <String, String>{};
-      for (final season in await service.database.screenplayDao.getSeasons(
-        root.id,
-      )) {
-        for (final episode in await service.database.screenplayDao.getEpisodes(
-          season.id,
-        )) {
+      for (final season in await queries.getSeasons((
+        work: work,
+        screenplayId: root.id,
+      ))) {
+        for (final episode in await queries.getEpisodes((
+          work: work,
+          seasonId: season.id,
+        ))) {
           episodes[episode.id] =
               '${season.seasonNumber}.${episode.episodeNumber} ${episode.title}';
         }

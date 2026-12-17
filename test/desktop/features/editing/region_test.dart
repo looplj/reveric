@@ -265,6 +265,13 @@ void main() {
         });
         final db = NovelContentDatabase.forTest(NativeDatabase.memory());
         final app = AppDatabase.forTest(NativeDatabase.memory());
+        await app.novelDao.create(
+          id: 'work',
+          title: 'Screenplay',
+          description: '',
+          contentKind: 'screenplay',
+          contentDatabasePath: 'test',
+        );
         final projects = UiProjects(
           db,
           MediaLibraryService(

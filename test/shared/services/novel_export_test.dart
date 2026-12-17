@@ -20,6 +20,7 @@ import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/models/screenplay.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/novel_export.dart';
@@ -425,8 +426,14 @@ void main() {
       final script = ScreenplayService(db);
       final initial = await script.createInitialStructure();
       final root = (await db.screenplayDao.getRoot())!;
-      await script.updateSeason(seasonId: initial.seasonId, title: '风起');
-      await script.updateEpisode(episodeId: initial.episodeId, title: '重逢');
+      await script.updateSeason(
+        seasonId: initial.seasonId,
+        title: const Optional.present('风起'),
+      );
+      await script.updateEpisode(
+        episodeId: initial.episodeId,
+        title: const Optional.present('重逢'),
+      );
       await script.updateEpisodeOutline(
         episodeId: initial.episodeId,
         outline: '旧友在雨夜重逢。',

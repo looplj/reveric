@@ -51,8 +51,7 @@ class ScreenplayAppearanceView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
     final stateProvider = screenplayWorkspaceStateControllerProvider(
-      novel.id,
-      path,
+      localWorkRef(novel.id),
     );
     final workspace = ref.watch(stateProvider);
     final episodeId = workspace.episodeId;
@@ -272,7 +271,7 @@ class _AppearanceMatrixCard extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(novel.id, path),
+      screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
     final scenes = workspace.episodeId == null
         ? <ScreenplaySceneSummary>[]
@@ -291,7 +290,7 @@ class _AppearanceMatrixCard extends ConsumerWidget {
       hint: Text(
         context.t(
           LocaleKeys.screenplayMatrixHint,
-          namedArgs: {'scope': _scopeLabel(context, ref, path, workspace)},
+          namedArgs: {'scope': _scopeLabel(context, ref, workspace)},
         ),
         style: typo.uiTiny.copyWith(height: 1.3, color: colors.textSubtle),
       ),
@@ -387,18 +386,18 @@ class _AppearanceMatrixCard extends ConsumerWidget {
   String _scopeLabel(
     BuildContext context,
     WidgetRef ref,
-    String path,
     ScreenplayWorkspaceState workspace,
   ) {
-    final screenplayId = ref.watch(screenplayRootProvider(path)).value?.id;
+    final work = localWorkRef(novel.id);
+    final screenplayId = ref.watch(screenplayRootProvider(work)).value?.id;
     if (screenplayId == null) return '';
     final seasons =
-        ref.watch(screenplaySeasonsProvider(path, screenplayId)).value ??
+        ref.watch(screenplaySeasonsProvider(work, screenplayId)).value ??
         const <ScreenplaySeasonRow>[];
     final seasonId = workspace.seasonId;
     final episodes = seasonId == null
         ? const <ScreenplayEpisodeRow>[]
-        : ref.watch(screenplayEpisodesProvider(path, seasonId)).value ??
+        : ref.watch(screenplayEpisodesProvider(work, seasonId)).value ??
               const <ScreenplayEpisodeRow>[];
     final parts = <String>[
       if (seasons.length > 1)

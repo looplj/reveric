@@ -85,16 +85,24 @@ WorkResumePoint _screenplayResumePoint(
   Novel work,
   String path,
 ) {
-  final root = ref.watch(screenplayRootProvider(path)).asData?.value;
+  final root = ref
+      .watch(screenplayRootProvider(localWorkRef(work.id)))
+      .asData
+      ?.value;
   if (root == null) {
     return const WorkResumePoint();
   }
   final state = ref.watch(
-    screenplayWorkspaceStateControllerProvider(work.id, path),
+    screenplayWorkspaceStateControllerProvider(localWorkRef(work.id)),
   );
   final episodes =
       ref
-          .watch(screenplayEpisodesOfScreenplayProvider(path, root.id))
+          .watch(
+            screenplayEpisodesOfScreenplayProvider(
+              localWorkRef(work.id),
+              root.id,
+            ),
+          )
           .asData
           ?.value ??
       const <ScreenplayEpisodeRow>[];
@@ -106,7 +114,10 @@ WorkResumePoint _screenplayResumePoint(
     return const WorkResumePoint();
   }
   final seasons =
-      ref.watch(screenplaySeasonsProvider(path, root.id)).asData?.value ??
+      ref
+          .watch(screenplaySeasonsProvider(localWorkRef(work.id), root.id))
+          .asData
+          ?.value ??
       const <ScreenplaySeasonRow>[];
   final season = seasons.where((s) => s.id == episode.seasonId).firstOrNull;
   final previews =
