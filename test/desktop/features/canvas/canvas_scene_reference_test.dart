@@ -8,6 +8,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:async';
 
@@ -169,7 +170,10 @@ void main() {
       expect(opened, sceneId);
       await tester.runAsync(() async {
         final target = await screenplay.createSeason(screenplayId: rootId);
-        await screenplay.updateScene(sceneId: sceneId, title: 'Departure');
+        await screenplay.updateScene(
+          sceneId: sceneId,
+          title: const Optional.present('Departure'),
+        );
         await screenplay.moveSceneToEpisodeEnd(sceneId, target.episodeId);
         await waitForScenes(
           (items) =>
@@ -182,7 +186,10 @@ void main() {
       expect(find.text('Departure'), findsNWidgets(3));
       expect(find.text('Season 2 / Episode 1 / Scene 1'), findsNWidgets(3));
       await tester.runAsync(() async {
-        await screenplay.updateScene(sceneId: sceneId, title: '');
+        await screenplay.updateScene(
+          sceneId: sceneId,
+          title: const Optional.present(''),
+        );
         await waitForScenes((items) => items[sceneId]?.scene.title == '');
       });
       await tester.pumpAndSettle();

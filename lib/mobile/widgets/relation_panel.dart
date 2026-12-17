@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/components/reveric_button.dart';
 import '../../shared/entity_graph/entity_list_section.dart';
+import '../../shared/providers/screenplay_providers.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/work_ref.dart';
@@ -210,12 +211,14 @@ Future<void> _openEvidence(
       );
     }
   } else {
-    final db = ref.read(novelContentDatabaseProvider(path));
-    final row = await db.screenplayDao.getScene(id);
+    final work = localWorkRef(novelId);
+    final queries = await ref.read(screenplaySceneQueriesProvider(work).future);
+    final row = await queries.getScene((work: work, sceneId: id));
     if (row != null) {
-      final scene = (await db.screenplayDao.watchScenes(row.episodeId).first)
-          .where((s) => s.id == id)
-          .firstOrNull;
+      final scene = (await queries.watchScenes((
+        work: work,
+        episodeId: row.episodeId,
+      )).first).where((s) => s.id == id).firstOrNull;
       if (scene != null) {
         page = MobileScreenplaySceneEditorPage(novel: novel, scene: scene);
       }

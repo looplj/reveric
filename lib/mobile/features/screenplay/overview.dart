@@ -111,11 +111,7 @@ class MobileScreenplayOverview extends ConsumerWidget {
         padding: const EdgeInsets.all(RevericSpacing.x2l),
         children: [
           if (current != null) ...[
-            MobileScreenplayContinueCard(
-              novelId: novel.id,
-              path: path,
-              episode: current,
-            ),
+            MobileScreenplayContinueCard(novelId: novel.id, episode: current),
             const SizedBox(height: RevericSpacing.md),
           ],
           MobileScreenplayIntroCard(
@@ -166,6 +162,7 @@ class MobileScreenplayOverview extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: RevericSpacing.md),
                 child: MobileScreenplayEpisodeCard(
+                  work: work,
                   path: path,
                   episode: episode,
                   isCurrent: episode.id == current?.id,

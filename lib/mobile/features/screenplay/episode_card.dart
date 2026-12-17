@@ -19,6 +19,7 @@ import '../../../shared/database/novel_content_database.dart'
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/storyboard.dart';
 import '../../../shared/theme/theme.dart';
@@ -28,12 +29,14 @@ import 'support.dart';
 class MobileScreenplayEpisodeCard extends ConsumerWidget {
   const MobileScreenplayEpisodeCard({
     super.key,
+    required this.work,
     required this.path,
     required this.episode,
     required this.onTap,
     this.isCurrent = false,
     this.onDelete,
   });
+  final WorkRef work;
   final String path;
   final ScreenplayEpisodeRow episode;
   final VoidCallback onTap;
@@ -42,7 +45,7 @@ class MobileScreenplayEpisodeCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scenes =
-        ref.watch(screenplayScenesProvider(path, episode.id)).value ??
+        ref.watch(screenplayScenesProvider(work, episode.id)).value ??
         const <ScreenplaySceneSummary>[];
     final clips =
         ref.watch(storyboardShotsProvider(path, episode.id)).value ??

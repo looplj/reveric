@@ -3,41 +3,62 @@
 //   lib/shared/models/screenplay_document.dart
 //   lib/shared/widgets/screenplay/editing_controller.dart
 //   lib/shared/services/document_save_coordinator.dart
-//   lib/shared/services/screenplay_edit_orchestrator.dart
+//   lib/shared/providers/screenplay_scene_providers.dart
 
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
-import '../../database/novel_content_database.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
+import '../../models/work_ref.dart';
 import '../../models/screenplay_document.dart';
 import '../../models/screenplay_editing.dart';
 import '../../models/screenplay_element.dart';
 import '../../services/document_save_coordinator.dart';
 import '../../services/screenplay_edit_orchestrator.dart';
-import '../../services/screenplay_service.dart';
-import '../../services/working_overlay.dart';
+import '../../providers/screenplay_scene_providers.dart';
 import 'editing_controller.dart';
 
 class ScreenplayDocumentSession {
+  factory ScreenplayDocumentSession.forEpisode(
+    ProviderContainer container,
+    EpisodeRef episode,
+    ScreenplayDocument initial,
+  ) => ScreenplayDocumentSession(
+    initial,
+    episode: episode,
+    save: (baseline, target) async {
+      final commands = await container.read(
+        screenplaySceneCommandsProvider(episode.work).future,
+      );
+      return commands.saveDocument(episode, baseline: baseline, target: target);
+    },
+    read: () async {
+      final queries = await container.read(
+        screenplaySceneQueriesProvider(episode.work).future,
+      );
+      return queries.readDocument(episode);
+    },
+  );
+
   ScreenplayDocumentSession(
     ScreenplayDocument initial, {
-    required NovelContentDatabase database,
-    required ScreenplayService service,
-    required WorkingOverlayService overlay,
-  }) : _service = service,
-       baseline = initial,
+    required this.episode,
+    required Future<ScreenplayDocumentSaveResult> Function(
+      ScreenplayDocument baseline,
+      ScreenplayDocument target,
+    )
+    save,
+    required this._read,
+  }) : baseline = initial,
        controller = ScreenplayEditingController.forDocument(
          initial,
          ScreenplayElementKeys(),
        ) {
+    if (initial.episodeId != episode.episodeId) {
+      throw StateError('screenplay.episode_mismatch');
+    }
     queue = DocumentSaveCoordinator<ScreenplayDocument>(
       save: (target) async {
-        final result = await ScreenplayEditOrchestrator().save(
-          database: database,
-          service: service,
-          overlay: overlay,
-          baseline: baseline,
-          target: target,
-        );
+        final result = await save(baseline, target);
         baseline = result.document;
         if (!_disposed) {
           controller.acknowledgeDocumentIds(result.sceneIds, result.elementIds);
@@ -73,7 +94,8 @@ class ScreenplayDocumentSession {
     controller.addListener(_refreshNodes);
     _refreshNodes();
   }
-  final ScreenplayService _service;
+  final EpisodeRef episode;
+  final Future<ScreenplayDocument> Function() _read;
   ScreenplayDocument baseline;
   final ScreenplayEditingController controller;
   late final DocumentSaveCoordinator<ScreenplayDocument> queue;
@@ -143,6 +165,8 @@ class ScreenplayDocumentSession {
 
   void acceptExternal(ScreenplayDocument incoming) {
     if (_disposed ||
+        incoming.episodeId != episode.episodeId ||
+        incoming.screenplayId != baseline.screenplayId ||
         queue.isDirty ||
         queue.isSaving ||
         controller.isComposing) {
@@ -193,7 +217,11 @@ class ScreenplayDocumentSession {
       return;
     }
     final revision = controller.revision;
-    final current = await _service.readDocument(baseline.episodeId);
+    final current = await _read();
+    if (current.episodeId != episode.episodeId ||
+        current.screenplayId != baseline.screenplayId) {
+      throw StateError('screenplay.episode_mismatch');
+    }
     if (_disposed || queue.isSaving || revision != controller.revision) {
       return;
     }

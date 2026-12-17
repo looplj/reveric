@@ -50,9 +50,8 @@ WorkResumePoint watchWorkResumePoint(
   if (!work.hasContentDatabase || work.contentKind == contentKindCanvas) {
     return const WorkResumePoint();
   }
-  final path = work.contentDatabasePath!;
   return work.contentKind == contentKindScreenplay
-      ? _screenplayResumePoint(context, ref, work, path)
+      ? _screenplayResumePoint(context, ref, work)
       : _novelResumePoint(context, ref, localWorkRef(work.id));
 }
 
@@ -83,7 +82,6 @@ WorkResumePoint _screenplayResumePoint(
   BuildContext context,
   WidgetRef ref,
   Novel work,
-  String path,
 ) {
   final root = ref
       .watch(screenplayRootProvider(localWorkRef(work.id)))
@@ -122,7 +120,12 @@ WorkResumePoint _screenplayResumePoint(
   final season = seasons.where((s) => s.id == episode.seasonId).firstOrNull;
   final previews =
       ref
-          .watch(screenplayEpisodeScriptPreviewProvider(path, episode.id))
+          .watch(
+            screenplayEpisodeScriptPreviewProvider(
+              localWorkRef(work.id),
+              episode.id,
+            ),
+          )
           .asData
           ?.value ??
       const <EpisodeScriptScenePreview>[];

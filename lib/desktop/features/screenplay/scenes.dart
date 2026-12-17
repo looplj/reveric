@@ -55,32 +55,39 @@ class ScreenplayScenesRegion extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
+    final work = localWorkRef(novel.id);
     final view = useState(_SceneView.list);
-    final workspaceProvider = screenplayWorkspaceStateControllerProvider(
-      localWorkRef(novel.id),
-    );
+    final workspaceProvider = screenplayWorkspaceStateControllerProvider(work);
     final workspace = ref.watch(workspaceProvider);
     final episodeId = workspace.episodeId;
     final scenes = episodeId == null
         ? const <ScreenplaySceneSummary>[]
-        : ref.watch(screenplayScenesProvider(path, episodeId)).value ??
+        : ref.watch(screenplayScenesProvider(work, episodeId)).value ??
               const <ScreenplaySceneSummary>[];
 
     Future<void> addScene() async {
-      final work = localWorkRef(novel.id);
       final queries = await ref.read(screenplayQueriesProvider(work).future);
       final screenplayId = (await queries.getRoot(work))?.id;
       if (!context.mounted) {
         return;
       }
-      if (screenplayId == null || episodeId == null) return;
-      final sceneId = await ref
-          .read(screenplayServiceProvider(path, novelId: novel.id))
-          .createScene(screenplayId: screenplayId, episodeId: episodeId);
+      if (screenplayId == null || episodeId == null) {
+        return;
+      }
+      final commands = await ref.read(
+        screenplaySceneCommandsProvider(work).future,
+      );
+      final sceneId = await commands.createScene((
+        work: work,
+        episodeId: episodeId,
+      ), screenplayId: screenplayId);
+      if (!context.mounted ||
+          ref.read(workspaceProvider).episodeId != episodeId) {
+        return;
+      }
       ref
           .read(workspaceProvider.notifier)
-          .update(workspace.copyWith(sceneId: sceneId));
+          .update(ref.read(workspaceProvider).copyWith(sceneId: sceneId));
     }
 
     // 选中场次写进剧本工作区状态，再请宿主页把 Main 切到剧本。
@@ -187,11 +194,23 @@ class _SceneBoard extends ConsumerWidget {
     final path = novel.contentDatabasePath!;
     final previews =
         ref
-            .watch(screenplayEpisodeScriptPreviewProvider(path, episodeId))
+            .watch(
+              screenplayEpisodeScriptPreviewProvider(
+                localWorkRef(novel.id),
+                episodeId,
+              ),
+            )
             .value ??
         const <EpisodeScriptScenePreview>[];
     final matrix =
-        ref.watch(screenplayAppearanceMatrixProvider(path, episodeId)).value ??
+        ref
+            .watch(
+              screenplayAppearanceMatrixProvider(
+                localWorkRef(novel.id),
+                episodeId,
+              ),
+            )
+            .value ??
         const <ScreenplayAppearanceMatrixRow>[];
     final castCounts = {
       for (final row in matrix) row.sceneId: row.characterIds.length,

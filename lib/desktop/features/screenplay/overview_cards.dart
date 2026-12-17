@@ -43,7 +43,6 @@ import 'support.dart';
 void _openScript(
   WidgetRef ref, {
   required String novelId,
-  required String path,
   required String episodeId,
   String? sceneId,
 }) {
@@ -79,12 +78,10 @@ class ScreenplayContinueCard extends ConsumerWidget {
   const ScreenplayContinueCard({
     super.key,
     required this.novelId,
-    required this.path,
     required this.episode,
   });
 
   final String novelId;
-  final String path;
   final ScreenplayEpisodeRow episode;
 
   @override
@@ -98,7 +95,12 @@ class ScreenplayContinueCard extends ConsumerWidget {
         .sceneId;
     final previews =
         ref
-            .watch(screenplayEpisodeScriptPreviewProvider(path, episode.id))
+            .watch(
+              screenplayEpisodeScriptPreviewProvider(
+                localWorkRef(novelId),
+                episode.id,
+              ),
+            )
             .value ??
         const <EpisodeScriptScenePreview>[];
     final (:preview, :quote) = screenplayContinuePoint(
@@ -186,7 +188,6 @@ class ScreenplayContinueCard extends ConsumerWidget {
                 onPressed: () => _openScript(
                   ref,
                   novelId: novelId,
-                  path: path,
                   episodeId: episode.id,
                   sceneId: scene?.id,
                 ),
@@ -394,7 +395,9 @@ class _EpisodeBoardRow extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final scenes =
-        ref.watch(screenplayScenesProvider(path, episode.id)).value ??
+        ref
+            .watch(screenplayScenesProvider(localWorkRef(novelId), episode.id))
+            .value ??
         const <ScreenplaySceneSummary>[];
     final clips =
         ref.watch(storyboardShotsProvider(path, episode.id)).value ??
@@ -413,12 +416,7 @@ class _EpisodeBoardRow extends ConsumerWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(RevericRadius.medium),
         hoverColor: colors.hover,
-        onTap: () => _openScript(
-          ref,
-          novelId: novelId,
-          path: path,
-          episodeId: episode.id,
-        ),
+        onTap: () => _openScript(ref, novelId: novelId, episodeId: episode.id),
         child: _EpisodeRowLayout(
           number: Text(
             screenplayEpisodeNumberLabel(context, episode),

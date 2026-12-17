@@ -17,7 +17,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/screenplay_document.dart';
-import '../../providers/novel_providers.dart';
+import '../../models/work_ref.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../theme/theme.dart';
 import 'document_session.dart';
@@ -73,20 +73,26 @@ class ScreenplaySceneProperties extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final service = ref.watch(
-      screenplayServiceProvider(databasePath, novelId: novelId),
-    );
-    final future = useMemoized(
-      () => session == null
-          ? service.readDocument(episodeId, sceneIds: {sceneId})
-          : Future.value(session!.controller.screenplay!),
-      [databasePath, novelId, sceneId, episodeId, session],
-    );
-    final snapshot = useFuture(future);
-    if (!snapshot.hasData) {
+    final episode = (work: localWorkRef(novelId), episodeId: episodeId);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final future = useMemoized(() async {
+      if (session != null) {
+        if (session!.episode != episode) {
+          throw StateError('screenplay.episode_mismatch');
+        }
+        return session!.controller.screenplay!;
+      }
+      final queries = await container.read(
+        screenplaySceneQueriesProvider(episode.work).future,
+      );
+      return queries.readDocument(episode, sceneIds: {sceneId});
+    }, [container, episode, sceneId, session]);
+    final snapshot = useFuture(future, preserveState: false);
+    final document = snapshot.data;
+    if (document == null || !document.scenes.containsKey(sceneId)) {
       return Padding(
         padding: const EdgeInsets.all(RevericSpacing.x2l),
-        child: snapshot.hasError
+        child: snapshot.hasError || document != null
             ? Text(context.t(LocaleKeys.screenplaySaveFailed))
             : const SizedBox(
                 height: 80,
@@ -95,10 +101,11 @@ class ScreenplaySceneProperties extends HookConsumerWidget {
       );
     }
     return _LoadedProperties(
-      novelId: novelId,
+      key: ValueKey((episode, sceneId)),
+      episode: episode,
       databasePath: databasePath,
       sceneId: sceneId,
-      document: snapshot.data!,
+      document: document,
       session: session,
     );
   }
@@ -107,36 +114,26 @@ class ScreenplaySceneProperties extends HookConsumerWidget {
 class _LoadedProperties extends HookConsumerWidget {
   const _LoadedProperties({
     required this.databasePath,
-    required this.novelId,
+    super.key,
+    required this.episode,
     required this.sceneId,
     required this.document,
     this.session,
   });
   final String databasePath;
-  final String novelId;
+  final EpisodeRef episode;
   final String sceneId;
   final ScreenplayDocument document;
   final ScreenplayDocumentSession? session;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final database = ref.watch(novelContentDatabaseProvider(databasePath));
-    final service = ref.watch(
-      screenplayServiceProvider(databasePath, novelId: novelId),
-    );
-    final overlay = ref.watch(
-      workOverlayServiceProvider((path: databasePath, novelId: novelId)),
-    );
+    final container = ProviderScope.containerOf(context, listen: false);
     final editing = useMemoized(
       () =>
           session ??
-          ScreenplayDocumentSession(
-            document,
-            database: database,
-            service: service,
-            overlay: overlay,
-          ),
-      [session, sceneId],
+          ScreenplayDocumentSession.forEpisode(container, episode, document),
+      [session, container, episode, sceneId],
     );
     useEffect(() => session == null ? editing.dispose : null, [
       editing,

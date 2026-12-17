@@ -27,6 +27,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/reveric_context_menu.dart';
+import '../../../shared/providers/screenplay_providers.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/localization/app_localization.dart';
@@ -342,12 +344,9 @@ class _SelectedMapStudio extends HookConsumerWidget {
       toastText.value = message;
       if (state.errorMessage != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (ref.exists(mapStudioControllerProvider(databasePath, map.id))) {
-            ref
-                .read(
-                  mapStudioControllerProvider(databasePath, map.id).notifier,
-                )
-                .clearError();
+          final provider = mapStudioControllerProvider(databasePath, map.id);
+          if (context.mounted && ref.read(provider.exists)) {
+            ref.read(provider.notifier).clearError();
           }
         });
       }
@@ -391,6 +390,7 @@ class _SelectedMapStudio extends HookConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _MapRail(
+              work: localWorkRef(novelId),
               databasePath: databasePath,
               worlds: worlds,
               locations: locations,
@@ -553,6 +553,7 @@ class _PendingMapStudio extends HookConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _MapRail(
+          work: localWorkRef(novelId),
           databasePath: databasePath,
           worlds: worlds,
           locations: locations,
@@ -643,6 +644,7 @@ Future<Uint8List?> _loadBytes(MapImageStore store, String? relativePath) {
 /// 子地点的地图不进上方列表，在地点树里以地图图标进入。
 class _MapRail extends ConsumerWidget {
   const _MapRail({
+    required this.work,
     required this.databasePath,
     required this.worlds,
     required this.locations,
@@ -653,6 +655,7 @@ class _MapRail extends ConsumerWidget {
     required this.onLocationSelected,
   });
 
+  final WorkRef work;
   final String databasePath;
   final List<Location> worlds;
   final List<Location> locations;
@@ -750,7 +753,12 @@ class _MapRail extends ConsumerWidget {
       blockedReason: screenplayInUseBlockedReason(
         context,
         introKey: LocaleKeys.screenplayLocationInUse,
-        references: service.getScreenplaySceneReferences(location.id),
+        references: ref
+            .read(screenplaySceneQueriesProvider(work).future)
+            .then(
+              (queries) =>
+                  queries.getLocationSceneReferences(work, location.id),
+            ),
       ),
     );
     if (!confirmed) {

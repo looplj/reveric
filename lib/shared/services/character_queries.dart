@@ -1,11 +1,10 @@
-// 职责: 查询特定作品的人物列表、档案和阻止删除的剧本引用。
+// 职责: 查询特定作品的人物列表与档案。
 // 关联文件:
 //   lib/shared/models/work_ref.dart
 //   lib/shared/providers/character_providers.dart
 //   lib/shared/services/character_commands.dart
 
 import '../database/novel_content_database.dart';
-import '../models/screenplay.dart';
 import '../models/work_ref.dart';
 import 'novel_content.dart';
 
@@ -13,7 +12,6 @@ abstract interface class CharacterQueries {
   Stream<List<CharacterProfile>> watchProfiles();
   Future<List<CharacterProfile>> getProfiles();
   Future<CharacterProfile?> getProfile(String characterId);
-  Future<List<ScreenplaySceneReference>> screenplayScenes(String characterId);
 }
 
 final class LocalCharacterQueries implements CharacterQueries {
@@ -36,8 +34,4 @@ final class LocalCharacterQueries implements CharacterQueries {
   @override
   Future<CharacterProfile?> getProfile(String characterId) =>
       _content.database.characterProfileDao.getById(characterId);
-
-  @override
-  Future<List<ScreenplaySceneReference>> screenplayScenes(String characterId) =>
-      _content.database.screenplayDao.getCharacterSceneReferences(characterId);
 }

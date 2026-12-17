@@ -40,7 +40,9 @@ class ProductionStatusItems extends ConsumerWidget {
         ref.watch(storyboardShotsProvider(path, episodeId)).value ??
         const <ProductionClipRow>[];
     final scenes =
-        ref.watch(screenplayScenesProvider(path, episodeId)).value ??
+        ref
+            .watch(screenplayScenesProvider(localWorkRef(novel.id), episodeId))
+            .value ??
         const <ScreenplaySceneSummary>[];
     final planned = clips.fold<int>(0, (sum, c) => sum + (c.durationMs ?? 0));
     return Wrap(

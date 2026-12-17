@@ -876,7 +876,10 @@ void main() {
         id: location,
         photos: [SubjectPhoto(assetId: 'set')],
       );
-      await screenplay.updateScene(sceneId: scene, locationId: Value(location));
+      await screenplay.updateScene(
+        sceneId: scene,
+        locationId: Optional.present(location),
+      );
       await screenplay.replaceCast(sceneId: scene, characterIds: [character]);
       final second = await screenplay.createScene(
         screenplayId: rootId,
@@ -989,7 +992,10 @@ void main() {
         sceneId: scene,
         characterIds: [character, removed],
       );
-      await screenplay.updateScene(sceneId: scene, locationId: Value(location));
+      await screenplay.updateScene(
+        sceneId: scene,
+        locationId: Optional.present(location),
+      );
       final canvas = await service.ensureCanvas(episode);
       final before = await service.shots.episodeClips(episode);
       final person = before.singleWhere(

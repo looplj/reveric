@@ -17,6 +17,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xml/xml.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/database/novel_content_daos/canvas_dao.dart';
 import 'package:reveric/shared/models/canvas_export.dart';
@@ -925,7 +926,10 @@ void main() {
         title: 'Anchor',
       );
       await writer.moveSceneToEpisodeEnd(scene, target.episodeId);
-      await writer.updateScene(sceneId: scene, title: 'Moved scene');
+      await writer.updateScene(
+        sceneId: scene,
+        title: const Optional.present('Moved scene'),
+      );
       final result = await snapshot(kind: 'screenplay');
       final sceneResource = result.resources.singleWhere(
         (r) => r['id'] == scene,
@@ -1281,10 +1285,10 @@ Future<String> _seedAll(
   );
   await screenplay.updateScene(
     sceneId: scene,
-    locationId: const Value('location'),
-    interiorExterior: const Value('interior'),
-    timeLabel: '夜',
-    synopsis: '场次梗概',
+    locationId: const Optional.present('location'),
+    interiorExterior: const Optional.present('interior'),
+    timeLabel: const Optional.present('夜'),
+    synopsis: const Optional.present('场次梗概'),
   );
   final heading = (await db.screenplayDao.getScene(scene))!.heading;
   for (final (index, type) in [

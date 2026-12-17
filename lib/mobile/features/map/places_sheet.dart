@@ -22,6 +22,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../shared/providers/screenplay_providers.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -102,6 +104,7 @@ class _PlacesSheet extends HookConsumerWidget {
         nav.world;
 
     Future<void> deleteLocation(Location location) async {
+      final work = localWorkRef(novelId);
       final service = ref.read(locationsServiceProvider(databasePath));
       final confirmed = await showMobileDeleteConfirm(
         context,
@@ -109,7 +112,12 @@ class _PlacesSheet extends HookConsumerWidget {
         blockedReason: screenplayInUseBlockedReason(
           context,
           introKey: LocaleKeys.screenplayLocationInUse,
-          references: service.getScreenplaySceneReferences(location.id),
+          references: ref
+              .read(screenplaySceneQueriesProvider(work).future)
+              .then(
+                (queries) =>
+                    queries.getLocationSceneReferences(work, location.id),
+              ),
         ),
       );
       if (!confirmed) {

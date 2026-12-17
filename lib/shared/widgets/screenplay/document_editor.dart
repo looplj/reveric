@@ -80,14 +80,8 @@ class ScreenplayDocumentEditor extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final service = ref.watch(
-      screenplayServiceProvider(novel.contentDatabasePath!, novelId: novel.id),
-    );
-    final stream = useMemoized(() => service.watchDocument(scope.episodeId), [
-      service,
-      scope.episodeId,
-    ]);
-    final incoming = useStream(stream, preserveState: false);
+    final episode = (work: localWorkRef(novel.id), episodeId: scope.episodeId);
+    final incoming = ref.watch(screenplayDocumentProvider(episode));
     useEffect(() {
       if (incoming.hasError) {
         _log.error(
@@ -97,17 +91,10 @@ class ScreenplayDocumentEditor extends HookConsumerWidget {
         );
       }
       return null;
-    }, [stream, incoming.error, incoming.stackTrace]);
-    final lastStream = useRef(stream);
-    final cached = useRef<ScreenplayDocument?>(null);
-    if (lastStream.value != stream) {
-      lastStream.value = stream;
-      cached.value = null;
-    }
-    cached.value = incoming.data ?? cached.value;
-    final value = cached.value;
+    }, [episode, incoming.error, incoming.stackTrace]);
+    final value = incoming.value;
     final mountReady = useMemoized(() => ValueNotifier(false), [
-      stream,
+      episode,
       scope.sceneId,
     ]);
     useEffect(() => mountReady.dispose, [mountReady]);
@@ -140,7 +127,7 @@ class ScreenplayDocumentEditor extends HookConsumerWidget {
       );
     }
     return _DocumentEditorBody(
-      key: ValueKey('${scope.episodeId}/${scope.sceneId}'),
+      key: ValueKey((episode, scope.sceneId)),
       host: this,
       incoming: value,
       registerFlush: registerFlush,
@@ -161,13 +148,11 @@ class _DocumentEditorBody extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final path = host.novel.contentDatabasePath!;
-    final service = ref.watch(
-      screenplayServiceProvider(path, novelId: host.novel.id),
+    final episode = (
+      work: localWorkRef(host.novel.id),
+      episodeId: host.scope.episodeId,
     );
-    final database = ref.watch(novelContentDatabaseProvider(path));
-    final overlay = ref.watch(
-      workOverlayServiceProvider((path: path, novelId: host.novel.id)),
-    );
+    final container = ProviderScope.containerOf(context, listen: false);
     final session = useMemoized(() {
       final id = host.scope.sceneId;
       final initial = id == null
@@ -195,19 +180,23 @@ class _DocumentEditorBody extends HookConsumerWidget {
                 incoming.evidence.entries.where((e) => e.value == id),
               ),
             );
-      return ScreenplayDocumentSession(
-        initial,
-        database: database,
-        service: service,
-        overlay: overlay,
-      );
-    }, [incoming.episodeId, host.scope.sceneId]);
+      return ScreenplayDocumentSession.forEpisode(container, episode, initial);
+    }, [container, episode, host.scope.sceneId]);
     session.episodeSceneOrder = incoming.sceneOrder;
     useEffect(() => session.dispose, [session]);
     final register = useRef(registerFlush)..value = registerFlush;
     useEffect(() {
-      register.value(session.flush);
-      return () => register.value(null);
+      var active = true;
+      // 离开的编辑器在本帧末注销。待旧回调清理后再注册当前集的保存入口。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (active) {
+          register.value(session.flush);
+        }
+      });
+      return () {
+        active = false;
+        register.value(null);
+      };
     }, [session]);
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -293,11 +282,21 @@ class _DocumentEditorBody extends HookConsumerWidget {
     Future<bool> validate(ScreenplayDocument after) async {
       try {
         // 确认期间的外部变更使计划作废，不能用旧影响清单继续提交。
-        await database.transaction(
-          () => service.validateDocumentBaseline(session.baseline, after),
+        final commands = await container.read(
+          screenplaySceneCommandsProvider(episode.work).future,
+        );
+        await commands.validateDocument(
+          episode,
+          baseline: session.baseline,
+          target: after,
         );
         return true;
-      } catch (_) {
+      } catch (error, stackTrace) {
+        _log.error(
+          'Failed to validate screenplay edit',
+          error: error,
+          stackTrace: stackTrace,
+        );
         if (context.mounted) {
           actions.showError(context, LocaleKeys.screenplayStaleEdit);
         }

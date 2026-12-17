@@ -1,8 +1,8 @@
 // 职责: 按公共资源目标与已校验操作执行剧本、季、集、场次和元素读写。
 // 关联文件:
 //   lib/shared/services/ai/tools.dart
-//   lib/shared/services/screenplay_create_orchestrator.dart
-//   lib/shared/services/screenplay_service.dart
+//   lib/shared/services/screenplay_scene_commands.dart
+//   lib/shared/services/screenplay_commands.dart
 //   lib/shared/services/working_overlay.dart
 //   lib/shared/models/screenplay_element.dart
 // 遵循的 Rules:
@@ -17,10 +17,16 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   EpisodeRef _episodeRef(String id) => (work: _work, episodeId: id);
   ScreenplayQueries get _screenplayQueries =>
       LocalScreenplayQueries(_contentService.forNovel(_work.workId));
-  ScreenplayService get _screenplayService =>
-      _contentService.forNovel(_work.workId).screenplayService;
-  ScreenplayCommands get _screenplayCommands =>
-      LocalScreenplayCommands(_screenplayService);
+  ScreenplayCommands get _screenplayCommands => LocalScreenplayCommands(
+    _contentService.forNovel(_work.workId).screenplayService,
+  );
+  SceneRef _sceneRef(String id) => (work: _work, sceneId: id);
+  ScreenplaySceneQueries get _sceneQueries =>
+      LocalScreenplaySceneQueries(_contentService.forNovel(_work.workId));
+  ScreenplaySceneCommands get _sceneCommands => LocalScreenplaySceneCommands(
+    _contentService.forNovel(_work.workId),
+    workingOverlayService,
+  );
 
   @override
   String get _targetContentKind =>
@@ -260,7 +266,6 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     _ResourceOperation operation,
     String screenplayId,
   ) async {
-    final dao = _contentService.database.screenplayDao;
     if (parsed._resource!.schema.segment == 'scenes' &&
         operation.target == _ResourceTargetKind.listing) {
       final scope = await _resolveReadEpisodes(screenplayId, parsed);
@@ -272,7 +277,9 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
           ?.toLowerCase();
       final entries = <Map<String, dynamic>>[];
       for (final episodeId in scope.ids) {
-        final rows = await dao.watchScenes(episodeId).first;
+        final rows = await _sceneQueries
+            .watchScenes(_episodeRef(episodeId))
+            .first;
         for (final row in rows) {
           if (stage != null && row.stage != stage) {
             continue;
@@ -295,13 +302,15 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     }
     final resource = parsed._resource;
     final sceneId = resource.ids['scene_id']!;
-    final scene = await dao.getScene(sceneId);
+    final scene = await _sceneQueries.getScene(_sceneRef(sceneId));
     if (scene == null) {
       return _notFound(parsed, 'scene');
     }
     if (resource.schema.segment == 'scenes') {
       if (operation.target == _ResourceTargetKind.resource) {
-        final siblings = await dao.watchScenes(scene.episodeId).first;
+        final siblings = await _sceneQueries
+            .watchScenes(_episodeRef(scene.episodeId))
+            .first;
         final summary = siblings.firstWhere((item) => item.id == scene.id);
         return {
           ..._sceneSummaryJson(summary),
@@ -374,8 +383,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       if (resource.schema.segment == 'elements') {
         // 定位、保存和身份回读必须在同一事务，防止提交后被其他编辑重排。
         return await _withWorkingChangeTransaction(() async {
-          final scene = await _contentService.database.screenplayDao.getScene(
-            resource.ids['scene_id']!,
+          final scene = await _sceneQueries.getScene(
+            _sceneRef(resource.ids['scene_id']!),
           );
           if (scene == null) {
             return _notFound(parsed, 'scene');
@@ -478,9 +487,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     String episodeId;
     if (before != null || after != null) {
       final anchorId = before ?? after!;
-      final anchor = await _contentService.database.screenplayDao.getScene(
-        anchorId,
-      );
+      final anchor = await _sceneQueries.getScene(_sceneRef(anchorId));
       if (anchor == null) {
         throw const ScreenplayServiceException(
           'invalid_scene_ref',
@@ -515,11 +522,9 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     WorkingChange? createdChange;
     late final String id;
     try {
-      id = await ScreenplayCreateOrchestrator().createScene(
-        database: _contentService.database,
-        service: _screenplayService,
+      id = await _sceneCommands.createSceneWithHistory(
+        _episodeRef(episodeId),
         screenplayId: screenplayId,
-        episodeId: episodeId,
         locationId: locationId,
         interiorExterior: interiorExterior,
         stage: stage,
@@ -539,9 +544,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
         beforeSceneId: before,
         afterSceneId: after,
         stageCreateChange: (id) async {
-          final scene = await _contentService.database.screenplayDao.getScene(
-            id,
-          );
+          final scene = await _sceneQueries.getScene(_sceneRef(id));
           final elements = await _sceneElements(id);
           final preview = [
             if (scene != null) _sceneHeading(scene),
@@ -586,7 +589,6 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     final resource = parsed._resource!;
     try {
       return await _withWorkingChangeTransaction(() async {
-        final dao = _contentService.database.screenplayDao;
         Map<String, dynamic>? businessFields(Map<String, dynamic>? row) => row
           ?..remove('createdAt')
           ..remove('updatedAt');
@@ -605,14 +607,19 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
                 ))?.toJson(),
               );
             case 'elements':
-              if (await dao.getScene(resource.ids['scene_id']!) == null) {
+              if (await _sceneQueries.getScene(
+                    _sceneRef(resource.ids['scene_id']!),
+                  ) ==
+                  null) {
                 return null;
               }
               return serializeScreenplayElements(
                 await _sceneElements(resource.ids['scene_id']!),
               );
             case 'scenes':
-              final scene = await dao.getScene(resource.ids['scene_id']!);
+              final scene = await _sceneQueries.getScene(
+                _sceneRef(resource.ids['scene_id']!),
+              );
               if (scene == null) {
                 return null;
               }
@@ -621,8 +628,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
                 'heading': businessFields(scene.heading.toJson()),
                 if (fields.containsKey('cast'))
                   'cast': [
-                    for (final member in await dao.getSceneCharacters(
-                      resource.ids['scene_id']!,
+                    for (final member in await _sceneQueries.getSceneCharacters(
+                      _sceneRef(resource.ids['scene_id']!),
                     ))
                       member.characterId,
                   ],
@@ -796,9 +803,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       );
     }
     if (operation.field == 'synopsis') {
-      final scene = await _contentService.database.screenplayDao.getScene(
-        sceneId,
-      );
+      final scene = await _sceneQueries.getScene(_sceneRef(sceneId));
       if (scene == null) {
         return _notFound(parsed, 'scene');
       }
@@ -810,8 +815,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       );
     }
     if (operation.field == 'cast') {
-      await _screenplayService.replaceCast(
-        sceneId: sceneId,
+      await _sceneCommands.replaceCast(
+        _sceneRef(sceneId),
         characterIds: (fields['cast'] as List).cast<String>(),
       );
       return {'ok': true, 'path': 'scenes/$sceneId/cast'};
@@ -819,30 +824,30 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     final before = _screenplayOptionalField(fields, 'before_scene_id');
     final after = _screenplayOptionalField(fields, 'after_scene_id');
     final episodeId = _screenplayOptionalField(fields, 'episode_id');
-    await _screenplayService.updateScene(
-      sceneId: sceneId,
+    await _sceneCommands.updateScene(
+      _sceneRef(sceneId),
       locationId: fields.containsKey('location_id')
-          ? Value(_screenplayOptionalField(fields, 'location_id'))
-          : const Value.absent(),
+          ? Optional.present(_screenplayOptionalField(fields, 'location_id'))
+          : const Optional.absent(),
       timeLabel: fields.containsKey('time')
-          ? fields['time'] as String? ?? ''
-          : null,
+          ? Optional.present(fields['time'] as String? ?? '')
+          : const Optional.absent(),
       stage: fields.containsKey('stage')
-          ? fields['stage'] as String? ?? ''
-          : null,
+          ? Optional.present(fields['stage'] as String? ?? '')
+          : const Optional.absent(),
     );
     if (before != null) {
-      await _screenplayService.moveSceneBefore(sceneId, before);
+      await _sceneCommands.moveSceneBefore(_sceneRef(sceneId), before);
     }
     if (after != null) {
-      await _screenplayService.moveSceneAfter(sceneId, after);
+      await _sceneCommands.moveSceneAfter(_sceneRef(sceneId), after);
     }
     if (episodeId != null) {
-      await _screenplayService.moveSceneToEpisodeEnd(sceneId, episodeId);
+      await _sceneCommands.moveSceneToEpisodeEnd(_sceneRef(sceneId), episodeId);
     }
     if (fields.containsKey('cast')) {
-      await _screenplayService.replaceCast(
-        sceneId: sceneId,
+      await _sceneCommands.replaceCast(
+        _sceneRef(sceneId),
         characterIds: (fields['cast'] as List).cast<String>(),
       );
     }
@@ -852,9 +857,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       }
     }
     if (fields.containsKey('synopsis')) {
-      final scene = await _contentService.database.screenplayDao.getScene(
-        sceneId,
-      );
+      final scene = await _sceneQueries.getScene(_sceneRef(sceneId));
       if (scene == null) {
         return _notFound(parsed, 'scene');
       }
@@ -905,8 +908,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
 
     try {
       if (resource.schema.segment == 'scenes' && operation.field == 'title') {
-        final scene = await _contentService.database.screenplayDao.getScene(
-          resource.ids['scene_id']!,
+        final scene = await _sceneQueries.getScene(
+          _sceneRef(resource.ids['scene_id']!),
         );
         if (scene == null) {
           return _notFound(parsed, 'scene');
@@ -924,8 +927,8 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
       }
       if (resource.schema.segment == 'scenes' &&
           operation.field == 'synopsis') {
-        final scene = await _contentService.database.screenplayDao.getScene(
-          resource.ids['scene_id']!,
+        final scene = await _sceneQueries.getScene(
+          _sceneRef(resource.ids['scene_id']!),
         );
         if (scene == null) {
           return _notFound(parsed, 'scene');
@@ -1031,7 +1034,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
           _episodeRef(resource.ids['episode_id']!),
         );
       } else if (resource.schema.segment == 'scenes') {
-        await _screenplayService.deleteScene(resource.ids['scene_id']!);
+        await _sceneCommands.deleteScene(_sceneRef(resource.ids['scene_id']!));
       } else if (resource.schema.segment == 'elements') {
         final current = await _sceneElements(resource.ids['scene_id']!);
         final index = current.indexWhere(
@@ -1103,19 +1106,14 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   ) async {
     final oldText = serializeScreenplayElements(current);
     final newText = serializeScreenplayElements(target);
-    final change = await workingOverlayService.stageTextChange(
-      resourcePath: 'scenes/$sceneId/elements',
-      resourceType: workingChangeResourceTypeScreenplayScenes,
-      resourceId: sceneId,
+    final change = await _sceneCommands.stageSceneChange(
+      _sceneRef(sceneId),
       field: 'elements',
-      oldText: oldText,
-      newText: newText,
-      source: workingChangeSourceAi,
-      sourceSessionId: _resolvedScreenplaySessionId(),
-      sourceTurnId: _currentToolExecutionContext?.sourceTurnId,
+      expectedText: oldText,
+      text: newText,
+      sessionId: _resolvedScreenplaySessionId(),
+      turnId: _currentToolExecutionContext?.sourceTurnId,
       toolName: _currentStagingToolName ?? 'Write',
-      summary: 'Update screenplay scene elements',
-      expectedCurrentText: oldText,
     );
     _reportWorkingChange(change);
     final saved = await _sceneElements(sceneId);
@@ -1143,9 +1141,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     String field,
     Object? value,
   ) async {
-    final scene = await _contentService.database.screenplayDao.getScene(
-      sceneId,
-    );
+    final scene = await _sceneQueries.getScene(_sceneRef(sceneId));
     if (scene == null) {
       return _notFound(parsed, 'scene');
     }
@@ -1153,19 +1149,14 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     final target = value;
     final oldText = field == 'title' ? current as String : jsonEncode(current);
     final newText = field == 'title' ? target as String : jsonEncode(target);
-    final change = await workingOverlayService.stageTextChange(
-      resourcePath: 'scenes/$sceneId/$field',
-      resourceType: workingChangeResourceTypeScreenplayScenes,
-      resourceId: sceneId,
+    final change = await _sceneCommands.stageSceneChange(
+      _sceneRef(sceneId),
       field: field,
-      oldText: oldText,
-      newText: newText,
-      source: workingChangeSourceAi,
-      sourceSessionId: _resolvedScreenplaySessionId(),
-      sourceTurnId: _currentToolExecutionContext?.sourceTurnId,
+      expectedText: oldText,
+      text: newText,
+      sessionId: _resolvedScreenplaySessionId(),
+      turnId: _currentToolExecutionContext?.sourceTurnId,
       toolName: _currentStagingToolName ?? 'Write',
-      summary: 'Update screenplay scene $field',
-      expectedCurrentText: oldText,
     );
     _reportWorkingChange(change);
     return {
@@ -1182,19 +1173,14 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
     String current,
     String target,
   ) async {
-    final change = await workingOverlayService.stageTextChange(
-      resourcePath: 'scenes/$sceneId/synopsis',
-      resourceType: workingChangeResourceTypeScreenplayScenes,
-      resourceId: sceneId,
+    final change = await _sceneCommands.stageSceneChange(
+      _sceneRef(sceneId),
       field: 'synopsis',
-      oldText: current,
-      newText: target,
-      source: workingChangeSourceAi,
-      sourceSessionId: _resolvedScreenplaySessionId(),
-      sourceTurnId: _currentToolExecutionContext?.sourceTurnId,
+      expectedText: current,
+      text: target,
+      sessionId: _resolvedScreenplaySessionId(),
+      turnId: _currentToolExecutionContext?.sourceTurnId,
       toolName: _currentStagingToolName ?? 'Write',
-      summary: 'Update screenplay scene synopsis',
-      expectedCurrentText: current,
     );
     _reportWorkingChange(change);
     return {
@@ -1366,9 +1352,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
   }
 
   Future<List<ScreenplayElement>> _sceneElements(String sceneId) async {
-    final rows = await _contentService.database.screenplayDao.getElementRows(
-      sceneId,
-    );
+    final rows = await _sceneQueries.getElementRows(_sceneRef(sceneId));
     return [
       for (final row in rows)
         ScreenplayElement(
@@ -1388,8 +1372,7 @@ mixin _AiToolManagerScreenplayMixin on _AiToolManagerBase {
 
   Future<List<Map<String, dynamic>>> _castEntries(String sceneId) async {
     final names = await _characterNames();
-    final rows = await _contentService.database.screenplayDao
-        .getSceneCharacters(sceneId);
+    final rows = await _sceneQueries.getSceneCharacters(_sceneRef(sceneId));
     return [
       for (final row in rows)
         {

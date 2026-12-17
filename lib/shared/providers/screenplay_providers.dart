@@ -14,30 +14,15 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../database/novel_content_database.dart';
 import '../models/screenplay.dart';
 import '../models/work_ref.dart';
-import '../models/screenplay_element.dart';
 import '../services/screenplay_commands.dart';
 import '../services/screenplay_queries.dart';
 import '../services/screenplay_service.dart';
 import 'novel_providers.dart';
 
 export 'screenplay_outline_providers.dart';
+export 'screenplay_scene_providers.dart';
 
 part 'screenplay_providers.g.dart';
-
-@riverpod
-ScreenplayService screenplayService(
-  Ref ref,
-  String databasePath, {
-  String? novelId,
-}) {
-  return ScreenplayService(
-    ref.watch(novelContentDatabaseProvider(databasePath)),
-    novelWriteService: novelId == null
-        ? null
-        : ref.watch(novelWriteServiceProvider),
-    novelId: novelId,
-  );
-}
 
 final resolvedScreenplayServiceProvider = FutureProvider.autoDispose
     .family<ScreenplayService, WorkRef>((ref, work) async {
@@ -141,53 +126,6 @@ Stream<ScreenplayEpisodeRow?> screenplayEpisode(
 }
 
 @riverpod
-Stream<List<ScreenplaySceneSummary>> screenplayScenes(
-  Ref ref,
-  String databasePath,
-  String episodeId,
-) {
-  return ref
-      .watch(novelContentDatabaseProvider(databasePath))
-      .screenplayDao
-      .watchScenes(episodeId);
-}
-
-/// 整剧场次，按 episodeId 分组，一条流替代逐集订阅。
-@riverpod
-Stream<Map<String, List<ScreenplaySceneSummary>>> screenplayScenesOfScreenplay(
-  Ref ref,
-  WorkRef work,
-  String screenplayId,
-) async* {
-  final content = await ref.watch(resolvedWorkContentProvider(work).future);
-  yield* content.database.screenplayDao.watchScenesOfScreenplay(screenplayId);
-}
-
-@riverpod
-Stream<List<ScreenplayAppearanceMatrixRow>> screenplayAppearanceMatrix(
-  Ref ref,
-  String databasePath,
-  String episodeId,
-) {
-  return ref
-      .watch(novelContentDatabaseProvider(databasePath))
-      .screenplayDao
-      .watchAppearanceMatrix(episodeId);
-}
-
-@riverpod
-Stream<List<ScreenplayElement>> screenplaySceneElements(
-  Ref ref,
-  String databasePath,
-  String sceneId,
-) {
-  return ref
-      .watch(novelContentDatabaseProvider(databasePath))
-      .screenplayDao
-      .watchElements(sceneId);
-}
-
-@riverpod
 Stream<ScreenplayOverview> screenplayOverview(
   Ref ref,
   WorkRef work,
@@ -199,16 +137,4 @@ Stream<ScreenplayOverview> screenplayOverview(
     work: work,
     screenplayId: screenplayId,
   ), seasonId: seasonId);
-}
-
-@riverpod
-Stream<List<EpisodeScriptScenePreview>> screenplayEpisodeScriptPreview(
-  Ref ref,
-  String databasePath,
-  String episodeId,
-) {
-  return ref
-      .watch(novelContentDatabaseProvider(databasePath))
-      .screenplayDao
-      .watchEpisodeScriptPreview(episodeId);
 }

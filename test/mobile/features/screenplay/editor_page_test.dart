@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/mobile/features/production/workspace_page.dart';
 import 'package:reveric/mobile/features/screenplay/production_entry.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
@@ -425,7 +426,10 @@ void main() {
         .widget<MobileScreenplayAssistantBar>(footer)
         .session!;
     final savedAt = footerSession.lastSavedAt;
-    await service.updateScene(sceneId: sceneId, synopsis: 'Background refresh');
+    await service.updateScene(
+      sceneId: sceneId,
+      synopsis: const Optional.present('Background refresh'),
+    );
     await tester.pumpAndSettle();
     expect(tester.getRect(footer), footerRect);
     expect(

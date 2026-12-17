@@ -19,6 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/features/screenplay/episode_card.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -43,6 +45,7 @@ void main() {
     final episode = (await database.screenplayDao.getEpisodes(
       season.id,
     )).single;
+    final work = localWorkRef('novel_1');
     const path = 'memory:mobile_episode_card';
     addTearDown(database.close);
 
@@ -51,9 +54,14 @@ void main() {
         ProviderScope(
           overrides: [
             novelContentDatabaseProvider(path).overrideWithValue(database),
+            resolvedWorkContentProvider(work).overrideWith(
+              (ref) async =>
+                  NovelContentService(database, novelId: work.workId),
+            ),
           ],
           child: Scaffold(
             body: MobileScreenplayEpisodeCard(
+              work: work,
               path: path,
               episode: episode,
               onTap: () {},

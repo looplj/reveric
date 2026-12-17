@@ -23,6 +23,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
+import '../../shared/providers/screenplay_providers.dart';
 import '../../shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -94,8 +95,10 @@ class MobileCharactersPanel extends ConsumerWidget {
           context,
           introKey: LocaleKeys.screenplayCharacterInUse,
           references: ref
-              .read(characterQueriesProvider(work).future)
-              .then((queries) => queries.screenplayScenes(c.id)),
+              .read(screenplaySceneQueriesProvider(work).future)
+              .then(
+                (queries) => queries.getCharacterSceneReferences(work, c.id),
+              ),
         ),
       );
       if (!confirmed || !context.mounted) {

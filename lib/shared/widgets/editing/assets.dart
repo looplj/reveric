@@ -22,6 +22,7 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_more_menu_button.dart';
 import '../../components/reveric_segmented_control.dart';
+import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AssetMediaSummary;
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -64,7 +65,11 @@ class EditingAssets extends HookConsumerWidget {
         : ref.watch(storyboardShotsProvider(path, episodeId)).value ?? const [];
     final scenes = episodeId == null
         ? const <ScreenplaySceneSummary>[]
-        : ref.watch(screenplayScenesProvider(path, episodeId)).value ??
+        : ref
+                  .watch(
+                    screenplayScenesProvider(localWorkRef(novelId), episodeId),
+                  )
+                  .value ??
               const [];
     final canvasClips = useStream(
       useMemoized(

@@ -64,9 +64,20 @@ class ScreenplaySceneList extends ConsumerWidget {
           in ref.watch(locationsProvider(path)).value ?? const <Location>[])
         location.id: location.name,
     };
-    final service = ref.read(
-      screenplayServiceProvider(path, novelId: novel.id),
-    );
+    Future<void> move(int from, int to) async {
+      final work = localWorkRef(novel.id);
+      final target = (work: work, sceneId: entries[from].scene.id);
+      final anchor = entries[to].scene.id;
+      final commands = await ref.read(
+        screenplaySceneCommandsProvider(work).future,
+      );
+      if (from < to) {
+        await commands.moveSceneAfter(target, anchor);
+      } else {
+        await commands.moveSceneBefore(target, anchor);
+      }
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
         RevericSpacing.x5l,
@@ -90,20 +101,10 @@ class ScreenplaySceneList extends ConsumerWidget {
                   onOpenScript: () => onOpenScript(entries[index].scene.id),
                   onMoveUp: index == 0
                       ? null
-                      : () => unawaited(
-                          service.moveSceneBefore(
-                            entries[index].scene.id,
-                            entries[index - 1].scene.id,
-                          ),
-                        ),
+                      : () => unawaited(move(index, index - 1)),
                   onMoveDown: index + 1 == entries.length
                       ? null
-                      : () => unawaited(
-                          service.moveSceneAfter(
-                            entries[index].scene.id,
-                            entries[index + 1].scene.id,
-                          ),
-                        ),
+                      : () => unawaited(move(index, index + 1)),
                 ),
             ],
           ),

@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/canvas_scene_reference.dart';
 import 'package:reveric/shared/models/screenplay.dart';
@@ -146,8 +147,8 @@ void main() {
       await waitForInvalid({});
       await screenplay.updateScene(
         sceneId: sceneId,
-        title: 'After',
-        synopsis: 'Detailed synopsis',
+        title: const Optional.present('After'),
+        synopsis: const Optional.present('Detailed synopsis'),
       );
       var references = await waitForScenes(
         (items) => items[sceneId]?.scene.title == 'After',

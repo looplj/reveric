@@ -154,11 +154,13 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
         final queries = await container.read(
           screenplayQueriesProvider(work).future,
         );
-        final scene = await service.database.screenplayDao.getScene(id);
+        final scenes = await container.read(
+          screenplaySceneQueriesProvider(work).future,
+        );
+        final target = (work: work, sceneId: id);
+        final scene = await scenes.getScene(target);
         if (scene != null) {
-          final number = await service.database.screenplayDao.getSceneNumber(
-            scene,
-          );
+          final number = await scenes.getSceneNumber(target);
           final episode = await queries.getEpisode((
             work: work,
             episodeId: scene.episodeId,

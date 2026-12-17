@@ -37,12 +37,10 @@ class MobileScreenplayContinueCard extends ConsumerWidget {
   const MobileScreenplayContinueCard({
     super.key,
     required this.novelId,
-    required this.path,
     required this.episode,
   });
 
   final String novelId;
-  final String path;
   final ScreenplayEpisodeRow episode;
 
   @override
@@ -55,7 +53,12 @@ class MobileScreenplayContinueCard extends ConsumerWidget {
     final workspace = ref.watch(provider);
     final previews =
         ref
-            .watch(screenplayEpisodeScriptPreviewProvider(path, episode.id))
+            .watch(
+              screenplayEpisodeScriptPreviewProvider(
+                localWorkRef(novelId),
+                episode.id,
+              ),
+            )
             .value ??
         const <EpisodeScriptScenePreview>[];
     final (:preview, :quote) = screenplayContinuePoint(

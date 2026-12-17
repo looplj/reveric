@@ -66,8 +66,8 @@ void main() {
       await expectLater(
         service.updateScene(
           sceneId: id,
-          title: 'should not persist',
-          events: const Value([
+          title: const Optional.present('should not persist'),
+          events: const Optional.present([
             {'title': '缺摘要'},
           ]),
         ),
@@ -76,10 +76,10 @@ void main() {
       expect((await db.screenplayDao.getScene(id))!.title, '东门遇险');
       await service.updateScene(
         sceneId: id,
-        title: '',
-        emotion: const Value([]),
-        events: const Value([]),
-        interiorExterior: const Value(null),
+        title: const Optional.present(''),
+        emotion: const Optional.present([]),
+        events: const Optional.present([]),
+        interiorExterior: const Optional.present(null),
       );
       final cleared = (await db.screenplayDao.getScene(id))!;
       expect(cleared.title, '');

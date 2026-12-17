@@ -61,7 +61,12 @@ class ScreenplayAppearanceView extends ConsumerWidget {
     final matrix = episodeId == null
         ? const <ScreenplayAppearanceMatrixRow>[]
         : ref
-                  .watch(screenplayAppearanceMatrixProvider(path, episodeId))
+                  .watch(
+                    screenplayAppearanceMatrixProvider(
+                      localWorkRef(novel.id),
+                      episodeId,
+                    ),
+                  )
                   .value ??
               const <ScreenplayAppearanceMatrixRow>[];
     final appearingIds = matrix.expand((row) => row.characterIds).toSet();
@@ -276,7 +281,12 @@ class _AppearanceMatrixCard extends ConsumerWidget {
     final scenes = workspace.episodeId == null
         ? <ScreenplaySceneSummary>[]
         : ref
-                  .watch(screenplayScenesProvider(path, workspace.episodeId!))
+                  .watch(
+                    screenplayScenesProvider(
+                      localWorkRef(novel.id),
+                      workspace.episodeId!,
+                    ),
+                  )
                   .value ??
               [];
     final byId = {for (final scene in scenes) scene.id: scene};

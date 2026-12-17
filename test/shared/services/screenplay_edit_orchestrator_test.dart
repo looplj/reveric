@@ -9,6 +9,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/screenplay.dart';
@@ -102,7 +103,10 @@ void main() {
           );
         } else {
           id = await content.locationsService.createLocation(name: 'Place');
-          await service.updateScene(sceneId: a, locationId: Value(id));
+          await service.updateScene(
+            sceneId: a,
+            locationId: Optional.present(id),
+          );
         }
         final resourceType = kind == 'character' ? 'characters' : 'locations';
         final created = await overlay.stageCreateChange(
@@ -195,7 +199,10 @@ void main() {
         name: 'Child',
         parentId: loser,
       );
-      await service.updateScene(sceneId: a, locationId: Value(loser));
+      await service.updateScene(
+        sceneId: a,
+        locationId: Optional.present(loser),
+      );
       await db
           .into(db.novelMaps)
           .insert(

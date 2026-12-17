@@ -277,19 +277,19 @@ extension _LeftSidebarMenus on _LeftSidebarState {
     required NovelWorkspaceSection section,
     required String itemId,
   }) {
-    final databasePath = widget.databasePath;
+    final work = localWorkRef(widget.currentNovelId);
     final blockedReason =
-        section == NovelWorkspaceSection.characters && databasePath != null
+        section == NovelWorkspaceSection.characters &&
+            widget.databasePath != null
         ? screenplayInUseBlockedReason(
             context,
             introKey: LocaleKeys.screenplayCharacterInUse,
             references: ref
-                .read(
-                  characterQueriesProvider(
-                    localWorkRef(widget.currentNovelId),
-                  ).future,
-                )
-                .then((queries) => queries.screenplayScenes(itemId)),
+                .read(screenplaySceneQueriesProvider(work).future)
+                .then(
+                  (queries) =>
+                      queries.getCharacterSceneReferences(work, itemId),
+                ),
           )
         : null;
     unawaited(

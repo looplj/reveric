@@ -81,7 +81,9 @@ class StoryboardRegion extends HookConsumerWidget {
         : ref.watch(storyboardShotsProvider(path, episodeId));
     final scenesState = episodeId == null
         ? null
-        : ref.watch(screenplayScenesProvider(path, episodeId));
+        : ref.watch(
+            screenplayScenesProvider(localWorkRef(novel.id), episodeId),
+          );
     final shots = shotsState?.value ?? <ProductionClipRow>[];
     final scenes = scenesState?.value ?? <ScreenplaySceneSummary>[];
 
@@ -198,15 +200,21 @@ class StoryboardRegion extends HookConsumerWidget {
 
     Future<void> transfer(ProductionClipRow shot, bool copy) async {
       final work = localWorkRef(novel.id);
-      final queries = await ref.read(screenplayQueriesProvider(work).future);
+      final container = ProviderScope.containerOf(context, listen: false);
+      final queries = await container.read(
+        screenplayQueriesProvider(work).future,
+      );
       final root = await queries.getRoot(work);
       if (root == null) {
         return;
       }
       final all = copy
-          ? await service.database.screenplayDao
-                .watchScenesOfScreenplay(root.id)
-                .first
+          ? await (await container.read(
+              screenplaySceneQueriesProvider(work).future,
+            )).watchScenesOfScreenplay((
+              work: work,
+              screenplayId: root.id,
+            )).first
           : {episodeId!: scenes};
       final episodes = <String, String>{};
       for (final season in await queries.getSeasons((

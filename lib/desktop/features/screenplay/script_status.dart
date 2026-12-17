@@ -31,7 +31,6 @@ class ScreenplayScriptStatusItems extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final workspace = ref.watch(
       screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
@@ -40,7 +39,10 @@ class ScreenplayScriptStatusItems extends ConsumerWidget {
         ? const <EpisodeScriptScenePreview>[]
         : ref
                   .watch(
-                    screenplayEpisodeScriptPreviewProvider(path, episodeId),
+                    screenplayEpisodeScriptPreviewProvider(
+                      localWorkRef(novel.id),
+                      episodeId,
+                    ),
                   )
                   .value ??
               const <EpisodeScriptScenePreview>[];

@@ -33,6 +33,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/providers/screenplay_providers.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
@@ -90,6 +92,7 @@ class MobileMapsPanel extends ConsumerWidget {
     };
 
     Future<void> deleteWorld(Location world) async {
+      final work = localWorkRef(novelId);
       final service = ref.read(locationsServiceProvider(databasePath));
       final confirmed = await showMobileDeleteConfirm(
         context,
@@ -97,7 +100,11 @@ class MobileMapsPanel extends ConsumerWidget {
         blockedReason: screenplayInUseBlockedReason(
           context,
           introKey: LocaleKeys.screenplayLocationInUse,
-          references: service.getScreenplaySceneReferences(world.id),
+          references: ref
+              .read(screenplaySceneQueriesProvider(work).future)
+              .then(
+                (queries) => queries.getLocationSceneReferences(work, world.id),
+              ),
         ),
       );
       if (!confirmed) {

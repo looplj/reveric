@@ -1431,7 +1431,7 @@ class WorkingOverlayService {
             await service.updateScene(
               restoreHistory: restoreHistory,
               sceneId: id,
-              title: value,
+              title: Optional.present(value),
             );
             return true;
           case 'emotion':
@@ -1439,7 +1439,7 @@ class WorkingOverlayService {
             await service.updateScene(
               restoreHistory: restoreHistory,
               sceneId: id,
-              emotion: Value(decoded?.cast<String>()),
+              emotion: Optional.present(decoded?.cast<String>()),
             );
             return true;
           case 'events':
@@ -1447,7 +1447,7 @@ class WorkingOverlayService {
             await service.updateScene(
               restoreHistory: restoreHistory,
               sceneId: id,
-              events: Value(
+              events: Optional.present(
                 decoded
                     ?.map((e) => Map<String, dynamic>.from(e as Map))
                     .toList(),
@@ -1458,14 +1458,14 @@ class WorkingOverlayService {
             await service.updateScene(
               restoreHistory: restoreHistory,
               sceneId: id,
-              interiorExterior: Value(jsonDecode(value) as String?),
+              interiorExterior: Optional.present(jsonDecode(value) as String?),
             );
             return true;
           case 'synopsis':
             await service.updateScene(
               restoreHistory: restoreHistory,
               sceneId: id,
-              synopsis: value,
+              synopsis: Optional.present(value),
             );
             return true;
           case 'elements':

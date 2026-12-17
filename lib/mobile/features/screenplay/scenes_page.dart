@@ -42,22 +42,20 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final path = novel.contentDatabasePath!;
-    final provider = screenplayWorkspaceStateControllerProvider(
-      localWorkRef(novel.id),
-    );
+    final work = localWorkRef(novel.id);
+    final provider = screenplayWorkspaceStateControllerProvider(work);
     final workspace = ref.watch(provider);
     final episodeId = workspace.episodeId;
     final scenes = episodeId == null
         ? const <ScreenplaySceneSummary>[]
-        : ref.watch(screenplayScenesProvider(path, episodeId)).value ??
+        : ref.watch(screenplayScenesProvider(work, episodeId)).value ??
               const <ScreenplaySceneSummary>[];
-    final service = ref.read(
-      screenplayServiceProvider(path, novelId: novel.id),
-    );
+    final writer = screenplaySceneCommandsProvider(work).future;
 
     Future<void> add() async {
-      if (episodeId == null) return;
-      final work = localWorkRef(novel.id);
+      if (episodeId == null) {
+        return;
+      }
       final queries = await ref.read(screenplayQueriesProvider(work).future);
       final episode = await queries.getEpisode((
         work: work,
@@ -66,11 +64,17 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
       if (episode == null || !context.mounted) {
         return;
       }
-      final id = await service.createScene(
-        screenplayId: episode.screenplayId,
+      final commands = await ref.read(writer);
+      final id = await commands.createScene((
+        work: work,
         episodeId: episodeId,
-      );
-      ref.read(provider.notifier).update(workspace.copyWith(sceneId: id));
+      ), screenplayId: episode.screenplayId);
+      if (!context.mounted || ref.read(provider).episodeId != episodeId) {
+        return;
+      }
+      ref
+          .read(provider.notifier)
+          .update(ref.read(provider).copyWith(sceneId: id));
     }
 
     void open(ScreenplaySceneSummary scene) {
@@ -96,7 +100,7 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
     final appearances = episodeId == null
         ? const <ScreenplayAppearanceMatrixRow>[]
         : ref
-                  .watch(screenplayAppearanceMatrixProvider(path, episodeId))
+                  .watch(screenplayAppearanceMatrixProvider(work, episodeId))
                   .value ??
               const <ScreenplayAppearanceMatrixRow>[];
     Future<void> actions(ScreenplaySceneSummary scene, int index) async {
@@ -136,11 +140,14 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
       if (action == 'script') {
         open(scene);
       }
+      final target = (work: work, sceneId: scene.id);
       if (action == 'up' && index > 0) {
-        await service.moveSceneBefore(scene.id, scenes[index - 1].id);
+        final commands = await ref.read(writer);
+        await commands.moveSceneBefore(target, scenes[index - 1].id);
       }
       if (action == 'down' && index + 1 < scenes.length) {
-        await service.moveSceneAfter(scene.id, scenes[index + 1].id);
+        final commands = await ref.read(writer);
+        await commands.moveSceneAfter(target, scenes[index + 1].id);
       }
     }
 
@@ -169,8 +176,14 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
                 variant: ConfirmDialogVariant.warning,
               ),
               onDismissed: (_) async {
-                await service.deleteScene(scenes[index].id);
-                await ref.read(provider.notifier).reconcile();
+                final commands = await ref.read(writer);
+                await commands.deleteScene((
+                  work: work,
+                  sceneId: scenes[index].id,
+                ));
+                if (context.mounted) {
+                  await ref.read(provider.notifier).reconcile();
+                }
               },
               background: Container(color: colors.deletionBg),
               child: MobileScreenplayCard(

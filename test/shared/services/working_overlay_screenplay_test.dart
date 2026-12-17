@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/screenplay.dart'
@@ -164,7 +165,7 @@ void main() {
       );
       await screenplayService.updateScene(
         sceneId: sceneId,
-        locationId: Value(location),
+        locationId: Optional.present(location),
       );
       await expectLater(
         content.locationsService.deleteLocation(location),
@@ -191,7 +192,7 @@ void main() {
       );
       await screenplayService.updateScene(
         sceneId: sceneId,
-        locationId: Value(location),
+        locationId: Optional.present(location),
       );
       final change = await overlayService.stageTextChange(
         resourcePath: '/scenes/$sceneId/synopsis',
@@ -206,7 +207,10 @@ void main() {
         location,
         restoreHistory: true,
       );
-      await screenplayService.updateScene(sceneId: sceneId, synopsis: 'normal');
+      await screenplayService.updateScene(
+        sceneId: sceneId,
+        synopsis: const Optional.present('normal'),
+      );
       expect(
         await overlayService.rollbackChange(change.id),
         RollbackChangeResult.rolledBack,
@@ -389,12 +393,12 @@ void main() {
           } else if (target == 'emotion') {
             await screenplayService.updateScene(
               sceneId: sceneId,
-              emotion: const Value(['old']),
+              emotion: const Optional.present(['old']),
             );
           } else {
             await screenplayService.updateScene(
               sceneId: sceneId,
-              events: const Value([
+              events: const Optional.present([
                 {'title': 'old', 'summary': 'old'},
               ]),
             );

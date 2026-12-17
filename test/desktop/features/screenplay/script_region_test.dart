@@ -7,7 +7,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
-import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/widgets/screenplay/loading.dart';
 import 'package:reveric/shared/widgets/screenplay/document_toolbar.dart';
 import 'dart:io';
@@ -92,6 +92,9 @@ void main() {
         );
       }
       const path = 'memory:desktop_screenplay_script';
+      await appDb
+          .into(appDb.novels)
+          .insert(_screenplay(path).toCompanion(true));
       var font = const TextStyle(
         fontFamily: 'Georgia',
         fontSize: 16,
@@ -113,13 +116,6 @@ void main() {
                 (ref) => font.letterSpacing!,
               ),
               editorFontColorProvider.overrideWith((ref) => font.color),
-              resolvedWorkContentProvider(
-                localWorkRef('screenplay_1'),
-              ).overrideWith(
-                (ref) async => ref
-                    .watch(novelContentServiceProvider(path))
-                    .forNovel('screenplay_1'),
-              ),
               novelContentDatabaseProvider(path).overrideWithValue(contentDb),
             ],
             child: Scaffold(
@@ -154,7 +150,10 @@ void main() {
       );
       final editor = scope.controller;
       final selectionBeforeRefresh = editor.selection;
-      await service.updateScene(sceneId: a, synopsis: 'Updated in background');
+      await service.updateScene(
+        sceneId: a,
+        synopsis: const Optional.present('Updated in background'),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(ScreenplayLoading), findsNothing);
       expect(
@@ -362,7 +361,7 @@ void main() {
       await tester.pumpAndSettle();
       await service.updateScene(
         sceneId: b,
-        synopsis: 'Externally updated while confirming',
+        synopsis: const Optional.present('Externally updated while confirming'),
       );
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();

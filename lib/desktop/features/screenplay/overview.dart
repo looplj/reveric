@@ -112,7 +112,6 @@ class ScreenplayOverviewRegion extends HookConsumerWidget {
                 const SizedBox(height: RevericSpacing.x3l),
                 ScreenplayContinueCard(
                   novelId: novel.id,
-                  path: path,
                   episode: currentEpisode,
                 ),
               ],

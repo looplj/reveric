@@ -2198,11 +2198,10 @@ class ChatSessionController {
         case NovelWorkspaceSection.screenplay_script:
         case NovelWorkspaceSection.screenplay_scenes:
           final structure = await queries;
-          final scene = await container
-              .read(novelContentServiceProvider(databasePath))
-              .database
-              .screenplayDao
-              .getScene(itemId);
+          final scenes = await container.read(
+            screenplaySceneQueriesProvider(work).future,
+          );
+          final scene = await scenes.getScene((work: work, sceneId: itemId));
           if (scene == null) {
             return null;
           }

@@ -16,6 +16,8 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/services/novel_content.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/screenplay_edit_orchestrator.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
@@ -60,9 +62,15 @@ void main() {
     final doc = await service.readDocument(initial.episodeId);
     final session = ScreenplayDocumentSession(
       doc,
-      database: db,
-      service: service,
-      overlay: overlay,
+      episode: (work: localWorkRef('test'), episodeId: initial.episodeId),
+      read: () => service.readDocument(initial.episodeId),
+      save: (baseline, target) => ScreenplayEditOrchestrator().save(
+        database: db,
+        service: service,
+        overlay: overlay,
+        baseline: baseline,
+        target: target,
+      ),
     );
     final controller = session.controller;
     final headingElement = controller.value.firstWhere((e) => e.isHeading);
