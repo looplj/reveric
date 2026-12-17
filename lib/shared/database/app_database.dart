@@ -5,7 +5,7 @@
 //   lib/shared/models/novel_type.dart
 //   lib/shared/services/ai/session_persistence.dart
 //   lib/shared/logger/startup_failure_reporter.dart
-// ⚠️ 修改此文件后必须运行 `flutter pub run build_runner build --delete-conflicting-outputs`，否则 .drift.dart / .g.dart 不会更新
+// 修改此文件后运行 `make codegen` 更新 .drift.dart 和 .g.dart。
 // 遵循的 Rules:
 //   .agents/rules/db-migration.md
 import 'package:reveric/shared/models/generation/task.dart';

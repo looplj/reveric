@@ -105,7 +105,7 @@ final class CoverStudioControllerProvider
 }
 
 String _$coverStudioControllerHash() =>
-    r'68d2ea4bfe0f9a8628b25297d014f09e7ba3ac3e';
+    r'899ab4947b0fecdb2fbb27b16becfbffca7d5930';
 
 final class CoverStudioControllerFamily extends $Family
     with

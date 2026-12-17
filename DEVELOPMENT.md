@@ -216,7 +216,7 @@ keyPassword=YOUR_KEY_PASSWORD
 ```sh
 make codegen
 # 没有 make 时使用等价命令
-fvm flutter pub run build_runner build --delete-conflicting-outputs
+fvm flutter pub run build_runner build
 ```
 
 检查生成文件的 diff 后，再运行受影响范围的测试。Flutter 测试串行执行：

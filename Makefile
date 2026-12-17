@@ -250,7 +250,7 @@ clean-build: ## 清理构建产物
 
 codegen: ## 运行代码生成 (build_runner)
 	@echo "⚙️  运行代码生成..."
-	@fvm flutter pub run build_runner build --delete-conflicting-outputs
+	@fvm flutter pub run build_runner build
 	@echo "✅ 代码生成完成"
 
 deps: ## 安装依赖

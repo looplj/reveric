@@ -168,7 +168,7 @@ void main() {
         await container.pump();
         final resumed = await pending;
         await next.initializationEntered.future;
-        expect(container.exists(provider), isTrue);
+        expect(container.read(provider.exists), isTrue);
         next.initializationRelease.complete();
         await next.requestEntered.future;
         next.finish('Revised text');
@@ -181,7 +181,7 @@ void main() {
           isA<Map>(),
         );
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 
@@ -308,20 +308,20 @@ void main() {
         await runtime.subAgents.waitForRun(run.runId);
         await container.pump();
         expect(child.releases, 1);
-        expect(container.exists(provider), isTrue);
+        expect(container.read(provider.exists), isTrue);
         expect(container.read(provider).backgroundAgentCount, 0);
         expect(
           container.read(provider).subAgents.pending.single.run.runId,
           run.runId,
         );
         expect(
-          container.exists(spawnAgentActiveRunProvider('child_call')),
+          container.read(spawnAgentActiveRunProvider('child_call').exists),
           isFalse,
         );
         runtime.subAgents.takeCompletion(run.runId);
         await container.pump();
-        expect(container.exists(provider), isFalse);
-        expect(container.exists(aiChatSessionProvider('parent')), isFalse);
+        expect(container.read(provider.exists), isFalse);
+        expect(container.read(aiChatSessionProvider('parent').exists), isFalse);
         expect(container.read(provider).subAgents.pending, isEmpty);
       },
     );
@@ -336,14 +336,14 @@ void main() {
         child.finish('sync');
         await child.saveEntered.future;
         await container.pump();
-        expect(container.exists(provider), isTrue);
+        expect(container.read(provider.exists), isTrue);
         expect(child.releases, 0);
         child.saveRelease.complete();
         await runtime.subAgents.waitForRun(run.runId);
         expect((await run.result)['output'], 'sync');
         await container.pump();
         expect(child.releases, 1);
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 
@@ -375,7 +375,7 @@ void main() {
         runtime.subAgents.takeCompletion(run.runId);
         runtime.markRequestIdle(nextRequest, notifyOnComplete: false);
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
       },
     );
 
@@ -414,7 +414,7 @@ void main() {
         runtime.markRequestIdle(request, notifyOnComplete: false);
         await stopped;
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
         otherChild.finish();
         await otherRuntime.subAgents.waitForRun(otherRun.runId);
         expect(
@@ -423,7 +423,7 @@ void main() {
         );
         await container.pump();
         expect(
-          container.exists(aiChatRuntimeProvider('other_parent')),
+          container.read(aiChatRuntimeProvider('other_parent').exists),
           isFalse,
         );
       },
@@ -438,9 +438,9 @@ void main() {
         await runtime.subAgents.waitForRun(run.runId);
         expect(await run.started, isFalse);
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
         expect(
-          container.exists(spawnAgentActiveRunProvider('child_call')),
+          container.read(spawnAgentActiveRunProvider('child_call').exists),
           isFalse,
         );
       },
@@ -475,7 +475,7 @@ void main() {
           newRun.runId,
         );
         expect(
-          container.exists(spawnAgentActiveRunProvider('child_call')),
+          container.read(spawnAgentActiveRunProvider('child_call').exists),
           isTrue,
         );
         newChild.finish('new');
@@ -483,9 +483,9 @@ void main() {
         expect(replacement.subAgents.takeCompletion(oldRun.runId), isNull);
         expect(replacement.subAgents.takeCompletion(newRun.runId), isNotNull);
         await container.pump();
-        expect(container.exists(provider), isFalse);
+        expect(container.read(provider.exists), isFalse);
         expect(
-          container.exists(spawnAgentActiveRunProvider('child_call')),
+          container.read(spawnAgentActiveRunProvider('child_call').exists),
           isFalse,
         );
       },
