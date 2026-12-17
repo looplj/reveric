@@ -39,7 +39,6 @@ import '../../../shared/models/ai_provider.dart';
 import '../../../shared/models/subagent.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/providers/subagent_providers.dart';
-import '../../../shared/services/ai/prompt_template.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/text_input_composing.dart';
 import '../../../shared/utils/storage_paths.dart';
@@ -71,18 +70,6 @@ enum SubAgentEditFields implements FieldSchema {
 
   @override
   final List<Validator<dynamic>>? validators;
-}
-
-String _defaultPromptFromAsset(String slug) {
-  if (!builtinSubAgentSlugs.contains(slug)) return '';
-  if (!PromptTemplateService.isInitialized) return '';
-  try {
-    return PromptTemplateService.instance.rawAsset(
-      'assets/prompts/agent/$slug',
-    );
-  } catch (_) {
-    return '';
-  }
 }
 
 String _slugForNewExpert(String name, String draftId) {
@@ -134,7 +121,7 @@ class SubAgentEditPanel extends HookConsumerWidget {
         ? '${agent.providerId}::${agent.model}'
         : null;
     final isBuiltin = builtinSubAgentSlugs.contains(agent.slug);
-    final defaultPrompt = _defaultPromptFromAsset(agent.slug);
+    final defaultPrompt = resolveBuiltinSubAgentPrompt(agent.slug);
     final hasDefaultPrompt = defaultPrompt.isNotEmpty;
 
     // keys 中加入 updatedAt：home 在 save 成功后会把 selection 切到

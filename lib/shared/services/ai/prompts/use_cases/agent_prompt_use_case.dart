@@ -21,6 +21,7 @@ class AgentPromptUseCase {
   String renderPromptTemplate(
     String template, {
     required AiSessionContext context,
+    bool isSubAgent = false,
     Map<String, String> extraContext = const {},
     Map<String, String> variableOverrides = const {},
   }) {
@@ -28,7 +29,14 @@ class AgentPromptUseCase {
       return template;
     }
     final variables = <String, dynamic>{
-      ...PromptFragments.agentTemplateVariables(),
+      if (isSubAgent) ...{
+        ...PromptFragments.orchestratorTemplateVariables(),
+        'is_subagent': true,
+        'user_name': context.username?.trim().isNotEmpty == true
+            ? context.username!.trim()
+            : '用户',
+      } else
+        ...PromptFragments.agentTemplateVariables(),
       'novel_title':
           variableOverrides['novel_title'] ?? context.novelName ?? '',
       'novel_description': variableOverrides['novel_description'] ?? '',
@@ -86,6 +94,7 @@ class AgentPromptUseCase {
     buffer.writeln(
       renderPromptTemplate(
         agent.prompt,
+        isSubAgent: true,
         context: context ?? const AiSessionContext(),
         extraContext: extraContext,
       ),

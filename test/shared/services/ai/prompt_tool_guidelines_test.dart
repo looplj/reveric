@@ -102,6 +102,30 @@ void main() {
   setUpAll(PromptTemplateService.loadAll);
 
   group('template rendering', () {
+    test('general skips parent persona slots without leaving blank lines', () {
+      final templates = PromptTemplateService.instance;
+      final template = templates.rawAsset('assets/prompts/agent/orchestrator');
+      final core = templates.rawAsset(PromptFragmentPaths.coreRules);
+      final child = const AgentPromptUseCase().renderPromptTemplate(
+        template,
+        context: const AiSessionContext(),
+        isSubAgent: true,
+      );
+      expect(child.split(core).first, matches(RegExp(r'^[^\n]+\n\n$')));
+      final parent = const ChatPromptUseCase().system(
+        ChatPanelPromptInput(
+          context: const AiSessionContext(),
+          systemInstruction: template,
+          identityPrompt: 'identity-value',
+          soulPrompt: 'soul-value',
+        ),
+      );
+      expect(
+        parent,
+        contains('identity-value\n\n# 灵魂设定\n\nsoul-value\n\n$core'),
+      );
+    });
+
     test('orchestrator system prompt leaves no unrendered variables', () {
       final template = PromptTemplateService.instance.rawAsset(
         'assets/prompts/agent/orchestrator',

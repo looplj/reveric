@@ -17,6 +17,8 @@ import '../models/agent_profile.dart';
 import '../logger/app_logger.dart';
 import '../models/subagent.dart';
 import '../services/ai/prompt_template.dart';
+import '../services/ai/prompts/prompt_id.dart';
+import '../services/ai/prompts/prompt_renderer.dart';
 import '../utils/random_id.dart';
 import 'novel_providers.dart';
 
@@ -36,6 +38,7 @@ bool isUserVisibleSubAgent(SubAgent agent) {
 }
 
 const _agentAvatarBySlug = {
+  'general': '🤖',
   'planner': '🧠',
   'writer': '✍️',
   'artist': '🎨',
@@ -92,17 +95,18 @@ String _resolveBuiltinSubAgentDescription(String slug, String stored) {
   return _builtinSubAgentDescriptions[slug] ?? stored;
 }
 
-String _resolveBuiltinSubAgentPrompt(String slug) {
-  if (!builtinSubAgentSlugs.contains(slug)) return '';
-  try {
-    if (PromptTemplateService.isInitialized) {
-      // 保留条件与变量，等调用入口取得当前作品上下文后再渲染。
-      return PromptTemplateService.instance.rawAsset(
-        'assets/prompts/agent/$slug',
-      );
-    }
-  } catch (_) {}
-  return '';
+String resolveBuiltinSubAgentPrompt(String slug) {
+  if (!builtinSubAgentSlugs.contains(slug) ||
+      !PromptTemplateService.isInitialized) {
+    return '';
+  }
+  // general 与调度器共享原始模板，在执行时按子智能体权限和作品类型渲染。
+  final promptId = slug == 'general'
+      ? PromptId.agentOrchestrator
+      : 'agent.$slug';
+  return PromptRenderer(
+    templates: PromptTemplateService.instance,
+  ).raw(promptId);
 }
 
 SubAgent _mapSubAgent(GlobalAgent agent) {
@@ -118,7 +122,7 @@ SubAgent _mapSubAgent(GlobalAgent agent) {
       agent.description,
     ),
     prompt: !agent.useCustomPrompt && builtinSubAgentSlugs.contains(agent.slug)
-        ? _resolveBuiltinSubAgentPrompt(agent.slug)
+        ? resolveBuiltinSubAgentPrompt(agent.slug)
         : agent.prompt,
     mode: agent.mode,
     avatarEmoji: _resolveAvatar(agent.slug),
@@ -147,7 +151,7 @@ SubAgent _withResolvedPrompt(SubAgent agent) {
   if (!agent.useCustomPrompt && builtinSubAgentSlugs.contains(agent.slug)) {
     return agent.copyWith(
       description: description,
-      prompt: _resolveBuiltinSubAgentPrompt(agent.slug),
+      prompt: resolveBuiltinSubAgentPrompt(agent.slug),
     );
   }
   if (description != agent.description) {

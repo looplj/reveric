@@ -43,6 +43,16 @@ const _writer = SubAgent(
   reasoningEffort: 'high',
 );
 
+const _general = SubAgent(
+  id: 'general-1',
+  slug: 'general',
+  name: '通用助手',
+  description: 'General tasks',
+  prompt: '',
+  scope: SubAgentScope.global,
+  sortOrder: 8,
+);
+
 const _chronicler = SubAgent(
   id: 'chronicler-1',
   slug: 'chronicler',
@@ -94,6 +104,7 @@ class _TestGlobalSubAgents extends GlobalSubAgents {
   Future<List<SubAgent>> build() async => [
     _updatedAgent ?? _writer,
     _chronicler,
+    _general,
     _council,
   ];
 
@@ -103,6 +114,7 @@ class _TestGlobalSubAgents extends GlobalSubAgents {
     state = AsyncData([
       if (agent.id == _writer.id) agent else _writer,
       if (agent.id == _chronicler.id) agent else _chronicler,
+      if (agent.id == _general.id) agent else _general,
       if (agent.id == _council.id) agent else _council,
     ]);
   }
@@ -172,6 +184,7 @@ void main() {
       expect(find.text('Built-in'), findsWidgets);
       expect(find.text('Long-form Writing'), findsOneWidget);
       expect(find.text('Fact Ledger'), findsOneWidget);
+      expect(find.text('General'), findsOneWidget);
       expect(find.text('Plot Architect'), findsOneWidget);
 
       await tester.tap(

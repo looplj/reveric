@@ -53,6 +53,10 @@ final _log = AppLogger.forModule('MobileSubAgent');
 
 const _builtinExecutionCopyKeys =
     <String, ({String titleKey, String descriptionKey})>{
+      'general': (
+        titleKey: LocaleKeys.agentStudioGeneral,
+        descriptionKey: LocaleKeys.agentStudioGeneralDescription,
+      ),
       'writer': (
         titleKey: LocaleKeys.agentStudioWriter,
         descriptionKey: LocaleKeys.agentStudioWriterDescription,

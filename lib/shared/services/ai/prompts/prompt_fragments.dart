@@ -19,19 +19,7 @@ abstract final class PromptFragments {
   static Map<String, dynamic> orchestratorTemplateVariables() {
     return {
       'fragment_core_rules': _rawFragment(PromptFragmentPaths.coreRules),
-      'fragment_chapter_reading_boundary': _rawFragment(
-        PromptFragmentPaths.chapterReadingBoundary,
-      ),
-      'fragment_prose_quality_baseline': _rawFragment(
-        PromptFragmentPaths.proseQualityBaseline,
-      ),
-      'fragment_writing_craft': _rawFragment(PromptFragmentPaths.writingCraft),
-      'fragment_scene_reading_boundary': _rawFragment(
-        PromptFragmentPaths.sceneReadingBoundary,
-      ),
-      'fragment_screenplay_craft': _rawFragment(
-        PromptFragmentPaths.screenplayCraft,
-      ),
+      ...agentTemplateVariables(),
     };
   }
 

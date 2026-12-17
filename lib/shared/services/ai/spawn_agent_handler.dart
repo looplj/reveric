@@ -774,6 +774,7 @@ class SpawnAgentHandler {
     final sections = <String>[
       const AgentPromptUseCase().renderPromptTemplate(
         subAgent.prompt,
+        isSubAgent: true,
         context: workContext,
       ),
       workBlock,

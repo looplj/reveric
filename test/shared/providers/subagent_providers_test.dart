@@ -14,6 +14,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/subagent.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/subagent_providers.dart';
+import 'package:reveric/shared/services/ai/builtin_agent_tools.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 
 /// 以预设列表作为初始 state，聚焦真实 create/update 的 DB 写入与内存态更新。
@@ -31,6 +32,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(PromptTemplateService.loadAll);
+
+  test('every built-in subagent resolves a registered nonempty template', () {
+    for (final slug in builtinSubAgentSlugs) {
+      expect(resolveBuiltinSubAgentPrompt(slug), isNotEmpty, reason: slug);
+    }
+    expect(resolveBuiltinSubAgentPrompt('custom_expert'), isEmpty);
+  });
 
   group('GlobalSubAgents', () {
     late AppDatabase database;

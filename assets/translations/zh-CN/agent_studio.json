@@ -14,6 +14,8 @@
   "agent_studio.expert_team_description": "讨论型子智能体在圆桌会议中协作；执行型子智能体在对话中独立完成任务。",
   "agent_studio.expert_team_empty": "没有符合当前筛选条件的子智能体。",
   "agent_studio.edit_prompt": "编辑提示词",
+  "agent_studio.general": "通用助手",
+  "agent_studio.general_description": "独立整理设定、比较方案或修改多份资料。",
   "agent_studio.image": "图像",
   "agent_studio.image_description": "生成角色、场景、封面等图片素材。",
   "agent_studio.production_review": "制片审查",

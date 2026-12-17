@@ -10,6 +10,10 @@ Future<void> seedDefaultGlobalAgents(AppDatabase database) {
   return BuiltinAgentService(database).seedMissingGlobalAgents();
 }
 
+Future<void> seedDefaultGeneralSubAgent(AppDatabase database) {
+  return BuiltinAgentService(database).seedMissingGlobalSubAgent('general');
+}
+
 Future<void> seedDefaultProductionReviewSubAgent(AppDatabase database) {
   return BuiltinAgentService(
     database,

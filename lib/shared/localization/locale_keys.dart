@@ -1249,6 +1249,9 @@ abstract final class LocaleKeys {
       'agent_studio.expert_team_description';
   static const agentStudioExpertTeamEmpty = 'agent_studio.expert_team_empty';
   static const agentStudioEditPrompt = 'agent_studio.edit_prompt';
+  static const agentStudioGeneral = 'agent_studio.general';
+  static const agentStudioGeneralDescription =
+      'agent_studio.general_description';
   static const agentStudioImage = 'agent_studio.image';
   static const agentStudioImageDescription = 'agent_studio.image_description';
   static const agentStudioProductionReview = 'agent_studio.production_review';
@@ -3177,17 +3180,13 @@ abstract final class LocaleKeys {
   static const homeStarterNovel2Idea = 'home.starter_novel_2_idea';
   static const homeStarterNovel3Label = 'home.starter_novel_3_label';
   static const homeStarterNovel3Idea = 'home.starter_novel_3_idea';
-  static const homeStarterShortDrama1Label =
-      'home.starter_short_drama_1_label';
+  static const homeStarterShortDrama1Label = 'home.starter_short_drama_1_label';
   static const homeStarterShortDrama1Idea = 'home.starter_short_drama_1_idea';
-  static const homeStarterShortDrama2Label =
-      'home.starter_short_drama_2_label';
+  static const homeStarterShortDrama2Label = 'home.starter_short_drama_2_label';
   static const homeStarterShortDrama2Idea = 'home.starter_short_drama_2_idea';
-  static const homeStarterShortDrama3Label =
-      'home.starter_short_drama_3_label';
+  static const homeStarterShortDrama3Label = 'home.starter_short_drama_3_label';
   static const homeStarterShortDrama3Idea = 'home.starter_short_drama_3_idea';
-  static const homeStarterShortDrama4Label =
-      'home.starter_short_drama_4_label';
+  static const homeStarterShortDrama4Label = 'home.starter_short_drama_4_label';
   static const homeStarterShortDrama4Idea = 'home.starter_short_drama_4_idea';
   static const homeStarterImage1Label = 'home.starter_image_1_label';
   static const homeStarterImage1Idea = 'home.starter_image_1_idea';
@@ -6784,14 +6783,18 @@ abstract final class LocaleKeys {
     'prop_furnishings_beanbag': 'director.prop_furnishings_beanbag',
     'prop_furnishings_reading_bench': 'director.prop_furnishings_reading_bench',
     'prop_furnishings_standing_desk': 'director.prop_furnishings_standing_desk',
-    'prop_furnishings_executive_desk': 'director.prop_furnishings_executive_desk',
+    'prop_furnishings_executive_desk':
+        'director.prop_furnishings_executive_desk',
     'prop_furnishings_corner_desk': 'director.prop_furnishings_corner_desk',
     'prop_furnishings_console': 'director.prop_furnishings_console',
-    'prop_furnishings_pedestal_table': 'director.prop_furnishings_pedestal_table',
-    'prop_furnishings_nesting_tables': 'director.prop_furnishings_nesting_tables',
+    'prop_furnishings_pedestal_table':
+        'director.prop_furnishings_pedestal_table',
+    'prop_furnishings_nesting_tables':
+        'director.prop_furnishings_nesting_tables',
     'prop_furnishings_media_unit': 'director.prop_furnishings_media_unit',
     'prop_furnishings_glass_case': 'director.prop_furnishings_glass_case',
-    'prop_furnishings_record_cabinet': 'director.prop_furnishings_record_cabinet',
+    'prop_furnishings_record_cabinet':
+        'director.prop_furnishings_record_cabinet',
     'prop_furnishings_shoe_cabinet': 'director.prop_furnishings_shoe_cabinet',
     'prop_furnishings_coat_tree': 'director.prop_furnishings_coat_tree',
     'prop_furnishings_garment_rail': 'director.prop_furnishings_garment_rail',
@@ -7506,7 +7509,8 @@ abstract final class LocaleKeys {
   static const directorLocalPropRestore = 'director.local_prop_restore';
   static const directorLocalPropMismatch = 'director.local_prop_mismatch';
   static const directorLocalPropSize = 'director.local_prop_size';
-  static const directorLocalPropReuseFailed = 'director.local_prop_reuse_failed';
+  static const directorLocalPropReuseFailed =
+      'director.local_prop_reuse_failed';
   static const directorLocalPropUnavailable = 'director.local_prop_unavailable';
   static const directorSearchProps = 'director.search_props';
   static const directorPerformance = 'director.performance';
@@ -7562,7 +7566,8 @@ abstract final class LocaleKeys {
   static const directorWorldFocus = 'director.world_focus';
   static const directorWorldCopyId = 'director.world_copy_id';
   static const directorWorldRowBadge = 'director.world_row_badge';
-  static const directorGeometryBudgetExceeded = 'director.geometry_budget_exceeded';
+  static const directorGeometryBudgetExceeded =
+      'director.geometry_budget_exceeded';
   static const directorInvalidPointCount = 'director.invalid_point_count';
   static const directorPathRequired = 'director.path_required';
   static const directorZeroLengthSegment = 'director.zero_length_segment';

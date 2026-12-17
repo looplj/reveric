@@ -26,16 +26,12 @@ const builtinExecutionSubAgentSlugs = <String>[
   'style_polish',
   'explorer',
   'chronicler',
+  'general',
 ];
 
 /// Chat SubAgent 白名单。`chronicler` 为 orchestrator 内部调用，不出现在聊天切换 UI。
 const builtinSubAgentSlugs = {
-  'explorer',
-  'writer',
-  'chronicler',
-  'review',
-  'production_review',
-  'style_polish',
+  ...builtinExecutionSubAgentSlugs,
   'plot_architect',
   'character_analyst',
   'world_builder',

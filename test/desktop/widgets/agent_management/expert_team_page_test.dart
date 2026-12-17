@@ -107,6 +107,16 @@ const _writerExpert = SubAgent(
   reasoningEffort: 'high',
 );
 
+const _general = SubAgent(
+  id: 'general-1',
+  slug: 'general',
+  name: '通用助手',
+  description: 'General tasks',
+  prompt: '',
+  scope: SubAgentScope.global,
+  sortOrder: 8,
+);
+
 const _chroniclerExpert = SubAgent(
   id: 'chronicler-1',
   slug: 'chronicler',
@@ -149,6 +159,7 @@ class _TestGlobalSubAgents extends GlobalSubAgents {
     ..._officialExperts,
     _updatedAgent ?? _writerExpert,
     _chroniclerExpert,
+    _general,
   ];
 
   @override
@@ -158,6 +169,7 @@ class _TestGlobalSubAgents extends GlobalSubAgents {
       ..._officialExperts,
       if (agent.id == _writerExpert.id) agent else _writerExpert,
       if (agent.id == _chroniclerExpert.id) agent else _chroniclerExpert,
+      if (agent.id == _general.id) agent else _general,
     ]);
   }
 }
@@ -229,13 +241,14 @@ void main() {
       // 无需切 Tab，直接按执行型与讨论型分区展示所有内置子智能体。
       expect(find.text('正文写作'), findsOneWidget);
       expect(find.text('事实梳理'), findsOneWidget);
+      expect(find.text('通用助手'), findsOneWidget);
       expect(find.text('内置'), findsWidgets);
       for (final expert in _officialExperts) {
         expect(find.text(expert.name), findsOneWidget);
       }
       expect(
         find.byType(RevericSwitch),
-        findsNWidgets(_officialExperts.length + 2),
+        findsNWidgets(_officialExperts.length + 3),
       );
 
       // 内置执行型子智能体支持关闭/开启。

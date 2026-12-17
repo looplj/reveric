@@ -107,6 +107,33 @@ void main() {
     expect(await db.select(db.featureUsages).get(), isEmpty);
   });
 
+  test('adds general once to previously initialized installations', () async {
+    await db.appStateDao.set(
+      key: 'app_initialization.default_global_agents_v1',
+      value: DateTime(2026).toIso8601String(),
+    );
+    final tasks = defaultAppInitializationTasks()
+        .where(
+          (task) => const {
+            'default_global_agents_v1',
+            'default_general_subagent_v1',
+          }.contains(task.id),
+        )
+        .toList();
+    await ensureAppInitializationTasks(database: db, tasks: tasks);
+    final agent = (await db.globalAgentDao.getByScope(agentScopeGlobal)).single;
+    expect(agent.slug, 'general');
+    expect(agent.name, '通用助手');
+    expect(agent.category, 'subagent');
+    expect(agent.mode, 'chat');
+    expect(agent.enabled, isTrue);
+    expect(agent.useCustomPrompt, isFalse);
+
+    await ensureAppInitializationTasks(database: db, tasks: tasks);
+    final afterRerun = await db.globalAgentDao.getByScope(agentScopeGlobal);
+    expect(afterRerun.single.id, agent.id);
+  });
+
   test(
     'seeds production_review for existing users who already ran default_global_agents_v1',
     () async {
