@@ -16,6 +16,8 @@ import '../../../shared/theme/theme.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
+import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/properties.dart';
 import 'package:reveric/shared/services/director/camera.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
@@ -27,6 +29,11 @@ import 'frame_content.dart';
 import 'prop_content.dart';
 import 'overlay.dart';
 import 'paths/viewport.dart';
+
+double directorEditorMinFar(DirectorDocument document) {
+  final size = (document.world?['terrain']?['size'] as num?)?.toDouble();
+  return size == null ? 200.0 : math.max(400.0, size * 2.5);
+}
 
 class ViewState extends ChangeNotifier {
   bool output = false;
@@ -53,7 +60,14 @@ class ViewState extends ChangeNotifier {
     notifyListeners();
   }
 
-  DirectorCamera camera() => DirectorCamera(position: eye, target: target);
+  DirectorCamera camera({double minFar = 200}) => DirectorCamera(
+    position: eye,
+    target: target,
+    fovFar: math
+        .max(minFar, (eye - target).length * 4)
+        .clamp(200.0, cameraOpticsRanges['far']!.$2)
+        .toDouble(),
+  );
   void orbit(double dx, double dy) {
     final offset = eye - target, r = offset.length;
     final yaw = math.atan2(offset.x, offset.z) - dx * 0.008,
@@ -144,7 +158,9 @@ class _LoadedDirectorViewport extends HookWidget {
       document,
       session.frame.value,
       cameraId,
-      editor: view.output ? null : view.camera(),
+      editor: view.output
+          ? null
+          : view.camera(minFar: directorEditorMinFar(document)),
     );
     final mode = session.tool == 'rotate' ? 'rotate' : 'move';
     final colors = RevericTheme.colorsOf(context);

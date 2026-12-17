@@ -3,6 +3,8 @@
 //   lib/shared/services/director/performance.dart
 //   lib/shared/services/director/navigation.dart
 //   lib/shared/services/director/walkers.dart
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/presets.dart';
@@ -164,7 +166,7 @@ void main() {
   );
 
   test('walkers use deterministic clear lanes and rewind exactly', () {
-    for (final template in locationPresets) {
+    for (final template in landscapePresets) {
       final world = buildLocation(template);
       final walkers = buildWalkers(world);
       expect(walkers, hasLength(14));
@@ -373,6 +375,90 @@ void main() {
         final p = walker.pose(i / 5);
         expect(p.z.abs(), greaterThan(.4));
       }
+    },
+  );
+  test(
+    'bridge-to-bank and bank-to-bridge routes respect local prop ground height',
+    () {
+      final world = newWorld()
+        ..['items'] = [
+          worldItem('bridge', [
+            [0, 0],
+          ]),
+          worldItem('water', [
+            [0, -10],
+            [0, 10],
+          ], width: 6),
+        ];
+      history.execute((j) {
+        j['world'] = world;
+        j['objects'][0]['position'] = [0, 1.18, 0];
+        j['objects'].add({
+          'id': '00000000-0000-4000-8000-000000000099',
+          'kind': 'prop',
+          'name': 'Bank crate',
+          'geometry_key': 'prop.cube.v1',
+          'position': [7, 0, 0],
+          'rotation': [0, 0, 0, 1],
+          'scale': [1, 0.9, 1],
+          'visible': true,
+          'color': '#FFFFFF',
+          'pose': 'none',
+        });
+      });
+      performActor(
+        history,
+        actorId: actor,
+        action: 'walk',
+        start: 0,
+        end: 72,
+        destination: [10, 0, 0],
+      );
+      final plan = animationPlan(history.document);
+      final detour = List.generate(
+        73,
+        (f) => (plan.object(actor, f)['position'][2] as num).toDouble().abs(),
+      ).reduce(math.max);
+      expect(detour, greaterThan(.7));
+
+      final boatUnderBridge = {
+        'id': '00000000-0000-4000-8000-000000000098',
+        'kind': 'prop',
+        'name': 'Boat',
+        'geometry_key': 'prop.cube.v1',
+        'position': [0, 0, 0],
+        'rotation': [0, 0, 0, 1],
+        'scale': [1, 0.8, 1],
+        'visible': true,
+        'color': '#FFFFFF',
+        'pose': 'none',
+      };
+      final deckCrate = {
+        'id': '00000000-0000-4000-8000-000000000097',
+        'kind': 'prop',
+        'name': 'Deck crate',
+        'geometry_key': 'prop.cube.v1',
+        'position': [0, 2.0, 0],
+        'rotation': [0, 0, 0, 1],
+        'scale': [1, 0.5, 1],
+        'visible': true,
+        'color': '#FFFFFF',
+        'pose': 'none',
+      };
+      final clearNav = StageNavigation(
+        world,
+        [boatUnderBridge],
+        ground: 0,
+        origin: (-8, 0),
+      );
+      expect(clearNav.clear((-7, 0), (7, 0)), isTrue);
+      final blockedNav = StageNavigation(
+        world,
+        [deckCrate],
+        ground: 0,
+        origin: (-8, 0),
+      );
+      expect(blockedNav.clear((-7, 0), (7, 0)), isFalse);
     },
   );
 }

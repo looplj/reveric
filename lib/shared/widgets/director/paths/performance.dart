@@ -21,7 +21,6 @@ import '../../../models/director/sampling.dart';
 import '../../../services/director/performance.dart';
 import '../../../services/director/session.dart';
 import '../../../theme/theme.dart';
-import '../inspector/controls.dart';
 import '../strings.dart';
 
 enum _Destination<T> implements FieldSchema {
@@ -54,9 +53,9 @@ class ActorPerformance extends HookWidget {
     );
     final enabled =
         !session.playing && !session.readOnly && !session.hasPendingInput;
-    final help = RevericTheme.typographyOf(
-      context,
-    ).uiTiny.copyWith(color: RevericTheme.colorsOf(context).textMuted);
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    final help = typo.uiTiny.copyWith(color: colors.textMuted);
     String? coordinate(String? raw) {
       final n = double.tryParse(raw ?? '');
       if (n == null || !n.isFinite || n.abs() > objectPositionLimit) {
@@ -90,73 +89,102 @@ class ActorPerformance extends HookWidget {
       });
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionTitle(tr(context, 'performance')),
-        Text(
-          trArgs(context, 'performance_range', {
-            'start': '$start',
-            'end': '$end',
-          }),
-          style: help,
-        ),
-        const SizedBox(height: RevericSpacing.sm),
-        RevericSelect<String>(
-          key: const ValueKey('director-performance-action'),
-          value: action.value,
-          enabled: enabled,
-          items: [
-            for (final preset in [
-              'walk',
-              'run',
-              ...poseIds.where((v) => v != 'walk' && v != 'run'),
-            ])
-              RevericSelectItem(
-                value: preset,
-                label: tr(context, 'pose_$preset'),
+    return Container(
+      margin: const EdgeInsets.only(bottom: RevericSpacing.sm),
+      padding: const EdgeInsets.all(RevericSpacing.sm),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border.all(color: colors.borderSubtle),
+        borderRadius: BorderRadius.circular(RevericRadius.large),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: RevericSpacing.sm,
+            runSpacing: RevericSpacing.xxs,
+            children: [
+              Text(tr(context, 'performance'), style: typo.uiSmallSemibold),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RevericSpacing.xs,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.selected,
+                  borderRadius: BorderRadius.circular(RevericRadius.small),
+                ),
+                child: Text(
+                  trArgs(context, 'performance_range', {
+                    'start': '$start',
+                    'end': '$end',
+                  }),
+                  style: typo.uiTiny.copyWith(color: colors.accentWarm),
+                ),
               ),
-          ],
-          onChanged: (v) => action.value = v,
-        ),
-        if (moving) ...[
+            ],
+          ),
           const SizedBox(height: RevericSpacing.sm),
-          HookedForm(
-            form: form,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final axis in _Destination.values) ...[
-                  if (axis == _Destination.z)
-                    const SizedBox(width: RevericSpacing.xs),
-                  Expanded(
-                    child: HookedTextFormField<_Destination>(
-                      fieldKey: ValueKey('director-destination:${axis.name}'),
-                      fieldHook: axis,
-                      label: tr(context, 'destination_${axis.name}'),
-                      keyboardType: const TextInputType.numberWithOptions(
-                        signed: true,
-                        decimal: true,
+          RevericSelect<String>(
+            key: const ValueKey('director-performance-action'),
+            value: action.value,
+            enabled: enabled,
+            height: RevericSizes.fieldHeightSm,
+            items: [
+              for (final preset in [
+                'walk',
+                'run',
+                ...poseIds.where((v) => v != 'walk' && v != 'run'),
+              ])
+                RevericSelectItem(
+                  value: preset,
+                  label: tr(context, 'pose_$preset'),
+                ),
+            ],
+            onChanged: (v) => action.value = v,
+          ),
+          if (moving) ...[
+            const SizedBox(height: RevericSpacing.sm),
+            HookedForm(
+              form: form,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final axis in _Destination.values) ...[
+                    if (axis == _Destination.z)
+                      const SizedBox(width: RevericSpacing.xs),
+                    Expanded(
+                      child: HookedTextFormField<_Destination>(
+                        fieldKey: ValueKey('director-destination:${axis.name}'),
+                        fieldHook: axis,
+                        label: tr(context, 'destination_${axis.name}'),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          signed: true,
+                          decimal: true,
+                        ),
+                        enabled: enabled,
+                        validator: coordinate,
                       ),
-                      enabled: enabled,
-                      validator: coordinate,
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
+          ],
+          const SizedBox(height: RevericSpacing.sm),
+          Text(tr(context, 'performance_hint'), style: help),
+          const SizedBox(height: RevericSpacing.sm),
+          RevericButton.secondary(
+            key: const ValueKey('director-performance-apply'),
+            icon: RevericIcons.directions_run_rounded,
+            label: tr(context, 'performance_apply'),
+            size: RevericButtonSize.compact,
+            onPressed: enabled ? submit : null,
           ),
         ],
-        const SizedBox(height: RevericSpacing.sm),
-        Text(tr(context, 'performance_hint'), style: help),
-        const SizedBox(height: RevericSpacing.sm),
-        RevericButton.secondary(
-          key: const ValueKey('director-performance-apply'),
-          label: tr(context, 'performance_apply'),
-          size: RevericButtonSize.compact,
-          onPressed: enabled ? submit : null,
-        ),
-      ],
+      ),
     );
   }
 }

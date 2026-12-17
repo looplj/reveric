@@ -127,42 +127,48 @@ class DirectorPropsPanel extends HookWidget {
       ],
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.lg),
-      child: LayoutBuilder(
-        builder: (context, bounds) {
-          // 横屏软键盘压缩可用高度时，筛选区也要能滚出视口。
-          return Column(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: bounds.maxHeight * .65),
-                child: SingleChildScrollView(
-                  primary: false,
-                  padding: const EdgeInsets.only(top: RevericSpacing.sm),
-                  child: filters,
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        // 横屏软键盘压缩可用高度时，筛选区也要能滚出视口；水平留白放在滚动容器内，避免桌面滚动条压住卡片。
+        return Column(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: bounds.maxHeight * .65),
+              child: SingleChildScrollView(
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(
+                  RevericSpacing.lg,
+                  RevericSpacing.sm,
+                  RevericSpacing.lg,
+                  0,
                 ),
+                child: filters,
               ),
-              Expanded(
-                child: CustomScrollView(
-                  controller: scroll,
-                  slivers: [
-                    if (local)
-                      LocalPropsPanel(session: session, query: search.query)
-                    else
-                      _BuiltInProps(
-                        session: session,
-                        inSheet: inSheet,
-                        group: group.value,
-                        query: search.query,
-                        alternate: alternate.value,
-                      ),
-                  ],
-                ),
+            ),
+            Expanded(
+              child: CustomScrollView(
+                controller: scroll,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: RevericSpacing.lg,
+                    ),
+                    sliver: local
+                        ? LocalPropsPanel(session: session, query: search.query)
+                        : _BuiltInProps(
+                            session: session,
+                            inSheet: inSheet,
+                            group: group.value,
+                            query: search.query,
+                            alternate: alternate.value,
+                          ),
+                  ),
+                ],
               ),
-            ],
-          );
-        },
-      ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -333,7 +339,7 @@ class _BuiltInProps extends HookWidget {
                           title: tr(context, 'brush_$kind'),
                           tooltip: tr(context, 'brush_$kind'),
                           selected: session.brush == kind,
-                          icon: RevericIcons.brush_outlined,
+                          icon: worldKindIcon(kind),
                           onTap: !enabled || session.pathEditor.active
                               ? null
                               : () => paint(kind),

@@ -52,13 +52,20 @@ class DirectorPropContent extends HookWidget {
         // 同一模型可被多个对象引用，尺寸错误必须随实例变更重新定位。
         .map((o) => (o['geometry_key'], o['local_size_m'], o['id']))
         .join('|');
-    final future = useMemoized(() => paths.isEmpty ? null : load(document), [
-      session,
-      paths,
-      revision,
-      load,
-    ]);
+    final cached = useMemoized(
+      () => identical(load, PropModels.load)
+          ? PropModels.tryCached(document)
+          : null,
+      [session, paths, revision, load],
+    );
+    final future = useMemoized(
+      () => paths.isEmpty || cached != null ? null : load(document),
+      [session, paths, revision, load, cached],
+    );
     final loaded = useFuture(future, preserveState: false);
+    if (cached != null) {
+      return builder(cached);
+    }
     if (future != null && loaded.connectionState != ConnectionState.done) {
       return Center(child: Text(tr(context, 'loading')));
     }

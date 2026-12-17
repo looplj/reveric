@@ -136,6 +136,90 @@ void main() {
     );
   }
 
+  testWidgets('combine setting, scene type and search when changing sets', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(568, 320);
+    addTearDown(tester.view.reset);
+    final session = _session();
+    addTearDown(session.dispose);
+    await tester.pumpWidget(_app(session));
+    await tester.pumpAndSettle();
+    Finder byKey(String key) => find.byKey(ValueKey('director-$key'));
+    Future<void> tap(String key) async {
+      final f = byKey(key);
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> chooseSetting(String label, double delta) async {
+      await tap('location-setting');
+      final option = find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.text(label),
+      );
+      await tester.scrollUntilVisible(
+        option,
+        delta,
+        scrollable: find.descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+
+    final original = session.history.document.objects;
+    await tap('tab:world');
+    await tap('locations-next');
+    expect(byKey('world:ancient_street'), findsNothing);
+    await chooseSetting('Streets & transit', 120);
+    expect(byKey('world:dock_ambush'), findsOneWidget);
+    await tap('locations:romance');
+    expect(byKey('world:dock_ambush'), findsNothing);
+    expect(byKey('world:cafe'), findsNothing);
+    await tap('world:last_bus');
+    expect(session.history.document.world!['weather'], 'rain');
+    expect(
+      session.history.document.objects.any(
+        (o) => o['geometry_key'] == 'prop.transit_city_bus.v1',
+      ),
+      isTrue,
+    );
+    await tap('locations:action');
+    expect(byKey('world:last_bus'), findsNothing);
+    await chooseSetting('Camps & martial arts', -120);
+    expect(byKey('world:army_camp'), findsOneWidget);
+    final field = find.descendant(
+      of: byKey('location-search'),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'bamboo');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(byKey('world:army_camp'), findsNothing);
+    await tap('world:bamboo_duel');
+    await tester.tap(find.text('Apply').last);
+    await tester.pumpAndSettle();
+    final objects = session.history.document.objects;
+    expect(objects.take(original.length), original);
+    expect(
+      objects.any((o) => o['geometry_key'] == 'prop.transit_city_bus.v1'),
+      isFalse,
+    );
+    expect(
+      objects.any((o) => o['geometry_key'] == 'prop.nature_bamboo.v1'),
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'world brush returns from the side sheet and releases the stage',
     (tester) async {

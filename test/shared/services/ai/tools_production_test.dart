@@ -1554,6 +1554,57 @@ void main() {
     },
   );
 
+  test(
+    'Run finds a scene by its Chinese title and stages the returned ID',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final defaults = await director('presets', {});
+      ok(defaults);
+      expect(defaults, isNot(contains('locations')));
+      final result = await director('presets', {
+        'catalog': 'locations',
+        'query': '听风客栈·前堂',
+      });
+      ok(result);
+      final hall = jsonDecode(jsonEncode(result))['locations'].single;
+      expect(hall['id'], 'inn_hall');
+      expect(hall['name'], '听风客栈·前堂');
+      expect(hall['description'], contains('掌柜'));
+      expect(hall['group_name'], '客栈与戏楼');
+      expect(hall['types'], contains('dialogue'));
+      expect(hall, isNot(contains('objects')));
+      final byCue = await director('presets', {
+        'catalog': 'locations',
+        'group': hall['group'],
+        'query': '大堂 楼梯口 文戏',
+      });
+      ok(byCue);
+      expect(byCue['locations'].single, hall);
+      final byId = await director('presets', {
+        'catalog': 'locations',
+        'ids': ['inn_room', hall['id']],
+      });
+      ok(byId);
+      expect(byId['locations'].first['name'], '听风客栈·上房');
+      expect(byId['locations'].last['preserves_environment'], isFalse);
+      final created = await director('create', {'title': hall['name']});
+      ok(created);
+      final staged = await director('apply', {
+        'staging_id': created['id'],
+        'commands': [
+          {'op': 'load_location', 'preset': hall['id']},
+        ],
+      });
+      ok(staged);
+      final doc = DirectorDocument.fromJson(staged['document']);
+      expect(doc.world!['items'], isNotEmpty);
+      expect(
+        doc.objects.any((o) => o['geometry_key'] == 'prop.counter.v1'),
+        isTrue,
+      );
+    },
+  );
+
   test('Run searches, stages and adjusts GLBs alongside world items', () async {
     final props = await director('presets', {
       'catalog': 'assets',
@@ -1781,12 +1832,26 @@ void main() {
   test(
     'preset options reject invalid filters and partial ID matches',
     () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
       for (final options in <Json>[
         {'catalog': 'unknown'},
         {'catalog': null},
         {'catalog': 'poses', 'query': 'sit'},
         {'catalog': 'assets', 'group': 'world', 'offset': -2},
         {'catalog': 'assets', 'group': 'world', 'limit': 51},
+        {'catalog': 'locations', 'query': ''},
+        {'catalog': 'locations', 'group': 'unknown'},
+        {'catalog': 'locations', 'limit': 0},
+        {'catalog': 'locations', 'offset': -1},
+        {
+          'catalog': 'locations',
+          'ids': ['inn_hall', 'not_a_set'],
+        },
+        {
+          'catalog': 'locations',
+          'ids': ['inn_hall'],
+          'query': '客栈',
+        },
         {
           'ids': ['sit'],
         },

@@ -21,7 +21,7 @@
 | subcommand | 必填 options | 可选 options 与行为 |
 |---|---|---|
 | `schema` | 无 | options 使用空对象；返回文档结构、单位、范围、控制规则与 commands 参数 |
-| `presets` | 无 | `catalog`、`ids`；用 `catalog=assets` 搜索时支持 `query`、`group`、`offset`、`limit` |
+| `presets` | 无 | `catalog`、`ids`。场景模板 `locations` 和单件素材 `assets` 支持 `query`、`group`、`offset`、`limit` |
 | `list` | 无 | options 使用空对象；返回目录，不含 document |
 | `create` | 无 | `title`、完整 `document`；省略 document 创建空白工程 |
 | `duplicate` | `staging_id` | 可选 `title`、`expected_version`；深拷贝整份导演文档并重映射内部引用为新文档 |
@@ -46,21 +46,32 @@
 
 collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`。集合查询用 `result.entries.map(entry => entry.data)` 取得资源，不从 `result.data` 读取整个集合。`frames` 同步返回带帧号的图片拼图，不保存到素材或画布。
 
-需要编辑完整文档或自定义字段时再查询 `schema`。`schema` 返回当前文档、姿态、属性、路径、机位目标、运镜与切镜的字段、类型、单位、范围和控制规则；`presets` 默认返回道具、姿势、机位和运镜的 ID 目录，各分类都是对象数组，每项只有 `id`。传 `catalog=props|poses|cameras|moves` 只查询该类；再传非空 `ids` 数组获取指定条目的完整详情。`ids` 必须配合 `catalog`，未知分类或 ID 会报错。姿势详情的 `variants` 数组同时返回各人物模型的 `geometry_key` 和完整 `pose`，查询不传模型参数；机位详情仍只有 ID。以这些查询结果为准，不自行拼另一套字段定义。
+编辑完整文档或需要核对字段时查询 `schema`，了解文档、姿态、属性、路径、机位目标、运镜与切镜的字段、类型、单位、范围和控制规则。选景直接查下节的 `presets`，无需先读取完整 `schema`。
 
-从当前工作区上下文的 `staging_id` 或制作画布导演节点的 `ref_id` 定位导演台，用 `Run stagings read` 读取 `version` 和完整 `document`。读取、编辑、恢复、采样、预览或删除已有导演台时，包括重试，都必须携带真实 `staging_id`。`schema`、`list` 不接受参数，使用空 `options`；`create` 新建独立文档，不传 `staging_id`。新建从空白工程开始，不加载场景模板。
+`presets` 默认只返回道具、姿势、机位和运镜的 ID 目录。传 `catalog=props|poses|cameras|moves` 只查询该类，再传非空 `ids` 数组获取指定条目的详情。`ids` 必须配合 `catalog`，未知分类或 ID 会报错。姿势详情的 `variants` 数组同时返回各人物模型的 `geometry_key` 和完整 `pose`，查询不传模型参数。机位详情仍只有 ID。
+
+从当前工作区上下文的 `staging_id` 或制作画布导演节点的 `ref_id` 定位导演台，用 `Run stagings read` 读取 `version` 和完整 `document`。读取、编辑、恢复、采样、预览或删除已有导演台时，包括重试，都必须携带真实 `staging_id`。`schema`、`list` 不接受参数，使用空 `options`；`create` 新建独立文档，不传 `staging_id`。省略 `document` 时从空白工程开始，选景另用 `load_location`。
 
 `read` 可按 `collection` 读取对象、机位、属性轨、路径、运镜或切镜，再按 `id` 读取单项；读取某个属性键时传轨道 `id` 和 `frame`。身份来自实际返回值，不能用人物目录 ID 代替场内人物实例 ID。
 
 ## 布景和环境
 
-先读现有 `world`，根据用户的空间关系从空地搭建或修改已有物件。用 `Run stagings apply` 的 `commands`，坐标为米，静态物件用地面 `[x,z]`，演员和机位用 `[x,y,z]`。场景结构见 `schema.document.properties.world`，几何预算和分类见 `schema.world_layout`。
+只查场景名称、说明或推荐选景时，直接用 `Run stagings presets` 指定 `catalog=locations`，无需创建或读取工程。用中文片场名、地点词、说明中的动作或戏份搜索，空格分隔的词需要同时命中。例如查客栈里适合拍对话的场景。
 
-- `set_world` 的 `world` 可只传需要改动的 `hour`、`weather`、`seed`、`crowd` 或 `terrain`（地面边长 `size`、山地强度 `relief`）。显式传 `items` 会替换全部静态物件；仅在明确要移除整套布景时传 `world:null`。
+```json
+{"command":"stagings","subcommand":"presets","options":{"catalog":"locations","query":"听风客栈 文戏","limit":3}}
+```
+
+读取 `locations` 当前页的中文名 `name`、场景说明 `description`、分组 `group/group_name` 和戏份 `types`（打戏 `action`、文戏 `dialogue`、感情戏 `romance`）。按需从 `groups` 取分组 ID 传给 `group`。默认返回 8 条，`limit` 范围 1–50。需要更多候选时用 `next_offset` 作为下一次的 `offset`。已知 ID 时只传 `catalog=locations` 和 `ids`（1–50 个），可查是否沿用时刻和天气 `preserves_environment`。只想加单件模型时查 `catalog=assets`。
+
+搭景前先读现有 `world` 和 `objects`。仅当 `world.items` 为空（含尚无 `world`）且没有 `set_dressing:true` 的道具时，才可在 `Run stagings apply` 的 `commands` 中使用 `load_location`。把选中条目的 `id` 传给 `preset`，例如上例命中前堂后用 `{"op":"load_location","preset":"inn_hall"}`。载入会展开地面物件和路线，添加可编辑的模板道具，保留其他道具。需要自定天气或时刻时，在载入后执行 `set_world`。已有布景按实际 ID 局部调整，地面物件用下列命令，道具用 `edits` 编辑 `objects`。禁止先清空布景绕过限制。
+
+坐标为米，`world.items` 用地面 `[x,z]`，道具、演员和机位用 `[x,y,z]`。场景结构见 `schema.document.properties.world`，几何预算和分类见 `schema.world_layout`。
+
+- `set_world` 的 `world` 可只传需要改动的 `hour`、`weather`、`seed`、`crowd` 或 `terrain`（地面边长 `size`、山地强度 `relief`）。显式传 `items` 会替换全部地面物件和路线，仅在明确要移除 `world` 时传 `world:null`，它不会移除 `objects` 中的道具。
 - `add_world_item` 的 `data` 提供 `kind`、`points`，可指定 `group` 和 `visible`。单体用一个点，`yaw` 以度为单位，从 +Z 向 +X 为正，`scale` 等比缩放。线型用世界坐标折线，宽度用 `width`。群演路线用 `route` 和人数 `count`，至少两点，避开建筑物。除路线外可设置 `color`。可将房屋、方块、地形、河道等自由组合，不限于样例。
 - `layout_row` 用单体 `kind` 沿 `points` 折线按 `spacing` 间隔创建独立物件。`yaw` 在切线方向上附加旋转，`offset` 为右侧偏移，建议用 `group` 便于后续整体调整。单个物件身份看 `command_results[].id`，沿线排布看 `ids`。
 - `edit_world_item` 传 `id` 和局部 `data`，可改点位或外观，保留身份与类型。`move_world_group` 传 `group` 和 `offset:[dx,dz]`。`edit_world_group` 传 `group` 和 `data`，可改组名或显隐。`remove_world_item` 按 `id` 移除单件，`remove_world_group` 按 `group` 移除整组。
-- 需要整套起点且现有物件列表为空时，可以 `load_location` 的 `preset` 选 `ancient_street`、`canal_town` 或 `temple`。载入后按普通物件编辑。已有布局禁止通过先清空来绕开限制。
 
 例如沿转弯道路一侧布置树木，两条命令按顺序放入同一批。
 
@@ -72,7 +83,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 先读取文档。把剧情按发生顺序拆成动作与对白节拍，用 `Run stagings apply` 的 `commands` 提交。完整字段见 `schema.command_inputs`。
 
-- 空白调度用 `stage_script`，读取已有布局，要求仅一个机位且没有对象、轨道、路径、运镜或切镜。需要布景时先按上节搭好。演员未指定位置时优先选择道路、铺装或通行路线附近的空地，落在可通行的桥上时按桥面定高。显式填写的站位保留原坐标。
+- 首次调度可先搭景再用 `stage_script`。它沿用已有 `world`，要求只有一个机位，没有轨道、运动路径、运镜或切镜，`objects` 为空或仅含 `set_dressing:true` 的布景道具。已有演员或其他道具时按需局部编排。演员未指定位置时，带模板道具的双人戏先检查中心演区和镜头视线，再沿道路、铺装或通行路线寻找空地。其他调度优先沿路选位，落在可通行的桥上时按桥面定高。显式填写的站位保留原坐标。
 - `cast` 逐人填写唯一的 `name` 和 `geometry_key`，可带实际 `catalog_id` 与站位 `position`。每个 `beats` 条目用 `actor` 填角色名，填写 `line` 或 `action`，两者可同时提供。`to` 是对话对象的名字。需要控制节奏时给出 `seconds`，否则按台词长度和移动距离估时。自动分镜包括开场全景、对话过肩和长台词反应镜头。切镜的 `caption` 只在序列监看中显示，导出画面不嵌字幕。
 - 已有编排时按需修改具体资源。已有演员用 `perform_actor`，提供实例 `target_id`、动作 `action`、`start_frame`、`end_frame`。动作使用姿势目录中的 ID。与手工编排冲突时检查现有轨道，不要清空它们重试。
 - 两种命令都仅在 `walk`、`run` 时传三维终点 `destination`。平地沿用起点 Y。只有可通行的桥面会自动升降，过桥时也可填岸面基准高度或按桥面算出的终点高度。连续走位从桥心下桥时，可继续填上岸后的地面高度。台阶、山坡等高差需手动编排三维路径。

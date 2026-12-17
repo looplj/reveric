@@ -108,7 +108,10 @@ class _Geometry {
 
   double distance(v.Vector3 eye) {
     if (terrain != null) {
-      return eye.length;
+      final half = (terrain!['terrain']['size'] as num).toDouble() / 2;
+      final dx = eye.x - eye.x.clamp(-half, half);
+      final dz = eye.z - eye.z.clamp(-half, half);
+      return math.sqrt(dx * dx + eye.y * eye.y + dz * dz);
     }
     final dx = eye.x - eye.x.clamp(_left, _right);
     final dz = eye.z - eye.z.clamp(_near, _far);
@@ -199,5 +202,12 @@ class PassersBy {
       left.rotation = v.Quaternion.axisAngle(v.Vector3(1, 0, 0), p.stride);
       right.rotation = v.Quaternion.axisAngle(v.Vector3(1, 0, 0), -p.stride);
     }
+  }
+
+  void dispose(Scene scene) {
+    for (final (_, body, _, _) in _walkers) {
+      scene.remove(body);
+    }
+    _walkers.clear();
   }
 }

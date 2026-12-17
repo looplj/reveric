@@ -113,9 +113,11 @@ class SetObstacle {
 List<SetObstacle> setObstacles(
   Map<String, dynamic> world, {
   double height = 1.85,
+  double floor = .04,
+  bool includeWater = true,
 }) {
   final obstacles = <SetObstacle>[];
-  final set = _Set(true, obstacles, height);
+  final set = _Set(true, obstacles, height, floor, includeWater);
   for (final item in visibleSetItems(world)) {
     set.item(item);
   }
@@ -163,7 +165,15 @@ class _Set {
 
   final List<SetObstacle>? obstacles;
   final double clearance;
-  _Set(this.distant, [this.obstacles, this.clearance = 1.85]);
+  final double floor;
+  final bool includeWater;
+  _Set(
+    this.distant, [
+    this.obstacles,
+    this.clearance = 1.85,
+    this.floor = .04,
+    this.includeWater = true,
+  ]);
   List<SetMesh> get meshes => [for (final batch in batches) SetMesh._(batch)];
 
   void block(
@@ -331,7 +341,7 @@ class _Set {
     bool bottom = true,
   }) {
     if (obstacles != null) {
-      if (y * _scale < clearance && (y + height) * _scale > .04) {
+      if (y * _scale < clearance && (y + height) * _scale > floor) {
         block(x, z, width, depth);
       }
       return;
@@ -773,7 +783,7 @@ class _Set {
       _cos = length == 0 ? 1 : dx / length;
       _sin = length == 0 ? 0 : -dz / length;
       if (obstacles != null) {
-        if (wall || water) {
+        if (wall || (water && includeWater)) {
           block(0, 0, extent, width, surface: kind);
           if (i > 1) {
             block(-extent / 2, 0, width, width, surface: kind);

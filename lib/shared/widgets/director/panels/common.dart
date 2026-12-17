@@ -21,6 +21,29 @@ Color hexColor(String hex) =>
 String seconds(DirectorSession session, int frame) =>
     (frame / session.history.document.fps).toStringAsFixed(1);
 
+/// 为 18 种场景布景与画笔类型提供一致的语义图标。
+String worldKindIcon(String kind) => switch (kind) {
+  'house' => RevericIcons.home,
+  'shop' => RevericIcons.storefront,
+  'stall' => RevericIcons.flag,
+  'gate' => RevericIcons.meeting_room,
+  'hall' => RevericIcons.temple_buddhist_outlined,
+  'pagoda' => RevericIcons.stack,
+  'bridge' => RevericIcons.swap_horiz_rounded,
+  'tree' => RevericIcons.park,
+  'cherry' => RevericIcons.eco_outlined,
+  'lantern' => RevericIcons.lightbulb_outline,
+  'person' => RevericIcons.person_simple_walk,
+  'block' => RevericIcons.location_city_outlined,
+  'hill' => RevericIcons.terrain,
+  'paving' => RevericIcons.space_dashboard_outlined,
+  'wall' => RevericIcons.linear_scale,
+  'road' => RevericIcons.alt_route_outlined,
+  'water' => RevericIcons.water,
+  'route' => RevericIcons.directions_run_rounded,
+  _ => RevericIcons.cube,
+};
+
 /// 对象 / 机位行的右键菜单：软删除；场景只剩一个机位时不可删。
 List<RevericMenuEntry> objectMenu(
   BuildContext context,
@@ -124,7 +147,7 @@ class PanelRow extends StatelessWidget {
   final String title;
   final String? subtitle, color, icon, trailing, trailingIcon;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final List<RevericMenuEntry> Function()? menu;
   @override
   Widget build(BuildContext context) {
@@ -163,7 +186,11 @@ class PanelRow extends StatelessWidget {
                   RevericIcon(
                     icon!,
                     size: RevericSizes.buttonIconSize,
-                    color: selected ? colors.accent : colors.textMuted,
+                    color: onTap == null
+                        ? colors.textSubtle
+                        : selected
+                        ? colors.accent
+                        : colors.textMuted,
                   ),
                 const SizedBox(width: RevericSpacing.sm),
                 Expanded(
@@ -175,7 +202,11 @@ class PanelRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: typo.uiSmall.copyWith(
-                          color: selected ? colors.accent : colors.textPrimary,
+                          color: onTap == null
+                              ? colors.textSubtle
+                              : selected
+                              ? colors.accent
+                              : colors.textPrimary,
                         ),
                       ),
                       if (subtitle != null)
@@ -208,7 +239,7 @@ class PanelRow extends StatelessWidget {
   }
 
   void _openMenu(BuildContext context, Offset position) {
-    onTap();
+    onTap?.call();
     showRevericContextMenu(
       context: context,
       position: position,
@@ -375,8 +406,20 @@ class PresetCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (preview != null) ...[
-                  Expanded(child: Center(child: preview)),
-                  const SizedBox(height: RevericSpacing.xxs),
+                  Expanded(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(RevericSpacing.xxs),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainer,
+                        borderRadius: BorderRadius.circular(
+                          RevericRadius.small,
+                        ),
+                      ),
+                      child: Center(child: preview),
+                    ),
+                  ),
+                  const SizedBox(height: RevericSpacing.xs),
                 ],
                 Row(
                   children: [
@@ -384,7 +427,11 @@ class PresetCard extends StatelessWidget {
                       RevericIcon(
                         icon!,
                         size: RevericSizes.buttonIconSize,
-                        color: enabled ? colors.textMuted : colors.textSubtle,
+                        color: !enabled
+                            ? colors.textSubtle
+                            : selected
+                            ? colors.accentWarm
+                            : colors.textMuted,
                       ),
                       const SizedBox(width: RevericSpacing.xs),
                     ],

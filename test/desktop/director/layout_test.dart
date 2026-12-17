@@ -5,6 +5,7 @@
 //   test/desktop/director/harness.dart
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -429,6 +430,22 @@ void main() {
 
     expect(byKey('brush-surface'), findsNothing);
     await tap('tab:world');
+    final locationField = find.descendant(
+      of: byKey('location-search'),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(locationField, '教室');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(byKey('world:classroom'), findsOneWidget);
+    expect(byKey('world:ancient_street'), findsNothing);
+    await tester.enterText(locationField, 'Windward Inn');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(byKey('world:inn_hall'), findsOneWidget);
+    expect(byKey('world:inn_room'), findsOneWidget);
+    await tester.enterText(locationField, '');
+    await tester.pump();
     await tap('world:ancient_street');
     expect(session.history.document.world!.containsKey('template'), isFalse);
     final setItems = session.history.document.world!['items'] as List;
@@ -590,6 +607,11 @@ void main() {
       await tap('tab:world');
       await tap('world:blank');
       expect(items(), isEmpty);
+      await tap('world-hour');
+      final custom = session.history.document.world!;
+      await tap('world:night_market');
+      await tap('@Cancel');
+      expect(session.history.document.world, custom);
       await tap('terrain');
       await edit('size', '280');
       await edit('relief', '0');
@@ -722,4 +744,116 @@ void main() {
     expect(session.cameraMode, 'fixed');
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets(
+    'brush mode supports live orbit/zoom, floating bar, focus item and pending input lock',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1440, 900);
+      addTearDown(tester.view.reset);
+      final session = DirectorSession(DirectorDocument.blank('BrushUX'));
+      addTearDown(session.dispose);
+      ViewState? editor;
+      await tester.pumpWidget(
+        directorTestApp(
+          Material(
+            child: DirectorWorkspace(
+              session: session,
+              viewportBuilder: (_, view) {
+                editor ??= view;
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder key(String id) => find.byKey(ValueKey('director-$id'));
+
+      // 1. Dock brush shortcut opens World -> Place and shows floating status bar.
+      await tester.tap(key('tool:brush'));
+      await tester.pumpAndSettle();
+      expect(session.panel, 'world');
+      expect(session.brush, isNotNull);
+      expect(key('brush-status'), findsOneWidget);
+      final surface = key('brush-surface');
+      expect(surface, findsOneWidget);
+
+      // 2. Right-drag orbits and wheel zooms without leaving brush mode.
+      final eyeBeforeOrbit = editor!.eye.clone();
+      final rightDrag = await tester.startGesture(
+        tester.getCenter(surface),
+        buttons: kSecondaryMouseButton,
+      );
+      await rightDrag.moveBy(const Offset(40, -15));
+      await rightDrag.up();
+      await tester.pump();
+      expect(editor!.eye, isNot(eyeBeforeOrbit));
+      expect(session.brush, isNotNull);
+
+      final distanceBeforeZoom = (editor!.eye - editor!.target).length;
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: tester.getCenter(surface),
+          scrollDelta: const Offset(0, 120),
+        ),
+      );
+      await tester.pump();
+      expect(
+        (editor!.eye - editor!.target).length,
+        greaterThan(distanceBeforeZoom),
+      );
+
+      // 3. Painting on a blank stage creates world + item, and fovFar scales up.
+      await tester.tap(surface);
+      await tester.pumpAndSettle();
+      expect(session.history.document.world, isNotNull);
+      expect(session.history.document.world!['items'], hasLength(1));
+      expect(
+        editor!
+            .camera(minFar: directorEditorMinFar(session.history.document))
+            .fovFar,
+        greaterThan(200),
+      );
+
+      // 4. Focus item moves editor target to the placed item.
+      await tester.tap(key('brush-done'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Items'));
+      await tester.pumpAndSettle();
+      final item = session.history.document.world!['items'].single;
+      final itemPoint = (item['points'] as List).first;
+      await tester.tap(key('scenery-focus'));
+      await tester.pumpAndSettle();
+      expect(editor!.target.x, closeTo((itemPoint[0] as num).toDouble(), .001));
+      expect(editor!.target.z, closeTo((itemPoint[1] as num).toDouble(), .001));
+
+      // 5. Pending input disables scenery mutations and terrain edit.
+      session.hasPendingInput = true;
+      session.refresh();
+      await tester.pumpAndSettle();
+      await tester.tap(key('scenery-edit'));
+      await tester.pumpAndSettle();
+      expect(key('scenery-apply'), findsNothing);
+      await tester.tap(find.text('Set'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(key('terrain'));
+      await tester.tap(key('terrain'));
+      await tester.pumpAndSettle();
+      expect(key('scenery-apply'), findsNothing);
+
+      // 6. Adding a camera in a large world extends camera['far'] > 200.
+      session.hasPendingInput = false;
+      session.refresh();
+      await tester.pumpAndSettle();
+      await tester.tap(key('tab:cameras'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('camera-preset:current'));
+      await tester.pumpAndSettle();
+      expect(session.history.document.cameras.last['far'], greaterThan(200));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -4,10 +4,14 @@
 //   lib/shared/models/director/entities.dart
 //   lib/shared/models/director/pose.dart
 //   lib/shared/models/director/properties.dart
-//   lib/shared/models/director/path.dart
+//   lib/shared/models/director/locations.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/director.json
+//   assets/translations/zh-CN/director.json
 import 'document.dart';
 import 'entities.dart';
 import 'local_prop.dart';
+import 'locations.dart';
 import 'path.dart';
 import 'pose.dart';
 import 'presets.dart';
@@ -202,6 +206,10 @@ Json directorSchema() {
       'prop': propGeometries,
       'local_prop_pattern': LocalProp.geometryPattern,
     },
+    'set_dressing': {
+      'type': 'boolean',
+      'rule': 'Built-in props only. Marks scenery placed with a location.',
+    },
     'local_size_m': {
       'type': 'array',
       'length': 3,
@@ -379,7 +387,12 @@ Json directorSchema() {
         'world':
             'document.world patch, explicit items replaces all, null clears world',
       },
-      'load_location': {'preset': 'location preset on empty layout'},
+      'load_location': {
+        'preset': _enum(locationPresets),
+        'categories': locationCategories,
+        'rule':
+            'Requires no world items or set dressing. Expands into editable world items and props. Preserves hour and weather for ${landscapePresets.join(', ')}. Other presets supply both.',
+      },
       'add_world_item': {'data': 'world item, id optional'},
       'edit_world_item': {
         'id': _reference,
@@ -473,7 +486,7 @@ Json directorSchema() {
       'Moves use smoothstep and derive starts from preceding controls. Subject moves require object/bone camera_target in look_at mode.',
       'Camera orientation mode is whole-camera configuration; mode change preserves framing and requires existing direction animation to be removed explicitly.',
       'far must be greater than near. Target must exist, differ from camera position, and produce a finite direction. Reference up starts a continuous orientation frame.',
-      'stage_script needs an empty stage with one camera. Each beat requires line or action. Existing world layout and explicit cast positions are preserved. Automatic marks on a passable bridge use deck height.',
+      'stage_script needs one camera and no objects except set dressing, no tracks, paths, moves or cuts. Each beat requires line or action. Existing world layout and explicit cast positions are preserved. Automatic marks on a passable bridge use deck height.',
       'stage_script and perform_actor require destination for walk/run only. Use the starting Y on level ground. Only passable bridges adjust height automatically. For bridge travel Y may also be the bank level or the calculated end height. Author stairs and other elevation changes with manual 3D paths.',
       'Cut takes effect immediately at its frame; before first cut use default_camera_id. Deletion must handle all external references in the same raw edits batch.',
       'Unknown fields and removed action collections are rejected. Omit world for an empty stage. Numerical validation does not certify visual quality.',
@@ -490,13 +503,20 @@ Json directorSchema() {
 Json directorPresets({
   Json options = const {},
   List<LocalProp> localProps = const [],
+  ({Json zh, Json en})? locationLabels,
 }) {
+  if (options['catalog'] == 'locations') {
+    if (locationLabels == null) {
+      throw StateError('Location catalog requires director translations');
+    }
+    return _locationCatalog(options, locationLabels.zh, locationLabels.en);
+  }
   if (options['catalog'] == 'assets') {
     return _assetCatalog(options, localProps);
   }
-  for (final key in _assetFilters) {
+  for (final key in _catalogFilters) {
     if (options.containsKey(key)) {
-      invalid(key, 'requires_assets_catalog');
+      invalid(key, 'requires_assets_or_locations_catalog');
     }
   }
   const catalogs = ['props', 'poses', 'cameras', 'moves'];
@@ -574,31 +594,12 @@ Json _propDetail(PropPreset prop) => {
   'support_heights_m': prop.supportHeights,
 };
 
-const _assetFilters = ['query', 'group', 'limit', 'offset'];
+const _catalogFilters = ['query', 'group', 'limit', 'offset'];
 
 Json _assetCatalog(Json options, List<LocalProp> localProps) {
-  final groups = [...propGroups, 'world', 'local'];
-  final group = options['group'];
-  if (options.containsKey('group')) {
-    choice(group, 'group', groups);
-  }
-  if (options.containsKey('query')) {
-    label(options['query'], 'query', 128);
-  }
-  final terms =
-      (options['query'] as String?)?.toLowerCase().split(RegExp(r'\s+')) ??
-      const <String>[];
-  final limit = options.containsKey('limit') ? options['limit'] : 20;
-  final offset = options.containsKey('offset') ? options['offset'] : 0;
-  if (limit is! int || limit < 1 || limit > 50) {
-    invalid('limit', 'expected_integer_1_to_50');
-  }
-  if (offset is! int || offset < 0) {
-    invalid('offset', 'expected_nonnegative_integer');
-  }
   final local = {for (final item in localProps) item.geometry: item};
 
-  Json entry(String id, {bool details = false}) {
+  Json entry(String id, bool details) {
     if (propByGeometry(id) case final prop?) {
       return {
         if (details)
@@ -644,8 +645,94 @@ Json _assetCatalog(Json options, List<LocalProp> localProps) {
     };
   }
 
+  return _searchCatalog(
+    options,
+    groups: [...propGroups, 'world', 'local'],
+    available: [...propGeometries, ...worldKinds, ...local.keys],
+    entry: entry,
+    searchText: (id, item) =>
+        propByGeometry(id)?.searchText ??
+        [
+          id,
+          item['group'],
+          item['name'],
+          item['en'],
+        ].whereType<String>().join(' ').toLowerCase(),
+  );
+}
+
+Json _locationCatalog(Json options, Json zh, Json en) {
+  final settings = {
+    for (final group in locationSettings.entries)
+      for (final id in group.value) id: group.key,
+  };
+  return _searchCatalog(
+    options,
+    groups: locationSettings.keys.toList(),
+    available: locationPresets,
+    entry: (id, details) {
+      final group = settings[id]!;
+      final types = [
+        for (final type in locationTypes.entries)
+          if (type.value.contains(id)) type.key,
+      ];
+      return {
+        'id': id,
+        'name': zh['director.world_$id'] as String,
+        'en': en['director.world_$id'] as String,
+        'description': zh['director.world_${id}_hint'] as String,
+        'group': group,
+        'group_name': zh['director.world_setting_$group'] as String,
+        'types': types,
+        if (details) 'preserves_environment': landscapePresets.contains(id),
+      };
+    },
+    searchText: (id, item) => [
+      id,
+      item['name'],
+      (item['name'] as String).replaceAll('·', ''),
+      item['en'],
+      item['description'],
+      en['director.world_${id}_hint'],
+      locationSearchTerms[id]!,
+      item['group'],
+      item['group_name'],
+      en['director.world_setting_${item['group']}'],
+      for (final type in item['types']) ...[type, zh['director.world_$type']],
+    ].join(' ').toLowerCase(),
+  );
+}
+
+Json _searchCatalog(
+  Json options, {
+  required List<String> groups,
+  required List<String> available,
+  required Json Function(String id, bool details) entry,
+  required String Function(String id, Json item) searchText,
+}) {
+  final catalog = options['catalog'] as String;
+  final group = options['group'];
+  if (options.containsKey('group')) {
+    choice(group, 'group', groups);
+  }
+  if (options.containsKey('query')) {
+    label(options['query'], 'query', 128);
+  }
+  final terms =
+      (options['query'] as String?)?.toLowerCase().split(RegExp(r'\s+')) ??
+      const <String>[];
+  final limit = options.containsKey('limit')
+      ? options['limit']
+      : (catalog == 'locations' ? 8 : 20);
+  final offset = options.containsKey('offset') ? options['offset'] : 0;
+  if (limit is! int || limit < 1 || limit > 50) {
+    invalid('limit', 'expected_integer_1_to_50');
+  }
+  if (offset is! int || offset < 0) {
+    invalid('offset', 'expected_nonnegative_integer');
+  }
   if (options.containsKey('ids')) {
-    if (_assetFilters.any(options.containsKey)) {
+    if (_catalogFilters.any(options.containsKey)) {
       invalid('ids', 'cannot_combine_with_filters');
     }
     final ids = options['ids'];
@@ -653,21 +740,18 @@ Json _assetCatalog(Json options, List<LocalProp> localProps) {
       invalid('ids', 'expected_1_to_50_ids');
     }
     for (final (i, id) in ids.indexed) {
-      if (id is! String ||
-          !(propByGeometry(id) != null ||
-              worldKinds.contains(id) ||
-              local.containsKey(id))) {
+      if (id is! String || !available.contains(id)) {
         invalid('ids[$i]', 'unknown_value');
       }
     }
     return {
-      'assets': [for (final id in ids) entry(id, details: true)],
+      catalog: [for (final id in ids) entry(id, true)],
     };
   }
 
   final matches = <Json>[];
-  for (final id in [...propGeometries, ...worldKinds, ...local.keys]) {
-    final item = entry(id);
+  for (final id in available) {
+    final item = entry(id, false);
     if (group != null && group != item['group']) {
       continue;
     }
@@ -675,14 +759,7 @@ Json _assetCatalog(Json options, List<LocalProp> localProps) {
       matches.add(item);
       continue;
     }
-    final text =
-        propByGeometry(id)?.searchText ??
-        [
-          id,
-          item['group'],
-          item['name'],
-          item['en'],
-        ].whereType<String>().join(' ').toLowerCase();
+    final text = searchText(id, item);
     if (terms.every(text.contains)) {
       matches.add(item);
     }
@@ -690,7 +767,7 @@ Json _assetCatalog(Json options, List<LocalProp> localProps) {
   return {
     'groups': groups,
     'total': matches.length,
-    'assets': matches.skip(offset).take(limit).toList(),
+    catalog: matches.skip(offset).take(limit).toList(),
     if (offset + limit < matches.length) 'next_offset': offset + limit,
   };
 }

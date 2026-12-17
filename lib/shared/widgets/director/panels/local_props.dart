@@ -23,6 +23,11 @@ import '../../../theme/theme.dart';
 import '../strings.dart';
 import 'common.dart';
 
+String _formatDim(num value) {
+  final fixed = value.toStringAsFixed(2);
+  return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
 class LocalPropsPanel extends HookWidget {
   const LocalPropsPanel({
     super.key,
@@ -132,20 +137,34 @@ class LocalPropsPanel extends HookWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RevericButton.secondary(
-                key: const ValueKey('director-prop-import'),
-                icon: RevericIcons.upload,
-                label: tr(context, 'props_import'),
-                loading: busy.value,
-                onPressed: enabled ? importModel : null,
-              ),
-              const SizedBox(height: RevericSpacing.sm),
-              Text(
-                tr(context, failure.value ?? 'props_import_hint'),
-                style: typo.uiTiny.copyWith(
-                  color: failure.value == null
-                      ? colors.textMuted
-                      : colors.error,
+              Container(
+                padding: const EdgeInsets.all(RevericSpacing.sm),
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border.all(color: colors.borderSubtle),
+                  borderRadius: BorderRadius.circular(RevericRadius.large),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    RevericButton.secondary(
+                      key: const ValueKey('director-prop-import'),
+                      icon: RevericIcons.upload,
+                      label: tr(context, 'props_import'),
+                      size: RevericButtonSize.compact,
+                      loading: busy.value,
+                      onPressed: enabled ? importModel : null,
+                    ),
+                    const SizedBox(height: RevericSpacing.xs),
+                    Text(
+                      tr(context, failure.value ?? 'props_import_hint'),
+                      style: typo.uiTiny.copyWith(
+                        color: failure.value == null
+                            ? colors.textMuted
+                            : colors.error,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: RevericSpacing.sm),
@@ -177,9 +196,7 @@ class LocalPropsPanel extends HookWidget {
             itemCount: matches.length,
             itemBuilder: (context, i) {
               final prop = matches[i];
-              final size = prop.size
-                  .map((v) => v.toStringAsFixed(3))
-                  .join(' × ');
+              final size = prop.size.map(_formatDim).join(' × ');
               return Padding(
                 padding: const EdgeInsets.only(bottom: RevericSpacing.xs),
                 child: Column(

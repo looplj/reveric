@@ -58,10 +58,12 @@ void performActor(
       invalid('destination', 'ground_path_required');
     }
     final scale = (actor['scale'][1] as num).toDouble();
+    final origin = (from[0], from[2]), goal = (destination[0], destination[2]);
     final navigation = StageNavigation(
       doc.world,
       objects,
       ground: from[1],
+      origin: origin,
       height: 1.85 * scale,
       radius:
           .36 *
@@ -70,7 +72,6 @@ void performActor(
             (actor['scale'][2] as num).toDouble(),
           ),
     );
-    final origin = (from[0], from[2]), goal = (destination[0], destination[2]);
     // 界面沿用起点 Y，连续剧本也可按同一地面标高填写。实际路径
     // 随桥面升降，接受对应的真实终点 Y，不放宽平地动作的高度约束。
     final base = navigation.groundLevel(origin, from[1]);

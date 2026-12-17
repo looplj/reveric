@@ -39,6 +39,7 @@ class DirectorSession extends ChangeNotifier {
   String tool = 'select';
   ({String kind, double? spacing, String? redraw})? _brush;
   String? get brush => tool == 'brush' ? _brush?.kind : null;
+  String? get lastBrushKind => _brush?.kind;
   double? get brushSpacing => brush == null ? null : _brush?.spacing;
   String? get redrawId => brush == null ? null : _brush?.redraw;
   String? lastWorldItemId;

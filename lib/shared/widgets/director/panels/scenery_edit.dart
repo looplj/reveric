@@ -207,40 +207,78 @@ void _edit(
           });
         }
 
+        Widget fieldWidget(_Field key) => HookedTextFormField<_Field>(
+          fieldHook: key,
+          fieldKey: ValueKey('director-scenery:${key.name}'),
+          label: tr(context, key.label),
+          keyboardType: key.numeric
+              ? const TextInputType.numberWithOptions(
+                  signed: true,
+                  decimal: true,
+                )
+              : TextInputType.text,
+          validator: (raw) =>
+              parse(key, raw?.trim() ?? '') == null ? tr(context, 'invalid') : null,
+        );
+
+        final keys = initial.keys.toList();
+        const pairs = <(_Field, _Field)>[
+          (_Field.x, _Field.z),
+          (_Field.yaw, _Field.scale),
+          (_Field.angle, _Field.factor),
+          (_Field.dx, _Field.dz),
+          (_Field.size, _Field.relief),
+        ];
+        final rows = <Widget>[];
+        for (var i = 0; i < keys.length; i++) {
+          final current = keys[i];
+          final next = i + 1 < keys.length ? keys[i + 1] : null;
+          final paired =
+              next != null &&
+              pairs.any((pair) => pair.$1 == current && pair.$2 == next);
+          if (paired) {
+            rows.add(
+              Padding(
+                padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: fieldWidget(current)),
+                    const SizedBox(width: RevericSpacing.sm),
+                    Expanded(child: fieldWidget(next)),
+                  ],
+                ),
+              ),
+            );
+            i++;
+          } else {
+            rows.add(
+              Padding(
+                padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
+                child: fieldWidget(current),
+              ),
+            );
+          }
+        }
+
         return RevericDialog(
           title: title,
-          content: HookedForm(
-            form: form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final key in initial.keys)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
-                    child: HookedTextFormField<_Field>(
-                      fieldHook: key,
-                      fieldKey: ValueKey('director-scenery:${key.name}'),
-                      label: tr(context, key.label),
-                      keyboardType: key.numeric
-                          ? const TextInputType.numberWithOptions(
-                              signed: true,
-                              decimal: true,
-                            )
-                          : TextInputType.text,
-                      validator: (raw) => parse(key, raw?.trim() ?? '') == null
-                          ? tr(context, 'invalid')
-                          : null,
+          content: SingleChildScrollView(
+            child: HookedForm(
+              form: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ...rows,
+                  if (error.value != null)
+                    Text(
+                      error.value!,
+                      style: RevericTheme.typographyOf(context).uiSmall
+                          .copyWith(color: RevericTheme.colorsOf(context).error),
                     ),
-                  ),
-                if (error.value != null)
-                  Text(
-                    error.value!,
-                    style: RevericTheme.typographyOf(context).uiSmall.copyWith(
-                      color: RevericTheme.colorsOf(context).error,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [

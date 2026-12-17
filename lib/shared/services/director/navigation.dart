@@ -60,9 +60,17 @@ class StageNavigation {
     this.radius = .36,
     double ground = 0,
     double height = 1.85,
+    double floor = .04,
+    bool includeWater = true,
+    FloorPoint? origin,
   }) {
     if (world != null) {
-      for (final b in setObstacles(world, height: height)) {
+      for (final b in setObstacles(
+        world,
+        height: height,
+        floor: floor,
+        includeWater: includeWater,
+      )) {
         if (b.surface == 'bridge' && b.halfDepth > radius) {
           _bridges.add(b);
           continue;
@@ -80,6 +88,7 @@ class StageNavigation {
         );
       }
     }
+    final baseGround = origin == null ? ground : groundLevel(origin, ground);
     for (final object in objects) {
       if (object['kind'] != 'prop' || object['visible'] != true) {
         continue;
@@ -101,13 +110,16 @@ class StageNavigation {
       ];
       double min(int i) => points.map((p) => p[i]).reduce(math.min);
       double max(int i) => points.map((p) => p[i]).reduce(math.max);
-      if (max(1) <= ground + .04 || min(1) >= ground + height) {
+      final centerX = (min(0) + max(0)) / 2;
+      final centerZ = (min(2) + max(2)) / 2;
+      final localGround = baseGround + bridgeHeight((centerX, centerZ));
+      if (max(1) <= localGround + floor || min(1) >= localGround + height) {
         continue;
       }
       _boxes.add(
         SetObstacle(
-          (min(0) + max(0)) / 2,
-          (min(2) + max(2)) / 2,
+          centerX,
+          centerZ,
           (max(0) - min(0)) / 2 + radius,
           (max(2) - min(2)) / 2 + radius,
         ),

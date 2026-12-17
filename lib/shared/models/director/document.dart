@@ -566,6 +566,12 @@ void validateDocument(Json d) {
     choice(o['kind'], '$p.kind', ['actor', 'prop']);
 
     final actor = o['kind'] == 'actor';
+    if (o.containsKey('set_dressing') &&
+        (actor ||
+            LocalProp.matches(o['geometry_key']) ||
+            o['set_dressing'] is! bool)) {
+      invalid('$p.set_dressing', 'invalid_set_dressing');
+    }
     // 手工对象可以不绑定目录；绑定后的身份独立于名称及实例 UUID。
     if (o['catalog_id'] != null) {
       label(o['catalog_id'], '$p.catalog_id', 256);

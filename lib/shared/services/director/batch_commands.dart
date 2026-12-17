@@ -302,13 +302,12 @@ Json _layoutCommand(CommandHistory history, Json command) {
         }
         world.addAll(patch);
       case 'load_location':
-        if (items.isNotEmpty) {
+        if (items.isNotEmpty ||
+            (j['objects'] as List).any((o) => o['set_dressing'] == true)) {
           invalid('world.items', 'empty_layout_required');
         }
         choice(command['preset'], 'preset', locationPresets);
-        items.addAll(
-          buildLocation(command['preset'], seed: world['seed'])['items'],
-        );
+        loadLocation(j, command['preset']);
       case 'add_world_item':
         final item = data();
         if (!item.containsKey('id')) {

@@ -78,14 +78,17 @@ class DirectorSidebar extends HookWidget {
           inSheet: presentPanel != null,
         );
       }
+      if (category == 'world') {
+        return DirectorWorldPanel(
+          session: session,
+          inSheet: presentPanel != null,
+          explore: views.explore,
+          focusItem: views.focusWorldItem,
+        );
+      }
       return SingleChildScrollView(
         padding: const EdgeInsets.all(RevericSpacing.lg),
         child: switch (category) {
-          'world' => DirectorWorldPanel(
-            session: session,
-            inSheet: presentPanel != null,
-            explore: views.explore,
-          ),
           'actors' => DirectorActorsPanel(
             session: session,
             catalog: actorCatalog,

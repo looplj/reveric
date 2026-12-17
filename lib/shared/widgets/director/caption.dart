@@ -35,20 +35,29 @@ class DirectorCaption extends StatelessWidget {
             return const SizedBox.shrink();
           }
           return Center(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(RevericRadius.small),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(RevericSpacing.xs),
-                child: Text(
-                  caption,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: (compact ? typo.uiTiny : typo.ui).copyWith(
-                    color: colors.textPrimary,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh.withValues(alpha: 0.92),
+                  border: Border.all(color: colors.borderSubtle),
+                  borderRadius: BorderRadius.circular(
+                    compact ? RevericRadius.small : RevericRadius.medium,
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? RevericSpacing.xs : RevericSpacing.md,
+                    vertical: RevericSpacing.xs,
+                  ),
+                  child: Text(
+                    caption,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: (compact ? typo.uiTiny : typo.ui).copyWith(
+                      color: colors.textPrimary,
+                    ),
                   ),
                 ),
               ),

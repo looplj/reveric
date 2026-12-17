@@ -549,7 +549,7 @@ void main() {
             isTrue,
           );
           final views = <Uint8List>[];
-          for (final template in locationPresets) {
+          for (final template in landscapePresets) {
             final wide = _scene(template).mutate((json) {
               final camera = json['cameras'][0];
               camera['position'] = [24, 33, 42];

@@ -22,9 +22,15 @@ Future<DecodedProp> decodePropGlb(Uint8List bytes, {bool local = false}) async {
   final model = await Node.fromGlbBytes(
     bytes,
     maxTextureSize: 2048,
-    // 导入器对损坏纹理默认使用占位色，不能把不完整的用户模型写入素材库。
+    // 导入器对损坏纹理默认使用占位色，不能把不完整的用户模型写入素材库；
+    // 忽略可选 glTF 扩展声明提醒，仅拦截真正缺失或损坏的资源。
     onWarning: local
-        ? (_) => throw const FormatException('Unsupported GLB resource')
+        ? (warning) {
+            if (warning.message.startsWith('glTF uses ')) {
+              return;
+            }
+            throw const FormatException('Unsupported GLB resource');
+          }
         : null,
   );
   model.localTransform = v.Matrix4.identity();

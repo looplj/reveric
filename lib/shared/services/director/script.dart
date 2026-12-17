@@ -40,9 +40,18 @@ typedef _Beat = ({
   int end,
 });
 
-// 未指定站位时，优先沿场内可通行道路和铺装方向组织人物，最后再尝试空地。
+// 24 mm 传感器、22 mm 焦距，按最近一排的视锥估算距离并留出边缘。
+double _establishDistance(
+  DirectorDocument doc,
+  double halfWidth,
+  double halfHeight,
+) =>
+    math.max(3.6, 2 * math.max(halfHeight, halfWidth * doc.height / doc.width));
+
+// 避开已摆放的陈设，沿可通行道路和铺装方向组织人物。
 class _Axis {
-  const _Axis(this.center, this.angle);
+  const _Axis(this.center, this.angle, [this.halfSpan = .95]);
+  final double halfSpan;
   final FloorPoint center;
   final double angle;
 
@@ -59,10 +68,12 @@ class _Axis {
   }
 
   static _Axis choose(
-    Json? world,
+    DirectorDocument document,
     StageNavigation navigation,
+    StageNavigation sight,
     List<Json> cast,
   ) {
+    final world = document.world;
     final visible = (world?['items'] as List? ?? const [])
         .cast<Json>()
         .where((i) => i['visible'] != false)
@@ -80,6 +91,20 @@ class _Axis {
       return true;
     }
 
+    // 有陈设的场地先用中心演区，收窄双人站距时同时检查前方全景机位的视线。
+    if (document.objects.isNotEmpty &&
+        cast.length == 2 &&
+        cast.every((m) => !m.containsKey('position'))) {
+      for (final span in [.95, .7, .5]) {
+        final axis = _Axis((0, 0), 0, span);
+        final eye = (0.0, _establishDistance(document, span + .6, 1));
+        if (fits(axis) &&
+            sight.clear(eye, (-span, 0)) &&
+            sight.clear(eye, (span, 0))) {
+          return axis;
+        }
+      }
+    }
     for (final kind in ['road', 'paving', 'route']) {
       for (final item in visible.where((v) => v['kind'] == kind)) {
         final points = worldPoints(item['points'], 'points');
@@ -124,8 +149,8 @@ class _Axis {
     count == 1
         ? 0
         : index.isEven
-        ? -.95
-        : .95,
+        ? -halfSpan
+        : halfSpan,
     -(index ~/ 2) * 1.6,
   );
 }
@@ -133,7 +158,8 @@ class _Axis {
 /// 草稿编译成功后再写一次历史，避免后续走位或机位无解时留下半场戏。
 void stageScript(CommandHistory history, Json command) {
   final doc = history.document;
-  if (doc.objects.isNotEmpty ||
+  final dressing = doc.objects;
+  if (dressing.any((o) => o['set_dressing'] != true) ||
       doc.tracks.isNotEmpty ||
       doc.moves.isNotEmpty ||
       doc.paths.isNotEmpty ||
@@ -142,9 +168,16 @@ void stageScript(CommandHistory history, Json command) {
     invalid('stage_script', 'empty_stage_required');
   }
   final world = doc.world;
-  final navigation = StageNavigation(world, const []);
+  final navigation = StageNavigation(world, dressing);
+  final sight = StageNavigation(
+    world,
+    dressing,
+    radius: .25,
+    floor: .9,
+    includeWater: false,
+  );
   final cast = _entries(command, 'cast');
-  final axis = _Axis.choose(world, navigation, cast);
+  final axis = _Axis.choose(doc, navigation, sight, cast);
   final people = <String, Json>{};
   final positions = <String, List<double>>{};
   for (final (i, member) in cast.indexed) {
@@ -264,7 +297,7 @@ void stageScript(CommandHistory history, Json command) {
       if (world != null) {
         j['world'] = world;
       }
-      j['objects'] = people.values.toList();
+      (j['objects'] as List).addAll(people.values);
       j['duration_frames'] = frame;
     }),
   );
@@ -282,7 +315,7 @@ void stageScript(CommandHistory history, Json command) {
       }
     }
     final staged = draft.document;
-    final shots = _Coverage(staged, navigation, axis);
+    final shots = _Coverage(staged, sight, axis);
     shots.establish();
     for (final b in beats) {
       shots.cover(b, people);
@@ -318,6 +351,7 @@ class _Coverage {
 
   void establish() {
     final positions = doc.objects
+        .where((o) => o['kind'] == 'actor')
         .map((o) => scriptPosition(o['position'], 'position'))
         .toList();
     final local = positions.map(axis.local).toList();
@@ -329,11 +363,7 @@ class _Coverage {
     final z = (zs.reduce(math.min) + zs.reduce(math.max)) / 2;
     final halfWidth = xs.reduce(math.max) - x + .6;
     final halfHeight = y - ys.reduce(math.min);
-    // 24 mm 传感器、22 mm 焦距，按最近一排的视锥估算距离并留出边缘。
-    final distance = math.max(
-      3.6,
-      2 * math.max(halfHeight, halfWidth * doc.height / doc.width),
-    );
+    final distance = _establishDistance(doc, halfWidth, halfHeight);
     final target = axis.floor(x, z);
     for (final depth in [
       zs.reduce(math.max) + distance,

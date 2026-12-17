@@ -38,7 +38,7 @@ void _checkMesh(SetMesh m) {
 
 void main() {
   final world = buildLocation('ancient_street');
-  for (final template in locationPresets) {
+  for (final template in landscapePresets) {
     test(
       '$template keeps the actor and initial camera lane clear at both LODs',
       () {

@@ -1,37 +1,205 @@
-// 职责: 将示例布景展开为可独立编辑的普通地标、折线和行人路线。
+// 职责: 将预设展开为可独立编辑的地标、路线和内置道具。
 // 关联文件:
 //   lib/shared/models/director/layout.dart
 //   lib/shared/models/director/document.dart
-//   lib/shared/services/director/sets.dart
+//   lib/shared/models/director/prop_catalog.dart
+//   lib/shared/widgets/director/panels/world.dart
+//   lib/shared/services/director/batch_commands.dart
 import 'dart:math' as math;
+import 'package:uuid/uuid.dart';
+import '../../models/director/animation_math.dart';
 import '../../models/director/document.dart';
+import '../../models/director/locations.dart';
+import '../../models/director/prop_catalog.dart';
 
-const locationPresets = ['ancient_street', 'canal_town', 'temple'];
+export '../../models/director/locations.dart';
+
+part 'city_sets.dart';
+part 'drama_sets.dart';
+part 'period_sets.dart';
+part 'outdoor_sets.dart';
+
 const locationGroups = ['west', 'east', 'center', 'north', 'south', 'crowd'];
+final _recipes = <String, void Function(_Location)>{
+  'ancient_street': (s) => s.street(),
+  'canal_town': (s) => s.canal(),
+  'temple': (s) => s.temple(),
+  ..._periodSets,
+  ..._citySets,
+  ..._dramaSets,
+  ..._outdoorSets,
+};
 
-Json buildLocation(String id, {int seed = 7}) {
-  final layout = _Location(seed);
-  switch (id) {
-    case 'ancient_street':
-      layout.street();
-    case 'canal_town':
-      layout.canal();
-    case 'temple':
-      layout.temple();
-    default:
-      invalid('location', 'unknown_value');
+_Location _build(String id, int seed) {
+  final recipe = _recipes[id];
+  if (recipe == null) {
+    invalid('location', 'unknown_value');
   }
+  final layout = _Location(seed);
+  recipe(layout);
+  return layout;
+}
+
+/// 仅有程序化地标的外景可以独立建立 world。
+Json buildLocation(String id, {int seed = 7}) {
+  choice(id, 'location', landscapePresets);
   return newWorld()
     ..['seed'] = seed
-    ..['items'] = layout.items;
+    ..['items'] = _build(id, seed).items;
+}
+
+/// 切换场景保留已加入动画或被机位引用的道具，避免出现失效的镜头目标。
+void clearLocation(Json document) {
+  final keep = <String>{
+    for (final camera in document['cameras'])
+      if (camera['camera_target']?['type'] == 'object')
+        camera['camera_target']['object_id'],
+    for (final track in document['tracks']) ...[
+      track['target_id'],
+      if (track['property'] == 'camera_target')
+        for (final key in track['keys'])
+          if (key['value']['type'] == 'object') key['value']['object_id'],
+    ],
+  };
+  (document['objects'] as List).removeWhere((o) {
+    if (o['set_dressing'] != true) {
+      return false;
+    }
+    if (keep.contains(o['id'])) {
+      o.remove('set_dressing');
+      return false;
+    }
+    return true;
+  });
+  document['world']?['items'] = <Json>[];
+}
+
+void loadLocation(Json document, String preset, {bool chinese = true}) {
+  final Json world = document['world'] ??= newWorld();
+  final layout = _build(preset, world['seed']);
+  world['items'] = layout.items;
+  if (!landscapePresets.contains(preset)) {
+    world['hour'] = layout.hour;
+    world['weather'] = layout.weather;
+  }
+  final objects = document['objects'] as List;
+  for (final prop in layout.props) {
+    final model = propByGeometry(prop['geometry_key'])!;
+    prop['name'] = '${chinese ? model.zh : model.en} ${objects.length + 1}';
+    objects.add(prop);
+  }
 }
 
 class _Location {
   final items = <Json>[];
+  final props = <Json>[];
+  double hour = 15;
+  String weather = 'clear';
   final math.Random random;
 
   _Location(int seed) : random = math.Random(seed);
   static const sides = [-1.0, 1.0];
+
+  void prop(
+    String name,
+    double x,
+    double z, {
+    double yaw = 0,
+    double scale = 1,
+    double y = 0,
+    String? color,
+  }) {
+    final model = propByGeometry('prop.$name.v1')!;
+    props.add({
+      'id': const Uuid().v4(),
+      'kind': 'prop',
+      'set_dressing': true,
+      'geometry_key': model.geometry,
+      'position': [x, y - model.minimum[1] * scale, z],
+      'rotation': yawQuaternion(yaw * math.pi / 180),
+      'scale': [scale, scale, scale],
+      'color': color ?? '#FFFFFF',
+      'pose': 'none',
+      'visible': true,
+    });
+  }
+
+  // 遵守工程单轴最大缩放，超长的墙沿自身局部轴拼接。
+  void box(
+    double x,
+    double z,
+    double width,
+    double height,
+    double depth,
+    String color, {
+    double y = 0,
+    double yaw = 0,
+  }) {
+    final nx = (width / 10).ceil(),
+        nz = (depth / 10).ceil(),
+        ny = (height / 10).ceil();
+    final w = width / nx, d = depth / nz, h = height / ny;
+    final angle = yaw * math.pi / 180;
+    for (var i = 0; i < nx; i++) {
+      for (var j = 0; j < nz; j++) {
+        final dx = (i + .5) * w - width / 2, dz = (j + .5) * d - depth / 2;
+        for (var k = 0; k < ny; k++) {
+          prop(
+            'cube',
+            x + dx * math.cos(angle) + dz * math.sin(angle),
+            z + dz * math.cos(angle) - dx * math.sin(angle),
+            y: y + k * h,
+            yaw: yaw,
+            color: color,
+          );
+          props.last['scale'] = [w, h, d];
+        }
+      }
+    }
+  }
+
+  void floor(
+    double width,
+    double depth,
+    String color, {
+    double x = 0,
+    double z = 0,
+  }) {
+    line(
+      'paving',
+      x,
+      z - depth / 2,
+      x,
+      z + depth / 2,
+      'center',
+      width: width,
+      color: color,
+    );
+  }
+
+  void room(
+    double width,
+    double depth, {
+    String wall = '#DBCAB1',
+    String floor = '#A88A67',
+    double height = 3.6,
+  }) {
+    this.floor(width, depth, floor);
+    box(0, -depth / 2 - .1, width + .4, height, .2, wall);
+    // 护墙板、踢脚和顶线使平视取景时能读出墙面进深。上方留空给俯拍。
+    box(0, -depth / 2, width, .82, .1, floor);
+    box(0, -depth / 2, width, .13, .16, '#493A32');
+    box(0, -depth / 2, width, .12, .16, '#675040', y: .82);
+    box(0, -depth / 2, width, .18, .22, floor, y: height - .2);
+    for (final side in sides) {
+      final x = side * width / 2;
+      box(x + side * .1, 0, .2, height, depth, wall);
+      box(x, 0, .1, .82, depth, floor);
+      box(x, 0, .16, .13, depth, '#493A32');
+      box(x, 0, .16, .12, depth, '#675040', y: .82);
+      box(x, 0, .22, .18, depth, floor, y: height - .2);
+    }
+  }
 
   void put(
     String kind,

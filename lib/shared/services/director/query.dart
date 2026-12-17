@@ -1,10 +1,25 @@
-// 职责: 对冻结导演快照执行有界采样并输出可定位诊断。
+// 职责: 按需读取导演台场景文案，对冻结导演快照执行有界采样。
 // 关联文件:
 //   lib/shared/models/director/document.dart
 //   lib/shared/models/director/sampling.dart
 //   lib/shared/services/ai/stagings_run_command_handler.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/director.json
+//   assets/translations/zh-CN/director.json
+import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
+
 import '../../models/director/document.dart';
 import '../../models/director/sampling.dart';
+
+// Agent 查询固定返回中文名称和提示，不随当前界面语言切换。
+Future<({Json zh, Json en})> loadLocationLabels() async {
+  Future<Json> read(String locale) => rootBundle.loadStructuredData<Json>(
+    'assets/translations/$locale/director.json',
+    (source) async => jsonDecode(source) as Json,
+  );
+  return (zh: await read('zh-CN'), en: await read('en'));
+}
 
 Json _diagnostic(DocumentError error, int frame) {
   final path = error.path;

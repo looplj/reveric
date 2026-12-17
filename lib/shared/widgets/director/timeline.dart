@@ -526,40 +526,64 @@ class DirectorTimeline extends HookWidget {
                       ),
                       band(0, rowHeight, colors.accent.withValues(alpha: 0.06)),
                       if (r.owner == document.id && r.track == null)
-                        for (final cut in data.cuts)
-                          Positioned(
-                            left: (cut['frame'] as int) * scale,
-                            top: 0,
-                            bottom: 0,
-                            child: Tooltip(
-                              message: data.cameras[cut['camera_id']]!['name'],
-                              child: InkWell(
-                                key: ValueKey(
-                                  'director-cut-marker:${cut['id']}',
-                                ),
-                                onTap: () {
-                                  session.seek(cut['frame']);
-                                  session.select(null);
-                                  session.viewCamera(null);
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: RevericSpacing.xxs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    border: Border(
-                                      left: BorderSide(color: colors.accent),
-                                    ),
-                                  ),
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    data.cameras[cut['camera_id']]!['name'],
-                                    style: typo.uiTiny,
-                                  ),
-                                ),
-                              ),
-                            ),
+                        Positioned.fill(
+                          child: ListenableBuilder(
+                            listenable: lanes,
+                            builder: (context, _) {
+                              final offset = lanes.hasClients
+                                  ? lanes.offset
+                                  : 0.0;
+                              final minX = offset - 120.0;
+                              final maxX = offset + available + 120.0;
+                              return Stack(
+                                clipBehavior: Clip.hardEdge,
+                                children: [
+                                  for (final cut in data.cuts)
+                                    if ((cut['frame'] as int) * scale >= minX &&
+                                        (cut['frame'] as int) * scale <= maxX)
+                                      Positioned(
+                                        left: (cut['frame'] as int) * scale,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: Tooltip(
+                                          message: data
+                                              .cameras[cut['camera_id']]!['name'],
+                                          child: InkWell(
+                                            key: ValueKey(
+                                              'director-cut-marker:${cut['id']}',
+                                            ),
+                                            onTap: () {
+                                              session.seek(cut['frame']);
+                                              session.select(null);
+                                              session.viewCamera(null);
+                                            },
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal:
+                                                        RevericSpacing.xxs,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                border: Border(
+                                                  left: BorderSide(
+                                                    color: colors.accent,
+                                                  ),
+                                                ),
+                                              ),
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                data.cameras[cut['camera_id']]!['name'],
+                                                style: typo.uiTiny,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                ],
+                              );
+                            },
                           ),
+                        ),
                       if (r.segments != null)
                         for (final seg
                             in data.segments[r.owner] ?? const <Json>[])
@@ -590,38 +614,63 @@ class DirectorTimeline extends HookWidget {
                             ),
                           ),
                         ),
-                        for (final keyframe in r.track!['keys'])
-                          Positioned(
-                            left:
-                                (keyframe['frame'] as int) * scale -
-                                RevericSizes.directorKeyButton / 2,
-                            top:
-                                (rowHeight - RevericSizes.directorKeyButton) /
-                                2,
-                            child: GestureDetector(
-                              onTap: () => session.seek(keyframe['frame']),
-                              onDoubleTap: session.readOnly
-                                  ? null
-                                  : () => editTrackOrClip(
-                                      context,
-                                      session,
-                                      r.track!,
-                                    ),
-                              child: SizedBox.square(
-                                dimension: RevericSizes.directorKeyButton,
-                                child: Center(
-                                  child: Transform.rotate(
-                                    angle: math.pi / 4,
-                                    child: Container(
-                                      width: RevericSpacing.sm,
-                                      height: RevericSpacing.sm,
-                                      color: colors.accent,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
+                        Positioned.fill(
+                          child: ListenableBuilder(
+                            listenable: lanes,
+                            builder: (context, _) {
+                              final offset = lanes.hasClients
+                                  ? lanes.offset
+                                  : 0.0;
+                              final minX = offset - 120.0;
+                              final maxX = offset + available + 120.0;
+                              return Stack(
+                                clipBehavior: Clip.hardEdge,
+                                children: [
+                                  for (final keyframe in r.track!['keys'])
+                                    if ((keyframe['frame'] as int) * scale >=
+                                            minX &&
+                                        (keyframe['frame'] as int) * scale <=
+                                            maxX)
+                                      Positioned(
+                                        left:
+                                            (keyframe['frame'] as int) * scale -
+                                            RevericSizes.directorKeyButton / 2,
+                                        top:
+                                            (rowHeight -
+                                                RevericSizes
+                                                    .directorKeyButton) /
+                                            2,
+                                        child: GestureDetector(
+                                          onTap: () =>
+                                              session.seek(keyframe['frame']),
+                                          onDoubleTap: session.readOnly
+                                              ? null
+                                              : () => editTrackOrClip(
+                                                  context,
+                                                  session,
+                                                  r.track!,
+                                                ),
+                                          child: SizedBox.square(
+                                            dimension:
+                                                RevericSizes.directorKeyButton,
+                                            child: Center(
+                                              child: Transform.rotate(
+                                                angle: math.pi / 4,
+                                                child: Container(
+                                                  width: RevericSpacing.sm,
+                                                  height: RevericSpacing.sm,
+                                                  color: colors.accent,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                ],
+                              );
+                            },
                           ),
+                        ),
                       ],
                       _Playline(session: session, scale: scale),
                     ],

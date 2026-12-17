@@ -16,26 +16,52 @@ export 'prop_glb.dart' show validatePropGlb;
 export 'prop_library.dart' show LocalPropUnavailable;
 
 class PropModels {
-  static final _bundled = <String, Future<Node>>{};
+  static const _maxBundledCache = 64;
+  static final _bundledCache = <String, Node>{};
+  static final _bundledLoading = <String, Future<Node>>{};
   static final _loading = <String, Future<DecodedProp>>{};
   static final _recent = <String, WeakReference<Node>>{};
   static final _dimensions = Expando<List<double>>();
 
-  static Future<Node> _loadBundled(String path) => _bundled.putIfAbsent(
-    path,
-    () => rootBundle
-        .load(path)
-        .then(
-          (data) => decodePropGlb(
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          ),
-        )
-        .then((value) => value.model)
-        .catchError((Object error, StackTrace stack) {
-          _bundled.remove(path);
-          Error.throwWithStackTrace(error, stack);
-        }),
-  );
+  static Node? _getBundled(String path) {
+    final cached = _bundledCache.remove(path);
+    if (cached != null) {
+      _bundledCache[path] = cached;
+    }
+    return cached;
+  }
+
+  static void _putBundled(String path, Node model) {
+    _bundledCache.remove(path);
+    _bundledCache[path] = model;
+    while (_bundledCache.length > _maxBundledCache) {
+      _bundledCache.remove(_bundledCache.keys.first);
+    }
+  }
+
+  static Future<Node> _loadBundled(String path) {
+    final cached = _getBundled(path);
+    if (cached != null) {
+      return Future.value(cached);
+    }
+    return _bundledLoading.putIfAbsent(
+      path,
+      () => rootBundle
+          .load(path)
+          .then(
+            (data) => decodePropGlb(
+              data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            ),
+          )
+          .then((value) {
+            _putBundled(path, value.model);
+            return value.model;
+          })
+          .whenComplete(() {
+            _bundledLoading.remove(path);
+          }),
+    );
+  }
 
   // 本机素材数量和复杂度不定。只在使用中的视口之间共享模板，不永久持有 GPU 资源。
   static Future<Node> _loadLocal(String key) async {
@@ -65,6 +91,53 @@ class PropModels {
         objectId: object['id'] as String,
       );
     }
+  }
+
+  /// 全部道具模板已在内存中且尺寸一致时同步返回，避免增删道具触发加载闪烁或视口重建。
+  static Map<String, Node>? tryCached(DirectorDocument document) {
+    final models = <String, Node>{};
+    final touchedPaths = <String>[];
+    for (final object in document.objects) {
+      if (object['kind'] != 'prop') {
+        continue;
+      }
+      final geometry = object['geometry_key'] as String;
+      if (object['local_size_m'] is List) {
+        final model = models[geometry] ?? _recent[geometry]?.target;
+        if (model == null) {
+          return null;
+        }
+        final measured = _dimensions[model];
+        final expected = (object['local_size_m'] as List).cast<num>();
+        if (measured == null || !LocalProp.sameSize(measured, expected)) {
+          return null;
+        }
+        models[geometry] = model;
+        continue;
+      }
+      if (!models.containsKey(geometry)) {
+        final prop = propByGeometry(geometry)!;
+        final model = _bundledCache[prop.asset];
+        if (model == null) {
+          return null;
+        }
+        models[geometry] = model;
+        touchedPaths.add(prop.asset);
+        if (prop.lodTriangles > 0) {
+          final lodPath = '${prop.asset}.lod';
+          final lod = _bundledCache[lodPath];
+          if (lod == null) {
+            return null;
+          }
+          models['$geometry.lod'] = lod;
+          touchedPaths.add(lodPath);
+        }
+      }
+    }
+    for (final path in touchedPaths) {
+      _getBundled(path);
+    }
+    return models;
   }
 
   static Future<Map<String, Node>> load(DirectorDocument document) async {

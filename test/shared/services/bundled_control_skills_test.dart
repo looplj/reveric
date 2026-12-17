@@ -10,6 +10,7 @@
 //   assets/bundled_skills/story-continuity/references/relations.md
 
 import 'package:reveric/shared/app_config.dart';
+import 'package:reveric/shared/models/agent_skill.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 
 import 'dart:convert';
@@ -21,7 +22,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/director/presets.dart';
 import 'package:reveric/shared/models/director/schema.dart';
+import 'package:reveric/shared/services/director/query.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/arguments.dart';
+import 'package:reveric/shared/services/ai/prompts/prompt_fragments.dart';
 import 'package:reveric/shared/services/production/contact_sheet.dart';
 import 'package:reveric/shared/services/bundled_control_skills.dart';
 
@@ -133,6 +136,35 @@ void main() {
     bundle = _FileAssetBundle();
   });
 
+  test('scene search instructions stay behind the staging reference', () async {
+    for (final kind in [contentKindScreenplay, contentKindCanvas]) {
+      final skill = (await loader.findByRunCommand(
+        bundle,
+        'stagings',
+        contentKind: kind,
+      ))!;
+      final summary = PromptFragments.availableSkills([
+        AgentSkillSummary(
+          name: skill.callName,
+          whenToUse: skill.whenToUse,
+          description: skill.description,
+        ),
+      ]);
+      final main = buildAgentSkillBlock(
+        skill.callName,
+        instructions: skill.prompt,
+        references: skill.references,
+      );
+      const path = 'references/stagings.md';
+      expect(summary, contains(skill.callName));
+      expect(summary, isNot(contains(path)));
+      expect(main, contains(path));
+      expect(main, isNot(contains('catalog=locations')));
+      final guide = skill.references.singleWhere((r) => r.path == path).content;
+      expect(guide, contains('catalog=locations'));
+    }
+  });
+
   test(
     'director skill catalogs match executable preset IDs and move requirements',
     () async {
@@ -140,6 +172,23 @@ void main() {
       final guide = skill!.references
           .singleWhere((r) => r.path == 'references/stagings.md')
           .content;
+      final sceneExample = jsonDecode(
+        guide
+            .split('## 布景和环境\n')
+            .last
+            .split('```json')
+            .elementAt(1)
+            .split('```')
+            .first,
+      );
+      expect(sceneExample['command'], 'stagings');
+      expect(sceneExample['subcommand'], 'presets');
+      expect(sceneExample['options']['catalog'], 'locations');
+      final scenes = directorPresets(
+        options: sceneExample['options'],
+        locationLabels: await loadLocationLabels(),
+      );
+      expect(scenes['locations'].single['id'], 'inn_hall');
       String section(String title) =>
           guide.split('### $title\n').last.split('\n##').first;
       List<String> tableIds(String title) => RegExp(r'`([^`]+)`')

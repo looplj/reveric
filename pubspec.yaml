@@ -201,6 +201,7 @@ flutter:
     - assets/director/models/quaternius-standard-male.glb
     - assets/director/models/quaternius-standard-female.glb
     - assets/director/models/props/
+    - assets/director/locations/
     - assets/translations/en/
     - assets/translations/zh-CN/
     - assets/prompts/system/

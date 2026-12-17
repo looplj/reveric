@@ -7209,6 +7209,202 @@ abstract final class LocaleKeys {
       'director.world_ancient_street_hint';
   static const directorWorldCanalTownHint = 'director.world_canal_town_hint';
   static const directorWorldTempleHint = 'director.world_temple_hint';
+  static const directorWorldReplaceSceneHint =
+      'director.world_replace_scene_hint';
+  static const directorWorldSearch = 'director.world_search';
+  static const directorWorldAction = 'director.world_action';
+  static const directorWorldDialogue = 'director.world_dialogue';
+  static const directorWorldRomance = 'director.world_romance';
+  static const directorWorldSettingAll = 'director.world_setting_all';
+  static const directorWorldSettingOldTown = 'director.world_setting_old_town';
+  static const directorWorldSettingInns = 'director.world_setting_inns';
+  static const directorWorldSettingPalace = 'director.world_setting_palace';
+  static const directorWorldSettingEstate = 'director.world_setting_estate';
+  static const directorWorldSettingMartial = 'director.world_setting_martial';
+  static const directorWorldSettingFantasy = 'director.world_setting_fantasy';
+  static const directorWorldSettingRepublican =
+      'director.world_setting_republican';
+  static const directorWorldSettingRural = 'director.world_setting_rural';
+  static const directorWorldSettingHome = 'director.world_setting_home';
+  static const directorWorldSettingTransport =
+      'director.world_setting_transport';
+  static const directorWorldSettingOffices = 'director.world_setting_offices';
+  static const directorWorldSettingEducation =
+      'director.world_setting_education';
+  static const directorWorldSettingMedical = 'director.world_setting_medical';
+  static const directorWorldSettingJustice = 'director.world_setting_justice';
+  static const directorWorldSettingHospitality =
+      'director.world_setting_hospitality';
+  static const directorWorldSettingLeisure = 'director.world_setting_leisure';
+  static const directorWorldPrevious = 'director.world_previous';
+  static const directorWorldNext = 'director.world_next';
+  static const directorWorldNoMatches = 'director.world_no_matches';
+  static const directorWorldNightMarket = 'director.world_night_market';
+  static const directorWorldNightMarketHint =
+      'director.world_night_market_hint';
+  static const directorWorldInnHall = 'director.world_inn_hall';
+  static const directorWorldInnHallHint = 'director.world_inn_hall_hint';
+  static const directorWorldCourtyard = 'director.world_courtyard';
+  static const directorWorldCourtyardHint = 'director.world_courtyard_hint';
+  static const directorWorldArmyCamp = 'director.world_army_camp';
+  static const directorWorldArmyCampHint = 'director.world_army_camp_hint';
+  static const directorWorldThroneHall = 'director.world_throne_hall';
+  static const directorWorldThroneHallHint = 'director.world_throne_hall_hint';
+  static const directorWorldMagistrate = 'director.world_magistrate';
+  static const directorWorldMagistrateHint = 'director.world_magistrate_hint';
+  static const directorWorldDungeon = 'director.world_dungeon';
+  static const directorWorldDungeonHint = 'director.world_dungeon_hint';
+  static const directorWorldWeddingHall = 'director.world_wedding_hall';
+  static const directorWorldWeddingHallHint =
+      'director.world_wedding_hall_hint';
+  static const directorWorldMourningHall = 'director.world_mourning_hall';
+  static const directorWorldMourningHallHint =
+      'director.world_mourning_hall_hint';
+  static const directorWorldStudy = 'director.world_study';
+  static const directorWorldStudyHint = 'director.world_study_hint';
+  static const directorWorldBoudoir = 'director.world_boudoir';
+  static const directorWorldBoudoirHint = 'director.world_boudoir_hint';
+  static const directorWorldInnRoom = 'director.world_inn_room';
+  static const directorWorldInnRoomHint = 'director.world_inn_room_hint';
+  static const directorWorldApothecary = 'director.world_apothecary';
+  static const directorWorldApothecaryHint = 'director.world_apothecary_hint';
+  static const directorWorldOperaBackstage = 'director.world_opera_backstage';
+  static const directorWorldOperaBackstageHint =
+      'director.world_opera_backstage_hint';
+  static const directorWorldRoyalStudy = 'director.world_royal_study';
+  static const directorWorldRoyalStudyHint = 'director.world_royal_study_hint';
+  static const directorWorldTeahouse = 'director.world_teahouse';
+  static const directorWorldTeahouseHint = 'director.world_teahouse_hint';
+  static const directorWorldCommandTent = 'director.world_command_tent';
+  static const directorWorldCommandTentHint =
+      'director.world_command_tent_hint';
+  static const directorWorldPleasureHouse = 'director.world_pleasure_house';
+  static const directorWorldPleasureHouseHint =
+      'director.world_pleasure_house_hint';
+  static const directorWorldRoyalBedroom = 'director.world_royal_bedroom';
+  static const directorWorldRoyalBedroomHint =
+      'director.world_royal_bedroom_hint';
+  static const directorWorldTrainingYard = 'director.world_training_yard';
+  static const directorWorldTrainingYardHint =
+      'director.world_training_yard_hint';
+  static const directorWorldTomb = 'director.world_tomb';
+  static const directorWorldTombHint = 'director.world_tomb_hint';
+  static const directorWorldAcademy = 'director.world_academy';
+  static const directorWorldAcademyHint = 'director.world_academy_hint';
+  static const directorWorldBambooDuel = 'director.world_bamboo_duel';
+  static const directorWorldBambooDuelHint = 'director.world_bamboo_duel_hint';
+  static const directorWorldModernStreet = 'director.world_modern_street';
+  static const directorWorldModernStreetHint =
+      'director.world_modern_street_hint';
+  static const directorWorldLivingRoom = 'director.world_living_room';
+  static const directorWorldLivingRoomHint = 'director.world_living_room_hint';
+  static const directorWorldCafe = 'director.world_cafe';
+  static const directorWorldCafeHint = 'director.world_cafe_hint';
+  static const directorWorldClassroom = 'director.world_classroom';
+  static const directorWorldClassroomHint = 'director.world_classroom_hint';
+  static const directorWorldChapel = 'director.world_chapel';
+  static const directorWorldChapelHint = 'director.world_chapel_hint';
+  static const directorWorldConvenienceStore =
+      'director.world_convenience_store';
+  static const directorWorldConvenienceStoreHint =
+      'director.world_convenience_store_hint';
+  static const directorWorldBar = 'director.world_bar';
+  static const directorWorldBarHint = 'director.world_bar_hint';
+  static const directorWorldRepublicanLounge =
+      'director.world_republican_lounge';
+  static const directorWorldRepublicanLoungeHint =
+      'director.world_republican_lounge_hint';
+  static const directorWorldSalon = 'director.world_salon';
+  static const directorWorldSalonHint = 'director.world_salon_hint';
+  static const directorWorldHotelRoom = 'director.world_hotel_room';
+  static const directorWorldHotelRoomHint = 'director.world_hotel_room_hint';
+  static const directorWorldBanquet = 'director.world_banquet';
+  static const directorWorldBanquetHint = 'director.world_banquet_hint';
+  static const directorWorldBedroom = 'director.world_bedroom';
+  static const directorWorldBedroomHint = 'director.world_bedroom_hint';
+  static const directorWorldKaraoke = 'director.world_karaoke';
+  static const directorWorldKaraokeHint = 'director.world_karaoke_hint';
+  static const directorWorldEightiesHome = 'director.world_eighties_home';
+  static const directorWorldEightiesHomeHint =
+      'director.world_eighties_home_hint';
+  static const directorWorldKitchen = 'director.world_kitchen';
+  static const directorWorldKitchenHint = 'director.world_kitchen_hint';
+  static const directorWorldVintageCafe = 'director.world_vintage_cafe';
+  static const directorWorldVintageCafeHint =
+      'director.world_vintage_cafe_hint';
+  static const directorWorldHotelCorridor = 'director.world_hotel_corridor';
+  static const directorWorldHotelCorridorHint =
+      'director.world_hotel_corridor_hint';
+  static const directorWorldMansion = 'director.world_mansion';
+  static const directorWorldMansionHint = 'director.world_mansion_hint';
+  static const directorWorldBallroom = 'director.world_ballroom';
+  static const directorWorldBallroomHint = 'director.world_ballroom_hint';
+  static const directorWorldPhotoStudio = 'director.world_photo_studio';
+  static const directorWorldPhotoStudioHint =
+      'director.world_photo_studio_hint';
+  static const directorWorldTatami = 'director.world_tatami';
+  static const directorWorldTatamiHint = 'director.world_tatami_hint';
+  static const directorWorldVillageFeast = 'director.world_village_feast';
+  static const directorWorldVillageFeastHint =
+      'director.world_village_feast_hint';
+  static const directorWorldOpenOffice = 'director.world_open_office';
+  static const directorWorldOpenOfficeHint = 'director.world_open_office_hint';
+  static const directorWorldAuditorium = 'director.world_auditorium';
+  static const directorWorldAuditoriumHint = 'director.world_auditorium_hint';
+  static const directorWorldInterrogation = 'director.world_interrogation';
+  static const directorWorldInterrogationHint =
+      'director.world_interrogation_hint';
+  static const directorWorldCourtroom = 'director.world_courtroom';
+  static const directorWorldCourtroomHint = 'director.world_courtroom_hint';
+  static const directorWorldWard = 'director.world_ward';
+  static const directorWorldWardHint = 'director.world_ward_hint';
+  static const directorWorldHospitalCorridor =
+      'director.world_hospital_corridor';
+  static const directorWorldHospitalCorridorHint =
+      'director.world_hospital_corridor_hint';
+  static const directorWorldPoliceOffice = 'director.world_police_office';
+  static const directorWorldPoliceOfficeHint =
+      'director.world_police_office_hint';
+  static const directorWorldExecutiveOffice = 'director.world_executive_office';
+  static const directorWorldExecutiveOfficeHint =
+      'director.world_executive_office_hint';
+  static const directorWorldMeetingRoom = 'director.world_meeting_room';
+  static const directorWorldMeetingRoomHint =
+      'director.world_meeting_room_hint';
+  static const directorWorldOperatingRoom = 'director.world_operating_room';
+  static const directorWorldOperatingRoomHint =
+      'director.world_operating_room_hint';
+  static const directorWorldGarage = 'director.world_garage';
+  static const directorWorldGarageHint = 'director.world_garage_hint';
+  static const directorWorldRansackedFlat = 'director.world_ransacked_flat';
+  static const directorWorldRansackedFlatHint =
+      'director.world_ransacked_flat_hint';
+  static const directorWorldStairwell = 'director.world_stairwell';
+  static const directorWorldStairwellHint = 'director.world_stairwell_hint';
+  static const directorWorldNewsroom = 'director.world_newsroom';
+  static const directorWorldNewsroomHint = 'director.world_newsroom_hint';
+  static const directorWorldGym = 'director.world_gym';
+  static const directorWorldGymHint = 'director.world_gym_hint';
+  static const directorWorldControlRoom = 'director.world_control_room';
+  static const directorWorldControlRoomHint =
+      'director.world_control_room_hint';
+  static const directorWorldBank = 'director.world_bank';
+  static const directorWorldBankHint = 'director.world_bank_hint';
+  static const directorWorldPress = 'director.world_press';
+  static const directorWorldPressHint = 'director.world_press_hint';
+  static const directorWorldLift = 'director.world_lift';
+  static const directorWorldLiftHint = 'director.world_lift_hint';
+  static const directorWorldSubway = 'director.world_subway';
+  static const directorWorldSubwayHint = 'director.world_subway_hint';
+  static const directorWorldDockAmbush = 'director.world_dock_ambush';
+  static const directorWorldDockAmbushHint = 'director.world_dock_ambush_hint';
+  static const directorWorldLastBus = 'director.world_last_bus';
+  static const directorWorldLastBusHint = 'director.world_last_bus_hint';
+  static const directorWorldFactoryGate = 'director.world_factory_gate';
+  static const directorWorldFactoryGateHint =
+      'director.world_factory_gate_hint';
+  static const directorWorldSkyAltar = 'director.world_sky_altar';
+  static const directorWorldSkyAltarHint = 'director.world_sky_altar_hint';
   static const directorWorldEmpty = 'director.world_empty';
   static const directorWorldEnvironment = 'director.world_environment';
   static const directorWorldSeed = 'director.world_seed';
@@ -7289,6 +7485,12 @@ abstract final class LocaleKeys {
   static const directorWorldRedraw = 'director.world_redraw';
   static const directorWorldRemoveItem = 'director.world_remove_item';
   static const directorWorldId = 'director.world_id';
+  static const directorBrushActiveHint = 'director.brush_active_hint';
+  static const directorBrushActiveHintTouch =
+      'director.brush_active_hint_touch';
+  static const directorWorldFocus = 'director.world_focus';
+  static const directorWorldCopyId = 'director.world_copy_id';
+  static const directorWorldRowBadge = 'director.world_row_badge';
   static const directorGeometryBudgetExceeded = 'director.geometry_budget_exceeded';
   static const directorInvalidPointCount = 'director.invalid_point_count';
   static const directorPathRequired = 'director.path_required';

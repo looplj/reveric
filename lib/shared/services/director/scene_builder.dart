@@ -34,35 +34,41 @@ class SceneBuilder {
   static final _layouts = Expando<String>();
   static String layoutOf(DirectorDocument document) =>
       _layouts[document] ??= _layout(document);
-  static String _layout(DirectorDocument document) {
-    final world = document.world;
-    final hasRoutes =
-        world != null &&
-        world['crowd'] == true &&
-        (world['items'] as List).any(
-          (item) => item['kind'] == 'route' && item['visible'] != false,
-        );
+  static bool _hasRoutes(Json? world) =>
+      world != null &&
+      world['crowd'] == true &&
+      (world['items'] as List).any(
+        (item) => item['kind'] == 'route' && item['visible'] != false,
+      );
+
+  static String? _walkerObstacles(DirectorDocument document) {
+    if (!_hasRoutes(document.world)) {
+      return null;
+    }
     return jsonEncode([
-      world,
       for (final item in document.objects)
-        [
-          item['id'], item['geometry_key'],
-          // 只有参与行人避障的道具基准变换会改变静态路线。
-          if (hasRoutes && item['kind'] == 'prop') ...[
+        if (item['kind'] == 'prop')
+          [
+            item['id'],
             item['position'],
             item['rotation'],
             item['scale'],
             item['visible'],
           ],
-        ],
     ]);
   }
+
+  static String _layout(DirectorDocument document) => jsonEncode([
+    document.world,
+    for (final item in document.objects) [item['id'], item['geometry_key']],
+  ]);
 
   late FrameSample sample;
   final Scene scene = Scene();
   Atmosphere? _atmosphere;
   Scenery? _scenery;
   PassersBy? _walkers;
+  String? _walkerKey;
   Object? _applied;
   bool get hasWorld => _atmosphere != null;
   final Map<String, String> _colors = {};
@@ -90,6 +96,7 @@ class SceneBuilder {
       _atmosphere = Atmosphere(scene, world);
       _scenery = Scenery(world);
       _walkers = PassersBy(scene, world, objects);
+      _walkerKey = _walkerObstacles(document);
     } else if (showGround) {
       final ground = Node();
       _box(ground, 'ground', [20, 0.02, 20], [0, -0.01, 0], '#DDDDDD');
@@ -253,6 +260,14 @@ class SceneBuilder {
       }
     }
     _scenery?.apply(scene, camera);
+    if (_walkers != null && document.world != null) {
+      final nextWalkerKey = _walkerObstacles(document);
+      if (nextWalkerKey != _walkerKey) {
+        _walkers!.dispose(scene);
+        _walkers = PassersBy(scene, document.world!, document.objects);
+        _walkerKey = nextWalkerKey;
+      }
+    }
     _walkers?.apply(frame / document.fps);
     _atmosphere?.apply(scene, camera.position, frame / document.fps);
     _applied = document.animationIdentity;
@@ -274,6 +289,7 @@ class SceneBuilder {
     _atmosphere = null;
     _scenery = null;
     _walkers = null;
+    _walkerKey = null;
     _applied = null;
   }
 }

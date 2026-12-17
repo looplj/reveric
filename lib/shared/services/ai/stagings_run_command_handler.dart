@@ -155,6 +155,9 @@ extension _StagingsCommands on _AiToolManagerBase {
           'ok': true,
           ...director.directorPresets(
             options: options,
+            locationLabels: options['catalog'] == 'locations'
+                ? await director.loadLocationLabels()
+                : null,
             localProps: needsLibrary
                 ? await DirectorPropLibrary.list()
                 : const [],

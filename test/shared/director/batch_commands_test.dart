@@ -511,4 +511,53 @@ void main() {
       }
     },
   );
+
+  test(
+    'stage_script frames dialogue across a waterway without treating water as a wall',
+    () {
+      final h = CommandHistory(
+        DirectorDocument.blank('Canal').mutate((j) {
+          j['world'] = newWorld()
+            ..['items'] = [
+              worldItem('water', [
+                [0, -20],
+                [0, 20],
+              ], width: 6),
+              worldItem('road', [
+                [-5, -20],
+                [-5, 20],
+              ]),
+              worldItem('road', [
+                [5, -20],
+                [5, 20],
+              ]),
+            ];
+        }),
+      );
+      addTearDown(h.dispose);
+      applyDirectorCommands(h, [
+        {
+          'op': 'stage_script',
+          'cast': [
+            {
+              'name': 'West',
+              'geometry_key': 'actor.male.v1',
+              'position': [-4.5, 0, 0],
+            },
+            {
+              'name': 'East',
+              'geometry_key': 'actor.female.v1',
+              'position': [4.5, 0, 0],
+            },
+          ],
+          'beats': [
+            {'actor': 'West', 'to': 'East', 'line': 'Over here!'},
+            {'actor': 'East', 'to': 'West', 'line': 'Coming across.'},
+          ],
+        },
+      ]);
+      expect(h.document.cameras.length, greaterThanOrEqualTo(3));
+      expect(h.document.cuts.length, greaterThanOrEqualTo(3));
+    },
+  );
 }
