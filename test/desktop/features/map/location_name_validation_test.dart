@@ -9,6 +9,8 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 import 'package:drift/native.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -19,11 +21,14 @@ import 'package:reveric/desktop/features/map/map_cartographer_panel.dart';
 import 'package:reveric/shared/models/map_studio_models.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
-import 'package:reveric/shared/providers/maps_providers.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/services/maps_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const WorkRef _work = (source: localSource, workId: 'test');
 
 void main() {
   setUpAll(() async {
@@ -35,6 +40,13 @@ void main() {
     tester,
   ) async {
     final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    await app.novelDao.create(
+      id: _work.workId,
+      title: 'Map',
+      description: '',
+      contentDatabasePath: 'edit-test',
+    );
     final service = LocationsService(db);
     final parentId = await service.createLocation(
       name: 'Parent',
@@ -47,13 +59,15 @@ void main() {
       type: locationTypeWorld,
       parentId: parentId,
     );
-    final locations = await service.getLocations();
+    var locations = await service.getLocations();
+    late void Function(List<Location>) applySource;
     var inspecting = false;
     String? selectedId = id;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          locationsServiceProvider('edit-test').overrideWithValue(service),
+          appDatabaseProvider.overrideWithValue(app),
+          novelContentDatabaseProvider('edit-test').overrideWithValue(db),
         ],
         child: EasyLocalization(
           supportedLocales: const [Locale('en')],
@@ -70,42 +84,44 @@ void main() {
               builder: (_, child) =>
                   RevericTheme(data: RevericThemeData.reveric, child: child!),
               home: StatefulBuilder(
-                builder: (context, setState) => Scaffold(
-                  body: inspecting
-                      ? MapCartographerPanel(
-                          novelId: 'test',
-                          databasePath: 'edit-test',
-                          map: null,
-                          settings: const MapStudioSettings(),
-                          locations: locations,
-                          selectedLocationId: selectedId,
-                          mappedLocationIds: const {},
-                          onSelectionChanged: (next) =>
-                              setState(() => selectedId = next),
-                          onEnterMap: (_) {},
-                          onClose: () {},
-                        )
-                      : Column(
-                          children: [
-                            TextButton(
-                              onPressed: () => showEditLocationDialog(
-                                context,
-                                databasePath: 'edit-test',
-                                locations: locations,
-                                location: locations.singleWhere(
-                                  (l) => l.id == id,
+                builder: (context, setState) {
+                  applySource = (next) => setState(() => locations = next);
+                  return Scaffold(
+                    body: inspecting
+                        ? MapCartographerPanel(
+                            work: _work,
+                            map: null,
+                            settings: const MapStudioSettings(),
+                            locations: locations,
+                            selectedLocationId: selectedId,
+                            mappedLocationIds: const {},
+                            onSelectionChanged: (next) =>
+                                setState(() => selectedId = next),
+                            onEnterMap: (_) {},
+                            onClose: () {},
+                          )
+                        : Column(
+                            children: [
+                              TextButton(
+                                onPressed: () => showEditLocationDialog(
+                                  context,
+                                  work: _work,
+                                  locations: locations,
+                                  location: locations.singleWhere(
+                                    (l) => l.id == id,
+                                  ),
                                 ),
+                                child: const Text('Open'),
                               ),
-                              child: const Text('Open'),
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  setState(() => inspecting = true),
-                              child: const Text('Inspect'),
-                            ),
-                          ],
-                        ),
-                ),
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => inspecting = true),
+                                child: const Text('Inspect'),
+                              ),
+                            ],
+                          ),
+                  );
+                },
               ),
             ),
           ),
@@ -148,11 +164,20 @@ void main() {
     expect((await service.getLocationById(id))!.name, 'Unique');
     expect(selectedId, id);
     await tester.enterText(inspectorName, 'Inspector unique');
-    await tester.pump();
+    await service.updateLocation(
+      id: id,
+      description: const Optional.present('Concurrent update'),
+    );
+    applySource(await service.getLocations());
+    await tester.pumpAndSettle();
+    expect(find.text('Concurrent update'), findsOneWidget);
+    expect(find.text('Inspector unique'), findsOneWidget);
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
-    expect((await service.getLocationById(id))!.name, 'Inspector unique');
+    final saved = (await service.getLocationById(id))!;
+    expect(saved.name, 'Inspector unique');
+    expect(saved.description, 'Concurrent update');
     expect(
       find.text('A location with this name already exists.'),
       findsNothing,
@@ -161,5 +186,6 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     await db.close();
+    await app.close();
   });
 }

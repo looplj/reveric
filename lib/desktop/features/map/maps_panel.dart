@@ -3,13 +3,14 @@
 //   lib/desktop/features/map/map_create_dialogs.dart
 //   lib/desktop/features/map/map_studio_page.dart
 //   lib/shared/providers/maps_providers.dart
-//   lib/shared/services/maps_service.dart
+//   lib/shared/services/map_commands.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/map_editor.json
 //   assets/translations/zh-CN/map_editor.json
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -21,16 +22,16 @@ import '../../../shared/widgets/map/location_types.dart';
 /// 地图不单独新建：这里列出顶层地点，点一个就为它建图并进工作台，
 /// 名字和归属都跟着地点走。
 class MapsPanel extends HookConsumerWidget {
-  const MapsPanel({super.key, required this.databasePath, this.onMapSelected});
+  const MapsPanel({super.key, required this.work, this.onMapSelected});
 
-  final String databasePath;
+  final WorkRef work;
   final void Function(String mapId)? onMapSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final locationsAsync = ref.watch(locationsProvider(databasePath));
+    final locationsAsync = ref.watch(locationsProvider(work));
 
     return locationsAsync.when(
       data: (locations) {
@@ -95,7 +96,7 @@ class MapsPanel extends HookConsumerWidget {
                 FilledButton.icon(
                   onPressed: () => showCreateLocationDialog(
                     context,
-                    databasePath: databasePath,
+                    work: work,
                     locations: locations,
                   ),
                   icon: const RevericIcon(RevericIcons.add, size: 16),
@@ -123,11 +124,11 @@ class MapsPanel extends HookConsumerWidget {
   }
 
   Future<void> _startMapFor(WidgetRef ref, Location location) async {
-    final service = ref.read(mapsServiceProvider(databasePath));
-    final mapId = await service.createMap(
+    final service = await ref.read(mapCommandsProvider(work).future);
+    final mapId = await service.getOrCreateMapForLocation(
+      (work: work, locationId: location.id),
       name: location.name,
       type: suggestMapType(location.type),
-      locationId: location.id,
     );
     onMapSelected?.call(mapId);
   }

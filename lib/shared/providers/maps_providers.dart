@@ -1,79 +1,63 @@
-// 职责: 地图相关 Provider — 提供地点、地图与地图地点坐标的状态管理。
+// 职责: 按作品和地图身份装配地点、地图与标点的读写和订阅。
 // 关联文件:
-//   lib/shared/services/maps_service.dart
-//   lib/shared/database/novel_content_database.dart
+//   lib/shared/providers/novel_providers.dart
+//   lib/shared/services/map_queries.dart
+//   lib/shared/services/map_commands.dart
+// 遵循的 Rules:
+//   .agents/rules/state-management.md
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../database/novel_content_database.dart';
-import '../services/maps_service.dart';
+import '../models/work_ref.dart';
+import '../services/map_commands.dart';
+import '../services/map_queries.dart';
 import 'novel_providers.dart';
 
 part 'maps_providers.g.dart';
 
 @riverpod
-LocationsService locationsService(Ref ref, String databasePath) {
-  final database = ref.watch(novelContentDatabaseProvider(databasePath));
-  return LocationsService(database);
+Future<MapQueries> mapQueries(Ref ref, WorkRef work) async {
+  final lease = ref.keepAlive();
+  try {
+    return LocalMapQueries(
+      await ref.watch(resolvedWorkContentProvider(work).future),
+    );
+  } finally {
+    lease.close();
+  }
 }
 
 @riverpod
-MapsService mapsService(Ref ref, String databasePath) {
-  final database = ref.watch(novelContentDatabaseProvider(databasePath));
-  return MapsService(database);
+Future<MapCommands> mapCommands(Ref ref, WorkRef work) async {
+  if (work.source != localSource) {
+    throw StateError('workspace.read_only');
+  }
+  final lease = ref.keepAlive();
+  try {
+    final (content, overlay) = await (
+      ref.watch(resolvedWorkContentProvider(work).future),
+      ref.watch(resolvedWorkOverlayProvider(work).future),
+    ).wait;
+    return LocalMapCommands(content, overlay);
+  } finally {
+    lease.close();
+  }
 }
 
 @riverpod
-MapLocationsService mapLocationsService(Ref ref, String databasePath) {
-  final database = ref.watch(novelContentDatabaseProvider(databasePath));
-  return MapLocationsService(database);
+Stream<List<Location>> locations(Ref ref, WorkRef work) async* {
+  final queries = await ref.watch(mapQueriesProvider(work).future);
+  yield* queries.watchLocations(work);
 }
 
 @riverpod
-Stream<List<Location>> locations(Ref ref, String databasePath) {
-  final service = ref.watch(locationsServiceProvider(databasePath));
-  return service.watchLocations();
+Stream<List<NovelMap>> maps(Ref ref, WorkRef work) async* {
+  final queries = await ref.watch(mapQueriesProvider(work).future);
+  yield* queries.watchMaps(work);
 }
 
 @riverpod
-Location? locationById(
-  Ref ref, {
-  required String databasePath,
-  required String locationId,
-}) {
-  final locationsAsync = ref.watch(locationsProvider(databasePath));
-  return locationsAsync.when(
-    data: (list) => list.where((l) => l.id == locationId).firstOrNull,
-    loading: () => null,
-    error: (error, stackTrace) => null,
-  );
-}
-
-@riverpod
-Stream<List<NovelMap>> maps(Ref ref, String databasePath) {
-  final service = ref.watch(mapsServiceProvider(databasePath));
-  return service.watchMaps();
-}
-
-@riverpod
-NovelMap? mapById(
-  Ref ref, {
-  required String databasePath,
-  required String mapId,
-}) {
-  final mapsAsync = ref.watch(mapsProvider(databasePath));
-  return mapsAsync.when(
-    data: (list) => list.where((m) => m.id == mapId).firstOrNull,
-    loading: () => null,
-    error: (error, stackTrace) => null,
-  );
-}
-
-@riverpod
-Stream<List<MapLocation>> mapLocations(
-  Ref ref, {
-  required String databasePath,
-  required String mapId,
-}) {
-  final service = ref.watch(mapLocationsServiceProvider(databasePath));
-  return service.watchMapLocations(mapId);
+Stream<List<MapLocation>> mapLocations(Ref ref, MapRef target) async* {
+  final queries = await ref.watch(mapQueriesProvider(target.work).future);
+  yield* queries.watchMapLocations(target);
 }

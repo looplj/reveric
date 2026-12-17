@@ -54,11 +54,9 @@ enum ScenePropertyField<T> implements FieldSchema {
 class ScenePropertiesForm extends HookConsumerWidget {
   const ScenePropertiesForm({
     super.key,
-    required this.databasePath,
     required this.sceneId,
     required this.session,
   });
-  final String databasePath;
   final String sceneId;
   final ScreenplayDocumentSession session;
 
@@ -78,8 +76,8 @@ class ScenePropertiesForm extends HookConsumerWidget {
     final newLocation = useState(false);
     final createdLocation = useState<String?>(null);
     final error = useState<String?>(null);
-    final locations = ref.watch(locationsProvider(databasePath));
-    final locationService = ref.watch(locationsServiceProvider(databasePath));
+    final work = session.episode.work;
+    final locations = ref.watch(locationsProvider(work));
     final form = useForm<ScenePropertyField>(
       initialValues: {
         ScenePropertyField.title: scene.title,
@@ -128,9 +126,10 @@ class ScenePropertiesForm extends HookConsumerWidget {
             );
             return;
           }
+          final commands = await ref.read(mapCommandsProvider(work).future);
           locationId =
               createdLocation.value ??
-              await locationService.createLocation(name: name);
+              await commands.createLocation(work, name: name);
           if (context.mounted) {
             createdLocation.value = locationId;
           }

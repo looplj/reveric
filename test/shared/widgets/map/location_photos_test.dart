@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 import 'dart:io';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 
 import 'package:drift/native.dart';
@@ -17,7 +18,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
-import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/services/maps_service.dart';
@@ -32,6 +32,10 @@ const _path = 'location-photos-test';
 class _Library extends ImageLibraryService {
   _Library(AppDatabase database)
     : super(database, () => throw StateError('Media import is stubbed.'));
+
+  final _assets = <String, AssetRow>{};
+  @override
+  Future<AssetRow?> getAsset(String assetId) async => _assets[assetId];
 
   @override
   Future<AssetRow> importFile(
@@ -48,8 +52,9 @@ class _Library extends ImageLibraryService {
       throw StateError('unreadable');
     }
     final file = sourcePath.split('/').last;
-    return AssetRow(
+    return _assets[file] = AssetRow(
       id: file,
+      novelId: novelId,
       type: 'image',
       name: name ?? file,
       path: 'images/$file',
@@ -85,14 +90,20 @@ void main() {
     rootBundle.clear();
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
     appDb = AppDatabase.forTest(NativeDatabase.memory());
+    await appDb.novelDao.create(
+      id: 'novel_test',
+      title: 'Map',
+      description: '',
+      contentDatabasePath: _path,
+    );
     service = LocationsService(db);
     id = await service.createLocation(name: 'Harbor');
     await service.updateLocation(
       id: id,
-      photos: const [
+      photos: Optional.present(const [
         SubjectPhoto(assetId: 'a.png', name: 'Night'),
         SubjectPhoto(assetId: 'b.png'),
-      ],
+      ]),
     );
   });
   tearDown(() async {
@@ -110,7 +121,7 @@ void main() {
       ProviderScope(
         overrides: [
           novelContentDatabaseProvider(_path).overrideWithValue(db),
-          locationsServiceProvider(_path).overrideWithValue(service),
+          appDatabaseProvider.overrideWithValue(appDb),
           imageLibraryServiceProvider.overrideWithValue(_Library(appDb)),
         ],
         child: EasyLocalization(
@@ -130,7 +141,6 @@ void main() {
                 child: Scaffold(
                   body: LocationPhotos(
                     novelId: 'novel_test',
-                    databasePath: _path,
                     location: location,
                     pickImages: () async => [
                       '/picked/c.png',

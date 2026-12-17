@@ -14,6 +14,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../providers/maps_providers.dart';
 import '../../../providers/screenplay_providers.dart';
 import '../../../database/novel_content_database.dart';
 import '../../../localization/app_localization.dart';
@@ -128,7 +129,12 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
         final queries = await container.read(itemQueriesProvider(work).future);
         title = (await queries.getItem((work: work, itemId: id)))?.title;
       case 'locations':
-        title = (await service.locationsService.getLocationById(id))?.name;
+        final work = localWorkRef(await service.requireNovelId());
+        final queries = await container.read(mapQueriesProvider(work).future);
+        title = (await queries.getLocationById((
+          work: work,
+          locationId: id,
+        )))?.name;
       case 'production_clips':
         title = (await StoryboardService(service.database).getShot(id))?.title;
         labelKey = LocaleKeys.storyboardBoard;

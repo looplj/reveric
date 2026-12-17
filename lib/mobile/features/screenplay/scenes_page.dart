@@ -41,7 +41,6 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final work = localWorkRef(novel.id);
     final provider = screenplayWorkspaceStateControllerProvider(work);
     final workspace = ref.watch(provider);
@@ -89,7 +88,7 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
     }
 
     final locations =
-        ref.watch(locationsProvider(path)).value ?? const <Location>[];
+        ref.watch(locationsProvider(work)).value ?? const <Location>[];
     final names = {
       for (final location in locations) location.id: location.name,
     };
@@ -279,7 +278,6 @@ Future<void> showMobileScreenplaySceneSheet(
 }) => showSceneProperties(
   context,
   novelId: novel.id,
-  databasePath: novel.contentDatabasePath!,
   episodeId: scene.episodeId,
   sceneId: scene.id,
   mobile: true,

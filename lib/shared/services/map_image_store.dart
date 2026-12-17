@@ -1,5 +1,7 @@
 // 职责: 地图图片文件存取 — 按 images/maps/{mapId}/map-v{n} 约定写入统一图片目录并回读
 // 关联文件:
+//   lib/shared/services/map_queries.dart
+//   lib/shared/utils/storage_paths.dart
 //   lib/shared/models/map_studio_models.dart
 //   lib/shared/services/generate_map_orchestrator.dart
 //   lib/shared/services/ai/image.dart
@@ -9,8 +11,9 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// 地图图像落盘。路径一律以 app 容器根为基准的相对路径存进 NovelMap.settings，
-/// 读取时再解析成绝对路径。旧版本文件保留，不做删除。
+import '../utils/storage_paths.dart';
+
+/// 底图引用兼容旧版应用目录和用户指定的文件工作区。历史版本保留。
 class MapImageStore {
   static const _imagesRootName = 'images';
   static const _mapsDirectoryName = 'maps';
@@ -63,16 +66,17 @@ class MapImageStore {
 
   Future<File> _resolve(String relativePath) async {
     final support = await getApplicationSupportDirectory();
-    return File(p.join(support.path, relativePath));
+    return File(
+      RevericPaths.resolveRelative(relativePath, support: support.path),
+    );
   }
 
   /// 读取相对路径指向的图片字节；文件不存在返回 null。
   Future<Uint8List?> read(String relativePath) async {
+    final file = await _resolve(relativePath);
     try {
-      final file = await _resolve(relativePath);
-      if (!await file.exists()) return null;
       return await file.readAsBytes();
-    } on FileSystemException {
+    } on PathNotFoundException {
       return null;
     }
   }

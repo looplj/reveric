@@ -147,7 +147,6 @@ class _DocumentEditorBody extends HookConsumerWidget {
   final ScreenplayDocument incoming;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = host.novel.contentDatabasePath!;
     final episode = (
       work: localWorkRef(host.novel.id),
       episodeId: host.scope.episodeId,
@@ -209,7 +208,7 @@ class _DocumentEditorBody extends HookConsumerWidget {
     final characters = ref
         .watch(characterProfilesProvider(localWorkRef(host.novel.id)))
         .value;
-    final locations = ref.watch(locationsProvider(path)).value;
+    final locations = ref.watch(locationsProvider(episode.work)).value;
     session.controller.characterNames = {
       for (final person in characters ?? []) person.id: person.name,
     };
@@ -236,10 +235,9 @@ class _DocumentEditorBody extends HookConsumerWidget {
         session,
         host.pickCharacter,
         host.mobile,
-        path,
         host.novel.id,
       ),
-      [session, host.pickCharacter, host.mobile, path, host.novel.id],
+      [session, host.pickCharacter, host.mobile, host.novel.id],
     );
     // 选中场次只用于滚动定位，走 notifier 而不是构造参数：进 memo deps 会让
     // 高亮每跟随一次就重建整棵正文。

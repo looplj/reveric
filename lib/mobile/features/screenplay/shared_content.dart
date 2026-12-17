@@ -162,18 +162,15 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
             foreshadowingId: id,
           );
         } else if (section == ScreenplayWorkspaceSection.maps) {
-          final id = await ref
-              .read(locationsServiceProvider(path))
-              .createLocationWithDefaultName(
-                defaultName: context.t(LocaleKeys.mobileEditorNewWorld),
-                type: locationTypeWorld,
-                parentId: null,
-              );
-          editor = MobileLocationEditorPage(
-            databasePath: path,
-            novelId: novel.id,
-            locationId: id,
+          final work = localWorkRef(novel.id);
+          final defaultName = context.t(LocaleKeys.mobileEditorNewWorld);
+          final commands = await ref.read(mapCommandsProvider(work).future);
+          final id = await commands.createLocationWithDefaultName(
+            work,
+            defaultName: defaultName,
+            type: locationTypeWorld,
           );
+          editor = MobileLocationEditorPage(novelId: novel.id, locationId: id);
         } else if (section == ScreenplayWorkspaceSection.compendium) {
           final entrySection =
               compendiumSection ??

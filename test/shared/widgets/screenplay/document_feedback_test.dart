@@ -40,7 +40,6 @@ void main() {
         session,
         (_, _) async => null,
         width < 600,
-        'unused',
         'work',
       );
       await tester.pumpWidget(

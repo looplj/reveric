@@ -646,17 +646,18 @@ mixin _AiToolManagerEditMixin
       return AiToolManager._replaceTextErrorResult(updated);
     }
     try {
-      await _stageTextChange(
-        resourcePath: 'locations/$id/$field',
-        resourceType: 'locations',
-        resourceId: id,
-        field: field,
-        oldText: current,
-        newText: updated.value!,
-        source: workingChangeSourceAi,
-        toolName: 'Edit',
-        summary: 'AI edited location $field',
-      );
+      await _stageLocationChanges(id, [
+        WorkingTextChangeRequest(
+          resourcePath: 'locations/$id/$field',
+          resourceType: 'locations',
+          resourceId: id,
+          field: field,
+          oldText: current,
+          newText: updated.value!,
+          expectedCurrentText: current,
+          summary: 'AI edited location $field',
+        ),
+      ], 'Edit');
     } on DuplicateLocationNameException catch (error) {
       return _duplicateLocationNameError(parsed, error, 'edit');
     }

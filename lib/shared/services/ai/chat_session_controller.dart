@@ -2118,15 +2118,22 @@ class ChatSessionController {
     }
     if (section == NovelWorkspaceSection.maps && databasePath != null) {
       // 地图工作台的 selection 是当前地图所属地点：顶层 world 或它的子地点。
-      final service = container.read(locationsServiceProvider(databasePath));
-      final target = await service.getLocationById(itemId);
+      final work = localWorkRef(scope.novel.id);
+      final queries = await container.read(mapQueriesProvider(work).future);
+      final target = await queries.getLocationById((
+        work: work,
+        locationId: itemId,
+      ));
       if (target == null) {
         return null;
       }
       var root = target;
       final visited = <String>{root.id};
       while (root.parentId != null) {
-        final parent = await service.getLocationById(root.parentId!);
+        final parent = await queries.getLocationById((
+          work: work,
+          locationId: root.parentId!,
+        ));
         if (parent == null || !visited.add(parent.id)) {
           return null;
         }

@@ -515,7 +515,7 @@ final class AiServiceProvider
   }
 }
 
-String _$aiServiceHash() => r'8584a7385b46bdc0014b7f054e77c903e2065e40';
+String _$aiServiceHash() => r'09cc2b27585aed990948c98e05699662efbccd70';
 
 /// AI 服务 Provider
 
@@ -598,7 +598,7 @@ final class AiServiceAsyncProvider
   }
 }
 
-String _$aiServiceAsyncHash() => r'87ee5ed9baec9eb4a8aa0f3edd83981df501eb3a';
+String _$aiServiceAsyncHash() => r'75a3af3d05972e9ff5636b0e4d4027110d1487e7';
 
 /// AI 服务异步 Provider（用于执行 AI 操作）
 

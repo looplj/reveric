@@ -96,7 +96,7 @@ class ScreenplayContextPanel extends HookConsumerWidget {
         : ref.watch(screenplayScenesProvider(work, currentEpisode.id)).value ??
               const <ScreenplaySceneSummary>[];
     final locations =
-        ref.watch(locationsProvider(databasePath)).value ?? const <Location>[];
+        ref.watch(locationsProvider(work)).value ?? const <Location>[];
     final locationNames = {
       for (final location in locations) location.id: location.name,
     };

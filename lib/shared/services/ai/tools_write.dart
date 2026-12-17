@@ -958,7 +958,7 @@ mixin _AiToolManagerWriteMixin
   ) async {
     final id = parsed.id!;
     final field = parsed.field;
-    final existing = await _contentService.locationsService.getLocationById(id);
+    final existing = await _mapQueries.getLocationById(_locationRef(id));
     if (existing == null) {
       return AiToolManager._structuredWriteError(
         path: 'locations/$id',
@@ -1005,8 +1005,8 @@ mixin _AiToolManagerWriteMixin
     }
 
     if (!onlyPhotos && nextParentId != null) {
-      final parent = await _contentService.locationsService.getLocationById(
-        nextParentId,
+      final parent = await _mapQueries.getLocationById(
+        _locationRef(nextParentId),
       );
       if (parent == null) {
         return AiToolManager._structuredWriteError(
@@ -1068,11 +1068,7 @@ mixin _AiToolManagerWriteMixin
       );
     }
     try {
-      await _stageTextChangesAtomically(
-        changes: changes,
-        source: workingChangeSourceAi,
-        toolName: 'Write',
-      );
+      await _stageLocationChanges(id, changes, 'Write');
     } on DuplicateLocationNameException catch (error) {
       return _duplicateLocationNameError(parsed, error, 'write');
     }

@@ -155,7 +155,7 @@ import '../../shared/models/ai_session_mode.dart';
 import '../../shared/models/feature_id.dart';
 import '../../shared/models/ai_shortcut_action.dart';
 import '../../shared/providers/map_studio_controller.dart'
-    show mapGenerationActivityCounter;
+    show mapGenerationActivityProvider;
 import '../../shared/models/agent_profile.dart';
 import '../../shared/models/agent_rule.dart';
 import '../../shared/models/novel_workspace.dart';
@@ -415,10 +415,15 @@ class NovelEditorPage extends HookConsumerWidget {
       chapterContentUndoController,
     ]);
     useEffect(() {
-      if (pendingNavRequest != null) {
+      if (pendingNavRequest != null &&
+          pendingNavRequest.appliesTo(localWorkRef(novelId))) {
         // 延后到构建阶段之外写入；控制器会让显式导航覆盖仍在进行的数据库恢复。
         Future<void>(() {
-          if (!context.mounted) {
+          if (!context.mounted ||
+              !identical(
+                ref.read(workspaceNavigationProvider),
+                pendingNavRequest,
+              )) {
             return;
           }
           selection.value = WorkspaceSelection(
@@ -429,7 +434,7 @@ class NovelEditorPage extends HookConsumerWidget {
         });
       }
       return null;
-    }, [pendingNavRequest, selection]);
+    }, [pendingNavRequest, selection, novelId]);
 
     // 剧本正文区挂载时交回它的落盘函数；小说作品下始终为 null。
     final screenplaySceneFlush = useRef<Future<void> Function()?>(null);
@@ -470,10 +475,7 @@ class NovelEditorPage extends HookConsumerWidget {
     );
 
     ref.listen(mapAgentHandoffProvider, (previous, next) {
-      final activePath = contentDatabasePath.value;
-      if (next == null ||
-          activePath == null ||
-          next.databasePath != activePath) {
+      if (next == null || next.work != localWorkRef(novelId)) {
         return;
       }
       final label = context.t(LocaleKeys.mapEditorAgentHandoffLabel);
@@ -501,12 +503,11 @@ class NovelEditorPage extends HookConsumerWidget {
       );
     });
 
-    // 地图生成期间拦截工作区页面/world 切换：生成挂在 autoDispose 的
-    // MapStudioController 上，主区一旦离开 maps，它就失去唯一 watcher 被销毁，
-    // 正在进行的生成随之中断（已发出的图片调用仍会计费）。
+    // 只拦截当前作品正在生成的地图，避免误阻塞其他作品。
     bool isMapGenerationBlockingSwitch() {
       return selection.value.section == NovelWorkspaceSection.maps &&
-          mapGenerationActivityCounter.value > 0;
+          ref.read(mapGenerationActivityProvider(localWorkRef(novelId))).value >
+              0;
     }
 
     void notifyMapGenerationBlocksSwitch() {
@@ -523,7 +524,7 @@ class NovelEditorPage extends HookConsumerWidget {
 
     // 「最近改动」点击条目 → 跳转到工作区对应资源（切 selection + 主内容区回工作区）。
     ref.listen(workspaceNavigationProvider, (previous, next) async {
-      if (next == null) {
+      if (next == null || !next.appliesTo(localWorkRef(novelId))) {
         return;
       }
       ref.read(workspaceNavigationProvider.notifier).clear();
@@ -818,10 +819,10 @@ class NovelEditorPage extends HookConsumerWidget {
         : ref.watch(foreshadowingsProvider(localWorkRef(novelId)));
     final mapsAsync = !secondaryReady
         ? const AsyncValue<List<NovelMap>>.loading()
-        : ref.watch(mapsProvider(databasePath));
+        : ref.watch(mapsProvider(localWorkRef(novelId)));
     final locationsAsync = !secondaryReady
         ? const AsyncValue<List<Location>>.loading()
-        : ref.watch(locationsProvider(databasePath));
+        : ref.watch(locationsProvider(localWorkRef(novelId)));
     final chapterSortDescending = ref.watch(chapterSortDescendingProvider);
     useEffect(
       () {

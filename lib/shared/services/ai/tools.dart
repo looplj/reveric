@@ -100,6 +100,8 @@ import '../chapter_queries.dart';
 import '../character_commands.dart';
 import '../character_queries.dart';
 import '../../models/character_patch.dart';
+import '../map_queries.dart';
+import '../map_commands.dart';
 import '../maps_service.dart' show DuplicateLocationNameException;
 import '../screenplay_commands.dart';
 import '../screenplay_queries.dart';
@@ -3526,6 +3528,25 @@ typedef AiCreateLocationCallback =
       String? type,
       String? parentId,
     });
+
+/// 复用会话已取得的内容库和审阅历史，不在工具执行时重新读取当前作品。
+AiCreateLocationCallback bindLocationCreation(
+  NovelContentService content,
+  WorkingOverlayService overlay,
+) {
+  final commands = LocalMapCommands(content, overlay);
+  return ({required name, description, type, parentId}) async {
+    final work = localWorkRef(await content.requireNovelId());
+    return commands.createLocation(
+      work,
+      name: name,
+      description: description ?? '',
+      type: type == null || type.isEmpty ? locationTypeGeneric : type,
+      parentId: parentId,
+    );
+  };
+}
+
 typedef SkillLoaderCallback =
     Future<AgentSkillLoadResult?> Function(String name);
 typedef SkillNamesProvider = List<String> Function();
@@ -3606,6 +3627,15 @@ abstract class _AiToolManagerBase {
         _contentService.forNovel(_work.workId),
         workingOverlayService,
       );
+
+  LocationRef _locationRef(String id) => (work: _work, locationId: id);
+  MapQueries get _mapQueries =>
+      LocalMapQueries(_contentService.forNovel(_work.workId));
+
+  MapCommands get _mapCommands => LocalMapCommands(
+    _contentService.forNovel(_work.workId),
+    workingOverlayService,
+  );
 
   ChapterRef _chapterRef(String id) => (work: _work, chapterId: id);
 
@@ -3855,23 +3885,22 @@ abstract class _AiToolManagerBase {
     return staged;
   }
 
-  Future<List<WorkingChange>> _stageTextChangesAtomically({
-    required List<WorkingTextChangeRequest> changes,
-    required String source,
-    String? toolName,
-  }) async {
-    final context = _currentToolExecutionContext;
-    final staged = await workingOverlayService.stageTextChangesAtomically(
+  Future<void> _stageLocationChanges(
+    String id,
+    List<WorkingTextChangeRequest> changes,
+    String toolName,
+  ) async {
+    final source = _entryEditSource(toolName);
+    final staged = await _mapCommands.saveLocationChanges(
+      _locationRef(id),
       changes: changes,
-      source: source,
-      sourceSessionId: context?.sourceSessionId ?? sourceSessionId,
-      sourceTurnId: context?.sourceTurnId,
-      toolName: _currentStagingToolName ?? toolName,
+      sessionId: source.sessionId,
+      turnId: source.turnId,
+      toolName: source.toolName,
     );
     for (final change in staged) {
       _reportWorkingChange(change);
     }
-    return staged;
   }
 
   Future<WorkingChange> _stageCreateChange({

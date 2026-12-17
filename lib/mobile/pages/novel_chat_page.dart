@@ -379,7 +379,9 @@ class MobileNovelChatPanel extends HookConsumerWidget {
     if (onCollapse == null) {
       // 独立页处理 Agent 提交的制图草案，等本轮结束后再跳到制图工作台。
       ref.listen(workspaceNavigationProvider, (previous, next) {
-        if (next == null || next.section != NovelWorkspaceSection.maps) {
+        if (next == null ||
+            !next.appliesTo(localWorkRef(novelId)) ||
+            next.section != NovelWorkspaceSection.maps) {
           return;
         }
         ref.read(workspaceNavigationProvider.notifier).clear();

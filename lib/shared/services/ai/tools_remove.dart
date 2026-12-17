@@ -301,8 +301,9 @@ mixin _AiToolManagerRemoveMixin
             foreshadowingId: resourceId,
           ));
         case 'locations':
-          final location = await _contentService.locationsService
-              .getLocationById(resourceId);
+          final location = await _mapQueries.getLocationById(
+            _locationRef(resourceId),
+          );
           if (location == null) {
             return _removeNotFound(
               parsed: parsed,
@@ -311,7 +312,7 @@ mixin _AiToolManagerRemoveMixin
               force: force,
             );
           }
-          await _contentService.locationsService.deleteLocation(resourceId);
+          await _mapCommands.deleteLocation(_locationRef(resourceId));
         default:
           return AiToolManager._structuredWriteError(
             path: rawPath,

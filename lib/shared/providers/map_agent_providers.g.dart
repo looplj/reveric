@@ -18,10 +18,7 @@ final mapDesignDraftsProvider = MapDesignDraftsProvider._();
 /// 应用或忽略后立即移除，不持有 controller、stream 或数据库连接。
 final class MapDesignDraftsProvider
     extends
-        $NotifierProvider<
-          MapDesignDrafts,
-          Map<MapDesignDraftKey, MapDesignDraft>
-        > {
+        $NotifierProvider<MapDesignDrafts, Map<LocationRef, MapDesignDraft>> {
   /// 草稿需要在制图师关闭时仍可由 Agent 投递，因此保留轻量值；数量有硬上限，
   /// 应用或忽略后立即移除，不持有 controller、stream 或数据库连接。
   MapDesignDraftsProvider._()
@@ -43,40 +40,41 @@ final class MapDesignDraftsProvider
   MapDesignDrafts create() => MapDesignDrafts();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(Map<MapDesignDraftKey, MapDesignDraft> value) {
+  Override overrideWithValue(Map<LocationRef, MapDesignDraft> value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride:
-          $SyncValueProvider<Map<MapDesignDraftKey, MapDesignDraft>>(value),
+      providerOverride: $SyncValueProvider<Map<LocationRef, MapDesignDraft>>(
+        value,
+      ),
     );
   }
 }
 
-String _$mapDesignDraftsHash() => r'26aa230810233e85870de7f82c83300d07840d32';
+String _$mapDesignDraftsHash() => r'8c2c8a4cac70566a5c6e2ebfa03afd2f959469da';
 
 /// 草稿需要在制图师关闭时仍可由 Agent 投递，因此保留轻量值；数量有硬上限，
 /// 应用或忽略后立即移除，不持有 controller、stream 或数据库连接。
 
 abstract class _$MapDesignDrafts
-    extends $Notifier<Map<MapDesignDraftKey, MapDesignDraft>> {
-  Map<MapDesignDraftKey, MapDesignDraft> build();
+    extends $Notifier<Map<LocationRef, MapDesignDraft>> {
+  Map<LocationRef, MapDesignDraft> build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
     final ref =
         this.ref
             as $Ref<
-              Map<MapDesignDraftKey, MapDesignDraft>,
-              Map<MapDesignDraftKey, MapDesignDraft>
+              Map<LocationRef, MapDesignDraft>,
+              Map<LocationRef, MapDesignDraft>
             >;
     final element =
         ref.element
             as $ClassProviderElement<
               AnyNotifier<
-                Map<MapDesignDraftKey, MapDesignDraft>,
-                Map<MapDesignDraftKey, MapDesignDraft>
+                Map<LocationRef, MapDesignDraft>,
+                Map<LocationRef, MapDesignDraft>
               >,
-              Map<MapDesignDraftKey, MapDesignDraft>,
+              Map<LocationRef, MapDesignDraft>,
               Object?,
               Object?
             >;
@@ -93,7 +91,7 @@ final class MapDesignDraftProvider
     with $Provider<MapDesignDraft?> {
   MapDesignDraftProvider._({
     required MapDesignDraftFamily super.from,
-    required ({String databasePath, String worldId}) super.argument,
+    required ({WorkRef work, String worldId}) super.argument,
   }) : super(
          retry: null,
          name: r'mapDesignDraftProvider',
@@ -119,12 +117,8 @@ final class MapDesignDraftProvider
 
   @override
   MapDesignDraft? create(Ref ref) {
-    final argument = this.argument as ({String databasePath, String worldId});
-    return mapDesignDraft(
-      ref,
-      databasePath: argument.databasePath,
-      worldId: argument.worldId,
-    );
+    final argument = this.argument as ({WorkRef work, String worldId});
+    return mapDesignDraft(ref, work: argument.work, worldId: argument.worldId);
   }
 
   /// {@macro riverpod.override_with_value}
@@ -146,13 +140,13 @@ final class MapDesignDraftProvider
   }
 }
 
-String _$mapDesignDraftHash() => r'f99dd404dbdf645296e1807d687e6d3838dfc06f';
+String _$mapDesignDraftHash() => r'00276ffeb5779c27de3ae1426293d54c52952b33';
 
 final class MapDesignDraftFamily extends $Family
     with
         $FunctionalFamilyOverride<
           MapDesignDraft?,
-          ({String databasePath, String worldId})
+          ({WorkRef work, String worldId})
         > {
   MapDesignDraftFamily._()
     : super(
@@ -164,10 +158,10 @@ final class MapDesignDraftFamily extends $Family
       );
 
   MapDesignDraftProvider call({
-    required String databasePath,
+    required WorkRef work,
     required String worldId,
   }) => MapDesignDraftProvider._(
-    argument: (databasePath: databasePath, worldId: worldId),
+    argument: (work: work, worldId: worldId),
     from: this,
   );
 

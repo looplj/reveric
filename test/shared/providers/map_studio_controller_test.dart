@@ -1,10 +1,13 @@
-// 职责: 验证地图生成自动采用、历史恢复与空世界生成门禁。
+// 职责: 验证地图生成自动采用、历史恢复、上层参考图和离页后的目标归属。
 // 关联文件:
 //   lib/shared/providers/map_studio_controller.dart
 //   lib/shared/services/image_library_service.dart
 // 遵循的 Rules:
 //   .agents/rules/testing.md
+import 'dart:async';
 import 'dart:io';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/image/choices.dart';
 import 'package:reveric/shared/models/plugin/provider.dart';
@@ -42,8 +45,18 @@ void main() {
         'api88',
       )!.copyWith(imageModels: [model]);
       final requests = <CustomImageParameters>[];
+      final locations = LocationsService(database);
+      final maps = MapsService(database);
+      final owner = await locations.createLocation(
+        name: 'World',
+        type: locationTypeWorld,
+      );
+      final mapId = await maps.createMap(name: 'Map', locationId: owner);
       final orchestrator = GenerateMapOrchestrator(
-        database: database,
+        input: (
+          map: (await maps.getMapById(mapId))!,
+          locations: await locations.getLocations(),
+        ),
         imageChoices: ImageModelChoices(provider, model),
         imageGenerateCallback:
             (prompt, {model, options, size, quality, complexity}) async {
@@ -66,7 +79,6 @@ void main() {
         (quality: 'hd', size: '1152x864'),
       ]) {
         await orchestrator.generate(
-          mapId: 'test-map',
           request: MapGenerationRequest(
             styleId: null,
             resolutionId: '2K',
@@ -99,7 +111,16 @@ void main() {
       final database = NovelContentDatabase.forTest(NativeDatabase.memory());
       final appDatabase = AppDatabase.forTest(NativeDatabase.memory());
       final library = buildImageLibraryService(appDatabase);
+      final work = localWorkRef('novel-test');
+      await appDatabase.novelDao.create(
+        id: work.workId,
+        title: 'Map',
+        description: '',
+        contentDatabasePath: 'test-map',
+      );
       var imageCalls = 0;
+      final started = Completer<void>();
+      final release = Completer<void>();
       final reader = _PlaceReader();
       final imageProvider = aiProviderBuiltinById('openai')!.copyWith(
         id: 'map-plugin',
@@ -159,6 +180,10 @@ void main() {
         expect(options?.defaults?['workflow'], {'node': 'map'});
         expect(imageData?.length, imageCalls == 0 ? isNull : 1);
         imageCalls++;
+        if (imageCalls == 3) {
+          started.complete();
+          await release.future;
+        }
         return const AiImageGenerationResult(
           imageBase64:
               'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -167,6 +192,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          appDatabaseProvider.overrideWithValue(appDatabase),
           novelContentDatabaseProvider('test-map').overrideWithValue(database),
           imageLibraryServiceProvider.overrideWithValue(library),
           mapStudioImageModelSelectionProvider.overrideWithValue(
@@ -206,23 +232,23 @@ void main() {
       await locations.createLocation(name: 'Other city', parentId: otherWorld);
       final maps = MapsService(database);
       final mapId = await maps.createMap(name: 'Map', locationId: world);
-      final provider = mapStudioControllerProvider('test-map', mapId);
+      final provider = mapStudioControllerProvider((work: work, mapId: mapId));
       final subscription = container.listen(provider, (_, _) {});
       addTearDown(subscription.close);
       final controller = container.read(provider.notifier);
-      Future<void> generate({bool edit = false}) => controller.generate(
-        MapGenerationRequest(
-          modelId: 'map-plugin::map',
-          referenceCurrentImage: edit,
-          styleId: 'parchment',
-          resolutionId: 'custom',
-          ratioId: '7:5',
-          quality: 'studio',
-          includeLocations: true,
-        ),
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
-      );
+      MapGenerationRequest request({bool edit = false, String? parentId}) =>
+          MapGenerationRequest(
+            modelId: 'map-plugin::map',
+            referenceCurrentImage: edit,
+            parentReferenceMapId: parentId,
+            styleId: 'parchment',
+            resolutionId: 'custom',
+            ratioId: '7:5',
+            quality: 'studio',
+            includeLocations: true,
+          );
+      Future<void> generate({bool edit = false}) =>
+          controller.generate(request(edit: edit), sourceMapName: 'Map');
 
       await generate();
       expect(
@@ -261,11 +287,14 @@ void main() {
       expect(assets.every((asset) => asset.model == 'map'), isTrue);
       expect(reader.calls, 2);
       final oldAsset = assets.singleWhere((asset) => asset.path == first.image);
-      await controller.previewAsset(
-        oldAsset,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
+      final foreignAsset = await library.importMapImage(
+        await File(library.resolve(oldAsset.path)!).readAsBytes(),
+        novelId: 'other-work',
       );
+      await controller.previewAsset(foreignAsset.id, sourceMapName: 'Map');
+      expect(container.read(provider).draft, isNull);
+      expect(container.read(provider).errorMessage, isNotNull);
+      await controller.previewAsset(oldAsset.id, sourceMapName: 'Map');
       expect(container.read(provider).phase, MapStudioPhase.review);
       expect(
         MapStudioSettings.fromMap(
@@ -281,7 +310,7 @@ void main() {
         first.image,
       );
       expect(container.read(provider).phase, MapStudioPhase.viewing);
-      expect(mapGenerationActivityCounter.value, 0);
+      expect(container.read(mapGenerationActivityProvider(work)).value, 0);
       expect(
         reader.calls,
         2,
@@ -297,22 +326,17 @@ void main() {
       // Destroy the controller, then restore from the database using a stale list row.
       container.invalidate(provider);
       final restored = container.read(provider.notifier);
-      await restored.previewAsset(
-        oldAsset,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
-      );
+      await restored.previewAsset(oldAsset.id, sourceMapName: 'Map');
       expect(container.read(provider).requiresPlaceRecognition, isFalse);
       await restored.adopt();
       expect(reader.calls, 2);
 
       // Rename after preview: adoption must recheck, not trust the preview's cache.
-      await restored.previewAsset(
-        oldAsset,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
+      await restored.previewAsset(oldAsset.id, sourceMapName: 'Map');
+      await locations.updateLocation(
+        id: cityId,
+        name: const Optional.present('New city'),
       );
-      await locations.updateLocation(id: cityId, name: 'New city');
       await restored.adopt();
       expect(reader.calls, 3);
       final saved = await library.mapRecognition(oldAsset.id);
@@ -323,11 +347,7 @@ void main() {
         ))!.metadataJson!['style_id'],
         'parchment',
       );
-      await restored.previewAsset(
-        oldAsset,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
-      );
+      await restored.previewAsset(oldAsset.id, sourceMapName: 'Map');
       await restored.adopt();
       expect(reader.calls, 3, reason: 'Updated results must also be persisted');
 
@@ -336,11 +356,7 @@ void main() {
         novelId: 'novel-test',
       );
       reader.fail = true;
-      await restored.previewAsset(
-        legacy,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
-      );
+      await restored.previewAsset(legacy.id, sourceMapName: 'Map');
       expect(container.read(provider).requiresPlaceRecognition, isTrue);
       await restored.adopt();
       expect(reader.calls, 4);
@@ -351,27 +367,73 @@ void main() {
       );
       reader.fail = false;
       reader.noMatches = true;
-      await restored.previewAsset(
-        legacy,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
-      );
+      await restored.previewAsset(legacy.id, sourceMapName: 'Map');
       await restored.adopt();
       expect(reader.calls, 5);
       expect((await library.mapRecognition(legacy.id))!.result.unresolved, [
         'New city',
       ]);
-      await restored.previewAsset(
-        legacy,
-        novelId: 'novel-test',
-        sourceMapName: 'Map',
-      );
+      await restored.previewAsset(legacy.id, sourceMapName: 'Map');
       await restored.adopt();
       expect(
         reader.calls,
         5,
         reason: 'A successful no-match result must not be charged again',
       );
+
+      // 离开制图页面后，上层参考图仍可读取，结果只归发起本次生成的子图。
+      final original = (await maps.getMapById(mapId))!.settings;
+      await locations.createLocation(name: 'Main street', parentId: cityId);
+      final childMapId = await maps.createMap(
+        name: 'City map',
+        locationId: cityId,
+      );
+      final background = mapStudioControllerProvider((
+        work: work,
+        mapId: childMapId,
+      ));
+      final sameId = (source: (sourceId: 'remote'), workId: work.workId);
+      final foreign = mapStudioControllerProvider((
+        work: sameId,
+        mapId: childMapId,
+      ));
+      final foreignSubscription = container.listen(foreign, (_, _) {});
+      addTearDown(foreignSubscription.close);
+      final page = container.listen(background, (_, _) {});
+      final pending = container
+          .read(background.notifier)
+          .generate(request(parentId: mapId), sourceMapName: 'City map');
+      page.close();
+      await Future.any([started.future, pending]);
+      expect(started.isCompleted, isTrue);
+      await container.pump();
+      expect(container.read(mapGenerationActivityProvider(work)).value, 1);
+      expect(container.read(mapGenerationActivityProvider(sameId)).value, 0);
+      expect(container.read(foreign).phase, MapStudioPhase.viewing);
+      await container
+          .read(foreign.notifier)
+          .generate(request(), sourceMapName: 'City map');
+      expect(container.read(foreign).errorMessage, isNotNull);
+      expect(imageCalls, 3);
+      release.complete();
+      await pending;
+      expect(imageCalls, 3);
+      expect(container.read(mapGenerationActivityProvider(work)).value, 0);
+      expect((await maps.getMapById(mapId))!.settings, original);
+      expect(
+        MapStudioSettings.fromMap(
+          (await maps.getMapById(childMapId))!.settings,
+        ).version,
+        1,
+      );
+
+      // 反向引用子图不属于上层参考图，不能再调用付费图片模型。
+      await restored.generate(
+        request(parentId: childMapId),
+        sourceMapName: 'Map',
+      );
+      expect(container.read(provider).errorMessage, isNotNull);
+      expect(imageCalls, 3);
     },
   );
 }

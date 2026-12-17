@@ -189,6 +189,9 @@ class NovelContentService {
     idBuilder: _buildEntityId,
   );
 
+  late final mapsService = MapsService(_database);
+  late final mapLocationsService = MapLocationsService(_database);
+
   late final outlineReader = OutlineReader(_database);
 
   late final OutlineService outlineService = OutlineService(

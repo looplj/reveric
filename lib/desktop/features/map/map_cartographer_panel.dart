@@ -15,6 +15,7 @@
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+//   .agents/rules/text-input-ime.md
 //   .agents/rules/design-system.md
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +24,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/reveric_select.dart';
 import '../../../shared/components/reveric_text_field.dart';
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -31,6 +34,7 @@ import '../../../shared/providers/map_agent_providers.dart';
 import '../../../shared/providers/maps_providers.dart';
 import '../../../shared/services/maps_service.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/utils/text_input_composing.dart';
 import '../../../shared/widgets/unsaved_changes_dialog.dart';
 import '../../../shared/services/generate_map_orchestrator.dart';
 import '../../../shared/widgets/map/location_types.dart';
@@ -49,8 +53,7 @@ enum MapCartographerTab { generate, inspector, history }
 class MapCartographerPanel extends HookConsumerWidget {
   const MapCartographerPanel({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.map,
     required this.settings,
     required this.locations,
@@ -69,8 +72,7 @@ class MapCartographerPanel extends HookConsumerWidget {
   /// 生成动作由 [onGenerateRequest] 接管（先落库 Map 再 generate）。
   const MapCartographerPanel.pending({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.pendingWorldId,
     required this.locations,
     required this.selectedLocationId,
@@ -84,8 +86,7 @@ class MapCartographerPanel extends HookConsumerWidget {
   }) : map = null,
        settings = const MapStudioSettings();
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final NovelMap? map;
   final MapStudioSettings settings;
   final List<Location> locations;
@@ -116,7 +117,7 @@ class MapCartographerPanel extends HookConsumerWidget {
     final map = this.map;
     final state = map == null
         ? null
-        : ref.watch(mapStudioControllerProvider(databasePath, map.id));
+        : ref.watch(mapStudioControllerProvider((work: work, mapId: map.id)));
     final inspectorOnly = map == null && pendingWorldId == null;
     final rootId = map?.locationId ?? pendingWorldId;
     final rootLocation = locations
@@ -134,7 +135,7 @@ class MapCartographerPanel extends HookConsumerWidget {
                 .read(mapAgentHandoffProvider.notifier)
                 .request(
                   MapAgentHandoffRequest(
-                    databasePath: databasePath,
+                    work: work,
                     worldId: rootId,
                     worldName: rootName,
                     styleId: styleId,
@@ -238,12 +239,12 @@ class MapCartographerPanel extends HookConsumerWidget {
           Expanded(
             child: !inspectorOnly && tab.value == MapCartographerTab.generate
                 ? _GenerateTab(
-                    databasePath: databasePath,
+                    work: work,
                     locations: locations,
                     rootId: map?.locationId ?? pendingWorldId!,
                     rootName: rootName ?? map?.name ?? '',
                     mapType: mapType,
-                    estimateMapId: map?.id ?? pendingWorldId!,
+                    mapId: map?.id,
                     hasImage: settings.hasImage,
                     lastStyleWord: settings.style,
                     parentMap: parentMap,
@@ -267,36 +268,28 @@ class MapCartographerPanel extends HookConsumerWidget {
                         ? onGenerateRequest!
                         : (request) => ref
                               .read(
-                                mapStudioControllerProvider(
-                                  databasePath,
-                                  map.id,
-                                ).notifier,
+                                mapStudioControllerProvider((
+                                  work: work,
+                                  mapId: map.id,
+                                )).notifier,
                               )
-                              .generate(
-                                request,
-                                novelId: novelId,
-                                sourceMapName: map.name,
-                              ),
+                              .generate(request, sourceMapName: map.name),
                   )
                 : map != null && tab.value == MapCartographerTab.history
                 ? MapHistoryTab(
-                    novelId: novelId,
+                    work: work,
                     onSelected: (asset) => ref
                         .read(
-                          mapStudioControllerProvider(
-                            databasePath,
-                            map.id,
-                          ).notifier,
+                          mapStudioControllerProvider((
+                            work: work,
+                            mapId: map.id,
+                          )).notifier,
                         )
-                        .previewAsset(
-                          asset,
-                          novelId: novelId,
-                          sourceMapName: map.name,
-                        ),
+                        .previewAsset(asset.id, sourceMapName: map.name),
                   )
                 : _InspectorTab(
-                    novelId: novelId,
-                    databasePath: databasePath,
+                    key: ValueKey((work, selectedLocationId)),
+                    work: work,
                     settings: settings,
                     locations: locations,
                     selectedLocationId: selectedLocationId,
@@ -365,12 +358,12 @@ class _PanelHeader extends StatelessWidget {
 
 class _GenerateTab extends HookConsumerWidget {
   const _GenerateTab({
-    required this.databasePath,
+    required this.work,
     required this.locations,
     required this.rootId,
     required this.rootName,
     required this.mapType,
-    required this.estimateMapId,
+    required this.mapId,
     required this.hasImage,
     required this.lastStyleWord,
     required this.parentMap,
@@ -382,7 +375,7 @@ class _GenerateTab extends HookConsumerWidget {
     required this.onGenerate,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final List<Location> locations;
 
   /// 参与生成的地点树根：正式地图是 map.locationId，pending 是待生成地点 id。
@@ -394,8 +387,8 @@ class _GenerateTab extends HookConsumerWidget {
   /// 地图尺度，决定默认 prompt 的措辞。
   final String mapType;
 
-  /// 预估缓存键里的 map id；pending 阶段还没有 Map 记录，用 world id 占位。
-  final String estimateMapId;
+  /// 只有地图已创建时才订阅该图的生成进度。
+  final String? mapId;
 
   /// 当前地图是否已有图片（决定是否参考上一版重画）；pending 恒为 false。
   final bool hasImage;
@@ -426,7 +419,7 @@ class _GenerateTab extends HookConsumerWidget {
     );
     useListenable(form.listenable);
     final agentDraft = ref.watch(
-      mapDesignDraftProvider(databasePath: databasePath, worldId: rootId),
+      mapDesignDraftProvider(work: work, worldId: rootId),
     );
 
     return Column(
@@ -437,7 +430,7 @@ class _GenerateTab extends HookConsumerWidget {
             padding: const EdgeInsets.all(RevericSpacing.md),
             child: MapGenerateFields(
               form: form,
-              databasePath: databasePath,
+              work: work,
               rootId: rootId,
               rootName: rootName,
               busy: busy,
@@ -454,12 +447,12 @@ class _GenerateTab extends HookConsumerWidget {
           ),
           child: MapGenerateFooter(
             modelId: form.modelId.value,
-            databasePath: databasePath,
+            work: work,
             hasPendingAgentDraft: agentDraft != null,
             hasChildLocations: locations.any(
               (location) => location.parentId == rootId,
             ),
-            mapId: estimateMapId,
+            mapId: mapId,
             onConfigureImageModel: () => showAiProviderSettingsDialog(context),
             onGenerate: busy
                 ? () {}
@@ -478,8 +471,8 @@ class _GenerateTab extends HookConsumerWidget {
 
 class _InspectorTab extends HookConsumerWidget {
   const _InspectorTab({
-    required this.novelId,
-    required this.databasePath,
+    super.key,
+    required this.work,
     required this.settings,
     required this.locations,
     required this.selectedLocationId,
@@ -489,8 +482,7 @@ class _InspectorTab extends HookConsumerWidget {
     required this.onEnterMap,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final MapStudioSettings settings;
   final List<Location> locations;
   final String? selectedLocationId;
@@ -522,24 +514,48 @@ class _InspectorTab extends HookConsumerWidget {
     final selectedParent = useState<String?>(location.parentId);
     final nameError = useState<String?>(null);
     final saving = useState(false);
-    final currentId = useRef(location.id)..value = location.id;
+    final composing =
+        isTextInputComposing(nameController) ||
+        isTextInputComposing(descriptionController);
+    final baseline = useState(location);
+    final original = baseline.value;
+    // 外部写入只刷新尚未编辑的字段；输入法组词期间不覆盖控制器。
     useEffect(() {
-      nameError.value = null;
-      nameController.text = location.name;
-      descriptionController.text = location.description;
-      selectedType.value = location.type;
-      selectedParent.value = location.parentId;
-      return null;
-    }, [location.id]);
+      if (composing || location == original) {
+        return null;
+      }
+      var active = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!active || !context.mounted) {
+          return;
+        }
+        if (original.name != location.name &&
+            nameController.text == original.name) {
+          nameController.text = location.name;
+        }
+        if (original.description != location.description &&
+            descriptionController.text == original.description) {
+          descriptionController.text = location.description;
+        }
+        if (selectedType.value == original.type) {
+          selectedType.value = location.type;
+        }
+        if (selectedParent.value == original.parentId) {
+          selectedParent.value = location.parentId;
+        }
+        baseline.value = location;
+      });
+      return () => active = false;
+    }, [location, composing]);
 
     final dirty =
-        nameController.text.trim() != location.name ||
-        descriptionController.text.trim() != location.description ||
-        selectedType.value != location.type ||
-        selectedParent.value != location.parentId;
+        nameController.text.trim() != original.name.trim() ||
+        descriptionController.text.trim() != original.description.trim() ||
+        selectedType.value != original.type ||
+        selectedParent.value != original.parentId;
 
     Future<bool> save() async {
-      if (saving.value) {
+      if (saving.value || composing) {
         return false;
       }
       final name = nameController.text.trim();
@@ -550,20 +566,28 @@ class _InspectorTab extends HookConsumerWidget {
       saving.value = true;
       nameError.value = null;
       try {
-        final service = ref.read(locationsServiceProvider(databasePath));
-        await service.updateLocation(
-          id: location.id,
-          name: name,
-          description: descriptionController.text.trim(),
-          type: selectedType.value,
-          parentId: selectedParent.value,
-          clearParentId: selectedParent.value == null,
+        final description = descriptionController.text.trim();
+        final type = selectedType.value;
+        final parentId = selectedParent.value;
+        final commands = await ref.read(mapCommandsProvider(work).future);
+        await commands.updateLocation(
+          (work: work, locationId: location.id),
+          name: name == original.name.trim()
+              ? const Optional<String>.absent()
+              : Optional<String>.present(name),
+          description: description == original.description.trim()
+              ? const Optional<String>.absent()
+              : Optional<String>.present(description),
+          type: type == original.type
+              ? const Optional<String>.absent()
+              : Optional<String>.present(type),
+          parentId: parentId == original.parentId
+              ? const Optional<String?>.absent()
+              : Optional<String?>.present(parentId),
         );
         return true;
       } catch (error) {
-        if (context.mounted &&
-            currentId.value == location.id &&
-            nameController.text.trim() == name) {
+        if (context.mounted && nameController.text.trim() == name) {
           nameError.value = context.t(
             error is DuplicateLocationNameException
                 ? LocaleKeys.mapEditorLocationNameDuplicate
@@ -681,9 +705,8 @@ class _InspectorTab extends HookConsumerWidget {
           ),
           const SizedBox(height: RevericSpacing.xs),
           LocationPhotos(
-            novelId: novelId,
+            novelId: work.workId,
             key: ValueKey('map_location_photos_${location.id}'),
-            databasePath: databasePath,
             location: location,
             pickImages: _pickImages,
           ),
@@ -691,7 +714,9 @@ class _InspectorTab extends HookConsumerWidget {
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
-              onPressed: dirty && !saving.value ? () => save() : null,
+              onPressed: dirty && !composing && !saving.value
+                  ? () => save()
+                  : null,
               icon: const RevericIcon(RevericIcons.check, size: 13),
               label: Text(context.t(LocaleKeys.commonSave)),
             ),

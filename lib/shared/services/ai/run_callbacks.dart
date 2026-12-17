@@ -9,6 +9,7 @@
 //   assets/translations/zh-CN/ai.json
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,7 +25,7 @@ import '../../providers/production_audio.dart';
 import '../../providers/production_images.dart';
 import '../../providers/transcription.dart';
 import '../../providers/video_tasks.dart';
-import '../maps_service.dart';
+import '../map_queries.dart';
 import '../production/canvas_service.dart';
 import 'image.dart';
 import 'media/production.dart';
@@ -91,12 +92,12 @@ extension RunCallbacks on ProviderContainer {
       });
 
   Future<Map<String, dynamic>> submitRunMapDraft(
-    String? path,
+    WorkRef? work,
     MapDesignDraft draft, {
-    LocationsService? locationsService,
+    MapQueries? queries,
     bool navigate = true,
   }) async {
-    if (path == null || path.trim().isEmpty) {
+    if (work == null || work.workId.trim().isEmpty) {
       return <String, dynamic>{
         'ok': false,
         'output': '[error] Map cartographer is unavailable in this session.',
@@ -106,11 +107,11 @@ extension RunCallbacks on ProviderContainer {
     }
     // 目标可以是顶层 world，也可以是它的子地点（子地图）；草案按目标地点 id 投递，
     // 两端制图师都按当前地图的所属地点取草案。
-    final locations = locationsService != null
-        ? await locationsService.getLocations()
+    final locations = queries != null
+        ? await queries.getLocations(work)
         : await withProvider(
-            locationsServiceProvider(path),
-            (service) => service.getLocations(),
+            mapQueriesProvider(work).future,
+            (source) async => (await source).getLocations(work),
           );
     final locationById = {
       for (final location in locations) location.id: location,
@@ -137,7 +138,7 @@ extension RunCallbacks on ProviderContainer {
     }
     read(
       mapDesignDraftsProvider.notifier,
-    ).submit(databasePath: path, draft: draft, navigate: navigate);
+    ).submit(work: work, draft: draft, navigate: navigate);
     return <String, dynamic>{
       'ok': true,
       'output': 'Map design draft is ready for review in Cartographer.',

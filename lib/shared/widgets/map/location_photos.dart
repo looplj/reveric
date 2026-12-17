@@ -1,6 +1,6 @@
 // 职责: 展示地点照片条，导入、移除与改名后立即写入地点。
 // 关联文件:
-//   lib/shared/services/maps_service.dart
+//   lib/shared/services/location_photo_import_orchestrator.dart
 //   lib/shared/services/image_library_service.dart
 //   lib/shared/widgets/subject_photo_name.dart
 //   lib/desktop/features/map/map_cartographer_panel.dart
@@ -15,7 +15,6 @@
 //   .agents/rules/file-access.md
 
 import 'package:material_ui/material_ui.dart';
-import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -25,7 +24,8 @@ import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import '../../providers/maps_providers.dart';
 import '../../providers/novel_providers.dart';
-import '../../services/maps_service.dart';
+import '../../models/work_ref.dart';
+import '../../services/location_photo_import_orchestrator.dart';
 import '../../theme/theme.dart';
 import '../media_asset_image.dart';
 import '../subject_photo_name.dart';
@@ -35,13 +35,11 @@ final _log = AppLogger.forModule('Photo');
 class LocationPhotos extends HookConsumerWidget {
   const LocationPhotos({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.location,
     required this.pickImages,
   });
 
-  final String databasePath;
   final String novelId;
   final Location location;
 
@@ -57,9 +55,9 @@ class LocationPhotos extends HookConsumerWidget {
       _ => false,
     };
     final tileSize = mobile ? 80.0 : 76.0;
-    // 只在增删改名时取 service，渲染照片区不打开作品数据库。
-    LocationsService service() =>
-        ref.read(locationsServiceProvider(databasePath));
+    final container = ProviderScope.containerOf(context, listen: false);
+    final work = localWorkRef(novelId);
+    final target = (work: work, locationId: location.id);
 
     void showFailure() {
       if (context.mounted) {
@@ -79,32 +77,15 @@ class LocationPhotos extends HookConsumerWidget {
         if (selected.isEmpty) {
           return;
         }
-        final library = ref.read(imageLibraryServiceProvider);
-        // 逐张导入，单张失败跳过不影响其余；导入完成后一次写入地点。
-        final imported = <String>[];
-        var failed = false;
-        for (final path in selected) {
-          try {
-            final asset = await library.importFile(
-              path,
-              novelId: novelId,
-              purpose: AssetPurpose.photo,
-            );
-            imported.add(asset.id);
-          } catch (error, stackTrace) {
-            failed = true;
-            _log.error(
-              'Location photo import failed '
-              'location=${location.id}',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        }
-        if (imported.isNotEmpty) {
-          await service().addPhotos(id: location.id, assetIds: imported);
-        }
-        if (failed) {
+        final commands = await container.read(mapCommandsProvider(work).future);
+        final imported = await LocationPhotoImportOrchestrator().import(
+          queries: await container.read(mapQueriesProvider(work).future),
+          commands: commands,
+          library: container.read(imageLibraryServiceProvider),
+          target: target,
+          paths: selected,
+        );
+        if (imported != selected.length) {
           showFailure();
         }
       } catch (error, stackTrace) {
@@ -123,9 +104,14 @@ class LocationPhotos extends HookConsumerWidget {
 
     Future<void> remove(String assetId) async {
       try {
-        await service().removePhoto(id: location.id, assetId: assetId);
-      } catch (_) {
-        // removePhoto 已记录 [DB] 日志，这里只负责提示。
+        final commands = await container.read(mapCommandsProvider(work).future);
+        await commands.removePhoto(target, assetId);
+      } catch (error, stackTrace) {
+        _log.error(
+          'Location photo removal failed location=${location.id}',
+          error: error,
+          stackTrace: stackTrace,
+        );
         showFailure();
       }
     }
@@ -150,11 +136,10 @@ class LocationPhotos extends HookConsumerWidget {
                   SubjectPhotoName(
                     photo: photo,
                     onRename: (name) async {
-                      await service().renamePhoto(
-                        id: location.id,
-                        assetId: photo.assetId,
-                        name: name,
+                      final commands = await container.read(
+                        mapCommandsProvider(work).future,
                       );
+                      await commands.renamePhoto(target, photo.assetId, name);
                     },
                   ),
                 ],

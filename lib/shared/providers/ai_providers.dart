@@ -24,7 +24,6 @@ import '../agent/agent.dart';
 import '../agent/client.dart';
 import '../agent/client/trace_headers_http_client.dart'
     show buildTraceSessionHeaders;
-import '../database/novel_content_database.dart';
 import '../models/ai_chat_models.dart';
 import '../models/ai_chat_session_id.dart';
 import '../models/optional.dart';
@@ -43,7 +42,6 @@ import '../agent/tool_approval.dart';
 import '../services/ai/tools.dart';
 import 'ai_mode_processing.dart';
 import 'canvas_providers.dart';
-import 'maps_providers.dart';
 import 'novel_providers.dart';
 import 'settings_providers.dart';
 import 'plugin_providers.dart';
@@ -2253,9 +2251,6 @@ AiClient? aiService(Ref ref, String? sessionId) {
             novelId: currentWorkId,
           )),
         );
-  final locationsService = novelContentPath == null || novelContentPath.isEmpty
-      ? null
-      : ref.watch(locationsServiceProvider(novelContentPath));
   final imageCallback = currentWorkId == null || currentWorkId.isEmpty
       ? null
       : ref.watch(imageGenerationCallbackProvider(currentWorkId));
@@ -2296,21 +2291,9 @@ AiClient? aiService(Ref ref, String? sessionId) {
       sessionId: sessionTrace.sessionId ?? sessionId,
       sessionMode: sessionTrace.sessionMode.value,
     ),
-    createLocationCallback: locationsService == null
+    createLocationCallback: contentService == null || workingOverlay == null
         ? null
-        : ({
-            required String name,
-            String? description,
-            String? type,
-            String? parentId,
-          }) {
-            return locationsService.createLocation(
-              name: name,
-              description: description ?? '',
-              type: type == null || type.isEmpty ? locationTypeGeneric : type,
-              parentId: parentId,
-            );
-          },
+        : bindLocationCreation(contentService, workingOverlay),
     canvasActivityReporter: (activity) =>
         ref.read(canvasAiActivityProvider.notifier).report(activity),
   );
@@ -2372,9 +2355,6 @@ Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
             novelId: currentWorkId,
           )),
         );
-  final locationsService = novelContentPath == null || novelContentPath.isEmpty
-      ? null
-      : ref.watch(locationsServiceProvider(novelContentPath));
   final imageCallback = currentWorkId == null || currentWorkId.isEmpty
       ? null
       : ref.watch(imageGenerationCallbackProvider(currentWorkId));
@@ -2415,21 +2395,9 @@ Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
       sessionId: sessionTrace.sessionId ?? sessionId,
       sessionMode: sessionTrace.sessionMode.value,
     ),
-    createLocationCallback: locationsService == null
+    createLocationCallback: contentService == null || workingOverlay == null
         ? null
-        : ({
-            required String name,
-            String? description,
-            String? type,
-            String? parentId,
-          }) {
-            return locationsService.createLocation(
-              name: name,
-              description: description ?? '',
-              type: type == null || type.isEmpty ? locationTypeGeneric : type,
-              parentId: parentId,
-            );
-          },
+        : bindLocationCreation(contentService, workingOverlay),
     canvasActivityReporter: (activity) =>
         ref.read(canvasAiActivityProvider.notifier).report(activity),
   );

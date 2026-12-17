@@ -6,6 +6,8 @@
 //   .agents/rules/testing.md
 import 'dart:async';
 
+import 'package:reveric/shared/providers/map_studio_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +21,8 @@ import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const WorkRef _work = (source: localSource, workId: 'novel-test');
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -36,8 +40,12 @@ void main() {
     addTearDown(maps.close);
     final container = ProviderContainer(
       overrides: [
-        mapsProvider('submaps').overrideWith((ref) => maps.stream),
-        locationsProvider('submaps').overrideWith(
+        mapsProvider(_work).overrideWith((ref) => maps.stream),
+        mapImageBytesProvider((
+          target: (work: _work, mapId: 'map_world'),
+          version: 1,
+        )).overrideWith((ref) async => null),
+        locationsProvider(_work).overrideWith(
           (ref) => Stream.value([
             _location(id: 'world', name: 'World'),
             _location(
@@ -55,14 +63,14 @@ void main() {
           ]),
         ),
         for (final mapId in ['map_world', 'map_village']) ...[
-          mapLocationsProvider(
-            databasePath: 'submaps',
+          mapLocationsProvider((
+            work: _work,
             mapId: mapId,
-          ).overrideWith((ref) => Stream.value(const <MapLocation>[])),
-          mapStudioControllerProvider(
-            'submaps',
-            mapId,
-          ).overrideWithValue(const MapStudioState()),
+          )).overrideWith((ref) => Stream.value(const <MapLocation>[])),
+          mapStudioControllerProvider((
+            work: _work,
+            mapId: mapId,
+          )).overrideWithValue(const MapStudioState()),
         ],
       ],
     );
@@ -78,8 +86,7 @@ void main() {
           child: ValueListenableBuilder<String?>(
             valueListenable: selection,
             builder: (context, worldId, _) => MapStudioPage(
-              novelId: 'novel-test',
-              databasePath: 'submaps',
+              work: _work,
               worldId: worldId,
               onWorldSelected: (id) => selection.value = id,
             ),
@@ -137,6 +144,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(pendingCanvas), findsNothing);
     expect(find.byKey(trailToWorld), findsNothing);
+    expect(
+      find.byKey(const ValueKey('map_location_inspector_name')),
+      findsNothing,
+    );
 
     // 子地点的图落库后：地点树出现进入图标，选它的子地点切到这张图。
     maps.add([

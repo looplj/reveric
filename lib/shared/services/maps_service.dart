@@ -10,6 +10,8 @@ import 'package:drift/drift.dart';
 import '../database/novel_content_database.dart';
 import '../logger/app_logger.dart';
 import '../models/screenplay.dart';
+import '../models/map_studio_models.dart';
+import '../models/optional.dart';
 import '../utils/random_id.dart';
 import '../utils/short_entity_id.dart';
 import '../utils/short_entity_id_allocator.dart';
@@ -18,6 +20,24 @@ import 'entity_relations_service.dart';
 import 'production/subject_references.dart';
 
 final _log = AppLogger.forModule('MapsService');
+
+Value<T> _field<T>(Optional<T> input) => switch (input) {
+  Present(:final value) => Value(value),
+  Absent() => const Value.absent(),
+};
+
+Future<T> _mapWrite<T>(
+  NovelContentDatabase db,
+  String operation,
+  Future<T> Function() action,
+) async {
+  try {
+    return await db.transaction(action);
+  } catch (error, stackTrace) {
+    _log.error('[DB] $operation failed', error: error, stackTrace: stackTrace);
+    rethrow;
+  }
+}
 
 /// 同一父级下的其他地点已经占用了这个名称。
 class DuplicateLocationNameException implements Exception {
@@ -90,10 +110,14 @@ class LocationsService {
   Future<List<String>> getDescendantIds(String locationId) async {
     final result = <String>[];
     final pending = <String>[locationId];
+    final visited = {locationId};
     while (pending.isNotEmpty) {
       final current = pending.removeAt(0);
       final children = await getChildLocations(current);
       for (final child in children) {
+        if (!visited.add(child.id)) {
+          throw StateError('location.cycle');
+        }
         result.add(child.id);
         pending.add(child.id);
       }
@@ -238,7 +262,7 @@ class LocationsService {
             next.add(SubjectPhoto(assetId: assetId));
           }
         }
-        await updateLocation(id: id, photos: next);
+        await updateLocation(id: id, photos: Optional.present(next));
         return next;
       });
     } catch (error, stackTrace) {
@@ -263,7 +287,7 @@ class LocationsService {
           for (final photo in entry?.photos ?? const <SubjectPhoto>[])
             if (photo.assetId != assetId) photo,
         ];
-        await updateLocation(id: id, photos: next);
+        await updateLocation(id: id, photos: Optional.present(next));
         return next;
       });
     } catch (error, stackTrace) {
@@ -295,7 +319,7 @@ class LocationsService {
                   matches(photo) ? photo.copyWith(name: name.trim()) : photo,
             )
             .toList();
-        await updateLocation(id: id, photos: next);
+        await updateLocation(id: id, photos: Optional.present(next));
         return next;
       });
     } catch (error, stackTrace) {
@@ -310,78 +334,61 @@ class LocationsService {
 
   Future<void> updateLocation({
     required String id,
-    String? name,
-    String? description,
-    String? type,
-    String? parentId,
-    bool clearParentId = false,
-    List<String>? tags,
-    String? status,
-    Map<String, dynamic>? meta,
-    bool clearMeta = false,
-    List<SubjectPhoto>? photos,
-  }) async {
-    try {
-      await _database.transaction(() async {
-        if (name != null || parentId != null || clearParentId) {
-          final existing = await getLocationById(id);
-          final nextName = name ?? existing?.name;
-          final nextParentId = parentId != null || clearParentId
-              ? parentId
-              : existing?.parentId;
-          // 名称和父级都没变时允许保存存量记录，不清洗历史同名数据。
-          if (nextName != null &&
-              (existing == null ||
-                  existing.name.trim() != nextName.trim() ||
-                  existing.parentId != nextParentId)) {
-            await _assertNameAvailable(
-              nextName,
-              parentId: nextParentId,
-              exceptId: id,
-            );
-          }
-        }
-        if (parentId != null && parentId.isNotEmpty) {
-          if (parentId == id || (await getAncestorIds(parentId)).contains(id)) {
-            throw ArgumentError(
-              'Cannot set parent to $parentId — it would create a circular reference',
-            );
-          }
-          if (await getLocationById(parentId) == null) {
-            throw ArgumentError('Parent location not found: $parentId');
-          }
-        }
-        await (_database.update(
-          _database.locations,
-        )..where((table) => table.id.equals(id))).write(
-          LocationsCompanion(
-            photos: photos == null ? const Value.absent() : Value(photos),
-            name: name != null ? Value(name) : const Value.absent(),
-            description: description != null
-                ? Value(description)
-                : const Value.absent(),
-            type: type != null ? Value(type) : const Value.absent(),
-            parentId: parentId != null || clearParentId
-                ? Value(parentId)
-                : const Value.absent(),
-            tags: tags != null ? Value(tags.join(',')) : const Value.absent(),
-            status: status != null ? Value(status) : const Value.absent(),
-            meta: meta != null || clearMeta
-                ? Value(meta)
-                : const Value.absent(),
-            updatedAt: Value(DateTime.now()),
-          ),
-        );
-      });
-    } catch (error, stackTrace) {
-      _log.error(
-        '[DB] table=locations operation=UPDATE id=$id failed',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      rethrow;
+    Optional<String> name = const Optional.absent(),
+    Optional<String> description = const Optional.absent(),
+    Optional<String> type = const Optional.absent(),
+    Optional<String?> parentId = const Optional.absent(),
+    Optional<List<String>> tags = const Optional.absent(),
+    Optional<String> status = const Optional.absent(),
+    Optional<Map<String, dynamic>?> meta = const Optional.absent(),
+    Optional<List<SubjectPhoto>> photos = const Optional.absent(),
+  }) => _mapWrite(_database, 'table=locations operation=UPDATE id=$id', () async {
+    final existing = await getLocationById(id);
+    if (existing == null) {
+      throw StateError('location.unavailable');
     }
-  }
+    final nextName = name is Present<String> ? name.value : existing.name;
+    final nextParentId = parentId is Present<String?>
+        ? parentId.value
+        : existing.parentId;
+    // 名称和父级都没变时允许保存存量记录，不清洗历史同名数据。
+    if (existing.name.trim() != nextName.trim() ||
+        existing.parentId != nextParentId) {
+      await _assertNameAvailable(
+        nextName,
+        parentId: nextParentId,
+        exceptId: id,
+      );
+    }
+    if (parentId.isPresent && nextParentId != null) {
+      if (nextParentId == id ||
+          (await getAncestorIds(nextParentId)).contains(id)) {
+        throw ArgumentError(
+          'Cannot set parent to $nextParentId — it would create a circular reference',
+        );
+      }
+      if (await getLocationById(nextParentId) == null) {
+        throw ArgumentError('Parent location not found: $nextParentId');
+      }
+    }
+    await (_database.update(
+      _database.locations,
+    )..where((table) => table.id.equals(id))).write(
+      LocationsCompanion(
+        photos: _field(photos),
+        name: _field(name),
+        description: _field(description),
+        type: _field(type),
+        parentId: _field(parentId),
+        tags: tags is Present<List<String>>
+            ? Value(tags.value.join(','))
+            : const Value.absent(),
+        status: _field(status),
+        meta: _field(meta),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  });
 
   Future<List<ScreenplaySceneReference>> getScreenplaySceneReferences(
     String id,
@@ -463,13 +470,20 @@ class LocationsService {
   }
 
   Future<void> reorderLocations(List<String> ids) async {
-    await _database.transaction(() async {
-      for (var i = 0; i < ids.length; i++) {
-        await (_database.update(_database.locations)
-              ..where((table) => table.id.equals(ids[i])))
-            .write(LocationsCompanion(sortOrder: Value(i)));
-      }
-    });
+    await _mapWrite(
+      _database,
+      'table=locations operation=UPDATE sort ids=$ids',
+      () async {
+        for (var i = 0; i < ids.length; i++) {
+          await (_database.update(_database.locations)..where(
+                (table) =>
+                    table.id.equals(ids[i]) &
+                    table.deletedAt.equals(notDeletedSentinel),
+              ))
+              .write(LocationsCompanion(sortOrder: Value(i)));
+        }
+      },
+    );
   }
 }
 
@@ -478,21 +492,33 @@ class MapsService {
 
   final NovelContentDatabase _database;
 
-  Stream<List<NovelMap>> watchMaps() => (_database.select(
-    _database.novelMaps,
-  )..orderBy([(table) => OrderingTerm(expression: table.sortOrder)])).watch();
+  Stream<List<NovelMap>> watchMaps() =>
+      (_database.select(_database.novelMaps)
+            ..where((table) => table.deletedAt.equals(notDeletedSentinel))
+            ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
+          .watch();
 
-  Future<List<NovelMap>> getMaps() => (_database.select(
-    _database.novelMaps,
-  )..orderBy([(table) => OrderingTerm(expression: table.sortOrder)])).get();
+  Future<List<NovelMap>> getMaps() =>
+      (_database.select(_database.novelMaps)
+            ..where((table) => table.deletedAt.equals(notDeletedSentinel))
+            ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)]))
+          .get();
 
-  Future<NovelMap?> getMapById(String id) => (_database.select(
-    _database.novelMaps,
-  )..where((table) => table.id.equals(id))).getSingleOrNull();
+  Future<NovelMap?> getMapById(String id) =>
+      (_database.select(_database.novelMaps)..where(
+            (table) =>
+                table.id.equals(id) &
+                table.deletedAt.equals(notDeletedSentinel),
+          ))
+          .getSingleOrNull();
 
   Future<NovelMap?> getMapByLocationId(String locationId) =>
       (_database.select(_database.novelMaps)
-            ..where((table) => table.locationId.equals(locationId))
+            ..where(
+              (table) =>
+                  table.locationId.equals(locationId) &
+                  table.deletedAt.equals(notDeletedSentinel),
+            )
             ..orderBy([(table) => OrderingTerm(expression: table.sortOrder)])
             ..limit(1))
           .getSingleOrNull();
@@ -502,6 +528,9 @@ class MapsService {
     required String name,
     required String type,
   }) => _database.transaction(() async {
+    if (await _database.locationDao.getById(locationId) == null) {
+      throw StateError('location.unavailable');
+    }
     final existing = await getMapByLocationId(locationId);
     return existing?.id ??
         createMap(name: name, type: type, locationId: locationId);
@@ -516,64 +545,123 @@ class MapsService {
     double height = 800.0,
     Map<String, dynamic>? settings,
     bool ensureUniqueName = false,
-  }) async {
-    final maps = await getMaps();
-    final now = DateTime.now();
-    final id = buildRandomId('map');
-    await _database
-        .into(_database.novelMaps)
-        .insert(
-          NovelMapsCompanion.insert(
-            id: id,
-            name: ensureUniqueName
-                ? buildUniqueDisplayName(
-                    baseName: name,
-                    existingNames: maps.map((map) => map.name),
-                  )
-                : name,
-            description: Value(description ?? ''),
-            type: Value(type),
-            locationId: Value(locationId),
-            width: Value(width),
-            height: Value(height),
-            settings: Value(settings),
-            sortOrder: Value(maps.length),
-            createdAt: Value(now),
-            updatedAt: Value(now),
-          ),
-        );
-    return id;
-  }
+  }) => _mapWrite(
+    _database,
+    'table=novel_maps operation=INSERT locationId=$locationId',
+    () async {
+      if (locationId != null &&
+          await _database.locationDao.getById(locationId) == null) {
+        throw StateError('location.unavailable');
+      }
+      final table = _database.novelMaps;
+      final next = table.sortOrder.max();
+      final row = await (_database.selectOnly(
+        table,
+      )..addColumns([next])).getSingle();
+      final now = DateTime.now();
+      final id = buildRandomId('map');
+      await _database
+          .into(_database.novelMaps)
+          .insert(
+            NovelMapsCompanion.insert(
+              id: id,
+              name: ensureUniqueName
+                  ? buildUniqueDisplayName(
+                      baseName: name,
+                      existingNames: (await getMaps()).map((map) => map.name),
+                    )
+                  : name,
+              description: Value(description ?? ''),
+              type: Value(type),
+              locationId: Value(locationId),
+              width: Value(width),
+              height: Value(height),
+              settings: Value(settings),
+              sortOrder: Value((row.read(next) ?? -1) + 1),
+              createdAt: Value(now),
+              updatedAt: Value(now),
+            ),
+          );
+      return id;
+    },
+  );
 
-  Future<void> updateMap({
+  /// 采用底图、推进版本、替换标点属于一次提交。未匹配项保留原坐标，由设置标记。
+  Future<void> adoptMap({
     required String id,
-    String? name,
-    String? description,
-    String? type,
-    String? locationId,
-    bool clearLocationId = false,
-    double? width,
-    double? height,
-    Map<String, dynamic>? settings,
-  }) =>
-      (_database.update(
+    required String image,
+    required int width,
+    required int height,
+    required String? style,
+    required String? model,
+    required List<MapPlaceNameCandidate> places,
+    required List<MapPlaceMatch> matches,
+    required MapLocationsService pins,
+  }) => _mapWrite(
+    _database,
+    'table=novel_maps,map_locations operation=UPDATE id=$id',
+    () async {
+      if (!identical(pins._database, _database)) {
+        throw StateError('map.work_mismatch');
+      }
+      final map = await getMapById(id);
+      if (map == null ||
+          map.locationId == null ||
+          await _database.locationDao.getById(map.locationId!) == null) {
+        throw StateError('map.unavailable');
+      }
+      final settings = MapStudioSettings.fromMap(map.settings);
+      final matched = matches.map((match) => match.locationId).toSet();
+      final updated = MapStudioSettings(
+        version: settings.version + 1,
+        image: image,
+        canvasWidth: width,
+        canvasHeight: height,
+        style: style,
+        model: model,
+        generatedAt: DateTime.now().toIso8601String(),
+        unmatchedLocationIds: [
+          for (final place in places)
+            if (!matched.contains(place.locationId)) place.locationId,
+        ],
+        extra: settings.extra,
+      );
+      await (_database.update(
         _database.novelMaps,
       )..where((table) => table.id.equals(id))).write(
         NovelMapsCompanion(
-          name: name != null ? Value(name) : const Value.absent(),
-          description: description != null
-              ? Value(description)
-              : const Value.absent(),
-          type: type != null ? Value(type) : const Value.absent(),
-          locationId: locationId != null || clearLocationId
-              ? Value(locationId)
-              : const Value.absent(),
-          width: width != null ? Value(width) : const Value.absent(),
-          height: height != null ? Value(height) : const Value.absent(),
-          settings: settings != null ? Value(settings) : const Value.absent(),
+          width: Value(width.toDouble()),
+          height: Value(height.toDouble()),
+          settings: Value(updated.toJson()),
           updatedAt: Value(DateTime.now()),
         ),
       );
+      final existing = {
+        for (final row in await pins.getMapLocations(id))
+          row.locationId: row.id,
+      };
+      for (final match in matches) {
+        final x = match.x * width;
+        final y = match.y * height;
+        final rowId = existing[match.locationId];
+        if (rowId == null) {
+          await pins.addLocationToMap(
+            mapId: id,
+            locationId: match.locationId,
+            x: x,
+            y: y,
+          );
+        } else {
+          await pins.updateMapLocation(
+            mapId: id,
+            id: rowId,
+            x: Optional.present(x),
+            y: Optional.present(y),
+          );
+        }
+      }
+    },
+  );
 }
 
 class MapLocationsService {
@@ -608,50 +696,96 @@ class MapLocationsService {
     double? width,
     double? height,
     Map<String, dynamic>? style,
-  }) async {
-    final now = DateTime.now();
-    final id = buildRandomId('map_location');
-    await _database
-        .into(_database.mapLocations)
-        .insert(
-          MapLocationsCompanion.insert(
-            id: id,
-            mapId: mapId,
-            locationId: locationId,
-            x: Value(x),
-            y: Value(y),
-            width: Value(width),
-            height: Value(height),
-            style: Value(style),
-            sortOrder: Value((await getMapLocations(mapId)).length),
-            createdAt: Value(now),
-            updatedAt: Value(now),
-          ),
-        );
-    return id;
-  }
-
-  Future<void> updateMapLocation({
-    required String id,
-    double? x,
-    double? y,
-    double? width,
-    double? height,
-    Map<String, dynamic>? style,
-  }) =>
-      (_database.update(_database.mapLocations)..where(
-            (table) =>
-                table.id.equals(id) &
-                table.deletedAt.equals(notDeletedSentinel),
-          ))
-          .write(
-            MapLocationsCompanion(
-              x: x != null ? Value(x) : const Value.absent(),
-              y: y != null ? Value(y) : const Value.absent(),
-              width: width != null ? Value(width) : const Value.absent(),
-              height: height != null ? Value(height) : const Value.absent(),
-              style: style != null ? Value(style) : const Value.absent(),
-              updatedAt: Value(DateTime.now()),
+  }) => _mapWrite(
+    _database,
+    'table=map_locations operation=INSERT mapId=$mapId locationId=$locationId',
+    () async {
+      await _requireTarget(mapId, locationId);
+      final table = _database.mapLocations;
+      final next = table.sortOrder.max();
+      final row =
+          await (_database.selectOnly(table)
+                ..addColumns([next])
+                ..where(table.mapId.equals(mapId)))
+              .getSingle();
+      final now = DateTime.now();
+      final id = buildRandomId('map_location');
+      await _database
+          .into(_database.mapLocations)
+          .insert(
+            MapLocationsCompanion.insert(
+              id: id,
+              mapId: mapId,
+              locationId: locationId,
+              x: Value(x),
+              y: Value(y),
+              width: Value(width),
+              height: Value(height),
+              style: Value(style),
+              sortOrder: Value((row.read(next) ?? -1) + 1),
+              createdAt: Value(now),
+              updatedAt: Value(now),
             ),
           );
+      return id;
+    },
+  );
+
+  Future<void> updateMapLocation({
+    required String mapId,
+    required String id,
+    Optional<double> x = const Optional.absent(),
+    Optional<double> y = const Optional.absent(),
+  }) => _mapWrite(
+    _database,
+    'table=map_locations operation=UPDATE mapId=$mapId id=$id',
+    () async {
+      final table = _database.mapLocations;
+      final active =
+          table.id.equals(id) &
+          table.mapId.equals(mapId) &
+          table.deletedAt.equals(notDeletedSentinel);
+      final row = await (_database.select(
+        table,
+      )..where((_) => active)).getSingleOrNull();
+      if (row == null) {
+        throw StateError('map.pin_unavailable');
+      }
+      await _requireTarget(mapId, row.locationId);
+      await (_database.update(table)..where((_) => active)).write(
+        MapLocationsCompanion(
+          x: _field(x),
+          y: _field(y),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+    },
+  );
+
+  /// 同一作品有多棵地点树。识别后若地点已移出原地图，不能把位置写入旧图。
+  Future<void> _requireTarget(String mapId, String locationId) async {
+    final map =
+        await (_database.select(_database.novelMaps)..where(
+              (row) =>
+                  row.id.equals(mapId) &
+                  row.deletedAt.equals(notDeletedSentinel),
+            ))
+            .getSingleOrNull();
+    if (map == null) {
+      throw StateError('map.unavailable');
+    }
+    final visited = <String>{};
+    String? current = locationId;
+    while (current != null && visited.add(current)) {
+      final location = await _database.locationDao.getById(current);
+      if (location == null) {
+        throw StateError('location.unavailable');
+      }
+      if (map.locationId == null || current == map.locationId) {
+        return;
+      }
+      current = location.parentId;
+    }
+    throw StateError('map.location_mismatch');
+  }
 }

@@ -25,7 +25,6 @@ import 'scene_properties_form.dart';
 
 Future<void> showSceneProperties(
   BuildContext context, {
-  required String databasePath,
   required String novelId,
   required String sceneId,
   required String episodeId,
@@ -34,7 +33,6 @@ Future<void> showSceneProperties(
 }) {
   final content = ScreenplaySceneProperties(
     novelId: novelId,
-    databasePath: databasePath,
     sceneId: sceneId,
     episodeId: episodeId,
     session: session,
@@ -59,13 +57,11 @@ Future<void> showSceneProperties(
 class ScreenplaySceneProperties extends HookConsumerWidget {
   const ScreenplaySceneProperties({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.sceneId,
     required this.episodeId,
     this.session,
   });
-  final String databasePath;
   final String novelId;
   final String sceneId;
   final String episodeId;
@@ -103,7 +99,6 @@ class ScreenplaySceneProperties extends HookConsumerWidget {
     return _LoadedProperties(
       key: ValueKey((episode, sceneId)),
       episode: episode,
-      databasePath: databasePath,
       sceneId: sceneId,
       document: document,
       session: session,
@@ -113,14 +108,12 @@ class ScreenplaySceneProperties extends HookConsumerWidget {
 
 class _LoadedProperties extends HookConsumerWidget {
   const _LoadedProperties({
-    required this.databasePath,
     super.key,
     required this.episode,
     required this.sceneId,
     required this.document,
     this.session,
   });
-  final String databasePath;
   final EpisodeRef episode;
   final String sceneId;
   final ScreenplayDocument document;
@@ -139,10 +132,6 @@ class _LoadedProperties extends HookConsumerWidget {
       editing,
       session,
     ]);
-    return ScenePropertiesForm(
-      databasePath: databasePath,
-      sceneId: sceneId,
-      session: editing,
-    );
+    return ScenePropertiesForm(sceneId: sceneId, session: editing);
   }
 }

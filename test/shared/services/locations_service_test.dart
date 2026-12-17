@@ -5,6 +5,7 @@
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/services/maps_service.dart';
 
@@ -149,26 +150,26 @@ void main() {
       await expectLater(
         service.updateLocation(
           id: id,
-          parentId: firstParent,
-          description: 'Must not save',
+          parentId: Optional.present(firstParent),
+          description: Optional.present('Must not save'),
         ),
         throwsA(isA<DuplicateLocationNameException>()),
       );
       expect(await service.getLocationById(id), before);
       await service.updateLocation(
         id: id,
-        parentId: firstParent,
-        name: 'New city',
+        parentId: Optional.present(firstParent),
+        name: Optional.present('New city'),
       );
       expect((await service.getLocationById(id))!.parentId, firstParent);
       await expectLater(
-        service.updateLocation(id: id, name: 'City'),
+        service.updateLocation(id: id, name: Optional.present('City')),
         throwsA(isA<DuplicateLocationNameException>()),
       );
       await service.updateLocation(
         id: id,
-        parentId: secondParent,
-        name: 'City',
+        parentId: Optional.present(secondParent),
+        name: Optional.present('City'),
       );
       expect((await service.getLocationById(id))!.name, 'City');
     },
@@ -182,14 +183,14 @@ void main() {
       final id = await service.createLocation(name: 'City', parentId: parent);
       final before = await service.getLocationById(id);
       await expectLater(
-        service.updateLocation(id: id, clearParentId: true),
+        service.updateLocation(id: id, parentId: const Optional.present(null)),
         throwsA(isA<DuplicateLocationNameException>()),
       );
       expect(await service.getLocationById(id), before);
       await service.updateLocation(
         id: id,
-        clearParentId: true,
-        name: 'New city',
+        parentId: const Optional.present(null),
+        name: Optional.present('New city'),
       );
       expect((await service.getLocationById(id))!.parentId, isNull);
     },
@@ -202,7 +203,11 @@ void main() {
       final id = await service.createLocation(name: '新城', description: '原描述');
       final before = await service.getLocationById(id);
       await expectLater(
-        service.updateLocation(id: id, name: ' 旧都 ', description: '不应保存'),
+        service.updateLocation(
+          id: id,
+          name: Optional.present(' 旧都 '),
+          description: Optional.present('不应保存'),
+        ),
         throwsException,
       );
       expect(await service.getLocationById(id), before);
@@ -212,7 +217,11 @@ void main() {
   test('own name and case-distinct names remain valid', () async {
     final id = await service.createLocation(name: 'City');
     await service.createLocation(name: 'city');
-    await service.updateLocation(id: id, name: 'City', description: '已更新');
+    await service.updateLocation(
+      id: id,
+      name: Optional.present('City'),
+      description: Optional.present('已更新'),
+    );
     expect((await service.getLocationById(id))!.description, '已更新');
   });
 
@@ -252,8 +261,8 @@ void main() {
       }
       await service.updateLocation(
         id: 'legacy_a',
-        name: '旧同名',
-        description: '仅更新描述',
+        name: Optional.present('旧同名'),
+        description: Optional.present('仅更新描述'),
       );
       expect((await service.getLocationById('legacy_a'))!.description, '仅更新描述');
       expect((await service.getLocationById('legacy_b'))!.name, '旧同名');
@@ -276,11 +285,11 @@ void main() {
     // Another writer appended a photo after the editor loaded its list.
     await service.updateLocation(
       id: id,
-      photos: const [
+      photos: Optional.present(const [
         SubjectPhoto(assetId: 'images/a.png', name: 'Night'),
         SubjectPhoto(assetId: 'images/b.png'),
         SubjectPhoto(assetId: 'images/c.png', name: 'Pier'),
-      ],
+      ]),
     );
 
     // Re-importing an existing path does not duplicate it or reset its name.

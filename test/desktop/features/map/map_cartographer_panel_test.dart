@@ -9,6 +9,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +28,8 @@ import 'package:reveric/shared/providers/map_agent_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const WorkRef _work = (source: localSource, workId: 'novel-test');
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -52,7 +55,7 @@ void main() {
     const hint = 'Apply or dismiss the AI proposal before creating a map.';
 
     drafts.submit(
-      databasePath: 'map-test',
+      work: _work,
       draft: const MapDesignDraft(worldId: 'other-world', prompt: 'Other map'),
     );
     await tester.pumpAndSettle();
@@ -60,7 +63,7 @@ void main() {
 
     for (final action in ['apply', 'dismiss']) {
       drafts.submit(
-        databasePath: 'map-test',
+        work: _work,
         draft: const MapDesignDraft(worldId: 'world-1', prompt: 'AI map plan'),
       );
       await tester.pumpAndSettle();
@@ -71,9 +74,7 @@ void main() {
       expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
       expect(find.text(hint), findsNothing);
       expect(
-        container.read(
-          mapDesignDraftProvider(databasePath: 'map-test', worldId: 'world-1'),
-        ),
+        container.read(mapDesignDraftProvider(work: _work, worldId: 'world-1')),
         isNull,
       );
     }
@@ -280,8 +281,7 @@ class _CartographerFixture extends StatelessWidget {
       width: 300,
       height: 800,
       child: MapCartographerPanel(
-        novelId: 'novel-test',
-        databasePath: 'map-test',
+        work: _work,
         map: NovelMap(
           id: 'map-1',
           name: 'World map',

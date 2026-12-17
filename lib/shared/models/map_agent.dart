@@ -6,6 +6,7 @@
 //   lib/desktop/pages/novel_editor.dart
 //   lib/mobile/features/map/studio_page.dart
 import '../database/novel_content_database.dart' show mapTypeRegion;
+import 'work_ref.dart';
 
 const mapAgentHandoffPrompt = '''
 请为引用的地点设计一张地图。先使用 Read 读取引用资源，再根据本次任务与可用技能的描述，匹配并通过 AgentSkill 加载适用的地图设计类技能，完成地点建模、校验后，按 Run help map 的说明提交制图草案。
@@ -79,27 +80,10 @@ class MapDesignDraft {
   final bool referenceCurrentImage;
 }
 
-class MapDesignDraftKey {
-  const MapDesignDraftKey({required this.databasePath, required this.worldId});
-
-  final String databasePath;
-  final String worldId;
-
-  @override
-  bool operator ==(Object other) {
-    return other is MapDesignDraftKey &&
-        other.databasePath == databasePath &&
-        other.worldId == worldId;
-  }
-
-  @override
-  int get hashCode => Object.hash(databasePath, worldId);
-}
-
 /// 地图工作台请求现有聊天面板接手设计时携带的目标。
 class MapAgentHandoffRequest {
   const MapAgentHandoffRequest({
-    required this.databasePath,
+    required this.work,
     required this.worldId,
     required this.worldName,
     required this.styleId,
@@ -107,7 +91,7 @@ class MapAgentHandoffRequest {
     this.subMapScale,
   });
 
-  final String databasePath;
+  final WorkRef work;
 
   /// 目标地图所属地点：world 本身或它的子地点。
   final String worldId;

@@ -6,7 +6,7 @@
 //   lib/mobile/widgets/delete_confirm.dart
 //   lib/shared/models/map_studio_nav.dart
 //   lib/shared/models/map_studio_models.dart
-//   lib/shared/services/map_image_store.dart
+//   lib/shared/providers/map_studio_providers.dart
 //   lib/shared/providers/maps_providers.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/theme/theme.dart
@@ -27,10 +27,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 //   .agents/rules/file-access.md
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/providers/screenplay_providers.dart';
@@ -41,7 +38,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/map_studio_models.dart';
 import '../../shared/models/map_studio_nav.dart';
 import '../../shared/providers/maps_providers.dart';
-import '../../shared/services/map_image_store.dart';
+import '../../shared/providers/map_studio_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/screenplay/labels.dart';
 import '../features/map/studio_page.dart';
@@ -64,13 +61,17 @@ class MobileMapsPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final locationsAsync = ref.watch(locationsProvider(databasePath));
+    final work = localWorkRef(novelId);
+    final locationsAsync = ref.watch(locationsProvider(work));
     final locations = locationsAsync.asData?.value ?? const <Location>[];
-    final maps =
-        ref.watch(mapsProvider(databasePath)).asData?.value ??
-        const <NovelMap>[];
+    final mapsAsync = ref.watch(mapsProvider(work));
+    final maps = mapsAsync.asData?.value ?? const <NovelMap>[];
+    if (locationsAsync.hasError || mapsAsync.hasError) {
+      return Center(child: Text(context.t(LocaleKeys.mapEditorLoadFailed)));
+    }
 
-    if (locationsAsync.isLoading && locations.isEmpty) {
+    if ((locationsAsync.isLoading && locations.isEmpty) ||
+        (mapsAsync.isLoading && maps.isEmpty)) {
       return const Center(child: CircularProgressIndicator());
     }
 
@@ -92,8 +93,7 @@ class MobileMapsPanel extends ConsumerWidget {
     };
 
     Future<void> deleteWorld(Location world) async {
-      final work = localWorkRef(novelId);
-      final service = ref.read(locationsServiceProvider(databasePath));
+      final container = ProviderScope.containerOf(context, listen: false);
       final confirmed = await showMobileDeleteConfirm(
         context,
         title: world.name,
@@ -110,7 +110,8 @@ class MobileMapsPanel extends ConsumerWidget {
       if (!confirmed) {
         return;
       }
-      await service.deleteLocation(world.id);
+      final commands = await container.read(mapCommandsProvider(work).future);
+      await commands.deleteLocation((work: work, locationId: world.id));
     }
 
     return ListView(
@@ -121,12 +122,8 @@ class MobileMapsPanel extends ConsumerWidget {
             padding: const EdgeInsets.only(bottom: RevericSpacing.md),
             child: _WorldCard(
               world: world,
-              settings: MapStudioSettings.fromMap(
-                maps
-                    .where((map) => map.locationId == world.id)
-                    .firstOrNull
-                    ?.settings,
-              ),
+              work: work,
+              map: maps.where((map) => map.locationId == world.id).firstOrNull,
               placeCount: locations
                   .where(
                     (location) => mapLocationAncestors(
@@ -152,14 +149,16 @@ class MobileMapsPanel extends ConsumerWidget {
 class _WorldCard extends StatelessWidget {
   const _WorldCard({
     required this.world,
-    required this.settings,
+    required this.work,
+    required this.map,
     required this.placeCount,
     required this.onTap,
     required this.onDelete,
   });
 
   final Location world;
-  final MapStudioSettings settings;
+  final WorkRef work;
+  final NovelMap? map;
   final int placeCount;
   final VoidCallback onTap;
   final VoidCallback onDelete;
@@ -168,7 +167,8 @@ class _WorldCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final image = settings.hasImage ? settings.image : null;
+    final map = this.map;
+    final settings = MapStudioSettings.fromMap(map?.settings);
     return MobileSectionCard(
       cardKey: ValueKey('mobile_maps_world_${world.id}'),
       onTap: onTap,
@@ -186,9 +186,12 @@ class _WorldCard extends StatelessWidget {
               aspectRatio: 16 / 10,
               child: ColoredBox(
                 color: colors.surfaceDim,
-                child: image == null
+                child: map == null || !settings.hasImage
                     ? const _ThumbnailPlaceholder()
-                    : _WorldThumbnail(relativePath: image),
+                    : _WorldThumbnail(
+                        target: (work: work, mapId: map.id),
+                        version: settings.version,
+                      ),
               ),
             ),
           ),
@@ -220,7 +223,7 @@ class _WorldCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: RevericSpacing.sm),
-                image == null
+                map == null || !settings.hasImage
                     ? MobileSectionTagChip(
                         label: context.t(LocaleKeys.mapEditorStudioNotDrawn),
                         backgroundColor: colors.accent.withValues(alpha: 0.12),
@@ -243,24 +246,26 @@ class _WorldCard extends StatelessWidget {
   }
 }
 
-class _WorldThumbnail extends HookWidget {
-  const _WorldThumbnail({required this.relativePath});
+class _WorldThumbnail extends ConsumerWidget {
+  const _WorldThumbnail({required this.target, required this.version});
 
-  final String relativePath;
+  final MapRef target;
+  final int version;
 
   @override
-  Widget build(BuildContext context) {
-    final future = useMemoized(
-      () => MapImageStore().absolutePathOf(relativePath),
-      [relativePath],
+  Widget build(BuildContext context, WidgetRef ref) {
+    final image = ref.watch(
+      mapImageBytesProvider((target: target, version: version)),
     );
-    final absolute = useFuture(future).data;
-    if (absolute == null) {
-      return const SizedBox.shrink();
+    final bytes = image.asData?.value;
+    if (bytes == null) {
+      return image.isLoading
+          ? const SizedBox.shrink()
+          : const _ThumbnailPlaceholder();
     }
     return LayoutBuilder(
-      builder: (context, constraints) => Image.file(
-        File(absolute),
+      builder: (context, constraints) => Image.memory(
+        bytes,
         fit: BoxFit.cover,
         // 列表里只要缩略图，按显示宽度解码，别把整张 4K 地图读进内存。
         cacheWidth:

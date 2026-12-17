@@ -53,7 +53,6 @@ class ScreenplaySceneList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final entries =
         ref
             .watch(screenplayOutlineProvider(localWorkRef(novel.id), episodeId))
@@ -61,7 +60,8 @@ class ScreenplaySceneList extends ConsumerWidget {
         const <ScreenplayOutlineEntry>[];
     final locationNames = {
       for (final location
-          in ref.watch(locationsProvider(path)).value ?? const <Location>[])
+          in ref.watch(locationsProvider(localWorkRef(novel.id))).value ??
+              const <Location>[])
         location.id: location.name,
     };
     Future<void> move(int from, int to) async {
@@ -164,7 +164,6 @@ class _ScreenplaySceneListRowState extends State<ScreenplaySceneListRow> {
         onTap: () => unawaited(
           showScreenplaySceneDialog(
             context,
-            databasePath: widget.novel.contentDatabasePath!,
             novelId: widget.novel.id,
             scene: scene,
           ),

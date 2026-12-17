@@ -17,7 +17,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/pages/location_editor_page.dart';
 import 'package:reveric/mobile/pages/location_editor_save.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
@@ -30,6 +33,7 @@ import 'package:reveric/shared/localization/app_localization.dart';
 
 const _path = 'mobile-location-edit-test';
 void main() {
+  late AppDatabase app;
   late NovelContentDatabase db;
   late LocationsService service;
   late String id;
@@ -41,6 +45,13 @@ void main() {
   setUp(() async {
     rootBundle.clear();
     db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    app = AppDatabase.forTest(NativeDatabase.memory());
+    await app.novelDao.create(
+      id: 'work',
+      title: 'Map',
+      description: '',
+      contentDatabasePath: _path,
+    );
     service = LocationsService(db);
     await service.createLocation(name: 'Taken', type: locationTypeWorld);
     id = await service.createLocation(
@@ -49,7 +60,10 @@ void main() {
       type: locationTypeWorld,
     );
   });
-  tearDown(() => db.close());
+  tearDown(() async {
+    await db.close();
+    await app.close();
+  });
 
   Future<void> mount(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 1000));
@@ -62,7 +76,7 @@ void main() {
       ProviderScope(
         overrides: [
           novelContentDatabaseProvider(_path).overrideWithValue(db),
-          locationsServiceProvider(_path).overrideWithValue(service),
+          appDatabaseProvider.overrideWithValue(app),
           editorFontFamilyProvider.overrideWithValue('Georgia'),
           editorFontSizeProvider.overrideWithValue(16),
           editorLetterSpacingProvider.overrideWithValue(0),
@@ -92,11 +106,8 @@ void main() {
     await tester.pumpAndSettle();
     nav.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (_) => MobileLocationEditorPage(
-          databasePath: _path,
-          novelId: 'work',
-          locationId: id,
-        ),
+        builder: (_) =>
+            MobileLocationEditorPage(novelId: 'work', locationId: id),
       ),
     );
     await tester.pumpAndSettle();
@@ -110,9 +121,17 @@ void main() {
   test(
     'flush saves the latest draft after an older pending rename fails',
     () async {
+      final container = ProviderContainer.test(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(app),
+          novelContentDatabaseProvider(_path).overrideWithValue(db),
+        ],
+      );
+      final work = localWorkRef('work');
+      final writer = await container.read(mapCommandsProvider(work).future);
       final saver = LocationEditorSaveController(
-        service: service,
-        locationId: id,
+        commands: () async => writer,
+        target: (work: work, locationId: id),
         initialValues: (
           name: 'Draft',
           description: 'Original',
@@ -152,6 +171,40 @@ void main() {
       expect(saver.failure, isNull);
     },
   );
+
+  testWidgets('external description survives a rename during composition', (
+    tester,
+  ) async {
+    await mount(tester);
+    final field = nameField();
+    await tester.showKeyboard(field);
+    final controller = tester.widget<TextField>(field).controller!;
+    const composing = TextEditingValue(
+      text: 'hai',
+      composing: TextRange(start: 0, end: 3),
+      selection: TextSelection.collapsed(offset: 3),
+    );
+    controller.value = composing;
+    await service.updateLocation(
+      id: id,
+      description: const Optional.present('External'),
+      type: const Optional.present(locationTypeRegion),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.value, composing);
+    final description = tester
+        .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+        .controller;
+    expect(description.text, 'External');
+    controller.text = '海港';
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pumpAndSettle();
+    final stored = (await service.getLocationById(id))!;
+    expect(stored.name, '海港');
+    expect(stored.description, 'External');
+    expect(stored.type, locationTypeRegion);
+    expect(tester.takeException(), isNull);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets('duplicate draft blocks header and system back until corrected', (
     tester,

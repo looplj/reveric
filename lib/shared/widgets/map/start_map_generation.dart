@@ -9,6 +9,7 @@
 //   .agents/rules/state-management.md
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../models/work_ref.dart';
 import '../../database/novel_content_database.dart';
 import '../../providers/map_studio_controller.dart';
 import '../../providers/maps_providers.dart';
@@ -19,28 +20,20 @@ import 'location_types.dart';
 /// 唯一对应的 Map 记录，再按 [request] 出图。
 Future<void> startMapGenerationForLocation(
   WidgetRef ref, {
-  required String databasePath,
-  required String novelId,
+  required WorkRef work,
   required Location owner,
   required MapGenerationRequest request,
 }) async {
-  final mapId = await ref
-      .read(mapsServiceProvider(databasePath))
-      .getOrCreateMapForLocation(
-        locationId: owner.id,
-        name: owner.name,
-        type: mapTypeForOwner(owner),
-      );
-
-  // 新 Map 出现在 stream 并切换到正式工作台前，主动监听 controller，
-  // 保证 autoDispose provider 不会在首次 await 时取消刚启动的操作。
-  final provider = mapStudioControllerProvider(databasePath, mapId);
-  final subscription = ref.listenManual(provider, (previous, next) {});
-  try {
-    await ref
-        .read(provider.notifier)
-        .generate(request, novelId: novelId, sourceMapName: owner.name);
-  } finally {
-    subscription.close();
-  }
+  // Map 插入会使待生成工作台卸载，余下流程必须独立于原 WidgetRef。
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final commands = await container.read(mapCommandsProvider(work).future);
+  final mapId = await commands.getOrCreateMapForLocation(
+    (work: work, locationId: owner.id),
+    name: owner.name,
+    type: mapTypeForOwner(owner),
+  );
+  final provider = mapStudioControllerProvider((work: work, mapId: mapId));
+  await container
+      .read(provider.notifier)
+      .generate(request, sourceMapName: owner.name);
 }

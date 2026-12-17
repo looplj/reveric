@@ -10,6 +10,7 @@
 //   .agents/rules/i18n.md
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -18,7 +19,7 @@ import '../../../shared/widgets/map/map_history_tab.dart';
 
 Future<void> openMobileMapHistorySheet(
   BuildContext context, {
-  required String novelId,
+  required WorkRef work,
   required ValueChanged<AssetRow> onSelected,
 }) {
   final colors = RevericTheme.colorsOf(context);
@@ -56,7 +57,7 @@ Future<void> openMobileMapHistorySheet(
             child: SafeArea(
               top: false,
               child: MapHistoryTab(
-                novelId: novelId,
+                work: work,
                 onSelected: (asset) {
                   Navigator.of(sheetContext).pop();
                   onSelected(asset);

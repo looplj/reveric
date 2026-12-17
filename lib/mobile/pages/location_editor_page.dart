@@ -5,7 +5,7 @@
 //   lib/shared/widgets/map/location_photos.dart
 //   lib/shared/widgets/md/reveric_markdown_editor.dart
 //   lib/shared/providers/maps_providers.dart
-//   lib/shared/services/maps_service.dart
+//   lib/shared/services/map_commands.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/map_editor.json
 //   assets/translations/zh-CN/map_editor.json
@@ -34,6 +34,9 @@ import '../../shared/components/reveric_select.dart';
 import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/logger/app_logger.dart';
+import '../../shared/models/optional.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/providers/maps_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/text_input_composing.dart';
@@ -43,34 +46,40 @@ import '../widgets/detail_scaffold.dart';
 import '../widgets/editor_app_bar.dart';
 import 'location_editor_save.dart';
 
+final _log = AppLogger.forModule('MobileLocationEditor');
+
 /// 地点编辑页（按 id 加载）：从地点列表按 id 取条目后渲染编辑主体。
 /// 拆 loader 让条目跳转/列表打开统一「只传 id」，主体同步拿到具体对象不变。
 class MobileLocationEditorPage extends ConsumerWidget {
   const MobileLocationEditorPage({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.locationId,
   });
 
-  final String databasePath;
   final String novelId;
   final String locationId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(locationsProvider(databasePath)).asData?.value;
+    final work = localWorkRef(novelId);
+    final result = ref.watch(locationsProvider(work));
+    final list = result.value;
     final location = list?.cast<Location?>().firstWhere(
       (l) => l?.id == locationId,
       orElse: () => null,
     );
+    if (location == null && !result.isLoading) {
+      return Scaffold(
+        body: Center(child: Text(context.t(LocaleKeys.commonLoadFailed))),
+      );
+    }
     if (location == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return _LocationEditorBody(
-      key: ValueKey(location.id),
+      key: ValueKey((work, location.id)),
       novelId: novelId,
-      databasePath: databasePath,
       location: location,
     );
   }
@@ -79,12 +88,10 @@ class MobileLocationEditorPage extends ConsumerWidget {
 class _LocationEditorBody extends HookConsumerWidget {
   const _LocationEditorBody({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.location,
   });
 
-  final String databasePath;
   final String novelId;
   final Location location;
 
@@ -105,11 +112,13 @@ class _LocationEditorBody extends HookConsumerWidget {
     final selectedType = useState<String>(location.type);
     final selectedParentId = useState<String?>(location.parentId);
 
-    final service = ref.watch(locationsServiceProvider(databasePath));
+    final work = localWorkRef(novelId);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final target = (work: work, locationId: location.id);
     final saver = useMemoized(
       () => LocationEditorSaveController(
-        service: service,
-        locationId: location.id,
+        commands: () => container.read(mapCommandsProvider(work).future),
+        target: target,
         savedAt: location.updatedAt,
         initialValues: (
           name: location.name.trim(),
@@ -118,12 +127,12 @@ class _LocationEditorBody extends HookConsumerWidget {
           parentId: location.parentId,
         ),
       ),
-      [service, location.id],
+      [container, target],
     );
     useEffect(() => saver.dispose, [saver]);
     useListenable(saver);
     final navigating = useRef(false);
-    final locationsAsync = ref.watch(locationsProvider(databasePath));
+    final locationsAsync = ref.watch(locationsProvider(work));
     final allLocations = locationsAsync.asData?.value ?? const <Location>[];
 
     // 可选父级：排除自身与 room 类型（与桌面 _EditLocationDialog 一致）。
@@ -133,11 +142,72 @@ class _LocationEditorBody extends HookConsumerWidget {
         )
         .toList();
 
+    // 父级与类型独立同步。正在组词的输入框仅在上屏后接收尚未过期的回流。
+    final syncing = useRef(false);
+    useEffect(
+      () {
+        var active = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!active) {
+            return;
+          }
+          final latest = saver.acceptExternal(
+            type: location.type,
+            parentId: Optional.present(location.parentId),
+          );
+          selectedType.value = latest.type;
+          selectedParentId.value = latest.parentId;
+          void sync(
+            TextEditingController controller,
+            String Function() accept,
+          ) {
+            runAfterComposing(controller, () {
+              if (!active) {
+                return;
+              }
+              final next = accept();
+              final current = controller == nameController
+                  ? controller.text.trim()
+                  : controller.text;
+              if (current == next) {
+                return;
+              }
+              syncing.value = true;
+              try {
+                controller.text = next;
+              } finally {
+                syncing.value = false;
+              }
+            });
+          }
+
+          sync(
+            nameController,
+            () => saver.acceptExternal(name: location.name.trim()).name,
+          );
+          sync(
+            descriptionController,
+            () => saver
+                .acceptExternal(description: location.description)
+                .description,
+          );
+        });
+        return () => active = false;
+      },
+      [
+        saver,
+        location.name,
+        location.description,
+        location.type,
+        location.parentId,
+      ],
+    );
+
     bool hasComposingText() =>
         isTextInputComposing(nameController) ||
         isTextInputComposing(descriptionController);
     void scheduleSave() {
-      if (hasComposingText()) {
+      if (syncing.value || hasComposingText()) {
         return;
       }
       saver.update((
@@ -218,23 +288,28 @@ class _LocationEditorBody extends HookConsumerWidget {
         if (!await flushForNavigation() || !context.mounted) {
           return;
         }
-        final id = await service.createLocationWithDefaultName(
-          defaultName: context.t(LocaleKeys.mobileEditorNewLocation),
+        final defaultName = context.t(LocaleKeys.mobileEditorNewLocation);
+        final commands = await container.read(mapCommandsProvider(work).future);
+        final id = await commands.createLocationWithDefaultName(
+          work,
+          defaultName: defaultName,
           type: locationTypeRegion,
           parentId: location.id,
         );
         if (context.mounted) {
           await Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => MobileLocationEditorPage(
-                novelId: novelId,
-                databasePath: databasePath,
-                locationId: id,
-              ),
+              builder: (_) =>
+                  MobileLocationEditorPage(novelId: novelId, locationId: id),
             ),
           );
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        _log.error(
+          'Failed to create child location parent=${location.id}',
+          error: error,
+          stackTrace: stackTrace,
+        );
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
@@ -261,7 +336,6 @@ class _LocationEditorBody extends HookConsumerWidget {
             MaterialPageRoute<void>(
               builder: (_) => MobileLocationEditorPage(
                 novelId: novelId,
-                databasePath: databasePath,
                 locationId: child.id,
               ),
             ),
@@ -393,7 +467,6 @@ class _LocationEditorBody extends HookConsumerWidget {
                             ),
                             LocationPhotos(
                               novelId: novelId,
-                              databasePath: databasePath,
                               location: location,
                               pickImages: _pickImages,
                             ),

@@ -481,7 +481,11 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         const <ScreenplaySceneSummary>[];
     final locationNames = {
       for (final location
-          in (canvasWork ? null : ref.watch(locationsProvider(path)).value) ??
+          in (canvasWork
+                  ? null
+                  : ref
+                        .watch(locationsProvider(localWorkRef(novel.id)))
+                        .value) ??
               const <Location>[])
         location.id: location.name,
     };

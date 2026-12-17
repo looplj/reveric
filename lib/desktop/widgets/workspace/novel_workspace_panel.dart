@@ -440,10 +440,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
                 ],
                 // 选中具体条目时省去左侧栏已常驻的书名前缀，避免窄中栏下把当前条目挤没、只剩悬空「>」。
                 if (!hasSelectedItemCrumb) ...[
-                  Flexible(
-                    flex: 0,
-                    child: _breadcrumb(context, novel.title),
-                  ),
+                  Flexible(flex: 0, child: _breadcrumb(context, novel.title)),
                   _separator(context),
                 ],
                 _breadcrumb(
@@ -964,8 +961,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
     }
 
     return MapStudioPage(
-      novelId: novel.id,
-      databasePath: databasePath!,
+      work: localWorkRef(novel.id),
       worldId: selection.itemId,
       onWorldSelected: (worldId) {
         onSelectionChanged(
@@ -2486,7 +2482,9 @@ class _StatusBarAutoFormatButtonState
                       anchor: Alignment.bottomRight,
                       entries: [
                         RevericMenuItem(
-                          label: context.t(LocaleKeys.workspaceChapterFormatAll),
+                          label: context.t(
+                            LocaleKeys.workspaceChapterFormatAll,
+                          ),
                           icon: RevericIcons.auto_fix_high_outlined,
                           enabled: formatAllAvailable,
                           onTap: _formatAll,

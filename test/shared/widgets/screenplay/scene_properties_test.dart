@@ -105,11 +105,7 @@ void main() {
                   key: boundary,
                   child: SizedBox(
                     width: 640,
-                    child: ScenePropertiesForm(
-                      databasePath: 'scene-test',
-                      sceneId: id,
-                      session: session,
-                    ),
+                    child: ScenePropertiesForm(sceneId: id, session: session),
                   ),
                 ),
               ),
@@ -122,7 +118,12 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          novelContentDatabaseProvider('scene-test').overrideWithValue(db),
+          resolvedWorkContentProvider(localWorkRef('test')).overrideWith(
+            (ref) async => NovelContentService(db, novelId: 'test'),
+          ),
+          resolvedWorkOverlayProvider(
+            localWorkRef('test'),
+          ).overrideWith((ref) async => overlay.forNovel('test')),
         ],
         child: EasyLocalization(
           supportedLocales: const [Locale('en')],

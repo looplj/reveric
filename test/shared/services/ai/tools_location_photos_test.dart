@@ -8,6 +8,7 @@
 
 import 'dart:io';
 import 'package:drift/native.dart';
+import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:reveric/shared/services/image_library_service.dart';
@@ -59,6 +60,7 @@ void main() {
     }
     content = NovelContentService(
       db,
+      novelId: 'work',
       imageLibraryService: buildImageLibraryService(appDb),
     );
     overlay = WorkingOverlayService(
@@ -117,7 +119,10 @@ void main() {
           SubjectPhoto(assetId: 'images/a.png', name: '白天'),
           SubjectPhoto(assetId: 'images/b.png', name: '夜景'),
         ];
-        await content.locationsService.updateLocation(id: id, photos: before);
+        await content.locationsService.updateLocation(
+          id: id,
+          photos: Optional.present(before),
+        );
         final file = File(p.join(support.path, 'images', 'b.png'));
         await file.parent.create(recursive: true);
         await file.writeAsBytes([1, 2, 3]);

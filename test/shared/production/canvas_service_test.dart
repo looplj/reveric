@@ -874,7 +874,7 @@ void main() {
       );
       await content.locationsService.updateLocation(
         id: location,
-        photos: [SubjectPhoto(assetId: 'set')],
+        photos: Optional.present([SubjectPhoto(assetId: 'set')]),
       );
       await screenplay.updateScene(
         sceneId: scene,
@@ -1034,7 +1034,7 @@ void main() {
       }
       await content.locationsService.updateLocation(
         id: location,
-        photos: [SubjectPhoto(assetId: 'set')],
+        photos: Optional.present([SubjectPhoto(assetId: 'set')]),
       );
       await service.ensureCanvas(episode);
       expect((await service.shots.getShot(person.id))!.adoptedAssetId, 'first');
@@ -1204,7 +1204,10 @@ void main() {
           await (db.update(db.characterProfiles)..where((t) => t.id.equals(id)))
               .write(CharacterProfilesCompanion(photos: Value(values)));
         } else if (location) {
-          await locations.updateLocation(id: id, photos: values);
+          await locations.updateLocation(
+            id: id,
+            photos: Optional.present(values),
+          );
         } else {
           await db.itemDao.updatePhotos(id, values);
         }

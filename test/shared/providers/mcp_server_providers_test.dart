@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
     show locationTypeWorld;
@@ -218,7 +219,6 @@ void main() {
     final workId = await container
         .read(novelWriteServiceProvider)
         .createNovel(title: 'Map draft', description: '');
-    final path = (await database.novelDao.get(workId))!.contentDatabasePath!;
     final lease = await service.workAccess.acquire(workId);
     final String worldId;
     try {
@@ -240,7 +240,12 @@ void main() {
     expect(map['world_id'], worldId);
     expect(
       container
-          .read(mapDesignDraftProvider(databasePath: path, worldId: worldId))
+          .read(
+            mapDesignDraftProvider(
+              work: localWorkRef(workId),
+              worldId: worldId,
+            ),
+          )
           ?.prompt,
       'Forest',
     );

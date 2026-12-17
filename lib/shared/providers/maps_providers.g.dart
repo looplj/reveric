@@ -9,60 +9,52 @@ part of 'maps_providers.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
-@ProviderFor(locationsService)
-final locationsServiceProvider = LocationsServiceFamily._();
+@ProviderFor(mapQueries)
+final mapQueriesProvider = MapQueriesFamily._();
 
-final class LocationsServiceProvider
+final class MapQueriesProvider
     extends
         $FunctionalProvider<
-          LocationsService,
-          LocationsService,
-          LocationsService
+          AsyncValue<MapQueries>,
+          MapQueries,
+          FutureOr<MapQueries>
         >
-    with $Provider<LocationsService> {
-  LocationsServiceProvider._({
-    required LocationsServiceFamily super.from,
-    required String super.argument,
+    with $FutureModifier<MapQueries>, $FutureProvider<MapQueries> {
+  MapQueriesProvider._({
+    required MapQueriesFamily super.from,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
-         name: r'locationsServiceProvider',
+         name: r'mapQueriesProvider',
          isAutoDispose: true,
          dependencies: null,
          $allTransitiveDependencies: null,
        );
 
   @override
-  String debugGetCreateSourceHash() => _$locationsServiceHash();
+  String debugGetCreateSourceHash() => _$mapQueriesHash();
 
   @override
   String toString() {
-    return r'locationsServiceProvider'
+    return r'mapQueriesProvider'
         ''
         '($argument)';
   }
 
   @$internal
   @override
-  $ProviderElement<LocationsService> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
+  $FutureProviderElement<MapQueries> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
 
   @override
-  LocationsService create(Ref ref) {
-    final argument = this.argument as String;
-    return locationsService(ref, argument);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(LocationsService value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<LocationsService>(value),
-    );
+  FutureOr<MapQueries> create(Ref ref) {
+    final argument = this.argument as WorkRef;
+    return mapQueries(ref, argument);
   }
 
   @override
   bool operator ==(Object other) {
-    return other is LocationsServiceProvider && other.argument == argument;
+    return other is MapQueriesProvider && other.argument == argument;
   }
 
   @override
@@ -71,158 +63,73 @@ final class LocationsServiceProvider
   }
 }
 
-String _$locationsServiceHash() => r'c919f6eaea9a177b11e51ba1ac4f9cfd929f5722';
+String _$mapQueriesHash() => r'eacc9ce9f7e9d7e8842c4543fc89e21e1f9bc978';
 
-final class LocationsServiceFamily extends $Family
-    with $FunctionalFamilyOverride<LocationsService, String> {
-  LocationsServiceFamily._()
+final class MapQueriesFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<MapQueries>, WorkRef> {
+  MapQueriesFamily._()
     : super(
         retry: null,
-        name: r'locationsServiceProvider',
+        name: r'mapQueriesProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
         isAutoDispose: true,
       );
 
-  LocationsServiceProvider call(String databasePath) =>
-      LocationsServiceProvider._(argument: databasePath, from: this);
+  MapQueriesProvider call(WorkRef work) =>
+      MapQueriesProvider._(argument: work, from: this);
 
   @override
-  String toString() => r'locationsServiceProvider';
+  String toString() => r'mapQueriesProvider';
 }
 
-@ProviderFor(mapsService)
-final mapsServiceProvider = MapsServiceFamily._();
+@ProviderFor(mapCommands)
+final mapCommandsProvider = MapCommandsFamily._();
 
-final class MapsServiceProvider
-    extends $FunctionalProvider<MapsService, MapsService, MapsService>
-    with $Provider<MapsService> {
-  MapsServiceProvider._({
-    required MapsServiceFamily super.from,
-    required String super.argument,
-  }) : super(
-         retry: null,
-         name: r'mapsServiceProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$mapsServiceHash();
-
-  @override
-  String toString() {
-    return r'mapsServiceProvider'
-        ''
-        '($argument)';
-  }
-
-  @$internal
-  @override
-  $ProviderElement<MapsService> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  MapsService create(Ref ref) {
-    final argument = this.argument as String;
-    return mapsService(ref, argument);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(MapsService value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<MapsService>(value),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is MapsServiceProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$mapsServiceHash() => r'2f3aac84c54dc376847952b23fdcd504f673a6bb';
-
-final class MapsServiceFamily extends $Family
-    with $FunctionalFamilyOverride<MapsService, String> {
-  MapsServiceFamily._()
-    : super(
-        retry: null,
-        name: r'mapsServiceProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  MapsServiceProvider call(String databasePath) =>
-      MapsServiceProvider._(argument: databasePath, from: this);
-
-  @override
-  String toString() => r'mapsServiceProvider';
-}
-
-@ProviderFor(mapLocationsService)
-final mapLocationsServiceProvider = MapLocationsServiceFamily._();
-
-final class MapLocationsServiceProvider
+final class MapCommandsProvider
     extends
         $FunctionalProvider<
-          MapLocationsService,
-          MapLocationsService,
-          MapLocationsService
+          AsyncValue<MapCommands>,
+          MapCommands,
+          FutureOr<MapCommands>
         >
-    with $Provider<MapLocationsService> {
-  MapLocationsServiceProvider._({
-    required MapLocationsServiceFamily super.from,
-    required String super.argument,
+    with $FutureModifier<MapCommands>, $FutureProvider<MapCommands> {
+  MapCommandsProvider._({
+    required MapCommandsFamily super.from,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
-         name: r'mapLocationsServiceProvider',
+         name: r'mapCommandsProvider',
          isAutoDispose: true,
          dependencies: null,
          $allTransitiveDependencies: null,
        );
 
   @override
-  String debugGetCreateSourceHash() => _$mapLocationsServiceHash();
+  String debugGetCreateSourceHash() => _$mapCommandsHash();
 
   @override
   String toString() {
-    return r'mapLocationsServiceProvider'
+    return r'mapCommandsProvider'
         ''
         '($argument)';
   }
 
   @$internal
   @override
-  $ProviderElement<MapLocationsService> $createElement(
+  $FutureProviderElement<MapCommands> $createElement(
     $ProviderPointer pointer,
-  ) => $ProviderElement(pointer);
+  ) => $FutureProviderElement(pointer);
 
   @override
-  MapLocationsService create(Ref ref) {
-    final argument = this.argument as String;
-    return mapLocationsService(ref, argument);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(MapLocationsService value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<MapLocationsService>(value),
-    );
+  FutureOr<MapCommands> create(Ref ref) {
+    final argument = this.argument as WorkRef;
+    return mapCommands(ref, argument);
   }
 
   @override
   bool operator ==(Object other) {
-    return other is MapLocationsServiceProvider && other.argument == argument;
+    return other is MapCommandsProvider && other.argument == argument;
   }
 
   @override
@@ -231,25 +138,24 @@ final class MapLocationsServiceProvider
   }
 }
 
-String _$mapLocationsServiceHash() =>
-    r'bbeefab28f2f9e245c3b788ff556d020f6a12ba5';
+String _$mapCommandsHash() => r'feebb259aeb7302499cab99a4b859e78f1bc33b4';
 
-final class MapLocationsServiceFamily extends $Family
-    with $FunctionalFamilyOverride<MapLocationsService, String> {
-  MapLocationsServiceFamily._()
+final class MapCommandsFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<MapCommands>, WorkRef> {
+  MapCommandsFamily._()
     : super(
         retry: null,
-        name: r'mapLocationsServiceProvider',
+        name: r'mapCommandsProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
         isAutoDispose: true,
       );
 
-  MapLocationsServiceProvider call(String databasePath) =>
-      MapLocationsServiceProvider._(argument: databasePath, from: this);
+  MapCommandsProvider call(WorkRef work) =>
+      MapCommandsProvider._(argument: work, from: this);
 
   @override
-  String toString() => r'mapLocationsServiceProvider';
+  String toString() => r'mapCommandsProvider';
 }
 
 @ProviderFor(locations)
@@ -265,7 +171,7 @@ final class LocationsProvider
     with $FutureModifier<List<Location>>, $StreamProvider<List<Location>> {
   LocationsProvider._({
     required LocationsFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'locationsProvider',
@@ -292,7 +198,7 @@ final class LocationsProvider
 
   @override
   Stream<List<Location>> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return locations(ref, argument);
   }
 
@@ -307,10 +213,10 @@ final class LocationsProvider
   }
 }
 
-String _$locationsHash() => r'877da65aa6ea0f3497ccade46cdd2d502ebe7348';
+String _$locationsHash() => r'84894f462063a8920fcfba3a8d0fc7a477297199';
 
 final class LocationsFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<List<Location>>, String> {
+    with $FunctionalFamilyOverride<Stream<List<Location>>, WorkRef> {
   LocationsFamily._()
     : super(
         retry: null,
@@ -320,102 +226,11 @@ final class LocationsFamily extends $Family
         isAutoDispose: true,
       );
 
-  LocationsProvider call(String databasePath) =>
-      LocationsProvider._(argument: databasePath, from: this);
+  LocationsProvider call(WorkRef work) =>
+      LocationsProvider._(argument: work, from: this);
 
   @override
   String toString() => r'locationsProvider';
-}
-
-@ProviderFor(locationById)
-final locationByIdProvider = LocationByIdFamily._();
-
-final class LocationByIdProvider
-    extends $FunctionalProvider<Location?, Location?, Location?>
-    with $Provider<Location?> {
-  LocationByIdProvider._({
-    required LocationByIdFamily super.from,
-    required ({String databasePath, String locationId}) super.argument,
-  }) : super(
-         retry: null,
-         name: r'locationByIdProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$locationByIdHash();
-
-  @override
-  String toString() {
-    return r'locationByIdProvider'
-        ''
-        '$argument';
-  }
-
-  @$internal
-  @override
-  $ProviderElement<Location?> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  Location? create(Ref ref) {
-    final argument =
-        this.argument as ({String databasePath, String locationId});
-    return locationById(
-      ref,
-      databasePath: argument.databasePath,
-      locationId: argument.locationId,
-    );
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(Location? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<Location?>(value),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is LocationByIdProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$locationByIdHash() => r'52b3e895189c9d19285553b54f45dd9ec433ea0b';
-
-final class LocationByIdFamily extends $Family
-    with
-        $FunctionalFamilyOverride<
-          Location?,
-          ({String databasePath, String locationId})
-        > {
-  LocationByIdFamily._()
-    : super(
-        retry: null,
-        name: r'locationByIdProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  LocationByIdProvider call({
-    required String databasePath,
-    required String locationId,
-  }) => LocationByIdProvider._(
-    argument: (databasePath: databasePath, locationId: locationId),
-    from: this,
-  );
-
-  @override
-  String toString() => r'locationByIdProvider';
 }
 
 @ProviderFor(maps)
@@ -431,7 +246,7 @@ final class MapsProvider
     with $FutureModifier<List<NovelMap>>, $StreamProvider<List<NovelMap>> {
   MapsProvider._({
     required MapsFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'mapsProvider',
@@ -458,7 +273,7 @@ final class MapsProvider
 
   @override
   Stream<List<NovelMap>> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return maps(ref, argument);
   }
 
@@ -473,10 +288,10 @@ final class MapsProvider
   }
 }
 
-String _$mapsHash() => r'853d0cdf41055f9894678f14f306b08652fd86b1';
+String _$mapsHash() => r'24fc735937aa8a36f62e43d038364eac6435d429';
 
 final class MapsFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<List<NovelMap>>, String> {
+    with $FunctionalFamilyOverride<Stream<List<NovelMap>>, WorkRef> {
   MapsFamily._()
     : super(
         retry: null,
@@ -486,99 +301,10 @@ final class MapsFamily extends $Family
         isAutoDispose: true,
       );
 
-  MapsProvider call(String databasePath) =>
-      MapsProvider._(argument: databasePath, from: this);
+  MapsProvider call(WorkRef work) => MapsProvider._(argument: work, from: this);
 
   @override
   String toString() => r'mapsProvider';
-}
-
-@ProviderFor(mapById)
-final mapByIdProvider = MapByIdFamily._();
-
-final class MapByIdProvider
-    extends $FunctionalProvider<NovelMap?, NovelMap?, NovelMap?>
-    with $Provider<NovelMap?> {
-  MapByIdProvider._({
-    required MapByIdFamily super.from,
-    required ({String databasePath, String mapId}) super.argument,
-  }) : super(
-         retry: null,
-         name: r'mapByIdProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$mapByIdHash();
-
-  @override
-  String toString() {
-    return r'mapByIdProvider'
-        ''
-        '$argument';
-  }
-
-  @$internal
-  @override
-  $ProviderElement<NovelMap?> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  NovelMap? create(Ref ref) {
-    final argument = this.argument as ({String databasePath, String mapId});
-    return mapById(
-      ref,
-      databasePath: argument.databasePath,
-      mapId: argument.mapId,
-    );
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(NovelMap? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<NovelMap?>(value),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is MapByIdProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$mapByIdHash() => r'2b25d40d44d60fbc7d2fe976968b2ee7f1c90cd9';
-
-final class MapByIdFamily extends $Family
-    with
-        $FunctionalFamilyOverride<
-          NovelMap?,
-          ({String databasePath, String mapId})
-        > {
-  MapByIdFamily._()
-    : super(
-        retry: null,
-        name: r'mapByIdProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  MapByIdProvider call({required String databasePath, required String mapId}) =>
-      MapByIdProvider._(
-        argument: (databasePath: databasePath, mapId: mapId),
-        from: this,
-      );
-
-  @override
-  String toString() => r'mapByIdProvider';
 }
 
 @ProviderFor(mapLocations)
@@ -596,7 +322,7 @@ final class MapLocationsProvider
         $StreamProvider<List<MapLocation>> {
   MapLocationsProvider._({
     required MapLocationsFamily super.from,
-    required ({String databasePath, String mapId}) super.argument,
+    required MapRef super.argument,
   }) : super(
          retry: null,
          name: r'mapLocationsProvider',
@@ -612,7 +338,7 @@ final class MapLocationsProvider
   String toString() {
     return r'mapLocationsProvider'
         ''
-        '$argument';
+        '($argument)';
   }
 
   @$internal
@@ -623,12 +349,8 @@ final class MapLocationsProvider
 
   @override
   Stream<List<MapLocation>> create(Ref ref) {
-    final argument = this.argument as ({String databasePath, String mapId});
-    return mapLocations(
-      ref,
-      databasePath: argument.databasePath,
-      mapId: argument.mapId,
-    );
+    final argument = this.argument as MapRef;
+    return mapLocations(ref, argument);
   }
 
   @override
@@ -642,14 +364,10 @@ final class MapLocationsProvider
   }
 }
 
-String _$mapLocationsHash() => r'31b40baf1f1d5c202e9f10470fb032afa1e4e7bf';
+String _$mapLocationsHash() => r'10c285b96815e72c1d2d7634a6b39fa85b612fee';
 
 final class MapLocationsFamily extends $Family
-    with
-        $FunctionalFamilyOverride<
-          Stream<List<MapLocation>>,
-          ({String databasePath, String mapId})
-        > {
+    with $FunctionalFamilyOverride<Stream<List<MapLocation>>, MapRef> {
   MapLocationsFamily._()
     : super(
         retry: null,
@@ -659,13 +377,8 @@ final class MapLocationsFamily extends $Family
         isAutoDispose: true,
       );
 
-  MapLocationsProvider call({
-    required String databasePath,
-    required String mapId,
-  }) => MapLocationsProvider._(
-    argument: (databasePath: databasePath, mapId: mapId),
-    from: this,
-  );
+  MapLocationsProvider call(MapRef target) =>
+      MapLocationsProvider._(argument: target, from: this);
 
   @override
   String toString() => r'mapLocationsProvider';

@@ -10,6 +10,7 @@
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../models/work_ref.dart';
 import '../models/map_agent.dart';
 import '../models/novel_workspace.dart';
 import 'workspace_navigation_provider.dart';
@@ -23,14 +24,15 @@ const _maxRetainedMapDesignDrafts = 32;
 @Riverpod(keepAlive: true)
 class MapDesignDrafts extends _$MapDesignDrafts {
   @override
-  Map<MapDesignDraftKey, MapDesignDraft> build() => const {};
+  Map<LocationRef, MapDesignDraft> build() => const {};
 
   void submit({
-    required String databasePath,
+    required WorkRef work,
     required MapDesignDraft draft,
     bool navigate = true,
   }) {
-    if (databasePath.trim().isEmpty ||
+    if (work.workId.trim().isEmpty ||
+        work.source.sourceId.trim().isEmpty ||
         draft.worldId.trim().isEmpty ||
         draft.prompt.trim().isEmpty ||
         !mapDesignStyleIds.contains(draft.styleId) ||
@@ -41,11 +43,8 @@ class MapDesignDrafts extends _$MapDesignDrafts {
         draft.qualityId.trim().isEmpty) {
       throw ArgumentError('Invalid map design draft');
     }
-    final key = MapDesignDraftKey(
-      databasePath: databasePath,
-      worldId: draft.worldId,
-    );
-    final next = Map<MapDesignDraftKey, MapDesignDraft>.of(state)..remove(key);
+    final key = (work: work, locationId: draft.worldId);
+    final next = Map<LocationRef, MapDesignDraft>.of(state)..remove(key);
     next[key] = draft;
     while (next.length > _maxRetainedMapDesignDrafts) {
       next.remove(next.keys.first);
@@ -60,31 +59,29 @@ class MapDesignDrafts extends _$MapDesignDrafts {
         .request(
           WorkspaceNavigationRequest(
             section: NovelWorkspaceSection.maps,
+            work: work,
             itemId: draft.worldId,
           ),
         );
   }
 
-  void discard({required String databasePath, required String worldId}) {
-    final key = MapDesignDraftKey(databasePath: databasePath, worldId: worldId);
+  void discard({required WorkRef work, required String worldId}) {
+    final key = (work: work, locationId: worldId);
     if (!state.containsKey(key)) {
       return;
     }
-    state = Map<MapDesignDraftKey, MapDesignDraft>.of(state)..remove(key);
+    state = Map<LocationRef, MapDesignDraft>.of(state)..remove(key);
   }
 }
 
 @riverpod
 MapDesignDraft? mapDesignDraft(
   Ref ref, {
-  required String databasePath,
+  required WorkRef work,
   required String worldId,
 }) {
   final drafts = ref.watch(mapDesignDraftsProvider);
-  return drafts[MapDesignDraftKey(
-    databasePath: databasePath,
-    worldId: worldId,
-  )];
+  return drafts[(work: work, locationId: worldId)];
 }
 
 /// 一次只保留最新请求；NovelEditor 的常驻 listener 负责把它转成交接草稿。

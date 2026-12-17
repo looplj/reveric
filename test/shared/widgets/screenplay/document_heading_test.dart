@@ -87,7 +87,6 @@ void main() {
       session,
       (_, _) async => null,
       false,
-      'memory:test',
       'work',
     );
 

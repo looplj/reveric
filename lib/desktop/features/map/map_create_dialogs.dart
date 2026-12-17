@@ -20,6 +20,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/reveric_select.dart';
 import '../../../shared/components/reveric_text_field.dart';
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/localization/app_localization.dart';
@@ -36,14 +38,14 @@ final _log = AppLogger.forModule('MapCreateDialogs');
 /// 返回新建地点的 id；取消或失败返回 null。
 Future<String?> showCreateLocationDialog(
   BuildContext context, {
-  required String databasePath,
+  required WorkRef work,
   required List<Location> locations,
   String? defaultParentId,
 }) {
   return showRevericDialog<String>(
     context: context,
     builder: (_) => CreateLocationDialog(
-      databasePath: databasePath,
+      work: work,
       locations: locations,
       defaultParentId: defaultParentId,
     ),
@@ -54,29 +56,26 @@ Future<String?> showCreateLocationDialog(
 /// 不向用户暴露普通地点的类型和父级字段。
 Future<String?> showCreateWorldDialog(
   BuildContext context, {
-  required String databasePath,
+  required WorkRef work,
   required List<Location> locations,
 }) {
   return showRevericDialog<String>(
     context: context,
-    builder: (_) => CreateLocationDialog(
-      databasePath: databasePath,
-      locations: locations,
-      worldOnly: true,
-    ),
+    builder: (_) =>
+        CreateLocationDialog(work: work, locations: locations, worldOnly: true),
   );
 }
 
 class CreateLocationDialog extends HookConsumerWidget {
   const CreateLocationDialog({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.locations,
     this.defaultParentId,
     this.worldOnly = false,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final List<Location> locations;
   final String? defaultParentId;
 
@@ -199,14 +198,18 @@ class CreateLocationDialog extends HookConsumerWidget {
                   nameError.value = null;
                   isSaving.value = true;
                   try {
-                    final service = ref.read(
-                      locationsServiceProvider(databasePath),
+                    final description = descriptionController.text.trim();
+                    final type = selectedType.value;
+                    final parentId = selectedParent.value;
+                    final commands = await ref.read(
+                      mapCommandsProvider(work).future,
                     );
-                    final locationId = await service.createLocation(
+                    final locationId = await commands.createLocation(
+                      work,
                       name: name,
-                      description: descriptionController.text.trim(),
-                      type: selectedType.value,
-                      parentId: selectedParent.value,
+                      description: description,
+                      type: type,
+                      parentId: parentId,
                     );
 
                     if (context.mounted) {
@@ -238,14 +241,14 @@ class CreateLocationDialog extends HookConsumerWidget {
 /// 返回是否发生了修改；取消返回 false。
 Future<bool> showEditLocationDialog(
   BuildContext context, {
-  required String databasePath,
+  required WorkRef work,
   required List<Location> locations,
   required Location location,
 }) {
   return showRevericDialog<bool>(
     context: context,
     builder: (_) => EditLocationDialog(
-      databasePath: databasePath,
+      work: work,
       locations: locations,
       location: location,
     ),
@@ -255,12 +258,12 @@ Future<bool> showEditLocationDialog(
 class EditLocationDialog extends HookConsumerWidget {
   const EditLocationDialog({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.locations,
     required this.location,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final List<Location> locations;
   final Location location;
 
@@ -363,16 +366,26 @@ class EditLocationDialog extends HookConsumerWidget {
                   nameError.value = null;
                   isSaving.value = true;
                   try {
-                    final service = ref.read(
-                      locationsServiceProvider(databasePath),
+                    final description = descriptionController.text.trim();
+                    final type = selectedType.value;
+                    final parentId = selectedParent.value;
+                    final commands = await ref.read(
+                      mapCommandsProvider(work).future,
                     );
-                    await service.updateLocation(
-                      id: location.id,
-                      name: name,
-                      description: descriptionController.text.trim(),
-                      type: selectedType.value,
-                      parentId: selectedParent.value,
-                      clearParentId: selectedParent.value == null,
+                    await commands.updateLocation(
+                      (work: work, locationId: location.id),
+                      name: name == location.name.trim()
+                          ? const Optional<String>.absent()
+                          : Optional<String>.present(name),
+                      description: description == location.description.trim()
+                          ? const Optional<String>.absent()
+                          : Optional<String>.present(description),
+                      type: type == location.type
+                          ? const Optional<String>.absent()
+                          : Optional<String>.present(type),
+                      parentId: parentId == location.parentId
+                          ? const Optional<String?>.absent()
+                          : Optional<String?>.present(parentId),
                     );
                     if (context.mounted) {
                       Navigator.of(context).pop(true);

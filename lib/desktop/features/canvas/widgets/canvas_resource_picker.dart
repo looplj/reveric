@@ -302,7 +302,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }
 
     final locations =
-        ref.watch(locationsProvider(databasePath)).asData?.value ??
+        ref.watch(locationsProvider(localWorkRef(novelId))).asData?.value ??
         const <Location>[];
     for (final l in locations) {
       add(entityTypeLocation, l.id, l.name);

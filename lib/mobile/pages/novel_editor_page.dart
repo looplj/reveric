@@ -59,8 +59,7 @@ import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/novel.dart';
-import '../../shared/providers/maps_providers.dart'
-    show locationsServiceProvider;
+import '../../shared/providers/maps_providers.dart' show mapCommandsProvider;
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/ai/chat_session_controller.dart'
@@ -294,7 +293,6 @@ class _EditorBody extends HookConsumerWidget {
 
     // 各分区新建入口统一收到标题栏右上角；create + 进入编辑页在 page 层完成，
     // 各列表 panel 仅负责列表渲染与条目点击/删除。
-    final locationsService = ref.watch(locationsServiceProvider(databasePath));
 
     // 章节编辑页推入（点击列表项 / 概览继续写作 / 新建章节共用）。
     Future<void> openChapter(String chapterId) {
@@ -621,8 +619,12 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createWorld() async {
-      final id = await locationsService.createLocationWithDefaultName(
-        defaultName: context.t(LocaleKeys.mobileEditorNewWorld),
+      final work = localWorkRef(novel.id);
+      final defaultName = context.t(LocaleKeys.mobileEditorNewWorld);
+      final commands = await ref.read(mapCommandsProvider(work).future);
+      final id = await commands.createLocationWithDefaultName(
+        work,
+        defaultName: defaultName,
         type: locationTypeWorld,
         parentId: null,
       );
@@ -631,11 +633,8 @@ class _EditorBody extends HookConsumerWidget {
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MobileLocationEditorPage(
-            novelId: novel.id,
-            databasePath: databasePath,
-            locationId: id,
-          ),
+          builder: (_) =>
+              MobileLocationEditorPage(novelId: novel.id, locationId: id),
         ),
       );
     }

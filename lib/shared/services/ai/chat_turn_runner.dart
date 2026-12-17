@@ -50,7 +50,6 @@ import '../../agent/hooks/todo_continuation_hook.dart';
 import '../../agent/hooks/trace_hook.dart';
 import '../../agent/message.dart';
 import '../../database/app_database.dart' hide AiChatSession;
-import '../../database/novel_content_database.dart';
 import '../../localization/ai_run_failure_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
@@ -75,7 +74,6 @@ import '../system_notification_service.dart';
 import '../../providers/settings_navigation.dart';
 import 'pending_ask_user.dart';
 import '../../providers/canvas_providers.dart' show canvasAiActivityProvider;
-import '../../providers/maps_providers.dart';
 import '../../providers/novel_agent_skill_providers.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/settings_providers.dart';
@@ -708,7 +706,12 @@ class ChatTurnRunner {
           .saveTodos(todos);
     };
     toolManager.mapDraftCommandCallback = (draft) =>
-        container.submitRunMapDraft(databasePath, draft);
+        container.submitRunMapDraft(
+          databasePath == null || databasePath!.isEmpty
+              ? null
+              : localWorkRef(novel.id),
+          draft,
+        );
   }
 
   @visibleForTesting
@@ -968,9 +971,6 @@ class ChatTurnRunner {
         : container.read(
             workOverlayServiceProvider((path: path, novelId: novel.id)),
           );
-    final locationsService = path == null || path.isEmpty
-        ? null
-        : container.read(locationsServiceProvider(path));
     final crossWorkAccess =
         path == null || path.isEmpty || contentService == null
         ? null
@@ -1012,21 +1012,9 @@ class ChatTurnRunner {
 
       httpClient: httpClient,
       traceHeadersProvider: traceHeadersProvider,
-      createLocationCallback: locationsService == null
+      createLocationCallback: contentService == null || workingOverlay == null
           ? null
-          : ({
-              required String name,
-              String? description,
-              String? type,
-              String? parentId,
-            }) {
-              return locationsService.createLocation(
-                name: name,
-                description: description ?? '',
-                type: type == null || type.isEmpty ? locationTypeGeneric : type,
-                parentId: parentId,
-              );
-            },
+          : bindLocationCreation(contentService, workingOverlay),
       novelReader: () async {
         final n = await container
             .read(novelQueriesProvider(localSource))
@@ -1240,9 +1228,6 @@ class ChatTurnRunner {
         : container.read(
             workOverlayServiceProvider((path: path, novelId: novel.id)),
           );
-    final locationsService = path == null || path.isEmpty
-        ? null
-        : container.read(locationsServiceProvider(path));
     final crossWorkAccess =
         path == null || path.isEmpty || contentService == null
         ? null
@@ -1286,21 +1271,9 @@ class ChatTurnRunner {
 
       httpClient: httpClient,
       traceHeadersProvider: traceHeadersProvider,
-      createLocationCallback: locationsService == null
+      createLocationCallback: contentService == null || workingOverlay == null
           ? null
-          : ({
-              required String name,
-              String? description,
-              String? type,
-              String? parentId,
-            }) {
-              return locationsService.createLocation(
-                name: name,
-                description: description ?? '',
-                type: type == null || type.isEmpty ? locationTypeGeneric : type,
-                parentId: parentId,
-              );
-            },
+          : bindLocationCreation(contentService, workingOverlay),
       novelReader: () async {
         final n = await container
             .read(novelQueriesProvider(localSource))

@@ -5,40 +5,48 @@
 //   lib/shared/providers/maps_providers.dart
 //   lib/shared/models/map_agent.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/ai.json
+//   assets/translations/zh-CN/ai.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/map_editor.json
 //   assets/translations/zh-CN/map_editor.json
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 //   .agents/rules/error-handling.md
-import 'dart:io';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../database/app_database.dart';
+import '../database/app_database.dart' show AssetMediaSummary;
 import '../database/novel_content_database.dart';
-import '../logger/app_logger.dart';
 import '../localization/locale_keys.dart';
+import '../logger/app_logger.dart';
 import '../models/map_agent.dart' show mapCustomStyleId;
+import '../models/map_asset_metadata.dart';
+import '../models/map_studio_models.dart';
+import '../models/map_studio_nav.dart' show mapLocationAncestors;
+import '../models/work_ref.dart';
+import '../services/generate_map_orchestrator.dart';
+import '../services/map_prompt_builder.dart';
+import '../services/map_queries.dart';
+import 'map_studio_providers.dart';
 import 'maps_providers.dart';
 import 'novel_providers.dart';
-import '../services/generate_map_orchestrator.dart';
-import '../models/map_asset_metadata.dart';
-import '../services/map_image_store.dart';
-import '../services/map_prompt_builder.dart';
-import '../models/map_studio_models.dart';
-import 'map_studio_providers.dart';
 
 part 'map_studio_controller.g.dart';
 
 final _log = AppLogger.forModule('MapStudio');
 
-/// 全局地图生成活动计数：>0 表示有地图正在生成。由 [MapStudioController] 在
-/// 生成开始/结束时增减；工作区导航（novel_editor）切换页面/world 前读取它，
-/// 拦截会销毁 autoDispose controller 的切换。用普通 ValueNotifier 而非
-/// Provider：计数不能随 controller 被 dispose 而失效，否则释放时已无法读 ref。
-final mapGenerationActivityCounter = ValueNotifier<int>(0);
+/// 同一作品内所有地图共用生成计数，最后一个工作台与生成任务离开后释放。
+final mapGenerationActivityProvider = Provider.autoDispose
+    .family<ValueNotifier<int>, WorkRef>((ref, work) {
+      final count = ValueNotifier<int>(0);
+      ref.onDispose(count.dispose);
+      return count;
+    });
 
 enum MapStudioPhase {
   /// 正常浏览（含「这张地图还没画」的空态，由 settings 推导）。
@@ -106,16 +114,16 @@ class MapStudioState {
 class MapStudioController extends _$MapStudioController {
   bool _cancelled = false;
 
-  /// 本实例是否已计入 [mapGenerationActivityCounter]；保证增减各至多一次。
+  /// 本实例是否已计入 [mapGenerationActivityProvider]；保证增减各至多一次。
   bool _generationCounted = false;
 
-  /// 生成期间持有全局活动计数，工作区据此拦截会销毁本 controller 的切换。
+  /// 生成期间持有作品级活动计数。
   void _holdGenerationActivity() {
     if (_generationCounted) {
       return;
     }
     _generationCounted = true;
-    mapGenerationActivityCounter.value++;
+    _activity.value++;
   }
 
   void _releaseGenerationActivity() {
@@ -123,21 +131,31 @@ class MapStudioController extends _$MapStudioController {
       return;
     }
     _generationCounted = false;
-    mapGenerationActivityCounter.value--;
+    _activity.value--;
   }
 
+  late ValueNotifier<int> _activity;
+  int _previewRevision = 0;
+
   @override
-  MapStudioState build(String databasePath, String mapId) {
-    ref.onDispose(() => _cancelled = true);
+  MapStudioState build(MapRef target) {
+    _activity = ref.watch(mapGenerationActivityProvider(target.work));
+    ref.onDispose(() {
+      _cancelled = true;
+      _releaseGenerationActivity();
+    });
     return const MapStudioState();
   }
 
-  NovelContentDatabase get _database =>
-      ref.watch(novelContentDatabaseProvider(databasePath));
-
-  MapImageStore get _imageStore => MapImageStore();
+  Future<MapQueries> _localQueries() {
+    if (target.work.source != localSource) {
+      throw StateError('workspace.read_only');
+    }
+    return ref.read(mapQueriesProvider(target.work).future);
+  }
 
   GenerateMapOrchestrator _orchestrator({
+    required ({NovelMap map, List<Location> locations}) input,
     MapGenerationImageReady? onImageReady,
   }) {
     final generate = ref.read(
@@ -148,7 +166,7 @@ class MapStudioController extends _$MapStudioController {
     );
     final selectedModel = _generationModelId;
     return GenerateMapOrchestrator(
-      database: _database,
+      input: input,
       imageChoices: ref.read(mapImageChoicesProvider(_generationOptionId)),
       imageGenerateCallback: generate == null
           ? null
@@ -191,10 +209,13 @@ class MapStudioController extends _$MapStudioController {
   /// 生成一张地图并自动采用；历史图片仍可预览后恢复。
   Future<void> generate(
     MapGenerationRequest request, {
-    required String novelId,
     required String sourceMapName,
   }) async {
     if (state.isBusy) {
+      return;
+    }
+    if (target.work.source != localSource) {
+      state = state.copyWith(errorMessage: tr(LocaleKeys.commonReadOnly));
       return;
     }
     final selection = ref.read(
@@ -210,8 +231,8 @@ class MapStudioController extends _$MapStudioController {
         request.modelId ?? '${selection.config.id}::${selection.model}';
     _generationModelId = selection.model;
     final keepAlive = ref.keepAlive();
+    _previewRevision++;
     _lastRequest = request;
-    _lastNovelId = novelId;
     _lastSourceMapName = sourceMapName;
     _cancelled = false;
     _holdGenerationActivity();
@@ -226,38 +247,39 @@ class MapStudioController extends _$MapStudioController {
       requiresPlaceRecognition: false,
     );
     try {
-      final map = await ref
-          .read(mapsServiceProvider(databasePath))
-          .getMapById(mapId);
-      final locations = await ref
-          .read(locationsServiceProvider(databasePath))
-          .getLocations();
-      if (map?.locationId == null ||
-          !locations.any((location) => location.parentId == map!.locationId)) {
+      final queries = await _localQueries();
+      final input = await queries.getGenerationInput(target);
+      final (:map, :locations) = input;
+      if (map.locationId == null ||
+          !locations.any((location) => location.parentId == map.locationId)) {
         throw MapGenerationException(
           tr(LocaleKeys.mapEditorStudioNeedsLocations),
         );
       }
-      final referenceBytes = await _currentImageBytes();
+      final referenceBytes = request.referenceCurrentImage
+          ? await _imageBytes(queries, map)
+          : null;
       final parentReference = await _parentReference(
+        queries,
         request.parentReferenceMapId,
+        map.locationId!,
         locations,
       );
       String? persistenceError;
       final draft =
           await _orchestrator(
+            input: input,
             onImageReady: (draft) async {
               try {
                 return await _persistDraftAsset(
                   draft: draft,
                   request: request,
-                  novelId: novelId,
                   sourceMapName: sourceMapName,
                 );
               } catch (error, stackTrace) {
                 _log.error(
                   '[DB] map asset persistence failed: '
-                  'table=Assets mapId=$mapId',
+                  'table=Assets mapId=${target.mapId}',
                   error: error,
                   stackTrace: stackTrace,
                 );
@@ -268,7 +290,6 @@ class MapStudioController extends _$MapStudioController {
               }
             },
           ).generate(
-            mapId: mapId,
             request: request,
             referenceImageBytes: referenceBytes,
             parentReferenceBytes: parentReference?.bytes,
@@ -296,7 +317,7 @@ class MapStudioController extends _$MapStudioController {
       _log.error('map generation failed', error: error, stackTrace: stackTrace);
       state = state.copyWith(
         phase: MapStudioPhase.viewing,
-        errorMessage: '生成失败：$error',
+        errorMessage: tr(LocaleKeys.aiImageGenerationFailed),
       );
     } finally {
       _releaseGenerationActivity();
@@ -311,32 +332,30 @@ class MapStudioController extends _$MapStudioController {
       return;
     }
     final keepAlive = ref.keepAlive();
+    _previewRevision++;
     _cancelled = false;
     _holdGenerationActivity();
     state = state.copyWith(phase: MapStudioPhase.generating, clearError: true);
     try {
+      final queries = await _localQueries();
       if (draft.imageCallsSpent == 0) {
         final saved = await ref
             .read(imageLibraryServiceProvider)
             .mapRecognition(draft.assetId!);
         draft = draft.copyWith(recognition: draft.recognition ?? saved);
-        draft = await _orchestrator().locateExisting(
-          mapId: mapId,
-          draft: draft,
-          includeLocations: true,
-        );
+        draft = await _orchestrator(
+          input: await queries.getGenerationInput(target),
+        ).locateExisting(draft: draft, includeLocations: true);
       }
-      if (draft.assetPath == null) {
+      if (draft.assetId == null) {
         final request = _lastRequest;
-        final novelId = _lastNovelId;
         final sourceMapName = _lastSourceMapName;
-        if (request == null || novelId == null || sourceMapName == null) {
+        if (request == null || sourceMapName == null) {
           throw StateError('Map asset context is unavailable');
         }
         draft = await _persistDraftAsset(
           draft: draft,
           request: request,
-          novelId: novelId,
           sourceMapName: sourceMapName,
         );
       }
@@ -346,50 +365,19 @@ class MapStudioController extends _$MapStudioController {
             .read(imageLibraryServiceProvider)
             .saveMapRecognition(draft.assetId!, recognition);
       }
-      final mapsService = ref.read(mapsServiceProvider(databasePath));
-      final current = await mapsService.getMapById(mapId);
-      if (current == null) {
-        throw StateError('Map no longer exists');
-      }
-      final settings = MapStudioSettings.fromMap(current.settings);
-      final version = settings.version + 1;
-      final imagePath = draft.assetPath!;
-      final matchedIds = draft.readResult.matches
-          .map((match) => match.locationId)
-          .toSet();
-      final unmatched = [
-        for (final place in draft.places)
-          if (!matchedIds.contains(place.locationId)) place.locationId,
-      ];
-      final model = _generationModelId;
-      final newSettings = MapStudioSettings(
-        version: version,
-        image: imagePath,
-        canvasWidth: draft.imageWidth,
-        canvasHeight: draft.imageHeight,
-        style: draft.styleWord,
-        model: model,
-        generatedAt: DateTime.now().toIso8601String(),
-        unmatchedLocationIds: unmatched,
-      );
-      await mapsService.updateMap(
-        id: mapId,
-        width: draft.imageWidth.toDouble(),
-        height: draft.imageHeight.toDouble(),
-        settings: newSettings.toJson(),
-      );
-      await _writePlaceLocations(draft: draft);
+      final commands = await ref.read(mapCommandsProvider(target.work).future);
+      await commands.adoptMap(target, draft: draft, model: _generationModelId);
       state = const MapStudioState(phase: MapStudioPhase.viewing);
     } catch (error, stackTrace) {
       _log.error(
-        '[DB] map adopt failed: table=NovelMaps/MapLocations mapId=$mapId',
+        '[DB] map adopt failed: table=NovelMaps/MapLocations mapId=${target.mapId}',
         error: error,
         stackTrace: stackTrace,
       );
       state = state.copyWith(
         phase: MapStudioPhase.review,
         draft: draft,
-        errorMessage: '保存地图失败：$error',
+        errorMessage: tr(LocaleKeys.commonSaveFailed),
       );
     } finally {
       _releaseGenerationActivity();
@@ -400,7 +388,6 @@ class MapStudioController extends _$MapStudioController {
   Future<MapGenerationDraft> _persistDraftAsset({
     required MapGenerationDraft draft,
     required MapGenerationRequest request,
-    required String novelId,
     required String sourceMapName,
   }) async {
     final model = _generationModelId;
@@ -409,7 +396,7 @@ class MapStudioController extends _$MapStudioController {
         .read(imageLibraryServiceProvider)
         .importMapImage(
           draft.imageBytes,
-          novelId: novelId,
+          novelId: target.work.workId,
           prompt: draft.prompt,
           model: model,
           mimeSubtype: draft.imageMimeSubtype,
@@ -427,33 +414,31 @@ class MapStudioController extends _$MapStudioController {
             referenceCurrentImage: request.referenceCurrentImage,
           ).toJson(),
         );
-    return draft.copyWith(assetId: asset.id, assetPath: asset.path);
+    return draft.copyWith(assetId: asset.id);
   }
 
   /// 预览历史地图并核对已保存的识别结果；需要重新识别时留到采用执行。
   Future<void> previewAsset(
-    AssetRow asset, {
-    required String novelId,
+    String assetId, {
     required String sourceMapName,
   }) async {
-    if (state.isBusy) return;
+    if (state.isBusy) {
+      return;
+    }
+    final keepAlive = ref.keepAlive();
+    final revision = ++_previewRevision;
     try {
-      final absolutePath = ref
-          .read(imageLibraryServiceProvider)
-          .resolve(asset.path);
-      if (absolutePath == null) {
-        throw StateError('Image asset path is unavailable');
+      final queries = await _localQueries();
+      // 列表中的缩略图可能已过期，点击预览后重新确认资源归属和内容。
+      final (:asset, :bytes) = await queries.getHistoryImage(
+        target.work,
+        assetId: assetId,
+      );
+      if (!ref.mounted || revision != _previewRevision) {
+        return;
       }
-      final file = File(absolutePath);
-      if (!await file.exists()) {
-        throw StateError('Image asset file does not exist');
-      }
-      final bytes = await file.readAsBytes();
       final metadata = MapAssetMetadata.fromJson(asset.metadataJson);
-      _generationModelId = asset.model;
-      _lastNovelId = novelId;
-      _lastSourceMapName = sourceMapName;
-      _lastRequest ??= MapGenerationRequest(
+      final request = MapGenerationRequest(
         styleId: metadata.styleId,
         customStyleWord: metadata.styleId == mapCustomStyleId
             ? metadata.styleWord
@@ -476,13 +461,16 @@ class MapStudioController extends _$MapStudioController {
         readResult: const MapPlaceReadResult(matches: [], unresolved: []),
         imageCallsSpent: 0,
         assetId: asset.id,
-        assetPath: asset.path,
       );
-      draft = await _orchestrator().prepareExisting(
-        mapId: mapId,
-        draft: draft,
-        includeLocations: true,
-      );
+      draft = await _orchestrator(
+        input: await queries.getGenerationInput(target),
+      ).prepareExisting(draft: draft, includeLocations: true);
+      if (!ref.mounted || revision != _previewRevision) {
+        return;
+      }
+      _generationModelId = asset.model;
+      _lastSourceMapName = sourceMapName;
+      _lastRequest = request;
       state = state.copyWith(
         phase: MapStudioPhase.review,
         draft: draft,
@@ -493,81 +481,69 @@ class MapStudioController extends _$MapStudioController {
       );
     } catch (error, stackTrace) {
       _log.error(
-        'map asset preview failed: assetId=${asset.id}',
+        'map asset preview failed: assetId=$assetId',
         error: error,
         stackTrace: stackTrace,
       );
-      state = state.copyWith(
-        errorMessage: tr(LocaleKeys.mapEditorStudioHistoryReadFailed),
+      if (ref.mounted && revision == _previewRevision) {
+        state = state.copyWith(
+          errorMessage: tr(LocaleKeys.mapEditorStudioHistoryReadFailed),
+        );
+      }
+    } finally {
+      keepAlive.close();
+    }
+  }
+
+  Future<Uint8List?> _imageBytes(MapQueries queries, NovelMap map) async {
+    final settings = MapStudioSettings.fromMap(map.settings);
+    if (!settings.hasImage) {
+      return null;
+    }
+    final bytes = await queries.getMapImage((
+      work: target.work,
+      mapId: map.id,
+    ), version: settings.version);
+    if (bytes == null) {
+      throw MapGenerationException(
+        tr(LocaleKeys.mapEditorStudioHistoryReadFailed),
       );
     }
+    return bytes;
   }
 
-  /// 回写地点位置：匹配到的地点建/改 MapLocations 行，坐标换算到画布像素。
-  Future<void> _writePlaceLocations({required MapGenerationDraft draft}) async {
-    final service = ref.read(mapLocationsServiceProvider(databasePath));
-    final existing = await service.getMapLocations(mapId);
-    final rowByLocationId = <String, MapLocation>{
-      for (final row in existing) row.locationId: row,
-    };
-    for (final match in draft.readResult.matches) {
-      final x = match.x * draft.imageWidth;
-      final y = match.y * draft.imageHeight;
-      final row = rowByLocationId[match.locationId];
-      try {
-        if (row == null) {
-          await service.addLocationToMap(
-            mapId: mapId,
-            locationId: match.locationId,
-            x: x,
-            y: y,
-          );
-        } else {
-          await service.updateMapLocation(id: row.id, x: x, y: y);
-        }
-      } catch (error, stackTrace) {
-        _log.error(
-          '[DB] map location write failed: table=MapLocations '
-          'locationId=${match.locationId}',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        rethrow;
-      }
-    }
-  }
-
-  /// 读取当前地图字节（供「参考上一版重画」使用）。
-  Future<Uint8List?> _currentImageBytes() async {
-    final mapsService = ref.read(mapsServiceProvider(databasePath));
-    final current = await mapsService.getMapById(mapId);
-    if (current == null) return null;
-    final settings = MapStudioSettings.fromMap(current.settings);
-    if (!settings.hasImage) return null;
-    return _imageStore.read(settings.image!);
-  }
-
-  /// 读取作为画风参考的上层地图；名字取它所属地点的当前名称。
+  /// 生成前重新核对父链，避免地点移动后沿用另一棵树上的底图。
   Future<({Uint8List bytes, String name})?> _parentReference(
+    MapQueries queries,
     String? parentMapId,
+    String ownerId,
     List<Location> locations,
   ) async {
-    if (parentMapId == null) return null;
-    final parent = await ref
-        .read(mapsServiceProvider(databasePath))
-        .getMapById(parentMapId);
-    if (parent == null) return null;
-    final settings = MapStudioSettings.fromMap(parent.settings);
-    if (!settings.hasImage) return null;
-    final bytes = await _imageStore.read(settings.image!);
-    if (bytes == null) return null;
-    final name =
-        locations
-            .where((location) => location.id == parent.locationId)
-            .firstOrNull
-            ?.name ??
-        parent.name;
-    return (bytes: bytes, name: name);
+    if (parentMapId == null) {
+      return null;
+    }
+    final parent = await queries.getMapById((
+      work: target.work,
+      mapId: parentMapId,
+    ));
+    final ancestors = mapLocationAncestors(ownerId, {
+      for (final location in locations) location.id: location,
+    });
+    final owner = ancestors
+        .where((location) => location.id == parent?.locationId)
+        .firstOrNull;
+    if (parent == null || owner == null) {
+      throw MapGenerationException(
+        tr(LocaleKeys.mapEditorStudioHistoryReadFailed),
+      );
+    }
+    final bytes = await _imageBytes(queries, parent);
+    if (bytes == null) {
+      throw MapGenerationException(
+        tr(LocaleKeys.mapEditorStudioHistoryReadFailed),
+      );
+    }
+    return (bytes: bytes, name: owner.name);
   }
 
   /// 清除一次性错误提示。
@@ -578,15 +554,15 @@ class MapStudioController extends _$MapStudioController {
   String? _generationOptionId;
   String? _generationModelId;
   MapGenerationRequest? _lastRequest;
-  String? _lastNovelId;
   String? _lastSourceMapName;
 
   /// 用上一次的参数重画一张。
   Future<void> regenerate() async {
     final request = _lastRequest;
-    final novelId = _lastNovelId;
     final sourceMapName = _lastSourceMapName;
-    if (request == null || novelId == null || sourceMapName == null) return;
-    await generate(request, novelId: novelId, sourceMapName: sourceMapName);
+    if (request == null || sourceMapName == null) {
+      return;
+    }
+    await generate(request, sourceMapName: sourceMapName);
   }
 }

@@ -9,6 +9,7 @@
 //   .agents/rules/state-management.md
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/work_ref.dart';
 import '../../models/content_kind.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/async_read.dart';
@@ -23,6 +24,7 @@ import '../ai/sessions/run_command_handler.dart';
 import '../ai/subagents_run_command_handler.dart';
 import '../ai/tool_operations.dart';
 import '../ai/tools.dart';
+import '../map_queries.dart';
 import '../tool_permission_gate.dart';
 import 'work_access.dart';
 
@@ -91,19 +93,12 @@ class McpRunBindings {
       ),
     )..registerAllTools();
     if (lease != null) {
-      tools.mapDraftCommandCallback = (draft) async {
-        // 制图师以作品登记的原始路径匹配草稿，lease 的路径已转为绝对路径。
-        final novel = await _container
-            .read(appDatabaseProvider)
-            .novelDao
-            .get(lease.workId);
-        return _container.submitRunMapDraft(
-          novel?.contentDatabasePath,
-          draft,
-          locationsService: lease.service.locationsService,
-          navigate: false,
-        );
-      };
+      tools.mapDraftCommandCallback = (draft) => _container.submitRunMapDraft(
+        localWorkRef(lease.workId),
+        draft,
+        queries: LocalMapQueries(lease.service),
+        navigate: false,
+      );
     }
     return tools;
   }

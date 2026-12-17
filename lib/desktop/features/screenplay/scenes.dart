@@ -191,7 +191,6 @@ class _SceneBoard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final previews =
         ref
             .watch(
@@ -216,7 +215,8 @@ class _SceneBoard extends ConsumerWidget {
       for (final row in matrix) row.sceneId: row.characterIds.length,
     };
     final locations =
-        ref.watch(locationsProvider(path)).value ?? const <Location>[];
+        ref.watch(locationsProvider(localWorkRef(novel.id))).value ??
+        const <Location>[];
     final characterNames = {
       for (final profile
           in ref
@@ -312,7 +312,6 @@ class _SceneCard extends StatelessWidget {
                   InkWell(
                     onTap: () => showScreenplaySceneDialog(
                       context,
-                      databasePath: novel.contentDatabasePath!,
                       novelId: novel.id,
                       scene: scene,
                     ),

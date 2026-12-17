@@ -28,12 +28,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:reveric/shared/entity_graph/labels.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
+import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/providers/screenplay_providers.dart';
-import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
@@ -359,9 +359,12 @@ final toolResolvedResourceProvider =
       }
 
       if (parsed.collection == 'locations' && idOrName != null) {
-        final location = await service.locationsService.getLocationById(
-          idOrName,
-        );
+        final work = localWorkRef(params.novelId);
+        final queries = await ref.watch(mapQueriesProvider(work).future);
+        final location = await queries.getLocationById((
+          work: work,
+          locationId: idOrName,
+        ));
         if (location != null) {
           return AiToolResolvedResource(
             collection: parsed.collection,
@@ -557,15 +560,11 @@ final toolRelationEndpointLabelsProvider =
         return null;
       }
 
-      final service = ref.watch(
-        novelContentServiceProvider(params.databasePath),
-      );
       final source = sourceId.isEmpty
           ? null
           : await resolveEntityDisplayName(
               ref,
               params.novelId,
-              service,
               sourceType,
               sourceId,
             );
@@ -574,7 +573,6 @@ final toolRelationEndpointLabelsProvider =
           : await resolveEntityDisplayName(
               ref,
               params.novelId,
-              service,
               targetType,
               targetId,
             );
@@ -843,7 +841,6 @@ String localizeGlobPattern(BuildContext context, String pattern) {
 Future<String?> resolveEntityDisplayName(
   Ref ref,
   String novelId,
-  NovelContentService service,
   String entityType,
   String entityId,
 ) async {
@@ -880,7 +877,12 @@ Future<String?> resolveEntityDisplayName(
         )).future,
       ))?.title;
     case entityTypeLocation:
-      return (await service.locationsService.getLocationById(trimmedId))?.name;
+      final work = localWorkRef(novelId);
+      final queries = await ref.watch(mapQueriesProvider(work).future);
+      return (await queries.getLocationById((
+        work: work,
+        locationId: trimmedId,
+      )))?.name;
     case entityTypeFaction:
     case entityTypeSkill:
     case entityTypeItem:

@@ -10,6 +10,7 @@
 //   .agents/rules/i18n.md
 import 'dart:async';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,8 @@ import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const WorkRef _work = (source: localSource, workId: 'novel-test');
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -47,13 +50,16 @@ void main() {
     addTearDown(locations.close);
     final container = ProviderContainer(
       overrides: [
-        mapsProvider('map-states').overrideWith((ref) => maps.stream),
-        locationsProvider('map-states').overrideWith((ref) => locations.stream),
-        mapLocationsProvider(
-          databasePath: 'map-states',
+        mapsProvider(_work).overrideWith((ref) => maps.stream),
+        locationsProvider(_work).overrideWith((ref) => locations.stream),
+        mapLocationsProvider((
+          work: _work,
           mapId: 'map_1',
-        ).overrideWith((ref) => Stream.value(const <MapLocation>[])),
-        mapStudioControllerProvider('map-states', 'map_1').overrideWithValue(
+        )).overrideWith((ref) => Stream.value(const <MapLocation>[])),
+        mapStudioControllerProvider((
+          work: _work,
+          mapId: 'map_1',
+        )).overrideWithValue(
           const MapStudioState(
             phase: MapStudioPhase.generating,
             stageIndex: 1,
@@ -82,11 +88,7 @@ void main() {
       _wrap(
         container: container,
         child: const SizedBox.expand(
-          child: MapStudioPage(
-            novelId: 'novel-test',
-            databasePath: 'map-states',
-            onWorldSelected: _ignoreSelection,
-          ),
+          child: MapStudioPage(work: _work, onWorldSelected: _ignoreSelection),
         ),
       ),
     );
@@ -135,7 +137,7 @@ void main() {
     container
         .read(mapDesignDraftsProvider.notifier)
         .submit(
-          databasePath: 'map-states',
+          work: _work,
           draft: const MapDesignDraft(
             worldId: 'world_1',
             prompt: 'Draft for another world',
@@ -148,7 +150,7 @@ void main() {
     container
         .read(mapDesignDraftsProvider.notifier)
         .submit(
-          databasePath: 'map-states',
+          work: _work,
           draft: const MapDesignDraft(
             worldId: 'world_0',
             prompt: 'Agent-authored map prompt',
@@ -209,9 +211,7 @@ void main() {
       isTrue,
     );
     expect(
-      container.read(
-        mapDesignDraftProvider(databasePath: 'map-states', worldId: 'world_0'),
-      ),
+      container.read(mapDesignDraftProvider(work: _work, worldId: 'world_0')),
       isNull,
     );
 
@@ -304,7 +304,7 @@ void main() {
     container
         .read(mapDesignDraftsProvider.notifier)
         .submit(
-          databasePath: 'map-states',
+          work: _work,
           draft: const MapDesignDraft(
             worldId: 'world_0',
             prompt: 'Updated agent-authored map prompt',

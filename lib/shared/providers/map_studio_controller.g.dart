@@ -16,7 +16,7 @@ final class MapStudioControllerProvider
     extends $NotifierProvider<MapStudioController, MapStudioState> {
   MapStudioControllerProvider._({
     required MapStudioControllerFamily super.from,
-    required (String, String) super.argument,
+    required MapRef super.argument,
   }) : super(
          retry: null,
          name: r'mapStudioControllerProvider',
@@ -32,7 +32,7 @@ final class MapStudioControllerProvider
   String toString() {
     return r'mapStudioControllerProvider'
         ''
-        '$argument';
+        '($argument)';
   }
 
   @$internal
@@ -59,7 +59,7 @@ final class MapStudioControllerProvider
 }
 
 String _$mapStudioControllerHash() =>
-    r'ec197c3614d4952f0e674c5042124bf16715f38e';
+    r'bfcc5063670e963d28d9de1fd9bc712346eb09ab';
 
 final class MapStudioControllerFamily extends $Family
     with
@@ -68,7 +68,7 @@ final class MapStudioControllerFamily extends $Family
           MapStudioState,
           MapStudioState,
           MapStudioState,
-          (String, String)
+          MapRef
         > {
   MapStudioControllerFamily._()
     : super(
@@ -79,22 +79,18 @@ final class MapStudioControllerFamily extends $Family
         isAutoDispose: true,
       );
 
-  MapStudioControllerProvider call(String databasePath, String mapId) =>
-      MapStudioControllerProvider._(
-        argument: (databasePath, mapId),
-        from: this,
-      );
+  MapStudioControllerProvider call(MapRef target) =>
+      MapStudioControllerProvider._(argument: target, from: this);
 
   @override
   String toString() => r'mapStudioControllerProvider';
 }
 
 abstract class _$MapStudioController extends $Notifier<MapStudioState> {
-  late final _$args = ref.$arg as (String, String);
-  String get databasePath => _$args.$1;
-  String get mapId => _$args.$2;
+  late final _$args = ref.$arg as MapRef;
+  MapRef get target => _$args;
 
-  MapStudioState build(String databasePath, String mapId);
+  MapStudioState build(MapRef target);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -107,6 +103,6 @@ abstract class _$MapStudioController extends $Notifier<MapStudioState> {
               Object?,
               Object?
             >;
-    return element.handleCreate(ref, () => build(_$args.$1, _$args.$2));
+    return element.handleCreate(ref, () => build(_$args));
   }
 }

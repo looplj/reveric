@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/models/map_asset_metadata.dart
 //   lib/shared/providers/map_studio_controller.dart
-//   lib/shared/providers/novel_providers.dart
+//   lib/shared/providers/map_studio_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/map_editor.json
 //   assets/translations/zh-CN/map_editor.json
@@ -10,34 +10,30 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
 
-import 'dart:io';
-import 'package:reveric/shared/models/asset_purpose.dart';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../database/app_database.dart';
+import '../../models/work_ref.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../providers/novel_providers.dart';
+import '../../providers/map_studio_providers.dart';
 import '../../theme/theme.dart';
 import '../../models/map_asset_metadata.dart';
 
 class MapHistoryTab extends ConsumerWidget {
   const MapHistoryTab({
     super.key,
-    required this.novelId,
+    required this.work,
     required this.onSelected,
   });
 
-  final String novelId;
+  final WorkRef work;
   final ValueChanged<AssetRow> onSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final assets = ref.watch(
-      imageAssetsProvider(novelId, purpose: AssetPurpose.map.value),
-    );
+    final assets = ref.watch(mapHistoryProvider(work));
     return assets.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => Center(
@@ -70,7 +66,11 @@ class MapHistoryTab extends ConsumerWidget {
           separatorBuilder: (_, _) => const SizedBox(height: RevericSpacing.sm),
           itemBuilder: (context, index) {
             final asset = items[index];
-            return _MapHistoryRow(asset: asset, onTap: () => onSelected(asset));
+            return _MapHistoryRow(
+              work: work,
+              asset: asset,
+              onTap: () => onSelected(asset),
+            );
           },
         );
       },
@@ -79,8 +79,13 @@ class MapHistoryTab extends ConsumerWidget {
 }
 
 class _MapHistoryRow extends ConsumerWidget {
-  const _MapHistoryRow({required this.asset, required this.onTap});
+  const _MapHistoryRow({
+    required this.work,
+    required this.asset,
+    required this.onTap,
+  });
 
+  final WorkRef work;
   final AssetRow asset;
   final VoidCallback onTap;
 
@@ -88,7 +93,9 @@ class _MapHistoryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final path = ref.read(imageLibraryServiceProvider).resolve(asset.path);
+    final bytes = ref
+        .watch(mapHistoryImageProvider((work: work, assetId: asset.id)))
+        .value;
     final metadata = MapAssetMetadata.fromJson(asset.metadataJson);
     final specs = <String>[
       if (metadata.styleWord != null) metadata.styleWord!,
@@ -119,10 +126,11 @@ class _MapHistoryRow extends ConsumerWidget {
                 child: SizedBox(
                   width: 84,
                   height: 58,
-                  child: path == null
+                  child: bytes == null
                       ? ColoredBox(color: colors.surfaceContainerHigh)
-                      : Image.file(
-                          File(path),
+                      : Image.memory(
+                          bytes,
+                          cacheWidth: 168,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => ColoredBox(
                             color: colors.surfaceContainerHigh,

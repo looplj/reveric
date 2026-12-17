@@ -192,14 +192,17 @@ class WorkingOverlayService {
   final String? _novelId;
 
   /// 按已绑定的作品与内容库核对历史写入目标，防止同 ID 的其他剧集被误写。
-  void checkScreenplayOwner(NovelContentService owner) {
+  void checkScreenplayOwner(NovelContentService owner) =>
+      _checkOwner(owner, 'screenplay.work_mismatch');
+
+  void _checkOwner(NovelContentService owner, String error) {
     if (owner.novelId == null ||
         !identical(owner.database, _contentDatabase) ||
         !identical(_contentService.database, _contentDatabase) ||
         (_novelId != null && _novelId != owner.novelId) ||
         (_contentService.novelId != null &&
             _contentService.novelId != owner.novelId)) {
-      throw StateError('screenplay.work_mismatch');
+      throw StateError(error);
     }
   }
 
@@ -802,6 +805,58 @@ class WorkingOverlayService {
     return staged;
   });
 
+  /// 同一批地点改动中的每个字段都以当前作品、地点和预期文本为准。
+  Future<List<WorkingChange>> saveLocationChanges(
+    String id, {
+    required NovelContentService owner,
+    required List<WorkingTextChangeRequest> changes,
+    required String? sessionId,
+    required String? turnId,
+    required String toolName,
+  }) {
+    _checkOwner(owner, 'map.work_mismatch');
+    final fields = <String>{};
+    final pending = <WorkingTextChangeRequest>[];
+    for (final change in changes) {
+      final field = change.field;
+      if (field == null ||
+          !const {
+            'name',
+            'description',
+            'type',
+            'parent_id',
+            'photos',
+          }.contains(field) ||
+          !fields.add(field) ||
+          change.resourceType != 'locations' ||
+          change.resourceId != id ||
+          canonicalResourcePath(change.resourcePath) !=
+              'locations/$id/$field') {
+        throw ArgumentError('Invalid location change');
+      }
+      pending.add(
+        WorkingTextChangeRequest(
+          resourceType: 'locations',
+          resourceId: id,
+          field: field,
+          resourcePath: 'locations/$id/$field',
+          oldText: change.oldText,
+          newText: change.newText,
+          expectedCurrentText:
+              change.expectedCurrentText ?? change.oldText ?? '',
+          summary: change.summary,
+        ),
+      );
+    }
+    return stageTextChangesAtomically(
+      changes: pending,
+      source: workingChangeSourceAi,
+      sourceSessionId: sessionId,
+      sourceTurnId: turnId,
+      toolName: toolName,
+    );
+  }
+
   Future<List<WorkingChange>> stageTextChangesAtomically({
     required List<WorkingTextChangeRequest> changes,
     required String source,
@@ -896,7 +951,8 @@ class WorkingOverlayService {
         id != null) {
       final root = await _contentDatabase.screenplayDao.getRoot();
       currentText = root?.id == id ? jsonEncode(root?.styleId) : null;
-    } else if (patch.resourceType == 'outlines' ||
+    } else if (patch.resourceType == 'locations' ||
+        patch.resourceType == 'outlines' ||
         patch.resourceType == 'lore' ||
         patch.resourceType == 'materials' ||
         (patch.resourceType == 'items' && patch.field == 'photos')) {
@@ -1596,19 +1652,21 @@ class WorkingOverlayService {
           case 'photos':
             await _contentService.locationsService.updateLocation(
               id: id,
-              photos: const SubjectPhotoListConverter().fromSql(value),
+              photos: Optional.present(
+                const SubjectPhotoListConverter().fromSql(value),
+              ),
             );
             return true;
           case 'name':
             await _contentService.locationsService.updateLocation(
               id: id,
-              name: value,
+              name: Optional.present(value),
             );
             return true;
           case 'description':
             await _contentService.locationsService.updateLocation(
               id: id,
-              description: value,
+              description: Optional.present(value),
             );
             return true;
           case 'type':
@@ -1623,7 +1681,7 @@ class WorkingOverlayService {
             }
             await _contentService.locationsService.updateLocation(
               id: id,
-              type: value,
+              type: Optional.present(value),
             );
             return true;
           case 'parent_id':
@@ -1635,18 +1693,19 @@ class WorkingOverlayService {
             }
             await _contentService.locationsService.updateLocation(
               id: id,
-              parentId: parentId,
-              clearParentId: parentId == null,
+              parentId: Optional.present(parentId),
             );
             return true;
           case 'tags':
             await _contentService.locationsService.updateLocation(
               id: id,
-              tags: value
-                  .split(',')
-                  .map((tag) => tag.trim())
-                  .where((tag) => tag.isNotEmpty)
-                  .toList(),
+              tags: Optional.present(
+                value
+                    .split(',')
+                    .map((tag) => tag.trim())
+                    .where((tag) => tag.isNotEmpty)
+                    .toList(),
+              ),
             );
             return true;
           case 'status':
@@ -1655,7 +1714,7 @@ class WorkingOverlayService {
             }
             await _contentService.locationsService.updateLocation(
               id: id,
-              status: value,
+              status: Optional.present(value),
             );
             return true;
           default:

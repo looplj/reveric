@@ -383,7 +383,8 @@ class StoryboardRegion extends HookConsumerWidget {
     final database = ref.watch(appDatabaseProvider);
     final locationNames = {
       for (final location
-          in ref.watch(locationsProvider(path)).value ?? const <Location>[])
+          in ref.watch(locationsProvider(localWorkRef(novel.id))).value ??
+              const <Location>[])
         location.id: location.name,
     };
     if (groups.isEmpty) {

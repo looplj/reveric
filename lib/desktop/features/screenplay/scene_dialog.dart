@@ -10,13 +10,11 @@ import '../../../shared/widgets/screenplay/scene_properties.dart';
 
 Future<void> showScreenplaySceneDialog(
   BuildContext context, {
-  required String databasePath,
   required String novelId,
   required ScreenplaySceneSummary scene,
 }) => showSceneProperties(
   context,
   novelId: novelId,
-  databasePath: databasePath,
   episodeId: scene.episodeId,
   sceneId: scene.id,
 );

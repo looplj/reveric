@@ -3,7 +3,7 @@
 //   lib/shared/widgets/map/image_map_canvas.dart
 //   lib/desktop/features/map/map_cartographer_panel.dart
 //   lib/shared/providers/map_studio_controller.dart
-//   lib/shared/services/map_image_store.dart
+//   lib/shared/providers/map_studio_providers.dart
 //   lib/shared/providers/maps_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/map_editor.json
@@ -18,10 +18,10 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/file-access.md
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:mime/mime.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -43,25 +43,23 @@ import '../../../shared/widgets/map/image_map_canvas.dart';
 import '../../../shared/widgets/map/start_map_generation.dart';
 import 'map_cartographer_panel.dart';
 import 'map_create_dialogs.dart';
-import '../../../shared/services/map_image_store.dart';
+import '../../../shared/providers/map_studio_providers.dart'
+    show mapImageBytesProvider;
 import '../../../shared/providers/map_studio_controller.dart';
 import '../../../shared/models/map_studio_models.dart';
 import '../../../shared/models/map_studio_nav.dart';
 
-final MapImageStore _imageStore = MapImageStore();
 final _log = AppLogger.forModule('MapStudioPage');
 
 class MapStudioPage extends ConsumerWidget {
   const MapStudioPage({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     this.worldId,
     required this.onWorldSelected,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final String? worldId;
 
   /// Workspace selection 保存当前地图所属的地点 id：world 本身或它的子地点。
@@ -70,8 +68,8 @@ class MapStudioPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mapsAsync = ref.watch(mapsProvider(databasePath));
-    final locationsAsync = ref.watch(locationsProvider(databasePath));
+    final mapsAsync = ref.watch(mapsProvider(work));
+    final locationsAsync = ref.watch(locationsProvider(work));
     if (mapsAsync.isLoading || locationsAsync.isLoading) {
       return Center(
         child: CircularProgressIndicator(
@@ -94,16 +92,15 @@ class MapStudioPage extends ConsumerWidget {
 
     if (currentWorld == null) {
       return _CreateFirstWorldState(
-        databasePath: databasePath,
+        work: work,
         locations: locations,
         onWorldCreated: (worldId) => onWorldSelected?.call(worldId),
       );
     }
 
     return _WorldMapStudio(
-      key: ValueKey(currentWorld.id),
-      novelId: novelId,
-      databasePath: databasePath,
+      key: ValueKey((work, currentWorld.id)),
+      work: work,
       world: currentWorld,
       worlds: worlds,
       maps: maps,
@@ -151,8 +148,7 @@ class _MapStudioNav {
 class _WorldMapStudio extends HookConsumerWidget {
   const _WorldMapStudio({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.world,
     required this.worlds,
     required this.maps,
@@ -161,8 +157,7 @@ class _WorldMapStudio extends HookConsumerWidget {
     required this.onWorldSelected,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final Location world;
   final List<Location> worlds;
   final List<NovelMap> maps;
@@ -198,7 +193,9 @@ class _WorldMapStudio extends HookConsumerWidget {
 
     void selectLocation(String? id) {
       selectedLocationId.value = id;
-      if (id == null) return;
+      if (id == null) {
+        return;
+      }
       ownerId.value = resolved.ownerForSelection(id);
     }
 
@@ -243,9 +240,8 @@ class _WorldMapStudio extends HookConsumerWidget {
     final currentMap = resolved.currentMap;
     if (currentMap == null) {
       return _PendingMapStudio(
-        key: ValueKey(currentOwner.id),
-        novelId: novelId,
-        databasePath: databasePath,
+        key: ValueKey((work, currentOwner.id)),
+        work: work,
         world: world,
         owner: currentOwner,
         worlds: worlds,
@@ -257,20 +253,14 @@ class _WorldMapStudio extends HookConsumerWidget {
 
     final mapLocations =
         ref
-            .watch(
-              mapLocationsProvider(
-                databasePath: databasePath,
-                mapId: currentMap.id,
-              ),
-            )
+            .watch(mapLocationsProvider((work: work, mapId: currentMap.id)))
             .asData
             ?.value ??
         const <MapLocation>[];
 
     return _SelectedMapStudio(
-      key: ValueKey(currentOwner.id),
-      novelId: novelId,
-      databasePath: databasePath,
+      key: ValueKey((work, currentMap.id, currentOwner.id)),
+      work: work,
       map: currentMap,
       worlds: worlds,
       locations: locations,
@@ -284,8 +274,7 @@ class _WorldMapStudio extends HookConsumerWidget {
 class _SelectedMapStudio extends HookConsumerWidget {
   const _SelectedMapStudio({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.map,
     required this.worlds,
     required this.locations,
@@ -294,8 +283,7 @@ class _SelectedMapStudio extends HookConsumerWidget {
     required this.onWorldSelected,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final NovelMap map;
   final List<Location> worlds;
   final List<Location> locations;
@@ -309,15 +297,14 @@ class _SelectedMapStudio extends HookConsumerWidget {
     final hoverLocationId = useState<String?>(null);
     final toastText = useState<String?>(null);
     final agentDraft = ref.watch(
-      mapDesignDraftProvider(
-        databasePath: databasePath,
-        worldId: map.locationId!,
-      ),
+      mapDesignDraftProvider(work: work, worldId: map.locationId!),
     );
     final cartographerOpen = useState(true);
 
     final settings = MapStudioSettings.fromMap(map.settings);
-    final state = ref.watch(mapStudioControllerProvider(databasePath, map.id));
+    final state = ref.watch(
+      mapStudioControllerProvider((work: work, mapId: map.id)),
+    );
 
     // Run map draft 可能发生在地图页面之外；草稿抵达时主动露出下一步入口。
     useEffect(() {
@@ -344,7 +331,10 @@ class _SelectedMapStudio extends HookConsumerWidget {
       toastText.value = message;
       if (state.errorMessage != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          final provider = mapStudioControllerProvider(databasePath, map.id);
+          final provider = mapStudioControllerProvider((
+            work: work,
+            mapId: map.id,
+          ));
           if (context.mounted && ref.read(provider.exists)) {
             ref.read(provider.notifier).clearError();
           }
@@ -358,19 +348,14 @@ class _SelectedMapStudio extends HookConsumerWidget {
       return timer.cancel;
     }, [state.errorMessage, state.stageNote, state.phase]);
 
-    // 地图字节：优先用待采用草稿，否则按 settings 路径读文件。
-    final imageBytes = useState<Uint8List?>(null);
-    useEffect(() {
-      if (state.draft?.imageBytes != null) {
-        imageBytes.value = state.draft!.imageBytes;
-        return null;
-      }
-      var cancelled = false;
-      _loadBytes(_imageStore, settings.image).then((bytes) {
-        if (!cancelled) imageBytes.value = bytes;
-      });
-      return () => cancelled = true;
-    }, [state.draft, settings.image, settings.version]);
+    final image = settings.hasImage
+        ? ref.watch(
+            mapImageBytesProvider((
+              target: (work: work, mapId: map.id),
+              version: settings.version,
+            )),
+          )
+        : null;
 
     final locationById = {
       for (final location in locations) location.id: location,
@@ -390,8 +375,7 @@ class _SelectedMapStudio extends HookConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _MapRail(
-              work: localWorkRef(novelId),
-              databasePath: databasePath,
+              work: work,
               worlds: worlds,
               locations: locations,
               mapLocations: mapLocations,
@@ -405,11 +389,12 @@ class _SelectedMapStudio extends HookConsumerWidget {
             ),
             Expanded(
               child: _CanvasStage(
-                databasePath: databasePath,
+                work: work,
                 map: map,
                 settings: settings,
                 state: state,
-                imageBytes: imageBytes.value,
+                imageBytes: state.draft?.imageBytes ?? image?.value,
+                savedImage: image,
                 mapLocations: mapLocations,
                 locationById: locationById,
                 nav: nav,
@@ -422,8 +407,7 @@ class _SelectedMapStudio extends HookConsumerWidget {
             ),
             if (cartographerOpen.value)
               MapCartographerPanel(
-                novelId: novelId,
-                databasePath: databasePath,
+                work: work,
                 map: map,
                 settings: settings,
                 locations: locations,
@@ -474,8 +458,7 @@ class _SelectedMapStudio extends HookConsumerWidget {
 class _PendingMapStudio extends HookConsumerWidget {
   const _PendingMapStudio({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     required this.world,
     required this.owner,
     required this.worlds,
@@ -484,8 +467,7 @@ class _PendingMapStudio extends HookConsumerWidget {
     required this.onWorldSelected,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final Location world;
 
   /// 这张待生成地图所属的地点：world 本身，或作者选择制作地图的子地点。
@@ -499,7 +481,7 @@ class _PendingMapStudio extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isStarting = useState(false);
     final agentDraft = ref.watch(
-      mapDesignDraftProvider(databasePath: databasePath, worldId: owner.id),
+      mapDesignDraftProvider(work: work, worldId: owner.id),
     );
     // 还没画过的地图默认打开制图师，生成入口收敛在面板里。
     final cartographerOpen = useState(true);
@@ -525,8 +507,7 @@ class _PendingMapStudio extends HookConsumerWidget {
       try {
         await startMapGenerationForLocation(
           ref,
-          databasePath: databasePath,
-          novelId: novelId,
+          work: work,
           owner: owner,
           request: request,
         );
@@ -553,8 +534,7 @@ class _PendingMapStudio extends HookConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _MapRail(
-          work: localWorkRef(novelId),
-          databasePath: databasePath,
+          work: work,
           worlds: worlds,
           locations: locations,
           mapLocations: const <MapLocation>[],
@@ -580,8 +560,7 @@ class _PendingMapStudio extends HookConsumerWidget {
         ),
         if (cartographerOpen.value)
           MapCartographerPanel.pending(
-            novelId: novelId,
-            databasePath: databasePath,
+            work: work,
             pendingWorldId: owner.id,
             locations: locations,
             selectedLocationId: nav.selectedLocationId,
@@ -600,12 +579,12 @@ class _PendingMapStudio extends HookConsumerWidget {
 
 class _CreateFirstWorldState extends StatelessWidget {
   const _CreateFirstWorldState({
-    required this.databasePath,
+    required this.work,
     required this.locations,
     required this.onWorldCreated,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final List<Location> locations;
   final ValueChanged<String> onWorldCreated;
 
@@ -619,7 +598,7 @@ class _CreateFirstWorldState extends StatelessWidget {
           // 用户在工作台点击生成后再创建。
           final worldId = await showCreateWorldDialog(
             context,
-            databasePath: databasePath,
+            work: work,
             locations: locations,
           );
           if (worldId != null) {
@@ -633,19 +612,9 @@ class _CreateFirstWorldState extends StatelessWidget {
   }
 }
 
-Future<Uint8List?> _loadBytes(MapImageStore store, String? relativePath) {
-  if (relativePath == null || relativePath.isEmpty) {
-    return Future<Uint8List?>.value();
-  }
-  return store.read(relativePath);
-}
-
-/// 左栏。上方只列顶层 world；下方列当前 world 的地点树。
-/// 子地点的地图不进上方列表，在地点树里以地图图标进入。
 class _MapRail extends ConsumerWidget {
   const _MapRail({
     required this.work,
-    required this.databasePath,
     required this.worlds,
     required this.locations,
     required this.mapLocations,
@@ -656,7 +625,6 @@ class _MapRail extends ConsumerWidget {
   });
 
   final WorkRef work;
-  final String databasePath;
   final List<Location> worlds;
   final List<Location> locations;
   final List<MapLocation> mapLocations;
@@ -671,7 +639,7 @@ class _MapRail extends ConsumerWidget {
   Future<void> _createLocation(BuildContext context, {String? parentId}) async {
     final locationId = await showCreateLocationDialog(
       context,
-      databasePath: databasePath,
+      work: work,
       locations: locations,
       defaultParentId: parentId,
     );
@@ -684,7 +652,7 @@ class _MapRail extends ConsumerWidget {
   Future<void> _createWorld(BuildContext context) async {
     final worldId = await showCreateWorldDialog(
       context,
-      databasePath: databasePath,
+      work: work,
       locations: locations,
     );
     if (worldId != null) {
@@ -732,7 +700,7 @@ class _MapRail extends ConsumerWidget {
   Future<void> _editLocation(BuildContext context, Location location) async {
     await showEditLocationDialog(
       context,
-      databasePath: databasePath,
+      work: work,
       locations: locations,
       location: location,
     );
@@ -743,7 +711,7 @@ class _MapRail extends ConsumerWidget {
     WidgetRef ref,
     Location location,
   ) async {
-    final service = ref.read(locationsServiceProvider(databasePath));
+    final container = ProviderScope.containerOf(context, listen: false);
     final confirmed = await showConfirmDialog(
       context,
       title: context.t(LocaleKeys.mapEditorDeleteLocationTitle),
@@ -764,7 +732,8 @@ class _MapRail extends ConsumerWidget {
     if (!confirmed) {
       return;
     }
-    await service.deleteLocation(location.id);
+    final commands = await container.read(mapCommandsProvider(work).future);
+    await commands.deleteLocation((work: work, locationId: location.id));
     // 删除的是当前选中地点时清掉选中态；locationsProvider 是流，列表自动刷新。
     if (selectedLocationId == location.id) {
       onLocationSelected(null);
@@ -1202,11 +1171,12 @@ class _PendingCanvasStage extends StatelessWidget {
 
 class _CanvasStage extends HookConsumerWidget {
   const _CanvasStage({
-    required this.databasePath,
+    required this.work,
     required this.map,
     required this.settings,
     required this.state,
     required this.imageBytes,
+    required this.savedImage,
     required this.mapLocations,
     required this.locationById,
     required this.nav,
@@ -1217,11 +1187,12 @@ class _CanvasStage extends HookConsumerWidget {
     required this.onOpenCartographer,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final NovelMap map;
   final MapStudioSettings settings;
   final MapStudioState state;
   final Uint8List? imageBytes;
+  final AsyncValue<Uint8List?>? savedImage;
   final List<MapLocation> mapLocations;
   final Map<String, Location> locationById;
   final _MapStudioNav nav;
@@ -1267,7 +1238,9 @@ class _CanvasStage extends HookConsumerWidget {
                 ),
               IconButton(
                 tooltip: context.t(LocaleKeys.mapEditorStudioExport),
-                onPressed: settings.hasImage ? () => _export(context) : null,
+                onPressed: savedImage?.value == null
+                    ? null
+                    : () => _export(context, savedImage!.requireValue!),
                 icon: const RevericIcon(RevericIcons.download, size: 16),
               ),
             ],
@@ -1290,6 +1263,14 @@ class _CanvasStage extends HookConsumerWidget {
                   )
                 : state.isBusy
                 ? const _GeneratingCanvasPlaceholder()
+                : savedImage?.isLoading == true
+                ? const Center(child: CircularProgressIndicator())
+                : settings.hasImage
+                ? Center(
+                    child: Text(
+                      context.t(LocaleKeys.mapEditorStudioHistoryReadFailed),
+                    ),
+                  )
                 : Center(
                     child: _EmptyCard(
                       onOpenCartographer: cartographerOpen
@@ -1307,12 +1288,18 @@ class _CanvasStage extends HookConsumerWidget {
             requiresPlaceRecognition: state.requiresPlaceRecognition,
             onAdopt: () => ref
                 .read(
-                  mapStudioControllerProvider(databasePath, map.id).notifier,
+                  mapStudioControllerProvider((
+                    work: work,
+                    mapId: map.id,
+                  )).notifier,
                 )
                 .adopt(),
             onRegenerate: () => ref
                 .read(
-                  mapStudioControllerProvider(databasePath, map.id).notifier,
+                  mapStudioControllerProvider((
+                    work: work,
+                    mapId: map.id,
+                  )).notifier,
                 )
                 .regenerate(),
           ),
@@ -1337,18 +1324,35 @@ class _CanvasStage extends HookConsumerWidget {
     );
   }
 
-  Future<void> _export(BuildContext context) async {
-    final location = await getSaveLocation(
-      suggestedName: '${map.name}-v${settings.version}.png',
-    );
-    if (location == null) return;
-    final absolute = await _imageStore.absolutePathOf(settings.image!);
-    if (absolute == null) return;
-    await File(absolute).copy(location.path);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.t(LocaleKeys.mapEditorStudioExported))),
+  Future<void> _export(BuildContext context, Uint8List bytes) async {
+    try {
+      final mime = lookupMimeType('', headerBytes: bytes);
+      final extension = mime == null ? 'png' : extensionFromMime(mime);
+      final location = await getSaveLocation(
+        suggestedName: '${map.name}-v${settings.version}.$extension',
       );
+      if (location == null) {
+        return;
+      }
+      await XFile.fromData(bytes, mimeType: mime).saveTo(location.path);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.t(LocaleKeys.mapEditorStudioExported)),
+          ),
+        );
+      }
+    } catch (error, stackTrace) {
+      _log.error(
+        'Desktop map export failed map=${map.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+        );
+      }
     }
   }
 }

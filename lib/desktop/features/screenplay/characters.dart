@@ -272,7 +272,6 @@ class _AppearanceMatrixCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final workspace = ref.watch(
@@ -291,7 +290,8 @@ class _AppearanceMatrixCard extends ConsumerWidget {
               [];
     final byId = {for (final scene in scenes) scene.id: scene};
     final names = <String, String>{
-      for (final location in ref.watch(locationsProvider(path)).value ?? [])
+      for (final location
+          in ref.watch(locationsProvider(localWorkRef(novel.id))).value ?? [])
         location.id: location.name,
     };
     return ScreenplayCard(

@@ -296,7 +296,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     final charactersAsync = ref.watch(
       characterProfilesProvider(localWorkRef(novel.id)),
     );
-    final locationsAsync = ref.watch(locationsProvider(databasePath));
+    final locationsAsync = ref.watch(locationsProvider(work));
     final skillsAsync = ref.watch(
       itemsProvider((work: localWorkRef(novel.id), type: 'skill')),
     );

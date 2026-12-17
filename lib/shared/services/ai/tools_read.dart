@@ -904,7 +904,7 @@ mixin _AiToolManagerReadMixin
     final id = parsed.id;
     final field = parsed.field;
     if (id == null) {
-      final entries = await _contentService.locationsService.getLocations();
+      final entries = await _mapQueries.getLocations(_work);
       return {
         'type': 'listing',
         'entries': entries
@@ -920,7 +920,7 @@ mixin _AiToolManagerReadMixin
       };
     }
 
-    final entry = await _contentService.locationsService.getLocationById(id);
+    final entry = await _mapQueries.getLocationById(_locationRef(id));
     if (entry == null) {
       return AiToolManager._structuredWriteError(
         path: 'locations/$id',

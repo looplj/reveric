@@ -14,6 +14,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../models/work_ref.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../theme/theme.dart';
@@ -26,7 +27,7 @@ import '../../providers/map_studio_providers.dart'
 class MapGenerateFooter extends ConsumerWidget {
   const MapGenerateFooter({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.mapId,
     required this.onGenerate,
     required this.onConfigureImageModel,
@@ -36,11 +37,11 @@ class MapGenerateFooter extends ConsumerWidget {
     this.modelId,
   });
 
-  /// 内容库路径；[MapStudioController] 以 (databasePath, mapId) 为 family 键。
-  final String databasePath;
+  /// 当前地图所属作品。
+  final WorkRef work;
 
-  /// 由面板按当前画风/尺寸/质量/参考开关拼出的预估键；任一变化即重新预估。
-  final String mapId;
+  /// 尚未创建地图时不订阅已有任务。
+  final String? mapId;
   final String? modelId;
   final VoidCallback onGenerate;
 
@@ -56,12 +57,15 @@ class MapGenerateFooter extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final isBusy = ref.watch(
-      mapStudioControllerProvider(
-        databasePath,
-        mapId,
-      ).select((state) => state.isBusy),
-    );
+    final id = mapId;
+    final isBusy =
+        id != null &&
+        ref.watch(
+          mapStudioControllerProvider((
+            work: work,
+            mapId: id,
+          )).select((state) => state.isBusy),
+        );
     if (isBusy) {
       return const SizedBox.shrink();
     }

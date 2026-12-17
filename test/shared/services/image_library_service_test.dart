@@ -1,6 +1,7 @@
 // 职责: 验证图片库入库 — 文件按作品去重并记录业务场景，地图出图分类、元数据与同图多次留存。
 // 关联文件:
 //   lib/shared/services/image_library_service.dart
+//   lib/shared/services/map_image_store.dart
 //   lib/shared/database/app_database.dart
 // 遵循的 Rules:
 //   .agents/rules/testing.md
@@ -15,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
+import 'package:reveric/shared/services/map_image_store.dart';
 import 'package:reveric/shared/services/ai/image.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 
@@ -128,6 +130,17 @@ void main() {
         purpose: AssetPurpose.ai_chat_generated,
       );
       final map = await library.importMapImage(bytes, novelId: 'work');
+      final store = MapImageStore();
+      expect(await store.read(map.path!), bytes);
+      final legacy = await store.saveMap(
+        mapId: 'map_old',
+        version: 1,
+        bytes: bytes,
+        mimeSubtype: 'png',
+      );
+      expect(await store.read(legacy), bytes);
+      expect(await store.read('images/maps/missing.png'), isNull);
+      await expectLater(store.read('../file.png'), throwsFormatException);
       for (final asset in [image, map]) {
         expect(asset.path, startsWith('file_workspaces/work/images/'));
         expect(

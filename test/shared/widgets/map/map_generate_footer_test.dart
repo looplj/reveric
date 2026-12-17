@@ -8,6 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,8 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/map/map_generate_footer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const WorkRef _work = (source: localSource, workId: 'test');
 
 void main() {
   setUpAll(() async {
@@ -125,7 +128,7 @@ Widget _wrap({
               data: RevericThemeData.reveric,
               child: Scaffold(
                 body: MapGenerateFooter(
-                  databasePath: 'test.db',
+                  work: _work,
                   mapId: 'map',
                   hasChildLocations: hasChildLocations,
                   hasPendingAgentDraft: hasPendingAgentDraft,

@@ -146,13 +146,7 @@ class McpWorkAccess implements CrossWorkAccess {
         status: Optional.ofNullable(fields['status'] as String?),
         draft: Optional.ofNullable(fields['draft'] as bool?),
       ),
-      createLocationCallback: ({required name, description, type, parentId}) =>
-          service.locationsService.createLocation(
-            name: name,
-            description: description ?? '',
-            type: type ?? locationTypeGeneric,
-            parentId: parentId,
-          ),
+      createLocationCallback: bindLocationCreation(service, overlay),
       productionStyleServiceBuilder: () async => ProductionCanvasService(
         StoryboardService(database, contentKind: work.contentKind),
         _mediaLibrary(),

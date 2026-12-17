@@ -11,6 +11,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'dart:async';
@@ -35,6 +36,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 const _db = 'mobile-map';
+
+const WorkRef _work = (source: localSource, workId: 'novel');
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -65,13 +68,16 @@ void main() {
             model: 'image-model',
           ),
         ),
-        mapsProvider(_db).overrideWith((ref) => maps.stream),
-        locationsProvider(_db).overrideWith((ref) => locations.stream),
-        mapLocationsProvider(
-          databasePath: _db,
+        mapsProvider(_work).overrideWith((ref) => maps.stream),
+        locationsProvider(_work).overrideWith((ref) => locations.stream),
+        mapLocationsProvider((
+          work: _work,
           mapId: 'map_world',
-        ).overrideWith((ref) => Stream.value(const <MapLocation>[])),
-        mapStudioControllerProvider(_db, 'map_world').overrideWithValue(
+        )).overrideWith((ref) => Stream.value(const <MapLocation>[])),
+        mapStudioControllerProvider((
+          work: _work,
+          mapId: 'map_world',
+        )).overrideWithValue(
           const MapStudioState(
             phase: MapStudioPhase.generating,
             stageIndex: 1,
@@ -228,7 +234,7 @@ void main() {
     container
         .read(mapDesignDraftsProvider.notifier)
         .submit(
-          databasePath: _db,
+          work: _work,
           draft: const MapDesignDraft(
             worldId: 'world',
             prompt: 'Agent-authored map prompt',
@@ -246,8 +252,8 @@ void main() {
 
     // world 有了 Map 记录且 controller 在出图：底栏换成四段进度，返回被拦下。
     maps.add([_map(id: 'map_world', locationId: 'world')]);
-    mapGenerationActivityCounter.value++;
-    addTearDown(() => mapGenerationActivityCounter.value = 0);
+    final activity = container.read(mapGenerationActivityProvider(_work));
+    activity.value++;
     await tester.pump();
     await tester.pump();
     expect(
@@ -268,7 +274,7 @@ void main() {
     expect(find.byType(MobileMapStudioPage), findsOneWidget);
     expect(find.byType(SnackBar), findsOneWidget);
 
-    mapGenerationActivityCounter.value = 0;
+    activity.value = 0;
     // 进度条是无限动画，收尾前先把页面换掉，免得残留 ticker。
     await tester.pumpWidget(const SizedBox.shrink());
   });

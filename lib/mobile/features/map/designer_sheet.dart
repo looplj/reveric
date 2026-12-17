@@ -14,6 +14,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/hooks/use_map_generate_form.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/theme/theme.dart';
@@ -26,7 +27,7 @@ import '../../../shared/widgets/map/map_generate_fields.dart';
 Future<void> openMobileMapDesignerSheet(
   BuildContext context, {
   required MapGenerateForm form,
-  required String databasePath,
+  required WorkRef work,
   required String rootId,
   required String rootName,
   required bool busy,
@@ -47,7 +48,7 @@ Future<void> openMobileMapDesignerSheet(
     ),
     builder: (sheetContext) => _DesignerSheet(
       form: form,
-      databasePath: databasePath,
+      work: work,
       rootId: rootId,
       rootName: rootName,
       busy: busy,
@@ -72,7 +73,7 @@ Future<void> openMobileMapDesignerSheet(
 class _DesignerSheet extends StatelessWidget {
   const _DesignerSheet({
     required this.form,
-    required this.databasePath,
+    required this.work,
     required this.rootId,
     required this.rootName,
     required this.busy,
@@ -82,7 +83,7 @@ class _DesignerSheet extends StatelessWidget {
   });
 
   final MapGenerateForm form;
-  final String databasePath;
+  final WorkRef work;
   final String rootId;
   final String rootName;
   final bool busy;
@@ -137,7 +138,7 @@ class _DesignerSheet extends StatelessWidget {
                 ),
                 child: MapGenerateFields(
                   form: form,
-                  databasePath: databasePath,
+                  work: work,
                   rootId: rootId,
                   rootName: rootName,
                   busy: busy,

@@ -26,7 +26,6 @@ import '../database/novel_content_database.dart';
 import '../logger/app_logger.dart';
 import 'ai/image.dart';
 import 'ai/tools.dart' show AiImageGenerationCallback, AiMultiImageEditCallback;
-import 'maps_service.dart';
 import 'map_place_name_reader.dart';
 import 'map_prompt_builder.dart';
 import '../models/map_studio_models.dart';
@@ -54,7 +53,6 @@ class MapGenerationDraft {
     required this.readResult,
     required this.imageCallsSpent,
     this.assetId,
-    this.assetPath,
     this.recognition,
   });
 
@@ -70,7 +68,6 @@ class MapGenerationDraft {
   final MapPlaceReadResult readResult;
   final int imageCallsSpent;
   final String? assetId;
-  final String? assetPath;
 
   /// 仅模型成功返回时存在；失败和跳过不作为可复用结果。
   final MapPlaceRecognition? recognition;
@@ -78,7 +75,6 @@ class MapGenerationDraft {
   MapGenerationDraft copyWith({
     MapPlaceReadResult? readResult,
     String? assetId,
-    String? assetPath,
     MapPlaceRecognition? recognition,
   }) {
     return MapGenerationDraft(
@@ -92,7 +88,6 @@ class MapGenerationDraft {
       readResult: readResult ?? this.readResult,
       imageCallsSpent: imageCallsSpent,
       assetId: assetId ?? this.assetId,
-      assetPath: assetPath ?? this.assetPath,
       recognition: recognition ?? this.recognition,
     );
   }
@@ -156,10 +151,10 @@ class MapGenerationRequest {
       mapStyleWordOf(styleId: styleId, customStyleWord: customStyleWord);
 }
 
-/// 地图生成管线编排。短生命周期对象：参数注入数据库与 AI 依赖，一次生成一个实例。
+/// 地图生成管线编排。短生命周期对象：按启动时的地图和地点快照编排 AI 调用，一次生成一个实例。
 class GenerateMapOrchestrator {
   GenerateMapOrchestrator({
-    required this.database,
+    required this.input,
     this.imageChoices,
     required this.imageGenerateCallback,
     required this.imageEditCallback,
@@ -169,7 +164,7 @@ class GenerateMapOrchestrator {
     this.onImageReady,
   });
 
-  final NovelContentDatabase database;
+  final ({NovelMap map, List<Location> locations}) input;
   final ImageModelChoices? imageChoices;
 
   /// null 表示 Reveric 图片模型不可用。首次画图走文生图。
@@ -184,14 +179,8 @@ class GenerateMapOrchestrator {
   final MapGenerationCancelledProbe isCancelled;
   final MapGenerationImageReady? onImageReady;
 
-  Future<List<Location>> _locations() async {
-    final service = LocationsService(database);
-    return service.getLocations();
-  }
-
   /// 跑完整管线。抛出 [MapGenerationException] 时 UI 展示失败原因。
   Future<MapGenerationDraft> generate({
-    required String mapId,
     required MapGenerationRequest request,
     Uint8List? referenceImageBytes,
     Uint8List? parentReferenceBytes,
@@ -199,11 +188,10 @@ class GenerateMapOrchestrator {
   }) async {
     // 1. 读地点。疆域与全量识别候选从地点树推导，不经过 LLM。
     onProgress(MapGenerationStage.read, '收集地点');
-    final locations = await _locations();
-    final map = await MapsService(database).getMapById(mapId);
+    final (:map, :locations) = input;
     final (regions, allCandidates) = deriveMapRegionsAndPlaces(
       locations: locations,
-      rootId: map?.locationId,
+      rootId: map.locationId,
     );
     final regionIds = regions.map((region) => region.locationId).toSet();
     // 地点开关只影响普通地点；疆域地名始终参与生成和坐标识别。
@@ -239,7 +227,7 @@ class GenerateMapOrchestrator {
             regions: regions,
             places: places,
             referenceCurrentImage: referenceCurrent,
-            mapType: map?.type ?? mapTypeWorld,
+            mapType: map.type,
             parentReferenceName: referenceParent ? parentReferenceName : null,
           );
     final imagePrompt = buildMapSubmissionPrompt(
@@ -336,29 +324,25 @@ class GenerateMapOrchestrator {
 
   /// 对历史图片核对当前地点树；输入一致时复用已保存的坐标。
   Future<MapGenerationDraft> locateExisting({
-    required String mapId,
     required MapGenerationDraft draft,
     required bool includeLocations,
   }) async {
     final current = await prepareExisting(
-      mapId: mapId,
       draft: draft,
       includeLocations: includeLocations,
     );
-    return _locatePlaces(draft: current, locations: await _locations());
+    return _locatePlaces(draft: current, locations: input.locations);
   }
 
   /// 预览只核对缓存，不发起 AI 调用；采用时再次核对，防止预览期间地点变化。
   Future<MapGenerationDraft> prepareExisting({
-    required String mapId,
     required MapGenerationDraft draft,
     required bool includeLocations,
   }) async {
-    final locations = await _locations();
-    final map = await MapsService(database).getMapById(mapId);
+    final (:map, :locations) = input;
     final (regions, allCandidates) = deriveMapRegionsAndPlaces(
       locations: locations,
-      rootId: map?.locationId,
+      rootId: map.locationId,
     );
     final regionIds = regions.map((region) => region.locationId).toSet();
     final places = includeLocations
@@ -382,7 +366,6 @@ class GenerateMapOrchestrator {
       recognition: reusable ? recognition : null,
       imageCallsSpent: draft.imageCallsSpent,
       assetId: draft.assetId,
-      assetPath: draft.assetPath,
     );
   }
 

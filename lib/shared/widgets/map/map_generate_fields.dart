@@ -25,6 +25,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../components/reveric_text_field.dart';
 import '../../hooks/use_map_generate_form.dart';
+import '../../models/work_ref.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../ai/studio_image_model_selector.dart';
@@ -43,7 +44,7 @@ class MapGenerateFields extends HookConsumerWidget {
   const MapGenerateFields({
     super.key,
     required this.form,
-    required this.databasePath,
+    required this.work,
     required this.rootId,
     required this.rootName,
     required this.busy,
@@ -53,7 +54,7 @@ class MapGenerateFields extends HookConsumerWidget {
   });
 
   final MapGenerateForm form;
-  final String databasePath;
+  final WorkRef work;
 
   /// 参与生成的地点树根，同时是 Agent 草稿的查找键。
   final String rootId;
@@ -84,13 +85,13 @@ class MapGenerateFields extends HookConsumerWidget {
     final canAddReference =
         referenceLimit == null || referenceCount < referenceLimit;
     final agentDraft = ref.watch(
-      mapDesignDraftProvider(databasePath: databasePath, worldId: rootId),
+      mapDesignDraftProvider(work: work, worldId: rootId),
     );
 
     void discardAgentDraft() {
       ref
           .read(mapDesignDraftsProvider.notifier)
-          .discard(databasePath: databasePath, worldId: rootId);
+          .discard(work: work, worldId: rootId);
     }
 
     void askAgent() {

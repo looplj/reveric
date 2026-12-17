@@ -23,14 +23,15 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 //   .agents/rules/file-access.md
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:mime/mime.dart';
 
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/hooks/use_map_generate_form.dart';
 import '../../../shared/localization/app_localization.dart';
@@ -44,7 +45,8 @@ import '../../../shared/models/queued_chat_message.dart';
 import '../../../shared/providers/map_agent_providers.dart';
 import '../../../shared/providers/map_studio_controller.dart';
 import '../../../shared/providers/maps_providers.dart';
-import '../../../shared/services/map_image_store.dart';
+import '../../../shared/providers/map_studio_providers.dart'
+    show mapImageBytesProvider;
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/map/image_map_canvas.dart';
 import '../../../shared/widgets/map/location_types.dart';
@@ -74,6 +76,7 @@ Future<void> openMobileMapStudioPage(
   return Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => MobileMapStudioPage(
+        key: ValueKey((localWorkRef(novelId), worldId)),
         novelId: novelId,
         databasePath: databasePath,
         worldId: worldId,
@@ -97,14 +100,18 @@ class MobileMapStudioPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
+    final work = localWorkRef(novelId);
     final ownerId = useState(worldId);
     // 当前所在的世界；Agent 把草案投到另一个世界的地点时跟着切过去。
     final currentWorldId = useState(worldId);
     final selectedLocationId = useState<String?>(null);
-    final generating = useValueListenable(mapGenerationActivityCounter) > 0;
+    final generating =
+        useValueListenable(ref.watch(mapGenerationActivityProvider(work))) > 0;
 
-    final maps = ref.watch(mapsProvider(databasePath)).asData?.value;
-    final locations = ref.watch(locationsProvider(databasePath)).asData?.value;
+    final mapsAsync = ref.watch(mapsProvider(work));
+    final locationsAsync = ref.watch(locationsProvider(work));
+    final maps = mapsAsync.value;
+    final locations = locationsAsync.value;
     final world = locations == null
         ? null
         : resolveMapWorld(locations, currentWorldId.value);
@@ -127,6 +134,8 @@ class MobileMapStudioPage extends HookConsumerWidget {
         body: Center(
           child: worldGone
               ? const SizedBox.shrink()
+              : mapsAsync.hasError || locationsAsync.hasError
+              ? Text(context.t(LocaleKeys.mapEditorLoadFailed))
               : CircularProgressIndicator(color: colors.accent),
         ),
       );
@@ -155,8 +164,7 @@ class MobileMapStudioPage extends HookConsumerWidget {
       }
     }
 
-    // 返回键先逐层退回上层地图，到 world 才离开页面；出图中不放行 ——
-    // 页面一退 controller 就没人听了，已经发出的图片调用照样计费。
+    // 返回键逐层退回 world，保留生成期间原有的离页提醒。
     final atWorld = nav.owner.id == world.id;
     return PopScope(
       canPop: !generating && atWorld,
@@ -179,7 +187,7 @@ class MobileMapStudioPage extends HookConsumerWidget {
       },
       child: _OwnerStudio(
         // 换一张图就换一份出图参数，与桌面按所属地点重建制图师一致。
-        key: ValueKey(nav.owner.id),
+        key: ValueKey((work, nav.owner.id, nav.currentMap?.id)),
         novelId: novelId,
         databasePath: databasePath,
         nav: nav,
@@ -215,6 +223,7 @@ class _OwnerStudio extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
+    final work = localWorkRef(novelId);
     final owner = nav.owner;
     final map = nav.currentMap;
     final settings = map == null
@@ -222,15 +231,17 @@ class _OwnerStudio extends HookConsumerWidget {
         : MapStudioSettings.fromMap(map.settings);
     final state = map == null
         ? null
-        : ref.watch(mapStudioControllerProvider(databasePath, map.id));
+        : ref.watch(mapStudioControllerProvider((work: work, mapId: map.id)));
     // 只在回调里取 notifier：build 期间不需要它，也不该为了拿它提前建出 controller。
     MapStudioController? controller() => map == null
         ? null
-        : ref.read(mapStudioControllerProvider(databasePath, map.id).notifier);
+        : ref.read(
+            mapStudioControllerProvider((work: work, mapId: map.id)).notifier,
+          );
     final isStarting = useState(false);
     final busy = state?.isBusy == true || isStarting.value;
     final agentDraft = ref.watch(
-      mapDesignDraftProvider(databasePath: databasePath, worldId: owner.id),
+      mapDesignDraftProvider(work: work, worldId: owner.id),
     );
 
     final form = useMapGenerateForm(
@@ -245,18 +256,21 @@ class _OwnerStudio extends HookConsumerWidget {
     );
     useListenable(form.listenable);
 
-    final imageBytes = _useMapImageBytes(state, settings);
-    _useStudioToast(context, ref, databasePath, map?.id, state);
+    final image = map != null && settings.hasImage
+        ? ref.watch(
+            mapImageBytesProvider((
+              target: (work: work, mapId: map.id),
+              version: settings.version,
+            )),
+          )
+        : null;
+    final imageBytes = state?.draft?.imageBytes ?? image?.value;
+    _useStudioToast(context, ref, work, map?.id, state);
 
     final mapLocations = map == null
         ? const <MapLocation>[]
         : ref
-                  .watch(
-                    mapLocationsProvider(
-                      databasePath: databasePath,
-                      mapId: map.id,
-                    ),
-                  )
+                  .watch(mapLocationsProvider((work: work, mapId: map.id)))
                   .asData
                   ?.value ??
               const <MapLocation>[];
@@ -267,19 +281,14 @@ class _OwnerStudio extends HookConsumerWidget {
       }
       final request = form.toRequest();
       if (map != null) {
-        await controller()!.generate(
-          request,
-          novelId: novelId,
-          sourceMapName: map.name,
-        );
+        await controller()!.generate(request, sourceMapName: map.name);
         return;
       }
       isStarting.value = true;
       try {
         await startMapGenerationForLocation(
           ref,
-          databasePath: databasePath,
-          novelId: novelId,
+          work: work,
           owner: owner,
           request: request,
         );
@@ -305,7 +314,7 @@ class _OwnerStudio extends HookConsumerWidget {
     // 抽屉是另一条 route，不随本页重建：生成脚自己 watch 地点 / 地图 / 草案，
     // 不能用这里的快照（Agent 刚建好的子地点会被当成不存在，生成被拦下）。
     Widget buildFooter(VoidCallback onGenerate) => _StudioGenerateFooter(
-      databasePath: databasePath,
+      work: work,
       ownerId: owner.id,
       form: form,
       onGenerate: onGenerate,
@@ -360,7 +369,7 @@ class _OwnerStudio extends HookConsumerWidget {
         return;
       }
       final draft = ref.read(
-        mapDesignDraftProvider(databasePath: databasePath, worldId: owner.id),
+        mapDesignDraftProvider(work: work, worldId: owner.id),
       );
       if (draft != null) {
         openDesigner();
@@ -371,7 +380,7 @@ class _OwnerStudio extends HookConsumerWidget {
       openMobileMapDesignerSheet(
         context,
         form: form,
-        databasePath: databasePath,
+        work: work,
         rootId: owner.id,
         rootName: owner.name,
         busy: busy,
@@ -431,7 +440,6 @@ class _OwnerStudio extends HookConsumerWidget {
             onPressed: () => openMobileMapPlacesSheet(
               context,
               novelId: novelId,
-              databasePath: databasePath,
               nav: nav,
               locations: locations,
               onSelect: onSelectLocation,
@@ -447,10 +455,9 @@ class _OwnerStudio extends HookConsumerWidget {
                   ? null
                   : () => openMobileMapHistorySheet(
                       context,
-                      novelId: novelId,
+                      work: work,
                       onSelected: (asset) => controller()!.previewAsset(
-                        asset,
-                        novelId: novelId,
+                        asset.id,
                         sourceMapName: map.name,
                       ),
                     ),
@@ -459,9 +466,10 @@ class _OwnerStudio extends HookConsumerWidget {
           IconButton(
             key: const ValueKey('mobile_map_export'),
             tooltip: context.t(LocaleKeys.mapEditorStudioExport),
-            onPressed: map == null || !settings.hasImage
+            onPressed: map == null || image?.value == null
                 ? null
-                : () => _exportMap(context, map, settings),
+                : () =>
+                      _exportMap(context, map, settings, image!.requireValue!),
             icon: const RevericIcon(RevericIcons.download_outlined, size: 18),
           ),
         ],
@@ -482,9 +490,17 @@ class _OwnerStudio extends HookConsumerWidget {
                       onSelectionChanged: onSelectLocation,
                       targetSize: _touchTargetSize,
                     )
+                  : !busy && image?.isLoading == true
+                  ? Center(
+                      child: CircularProgressIndicator(color: colors.accent),
+                    )
                   : _CanvasPlaceholder(
                       title: busy
                           ? context.t(LocaleKeys.mapEditorStudioPainting)
+                          : settings.hasImage
+                          ? context.t(
+                              LocaleKeys.mapEditorStudioHistoryReadFailed,
+                            )
                           : context.t(LocaleKeys.mapEditorStudioEmptyTitle),
                       subtitle: busy ? null : owner.name,
                       busy: busy,
@@ -508,7 +524,6 @@ class _OwnerStudio extends HookConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => MobileLocationEditorPage(
                       novelId: novelId,
-                      databasePath: databasePath,
                       locationId: selected.id,
                     ),
                   ),
@@ -538,13 +553,13 @@ class _OwnerStudio extends HookConsumerWidget {
 /// 页面底栏与制图师抽屉共用的生成脚，门禁与预估按最新的地点 / 地图 / 草案计算。
 class _StudioGenerateFooter extends ConsumerWidget {
   const _StudioGenerateFooter({
-    required this.databasePath,
+    required this.work,
     required this.ownerId,
     required this.form,
     required this.onGenerate,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final String ownerId;
   final MapGenerateForm form;
   final VoidCallback onGenerate;
@@ -552,64 +567,37 @@ class _StudioGenerateFooter extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locations =
-        ref.watch(locationsProvider(databasePath)).asData?.value ??
-        const <Location>[];
+        ref.watch(locationsProvider(work)).asData?.value ?? const <Location>[];
     final map = ref
-        .watch(mapsProvider(databasePath))
+        .watch(mapsProvider(work))
         .asData
         ?.value
         .where((item) => item.locationId == ownerId)
         .firstOrNull;
 
     final agentDraft = ref.watch(
-      mapDesignDraftProvider(databasePath: databasePath, worldId: ownerId),
+      mapDesignDraftProvider(work: work, worldId: ownerId),
     );
     return MapGenerateFooter(
       modelId: form.modelId.value,
-      databasePath: databasePath,
+      work: work,
       showGateTooltip: false,
       hasPendingAgentDraft: agentDraft != null,
       hasChildLocations: locations.any(
         (location) => location.parentId == ownerId,
       ),
-      mapId: map?.id ?? ownerId,
+      mapId: map?.id,
       onConfigureImageModel: () => openMobileAiProvidersSettingsPage(context),
       onGenerate: onGenerate,
     );
   }
 }
 
-/// 画布字节：优先用待采用草稿，否则按 settings 路径读文件。
-Uint8List? _useMapImageBytes(
-  MapStudioState? state,
-  MapStudioSettings settings,
-) {
-  final bytes = useState<Uint8List?>(null);
-  final draftBytes = state?.draft?.imageBytes;
-  useEffect(() {
-    if (draftBytes != null) {
-      bytes.value = draftBytes;
-      return null;
-    }
-    final path = settings.image;
-    if (path == null || path.isEmpty) {
-      bytes.value = null;
-      return null;
-    }
-    var cancelled = false;
-    MapImageStore().read(path).then((value) {
-      if (!cancelled) bytes.value = value;
-    });
-    return () => cancelled = true;
-  }, [draftBytes, settings.image, settings.version]);
-  return bytes.value;
-}
-
 /// 错误与回读结果各弹一条短消息，弹完清掉 controller 里的错误。
 void _useStudioToast(
   BuildContext context,
   WidgetRef ref,
-  String databasePath,
+  WorkRef work,
   String? mapId,
   MapStudioState? state,
 ) {
@@ -625,11 +613,17 @@ void _useStudioToast(
     }
     // 弹条与清错误都等这一帧画完：build 期间改 messenger 或 provider 状态会报错。
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) {
+        return;
+      }
       messenger.showSnackBar(
         SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
       );
       if (isError && mapId != null) {
-        final provider = mapStudioControllerProvider(databasePath, mapId);
+        final provider = mapStudioControllerProvider((
+          work: work,
+          mapId: mapId,
+        ));
         if (ref.read(provider.exists)) {
           ref.read(provider.notifier).clearError();
         }
@@ -644,19 +638,15 @@ Future<void> _exportMap(
   BuildContext context,
   NovelMap map,
   MapStudioSettings settings,
+  Uint8List bytes,
 ) async {
   try {
-    final absolute = await MapImageStore().absolutePathOf(settings.image!);
-    if (absolute == null) {
-      return;
-    }
-    final extension = absolute.contains('.')
-        ? absolute.substring(absolute.lastIndexOf('.'))
-        : '.png';
+    final mime = lookupMimeType('', headerBytes: bytes);
+    final extension = mime == null ? 'png' : extensionFromMime(mime);
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(File(absolute).path)],
-        fileNameOverrides: ['${map.name}-v${settings.version}$extension'],
+        files: [XFile.fromData(bytes, mimeType: mime)],
+        fileNameOverrides: ['${map.name}-v${settings.version}.$extension'],
       ),
     );
   } catch (error, stackTrace) {
