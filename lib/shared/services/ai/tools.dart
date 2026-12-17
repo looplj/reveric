@@ -1149,7 +1149,7 @@ const _resourceDefinitions = <String, _ResourceDefinition>{
           field: true,
         ),
         edit: _FieldEdit(),
-        description: '累积叙事状态 Markdown；在正文中记录覆盖到的章节或季、集、场次',
+        description: '当前故事状态 Markdown，标题注明覆盖到的章（小说）或季、集（剧本）',
         search: {_FieldSearch.body},
       ),
     },

@@ -27,6 +27,9 @@ void main() {
     ).readAsString();
     expect(prompt, contains('故事连续性维护'));
     expect(prompt, contains('不凭记忆替代指南写入'));
+    expect(prompt, contains('用户规则或其他已加载技能写明了快照格式'));
+    expect(prompt, contains('按「故事连续性维护」的模板整份重写'));
+    expect(prompt, isNot(contains('只处理任务指定范围')));
     expect(prompt, isNot(contains('current_state**')));
 
     final reference = await File(

@@ -11,6 +11,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/services/ai/prompts/prompt_fragments.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
@@ -422,17 +423,19 @@ void main() {
     });
 
     test('pathSchema field notes expose only story_state content', () {
-      final notes = pathSchemaFieldNotes();
-      final storyStateFields = notes
-          .split('\n')
-          .skipWhile((line) => line != '- story_state（故事状态）')
-          .skip(1)
-          .takeWhile((line) => line.startsWith('  '));
+      for (final kind in [contentKindNovel, contentKindScreenplay]) {
+        final notes = pathSchemaFieldNotes(kind: kind);
+        final storyStateFields = notes
+            .split('\n')
+            .skipWhile((line) => line != '- story_state（故事状态）')
+            .skip(1)
+            .takeWhile((line) => line.startsWith('  '));
 
-      expect(storyStateFields, [
-        '  path: story_state',
-        '  - content：累积叙事状态 Markdown；在正文中记录覆盖到的章节或季、集、场次',
-      ]);
+        expect(storyStateFields, [
+          '  path: story_state',
+          '  - content：当前故事状态 Markdown，标题注明覆盖到的章（小说）或季、集（剧本）',
+        ], reason: kind);
+      }
     });
 
     test('pathSchema prompt explains the readonly marker', () {
