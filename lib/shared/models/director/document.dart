@@ -9,6 +9,7 @@ import 'pose.dart';
 import 'properties.dart';
 import 'path.dart';
 import 'entities.dart';
+import 'local_prop.dart';
 import 'layout.dart';
 import '../production/settings.dart';
 import 'dart:math' as math;
@@ -572,11 +573,20 @@ void validateDocument(Json d) {
         invalid('$p.catalog_id', 'invalid_or_duplicate_actor');
       }
     }
-    choice(
-      o['geometry_key'],
-      '$p.geometry_key',
-      actor ? actorGeometries : propGeometries,
-    );
+    if (!actor && LocalProp.matches(o['geometry_key'])) {
+      if (!LocalProp.validSize(o['local_size_m'])) {
+        invalid('$p.local_size_m', 'out_of_range');
+      }
+    } else {
+      if (o.containsKey('local_size_m')) {
+        invalid('$p.local_size_m', 'unknown_field');
+      }
+      choice(
+        o['geometry_key'],
+        '$p.geometry_key',
+        actor ? actorGeometries : propGeometries,
+      );
+    }
     if (actor) {
       o['pose'] = ActorPose.fromJson(o['pose'], '$p.pose').toJson();
     } else {

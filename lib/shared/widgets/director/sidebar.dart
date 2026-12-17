@@ -71,27 +71,35 @@ class DirectorSidebar extends HookWidget {
     final tab = categories.any((category) => category.$1 == session.panel)
         ? session.panel
         : 'objects';
-    Widget panel(String category) => SingleChildScrollView(
-      padding: const EdgeInsets.all(RevericSpacing.lg),
-      child: switch (category) {
-        'world' => DirectorWorldPanel(
+    Widget panel(String category) {
+      if (category == 'props') {
+        return DirectorPropsPanel(
           session: session,
           inSheet: presentPanel != null,
-          explore: views.explore,
-        ),
-        'actors' => DirectorActorsPanel(
-          session: session,
-          catalog: actorCatalog,
-        ),
-        'props' => DirectorPropsPanel(session: session),
-        'cameras' => DirectorCamerasPanel(
-          session: session,
-          onAlignToView: views.addCamera,
-        ),
-        'moves' => DirectorMovesPanel(session: session),
-        _ => DirectorObjectsPanel(session: session),
-      },
-    );
+        );
+      }
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(RevericSpacing.lg),
+        child: switch (category) {
+          'world' => DirectorWorldPanel(
+            session: session,
+            inSheet: presentPanel != null,
+            explore: views.explore,
+          ),
+          'actors' => DirectorActorsPanel(
+            session: session,
+            catalog: actorCatalog,
+          ),
+          'cameras' => DirectorCamerasPanel(
+            session: session,
+            onAlignToView: views.addCamera,
+          ),
+          'moves' => DirectorMovesPanel(session: session),
+          _ => DirectorObjectsPanel(session: session),
+        },
+      );
+    }
+
     void open(String category) {
       session.setPanel(category);
       presentPanel?.call(

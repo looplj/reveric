@@ -80,13 +80,19 @@ class StageNavigation {
         );
       }
     }
-    final props = {for (final p in propPresets) p.geometry: p};
     for (final object in objects) {
       if (object['kind'] != 'prop' || object['visible'] != true) {
         continue;
       }
-      final prop = props[object['geometry_key']]!;
-      final low = prop.minimum, high = prop.maximum;
+      final List<double> low, high;
+      if (object['local_size_m'] case final List size) {
+        low = [-size[0] / 2, 0, -size[2] / 2];
+        high = [size[0] / 2, (size[1] as num).toDouble(), size[2] / 2];
+      } else {
+        final prop = propByGeometry(object['geometry_key'])!;
+        low = prop.minimum;
+        high = prop.maximum;
+      }
       final points = [
         for (final x in [low[0], high[0]])
           for (final y in [low[1], high[1]])

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:reveric/shared/app_config.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
@@ -1553,12 +1554,239 @@ void main() {
     },
   );
 
+  test('Run searches, stages and adjusts GLBs alongside world items', () async {
+    final props = await director('presets', {
+      'catalog': 'assets',
+      'group': 'heritage',
+      'query': '客栈',
+      'limit': 1,
+    });
+    ok(props);
+    final inn = jsonDecode(jsonEncode(props))['assets'].single;
+    final scenery = await director('presets', {
+      'catalog': 'assets',
+      'group': 'world',
+      'query': '道路',
+    });
+    ok(scenery);
+    final road = scenery['assets'].single;
+    final created = await director('create', {'title': 'Street'});
+    ok(created);
+    final staged = await director('apply', {
+      'staging_id': created['id'],
+      'edits': [
+        {
+          'op': 'create',
+          'collection': 'objects',
+          'data': {
+            'kind': 'prop',
+            'name': inn['name'],
+            'geometry_key': inn['geometry_key'],
+            'position': [0, 0, 0],
+            'rotation': [0, 0, 0, 1],
+            'scale': [1, 1, 1],
+            'color': '#FFFFFF',
+            'pose': 'none',
+            'visible': true,
+          },
+        },
+      ],
+      'commands': [
+        {
+          'op': 'add_world_item',
+          'data': {
+            'kind': road['kind'],
+            'points': [
+              [-15, 12],
+              [15, 12],
+            ],
+          },
+        },
+      ],
+    });
+    ok(staged);
+    final instance = staged['results'].single['id'];
+    final updated = await applyEdit(created['id'], 'objects', 'write', {
+      'id': instance,
+      'data': {
+        'position': [2, 0, 0],
+        'scale': [.9, 1, 1],
+      },
+    });
+    ok(updated);
+    final doc = updated['document'];
+    expect(doc['objects'].single['geometry_key'], inn['id']);
+    expect(doc['objects'].single['position'], [2, 0, 0]);
+    expect(doc['objects'].single['scale'], [.9, 1, 1]);
+    expect(doc['world']['items'].single['kind'], 'road');
+  });
+
+  Future<Directory> localLibrary() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => previewDirectory.path,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await RevericPaths.initialize();
+    return Directory(p.join(previewDirectory.path, 'director_props')).create();
+  }
+
+  test(
+    'Run queries imported models by name and returns reusable dimensions without paths',
+    () async {
+      final dir = await localLibrary();
+      final digest = 'b' * 64;
+      await File(p.join(dir.path, '$digest.json')).writeAsString(
+        jsonEncode({
+          'name': '定制道具',
+          'size': [1, 2, .5],
+        }),
+      );
+      final result = await director('presets', {
+        'catalog': 'assets',
+        'query': '定制道具',
+      });
+      ok(result);
+      expect(jsonEncode(result), isNot(contains(previewDirectory.path)));
+      final id = result['assets'].single['id'];
+      expect(id, 'prop.local.$digest.v1');
+      final detail = await director('presets', {
+        'catalog': 'assets',
+        'ids': [id],
+      });
+      ok(detail);
+      final item = detail['assets'].single;
+      expect(item['group'], 'local');
+      expect(item['geometry_key'], id);
+      expect(item['local_size_m'], [1, 2, .5]);
+    },
+  );
+
+  test(
+    'Run validates changed local references before saving and permits repairs',
+    () async {
+      final dir = await localLibrary();
+      final bytes = await File(
+        'assets/director/models/props/cube.glb',
+      ).readAsBytes();
+      final digest = sha256.convert(bytes).toString();
+      final file = File(p.join(dir.path, '$digest.glb'));
+      final metadata = File(p.join(dir.path, '$digest.json'));
+      final model = <String, dynamic>{
+        'kind': 'prop',
+        'name': 'Local cube',
+        'geometry_key': 'prop.local.$digest.v1',
+        'local_size_m': [1, 1, 1],
+        'position': [0, 0, 0],
+        'rotation': [0, 0, 0, 1],
+        'scale': [1, 1, 1],
+        'color': '#FFFFFF',
+        'pose': 'none',
+        'visible': true,
+      };
+      final doc = DirectorDocument.blank('Imported').toJson();
+      doc['objects'] = [
+        {...model, 'id': '40000000-0000-4000-8000-000000000001'},
+      ];
+      void rejected(Json result, {bool sizeMismatch = false}) {
+        expect(result['error_code'], 'invalid_argument', reason: '$result');
+        expect(
+          result['error'],
+          contains(
+            sizeMismatch
+                ? 'local_prop_size_mismatch'
+                : 'local_prop_unavailable',
+          ),
+        );
+        expect(jsonEncode(result), isNot(contains(dir.path)));
+      }
+
+      rejected(await director('create', {'document': doc}));
+      await metadata.writeAsString(
+        jsonEncode({
+          'name': 'Cube',
+          'size': [1, 1, 1],
+        }),
+      );
+      rejected(await director('create', {'document': doc}));
+      expect((await director('list', {}))['entries'], isEmpty);
+      await file.writeAsBytes(bytes);
+      final saved = await director('create', {'document': doc});
+      ok(saved);
+      final id = saved['id'] as String;
+      final instance = saved['document']['objects'].single['id'];
+      final tampered = cloneJson(saved['document']);
+      tampered['objects'].single['local_size_m'] = [1, 2, 1];
+      rejected(
+        await director('write', {'staging_id': id, 'document': tampered}),
+        sizeMismatch: true,
+      );
+      rejected(
+        await applyEdit(id, 'objects', 'write', {
+          'id': instance,
+          'data': {'geometry_key': 'prop.local.${'a' * 64}.v1'},
+        }),
+      );
+      rejected(
+        await director('apply', {
+          'staging_id': id,
+          'edits': [
+            for (final size in [
+              [1, 1, 1],
+              [1, 2, 1],
+            ])
+              {
+                'op': 'create',
+                'collection': 'objects',
+                'data': {...model, 'local_size_m': size},
+              },
+          ],
+        }),
+        sizeMismatch: true,
+      );
+      final unchanged = await director('read', {'staging_id': id});
+      expect(unchanged['version'], saved['version']);
+      expect(unchanged['document'], saved['document']);
+      expect(
+        await (db.select(
+          db.revisions,
+        )..where((t) => t.entityId.equals(id))).get(),
+        isEmpty,
+      );
+
+      // 旧文档中的模型文件失效后，允许调整无关内容与移除，禁止复制坏引用。
+      await file.writeAsString('changed');
+      rejected(await applyEdit(id, 'objects', 'create', {'data': model}));
+      rejected(await director('duplicate', {'staging_id': id}));
+      final renamed = await director('apply', {
+        'staging_id': id,
+        'commands': [
+          {'op': 'set_title', 'title': 'Repair'},
+        ],
+      });
+      ok(renamed);
+      expect(renamed['document']['title'], 'Repair');
+      final repaired = await applyEdit(id, 'objects', 'remove', {
+        'id': instance,
+      });
+      ok(repaired);
+      expect(repaired['document']['objects'], isEmpty);
+    },
+  );
+
   test(
     'preset options reject invalid filters and partial ID matches',
     () async {
       for (final options in <Json>[
         {'catalog': 'unknown'},
         {'catalog': null},
+        {'catalog': 'poses', 'query': 'sit'},
+        {'catalog': 'assets', 'group': 'world', 'offset': -2},
+        {'catalog': 'assets', 'group': 'world', 'limit': 51},
         {
           'ids': ['sit'],
         },

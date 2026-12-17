@@ -4,6 +4,8 @@
 //   lib/shared/services/director/prop_models.dart
 //   lib/shared/widgets/director/panels/props.dart
 
+part 'stock.dart';
+
 class PropPreset {
   const PropPreset(
     this.name,
@@ -13,8 +15,19 @@ class PropPreset {
     this.origin = 'bottom_center',
     this.direction = '+Y up; +Z front',
     this.supportHeights = const [],
+    this.lodTriangles = 0,
   });
   final String name, group, origin, direction;
+  final int lodTriangles;
+  int get triangles => _propTitles[name]!.$4;
+  String get zh => _propTitles[name]!.$1;
+  String get en => _propTitles[name]!.$2;
+  String get keywords => _propTitles[name]!.$3;
+  String get searchText => '$geometry $group $zh $en $keywords'.toLowerCase();
+  bool get hasOriginalColors => _stockGroups.contains(group);
+  String? get thumbnail => !_stockGroups.contains(group) ? null : '$asset.png';
+  String? get alternateThumbnail =>
+      !_stockGroups.contains(group) ? null : '$asset.back.png';
   final List<double> size, minimum, supportHeights;
   String get geometry => 'prop.$name.v1';
   String get asset => 'assets/director/models/props/$name.glb';
@@ -24,7 +37,14 @@ class PropPreset {
   ];
 }
 
-const propGroups = ['basic', 'furniture', 'architecture', 'story', 'weapons'];
+const propGroups = [
+  'basic',
+  'furniture',
+  'architecture',
+  'story',
+  'weapons',
+  ..._stockGroups,
+];
 const propPresets = [
   PropPreset('cube', 'basic', [1.0, 1.0, 1.0], [-0.5, 0.0, -0.5]),
   PropPreset('cylinder', 'basic', [1.0, 1.0, 1.0], [-0.5, 0.0, -0.5]),
@@ -382,7 +402,12 @@ const propPresets = [
     origin: 'grip_center',
     direction: '+Z muzzle',
   ),
+  ..._stockProps,
 ];
+
+final _byGeometry = {for (final prop in propPresets) prop.geometry: prop};
+PropPreset? propByGeometry(String key) => _byGeometry[key];
+
 final propModelAssets = Map<String, String>.unmodifiable({
   for (final preset in propPresets) preset.geometry: preset.asset,
 });

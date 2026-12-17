@@ -20,6 +20,7 @@ import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/director/presets.dart';
+import 'package:reveric/shared/models/director/schema.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/arguments.dart';
 import 'package:reveric/shared/services/production/contact_sheet.dart';
 import 'package:reveric/shared/services/bundled_control_skills.dart';
@@ -152,7 +153,6 @@ void main() {
       final catalogs = {
         '人物模型': actorGeometries,
         '姿势': poseIds,
-        '道具': propPresets.map((p) => p.geometry).toList(),
         '机位': cameraPresets,
         '运镜': moveKinds,
       };
@@ -164,6 +164,18 @@ void main() {
           reason: entry.key,
         );
       }
+      final assets = section('道具');
+      final example = jsonDecode(
+        assets.split('```json').last.split('```').first,
+      );
+      expect(example['command'], 'stagings');
+      expect(example['subcommand'], 'presets');
+      final result = directorPresets(options: example['options']);
+      final inn = result['assets'].single;
+      expect(inn['geometry_key'], 'prop.heritage_inn.v1');
+      expect(inn['group'], 'heritage');
+      expect(assets, contains('local_size_m'));
+      expect(assets, contains('add_world_item'));
       final moveRows = section(
         '运镜',
       ).split('\n').where((l) => l.startsWith('|')).toList();

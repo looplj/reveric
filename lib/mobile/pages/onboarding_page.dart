@@ -111,15 +111,15 @@ class MobileOnboardingPage extends HookConsumerWidget {
       }
     }
 
-    return Scaffold(
-      backgroundColor: colors.canvas,
-      body: SafeArea(
-        child: Padding(
+    final body = SafeArea(
+      child: Align(
+        // 空间充足时保留上下 1:2 的留白，键盘弹出后允许整页滚动。
+        alignment: const Alignment(0, -1 / 3),
+        child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.x4l),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Spacer(),
               Text.rich(
                 TextSpan(
                   children: [
@@ -276,12 +276,12 @@ class MobileOnboardingPage extends HookConsumerWidget {
                         ),
                 ),
               ),
-              const Spacer(flex: 2),
             ],
           ),
         ),
       ),
     );
+    return Scaffold(backgroundColor: colors.canvas, body: body);
   }
 }
 

@@ -4,9 +4,7 @@
 //   lib/shared/services/director/scene_builder.dart
 //   lib/shared/widgets/director/paths/viewport.dart
 //   lib/shared/widgets/director/frame_content.dart
-//   lib/shared/localization/locale_keys.dart
-//   assets/translations/en/director.json
-//   assets/translations/zh-CN/director.json
+//   lib/shared/widgets/director/prop_content.dart
 // 遵循的 Rules: .agents/rules/hooks.md
 import 'dart:math' as math;
 
@@ -20,15 +18,13 @@ import 'package:vector_math/vector_math.dart' as v;
 
 import 'package:reveric/shared/services/director/camera.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
-import 'package:reveric/shared/models/director/presets.dart';
 import 'package:reveric/shared/services/director/scene_builder.dart';
 import 'package:reveric/shared/services/director/session.dart';
 import 'package:reveric/shared/widgets/director/gizmo.dart';
 import 'package:reveric/shared/widgets/director/pointer_gesture.dart';
 import 'grid.dart';
 import 'frame_content.dart';
-import 'strings.dart';
-import '../../services/director/prop_models.dart';
+import 'prop_content.dart';
 import 'overlay.dart';
 import 'paths/viewport.dart';
 
@@ -78,7 +74,7 @@ class ViewState extends ChangeNotifier {
   }
 }
 
-class DirectorViewport extends HookWidget {
+class DirectorViewport extends StatelessWidget {
   const DirectorViewport({
     super.key,
     required this.session,
@@ -89,33 +85,19 @@ class DirectorViewport extends HookWidget {
   final ViewState view;
   final bool preview;
   @override
-  Widget build(BuildContext context) {
-    useListenable(session.history);
-    final paths = session.history.document.objects
-        .where((o) => propModelAssets.containsKey(o['geometry_key']))
-        .map((o) => o['geometry_key'])
-        .join('|');
-    final future = useMemoized(
-      () => paths.isEmpty ? null : PropModels.load(session.history.document),
-      [paths],
-    );
-    final loaded = useFuture(future);
-    if (future != null && loaded.connectionState != ConnectionState.done) {
-      return Center(child: Text(tr(context, 'loading')));
-    }
-    if (loaded.hasError) {
-      return Center(child: Text(tr(context, 'operation_failed')));
-    }
-    return DirectorFrameContent(
+  Widget build(BuildContext context) => DirectorPropContent(
+    session: session,
+    preview: preview,
+    builder: (props) => DirectorFrameContent(
       session: session,
       builder: (context) => _LoadedDirectorViewport(
-        props: loaded.data ?? const {},
+        props: props,
         session: session,
         view: view,
         preview: preview,
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _LoadedDirectorViewport extends HookWidget {

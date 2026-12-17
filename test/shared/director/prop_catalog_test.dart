@@ -10,11 +10,27 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/local_prop.dart';
 import 'package:reveric/shared/models/director/presets.dart';
 import 'package:reveric/shared/models/director/schema.dart';
 import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/prop_models.dart';
+
+int _triangleCount(Json gltf) {
+  var total = 0;
+  for (final mesh in gltf['meshes']) {
+    for (final primitive in mesh['primitives']) {
+      expect(primitive['mode'] ?? 4, 4);
+      final index = primitive['indices'] ?? primitive['attributes']['POSITION'];
+      final count = gltf['accessors'][index]['count'] as int;
+      expect(count % 3, 0);
+      total += count ~/ 3;
+    }
+  }
+  return total;
+}
 
 void main() {
   test('preset catalogs contain only IDs and details retain source values', () {
@@ -107,6 +123,97 @@ void main() {
     }
   });
 
+  test('unified assets paginate GLBs, world kinds and local imports', () {
+    final imported = LocalProp(
+      geometry: 'prop.local.${'a' * 64}.v1',
+      name: '定制茶壶',
+      size: [.2, .25, .19],
+    );
+    Json search(Json fields) => directorPresets(
+      options: {'catalog': 'assets', ...fields},
+      localProps: [imported],
+    );
+    final expected = [...propGeometries, ...worldKinds, imported.geometry];
+    final page = search({});
+    expect(page['total'], expected.length);
+    expect(page['groups'], [...propGroups, 'world', 'local']);
+    expect(page['assets'], hasLength(20));
+    final all = <String>[];
+    int? offset = 0;
+    while (offset != null) {
+      final result = search({'offset': offset, 'limit': 41});
+      all.addAll(
+        (result['assets'] as List).map((item) => item['id'] as String),
+      );
+      final next = result['next_offset'] as int?;
+      if (next != null) {
+        expect(next, offset + 41);
+      }
+      offset = next;
+    }
+    expect(all, expected);
+    expect(search({'offset': expected.length})['assets'], isEmpty);
+    final local = search({'group': 'local', 'query': '茶壶'});
+    expect(local['assets'].single['local_size_m'], imported.size);
+    expect(local['assets'].single['geometry_key'], imported.geometry);
+    final world = search({'group': 'world', 'query': '树 CHERRY'});
+    expect(world['assets'].single['kind'], 'cherry');
+    expect(world['assets'].single['placement'], 'point');
+    expect(search({'group': 'world', 'query': '茶壶'})['assets'], isEmpty);
+    final hits = search({'group': 'heritage', 'query': '旅店 inn'});
+    final hit = hits['assets'].single;
+    expect(hit['name'], '古镇客栈');
+    final details = search({
+      'ids': [imported.geometry, 'road', hit['id'], 'prop.table.v1'],
+    });
+    final assets = jsonDecode(jsonEncode(details))['assets'];
+    expect(assets[0]['local_size_m'], imported.size);
+    expect(assets[1]['placement'], 'path');
+    expect(assets[1]['default_width_m'], worldWidths['road']);
+    final model = propPresets.singleWhere((p) => p.geometry == hit['id']);
+    expect(assets[2]['dimensions_m'], model.size);
+    expect(assets[2]['triangles'], model.triangles);
+    expect(assets[3]['support_heights_m'], [.75]);
+    final fields = directorSchema()['object']['properties'];
+    expect(
+      fields['geometry_key']['local_prop_pattern'],
+      LocalProp.geometryPattern,
+    );
+    expect(fields['local_size_m']['length'], 3);
+  });
+
+  test(
+    'asset search rejects unknown IDs, invalid filters and ambiguous paging',
+    () {
+      for (final fields in <Json>[
+        {'query': ''},
+        {'query': 1},
+        {'group': 'unknown'},
+        {'offset': -1},
+        {'limit': 51},
+        {'limit': 0},
+        {'limit': 1.5},
+        {
+          'ids': ['road', 'missing'],
+        },
+        {
+          'ids': ['tree'],
+          'group': 'world',
+        },
+        {'ids': []},
+        {
+          'ids': [1],
+        },
+      ]) {
+        expect(
+          () => directorPresets(options: {'catalog': 'assets', ...fields}),
+          throwsA(isA<DocumentError>()),
+          reason: '$fields',
+        );
+      }
+    },
+  );
+
   test('all packaged props match their measured dimensions and origins', () {
     final paths = Directory(
       'assets/director/models/props',
@@ -140,6 +247,33 @@ void main() {
       final data = ByteData.sublistView(bytes);
       final jsonLength = data.getUint32(12, Endian.little);
       final gltf = jsonDecode(utf8.decode(bytes.sublist(20, 20 + jsonLength)));
+      expect(_triangleCount(gltf), prop.triangles, reason: prop.name);
+      expect(prop.triangles, greaterThan(0), reason: prop.name);
+      final lod = File('${prop.asset}.lod');
+      expect(lod.existsSync(), prop.lodTriangles > 0, reason: prop.name);
+      if (prop.lodTriangles > 0) {
+        final reduced = lod.readAsBytesSync();
+        validatePropGlb(reduced);
+        final length = ByteData.sublistView(
+          reduced,
+        ).getUint32(12, Endian.little);
+        final scene = jsonDecode(utf8.decode(reduced.sublist(20, 20 + length)));
+        expect(_triangleCount(scene), prop.lodTriangles, reason: prop.name);
+        expect(prop.lodTriangles, lessThan(prop.triangles), reason: prop.name);
+      }
+      expect(prop.zh, isNotEmpty, reason: prop.name);
+      expect(prop.en, isNotEmpty, reason: prop.name);
+      if (prop.thumbnail != null) {
+        expect(prop.alternateThumbnail, isNotNull, reason: prop.name);
+        for (final path in [prop.thumbnail!, prop.alternateThumbnail!]) {
+          final image = img.PngDecoder().startDecode(
+            File(path).readAsBytesSync(),
+          );
+          expect(image, isNotNull, reason: path);
+          expect(image!.width, greaterThan(0));
+          expect(image.height, greaterThan(0));
+        }
+      }
       final binary = 20 + jsonLength + 8;
       final min = List.filled(3, double.infinity);
       final max = List.filled(3, double.negativeInfinity);

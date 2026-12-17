@@ -70,7 +70,7 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
     final allowed = switch (action) {
       'list' || 'schema' => <String>{},
-      'presets' => {'catalog', 'ids'},
+      'presets' => {'catalog', 'ids', 'query', 'group', 'limit', 'offset'},
       'sample' => {'staging_id', 'frames'},
       'frames' => {'staging_id', 'frames', 'camera_mode', 'camera_id'},
       'create' => {'title', 'document'},
@@ -146,7 +146,20 @@ extension _StagingsCommands on _AiToolManagerBase {
         };
       }
       if (action == 'presets') {
-        return {'ok': true, ...director.directorPresets(options: options)};
+        final ids = options['ids'];
+        final needsLibrary =
+            options['catalog'] == 'assets' &&
+            (options['group'] == null || options['group'] == 'local') &&
+            (ids == null || (ids is List && ids.any(LocalProp.matches)));
+        return {
+          'ok': true,
+          ...director.directorPresets(
+            options: options,
+            localProps: needsLibrary
+                ? await DirectorPropLibrary.list()
+                : const [],
+          ),
+        };
       }
       if (action == 'list') {
         final rows = await (db.select(

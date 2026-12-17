@@ -1,0 +1,94 @@
+// 职责: 用真实 GPU 验证静态 GLB 的父子变换、底面居中、导入去重与重开。
+// 关联文件:
+//   lib/shared/services/director/prop_glb.dart
+//   lib/shared/services/director/prop_library.dart
+//   lib/shared/services/director/scene_builder.dart
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_scene/scene.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/services/director/commands.dart';
+import 'package:reveric/shared/services/director/prop_library.dart';
+import 'package:reveric/shared/services/director/scene_builder.dart';
+
+Future<XFile> _transformedCube() async {
+  final original = await rootBundle.load(
+    'assets/director/models/props/cube.glb',
+  );
+  final jsonEnd = 20 + original.getUint32(12, Endian.little);
+  final json = jsonDecode(
+    utf8.decode(Uint8List.sublistView(original, 20, jsonEnd)),
+  );
+  json['nodes'] = [
+    {
+      'translation': [13, -15, 21],
+      'children': [1],
+    },
+    {
+      'mesh': 0,
+      'scale': [2, 3, 4],
+    },
+  ];
+  final text = utf8.encode(jsonEncode(json));
+  final end = 20 + (text.length + 3) ~/ 4 * 4;
+  final bytes = Uint8List(end + original.lengthInBytes - jsonEnd);
+  bytes.setRange(0, 20, Uint8List.sublistView(original, 0, 20));
+  bytes.fillRange(20, end, 32);
+  bytes.setRange(20, 20 + text.length, text);
+  bytes.setRange(end, bytes.length, Uint8List.sublistView(original, jsonEnd));
+  ByteData.sublistView(bytes)
+    ..setUint32(8, bytes.length, Endian.little)
+    ..setUint32(12, end - 20, Endian.little);
+  return XFile.fromData(bytes, path: '立方体.GLB');
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Imported GLB uses its transformed bounds after re-opening', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await Scene.initializeStaticResources();
+      final temp = await Directory.systemTemp.createTemp('director_glb_');
+      final history = CommandHistory(DirectorDocument.blank('GLB'));
+      try {
+        for (var i = 0; i < 2; i++) {
+          final item = await PropImportOrchestrator().run(
+            pick: _transformedCube,
+            support: temp,
+          );
+          expect(item!.size, [2, 3, 4]);
+          expect(item.name, '立方体');
+        }
+        final item = (await DirectorPropLibrary.list(support: temp)).single;
+        history.addLocalProp(item);
+        final document = DirectorDocument.parse(history.document.encode());
+        final loaded = await DirectorPropLibrary.load(
+          item.geometry,
+          support: temp,
+        );
+        final scene = SceneBuilder(
+          document,
+          props: {item.geometry: loaded.model},
+        );
+        try {
+          scene.apply(document, 0, document.defaultCameraId);
+          final bounds = scene.roots.values.single.combinedLocalBounds!;
+          expect(bounds.min.storage, [-1, 0, -2]);
+          expect(bounds.max.storage, [1, 3, 2]);
+        } finally {
+          scene.dispose();
+        }
+      } finally {
+        history.dispose();
+        await temp.delete(recursive: true);
+      }
+    });
+  }, timeout: const Timeout(Duration(seconds: 90)));
+}

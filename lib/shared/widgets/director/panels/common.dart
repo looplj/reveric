@@ -80,26 +80,26 @@ class PanelTitle extends StatelessWidget {
     final typo = RevericTheme.typographyOf(context);
     return Padding(
       padding: EdgeInsets.only(top: top, bottom: RevericSpacing.sm),
-      child: Row(
+      child: Wrap(
+        spacing: RevericSpacing.sm,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
             text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: typo.uiTiny.copyWith(
               color: colors.textMuted,
               fontWeight: FontWeight.w700,
             ),
           ),
-          if (note != null) ...[
-            const SizedBox(width: RevericSpacing.sm),
-            Expanded(
-              child: Text(
-                note!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: typo.uiTiny.copyWith(color: colors.textSubtle),
-              ),
+          if (note != null)
+            Text(
+              note!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: typo.uiTiny.copyWith(color: colors.textSubtle),
             ),
-          ],
         ],
       ),
     );
@@ -333,9 +333,11 @@ class PresetCard extends StatelessWidget {
     this.tag,
     this.description,
     this.tooltip,
+    this.preview,
   });
   final String title;
   final String? icon, tag, description, tooltip;
+  final Widget? preview;
   final bool selected;
   final VoidCallback? onTap;
   @override
@@ -372,6 +374,10 @@ class PresetCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (preview != null) ...[
+                  Expanded(child: Center(child: preview)),
+                  const SizedBox(height: RevericSpacing.xxs),
+                ],
                 Row(
                   children: [
                     if (icon != null) ...[
@@ -385,7 +391,10 @@ class PresetCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         title,
-                        maxLines: 1,
+                        textAlign: preview == null
+                            ? TextAlign.start
+                            : TextAlign.center,
+                        maxLines: preview == null ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style:
                             (description == null

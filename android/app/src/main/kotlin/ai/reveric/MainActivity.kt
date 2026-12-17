@@ -52,6 +52,10 @@ class MainActivity : FlutterActivity() {
                 }
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ai.reveric.director/storage").setMethodCallHandler { call, result ->
+            if (call.method == "pickGlb") {
+                pickGlb(call, result)
+                return@setMethodCallHandler
+            }
             if (call.method != "availableBytes") { result.notImplemented(); return@setMethodCallHandler }
             try {
                 val path = call.argument<String>("path") ?: throw IllegalArgumentException("path")
@@ -139,11 +143,92 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         when (requestCode) {
+            GLB_IMPORT_REQUEST_CODE -> handleGlbResult(resultCode, data)
             BACKUP_IMPORT_REQUEST_CODE -> handleBackupImportResult(resultCode, data)
             DIRECTORY_IMPORT_REQUEST_CODE -> handleDirectoryImportResult(resultCode, data)
             DIRECTORY_EXPORT_REQUEST_CODE -> handleDirectoryExportResult(resultCode, data)
             else -> super.onActivityResult(requestCode, resultCode, data)
         }
+    }
+
+    private data class GlbRequest(val result: MethodChannel.Result, val token: String, val limit: Long)
+    private var pendingGlb: GlbRequest? = null
+
+    private fun pickGlb(call: MethodCall, result: MethodChannel.Result) {
+        if (pendingGlb != null) {
+            result.error("glb_busy", "A GLB import is in progress.", null)
+            return
+        }
+        val token = call.argument<String>("token")
+        val limit = call.argument<Number>("maxBytes")?.toLong()
+        if (token == null || !Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}").matches(token) ||
+            limit == null || limit !in 1L..(32L * 1024 * 1024)
+        ) {
+            result.error("glb_invalid_request", "Invalid GLB import request.", null)
+            return
+        }
+        pendingGlb = GlbRequest(result, token, limit)
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("model/gltf-binary", "application/octet-stream"))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, GLB_IMPORT_REQUEST_CODE)
+        } catch (error: Exception) {
+            pendingGlb = null
+            result.error("glb_picker_failed", "Could not open the document picker.", error.javaClass.simpleName)
+        }
+    }
+
+    private fun handleGlbResult(resultCode: Int, data: Intent?) {
+        val request = pendingGlb ?: return
+        if (resultCode != RESULT_OK) {
+            pendingGlb = null
+            request.result.success(null)
+            return
+        }
+        val uri = data?.data
+        if (uri == null || uri.scheme != "content") {
+            pendingGlb = null
+            request.result.error("glb_provider_failed", "Missing document URI.", null)
+            return
+        }
+        Thread {
+            val main = Handler(Looper.getMainLooper())
+            try {
+                val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                val (name, size) = contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) throw java.io.IOException("Missing GLB metadata")
+                    val display = cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)
+                    val length = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    val size = if (length >= 0 && !cursor.isNull(length)) cursor.getLong(length) else null
+                    sanitizeEntryName(cursor.getString(display)) to size
+                } ?: throw java.io.IOException("Unavailable GLB metadata")
+                val target = File(cacheDir, "reveric_glb_${request.token}.tmp")
+                val selected = copyDirectorGlb(name, size, target, request.limit, { activityDestroyed }) {
+                    contentResolver.openInputStream(uri)
+                }
+                main.post {
+                    if (pendingGlb === request) {
+                        pendingGlb = null
+                        request.result.success(selected)
+                    } else if (target.exists() && !target.delete()) {
+                        android.util.Log.w("RevericDirector", "GLB cache cleanup failed")
+                    }
+                }
+            } catch (error: Exception) {
+                val code = (error as? GlbSelectionError)?.code ?: "glb_provider_failed"
+                android.util.Log.w("RevericDirector",
+                    "GLB copy failed code=$code type=${error.javaClass.simpleName} cleanupErrors=${error.suppressed.size}")
+                main.post {
+                    if (pendingGlb === request) {
+                        pendingGlb = null
+                        request.result.error(code, "Could not read selected GLB.", error.javaClass.simpleName)
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun handleBackupImportResult(resultCode: Int, data: Intent?) {
@@ -228,6 +313,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        pendingGlb?.result?.error("glb_closed", "GLB import activity closed.", null)
+        pendingGlb = null
         pendingBackupResult?.error("backup_import_closed", "Backup import activity closed.", null)
         pendingBackupResult = null
         pendingDirectoryImportResult?.error("directory_import_failed", "Directory picker closed.", null)
@@ -745,6 +832,7 @@ class MainActivity : FlutterActivity() {
         private const val DIRECTORY_IMPORT_REQUEST_CODE = 224
         private const val DIRECTORY_EXPORT_REQUEST_CODE = 225
         private const val BACKUP_IMPORT_REQUEST_CODE = 226
+        private const val GLB_IMPORT_REQUEST_CODE = 227
         private const val MAX_IMPORT_FILES = 4096
         private const val MAX_IMPORT_BYTES = 64L * 1024L * 1024L
         private val DEFAULT_IMPORT_EXTENSIONS = setOf("txt", "md", "csv")

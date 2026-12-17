@@ -7,6 +7,7 @@
 //   lib/shared/models/director/path.dart
 import 'document.dart';
 import 'entities.dart';
+import 'local_prop.dart';
 import 'path.dart';
 import 'pose.dart';
 import 'presets.dart';
@@ -196,7 +197,18 @@ Json directorSchema() {
     'id': _id,
     'kind': _enum(['actor', 'prop']),
     'name': cameraFields['name'],
-    'geometry_key': {'actor': actorGeometries, 'prop': propGeometries},
+    'geometry_key': {
+      'actor': actorGeometries,
+      'prop': propGeometries,
+      'local_prop_pattern': LocalProp.geometryPattern,
+    },
+    'local_size_m': {
+      'type': 'array',
+      'length': 3,
+      'items': _number(0, 1000, 'meters'),
+      'rule':
+          'Required only for local props. At least two axes must be positive.',
+    },
     for (final key in ['position', 'rotation', 'scale', 'color', 'visible'])
       key: propertyValues[key],
     'pose': {
@@ -475,14 +487,25 @@ Json directorSchema() {
   };
 }
 
-Json directorPresets({Json options = const {}}) {
+Json directorPresets({
+  Json options = const {},
+  List<LocalProp> localProps = const [],
+}) {
+  if (options['catalog'] == 'assets') {
+    return _assetCatalog(options, localProps);
+  }
+  for (final key in _assetFilters) {
+    if (options.containsKey(key)) {
+      invalid(key, 'requires_assets_catalog');
+    }
+  }
   const catalogs = ['props', 'poses', 'cameras', 'moves'];
   final catalog = options['catalog'];
   if (options.containsKey('catalog')) {
     choice(catalog, 'catalog', catalogs);
   }
   final available = <String, List<String>>{
-    'props': [for (final prop in propPresets) prop.geometry],
+    'props': propGeometries,
     'poses': poseIds,
     'cameras': cameraPresets,
     'moves': moveKinds,
@@ -505,19 +528,7 @@ Json directorPresets({Json options = const {}}) {
   Json detail(String category, String id) {
     switch (category) {
       case 'props':
-        final prop = propPresets.firstWhere((p) => p.geometry == id);
-        return {
-          'id': id,
-          'group': prop.group,
-          'dimensions_m': prop.size,
-          'bbox_min_m': prop.minimum,
-          'bbox_max_m': prop.maximum,
-          'origin': prop.origin,
-          'direction': prop.direction,
-          'default_scale': [1, 1, 1],
-          'default_position': prop.defaultPosition,
-          'support_heights_m': prop.supportHeights,
-        };
+        return _propDetail(propByGeometry(id)!);
       case 'poses':
         return {
           'id': id,
@@ -547,5 +558,139 @@ Json directorPresets({Json options = const {}}) {
         for (final id in ids ?? available[category]!)
           if (ids == null) {'id': id} else detail(category, id),
       ],
+  };
+}
+
+Json _propDetail(PropPreset prop) => {
+  'id': prop.geometry,
+  'group': prop.group,
+  'dimensions_m': prop.size,
+  'bbox_min_m': prop.minimum,
+  'bbox_max_m': prop.maximum,
+  'origin': prop.origin,
+  'direction': prop.direction,
+  'default_scale': [1, 1, 1],
+  'default_position': prop.defaultPosition,
+  'support_heights_m': prop.supportHeights,
+};
+
+const _assetFilters = ['query', 'group', 'limit', 'offset'];
+
+Json _assetCatalog(Json options, List<LocalProp> localProps) {
+  final groups = [...propGroups, 'world', 'local'];
+  final group = options['group'];
+  if (options.containsKey('group')) {
+    choice(group, 'group', groups);
+  }
+  if (options.containsKey('query')) {
+    label(options['query'], 'query', 128);
+  }
+  final terms =
+      (options['query'] as String?)?.toLowerCase().split(RegExp(r'\s+')) ??
+      const <String>[];
+  final limit = options.containsKey('limit') ? options['limit'] : 20;
+  final offset = options.containsKey('offset') ? options['offset'] : 0;
+  if (limit is! int || limit < 1 || limit > 50) {
+    invalid('limit', 'expected_integer_1_to_50');
+  }
+  if (offset is! int || offset < 0) {
+    invalid('offset', 'expected_nonnegative_integer');
+  }
+  final local = {for (final item in localProps) item.geometry: item};
+
+  Json entry(String id, {bool details = false}) {
+    if (propByGeometry(id) case final prop?) {
+      return {
+        if (details)
+          ..._propDetail(prop)
+        else ...{
+          'id': id,
+          'group': prop.group,
+        },
+        'geometry_key': id,
+        'name': prop.zh,
+        'en': prop.en,
+        if (details) ...{
+          'triangles': prop.triangles,
+          if (prop.lodTriangles > 0) 'lod_triangles': prop.lodTriangles,
+        },
+      };
+    }
+    if (local[id] case final item?) {
+      return {
+        'id': id,
+        'group': 'local',
+        'geometry_key': id,
+        'name': item.name,
+        'local_size_m': item.size,
+        if (details) ...{
+          'origin': 'bottom_center',
+          'default_scale': [1, 1, 1],
+          'default_position': [0, 0, 0],
+        },
+      };
+    }
+    return {
+      'id': id,
+      'group': 'world',
+      'kind': id,
+      'name': worldTitles[id]!.$1,
+      'en': worldTitles[id]!.$2,
+      'placement': worldPointKinds.contains(id) ? 'point' : 'path',
+      if (details) ...{
+        'default_width_m': ?worldWidths[id],
+        if (id == 'route') 'default_count': worldRouteCount,
+      },
+    };
+  }
+
+  if (options.containsKey('ids')) {
+    if (_assetFilters.any(options.containsKey)) {
+      invalid('ids', 'cannot_combine_with_filters');
+    }
+    final ids = options['ids'];
+    if (ids is! List || ids.isEmpty || ids.length > 50) {
+      invalid('ids', 'expected_1_to_50_ids');
+    }
+    for (final (i, id) in ids.indexed) {
+      if (id is! String ||
+          !(propByGeometry(id) != null ||
+              worldKinds.contains(id) ||
+              local.containsKey(id))) {
+        invalid('ids[$i]', 'unknown_value');
+      }
+    }
+    return {
+      'assets': [for (final id in ids) entry(id, details: true)],
+    };
+  }
+
+  final matches = <Json>[];
+  for (final id in [...propGeometries, ...worldKinds, ...local.keys]) {
+    final item = entry(id);
+    if (group != null && group != item['group']) {
+      continue;
+    }
+    if (terms.isEmpty) {
+      matches.add(item);
+      continue;
+    }
+    final text =
+        propByGeometry(id)?.searchText ??
+        [
+          id,
+          item['group'],
+          item['name'],
+          item['en'],
+        ].whereType<String>().join(' ').toLowerCase();
+    if (terms.every(text.contains)) {
+      matches.add(item);
+    }
+  }
+  return {
+    'groups': groups,
+    'total': matches.length,
+    'assets': matches.skip(offset).take(limit).toList(),
+    if (offset + limit < matches.length) 'next_offset': offset + limit,
   };
 }

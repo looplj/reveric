@@ -9,7 +9,7 @@ enum TrackEasing { linear, smoothstep, hold }
 
 const sceneObjectRequiredFields =
     'id kind name geometry_key position rotation scale color pose visible';
-const sceneObjectOptionalFields = 'catalog_id deleted_at';
+const sceneObjectOptionalFields = 'catalog_id deleted_at local_size_m';
 const sceneCameraOptionalFields = 'deleted_at focus_distance_m aperture_fstop';
 const _cameraCommonFields =
     'id name position orientation_mode focal_length_mm sensor_height_mm near far';

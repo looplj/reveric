@@ -10,7 +10,7 @@
 
 静态动作使用姿势预设。普通路径只移动人物，走路或跑步需要用 `perform_actor` 同时编排步态。自动走位按占地避开布景和起始帧道具，动态群演沿布设的路线往返。检查人物之间的穿插、支撑物接触和地面高度。没有通用物理碰撞、自动握持或 IK 解算。
 
-道具只搭建影响站位、遮挡、运动终点或构图的必要占位，优先使用内置 GLB 的基础几何、家具、建筑环境、剧情道具和武器轮廓。精细外观、表演和特效交给后续生成。需要更精确的动作参考时，说明能力边界和所需外部素材，不把静态姿势或整体位移说成完整动作。
+按站位、遮挡、运动终点和构图选择素材。可组合内置 GLB、用户已导入的模型和程序化布景。精细外观、表演和特效交给后续生成。需要更精确的动作参考时，说明能力边界和所需外部素材，不把静态姿势或整体位移说成完整动作。
 
 验收以镜头中能看懂人物关系、关键姿势、运动方向和切镜意图为准。简化不能导致主体意外出画、支撑物悬空或关键关系不可见；交付时说明实际做了哪些调度、哪些表演细节留给后续生成。
 
@@ -21,7 +21,7 @@
 | subcommand | 必填 options | 可选 options 与行为 |
 |---|---|---|
 | `schema` | 无 | options 使用空对象；返回文档结构、单位、范围、控制规则与 commands 参数 |
-| `presets` | 无 | `catalog`、`ids`，详见下方查询规则 |
+| `presets` | 无 | `catalog`、`ids`；用 `catalog=assets` 搜索时支持 `query`、`group`、`offset`、`limit` |
 | `list` | 无 | options 使用空对象；返回目录，不含 document |
 | `create` | 无 | `title`、完整 `document`；省略 document 创建空白工程 |
 | `duplicate` | `staging_id` | 可选 `title`、`expected_version`；深拷贝整份导演文档并重映射内部引用为新文档 |
@@ -48,7 +48,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 需要编辑完整文档或自定义字段时再查询 `schema`。`schema` 返回当前文档、姿态、属性、路径、机位目标、运镜与切镜的字段、类型、单位、范围和控制规则；`presets` 默认返回道具、姿势、机位和运镜的 ID 目录，各分类都是对象数组，每项只有 `id`。传 `catalog=props|poses|cameras|moves` 只查询该类；再传非空 `ids` 数组获取指定条目的完整详情。`ids` 必须配合 `catalog`，未知分类或 ID 会报错。姿势详情的 `variants` 数组同时返回各人物模型的 `geometry_key` 和完整 `pose`，查询不传模型参数；机位详情仍只有 ID。以这些查询结果为准，不自行拼另一套字段定义。
 
-从当前工作区上下文的 `staging_id` 或制作画布导演节点的 `ref_id` 定位导演台，用 `Run stagings read` 读取 `version` 和完整 `document`。读取、编辑、恢复、采样、预览或删除已有导演台时，包括重试，都必须携带真实 `staging_id`。`schema`、`list` 不接受参数，使用空 `options`；`presets` 只接受 `catalog`、`ids`；`create` 新建独立文档，不传 `staging_id`。新建从空白工程开始，不加载场景模板。
+从当前工作区上下文的 `staging_id` 或制作画布导演节点的 `ref_id` 定位导演台，用 `Run stagings read` 读取 `version` 和完整 `document`。读取、编辑、恢复、采样、预览或删除已有导演台时，包括重试，都必须携带真实 `staging_id`。`schema`、`list` 不接受参数，使用空 `options`；`create` 新建独立文档，不传 `staging_id`。新建从空白工程开始，不加载场景模板。
 
 `read` 可按 `collection` 读取对象、机位、属性轨、路径、运镜或切镜，再按 `id` 读取单项；读取某个属性键时传轨道 `id` 和 `frame`。身份来自实际返回值，不能用人物目录 ID 代替场内人物实例 ID。
 
@@ -195,15 +195,17 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 ### 道具
 
-以下 ID 可直接用作道具的 `geometry_key`。名称用于选型，尺寸和接触关系仍查询详情。
+选型先用 `Run stagings presets` 查询统一素材目录。按中英文名称、ID 或关键词搜索，空格分隔的词需要同时命中。首次查询可省略 `group`，从返回的 `groups` 选择分类。下例查询古建中的客栈。
 
-| 分类 | ID |
-|---|---|
-| 基础形状 | `prop.cube.v1`、`prop.cylinder.v1`、`prop.cone.v1`、`prop.sphere.v1`、`prop.capsule.v1`、`prop.torus.v1`、`prop.tube.v1`、`prop.plane.v1` |
-| 家具与设施 | `prop.table.v1`、`prop.chair.v1`、`prop.bench.v1`、`prop.bed.v1`、`prop.counter.v1`、`prop.sofa.v1`、`prop.coffee_table.v1`、`prop.television.v1`、`prop.floor_lamp.v1`、`prop.suitcase.v1`、`prop.monitor.v1`、`prop.open_shelf.v1`、`prop.filing_cabinet.v1`、`prop.whiteboard.v1`、`prop.booth_seat.v1`、`prop.wardrobe.v1`、`prop.refrigerator.v1`、`prop.dining_table.v1`、`prop.conference_table.v1`、`prop.school_desk.v1` |
-| 建筑环境 | `prop.wall.v1`、`prop.column.v1`、`prop.platform.v1`、`prop.stairs.v1`、`prop.doorframe.v1`、`prop.office_partition.v1`、`prop.folding_screen.v1`、`prop.window_frame_sill.v1`、`prop.door_leaf.v1`、`prop.railing.v1`、`prop.trash_bin.v1`、`prop.road_barrier.v1` |
-| 剧情道具 | `prop.service_trolley.v1`、`prop.wheelchair.v1`、`prop.iv_stand.v1`、`prop.hospital_bed.v1`、`prop.storage_chest.v1`、`prop.wooden_rack.v1`、`prop.lantern.v1`、`prop.candlestick.v1`、`prop.phone.v1`、`prop.cup.v1`、`prop.documents.v1`、`prop.book.v1`、`prop.keys.v1`、`prop.single_bed.v1`、`prop.double_bed.v1` |
-| 武器 | `prop.dagger.v1`、`prop.sword.v1`、`prop.saber.v1`、`prop.spear.v1`、`prop.staff.v1`、`prop.axe.v1`、`prop.hammer.v1`、`prop.shield.v1`、`prop.bow.v1`、`prop.pistol.v1`、`prop.rifle.v1` |
+```json
+{"command":"stagings","subcommand":"presets","options":{"catalog":"assets","group":"heritage","query":"客栈"}}
+```
+
+`assets` 返回当前页，`total` 为匹配数。`limit` 默认 20，范围 1–50。存在 `next_offset` 时可将其作为下次 `offset`。查详情时只传 `catalog=assets` 和 `ids`，按实际命中顺序选取 1–50 个 ID。
+
+- 返回 `geometry_key` 的素材用 `edits` 在 `objects` 创建 `kind=prop`。本机导入模型位于 `group=local`，创建时还必须原样传 `local_size_m`，不要传文件路径。内置模型和演员不带此字段。
+- `group=world` 返回可用的程序化布景类型。把 `kind` 交给 `add_world_item`，按 `placement` 选择单点或折线。单点也可用 `layout_row` 排布。
+- 一批 `apply` 可用多条 `edits` 摆放模型，同时用 `commands` 铺路或布置环境。后续移动、缩放或改色用返回的实例 ID；目录 ID 只标识素材。用 `frames` 检查组合后的比例和遮挡。
 
 ### 机位
 
@@ -234,7 +236,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 ## 道具选择与摆放
 
-从道具目录选择模型标识，再用 `presets` 的 `catalog=props`、`ids` 查询选中道具的米制尺寸、包围盒、原点、朝向、默认摆放和支撑面高度。通用圆柱与建筑圆柱的基础尺寸不同；餐桌、会议桌、课桌等按用途选取，不凭名称猜尺寸。
+内置道具详情包含米制尺寸、包围盒、原点、朝向、默认摆放和支撑面高度。通用圆柱与建筑圆柱的基础尺寸不同；餐桌、会议桌、课桌等按用途选取，不凭名称猜尺寸。
 
 模型顶点已按米建好，通常保持 `scale=[1,1,1]`。需要指定外尺寸时，按目标尺寸除以模型基础尺寸计算三轴缩放。平面高度为零，放在 XZ 平面，可从两面观察；缩放不能把它变成有厚度的实体。GLB 已采用 Y 向上坐标，不再补转 90 度。
 

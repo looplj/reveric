@@ -78,6 +78,8 @@ void main() {
                   'aspect_mode': 'auto',
                   'background': '#BFC5CC',
                 };
+                json['cameras'][0]['near'] = math.min(.05, extent / 10);
+                json['cameras'][0]['far'] = math.max(200.0, extent * 5);
                 json['cameras'][0]['position'] = [
                   extent * 1.8,
                   extent * 1.5,
@@ -141,7 +143,17 @@ void main() {
                 expect(
                   (originalPrimitive.material as PhysicallyBasedMaterial)
                       .baseColorFactor,
-                  v.Vector4(1, 1, 1, 1),
+                  prop.hasOriginalColors
+                      ? (models[key]!
+                                    .meshNodes
+                                    .first
+                                    .mesh!
+                                    .primitives
+                                    .first
+                                    .material
+                                as PhysicallyBasedMaterial)
+                            .baseColorFactor
+                      : v.Vector4(1, 1, 1, 1),
                 );
                 expect(
                   originalPrimitive.material.doubleSided,
@@ -163,10 +175,48 @@ void main() {
                   v.Vector4(1, 0, 0, 1),
                 );
                 expect(
-                  scene.roots.values.single.children.single,
+                  (editedPrimitive.material as PhysicallyBasedMaterial)
+                      .vertexColorWeight,
+                  0,
+                );
+                if (prop.hasOriginalColors) {
+                  other.apply(document, 0, document.defaultCameraId);
+                  expect(
+                    editedPrimitive.material,
+                    same(
+                      models[key]!
+                          .meshNodes
+                          .first
+                          .mesh!
+                          .primitives
+                          .first
+                          .material,
+                    ),
+                  );
+                }
+                expect(
+                  scene.roots.values.single.children.first,
                   isNot(same(models[key])),
                 );
                 expect(scene.owners.length, greaterThan(1));
+                if (prop.lodTriangles > 0) {
+                  final nodes = first.children;
+                  expect(nodes.first.visible, isTrue);
+                  expect(nodes.last.visible, isFalse);
+                  final wide = document.mutate((j) {
+                    j['cameras'][0]['position'] = [0, extent, extent * 40];
+                  });
+                  scene.apply(wide, 0, wide.defaultCameraId);
+                  expect(nodes.first.visible, isFalse);
+                  expect(nodes.last.visible, isTrue);
+                  expect(
+                    scene.owners[nodes.last],
+                    document.objects.single['id'],
+                  );
+                  scene.apply(document, 0, document.defaultCameraId);
+                  expect(nodes.first.visible, isTrue);
+                  expect(nodes.last.visible, isFalse);
+                }
               } finally {
                 scene.dispose();
                 other.dispose();
@@ -179,6 +229,20 @@ void main() {
               final codec = await ui.instantiateImageCodec(bytes);
               final frame = await codec.getNextFrame();
               expect((frame.image.width, frame.image.height), (640, 360));
+              if (prop.name == 'transit_sedan' ||
+                  prop.name == 'buildings_cafe') {
+                // The catalogue preview uses Blender swatches. Check the actual
+                // glTF shader output too, against the neutral background.
+                final rgba = await frame.image.toByteData();
+                final pixels = rgba!.buffer.asUint8List();
+                var chromatic = 0;
+                for (var offset = 0; offset < pixels.length; offset += 4) {
+                  if ((pixels[offset] - pixels[offset + 2]).abs() > 25) {
+                    chromatic++;
+                  }
+                }
+                expect(chromatic, greaterThan(500), reason: prop.name);
+              }
               frame.image.dispose();
               codec.dispose();
               await File('${root.path}/${prop.name}.png').writeAsBytes(bytes);
@@ -198,7 +262,11 @@ void main() {
             );
             await File('${root.path}/staging-overview.png').writeAsBytes(bytes);
           }
-          expect(decodes, propPresets.length);
+          expect(
+            decodes,
+            propPresets.length +
+                propPresets.where((p) => p.lodTriangles > 0).length,
+          );
           debugPrint('DIRECTOR_PROP_DECODES=$decodes');
           debugPrint('DIRECTOR_PROP_ARTIFACTS=${root.path}');
         } finally {
@@ -208,6 +276,6 @@ void main() {
       });
     },
     semanticsEnabled: false,
-    timeout: const Timeout(Duration(minutes: 3)),
+    timeout: const Timeout(Duration(minutes: 12)),
   );
 }

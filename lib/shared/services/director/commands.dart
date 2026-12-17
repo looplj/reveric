@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'bake.dart';
 import 'control_edit.dart';
 import '../../models/director/pose.dart';
+import '../../models/director/local_prop.dart';
 import '../../models/director/properties.dart';
 
 import 'package:flutter/foundation.dart';
@@ -232,22 +233,34 @@ class CommandHistory extends ChangeNotifier {
     return document.objects.last['id'];
   }
 
-  void addObject(String geometry, String name, {String? catalogId}) {
+  void addLocalProp(LocalProp prop) =>
+      _addObject(prop.geometry, prop.name, localSize: prop.size);
+
+  void addObject(String geometry, String name, {String? catalogId}) =>
+      _addObject(geometry, name, catalogId: catalogId);
+
+  void _addObject(
+    String geometry,
+    String name, {
+    String? catalogId,
+    List<double>? localSize,
+  }) {
     execute((j) {
       final actor = actorGeometries.contains(geometry);
-      final prop = propPresets.where((p) => p.geometry == geometry).firstOrNull;
+      final prop = propByGeometry(geometry);
       (j['objects'] as List).add({
         'id': const Uuid().v4(),
         'kind': actor ? 'actor' : 'prop',
         'name': name,
         'catalog_id': ?catalogId,
         'geometry_key': geometry,
+        'local_size_m': ?localSize,
         'position': prop?.defaultPosition ?? [0, 0, 0],
         'rotation': [0, 0, 0, 1],
         'scale': [1, 1, 1],
         'color': actor
             ? '#4477AA'
-            : propModelAssets.containsKey(geometry)
+            : localSize != null || propModelAssets.containsKey(geometry)
             ? '#FFFFFF'
             : '#999999',
         'pose': actor ? ActorPose.standing().toJson() : 'none',

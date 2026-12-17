@@ -60,6 +60,37 @@ void main() {
     expect(button.onPressed, isNotNull);
   });
 
+  testWidgets('start remains reachable above the keyboard on a small phone', (
+    tester,
+  ) async {
+    const screen = Size(360, 720);
+    const keyboard = 262.0;
+    tester.view.padding = const FakeViewPadding(top: 24);
+    tester.view.viewPadding = tester.view.padding;
+    addTearDown(tester.view.resetViewPadding);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewInsets);
+    await _pumpOnboarding(
+      tester,
+      size: screen,
+      locale: const Locale('zh', 'CN'),
+    );
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final start = find.byType(FilledButton);
+    await tester.ensureVisible(start);
+    await tester.pumpAndSettle();
+    expect(start.hitTestable(), findsOneWidget);
+    expect(
+      tester.getBottomLeft(start).dy,
+      lessThanOrEqualTo(screen.height - keyboard),
+    );
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+  });
+
   testWidgets('avatar picker rejects repeated taps and unlocks after cancel', (
     tester,
   ) async {
@@ -115,8 +146,15 @@ void main() {
   });
 }
 
-Future<void> _pumpOnboarding(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(430, 1000);
+Future<void> _pumpOnboarding(
+  WidgetTester tester, {
+  Size size = const Size(430, 1000),
+  Locale locale = const Locale('en'),
+}) async {
+  final theme = RevericThemeData.reveric.copyWith(
+    typography: RevericTypography.mobile,
+  );
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -130,19 +168,18 @@ Future<void> _pumpOnboarding(WidgetTester tester) async {
         ),
       ],
       child: EasyLocalization(
-        supportedLocales: const [Locale('en')],
+        supportedLocales: [locale],
         path: 'assets/translations',
         assetLoader: const MergingAssetLoader(),
-        fallbackLocale: const Locale('en'),
-        startLocale: const Locale('en'),
+        fallbackLocale: locale,
+        startLocale: locale,
         child: Builder(
           builder: (context) => MaterialApp(
             localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
-            theme: RevericThemeData.reveric.toThemeData(),
-            builder: (_, child) =>
-                RevericTheme(data: RevericThemeData.reveric, child: child!),
+            theme: theme.toThemeData(),
+            builder: (_, child) => RevericTheme(data: theme, child: child!),
             home: const MobileOnboardingPage(),
           ),
         ),

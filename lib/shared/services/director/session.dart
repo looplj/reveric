@@ -23,6 +23,9 @@ class DirectorSession extends ChangeNotifier {
   final DirectorHistory? versions;
   final Future<List<Json>> Function(String? cameraId)? exportVersions;
   final ValueNotifier<int> exportsRevision = ValueNotifier(0);
+
+  /// 仅刷新本机素材清单与视口，不产生工程修改或撤销记录。
+  final ValueNotifier<int> localPropsRevision = ValueNotifier(0);
   final CommandHistory history;
   late final PathEditSession pathEditor = PathEditSession(
     history,
@@ -57,6 +60,8 @@ class DirectorSession extends ChangeNotifier {
     final redraw = redrawId, spacing = brushSpacing;
     String? placed;
     history.execute((j) {
+      // 从素材库直接落笔时，空白场地和首笔布景一同创建、撤销。
+      j['world'] ??= newWorld();
       final items = j['world']['items'] as List;
       if (redraw != null) {
         final item = items
@@ -432,6 +437,7 @@ class DirectorSession extends ChangeNotifier {
     history.dispose();
     frame.dispose();
     exportsRevision.dispose();
+    localPropsRevision.dispose();
     super.dispose();
   }
 }

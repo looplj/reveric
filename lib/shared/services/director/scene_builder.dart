@@ -1,4 +1,4 @@
-// 职责: 将采样值应用到 GLB 演员、道具、照明与机位景深。
+// 职责: 将采样值应用到 GLB 演员、道具、照明与景深，按机位切换道具细节。
 // 关联文件:
 //   lib/shared/models/director/document.dart
 //   lib/shared/models/director/sampling.dart
@@ -11,6 +11,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/prop_catalog.dart';
 import 'package:reveric/shared/services/director/actor_models.dart';
 import 'package:reveric/shared/services/director/camera.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
@@ -66,6 +67,7 @@ class SceneBuilder {
   bool get hasWorld => _atmosphere != null;
   final Map<String, String> _colors = {};
   final Map<MeshPrimitive, Material> _original = {};
+  final _levels = <(Node, Node, Node, v.Vector3)>[];
   final Map<String, Node> roots = {};
   final Map<String, ActorRig> actors = {};
   final Map<Node, String> owners = {};
@@ -112,8 +114,17 @@ class SceneBuilder {
         }
         final prop = model.clone();
         root.add(prop);
-        if (world != null) {
-          for (final node in prop.meshNodes) {
+        final preset = propByGeometry(key);
+        final distant = props['$key.lod'];
+        if (distant != null && preset != null) {
+          final low = distant.clone()..visible = false;
+          root.add(low);
+          _levels.add((root, prop, low, vec(preset.size)));
+        }
+        if (world != null ||
+            preset?.hasOriginalColors == true ||
+            o['local_size_m'] != null) {
+          for (final node in root.meshNodes) {
             for (final p in node.mesh!.primitives) {
               _original[p] = p.material;
             }
@@ -189,6 +200,8 @@ class SceneBuilder {
                 original != null && color.toUpperCase() == '#FFFFFF'
                 ? original
                 : (_material(color)
+                    // 显式指定道具颜色时，不再与 GLB 原始顶点色相乘。
+                    ..vertexColorWeight = o['kind'] == 'prop' ? 0 : 1
                     ..doubleSided = primitive.material.doubleSided);
           }
         }
@@ -223,6 +236,22 @@ class SceneBuilder {
           fovNear: (c['near'] as num).toDouble(),
           fovFar: (c['far'] as num).toDouble(),
         )..up = vec(c['up']));
+    // 用投影尺寸而非固定米数决定细节。编辑、监看、导出使用各自的机位，
+    // 时间轴跳转不依赖前一帧的选择。两份网格共用父节点和选中身份。
+    if (_levels.isNotEmpty) {
+      final threshold = .12 * 2 * math.tan(camera.fovRadiansY / 2);
+      for (final (root, high, low, size) in _levels) {
+        final scale = root.scale;
+        final extent = math.max(
+          size.x * scale.x,
+          math.max(size.y * scale.y, size.z * scale.z),
+        );
+        final distant =
+            extent < threshold * root.position.distanceTo(camera.position);
+        high.visible = !distant;
+        low.visible = distant;
+      }
+    }
     _scenery?.apply(scene, camera);
     _walkers?.apply(frame / document.fps);
     _atmosphere?.apply(scene, camera.position, frame / document.fps);
@@ -241,6 +270,7 @@ class SceneBuilder {
     _geometry.clear();
     _colors.clear();
     _original.clear();
+    _levels.clear();
     _atmosphere = null;
     _scenery = null;
     _walkers = null;

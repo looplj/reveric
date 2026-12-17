@@ -186,6 +186,52 @@ void main() {
   );
 
   testWidgets(
+    'asset library adds a previewed model and closes the sheet for a brush',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(568, 320);
+      addTearDown(tester.view.reset);
+      final session = _session();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(_app(session));
+      await tester.pumpAndSettle();
+
+      Future<void> tap(String key) async {
+        final widget = find.byKey(ValueKey('director-$key'));
+        await tester.ensureVisible(widget);
+        await tester.tap(widget);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('tab:props');
+      final field = find.byKey(const ValueKey('director-prop-search'));
+      await tester.enterText(field, '笔记本电脑');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tap('prop:prop.daily_laptop.v1');
+      expect(
+        session.history.document.objects.last['geometry_key'],
+        'prop.daily_laptop.v1',
+      );
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      await tap('prop-group:brush');
+      await tap('prop-brush:house');
+      expect(find.byType(MobileSheetScaffold), findsNothing);
+      expect(session.brush, 'house');
+      expect(
+        find.byKey(const ValueKey('director-brush-surface')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+    timeout: const Timeout(Duration(seconds: 45)),
+  );
+
+  testWidgets(
     'inspector keeps invalid input and commits a valid edit on close',
     (tester) async {
       tester.view.devicePixelRatio = 1;
