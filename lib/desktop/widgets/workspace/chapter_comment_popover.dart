@@ -19,6 +19,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/chapter_comment.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/utils/text_input_composing.dart';
 
 /// 批注气泡的宽度。定位方也要用它做视口边界收拢，所以公开。
 const double chapterCommentPopoverWidth = 340;
@@ -62,17 +63,32 @@ class ChapterCommentPopover extends HookWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
 
-    final controller = useTextEditingController(text: comment?.content ?? '');
+    final saved = comment?.content ?? '';
+    final controller = useTextEditingController(text: saved);
     final focusNode = useFocusNode();
     final draft = useState(controller.text);
     final commentId = comment?.id;
 
-    // 切到另一条批注时把编辑框换成那一条的内容。
+    // 气泡由批注 ID 定位。同一条批注回流时只更新未编辑的文本。
+    final baseline = useRef(saved);
     useEffect(() {
-      controller.text = comment?.content ?? '';
-      draft.value = controller.text;
-      return null;
-    }, [commentId]);
+      var active = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!active) {
+          return;
+        }
+        runAfterComposing(controller, () {
+          if (!active) {
+            return;
+          }
+          if (controller.text == baseline.value && controller.text != saved) {
+            controller.text = saved;
+          }
+          baseline.value = saved;
+        });
+      });
+      return () => active = false;
+    }, [commentId, saved]);
 
     useOnListenableChange(controller, () {
       draft.value = controller.text;
@@ -88,7 +104,7 @@ class ChapterCommentPopover extends HookWidget {
     }, [commentId]);
 
     final text = draft.value.trim();
-    final isDirty = text != (comment?.content ?? '').trim();
+    final isDirty = text != saved.trim();
     final canSubmit = text.isNotEmpty && isDirty;
     final resolved = comment?.isResolved ?? false;
 
@@ -159,7 +175,8 @@ class ChapterCommentPopover extends HookWidget {
                         onClose();
                         return;
                       }
-                      controller.text = comment?.content ?? '';
+                      controller.text = saved;
+                      onContentChanged(saved);
                     },
                   ),
                 ],

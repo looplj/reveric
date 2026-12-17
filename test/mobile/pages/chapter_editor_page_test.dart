@@ -100,9 +100,6 @@ void main() {
             novelContentDatabaseProvider(
               _databasePath,
             ).overrideWithValue(contentDatabase),
-            novelContentServiceProvider(
-              _databasePath,
-            ).overrideWithValue(contentService),
             resolvedWorkContentProvider(
               localWorkRef('novel_test'),
             ).overrideWith((ref) async => contentService),

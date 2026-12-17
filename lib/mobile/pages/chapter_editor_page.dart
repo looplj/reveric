@@ -673,8 +673,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                   : _ChapterSurface(
                       activeChapter: activeChapter,
                       highlightSelection: ChapterHighlightSelection(
-                        path: databasePath,
-                        chapterId: activeChapter.id,
+                        chapter: (work: work, chapterId: activeChapter.id),
                         savedBody: activeChapter.content,
                         flush: flushPendingEdit,
                       ),

@@ -24,6 +24,7 @@ import '../models/foreshadowing_edit.dart';
 import '../models/screenplay.dart';
 import '../utils/ai_path_name_check.dart';
 import '../utils/chapter_highlight_anchor.dart';
+import '../utils/random_id.dart';
 import '../utils/short_entity_id.dart';
 import '../utils/short_entity_id_allocator.dart';
 import '../utils/unique_display_name.dart';
@@ -928,24 +929,107 @@ class NovelContentService {
     clear: clear,
   );
 
-  /// 覆写一章的批注列表。
-  ///
-  /// 直写 DB，不走 working change：批注是作者写在正文之外的笔记，不是正文，
-  /// 做成可回滚文本 diff 既无意义也读不懂（与 tension/emotion/events 同类直写）。
-  /// 删除批注请传入带 `deletedAt` 的条目（软删除），不要从列表里剔除。
-  Future<void> updateChapterComments({
+  Future<String> createChapterComment({
     required String chapterId,
-    required List<ChapterComment> comments,
+    required int start,
+    required int end,
+    required String quote,
+    required String content,
+  }) async {
+    // 选区可来自尚未落盘的正文，按引文重定位，不拿旧正文校验偏移。
+    if (start < 0 || end - start != quote.length || quote.trim().isEmpty) {
+      throw ArgumentError('Invalid chapter comment selection');
+    }
+    if (content.trim().isEmpty) {
+      throw ArgumentError('Empty chapter comment');
+    }
+    final id = buildRandomId('comment');
+    await _editChapterComments(chapterId, (comments, now) {
+      comments.add(
+        ChapterComment(
+          id: id,
+          start: start,
+          end: end,
+          quote: quote,
+          content: content,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    });
+    return id;
+  }
+
+  Future<void> updateChapterComment({
+    required String chapterId,
+    required String commentId,
+    Optional<String> content = const Optional.absent(),
+    Optional<bool> resolved = const Optional.absent(),
   }) {
-    return (_database.update(
-      _database.chapters,
-    )..where((table) => table.id.equals(chapterId))).write(
-      ChaptersCompanion(
-        comments: Value(comments),
-        updatedAt: Value(DateTime.now()),
+    if (content case Present(:final value) when value.trim().isEmpty) {
+      throw ArgumentError('Empty chapter comment');
+    }
+    return _changeChapterComment(
+      chapterId,
+      commentId,
+      (current, now) => current.copyWith(
+        content: content.orElse(current.content),
+        status: resolved.orElse(current.isResolved)
+            ? chapterCommentStatusResolved
+            : chapterCommentStatusOpen,
+        updatedAt: now,
       ),
     );
   }
+
+  Future<void> deleteChapterComment({
+    required String chapterId,
+    required String commentId,
+  }) => _changeChapterComment(
+    chapterId,
+    commentId,
+    (current, now) => current.copyWith(deletedAt: now, updatedAt: now),
+  );
+
+  Future<void> _changeChapterComment(
+    String chapterId,
+    String commentId,
+    ChapterComment Function(ChapterComment current, DateTime now) edit,
+  ) => _editChapterComments(chapterId, (comments, now) {
+    final index = comments.indexWhere(
+      (comment) => comment.id == commentId && !comment.isDeleted,
+    );
+    if (index < 0) {
+      throw StateError('chapter.comment_unavailable');
+    }
+    comments[index] = edit(comments[index], now);
+  });
+
+  /// 批注共用一列，在同一事务内基于最新列表改动目标条目，保留软删除记录。
+  /// 作者批注不走正文审阅历史。
+  Future<void> _editChapterComments(
+    String chapterId,
+    void Function(List<ChapterComment> comments, DateTime now) edit,
+  ) => _chapterTransaction('UPDATE id=$chapterId field=comments', () async {
+    final table = _database.chapters;
+    final target =
+        table.id.equals(chapterId) &
+        table.type.isIn([nodeTypeChapter, nodeTypeExtra]) &
+        table.deletedAt.equals(notDeletedSentinel);
+    final query = _database.selectOnly(table)
+      ..addColumns([table.comments])
+      ..where(target);
+    final row = await query.getSingleOrNull();
+    if (row == null) {
+      throw StateError('chapter.unavailable');
+    }
+    final comments = [...?row.readWithConverter(table.comments)];
+    final now = DateTime.now();
+    edit(comments, now);
+    await (_database.update(table)..where((_) => target)).write(
+      ChaptersCompanion(comments: Value(comments), updatedAt: Value(now)),
+    );
+  });
 
   Future<void> updateChapterStat({
     required String chapterId,

@@ -3,21 +3,30 @@
 //   lib/desktop/widgets/workspace/chapter_editor.dart
 //   lib/shared/models/chapter_comment.dart
 //   lib/shared/utils/chapter_comment_anchor.dart
-//   lib/shared/providers/novel_providers.dart
-//   lib/shared/services/novel_content.dart
+//   lib/shared/providers/chapter_highlight_provider.dart
+//   lib/shared/services/chapter_annotation_commands.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../shared/localization/app_localization.dart';
+import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/chapter_comment.dart';
-import '../../../shared/providers/novel_providers.dart';
+import '../../../shared/models/optional.dart';
+import '../../../shared/models/work_ref.dart';
+import '../../../shared/providers/chapter_highlight_provider.dart';
+import '../../../shared/services/chapter_annotation_commands.dart';
 import '../../../shared/utils/chapter_comment_anchor.dart';
-import '../../../shared/utils/random_id.dart';
+
+final _log = AppLogger.forModule('ChapterCommentSession');
 
 /// 正在新建、尚未落库的一条批注。
 @immutable
@@ -39,8 +48,7 @@ class ChapterCommentDraft {
 /// （增/改/解决/删）是一簇内聚的东西，塞进 [ChapterEditor] 的构造参数就是参数袋。
 /// 这里把它们收成一个带方法的对象，向下只暴露行为。
 ///
-/// 写入直接落 `NovelContentService`，刷新靠章节自己的 watch 流回流，不另设 Notifier
-/// （`.agents/rules/state-management.md` 模式 1：Stream 读 + Service 写）。
+/// 按批注 ID 提交改动，批注和正文从同一份章节快照刷新。
 class ChapterCommentSession {
   ChapterCommentSession({
     required this.enabled,
@@ -57,7 +65,7 @@ class ChapterCommentSession {
     required this._onDelete,
   });
 
-  /// 没有 databasePath / chapterId 时整套批注功能关闭。
+  /// 没有章节身份时整套批注功能关闭。
   final bool enabled;
 
   /// 本章未删除的批注原始列表（锚点未校准）。
@@ -128,14 +136,14 @@ class ChapterCommentSession {
 /// [stored] 直接来自章节行（含已软删除项）。
 ChapterCommentSession useChapterCommentSession({
   required WidgetRef ref,
-  required String? databasePath,
-  required String? chapterId,
+  required ChapterRef? chapter,
   required List<ChapterComment>? stored,
 }) {
   final activeId = useState<String?>(null);
   final draft = useState<ChapterCommentDraft?>(null);
-  final editingContent = useState<String?>(null);
-  final enabled = databasePath != null && chapterId != null;
+  final editingContent = useRef<String?>(null);
+  final saving = useRef(false);
+  final context = ref.context;
 
   final storedComments = stored ?? const <ChapterComment>[];
   final visible = useMemoized(
@@ -148,117 +156,127 @@ ChapterCommentSession useChapterCommentSession({
       .where((c) => c.id == activeId.value)
       .firstOrNull;
 
-  Future<void> write(List<ChapterComment> next) async {
-    if (!enabled) {
+  Future<void> write(
+    Future<void> Function(ChapterAnnotationCommands, ChapterRef) action,
+  ) async {
+    if (chapter == null || saving.value || !context.mounted) {
       return;
     }
-    await ref
-        .read(novelContentServiceProvider(databasePath))
-        .updateChapterComments(chapterId: chapterId, comments: next);
+    saving.value = true;
+    try {
+      final commands = await ref.read(
+        chapterAnnotationCommandsProvider(chapter.work).future,
+      );
+      await action(commands, chapter);
+    } catch (error, stackTrace) {
+      _log.error(
+        'Failed to save annotation chapterId=${chapter.chapterId}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+        );
+      }
+    } finally {
+      saving.value = false;
+    }
   }
 
-  Future<void> submitContent(String text) async {
+  void close() {
+    draft.value = null;
+    activeId.value = null;
+    editingContent.value = null;
+  }
+
+  Future<void> submitContent(String text, {bool dismiss = false}) {
     final pending = draft.value;
-    final now = DateTime.now();
-    editingContent.value = text;
-    if (pending != null) {
-      final created = ChapterComment(
-        id: buildRandomId('comment'),
-        start: pending.start,
-        end: pending.end,
-        quote: pending.quote,
-        content: text,
-        createdAt: now,
-        updatedAt: now,
-      );
-      draft.value = null;
-      activeId.value = created.id;
-      await write([...storedComments, created]);
-      return;
-    }
     final current = activeComment;
-    if (current == null) {
-      return;
-    }
-    await write([
-      for (final comment in storedComments)
-        if (comment.id == current.id)
-          comment.copyWith(content: text, updatedAt: now)
-        else
-          comment,
-    ]);
+    return write((commands, target) async {
+      if (pending != null) {
+        final id = await commands.createComment(
+          target,
+          start: pending.start,
+          end: pending.end,
+          quote: pending.quote,
+          content: text,
+        );
+        if (!context.mounted || draft.value != pending) {
+          return;
+        }
+        draft.value = null;
+        activeId.value = id;
+      } else if (current != null) {
+        await commands.updateComment(
+          target,
+          commentId: current.id,
+          content: Optional.present(text),
+        );
+        if (!context.mounted || activeId.value != current.id) {
+          return;
+        }
+      }
+      if (editingContent.value?.trim() == text) {
+        editingContent.value = null;
+        if (dismiss) {
+          close();
+        }
+      }
+    });
   }
 
   return ChapterCommentSession(
-    enabled: enabled,
+    enabled: chapter != null,
     comments: visible,
     draft: draft.value,
     activeComment: activeComment,
     onOpenDraft: (start, end, quote) {
       activeId.value = null;
       draft.value = ChapterCommentDraft(start: start, end: end, quote: quote);
-      editingContent.value = '';
+      editingContent.value = null;
     },
     onOpenThread: (id) {
       draft.value = null;
       activeId.value = id;
-      editingContent.value = visible
-          .where((comment) => comment.id == id)
-          .firstOrNull
-          ?.content;
+      // 只记录本地输入，避免关闭未编辑的气泡时把旧内容写回。
+      editingContent.value = null;
     },
     onDismiss: () async {
-      final current = activeComment;
-      final pending = draft.value;
       final text = editingContent.value?.trim() ?? '';
-      final original = current?.content.trim() ?? '';
-      if (text.isNotEmpty && (pending != null || text != original)) {
-        await submitContent(text);
+      if (text.isNotEmpty && text != activeComment?.content.trim()) {
+        await submitContent(text, dismiss: true);
+      } else {
+        close();
       }
-      draft.value = null;
-      activeId.value = null;
-      editingContent.value = null;
     },
-    onCancel: () {
-      draft.value = null;
-      activeId.value = null;
-      editingContent.value = null;
-    },
+    onCancel: close,
     onSubmit: submitContent,
     onContentChanged: (content) {
-      editingContent.value = content;
+      editingContent.value = content == activeComment?.content ? null : content;
     },
     onToggleResolved: () async {
       final current = activeComment;
-      if (current == null) {
-        return;
+      if (current != null) {
+        await write(
+          (commands, target) => commands.updateComment(
+            target,
+            commentId: current.id,
+            resolved: Optional.present(!current.isResolved),
+          ),
+        );
       }
-      final next = current.isResolved
-          ? chapterCommentStatusOpen
-          : chapterCommentStatusResolved;
-      await write([
-        for (final comment in storedComments)
-          if (comment.id == current.id)
-            comment.copyWith(status: next, updatedAt: DateTime.now())
-          else
-            comment,
-      ]);
     },
     onDelete: () async {
       final current = activeComment;
-      if (current == null) {
-        return;
+      if (current != null) {
+        await write((commands, target) async {
+          await commands.deleteComment(target, commentId: current.id);
+          if (context.mounted && activeId.value == current.id) {
+            close();
+          }
+        });
       }
-      final now = DateTime.now();
-      activeId.value = null;
-      // 软删除（`.agents/rules/data-deletion.md`）：只打标记，不从列表里剔除。
-      await write([
-        for (final comment in storedComments)
-          if (comment.id == current.id)
-            comment.copyWith(deletedAt: now, updatedAt: now)
-          else
-            comment,
-      ]);
     },
   );
 }

@@ -14,6 +14,7 @@
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,8 @@ import 'package:reveric/desktop/widgets/workspace/chapter_outline_window.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter_comment.dart';
+import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -32,7 +35,7 @@ import 'package:reveric/shared/utils/chapter_comment_anchor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
-const _databasePath = 'desktop_chapter_comment_test';
+final _work = localWorkRef('desktop_chapter_comment_test');
 const _body = '船家的灯笼挂在桅杆上，照见雨水沿着甲板的纹路缓缓淌下去。';
 
 void main() {
@@ -40,6 +43,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+
+  setUp(() => rootBundle.clear());
 
   group('applyChapterCommentHighlight', () {
     final colors = RevericColors.classic;
@@ -143,7 +148,7 @@ void main() {
 
     setUp(() async {
       database = NovelContentDatabase.forTest(NativeDatabase.memory());
-      service = NovelContentService(database);
+      service = NovelContentService(database, novelId: _work.workId);
       chapterId = await service.createChapter(siblingOrder: 1, title: '三舱客');
       await service.updateChapterContent(
         chapterId: chapterId,
@@ -157,8 +162,6 @@ void main() {
       await database.close();
     });
 
-    // 两段场景必须挤在同一个 testWidgets 里：同一文件的第二个 testWidgets 重新
-    // 包 EasyLocalization 会拿到空子树（见 .agents/rules/testing.md 同款坑）。
     testWidgets('选区批注全链路：新建落库 → 计数 chip → 展开标记已解决', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1400, 1000);
@@ -171,7 +174,6 @@ void main() {
 
       await tester.pumpWidget(
         _wrap(
-          database: database,
           service: service,
           child: _editor(
             chapter: chapter!,
@@ -258,17 +260,30 @@ void main() {
       expect(stored.single.deletedAt, isNull);
 
       // ---- 场景二：重开编辑器，计数 chip 出现，展开后可标记为已解决 ----
-      final reloaded = await service.getChapterById(chapterId);
       final secondController = TextEditingController(text: _body);
       addTearDown(secondController.dispose);
 
       await tester.pumpWidget(
         _wrap(
-          database: database,
           service: service,
-          child: _editor(
-            chapter: reloaded!,
-            contentController: secondController,
+          child: Consumer(
+            builder: (context, ref, _) {
+              final current = ref
+                  .watch(
+                    chapterContentByIdProvider((
+                      work: _work,
+                      chapterId: chapterId,
+                    )),
+                  )
+                  .value;
+              if (current == null) {
+                return const SizedBox.shrink();
+              }
+              return _editor(
+                chapter: current,
+                contentController: secondController,
+              );
+            },
           ),
         ),
       );
@@ -303,6 +318,34 @@ void main() {
 
       final afterResolve = (await service.getChapterById(chapterId))!.comments!;
       expect(afterResolve.single.status, chapterCommentStatusResolved);
+
+      Future<void> editElsewhere(String text) async {
+        await service.updateChapterComment(
+          chapterId: chapterId,
+          commentId: stored.single.id,
+          content: Optional.present(text),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await editElsewhere('外部修改');
+      expect(find.text('外部修改'), findsOneWidget);
+      final field = find.descendant(
+        of: find.byType(ChapterCommentPopover),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, '本地草稿');
+      await editElsewhere('最新批注');
+      expect(find.text('本地草稿'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('最新批注'), findsOneWidget);
+      await tester.tapAt(const Offset(1300, 900));
+      await tester.pumpAndSettle();
+      expect(
+        (await service.getChapterById(chapterId))!.comments!.single.content,
+        '最新批注',
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -357,16 +400,12 @@ Widget _editor({
     outlineFocusNode: FocusNode(),
     contentFocusNode: FocusNode(),
     onCreateChapter: () async {},
-    databasePath: _databasePath,
+    work: _work,
     onFlushForHighlight: () async => true,
   );
 }
 
-Widget _wrap({
-  required NovelContentDatabase database,
-  required NovelContentService service,
-  required Widget child,
-}) {
+Widget _wrap({required NovelContentService service, required Widget child}) {
   return EasyLocalization(
     key: UniqueKey(),
     supportedLocales: const [Locale('zh', 'CN')],
@@ -378,12 +417,9 @@ Widget _wrap({
       builder: (context) {
         return ProviderScope(
           overrides: [
-            novelContentDatabaseProvider(
-              _databasePath,
-            ).overrideWithValue(database),
-            novelContentServiceProvider(
-              _databasePath,
-            ).overrideWithValue(service),
+            resolvedWorkContentProvider(
+              _work,
+            ).overrideWith((ref) async => service),
             editorFontFamilyProvider.overrideWithValue('Georgia'),
             editorFontSizeProvider.overrideWithValue(18),
             editorLetterSpacingProvider.overrideWithValue(0),

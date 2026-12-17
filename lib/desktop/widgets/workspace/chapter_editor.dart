@@ -35,6 +35,7 @@ import '../../../shared/components/horizontal_wheel_scroll.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/chapter_entity_recognition.dart';
@@ -85,7 +86,7 @@ class ChapterEditor extends HookConsumerWidget {
     required this.outlineFocusNode,
     required this.contentFocusNode,
     required this.onCreateChapter,
-    this.databasePath,
+    this.work,
     this.onAddSelectionToChat,
     this.onNarrateSelection,
     this.onFlushForHighlight,
@@ -112,8 +113,8 @@ class ChapterEditor extends HookConsumerWidget {
   final FocusNode contentFocusNode;
   final Future<void> Function() onCreateChapter;
 
-  /// 当前小说内容库路径。为 null 时正文批注整体不启用。
-  final String? databasePath;
+  /// 未绑定作品时不启用正文批注和高亮。
+  final WorkRef? work;
 
   /// 把正文选区作为快照引用加入当前 AI 对话。
   final ValueChanged<String>? onAddSelectionToChat;
@@ -123,11 +124,14 @@ class ChapterEditor extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final chapter = selectedChapter;
+    final owner = work;
+    final target = chapter == null || owner == null
+        ? null
+        : (work: owner, chapterId: chapter.id);
     // hooks 必须在空章节早返回之前调用，顺序才稳定。
     final commentSession = useChapterCommentSession(
       ref: ref,
-      databasePath: databasePath,
-      chapterId: chapter?.id,
+      chapter: target,
       stored: chapter?.comments,
     );
 
@@ -137,13 +141,11 @@ class ChapterEditor extends HookConsumerWidget {
         onCreateChapter: onCreateChapter,
       );
     }
-    final path = databasePath;
     final flushForHighlight = onFlushForHighlight;
-    final highlightSelection = path == null || flushForHighlight == null
+    final highlightSelection = target == null || flushForHighlight == null
         ? null
         : ChapterHighlightSelection(
-            path: path,
-            chapterId: chapter.id,
+            chapter: target,
             savedBody: chapter.content,
             flush: flushForHighlight,
           );

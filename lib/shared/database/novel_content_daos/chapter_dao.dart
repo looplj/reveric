@@ -27,13 +27,26 @@ class ChapterDao {
   ChapterDao(this._db);
   final NovelContentDatabase _db;
 
+  Expression<bool> _visibleHighlight(
+    $ChapterHighlightsTable table,
+    String chapterId,
+  ) =>
+      table.chapterId.equals(chapterId) &
+      table.deletedAt.equals(notDeletedSentinel) &
+      table.chapterId.isInQuery(
+        _db.selectOnly(_db.chapters)
+          ..addColumns([_db.chapters.id])
+          ..where(
+            _db.chapters.id.equals(chapterId) &
+                _db.chapters.type.isIn([nodeTypeChapter, nodeTypeExtra]) &
+                _db.chapters.deletedAt.equals(notDeletedSentinel),
+          ),
+      );
+
   SimpleSelectStatement<$ChapterHighlightsTable, ChapterHighlight>
   _activeHighlights(String chapterId) =>
-      _db.select(_db.chapterHighlights)..where(
-        (table) =>
-            table.chapterId.equals(chapterId) &
-            table.deletedAt.equals(notDeletedSentinel),
-      );
+      _db.select(_db.chapterHighlights)
+        ..where((table) => _visibleHighlight(table, chapterId));
 
   Stream<List<ChapterHighlight>> watchHighlights(String chapterId) =>
       _activeHighlights(chapterId).watch();
@@ -43,10 +56,7 @@ class ChapterDao {
     String id,
   ) => _db.update(_db.chapterHighlights)
     ..where(
-      (table) =>
-          table.id.equals(id) &
-          table.chapterId.equals(chapterId) &
-          table.deletedAt.equals(notDeletedSentinel),
+      (table) => table.id.equals(id) & _visibleHighlight(table, chapterId),
     );
 
   Future<void> setHighlightColor({

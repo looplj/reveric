@@ -584,7 +584,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
             selectedChapter != null &&
             selectedChapterDetails?.id == selectedChapter.id;
         return ChapterEditor(
-          key: ValueKey(selectedChapter?.id),
+          key: ValueKey((localWorkRef(novel.id), selectedChapter?.id)),
           chapters: chapters,
           selectedChapter: selectedChapter,
           chapterNumber: selectedChapterMeta?.chapterNum,
@@ -606,7 +606,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
           contentFocusNode: chapterContentFocusNode,
           onCreateChapter: onCreateEntry,
           onFlushForHighlight: onFlushChapter,
-          databasePath: databasePath,
+          work: localWorkRef(novel.id),
           onAddSelectionToChat: onAddChapterSelectionToChat,
           onNarrateSelection: canNarrateSelection && narrationPath != null
               ? (text) => showNovelNarration(
