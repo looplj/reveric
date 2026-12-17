@@ -109,7 +109,7 @@ CouncilSummary _$CouncilSummaryFromJson(Map<String, dynamic> json) =>
           (json['open_questions'] as List<dynamic>?)
               ?.map((e) => e as String)
               .toList() ??
-          [],
+          const [],
     );
 
 Map<String, dynamic> _$CouncilSummaryToJson(CouncilSummary instance) =>

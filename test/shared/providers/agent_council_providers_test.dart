@@ -22,11 +22,13 @@ import 'package:reveric/shared/models/ai_run_failure.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/providers/agent_council_providers.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
+import 'package:reveric/shared/providers/mcp_providers.dart';
 import 'package:reveric/shared/providers/trace_providers.dart';
 import 'package:reveric/shared/services/ai/agent_council_orchestrator.dart';
 import 'package:reveric/shared/services/ai/chat.dart';
 import 'package:reveric/shared/services/ai/mode_run_resources.dart';
 import 'package:reveric/shared/services/ai/usage_service.dart';
+import 'package:reveric/shared/services/mcp/settings_service.dart';
 import 'package:reveric/shared/providers/usage_query_providers.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 
@@ -103,6 +105,9 @@ class _DelayedSummaryOrchestrator extends AgentCouncilOrchestrator {
     return summary;
   }
 }
+
+// 测试编排器不执行 MCP 工具，避免为一次模拟讨论启动真实的设置订阅。
+class _UnusedMcpSettings extends Fake implements McpSettingsService {}
 
 class _FakeTraceReporterService implements TraceReporterService {
   @override
@@ -216,6 +221,7 @@ void main() {
             }
             return AiModeOwnedClient(_FakeAiClient(), () {});
           }),
+          mcpSettingsServiceProvider.overrideWithValue(_UnusedMcpSettings()),
           traceReporterServiceProvider.overrideWithValue(
             _FakeTraceReporterService(),
           ),
@@ -476,20 +482,20 @@ void main() {
         CouncilSummary.fromJson(withMessage.toJson()).coveredThroughMessageId,
         'message_3',
       );
-      expect(
-        CouncilSummary.fromJson({
-          'content': 'Legacy summary',
-          'timestamp': now.toIso8601String(),
-        }).coveredThroughRound,
-        0,
-      );
-      expect(
-        CouncilSummary.fromJson({
-          'content': 'Legacy summary',
-          'timestamp': now.toIso8601String(),
-        }).coveredThroughMessageId,
-        isNull,
-      );
+      final legacy = <String, dynamic>{
+        'content': 'Legacy summary',
+        'timestamp': now.toIso8601String(),
+      };
+      for (final json in [
+        legacy,
+        {...legacy, 'open_questions': null},
+      ]) {
+        final restored = CouncilSummary.fromJson(json);
+        expect(restored.coveredThroughRound, 0);
+        expect(restored.coveredThroughMessageId, isNull);
+        expect(restored.toJson()['open_questions'], <String>[]);
+        expect(() => restored.openQuestions.add('Q'), throwsUnsupportedError);
+      }
     });
 
     test('run error survives JSON and is cleared before retry', () {
@@ -518,6 +524,7 @@ void main() {
           aiModeClientFactoryProvider.overrideWithValue(
             (_) async => AiModeOwnedClient(_FakeAiClient(), () {}),
           ),
+          mcpSettingsServiceProvider.overrideWithValue(_UnusedMcpSettings()),
           traceReporterServiceProvider.overrideWithValue(
             _FakeTraceReporterService(),
           ),
@@ -584,6 +591,7 @@ void main() {
           aiModeClientFactoryProvider.overrideWithValue(
             (_) async => AiModeOwnedClient(_FakeAiClient(), () {}),
           ),
+          mcpSettingsServiceProvider.overrideWithValue(_UnusedMcpSettings()),
           traceReporterServiceProvider.overrideWithValue(
             _FakeTraceReporterService(),
           ),
@@ -658,6 +666,7 @@ void main() {
             aiModeClientFactoryProvider.overrideWithValue(
               (_) async => AiModeOwnedClient(_FakeAiClient(), () {}),
             ),
+            mcpSettingsServiceProvider.overrideWithValue(_UnusedMcpSettings()),
             traceReporterServiceProvider.overrideWithValue(
               _FakeTraceReporterService(),
             ),
@@ -720,6 +729,7 @@ void main() {
             aiModeClientFactoryProvider.overrideWithValue(
               (_) async => AiModeOwnedClient(_FakeAiClient(), () {}),
             ),
+            mcpSettingsServiceProvider.overrideWithValue(_UnusedMcpSettings()),
             traceReporterServiceProvider.overrideWithValue(
               _FakeTraceReporterService(),
             ),

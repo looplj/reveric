@@ -193,7 +193,6 @@ class CouncilSummary {
   /// 以下三项从 [content] 的固定小节解析而来，供交接到 chat 使用；展示只用 [content]。
   final List<String> keyPoints;
   final List<String> actionItems;
-  @JsonKey(defaultValue: <String>[])
   final List<String> openQuestions;
 
   const CouncilSummary({

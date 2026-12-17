@@ -123,7 +123,6 @@ class AiThinkingBlock extends AiMessageBlock {
 
   final String text;
   final String? signature;
-  @JsonKey(defaultValue: <String>[])
   final List<String> encryptedContents;
 
   AiThinkingBlock copyWith({

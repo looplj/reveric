@@ -134,9 +134,7 @@ class Novels extends Table {
 class NovelCollections extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
-  BoolColumn get builtin => boolean()
-      .withDefault(const Constant(false))
-      .customConstraint('NOT NULL DEFAULT 0')();
+  BoolColumn get builtin => boolean().customConstraint('NOT NULL DEFAULT 0')();
   TextColumn get filterMode => text().withDefault(const Constant('manual'))();
   TextColumn get filter =>
       text().nullable().map(const CollectionFilterConverter())();
@@ -487,9 +485,7 @@ class GenerationTasks extends Table {
   TextColumn get id => text()();
 
   /// 草稿生成属于任务流程；普通任务和草稿完成任务均为 false。
-  BoolColumn get draft => boolean()
-      .withDefault(const Constant(false))
-      .customConstraint('NOT NULL DEFAULT 0')();
+  BoolColumn get draft => boolean().customConstraint('NOT NULL DEFAULT 0')();
 
   /// 草稿完成任务关联的本地任务 ID，上游 ID 从原任务的 providerTaskId 读取。
   TextColumn get draftTaskId => text().nullable()();

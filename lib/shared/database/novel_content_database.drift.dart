@@ -23489,6 +23489,7 @@ abstract class _$NovelContentDatabase extends GeneratedDatabase {
     this as NovelContentDatabase,
   );
   late final ItemDao itemDao = ItemDao(this as NovelContentDatabase);
+  late final ChapterDao chapterDao = ChapterDao(this as NovelContentDatabase);
   late final ForeshadowingDao foreshadowingDao = ForeshadowingDao(
     this as NovelContentDatabase,
   );

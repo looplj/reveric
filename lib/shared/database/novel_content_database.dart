@@ -1645,8 +1645,6 @@ class NovelContentDatabase extends _$NovelContentDatabase {
     requireNew: requireNew,
   );
 
-  late final chapterDao = ChapterDao(this);
-
   static const currentSchemaVersion = 4;
 
   @override

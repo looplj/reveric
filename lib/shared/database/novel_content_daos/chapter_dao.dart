@@ -11,6 +11,8 @@ import '../../utils/chapter_highlight_anchor.dart';
 import '../../utils/random_id.dart';
 import '../novel_content_database.dart';
 
+part 'chapter_dao.drift.dart';
+
 final _log = AppLogger.forModule('DB');
 
 class ChapterListStats {
@@ -23,9 +25,10 @@ class ChapterListStats {
   final int totalWordCount;
 }
 
-class ChapterDao {
-  ChapterDao(this._db);
-  final NovelContentDatabase _db;
+@DriftAccessor(tables: [Chapters, ChapterHighlights])
+class ChapterDao extends DatabaseAccessor<NovelContentDatabase>
+    with _$ChapterDaoMixin {
+  ChapterDao(super.db);
 
   Expression<bool> _visibleHighlight(
     $ChapterHighlightsTable table,
@@ -34,18 +37,18 @@ class ChapterDao {
       table.chapterId.equals(chapterId) &
       table.deletedAt.equals(notDeletedSentinel) &
       table.chapterId.isInQuery(
-        _db.selectOnly(_db.chapters)
-          ..addColumns([_db.chapters.id])
+        selectOnly(chapters)
+          ..addColumns([chapters.id])
           ..where(
-            _db.chapters.id.equals(chapterId) &
-                _db.chapters.type.isIn([nodeTypeChapter, nodeTypeExtra]) &
-                _db.chapters.deletedAt.equals(notDeletedSentinel),
+            chapters.id.equals(chapterId) &
+                chapters.type.isIn([nodeTypeChapter, nodeTypeExtra]) &
+                chapters.deletedAt.equals(notDeletedSentinel),
           ),
       );
 
   SimpleSelectStatement<$ChapterHighlightsTable, ChapterHighlight>
   _activeHighlights(String chapterId) =>
-      _db.select(_db.chapterHighlights)
+      select(chapterHighlights)
         ..where((table) => _visibleHighlight(table, chapterId));
 
   Stream<List<ChapterHighlight>> watchHighlights(String chapterId) =>
@@ -54,7 +57,7 @@ class ChapterDao {
   UpdateStatement<$ChapterHighlightsTable, ChapterHighlight> _updateHighlight(
     String chapterId,
     String id,
-  ) => _db.update(_db.chapterHighlights)
+  ) => update(chapterHighlights)
     ..where(
       (table) => table.id.equals(id) & _visibleHighlight(table, chapterId),
     );
@@ -94,7 +97,7 @@ class ChapterDao {
     final operation = clear ? 'UPDATE' : 'INSERT';
     final affectedIds = <String>[];
     try {
-      await _db.transaction(() async {
+      await attachedDatabase.transaction(() async {
         final body = await getBodyById(chapterId);
         if (body != expectedContent) {
           throw StateError('Chapter content changed before saving highlight');
@@ -110,7 +113,7 @@ class ChapterDao {
         }
         final existing = await _activeHighlights(chapterId).get();
         var alreadyPainted = false;
-        await _db.batch((batch) {
+        await batch((batch) {
           for (final mark in existing) {
             final range = text.resolve(mark);
             if (range == null ||
@@ -135,15 +138,13 @@ class ChapterDao {
         final sortOrder = await _nextHighlightSortOrder(chapterId);
         final id = buildRandomId('highlight');
         affectedIds.add(id);
-        await _db
-            .into(_db.chapterHighlights)
-            .insert(
-              _highlightValues(text, selection).copyWith(
-                id: Value(id),
-                chapterId: Value(chapterId),
-                sortOrder: Value(sortOrder),
-              ),
-            );
+        await into(chapterHighlights).insert(
+          _highlightValues(text, selection).copyWith(
+            id: Value(id),
+            chapterId: Value(chapterId),
+            sortOrder: Value(sortOrder),
+          ),
+        );
       });
     } catch (error, stackTrace) {
       _log.error(
@@ -169,7 +170,7 @@ class ChapterDao {
       if (range.end > selection.end) (start: selection.end, end: range.end),
     ];
     batch.update(
-      _db.chapterHighlights,
+      chapterHighlights,
       remaining.isEmpty
           ? ChapterHighlightsCompanion(deletedAt: Value(DateTime.now()))
           : _highlightValues(text, remaining.first),
@@ -177,7 +178,7 @@ class ChapterDao {
     );
     if (remaining.length == 2) {
       batch.insert(
-        _db.chapterHighlights,
+        chapterHighlights,
         _highlightValues(text, remaining.last).copyWith(
           id: Value(buildRandomId('highlight')),
           chapterId: Value(mark.chapterId),
@@ -189,10 +190,10 @@ class ChapterDao {
   }
 
   Future<int> _nextHighlightSortOrder(String chapterId) async {
-    final table = _db.chapterHighlights;
+    final table = chapterHighlights;
     final latest = table.sortOrder.max();
     final row =
-        await (_db.selectOnly(table)
+        await (selectOnly(table)
               ..addColumns([latest])
               ..where(table.chapterId.equals(chapterId)))
             .getSingle();
@@ -217,7 +218,7 @@ class ChapterDao {
     final newText = ChapterHighlightText(after);
     final edit = preserveSelection ? ChapterHighlightEdit(before, after) : null;
     try {
-      await _db.batch((batch) {
+      await batch((batch) {
         for (final mark in marks) {
           final oldRange = edit == null ? null : oldText.resolve(mark);
           final moved = oldRange == null ? null : edit!.move(oldRange);
@@ -226,7 +227,7 @@ class ChapterDao {
             continue;
           }
           batch.update(
-            _db.chapterHighlights,
+            chapterHighlights,
             _highlightValues(newText, range),
             where: (table) => table.id.equals(mark.id),
           );
@@ -265,23 +266,21 @@ class ChapterDao {
       'FROM chapters WHERE 1=1';
 
   Future<List<Chapter>> getAll() async {
-    final result = await _db.customSelect(_viewQuery).get();
+    final result = await customSelect(_viewQuery).get();
     return result.map((row) => Chapter.fromViewRow(row.data)).toList();
   }
 
   /// 批量正文处理只取候选 ID，避免加载全书正文及 VIEW 计算列。
   Future<List<String>> getIdsWithContent() async {
-    final rows = await _db
-        .customSelect(
-          'SELECT id FROM chapter_nodes '
-          'WHERE deleted_at = 0 AND type IN (?, ?) AND content <> ? ORDER BY id',
-          variables: [
-            Variable.withString(nodeTypeChapter),
-            Variable.withString(nodeTypeExtra),
-            Variable.withString(''),
-          ],
-        )
-        .get();
+    final rows = await customSelect(
+      'SELECT id FROM chapter_nodes '
+      'WHERE deleted_at = 0 AND type IN (?, ?) AND content <> ? ORDER BY id',
+      variables: [
+        Variable.withString(nodeTypeChapter),
+        Variable.withString(nodeTypeExtra),
+        Variable.withString(''),
+      ],
+    ).get();
     return rows.map((row) => row.read<String>('id')).toList();
   }
 
@@ -311,35 +310,26 @@ class ChapterDao {
           );
   }
 
-  Future<QueryRow?> _getActiveChapterRow(String id, String columns) => _db
-      .customSelect(
+  Future<QueryRow?> _getActiveChapterRow(String id, String columns) =>
+      customSelect(
         'SELECT $columns FROM chapter_nodes WHERE id = ? AND deleted_at = 0',
         variables: [Variable.withString(id)],
-      )
-      .getSingleOrNull();
+      ).getSingleOrNull();
 
   Stream<List<Chapter>> watchAll() {
-    return _db
-        .customSelect(_viewQuery, readsFrom: {_db.chapters})
-        .watch()
-        .map(
-          (result) =>
-              result.map((row) => Chapter.fromViewRow(row.data)).toList(),
-        );
+    return customSelect(_viewQuery, readsFrom: {chapters}).watch().map(
+      (result) => result.map((row) => Chapter.fromViewRow(row.data)).toList(),
+    );
   }
 
   Stream<List<Chapter>> watchTree() {
-    return _db
-        .customSelect(_treeQuery, readsFrom: {_db.chapters})
-        .watch()
-        .map(
-          (result) =>
-              result.map((row) => Chapter.fromViewRow(row.data)).toList(),
-        );
+    return customSelect(_treeQuery, readsFrom: {chapters}).watch().map(
+      (result) => result.map((row) => Chapter.fromViewRow(row.data)).toList(),
+    );
   }
 
   Future<List<Chapter>> getTree() async {
-    final result = await _db.customSelect(_treeQuery).get();
+    final result = await customSelect(_treeQuery).get();
     return result.map((row) => Chapter.fromViewRow(row.data)).toList();
   }
 
@@ -372,14 +362,13 @@ class ChapterDao {
   }
 
   Stream<Chapter?> watchById(String id) {
-    return _db
-        .customSelect(
-          '$_viewQuery AND id = ?',
-          variables: [Variable.withString(id)],
-          readsFrom: {_db.chapters},
-        )
-        .watchSingleOrNull()
-        .map((row) => row == null ? null : Chapter.fromViewRow(row.data));
+    return customSelect(
+      '$_viewQuery AND id = ?',
+      variables: [Variable.withString(id)],
+      readsFrom: {chapters},
+    ).watchSingleOrNull().map(
+      (row) => row == null ? null : Chapter.fromViewRow(row.data),
+    );
   }
 
   /// 只读单章正文相关列，直查 chapter_nodes 原表；不含 VIEW 计算章号。
@@ -390,67 +379,60 @@ class ChapterDao {
   /// 正文只需原表列、不需要这些计算章号，故直查原表避开视图开销；章号改由
   /// 章节树（[watchTree]）的 meta 提供。
   Stream<Chapter?> watchContentById(String id) {
-    return _db
-        .customSelect(
-          'SELECT $_chapterColumns FROM chapter_nodes WHERE id = ? AND deleted_at = 0',
-          variables: [Variable.withString(id)],
-          readsFrom: {_db.chapters},
-        )
-        .watchSingleOrNull()
-        .map((row) => row == null ? null : Chapter.fromViewRow(row.data));
+    return customSelect(
+      'SELECT $_chapterColumns FROM chapter_nodes WHERE id = ? AND deleted_at = 0',
+      variables: [Variable.withString(id)],
+      readsFrom: {chapters},
+    ).watchSingleOrNull().map(
+      (row) => row == null ? null : Chapter.fromViewRow(row.data),
+    );
   }
 
   Stream<Chapter?> watchLastWritten() {
-    return _db
-        .customSelect(
-          '$_viewQuery AND type = ? AND word_count > 0 '
-          'ORDER BY chapter_num DESC LIMIT 1',
-          variables: [Variable.withString('chapter')],
-          readsFrom: {_db.chapters},
-        )
-        .watchSingleOrNull()
-        .map((row) => row == null ? null : Chapter.fromViewRow(row.data));
+    return customSelect(
+      '$_viewQuery AND type = ? AND word_count > 0 '
+      'ORDER BY chapter_num DESC LIMIT 1',
+      variables: [Variable.withString('chapter')],
+      readsFrom: {chapters},
+    ).watchSingleOrNull().map(
+      (row) => row == null ? null : Chapter.fromViewRow(row.data),
+    );
   }
 
   /// 最近改过且已有正文的章节，首页「继续写」用它回答「上次停在哪」。
   Stream<Chapter?> watchLastEdited() {
-    return _db
-        .customSelect(
-          '$_viewQuery AND type = ? AND word_count > 0 '
-          'ORDER BY updated_at DESC, chapter_num DESC LIMIT 1',
-          variables: [Variable.withString('chapter')],
-          readsFrom: {_db.chapters},
-        )
-        .watchSingleOrNull()
-        .map((row) => row == null ? null : Chapter.fromViewRow(row.data));
+    return customSelect(
+      '$_viewQuery AND type = ? AND word_count > 0 '
+      'ORDER BY updated_at DESC, chapter_num DESC LIMIT 1',
+      variables: [Variable.withString('chapter')],
+      readsFrom: {chapters},
+    ).watchSingleOrNull().map(
+      (row) => row == null ? null : Chapter.fromViewRow(row.data),
+    );
   }
 
   Future<int> countActiveChapters() async {
-    final result = await _db
-        .customSelect(
-          'SELECT COUNT(*) AS chapter_count '
-          'FROM chapter_nodes '
-          'WHERE type = ? AND deleted_at = 0',
-          variables: [Variable.withString('chapter')],
-        )
-        .getSingle();
+    final result = await customSelect(
+      'SELECT COUNT(*) AS chapter_count '
+      'FROM chapter_nodes '
+      'WHERE type = ? AND deleted_at = 0',
+      variables: [Variable.withString('chapter')],
+    ).getSingle();
     return (result.data['chapter_count'] as num).toInt();
   }
 
   Future<ChapterListStats> getListStats() async {
-    final result = await _db
-        .customSelect(
-          'SELECT '
-          'COUNT(CASE WHEN type IN (?, ?) THEN 1 END) AS chapter_count, '
-          'COALESCE(SUM(word_count), 0) AS total_word_count '
-          'FROM chapter_nodes '
-          'WHERE deleted_at = 0',
-          variables: [
-            Variable.withString(nodeTypeChapter),
-            Variable.withString(nodeTypeExtra),
-          ],
-        )
-        .getSingle();
+    final result = await customSelect(
+      'SELECT '
+      'COUNT(CASE WHEN type IN (?, ?) THEN 1 END) AS chapter_count, '
+      'COALESCE(SUM(word_count), 0) AS total_word_count '
+      'FROM chapter_nodes '
+      'WHERE deleted_at = 0',
+      variables: [
+        Variable.withString(nodeTypeChapter),
+        Variable.withString(nodeTypeExtra),
+      ],
+    ).getSingle();
     return ChapterListStats(
       chapterCount: (result.data['chapter_count'] as num).toInt(),
       totalWordCount: (result.data['total_word_count'] as num).toInt(),
@@ -464,16 +446,14 @@ class ChapterDao {
     final typeCondition = types == null
         ? ''
         : ' AND type IN (${types.map((_) => '?').join(', ')})';
-    final result = await _db
-        .customSelect(
-          '$_viewQuery AND id = ?$typeCondition',
-          variables: [
-            Variable.withString(id),
-            if (types != null)
-              for (final type in types) Variable.withString(type),
-          ],
-        )
-        .get();
+    final result = await customSelect(
+      '$_viewQuery AND id = ?$typeCondition',
+      variables: [
+        Variable.withString(id),
+        if (types != null)
+          for (final type in types) Variable.withString(type),
+      ],
+    ).get();
     if (result.isEmpty) {
       return null;
     }
@@ -484,12 +464,10 @@ class ChapterDao {
     if (ids.isEmpty) {
       return const [];
     }
-    final results = await _db
-        .customSelect(
-          '$_viewQuery AND id IN (${ids.map((_) => '?').join(',')})',
-          variables: [for (final id in ids) Variable.withString(id)],
-        )
-        .get();
+    final results = await customSelect(
+      '$_viewQuery AND id IN (${ids.map((_) => '?').join(',')})',
+      variables: [for (final id in ids) Variable.withString(id)],
+    ).get();
     return results.map((r) => Chapter.fromViewRow(r.data)).toList();
   }
 
@@ -502,14 +480,12 @@ class ChapterDao {
     if (chapterNum == null) {
       return null;
     }
-    final result = await _db
-        .customSelect(
-          '$_viewQuery AND type = \'chapter\' '
-          'AND chapter_num < ? '
-          'ORDER BY chapter_num DESC LIMIT 1',
-          variables: [Variable.withInt(chapterNum)],
-        )
-        .get();
+    final result = await customSelect(
+      '$_viewQuery AND type = \'chapter\' '
+      'AND chapter_num < ? '
+      'ORDER BY chapter_num DESC LIMIT 1',
+      variables: [Variable.withInt(chapterNum)],
+    ).get();
     if (result.isEmpty) {
       return null;
     }
@@ -517,11 +493,11 @@ class ChapterDao {
   }
 
   Future<void> upsert(ChapterData data) async {
-    await _db.into(_db.chapters).insertOnConflictUpdate(data);
+    await into(chapters).insertOnConflictUpdate(data);
   }
 
   Future<int> softDelete(String id) {
-    return (_db.update(_db.chapters)..where(
+    return (update(chapters)..where(
           (t) => t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel),
         ))
         .write(
@@ -533,33 +509,29 @@ class ChapterDao {
   }
 
   Future<int> restore(String id) {
-    return (_db.update(_db.chapters)..where((t) => t.id.equals(id))).write(
+    return (update(chapters)..where((t) => t.id.equals(id))).write(
       ChaptersCompanion(deletedAt: Value(notDeletedSentinel)),
     );
   }
 
   Future<int> hardDelete(String id) {
-    return (_db.delete(_db.chapters)..where((t) => t.id.equals(id))).go();
+    return (delete(chapters)..where((t) => t.id.equals(id))).go();
   }
 
   Future<int> nextSiblingOrderAtRoot() async {
-    final result = await _db
-        .customSelect(
-          'SELECT COALESCE(MAX(sibling_order), 0) + 1 AS next_order '
-          'FROM chapter_nodes WHERE parent_id IS NULL AND deleted_at = 0',
-        )
-        .get();
+    final result = await customSelect(
+      'SELECT COALESCE(MAX(sibling_order), 0) + 1 AS next_order '
+      'FROM chapter_nodes WHERE parent_id IS NULL AND deleted_at = 0',
+    ).get();
     return (result.first.data['next_order'] as num).toInt();
   }
 
   Future<int> nextSiblingOrderInVolume(String volumeId) async {
-    final result = await _db
-        .customSelect(
-          'SELECT COALESCE(MAX(sibling_order), 0) + 1 AS next_order '
-          'FROM chapter_nodes WHERE parent_id = ? AND deleted_at = 0',
-          variables: [Variable.withString(volumeId)],
-        )
-        .get();
+    final result = await customSelect(
+      'SELECT COALESCE(MAX(sibling_order), 0) + 1 AS next_order '
+      'FROM chapter_nodes WHERE parent_id = ? AND deleted_at = 0',
+      variables: [Variable.withString(volumeId)],
+    ).get();
     return (result.first.data['next_order'] as num).toInt();
   }
 
@@ -568,10 +540,8 @@ class ChapterDao {
   Future<void> moveToVolume(String chapterId, String volumeId) async {
     try {
       final order = await nextSiblingOrderInVolume(volumeId);
-      await _db.transaction(() async {
-        await (_db.update(
-          _db.chapters,
-        )..where((t) => t.id.equals(chapterId))).write(
+      await attachedDatabase.transaction(() async {
+        await (update(chapters)..where((t) => t.id.equals(chapterId))).write(
           ChaptersCompanion(
             parentId: Value(volumeId),
             siblingOrder: Value(order),
@@ -593,9 +563,7 @@ class ChapterDao {
   Future<void> moveOutOfVolume(String chapterId) async {
     try {
       final order = await nextSiblingOrderAtRoot();
-      await (_db.update(
-        _db.chapters,
-      )..where((t) => t.id.equals(chapterId))).write(
+      await (update(chapters)..where((t) => t.id.equals(chapterId))).write(
         ChaptersCompanion(
           parentId: const Value(null),
           siblingOrder: Value(order),
@@ -617,9 +585,7 @@ class ChapterDao {
   /// 所以转换后全书编号自动重排，这里不需要维护序号。
   Future<void> updateNodeType(String chapterId, String type) async {
     try {
-      await (_db.update(
-        _db.chapters,
-      )..where((t) => t.id.equals(chapterId))).write(
+      await (update(chapters)..where((t) => t.id.equals(chapterId))).write(
         ChaptersCompanion(type: Value(type), updatedAt: Value(DateTime.now())),
       );
     } catch (e, st) {
@@ -634,24 +600,22 @@ class ChapterDao {
   }
 
   Future<void> insert(ChaptersCompanion companion) async {
-    await _db.into(_db.chapters).insert(companion);
+    await into(chapters).insert(companion);
   }
 
   /// 获取同一父级下的所有节点（root 节点的 parentId 为 null），按 sibling_order 排序。
   Future<List<Chapter>> getSiblings(String? parentId) async {
-    final result = await _db
-        .customSelect(
-          parentId != null
-              ? '$_treeQuery AND parent_id = ? ORDER BY sibling_order ASC'
-              : '$_treeQuery AND parent_id IS NULL ORDER BY sibling_order ASC',
-          variables: parentId != null ? [Variable.withString(parentId)] : [],
-        )
-        .get();
+    final result = await customSelect(
+      parentId != null
+          ? '$_treeQuery AND parent_id = ? ORDER BY sibling_order ASC'
+          : '$_treeQuery AND parent_id IS NULL ORDER BY sibling_order ASC',
+      variables: parentId != null ? [Variable.withString(parentId)] : [],
+    ).get();
     return result.map((row) => Chapter.fromViewRow(row.data)).toList();
   }
 
   Future<void> updateSiblingOrder(String id, int order) async {
-    await (_db.update(_db.chapters)..where((t) => t.id.equals(id))).write(
+    await (update(chapters)..where((t) => t.id.equals(id))).write(
       ChaptersCompanion(
         siblingOrder: Value(order),
         updatedAt: Value(DateTime.now()),
@@ -661,23 +625,21 @@ class ChapterDao {
 
   /// 将同一父级下所有节点的 sibling_order 重新编号为 1, 2, 3, ...
   Future<void> compactSiblingOrders(String? parentId) async {
-    final siblings = await _db
-        .customSelect(
-          'SELECT id, sibling_order FROM chapter_nodes '
-          'WHERE deleted_at = 0 AND '
-          '${parentId == null ? 'parent_id IS NULL' : 'parent_id = ?'} '
-          'ORDER BY sibling_order ASC',
-          variables: parentId == null ? [] : [Variable.withString(parentId)],
-        )
-        .get();
+    final siblings = await customSelect(
+      'SELECT id, sibling_order FROM chapter_nodes '
+      'WHERE deleted_at = 0 AND '
+      '${parentId == null ? 'parent_id IS NULL' : 'parent_id = ?'} '
+      'ORDER BY sibling_order ASC',
+      variables: parentId == null ? [] : [Variable.withString(parentId)],
+    ).get();
     final now = DateTime.now();
-    await _db.batch((batch) {
+    await batch((batch) {
       for (var i = 0; i < siblings.length; i++) {
         final row = siblings[i];
         final newOrder = i + 1;
         if (row.read<int>('sibling_order') != newOrder) {
           batch.update(
-            _db.chapters,
+            chapters,
             ChaptersCompanion(
               siblingOrder: Value(newOrder),
               updatedAt: Value(now),
@@ -692,28 +654,24 @@ class ChapterDao {
   /// 将 parent_id 指向无效卷（已删或不存在）的章节/番外移回根级。
   Future<void> repairOrphanChapterParents() async {
     try {
-      final volumeRows = await _db
-          .customSelect(
-            'SELECT id FROM chapter_nodes WHERE type = ? AND deleted_at = 0',
-            variables: [Variable.withString(nodeTypeVolume)],
-          )
-          .get();
+      final volumeRows = await customSelect(
+        'SELECT id FROM chapter_nodes WHERE type = ? AND deleted_at = 0',
+        variables: [Variable.withString(nodeTypeVolume)],
+      ).get();
       final liveVolumeIds = volumeRows
           .map((row) => row.read<String>('id'))
           .toSet();
 
-      final orphanCandidates = await _db
-          .customSelect(
-            'SELECT id, parent_id FROM chapter_nodes '
-            'WHERE deleted_at = 0 '
-            'AND type IN (?, ?) '
-            'AND parent_id IS NOT NULL',
-            variables: [
-              Variable.withString(nodeTypeChapter),
-              Variable.withString(nodeTypeExtra),
-            ],
-          )
-          .get();
+      final orphanCandidates = await customSelect(
+        'SELECT id, parent_id FROM chapter_nodes '
+        'WHERE deleted_at = 0 '
+        'AND type IN (?, ?) '
+        'AND parent_id IS NOT NULL',
+        variables: [
+          Variable.withString(nodeTypeChapter),
+          Variable.withString(nodeTypeExtra),
+        ],
+      ).get();
 
       for (final row in orphanCandidates) {
         final parentId = row.read<String>('parent_id');

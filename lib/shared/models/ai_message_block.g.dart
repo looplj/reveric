@@ -21,7 +21,7 @@ AiThinkingBlock _$AiThinkingBlockFromJson(Map<String, dynamic> json) =>
           (json['encryptedContents'] as List<dynamic>?)
               ?.map((e) => e as String)
               .toList() ??
-          [],
+          const [],
     );
 
 Map<String, dynamic> _$AiThinkingBlockToJson(AiThinkingBlock instance) =>

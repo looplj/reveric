@@ -22,6 +22,26 @@ void main() {
     );
   });
   group('AiThinkingBlock', () {
+    test('restores missing or null encrypted contents in older messages', () {
+      const legacy = <String, dynamic>{
+        'kind': 'thinking',
+        'id': 'thinking_1',
+        'text': 'reasoning',
+        'signature': 'sig123',
+      };
+      for (final json in [
+        legacy,
+        {...legacy, 'encryptedContents': null},
+      ]) {
+        final block = AiMessageBlock.fromJson(json) as AiThinkingBlock;
+        expect(block.toJson(), {...legacy, 'encryptedContents': <String>[]});
+        expect(
+          () => block.encryptedContents.add('enc'),
+          throwsUnsupportedError,
+        );
+      }
+    });
+
     test('serializes and restores signature and encrypted contents', () {
       const block = AiThinkingBlock(
         id: 'thinking_1',
