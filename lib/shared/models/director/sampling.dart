@@ -215,7 +215,11 @@ class AnimationPlan {
         object['rotation'] = yawQuaternion(sampled.yaw);
       }
     }
-    vector(object['position'], 'frame[$frame].${object['id']}.position', 50);
+    vector(
+      object['position'],
+      'frame[$frame].${object['id']}.position',
+      objectPositionLimit,
+    );
     if (object['kind'] == 'actor') {
       final rig = sampleRig(
         object['geometry_key'],
@@ -226,7 +230,7 @@ class AnimationPlan {
         vector(
           objectWorldPoint(object, [local.x, local.y, local.z]),
           'frame[$frame].${object['id']}.pose.$bone.world_position',
-          50,
+          objectPositionLimit,
         );
       }
     }
@@ -489,7 +493,7 @@ class _CameraPlan {
       math.cos(roll / 2),
     ]);
     camera['up'] = rotateVector(camera['rotation'], [0, 1, 0]);
-    vector(camera['target'], 'camera.target', 100);
+    vector(camera['target'], 'camera.target', cameraPositionLimit);
   }
 
   Json _apply(CameraMove move, Json anchor, num frame, Json current) {

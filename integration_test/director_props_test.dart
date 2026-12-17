@@ -21,7 +21,9 @@ import 'package:reveric/shared/services/director/scene_builder.dart';
 import 'package:vector_math/vector_math.dart' as v;
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
   testWidgets(
     'builtin GLB props load at meter scale and render',
     (tester) async {
@@ -205,6 +207,7 @@ void main() {
         }
       });
     },
+    semanticsEnabled: false,
     timeout: const Timeout(Duration(minutes: 3)),
   );
 }

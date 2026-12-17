@@ -137,6 +137,43 @@ void main() {
   }
 
   testWidgets(
+    'world brush returns from the side sheet and releases the stage',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(568, 320);
+      addTearDown(tester.view.reset);
+      final session = _session();
+      addTearDown(session.dispose);
+      var pans = 0;
+      await tester.pumpWidget(_app(session, onPanUpdate: (_) => pans++));
+      await tester.pumpAndSettle();
+      Future<void> tap(String key) async {
+        final f = find.byKey(ValueKey('director-$key'));
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('tab:world');
+      await tap('world:canal_town');
+      expect(session.history.document.world!['template'], 'canal_town');
+      await tap('brush:tree');
+      expect(find.byType(MobileSheetScaffold), findsNothing);
+      final surface = find.byKey(const ValueKey('director-brush-surface'));
+      await tester.tap(surface);
+      await tester.pumpAndSettle();
+      expect(session.history.document.world!['brushes'].single['kind'], 'tree');
+      await tap('brush-done');
+      expect(surface, findsNothing);
+      await tester.drag(find.byKey(_stage), const Offset(20, -40));
+      expect(pans, greaterThan(0));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
+  testWidgets(
     'inspector keeps invalid input and commits a valid edit on close',
     (tester) async {
       tester.view.devicePixelRatio = 1;

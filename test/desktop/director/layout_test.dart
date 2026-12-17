@@ -387,6 +387,94 @@ void main() {
     }
   }
 
+  testWidgets('sets, brushes and prop search preserve manual staging', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.reset);
+    final original = DirectorDocument.parse(
+      File('test/fixtures/director/motion.director.json').readAsStringSync(),
+    );
+    final session = DirectorSession(original);
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      directorTestApp(
+        Material(
+          child: DirectorWorkspace(
+            session: session,
+            viewportBuilder: (_, _) => const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder byKey(String key) => find.byKey(ValueKey('director-$key'));
+    Future<void> tap(String key) async {
+      final target = byKey(key);
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    expect(byKey('brush-surface'), findsNothing);
+    await tap('tab:world');
+    await tap('world:ancient_street');
+    expect(session.history.document.world, newWorld('ancient_street'));
+    await tap('world-shuffle');
+    expect(session.history.document.world!['seed'], 8);
+    await tap('world-crowd');
+    expect(session.history.document.world!['crowd'], isFalse);
+    await tap('world-hour');
+    expect(session.history.document.world!['hour'], 12.0);
+    await tap('world-weather');
+    await tester.tap(find.text('Rain').last);
+    await tester.pumpAndSettle();
+    expect(session.history.document.world!['weather'], 'rain');
+    await tap('brush:wall');
+    final surface = byKey('brush-surface');
+    final before = session.history.undoCount;
+    final cancelled = await tester.startGesture(tester.getCenter(surface));
+    await cancelled.cancel();
+    await tester.pump();
+    expect(session.history.undoCount, before);
+    await tester.drag(surface, const Offset(-65, 0));
+    await tester.pumpAndSettle();
+    expect(session.history.undoCount, before + 1);
+    final stroke = session.history.document.world!['brushes'].single;
+    expect(stroke['kind'], 'wall');
+    expect(stroke['points'].length, greaterThan(1));
+    await tap('undo');
+    expect(session.history.document.world!.containsKey('brushes'), isFalse);
+    await tap('redo');
+    await tap('brush-done');
+    expect(surface, findsNothing);
+    await tap('world:temple');
+    expect(session.history.document.world!['brushes'].single, stroke);
+    await tap('world-clear');
+    expect(session.history.document.world, isNull);
+    expect(session.history.document.objects, original.objects);
+    expect(session.history.document.cameras, original.cameras);
+    expect(session.history.document.tracks, original.tracks);
+    await tap('undo');
+    expect(session.history.document.world!['template'], 'temple');
+    await tap('tab:props');
+    final field = find.descendant(
+      of: byKey('prop-search'),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'chair');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(byKey('prop:prop.chair.v1'), findsOneWidget);
+    expect(byKey('prop:prop.cube.v1'), findsNothing);
+    await tester.enterText(field, '');
+    await tester.pump();
+    expect(byKey('prop:prop.cube.v1'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('playback previews the cut sequence in the main viewport', (
     tester,
   ) async {

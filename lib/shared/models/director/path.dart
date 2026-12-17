@@ -11,7 +11,7 @@ import 'properties.dart';
 const pathKinds = ['line', 'circle', 'rectangle', 'pencil', 'pen'];
 const pencilTolerance = 0.01;
 const pathArcTolerance = 0.001;
-const pathMinDimension = 1e-6, pathMaxDimension = 100.0;
+const pathMinDimension = 1e-6, pathMaxDimension = 2 * objectPositionLimit;
 const pathAngleLimit = 360.0;
 
 v.Vector3 _v(List p) => v.Vector3(
@@ -107,9 +107,7 @@ class MotionPath {
           invalid('$path.geometry.closed', 'expected_boolean');
         }
         final points = g[pen ? 'nodes' : 'points'];
-        if (points is! List ||
-            points.length < 2 ||
-            points.length > DirectorDocument.maxUnits) {
+        if (points is! List || points.length < 2) {
           invalid('$path.geometry', 'point_capacity');
         }
         for (final e in points.indexed) {
@@ -161,19 +159,6 @@ class MotionPath {
   int get start => _data['start_frame'];
   int get end => _data['end_frame'];
   bool get orient => _data['orient_to_path'];
-  int get units => switch (_data['kind']) {
-    'line' => 2,
-    'circle' || 'rectangle' => 4,
-    'pencil' => (_data['geometry']['points'] as List).length,
-    _ => (_data['geometry']['nodes'] as List).fold<int>(
-      0,
-      (n, p) =>
-          n +
-          1 +
-          (p.containsKey('in_handle') ? 1 : 0) +
-          (p.containsKey('out_handle') ? 1 : 0),
-    ),
-  };
   double get length => _geometry.length;
   PathSample sample(num frame, double initialYaw) {
     var u = ((frame - start) / (end - start)).clamp(0.0, 1.0).toDouble();
@@ -294,13 +279,13 @@ class _PathGeometry {
       for (var i = 0; i < 3; i++) {
         final extent =
             (g['radius'] as num) * math.sqrt(x[i] * x[i] + z[i] * z[i]);
-        if (center[i].abs() + extent > 50) {
+        if (center[i].abs() + extent > objectPositionLimit) {
           invalid(at, 'path_out_of_bounds');
         }
       }
     } else {
       for (final p in points) {
-        vector(_list(p), at, 50);
+        vector(_list(p), at, objectPositionLimit);
       }
     }
     if (orient && path['kind'] == 'pencil') {
@@ -409,18 +394,17 @@ class _PathGeometry {
 }
 
 /// Ramer–Douglas–Peucker 保留端点；结果超过预算时拒绝而非截断。
-List<List<double>> simplifyPencil(
-  List<List<double>> input, {
-  int maxPoints = 2048,
-}) {
+List<List<double>> simplifyPencil(List<List<double>> input, {int? maxPoints}) {
   if (input.length < 2) {
     invalid('pencil', 'points_required');
   }
   final points = input.map(_v).toList();
   final keep = <int>{0, points.length - 1};
-  void reduce(int a, int b) {
+  final pending = [(0, points.length - 1)];
+  while (pending.isNotEmpty) {
+    final (a, b) = pending.removeLast();
     if (b <= a + 1) {
-      return;
+      continue;
     }
     final line = points[b] - points[a];
     var farthest = -1, distance = pencilTolerance;
@@ -436,14 +420,13 @@ List<List<double>> simplifyPencil(
     }
     if (farthest >= 0) {
       keep.add(farthest);
-      if (keep.length > maxPoints) {
+      if (maxPoints != null && keep.length > maxPoints) {
         invalid('pencil', 'point_capacity');
       }
-      reduce(a, farthest);
-      reduce(farthest, b);
+      pending.add((a, farthest));
+      pending.add((farthest, b));
     }
   }
 
-  reduce(0, points.length - 1);
   return [for (final i in keep.toList()..sort()) _list(points[i])];
 }

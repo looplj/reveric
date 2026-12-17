@@ -1,4 +1,4 @@
-// 职责: 导演台左栏 — 分类图标栏切换对象、角色、道具、机位与运镜面板，并提供宿主注入的 AI 识图入口。
+// 职责: 导演台左栏 — 分类图标栏切换对象、场景、角色、道具、机位与运镜面板，并提供宿主注入的 AI 识图入口。
 // 关联文件:
 //   lib/shared/services/director/session.dart
 //   lib/shared/widgets/director/panels/objects.dart
@@ -21,6 +21,7 @@ import 'panels/cameras.dart';
 import 'panels/moves.dart';
 import 'panels/objects.dart';
 import 'panels/props.dart';
+import 'panels/world.dart';
 import 'strings.dart';
 
 typedef DirectorPanelPresenter =
@@ -59,6 +60,7 @@ class DirectorSidebar extends HookWidget {
     final categories = [
       ('objects', RevericIcons.account_tree),
       if (!session.readOnly) ...[
+        ('world', RevericIcons.public),
         ('actors', RevericIcons.person),
         ('props', RevericIcons.cube),
         ('cameras', RevericIcons.video_camera),
@@ -71,6 +73,10 @@ class DirectorSidebar extends HookWidget {
     Widget panel(String category) => SingleChildScrollView(
       padding: const EdgeInsets.all(RevericSpacing.lg),
       child: switch (category) {
+        'world' => DirectorWorldPanel(
+          session: session,
+          inSheet: presentPanel != null,
+        ),
         'actors' => DirectorActorsPanel(
           session: session,
           catalog: actorCatalog,

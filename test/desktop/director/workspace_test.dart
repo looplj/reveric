@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/director/workspace.dart
 //   test/desktop/director/harness.dart
+import 'package:reveric/shared/models/director/properties.dart';
 import 'dart:async';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
@@ -139,6 +140,7 @@ void main() {
           camera = healthy.cameras.single['id'];
       s.restore(
         healthy.mutate((j) {
+          j['objects'][0]['position'][1] = objectPositionLimit - 10;
           j['objects'][0]['pose']['root_offset_y'] = 50;
           j['cameras'][0]['position'] = [0, 1.6, 0];
           j['cameras'][0]['camera_target'] = {
@@ -449,20 +451,20 @@ void main() {
       await tester.pumpAndSettle();
       final duration = find.byKey(const ValueKey('director-field:duration'));
       await tester.ensureVisible(duration);
-      await tester.enterText(duration, '48');
+      await tester.enterText(duration, '0');
       await tester.pump();
       await tester.tap(find.text('Objects').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Properties').first);
       await tester.pumpAndSettle();
       expect(session.hasPendingInput, isTrue);
-      expect(tester.widget<TextField>(duration).controller!.text, '48');
+      expect(tester.widget<TextField>(duration).controller!.text, '0');
       expect(tester.takeException(), isNull);
       tester.view.physicalSize = const Size(812, 375);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(session.hasPendingInput, isTrue);
-      expect(tester.widget<TextField>(duration).controller!.text, '48');
+      expect(tester.widget<TextField>(duration).controller!.text, '0');
     },
   );
 }

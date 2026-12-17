@@ -140,15 +140,15 @@ class _LoadedDirectorViewport extends HookWidget {
     useListenable(session.frame);
     useListenable(view);
     final document = session.history.visible;
-    // Geometry rebuilds for document or view-mode changes; gesture previews
-    // and frame changes only update node transforms.
+    // 镜头、位置与姿势变化不重建静态布景。
+    final layout = SceneBuilder.layoutOf(session.history.document);
     final builder = useMemoized(
       () => SceneBuilder(
         session.history.document,
         showGround: view.output,
         props: props,
       ),
-      [session.history.document, view.output, props],
+      [layout, view.output, props],
     );
     useEffect(() => builder.dispose, [builder]);
     final selectionColor = RevericTheme.colorsOf(context).accent;
@@ -158,13 +158,12 @@ class _LoadedDirectorViewport extends HookWidget {
           : null;
     }
     final cameraId = session.viewCameraId;
-    final camera = view.output
-        ? builder.apply(document, session.frame.value, cameraId)
-        : view.camera();
-    if (!view.output) {
-      builder.apply(document, session.frame.value, cameraId);
-      builder.scene.depthOfField.enabled = false;
-    }
+    final camera = builder.apply(
+      document,
+      session.frame.value,
+      cameraId,
+      editor: view.output ? null : view.camera(),
+    );
     final mode = session.tool == 'rotate' ? 'rotate' : 'move';
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
@@ -178,7 +177,7 @@ class _LoadedDirectorViewport extends HookWidget {
         if (size.isEmpty) {
           return const SizedBox.shrink();
         }
-        final sample = sampleDocument(document, session.frame.value);
+        final sample = builder.sample;
         final selected = sample.objects
             .where((o) => o['id'] == session.selected)
             .firstOrNull;
@@ -432,7 +431,7 @@ class _LoadedDirectorViewport extends HookWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (!view.output)
+                      if (!view.output && !builder.hasWorld)
                         IgnorePointer(
                           child: CustomPaint(
                             painter: DirectorGridPainter(camera, colors.border),

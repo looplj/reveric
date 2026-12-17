@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/director/export_task.dart
 //   lib/shared/services/director/storage.dart
+import 'package:reveric/shared/models/director/properties.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -147,6 +148,7 @@ void main() {
         expect(renderer.calls, 0);
       }
       final a = actor();
+      a['position'] = [0, objectPositionLimit - 10, 0];
       final invalid = DirectorDocument.blank('Scene').mutate((j) {
         j['objects'].add(a);
         j['tracks'].add({

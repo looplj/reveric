@@ -14,7 +14,9 @@ import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
   testWidgets(
     'rack focus renders different near and far sharpness',
     (tester) async {
@@ -127,6 +129,7 @@ void main() {
         }
       });
     },
+    semanticsEnabled: false,
     timeout: const Timeout(Duration(minutes: 3)),
   );
 }

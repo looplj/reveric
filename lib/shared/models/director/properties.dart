@@ -9,8 +9,9 @@ import 'document.dart';
 import 'pose.dart';
 import 'entities.dart';
 
-const objectPositionLimit = 50.0;
-const cameraPositionLimit = 100.0;
+// GPU 使用 float32，8 km 内保持毫米级空间精度。
+const objectPositionLimit = 8192.0;
+const cameraPositionLimit = objectPositionLimit;
 const cameraOpticsRanges = <String, (double, double)>{
   'sensor_height_mm': (1, 100),
   'near': (.001, 10),

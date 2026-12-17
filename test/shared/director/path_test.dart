@@ -1,6 +1,7 @@
 // 职责: 验证五种路径的弧长、边界、转向窗口与确定性采样。
 // 关联文件:
 //   lib/shared/models/director/path.dart
+import 'package:reveric/shared/models/director/properties.dart';
 import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/path.dart';
@@ -58,7 +59,7 @@ void main() {
     expect(circle.sample(100, 0).position[0], closeTo(2, 1e-10));
     expect(
       () => path('circle', {
-        'center': [49, 0, 0],
+        'center': [objectPositionLimit - 1, 0, 0],
         'radius': 2,
         'plane_rotation': [0, 0, 0, 1],
         'start_angle': 0,

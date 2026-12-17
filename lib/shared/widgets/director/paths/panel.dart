@@ -15,6 +15,7 @@ import '../../../components/reveric_button.dart';
 import '../../../components/reveric_checkbox.dart';
 import '../../../components/reveric_select.dart';
 import '../../../models/director/path.dart';
+import '../../../models/director/properties.dart';
 import '../../../services/director/session.dart';
 import '../../../theme/theme.dart';
 import '../inspector/controls.dart';
@@ -228,7 +229,7 @@ class DirectorPathSection extends HookWidget {
                         final value = double.tryParse(text);
                         if (value == null ||
                             !value.isFinite ||
-                            value.abs() > 50) {
+                            value.abs() > objectPositionLimit) {
                           return false;
                         }
                         editor.height = value;

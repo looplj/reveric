@@ -4,6 +4,7 @@
 //   lib/shared/models/director/sampling.dart
 //   lib/shared/services/director/renderer.dart
 //   lib/shared/services/director/actor_models.dart
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
@@ -12,6 +13,7 @@ import 'package:vector_math/vector_math.dart' as v;
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/actor_models.dart';
 import 'package:reveric/shared/services/director/camera.dart';
+import 'atmosphere.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
 
 v.Vector3 vec(List a) => v.Vector3(
@@ -27,7 +29,19 @@ v.Quaternion quat(List a) => v.Quaternion(
 );
 
 class SceneBuilder {
+  static final _layouts = Expando<String>();
+  static String layoutOf(DirectorDocument document) =>
+      _layouts[document] ??= jsonEncode([
+        document.world,
+        for (final item in document.objects) [item['id'], item['geometry_key']],
+      ]);
+
+  late FrameSample sample;
   final Scene scene = Scene();
+  Atmosphere? _atmosphere;
+  bool get hasWorld => _atmosphere != null;
+  final Map<String, String> _colors = {};
+  final Map<MeshPrimitive, Material> _original = {};
   final Map<String, Node> roots = {};
   final Map<String, ActorRig> actors = {};
   final Map<Node, String> owners = {};
@@ -44,6 +58,10 @@ class SceneBuilder {
       intensity: (document.lighting['key_intensity'] as num).toDouble(),
     );
     scene.antiAliasingMode = AntiAliasingMode.msaa;
+    final world = document.world;
+    if (world != null) {
+      _atmosphere = Atmosphere(scene, world);
+    }
     if (showGround) {
       final ground = Node();
       _box(ground, 'ground', [20, 0.02, 20], [0, -0.01, 0], '#DDDDDD');
@@ -66,7 +84,15 @@ class SceneBuilder {
         if (model == null) {
           throw StateError('prop_not_loaded:$key');
         }
-        root.add(model.clone());
+        final prop = model.clone();
+        root.add(prop);
+        if (world != null) {
+          for (final node in prop.meshNodes) {
+            for (final p in node.mesh!.primitives) {
+              _original[p] = p.material;
+            }
+          }
+        }
       }
       void register(Node n) {
         owners[n] = o['id'];
@@ -108,24 +134,34 @@ class SceneBuilder {
     return node;
   }
 
-  DirectorCamera apply(DirectorDocument document, num frame, String cameraId) {
-    final sample = sampleDocument(document, frame);
+  DirectorCamera apply(
+    DirectorDocument document,
+    num frame,
+    String cameraId, {
+    DirectorCamera? editor,
+  }) {
+    sample = sampleDocument(document, frame);
     for (final o in sample.objects) {
       final root = roots[o['id']]!;
       root.position = vec(o['position']);
       root.rotation = quat(o['rotation']);
       root.scale = vec(o['scale']);
       root.visible = o['visible'];
-      void paint(Node node) {
-        for (final primitive
-            in node.mesh?.primitives ?? const <MeshPrimitive>[]) {
-          primitive.material = _material(o['color'])
-            ..doubleSided = primitive.material.doubleSided;
+      final String color = o['color'];
+      if (_colors[o['id']] != color) {
+        _colors[o['id']] = color;
+        for (final node in root.meshNodes) {
+          for (final primitive in node.mesh!.primitives) {
+            // 白色道具保留 GLB 各部件材质，显式改色仍支持恢复原材质。
+            final original = _original[primitive];
+            primitive.material =
+                original != null && color.toUpperCase() == '#FFFFFF'
+                ? original
+                : (_material(color)
+                    ..doubleSided = primitive.material.doubleSided);
+          }
         }
-        node.children.forEach(paint);
       }
-
-      paint(root);
       final pose = sample.joints[o['id']];
       if (pose != null) {
         actors[o['id']]?.pose(
@@ -136,26 +172,29 @@ class SceneBuilder {
     }
     scene.environmentIntensity = (sample.lighting['ambient_intensity'] as num)
         .toDouble();
-    scene.directionalLight = DirectionalLight(
-      direction: normalizedDirection(sample.lighting['key_direction']),
-      intensity: (sample.lighting['key_intensity'] as num).toDouble(),
-    );
+    scene.directionalLight!
+      ..direction = normalizedDirection(sample.lighting['key_direction'])
+      ..intensity = (sample.lighting['key_intensity'] as num).toDouble();
     final c = sample.cameras[cameraId]!;
     scene.depthOfField
-      ..enabled = (c['aperture_fstop'] as num) > 0
+      ..enabled = editor == null && (c['aperture_fstop'] as num) > 0
       ..focusDistance = (c['focus_distance_m'] as num).toDouble()
       ..fStop = math.max(0.1, (c['aperture_fstop'] as num).toDouble())
       ..focalLength = (c['focal_length_mm'] as num) / 1000
       ..sensorHeight = (c['sensor_height_mm'] as num) / 1000;
+    final camera =
+        editor ??
+        (DirectorCamera(
+          position: vec(c['position']),
+          target: vec(c['target']),
+          fovRadiansY:
+              2 * math.atan(c['sensor_height_mm'] / (2 * c['focal_length_mm'])),
+          fovNear: (c['near'] as num).toDouble(),
+          fovFar: (c['far'] as num).toDouble(),
+        )..up = vec(c['up']));
+    _atmosphere?.apply(scene, camera.position, frame / document.fps);
     scene.update(0);
-    return DirectorCamera(
-      position: vec(c['position']),
-      target: vec(c['target']),
-      fovRadiansY:
-          2 * math.atan(c['sensor_height_mm'] / (2 * c['focal_length_mm'])),
-      fovNear: (c['near'] as num).toDouble(),
-      fovFar: (c['far'] as num).toDouble(),
-    )..up = vec(c['up']);
+    return camera;
   }
 
   void dispose() {
@@ -166,6 +205,9 @@ class SceneBuilder {
     actors.clear();
     owners.clear();
     _geometry.clear();
+    _colors.clear();
+    _original.clear();
+    _atmosphere = null;
   }
 }
 

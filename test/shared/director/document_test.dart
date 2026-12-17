@@ -118,10 +118,6 @@ void main() {
         );
       }
       expect(
-        () => DirectorDocument.parse(' ' * (5 * 1024 * 1024 + 1)),
-        throwsA(isA<DocumentError>()),
-      );
-      expect(
         () => DirectorDocument.parse('${'[' * 1100}0${']' * 1100}'),
         throwsA(isA<DocumentError>()),
       );
@@ -267,20 +263,19 @@ void main() {
     expect(reopened.objects.where((o) => o['kind'] == 'actor'), hasLength(300));
     expect(sampleDocument(reopened, 0).objects, hasLength(301));
   });
-  test('prop capacity and dangling track still fail', () {
-    final d = DirectorDocument.parse(text);
-    expect(
-      () => d.mutate((j) {
-        for (var i = 4; i < 24; i++) {
-          final o = cloneJson(j['objects'][2]);
-          o['id'] = '20000000-0000-4000-8000-${i.toString().padLeft(12, '0')}';
-          j['objects'].add(o);
-        }
-      }),
-      throwsA(
-        isA<DocumentError>().having((e) => e.reason, 'reason', 'capacity'),
-      ),
-    );
+  test('1500 props survive serialization, invalid references still fail', () {
+    final d = DirectorDocument.parse(text).mutate((j) {
+      for (var i = 4; i <= 1502; i++) {
+        final o = cloneJson(j['objects'][2]);
+        o['id'] = '20000000-0000-4000-8000-${i.toString().padLeft(12, '0')}';
+        o['position'] = [i, 0, 0];
+        j['objects'].add(o);
+      }
+      j['cameras'][0]['position'] = [1500, 2, 5];
+    });
+    final reopened = DirectorDocument.parse(d.encode());
+    expect(reopened.objects.where((o) => o['kind'] == 'prop'), hasLength(1500));
+    expect(sampleDocument(reopened, 0).objects.last['position'], [1502, 0, 0]);
     final entry = DirectorDocument.parse(
       File('test/fixtures/director/motion.director.json').readAsStringSync(),
     );

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/properties.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:reveric/shared/services/director/session.dart';
 import 'package:reveric/shared/widgets/director/inspector.dart';
@@ -29,6 +30,9 @@ void main() {
     (tester) async {
       final s = DirectorSession(DirectorDocument.blank('Pose'));
       s.history.addObject('actor.male.v1', 'Actor');
+      s.history.execute(
+        (j) => j['objects'][0]['position'][1] = objectPositionLimit - 50,
+      );
       s.select(s.history.document.objects.single['id']);
       final before = s.history.document.businessContent;
       final undo = s.history.undoCount;

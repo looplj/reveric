@@ -3,6 +3,7 @@
 //   lib/shared/services/screenplay/staging.dart
 //   lib/shared/services/screenplay/staging_edit.dart
 //   lib/shared/database/novel_content_daos/screenplay_dao.dart
+import 'package:reveric/shared/models/director/properties.dart';
 import 'dart:async';
 import '../../fixtures/director/animated.dart';
 import 'dart:math' as math;
@@ -55,6 +56,7 @@ void main() {
       final healthy = h.document;
       final source = healthy.mutate((j) {
         for (final actor in j['objects']) {
+          actor['position'][1] = objectPositionLimit - 10;
           actor['pose']['root_offset_y'] = 50;
         }
         j['cameras'][0]['position'] = [0, 1.6, 0];

@@ -4,6 +4,7 @@
 //   lib/shared/services/director/bake.dart
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/director/document.dart';
+import 'package:reveric/shared/models/director/properties.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:reveric/shared/services/director/commands.dart';
 import 'package:reveric/shared/services/director/bake.dart';
@@ -202,6 +203,7 @@ void main() {
   test('full audit diagnoses dynamic pose bounds with frame and actor', () {
     final a = actor();
     a['scale'] = [10, 10, 10];
+    a['position'] = [0, objectPositionLimit - 50, 0];
     final d = DirectorDocument.blank('Scene').mutate((j) {
       j['objects'].add(a);
       j['tracks'].add({
@@ -274,37 +276,33 @@ void main() {
       }
     }
   });
-  test(
-    'bake over budget is rejected without modifying the document or undo',
-    () {
-      final d = DirectorDocument.blank('Scene').mutate((j) {
-        j['duration_frames'] = 720;
-        for (var i = 0; i < 3; i++) {
-          final a = actor();
-          j['objects'].add(a);
-          j['tracks'].add({
-            'id': const Uuid().v4(),
-            'target_id': a['id'],
-            'property': 'visible',
-            'keys': [
-              for (var frame = 0; frame < (i == 2 ? 602 : 721); frame++)
-                {'frame': frame, 'value': true, 'easing': 'hold'},
-            ],
-          });
-        }
-        j['motion_paths'].add(
-          path(j['objects'][0]['id'], 0, 120, kind: 'circle'),
-        );
-      });
-      final h = CommandHistory(d);
-      expect(
-        () => h.bake('motion_paths', d.paths.single['id']),
-        throwsA(isA<DocumentError>()),
+  test('large bakes remain undoable', () {
+    final d = DirectorDocument.blank('Scene').mutate((j) {
+      j['duration_frames'] = 720;
+      for (var i = 0; i < 3; i++) {
+        final a = actor();
+        j['objects'].add(a);
+        j['tracks'].add({
+          'id': const Uuid().v4(),
+          'target_id': a['id'],
+          'property': 'visible',
+          'keys': [
+            for (var frame = 0; frame < (i == 2 ? 602 : 721); frame++)
+              {'frame': frame, 'value': true, 'easing': 'hold'},
+          ],
+        });
+      }
+      j['motion_paths'].add(
+        path(j['objects'][0]['id'], 0, 120, kind: 'circle'),
       );
-      expect(h.document.businessContent, d.businessContent);
-      expect(h.undoCount, 0);
-    },
-  );
+    });
+    final h = CommandHistory(d);
+    h.bake('motion_paths', d.paths.single['id']);
+    expect(h.document.paths, isEmpty);
+    expect(h.undoCount, 1);
+    h.undo();
+    expect(h.document.businessContent, d.businessContent);
+  });
   test(
     'bake quaternion error treats q and minus q equally and roll keeps winding',
     () {

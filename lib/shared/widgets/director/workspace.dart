@@ -101,6 +101,14 @@ class DirectorWorkspace extends HookWidget {
     // 播放时主视口切到切镜成片，停止后回到播放前的视角。
     final beforePlay = useRef<(bool, String?)?>(null);
     useOnListenableChange(session, () {
+      if (session.brush != null) {
+        if (view.output) {
+          view.update(() => view.output = false);
+        }
+        if (compactTab.value != 0) {
+          compactTab.value = 0;
+        }
+      }
       final saved = beforePlay.value;
       if (session.playing && saved == null) {
         beforePlay.value = (
@@ -216,6 +224,10 @@ class DirectorWorkspace extends HookWidget {
           return KeyEventResult.handled;
         }
         if (key == LogicalKeyboardKey.escape) {
+          if (session.brush != null) {
+            session.setTool('select');
+            return KeyEventResult.handled;
+          }
           session.pathEditor.cancelGesture();
           if (session.pathEditor.creating) {
             session.pathEditor.cancel();

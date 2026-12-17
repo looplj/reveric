@@ -59,7 +59,7 @@ class DirectorStorage {
     if (file == null) {
       return null;
     }
-    if (await file.length() > 5 * 1024 * 1024) {
+    if (await file.length() > DirectorDocument.maxBytes) {
       throw const DocumentError(r'$', 'file_too_large');
     }
     // XFile uses the platform plugin's authorized/cache copy; never reopen its

@@ -32,10 +32,15 @@ class DirectorRenderer implements FrameRenderer {
   ) async {
     await Scene.initializeStaticResources();
     await ActorModels.load();
-    if (_identity != document.encode()) {
+    final layout = SceneBuilder.layoutOf(document);
+    if (_identity != layout) {
+      final next = SceneBuilder(
+        document,
+        props: await PropModels.load(document),
+      );
       _builder?.dispose();
-      _builder = SceneBuilder(document, props: await PropModels.load(document));
-      _identity = document.encode();
+      _builder = next;
+      _identity = layout;
     }
     final builder = _builder!,
         camera = builder.apply(document, frame, cameraId);

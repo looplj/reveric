@@ -177,13 +177,11 @@ Json directorSchema() {
     'points': {
       'type': 'array',
       'minItems': 2,
-      'maxItems': DirectorDocument.maxUnits,
       'items': _vector(objectPositionLimit),
     },
     'nodes': {
       'type': 'array',
       'minItems': 2,
-      'maxItems': DirectorDocument.maxUnits,
       'items': _shape('position smooth', {
         'position': _vector(objectPositionLimit),
         'smooth': _boolean,
@@ -215,6 +213,33 @@ Json directorSchema() {
     'document': _shape(DirectorDocument.requiredFields, {
       'format': _enum(['reveric.director']),
       'version': _enum([1]),
+      'world': _shape(worldRequiredFields, {
+        'template': _enum(worldTemplates),
+        'seed': {'type': 'integer', 'minimum': 0, 'maximum': worldSeedMax},
+        'hour': _number(0, 24, 'hours'),
+        'weather': _enum(worldWeather),
+        'crowd': _boolean,
+        'brushes': {
+          'type': 'array',
+          'items': _shape('kind points', {
+            'kind': _enum(worldBrushKinds),
+            'points': {
+              'type': 'array',
+              'minItems': 1,
+              'items': {
+                'type': 'array',
+                'length': 2,
+                'items': _number(
+                  -objectPositionLimit,
+                  objectPositionLimit,
+                  'meters',
+                ),
+                'axes': ['x', 'z'],
+              },
+            },
+          }),
+        },
+      }, 'brushes'),
       'id': _id,
       'revision': {
         'type': 'integer',
@@ -256,7 +281,7 @@ Json directorSchema() {
       'camera_moves': {'type': 'array', 'items': 'move'},
       'camera_cuts': {'type': 'array', 'items': 'cut'},
       'default_camera_id': _reference,
-    }),
+    }, 'world'),
     'object': _shape(
       sceneObjectRequiredFields,
       objectFields,
@@ -332,17 +357,7 @@ Json directorSchema() {
             ],
       ],
     },
-    'limits': {
-      'bytes': DirectorDocument.maxBytes,
-      'props': DirectorDocument.maxProps,
-      'cameras': DirectorDocument.maxCameras,
-      'tracks': DirectorDocument.maxTracks,
-      'paths': DirectorDocument.maxPaths,
-      'moves': DirectorDocument.maxMoves,
-      'shared_units': DirectorDocument.maxUnits,
-      'unit_count':
-          'one per key/cut/path point/pen anchor or present handle; circle/rectangle four each; full pose one',
-    },
+    'limits': {'bytes': DirectorDocument.maxBytes},
     'control_rules': [
       'Integer frames. Intervals [start_frame,end_frame), start < end. Endpoint is editable/audited, MP4 excludes it.',
       'One track per target/property, ordered unique frames. Before first key use base; after last hold. Removing last key removes track.',
@@ -355,7 +370,7 @@ Json directorSchema() {
       'Camera orientation mode is whole-camera configuration; mode change preserves framing and requires existing direction animation to be removed explicitly.',
       'far must be greater than near. Target must exist, differ from camera position, and produce a finite direction. Reference up starts a continuous orientation frame.',
       'Cut takes effect immediately at its frame; before first cut use default_camera_id. Deletion must handle all external references in the same raw edits batch.',
-      'Unknown fields and removed action collections are rejected; no scene templates. Numerical validation does not certify visual quality.',
+      'Unknown fields and removed action collections are rejected. Omit world for an empty stage. Numerical validation does not certify visual quality.',
     ],
     'move_channels': {
       for (final mode in sceneCameraRequiredFields.keys)

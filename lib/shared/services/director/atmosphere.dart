@@ -1,0 +1,116 @@
+// 职责: 将世界时刻与天气转换为天空、雾、日月光和按帧求值的降雨。
+// 关联文件:
+//   lib/shared/models/director/document.dart
+//   lib/shared/services/director/scene_builder.dart
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_scene/scene.dart';
+import 'package:vector_math/vector_math.dart' as v;
+
+class Atmosphere {
+  final _sky = GradientSkySource();
+  final List<Node> _rain = [];
+  final double _angle;
+  late final double _ambient;
+  late final double _key;
+
+  Atmosphere(Scene scene, Map<String, dynamic> world)
+    : _angle = ((world['hour'] as num) - 12) * math.pi / 12 {
+    final clear = world['weather'] == 'clear';
+    final rain = world['weather'] == 'rain';
+    final height = math.cos(_angle);
+    final daylight = ((height + .12) / .48).clamp(0.0, 1.0);
+    final sunset = clear ? math.max(0.0, 1 - height.abs() * 3) : 0.0;
+    final horizon = v.Vector3(0.018, 0.031, 0.083)
+        .lerp(
+          clear ? v.Vector3(.82, .93, 1.0) : v.Vector3(.48, .54, .62),
+          daylight,
+        )
+        .lerp(v.Vector3(1.0, .41, .18), sunset);
+    _sky
+      ..horizonColor = horizon
+      ..zenithColor = (v.Vector3(.002, .005, .024).lerp(
+        clear ? v.Vector3(.10, .33, .80) : v.Vector3(.13, .19, .30),
+        daylight,
+      ))
+      ..groundColor = horizon * .60
+      ..sunColor = clear ? v.Vector3(3, 2.7, 2.2) * daylight : v.Vector3.zero();
+    scene.skybox = Skybox(_sky);
+    scene.fog
+      ..enabled = true
+      ..color = horizon
+      ..start = rain ? 3 : 16
+      ..density = rain
+          ? .021
+          : clear
+          ? .003
+          : .010;
+    _ambient = .24 + daylight * (rain ? .40 : .78);
+    _key = .75 + daylight * (clear ? 2.12 : .11);
+    scene.directionalLight = DirectionalLight(
+      color: v.Vector3(.33, .49, 1)
+          .lerp(v.Vector3(1, .94, .83), daylight)
+          .lerp(v.Vector3(1, .52, .25), sunset),
+      castsShadow: true,
+      shadowCascadeCount: 2,
+      shadowMaxDistance: 55,
+      shadowSoftness: clear ? .08 : .18,
+    );
+    if (rain) {
+      final drops = _rainMesh(world['seed']);
+      // 上下相邻两块使用同一份网格，按时间在世界坐标平移。
+      for (var i = 0; i < 2; i++) {
+        final node = Node(mesh: drops)
+          ..shadowCastingMode = ShadowCastingMode.off
+          ..raycastable = false;
+        scene.add(node);
+        _rain.add(node);
+      }
+    }
+  }
+
+  void apply(Scene scene, v.Vector3 eye, double seconds) {
+    final light = scene.directionalLight!;
+    scene.environmentIntensity *= _ambient;
+    light.intensity *= _key;
+    // 保留用户主光方向和关键帧，随时刻绕竖轴移动太阳。
+    light.direction = v.Matrix3.rotationY(_angle).transformed(light.direction);
+    _sky.sunDirection = -light.direction;
+    if (_rain.isNotEmpty) {
+      final y = ((eye.y + 10 * seconds) % 24);
+      for (var i = 0; i < _rain.length; i++) {
+        _rain[i].position = v.Vector3(eye.x, eye.y - y + 24 * i, eye.z);
+      }
+    }
+  }
+
+  Mesh _rainMesh(int seed) {
+    final random = math.Random(seed);
+    final positions = <double>[];
+    final indices = <int>[];
+    for (var i = 0; i < 4400; i++) {
+      final x = random.nextDouble() * 32 - 16;
+      final y = random.nextDouble() * 24 - 12;
+      final z = random.nextDouble() * 32 - 16;
+      final length = .09 + random.nextDouble() * .17;
+      final a = random.nextDouble() * math.pi;
+      final dx = math.cos(a) * .012;
+      final dz = math.sin(a) * .012;
+      final n = positions.length ~/ 3;
+      positions.addAll([x, y, z, x + dx, y, z + dz, x + .018, y - length, z]);
+      indices.addAll([n, n + 1, n + 2]);
+    }
+    return Mesh(
+      MeshGeometry.fromArrays(
+        positions: Float32List.fromList(positions),
+        indices: indices,
+        retainCpuData: false,
+      ),
+      UnlitMaterial()
+        ..baseColorFactor = v.Vector4(.76, .87, 1, .49)
+        ..alphaMode = AlphaMode.blend
+        ..doubleSided = true,
+    );
+  }
+}

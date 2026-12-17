@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../../models/director/document.dart';
 import '../../models/director/path.dart';
+import '../../models/director/properties.dart';
 import '../../models/director/sampling.dart';
 import 'commands.dart';
 
@@ -201,7 +202,7 @@ class PathEditSession extends ChangeNotifier {
     if (readOnly) {
       throw StateError('Director session is read-only');
     }
-    vector(point, 'motion_path.point', 50);
+    vector(point, 'motion_path.point', objectPositionLimit);
     if (_gestureStart == null || _generation != history.gestureGeneration) {
       cancelGesture();
       return;

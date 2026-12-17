@@ -26,7 +26,9 @@ import 'package:reveric/shared/services/production/media_service.dart';
 import '../test/fixtures/director/animated.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => binding.platformDispatcher.semanticsEnabledTestValue = false);
+  tearDown(binding.platformDispatcher.clearSemanticsEnabledTestValue);
   testWidgets(
     'real GPU pose captures and cut sequence encode to MP4',
     (tester) async {
@@ -226,6 +228,7 @@ void main() {
         }
       });
     },
+    semanticsEnabled: false,
     timeout: const Timeout(Duration(minutes: 5)),
   );
 }

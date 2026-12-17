@@ -20,6 +20,7 @@ import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_select.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
+import 'brush.dart';
 import 'camera_preview.dart';
 import 'history_panel.dart';
 import 'orientation.dart';
@@ -78,6 +79,15 @@ class DirectorStage extends HookWidget {
                   DirectorViewport(session: session, view: view),
             ),
           ),
+          if (!view.output && !session.readOnly && session.brush != null)
+            Positioned.fill(
+              child: DirectorBrush(
+                key: ValueKey((session.history.document, session.brush)),
+                session: session,
+                camera: view.camera(),
+                kind: session.brush!,
+              ),
+            ),
           if (showViewMode)
             Positioned(
               top: RevericSpacing.lg,
@@ -236,27 +246,35 @@ class _Dock extends StatelessWidget {
             endIndent: RevericSpacing.xs,
             color: colors.borderSubtle,
           ),
-          for (final tool in [
-            ('select', RevericIcons.cursor),
-            ('rotate', RevericIcons.arrows_clockwise),
-          ])
-            Semantics(
-              selected: session.tool == tool.$1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: session.tool == tool.$1
-                      ? colors.selected
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(RevericRadius.x2l),
-                ),
-                child: RevericIconButton(
-                  key: ValueKey('director-tool:${tool.$1}'),
-                  icon: tool.$2,
-                  tooltip: tr(context, tool.$1),
-                  onPressed: () => session.setTool(tool.$1),
+          if (session.brush != null)
+            RevericIconButton(
+              key: const ValueKey('director-brush-done'),
+              icon: RevericIcons.check,
+              tooltip: tr(context, 'done'),
+              onPressed: () => session.setTool('select'),
+            )
+          else
+            for (final tool in [
+              ('select', RevericIcons.cursor),
+              ('rotate', RevericIcons.arrows_clockwise),
+            ])
+              Semantics(
+                selected: session.tool == tool.$1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: session.tool == tool.$1
+                        ? colors.selected
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(RevericRadius.x2l),
+                  ),
+                  child: RevericIconButton(
+                    key: ValueKey('director-tool:${tool.$1}'),
+                    icon: tool.$2,
+                    tooltip: tr(context, tool.$1),
+                    onPressed: () => session.setTool(tool.$1),
+                  ),
                 ),
               ),
-            ),
         ],
       ),
     );
@@ -335,6 +353,9 @@ class DirectorViewModeSelect extends StatelessWidget {
         ],
         onChanged: (next) {
           if (next != _director) {
+            if (session.brush != null) {
+              session.setTool('select');
+            }
             session.viewCamera(next == _sequence ? null : next);
           }
           view.update(() => view.output = next != _director);

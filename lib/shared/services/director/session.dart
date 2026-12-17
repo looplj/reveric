@@ -32,9 +32,10 @@ class DirectorSession extends ChangeNotifier {
   String? selected, error;
   Json? poseClipboard;
   bool playing = false;
-  // 编辑工具：select = 选择 / 移动，rotate = 旋转环。
+  // 编辑工具：选择 / 移动、旋转环、场景画笔。
   String tool = 'select';
-  // 左栏当前分类：objects / actors / cameras / moves。
+  String? get brush => tool.startsWith('brush:') ? tool.substring(6) : null;
+  // 左栏当前分类。
   String panel = 'objects';
   (int, int)? _range;
   String? _viewCamera, savedRevisionId;
@@ -76,6 +77,9 @@ class DirectorSession extends ChangeNotifier {
     if (_viewCamera != null &&
         !document.activeCameras.any((c) => c['id'] == _viewCamera)) {
       _viewCamera = null;
+    }
+    if (brush != null && document.world == null) {
+      tool = 'select';
     }
     if (!identical(_lastDocument, document)) {
       final changed = _lastDocument.businessContent != document.businessContent;
@@ -173,6 +177,9 @@ class DirectorSession extends ChangeNotifier {
   void setPanel(String value) {
     if (readOnly && value != 'objects') {
       return;
+    }
+    if (value != 'world' && brush != null) {
+      tool = 'select';
     }
     panel = value;
     notifyListeners();
@@ -279,6 +286,9 @@ class DirectorSession extends ChangeNotifier {
     }
     if (frame.value == history.document.durationFrames) {
       frame.value = 0;
+    }
+    if (brush != null) {
+      tool = 'select';
     }
     playing = true;
     final watch = Stopwatch()..start(), start = frame.value;
