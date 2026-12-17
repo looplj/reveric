@@ -20,6 +20,7 @@ const sceneCameraRequiredFields = {
   'look_at': '$_cameraCommonFields camera_target reference_up roll',
 };
 const cameraCutRequiredFields = 'id frame camera_id';
+const cameraCutCaptionMaxLength = 1100;
 
 const cameraTargetRequiredFields = {
   'point': 'type position',

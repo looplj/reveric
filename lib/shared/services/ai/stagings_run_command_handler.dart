@@ -586,15 +586,7 @@ extension _StagingsCommands on _AiToolManagerBase {
       throw const DocumentError('document', 'not_initialized');
     }
     final frozen = DirectorDocument.fromJson(row.document!);
-    final frames = options['frames'];
-    if (frames is! List ||
-        frames.isEmpty ||
-        frames.length > director.contactSheetMaxFrames ||
-        frames.any((f) => f is! int || f < 0 || f > frozen.durationFrames)) {
-      throw FormatException(
-        'frames must contain 1–${director.contactSheetMaxFrames} integer frames from 0 to ${frozen.durationFrames}.',
-      );
-    }
+    final frames = director.directorFrameNumbers(frozen, options['frames']);
     final mode = options['camera_mode'] ?? 'sequence';
     final cameraId = options['camera_id'];
     if (mode == 'fixed'
@@ -615,7 +607,7 @@ extension _StagingsCommands on _AiToolManagerBase {
     try {
       sheet = await director.renderContactSheet(
         frozen,
-        frames.cast<int>(),
+        frames,
         cameraId: cameraId as String?,
         renderer: renderer(),
       );

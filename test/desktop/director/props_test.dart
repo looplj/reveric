@@ -3,11 +3,14 @@
 //   lib/shared/widgets/director/panels/props.dart
 //   lib/shared/services/director/session.dart
 //   lib/shared/widgets/director/prop_content.dart
+//   lib/shared/widgets/director/inspector/attachment.dart
 //   test/desktop/director/harness.dart
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_scene/scene.dart' show Node;
 import 'package:material_ui/material_ui.dart';
+import 'package:reveric/shared/components/reveric_select.dart';
+import 'package:reveric/shared/models/director/attachments.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/prop_catalog.dart';
 import 'package:reveric/shared/services/director/session.dart';
@@ -27,7 +30,7 @@ void main() {
   setUp(() => rootBundle.clear());
 
   testWidgets(
-    'the prop inspector attaches to a hand and releases at the playhead',
+    'mount presets, manual offsets and release edit the same segment',
     (tester) async {
       final session = DirectorSession(DirectorDocument.blank('Scene'));
       addTearDown(session.dispose);
@@ -53,6 +56,38 @@ void main() {
       Json segment() => session.history.document.attachmentsFor(id).single;
       expect(segment()['start_frame'], 6);
       expect(segment()['bone'], 'rightHand');
+      final preset = find.byKey(const ValueKey('director-attachment-preset'));
+      RevericSelect<String> dropdown() => tester.widget(preset);
+      expect(dropdown().value, 'right_hand');
+      expect(dropdown().items.map((i) => i.value), attachmentPresetIds);
+      expect(dropdown().items.map((i) => i.label), contains('Right wing root'));
+      session.seek(12);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(preset);
+      await tester.tap(preset);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back').hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(dropdown().value, 'back');
+      expect(segment()['bone'], 'chest');
+      expect(segment()['start_frame'], 6);
+      expect(segment().containsKey('preset'), isFalse);
+      final offset = find.byKey(
+        const ValueKey('director-field:attachment-offset:0'),
+      );
+      await tester.ensureVisible(offset);
+      await tester.enterText(offset, '0.32');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(segment()['offset'][0], .32);
+      expect(dropdown().value, isNull);
+      expect(
+        find.descendant(of: preset, matching: find.text('Custom')),
+        findsOneWidget,
+      );
+      session.history.undo();
+      await tester.pumpAndSettle();
+      expect(dropdown().value, 'back');
       session.seek(22);
       await tester.pumpAndSettle();
       final release = find.byKey(const ValueKey('director-attachment-release'));
@@ -142,6 +177,15 @@ void main() {
 
       await searchFor(tester, 'Basic shapes');
       expect(cube, findsOneWidget);
+      await searchFor(tester, '翼板');
+      final wing = find.byKey(
+        const ValueKey('director-prop:prop.trapezoid.v1'),
+      );
+      await tester.tap(wing);
+      await tester.pumpAndSettle();
+      final shape = session.history.document.objects.last;
+      expect(shape['geometry_key'], 'prop.trapezoid.v1');
+      expect(shape['name'], startsWith('Trapezoid plate'));
       await searchFor(tester, '电脑 NOTEBOOK');
       expect(card, findsOneWidget);
       await searchFor(tester, '厚盾 | 科幻 栈桥');

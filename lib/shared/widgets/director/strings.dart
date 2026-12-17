@@ -13,6 +13,23 @@ import '../../../shared/localization/locale_keys.dart';
 
 const _keys = <String, String>{
   'attachment': LocaleKeys.directorAttachment,
+  'attachment_preset': LocaleKeys.directorAttachmentPreset,
+  'attachment_preset_right_hand': LocaleKeys.directorAttachmentPresetRightHand,
+  'attachment_preset_left_hand': LocaleKeys.directorAttachmentPresetLeftHand,
+  'attachment_preset_back': LocaleKeys.directorAttachmentPresetBack,
+  'attachment_preset_left_shoulder':
+      LocaleKeys.directorAttachmentPresetLeftShoulder,
+  'attachment_preset_right_shoulder':
+      LocaleKeys.directorAttachmentPresetRightShoulder,
+  'attachment_preset_left_waist': LocaleKeys.directorAttachmentPresetLeftWaist,
+  'attachment_preset_right_waist':
+      LocaleKeys.directorAttachmentPresetRightWaist,
+  'attachment_preset_head_top': LocaleKeys.directorAttachmentPresetHeadTop,
+  'attachment_preset_left_wing': LocaleKeys.directorAttachmentPresetLeftWing,
+  'attachment_preset_right_wing': LocaleKeys.directorAttachmentPresetRightWing,
+  'attachment_preset_left_forearm': LocaleKeys.assetBoneLeftLowerArm,
+  'attachment_preset_right_forearm': LocaleKeys.assetBoneRightLowerArm,
+  'custom': LocaleKeys.commonCustom,
   'attachment_pick': LocaleKeys.directorAttachmentPick,
   'attachment_release': LocaleKeys.directorAttachmentRelease,
   'attachment_remove': LocaleKeys.directorAttachmentRemove,

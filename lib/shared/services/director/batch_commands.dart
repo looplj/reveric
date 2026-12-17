@@ -5,6 +5,7 @@
 //   lib/shared/models/director/document.dart
 //   lib/shared/models/director/path.dart
 import 'package:uuid/uuid.dart';
+import '../../models/director/attachments.dart';
 import '../../models/director/document.dart';
 import '../../models/director/entities.dart';
 import '../../models/director/path.dart';
@@ -36,14 +37,17 @@ const directorCommandFields = <String, (String, String)>{
   'remove_key': ('target_id property frame', ''),
   'set_base': ('target_id property value', ''),
   'apply_pose': ('target_id preset', 'frame'),
-  'attach_prop': ('prop_id actor_id bone', 'start_frame end_frame offset rotation'),
+  'attach_prop': (
+    'prop_id actor_id',
+    'bone preset start_frame end_frame offset rotation',
+  ),
   'detach_prop': ('prop_id frame', ''),
   'upsert_path': ('data', 'replace'),
   'upsert_move': ('data', 'replace'),
   'bake': ('collection id', ''),
   'set_camera_mode': ('camera_id mode frame', ''),
   'add_camera': ('name preset frame', 'subject_id'),
-  'set_cut': ('frame camera_id', ''),
+  'set_cut': ('frame camera_id', 'caption'),
   'set_default_camera': ('camera_id', ''),
 };
 
@@ -180,11 +184,43 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
             .firstOrNull?['id'];
       case 'attach_prop':
         resultId = text('prop_id');
+        if (command.containsKey('preset') == command.containsKey('bone')) {
+          invalid('command', 'exactly_one_of_bone_or_preset_required');
+        }
+        final actorId = text('actor_id');
+        final Json defaults;
+        if (command.containsKey('preset')) {
+          final objects = history.document.objects;
+          final actor = objects.where((o) => o['id'] == actorId).firstOrNull;
+          final prop = objects.where((o) => o['id'] == resultId).firstOrNull;
+          if (actor == null || actor['kind'] != 'actor') {
+            invalid('actor_id', 'actor_required');
+          }
+          if (prop == null || prop['kind'] != 'prop') {
+            invalid('prop_id', 'prop_required');
+          }
+          defaults = resolveAttachmentPreset(
+            text('preset'),
+            actor: actor,
+            prop: prop,
+          );
+        } else {
+          defaults = {
+            'bone': command['bone'],
+            'offset': [0, 0, 0],
+            'rotation': [0, 0, 0, 1],
+          };
+        }
         history.attachProp(resultId, {
+          ...defaults,
+          'actor_id': actorId,
           'start_frame': 0,
-          'offset': [0, 0, 0],
-          'rotation': [0, 0, 0, 1],
-          for (final field in ['actor_id', 'bone', 'start_frame', 'end_frame', 'offset', 'rotation'])
+          for (final field in [
+            'start_frame',
+            'end_frame',
+            'offset',
+            'rotation',
+          ])
             if (command.containsKey(field)) field: command[field],
         });
       case 'detach_prop':
@@ -281,7 +317,14 @@ List<Json> applyDirectorCommands(CommandHistory history, List<Json> commands) {
         resultId = history.addCamera(text('name'), preset, subject, frame());
       case 'set_cut':
         final f = frame();
-        history.setCut(f, camera());
+        if (command.containsKey('caption')) {
+          label(
+            command['caption'],
+            'command.caption',
+            cameraCutCaptionMaxLength,
+          );
+        }
+        history.setCut(f, camera(), caption: command['caption']);
         resultId = history.document.cuts.firstWhere(
           (c) => c['frame'] == f,
         )['id'];

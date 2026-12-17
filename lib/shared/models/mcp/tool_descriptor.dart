@@ -64,8 +64,8 @@ class McpToolDescriptor {
     'source': 'mcp',
     'server': server,
     'description': description,
-    if (full) 'inputSchema': inputSchema,
-    if (full) 'outputSchema': outputSchema,
+    if (full) 'input_schema': inputSchema,
+    if (full) 'output_schema': outputSchema,
     if (full && definition.containsKey('annotations'))
       'annotations': definition['annotations'],
   };

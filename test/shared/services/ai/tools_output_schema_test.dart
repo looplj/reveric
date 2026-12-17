@@ -86,8 +86,9 @@ void main() {
       for (final definition in [...tools.buildToolDefs(), codemodeToolDef]) {
         expect(definition.outputSchema, isNotNull, reason: definition.name);
         final described = await catalog.describeTool(definition.name);
+        expect(described['input_schema'], definition.inputSchema);
         expect(
-          described['outputSchema'],
+          described['output_schema'],
           definition.outputSchema,
           reason: definition.name,
         );

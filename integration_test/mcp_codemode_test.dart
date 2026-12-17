@@ -85,7 +85,7 @@ void main() {
       await tester.runAsync(() async {
         final app = AppDatabase.forTest(NativeDatabase.memory());
         final db = NovelContentDatabase.forTest(NativeDatabase.memory());
-        final content = NovelContentService(db);
+        final content = NovelContentService(db, novelId: 'current');
         final inner = AiToolManager(
           content,
           workingOverlayService: WorkingOverlayService(
@@ -233,9 +233,29 @@ void main() {
               'code': r'''
 const servers = await listMcpServers();
 if (servers.servers[0].name !== 'notes') throw new Error('service missing');
-const found = await searchTool('write', {mcpServer:'notes'});
+const {tools: items, pending_servers, failed_servers} = await listTools({mcp_server:'notes'});
+if (pending_servers.length || failed_servers.length ||
+    items.slice().map(t => t.server).join(',') !== 'notes,notes') {
+  throw new Error('expected only tools from notes');
+}
+for (const query of [
+  () => listTools({mcpServer:'notes'}),
+  () => searchTool('write', {mcp_server:'missing'})
+]) {
+  try {
+    await query();
+    throw new Error('unexpectedly returned unfiltered tools');
+  } catch (e) {
+    if (e.error_code !== 'mcp_discovery_error') throw e;
+  }
+}
+const found = await searchTool('write', {mcp_server:'notes'});
 const name = found.tools[0].name;
 const definition = await describeTool(name);
+if (!definition.input_schema.properties.number || !definition.output_schema ||
+    'inputSchema' in definition || 'outputSchema' in definition) {
+  throw new Error('unexpected tool schema fields');
+}
 const notes = await tools.mcp__notes__search({query:'character notes'});
 const created = await tools.Create({path:'skills',fields:{title:'MCP fixture',content:''}});
 await tools.Write({path:'skills/' + created.id + '/content',value:notes.structuredContent.notes[1].text});
@@ -264,7 +284,7 @@ text(created.id);
             (await content.getItemById(output[2] as String))!.content,
             'selected note',
           );
-          expect(output.toString(), isNot(contains('inputSchema')));
+          expect(output.toString(), isNot(contains('input_schema')));
           expect(
             records.where(
               (record) =>

@@ -198,6 +198,39 @@ void main() {
     expect(ids('青稵荼杯', group: 'local'), isEmpty);
   });
 
+  test('basic solids expose their actual profiles and axes for assembly', () {
+    final matches = directorPresets(
+      options: {
+        'catalog': 'assets',
+        'group': 'basic',
+        'query': '三角柱 | 翼板 | ramp | 扇形 | slanted box | 翅膀',
+      },
+    );
+    final ids = [
+      for (final item in matches['assets']) item['geometry_key'] as String,
+    ];
+    expect(ids, [
+      'prop.triangular_prism.v1',
+      'prop.trapezoid.v1',
+      'prop.wedge.v1',
+      'prop.sector.v1',
+      'prop.slanted_box.v1',
+      'prop.wings.v1',
+    ]);
+    final details =
+        directorPresets(options: {'catalog': 'assets', 'ids': ids})['assets']
+            as List;
+    expect(details[1]['dimensions_m'], [1, 1, .1]);
+    expect(details[1]['direction'], contains('0.45 m'));
+    expect(details[2]['direction'], contains('toward +X'));
+    expect(details[3]['direction'], contains('60 degree'));
+    expect(details.last['direction'], contains('back attachment'));
+    for (final item in details) {
+      expect(item['origin'], 'bottom_center');
+      expect(item['direction'], startsWith('+Z'));
+    }
+  });
+
   test('unified assets paginate GLBs, world kinds and local imports', () {
     final imported = LocalProp(
       geometry: 'prop.local.${'a' * 64}.v1',
@@ -322,6 +355,14 @@ void main() {
       final data = ByteData.sublistView(bytes);
       final jsonLength = data.getUint32(12, Endian.little);
       final gltf = jsonDecode(utf8.decode(bytes.sublist(20, 20 + jsonLength)));
+      if (prop.name == 'wings') {
+        final paint = gltf['materials'].single['pbrMetallicRoughness'];
+        expect(paint['baseColorFactor'] ?? [1, 1, 1, 1], [1, 1, 1, 1]);
+        expect(paint, isNot(contains('baseColorTexture')));
+        for (final part in gltf['meshes'].single['primitives']) {
+          expect(part['attributes'], isNot(contains('COLOR_0')));
+        }
+      }
       expect(_triangleCount(gltf), prop.triangles, reason: prop.name);
       expect(prop.triangles, greaterThan(0), reason: prop.name);
       final lod = File('${prop.asset}.lod');

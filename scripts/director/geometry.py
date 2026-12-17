@@ -50,8 +50,9 @@ def _sweep(n, rings, closed=False):
 
 
 class Model:
-    def __init__(self, name, zh, en, keywords, supports=()):
+    def __init__(self, name, zh, en, keywords, supports=(), direction=None):
         self.name, self.zh, self.en, self.keywords = name, zh, en, keywords
+        self.direction = direction
         self.supports = list(supports)
         self.vertices, self.faces, self.colors = [], [], []
 
@@ -184,7 +185,8 @@ def collect(group):
     def model(name, *args, **kwargs):
         if name in models:
             raise ValueError("duplicate id: " + name)
-        models[name] = Model(group + "_" + name, *args, **kwargs)
+        key = name if group == "basic" else group + "_" + name
+        models[name] = Model(key, *args, **kwargs)
         return models[name]
 
     importlib.import_module(group).build(model)

@@ -126,6 +126,7 @@ def export(m, out):
             "zh": m.zh,
             "en": m.en,
             "keywords": m.keywords,
+            "direction": m.direction,
             "minimum": low,
             "size": size,
             "triangles": triangles,
@@ -155,6 +156,7 @@ if __name__ == "__main__":
         "daily",
         "venues",
         "fantasy",
+        "basic",
     ]
     for group in groups:
         entries = [export(m, out) for m in collect(group)]

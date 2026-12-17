@@ -31,7 +31,7 @@
 | `restore` | `staging_id`、`version` | version 为非负整数历史快照版本，整份替换 |
 | `remove` | `staging_id` | 被引用的导演文档不可删除 |
 | `inspect` | `staging_id`、`checks` | 只读检查指定骨骼或道具的接触时机和间隙 |
-| `sample` | `staging_id`、`frames` | 1–12 个整数帧，可以包含可编辑终点 |
+| `sample` | `staging_id`、`frames` | 1–16 个整数帧，可以包含可编辑终点 |
 | `frames` | `staging_id`、`frames` | 1–16 个整数帧；`camera_mode=sequence` 默认按切镜，fixed 必须传 `camera_id` |
 | `preview` | `staging_id` | 刷新画布预览 |
 | `export` | `node_id` 或 `staging_id` 二选一，可选 `expected_version` | 按切镜序列导出整段预演为关联视频节点 |
@@ -106,12 +106,12 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 `write` 只接收 `staging_id` 和完整 `document`，不接收 `edits/commands`。先完整读取再替换，保留文档和内部资源 ID，以及所有必填字段；没有运动路径或运镜时，`motion_paths` 和 `camera_moves` 也必须显式写 `[]`。已有内容不能为了补齐字段直接清空。`create` 若显式传入 `document`，同样要求完整；省略则创建空白文档。
 
-- `edits` 是对象数组，每项用 `op` 指定 `create/write/remove`，用 `collection` 指定集合、`id` 定位资源、`data` 提供字段。新资源用 `create`；已有资源用 `write`，它不会创建不存在的资源。创建时可省略 `id`，`edit_results` 按输入顺序返回实际 ID；同批需引用新资源时显式提供唯一 UUID。修改只传需要改动的字段。编辑 tracks 中的单个姿态或属性键时，额外传 `frame` 定位该键。
+- `edits` 是对象数组，每项用 `op` 指定 `create/write/remove`，用 `collection` 指定集合、`id` 定位资源、`data` 提供字段。新资源用 `create`；已有资源用 `write`，它不会创建不存在的资源。创建时优先省略 `id`，从 `edit_results` 按输入顺序取得实际 ID。只有同批需要引用新资源时才显式指定未占用的 UUID，避免跨批复用编号。修改只传需要改动的字段。编辑 tracks 中的单个姿态或属性键时，额外传 `frame` 定位该键。
 - `commands` 复用编辑器的行为。`set_key` 按 `target_id/property/frame` 新建或更新键，不必先创建轨道；未提供 `easing` 时保留当前键的缓动。`remove_key` 删除末键时移除轨道。
 - 文档级修改也用命令：`set_title` 传 `title`；`set_duration` 传 `duration_frames`，缩短后存在越界动画时拒绝，不自动裁剪；`set_output` 传完整 `output`（width、height、background 及可选 aspect_mode），只替换输出设置。主光、环境强度和道具发光强度用 `set_base/set_key`。
 - `set_base` 只改没有动画控制的基础属性。有动画时用属性键，不能改一个最终又被动画覆盖的基础值。
 - `upsert_path/upsert_move` 的 `data` 使用领域 schema。改变控制区间若会替换已有控制，必须显式传 `replace:true`；先读现有控制再决定。`bake` 将指定路径或运镜转换为键，保留模式与区间外结果，无法满足误差或容量时整次失败。
-- `add_camera` 使用机位预设；`set_camera_mode` 在指定帧保留构图，已有方向动画必须先显式处理。`set_cut` 按帧 upsert 切镜，`set_default_camera` 设置首切点前使用的机位。`command_results` 每项含 `op` 和 `id`，无对应资源时 ID 可为 null，批量布置可附带 `ids`。
+- `add_camera` 使用机位预设；`set_camera_mode` 在指定帧保留构图，已有方向动画必须先显式处理。`set_cut` 传 `frame` 和 `camera_id`，按帧新增或更新切镜。可带 `caption`（1–1100 字符，首尾无空白），省略时保留原字幕。`set_default_camera` 设置首切点前使用的机位。`command_results` 每项含 `op` 和 `id`，无对应资源时 ID 可为 null，批量布置可附带 `ids`。
 
 例如创建一个立方体道具，由接口生成 ID：
 
@@ -167,7 +167,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 例如在第 24 帧记录位置，在第 48 帧切换机位：
 
 ```json
-{"command":"stagings","subcommand":"apply","options":{"staging_id":"{staging_id}","commands":[{"op":"set_key","target_id":"{actor_id}","property":"position","frame":24,"value":[2,0,0],"easing":"smoothstep"},{"op":"set_cut","frame":48,"camera_id":"{camera_id}"}]}}
+{"command":"stagings","subcommand":"apply","options":{"staging_id":"{staging_id}","commands":[{"op":"set_key","target_id":"{actor_id}","property":"position","frame":24,"value":[2,0,0],"easing":"smoothstep"},{"op":"set_cut","frame":48,"camera_id":"{camera_id}","caption":"切至对方的反应"}]}}
 ```
 
 `scale` 是 `[x,y,z]` 三轴缩放，分量至少 0.1。演员必须等比且不超过 10 倍。道具可非等比，基础值与动画键均可超过 10 倍，按实际尺寸设置。不要用 0 或 0.01 表示隐藏；隐藏和出现使用 `visible`，对应动画键使用 `hold`。
@@ -257,7 +257,11 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 底面原点的道具在无旋转、`position.y=0` 时落地。武器使用握持点原点，坐标零点以下可能仍有柄或杆；刀剑和长杆沿 +Y，枪和弓瞄向 +Z，具体方向以目录为准。
 
-持物时在 `commands` 使用 `{"op":"attach_prop","prop_id":"{prop_id}","actor_id":"{actor_id}","bone":"rightHand","offset":[0,0.08,0],"rotation":[0.70710678,0,0,0.70710678]}`。这里是持剑起点。骨骼局部偏移以米计并随演员缩放，旋转为 xyzw 四元数，省略时分别为零和单位旋转。道具跟随骨骼位置与旋转，缩放和显隐独立。按 `schema` 选骨骼，调整偏移和朝向，不用逐帧搬动武器。
+持物和穿戴优先在 `commands` 使用挂载预设，例如 `{"op":"attach_prop","prop_id":"{prop_id}","actor_id":"{actor_id}","preset":"right_hand"}`。用 `Run stagings presets` 传 `catalog=attachments` 查预设 ID 和骨骼，带 `ids` 查看定位说明。左右以演员自身为准。先设好人物和道具的基础缩放，再选手、前臂、肩、腰、背、头顶或翼根。预设按当前基础尺寸展开成可编辑的骨骼、偏移与旋转，之后改变尺寸要重新核对位置。
+
+`preset` 与 `bone` 二选一。需要自定挂点时从 `schema` 选骨骼，如 `bone:"rightHand"`。骨骼局部 `offset` 以米计并随演员缩放，`rotation` 为 xyzw 四元数。传入时分别覆盖对应预设值，直接指定骨骼时默认零偏移和单位旋转。道具跟随骨骼，缩放和显隐独立，不用逐帧搬动。
+
+需要组合外形时，用 `catalog=assets`、`group=basic` 按轮廓选三角柱、梯形板、楔形体、扇形或斜切长方体等。`prop.wings.v1` 是一整副素色双翼，只创建一个实例，选 `back` 挂在背部。仅在两侧需要独立动作或不同外形时，才用两个单翼道具分别选 `left_wing` 和 `right_wing`，单翼根部在底边，沿局部 +Y 展开。检查动作幅度最大时手、脸和关键道具是否可见。装饰件遮挡动作时先调尺寸和角度，仍无法辨认就省略非必要装饰。
 
 `start_frame` 默认 0，`end_frame` 不含该帧，省略则持续挂载。同一起帧替换，其余时段不可重叠。用 `detach_prop` 传 `prop_id` 和 `frame` 松手，起帧松手会取消该段。松手时保留世界变换并过渡到后续手工键，松手帧已有手工键时以键为准。删除演员前须处理关联挂载。
 
@@ -269,7 +273,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 按请求顺序读取 `checks`。目标帧在容差内为 `on_time`，前后窗命中为 `early/late`，未命中为 `miss`，目标隐藏或采样不足且未命中为 `unconfirmed`。核对 `target_gap_m`、最近样本 `closest_frame/gap_m`、从前者指向后者的世界偏差 `delta_m` 和 `incomplete`。仅检查显式可见对象，帧间加密采样不能证明网格相交、镜头可见或碰撞响应。
 
-`sample` 传 `staging_id` 和最多 12 个整数帧，返回对象、完整姿态、各机位、有效机位、灯光和诊断。按关键姿势、运动起止、切镜前后和终点抽样；涉及接触关系时补查对应帧。随机读取不改变播放状态。
+`sample` 按请求顺序返回 `samples[]`。每帧先查 `diagnostics`，有错误时只返回帧号和诊断。成功帧的 `objects` 与 `cameras` 都是数组，含采样后的姿态与机位参数。当前机位直接取 `sample.effective_camera` 和 `sample.effective_camera_id`，指定机位用 `sample.cameras.find(c => c.id === cameraId)`。按关键姿势、运动起止、切镜前后和终点抽样，涉及接触关系时补查对应帧。随机读取不改变播放状态。
 
 `frames` 按关键姿势、接触、运动起止和切镜前后选取最多 16 帧（4×4），返回带帧号和机位标注的拼图。交付前必须用它检查主体是否出画、支撑物是否落地、接触关系是否可见；`sample` 用于核对数值，不能代替看图。
 

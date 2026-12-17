@@ -3,6 +3,7 @@
 //   lib/shared/services/ai/tool_catalog.dart
 //   lib/shared/models/mcp/tool_descriptor.dart
 //   lib/shared/services/ai/mcp/run_command_handler.dart
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mcp_dart/mcp_dart.dart' as sdk;
 import 'package:reveric/shared/models/mcp/config.dart';
@@ -30,12 +31,21 @@ void main() {
       await runtime.ensureReady('notes');
       final catalog = AgentToolCatalog(runtime: runtime, builtins: () => []);
       final handler = McpRunCommandHandler(catalog);
+      catalog.declarationErrors['mcp__notes__search'] = 'unsupported schema';
       final definition = await catalog.describeTool('mcp__notes__search');
       final described = await handler.execute('describe', {
         'name': 'mcp__notes__search',
       }, null);
-      expect(described['outputSchema'], definition['outputSchema']);
-      final schema = definition['outputSchema'] as Map<String, dynamic>;
+      expect(definition['declaration_error'], 'unsupported schema');
+      expect(definition['input_schema']['properties'], contains('searchTerm'));
+      expect(definition['annotations'], {'readOnlyHint': true});
+      expect(
+        described,
+        containsPair('input_schema', definition['input_schema']),
+      );
+      expect(described['output_schema'], definition['output_schema']);
+      expect(described.keys, isNot(anyElement(matches('[A-Z]'))));
+      final schema = definition['output_schema'] as Map<String, dynamic>;
       final properties = schema['properties'] as Map;
       expect(properties, contains('structuredContent'));
       expect(properties, isNot(contains('results')));
@@ -68,7 +78,7 @@ void main() {
         name: 'plain',
         definition: {'name': 'plain', 'inputSchema': <String, dynamic>{}},
       ).toJson(full: true);
-      final schema = definition['outputSchema'] as Map<String, dynamic>;
+      final schema = definition['output_schema'] as Map<String, dynamic>;
       final properties = schema['properties'] as Map;
       expect(properties, contains('content'));
       expect(properties, contains('structuredContent'));
@@ -158,6 +168,64 @@ void main() {
       expect(catalog.summaryPrompt(), isNot(prompt));
     },
   );
+  test(
+    'tool discovery pages preserve order and expose snake_case metadata',
+    () async {
+      final names = [
+        for (var i = 0; i < 80; i++) 'search_${i.toString().padLeft(2, '0')}',
+      ];
+      final runtime = McpRuntime(connect: (_) async => _ToolsConnection(names));
+      addTearDown(runtime.close);
+      await runtime.configure(
+        McpSettings([
+          McpServerConfig(
+            name: 'notes',
+            enabled: true,
+            connection: McpHttpConfig(url: 'https://example.test'),
+          ),
+        ]),
+      );
+      final catalog = AgentToolCatalog(runtime: runtime, builtins: () => []);
+      catalog.declarationErrors['mcp__notes__search_00'] = 'unsupported schema';
+      final first = await catalog.listTools(mcpServer: 'notes');
+      expect(first['truncated'], isTrue);
+      expect(
+        (first['tools'] as List).first['declaration_error'],
+        'unsupported schema',
+      );
+      final handler = McpRunCommandHandler(catalog);
+      final found = <String>[];
+      var page = first;
+      while (true) {
+        expect(page['complete'], isTrue);
+        expect(page['pending_servers'], isEmpty);
+        expect(page['failed_servers'], isEmpty);
+        expect(page.keys, isNot(anyElement(matches('[A-Z]'))));
+        final items = page['tools'] as List;
+        expect(items, isNotEmpty);
+        found.addAll(items.map((t) => t['name'] as String));
+        if (page['truncated'] != true) {
+          expect(page.containsKey('next_cursor'), isFalse);
+          break;
+        }
+        expect(page['next_cursor'], found.length.toString());
+        page = await handler.execute('list', {
+          'server': 'notes',
+          'cursor': page['next_cursor'],
+        }, null);
+      }
+      expect(found, [for (final name in names) 'mcp__notes__$name']);
+      final search = await catalog.searchTool(
+        'search',
+        source: 'mcp',
+        limit: 1,
+      );
+      expect(search['truncated'], isTrue);
+      expect(search.containsKey('next_cursor'), isFalse);
+      expect(jsonDecode(jsonEncode(search)), search);
+    },
+  );
+
   test('names are sanitized and only hashed when too long', () {
     final valid = RegExp(r'^[a-zA-Z0-9_]+$');
     expect(mcpToolName('notes', 'search'), 'mcp__notes__search');
@@ -228,7 +296,7 @@ void main() {
       final found = await catalog.searchTool('笔记');
       expect(found['complete'], false);
       expect((found['tools'] as List).single['name'], 'mcp__notes__search');
-      expect(found['pendingServers'], [
+      expect(found['pending_servers'], [
         {'name': 'slow', 'status': 'disconnected'},
       ]);
       expect(catalog.summaryPrompt(), before);
@@ -262,7 +330,13 @@ class _SearchConnection extends FakeConnection {
   Future<List<Map<String, dynamic>>> listTools() async => [
     {
       'name': 'search',
-      'inputSchema': {'type': 'object'},
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'searchTerm': {'type': 'string'},
+        },
+      },
+      'annotations': {'readOnlyHint': true},
       'outputSchema': _searchOutputSchema,
     },
   ];

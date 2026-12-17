@@ -26,8 +26,11 @@ const codemodeToolDef = ToolDef(
   // 128 KiB 与 CodemodeRuntimeLimits.outputBytes 默认值一致，调整时同步修改。
   description:
       '运行 JavaScript，组合调用内置工具和已启用的 MCP 工具。脚本不能直接访问网络、文件或加载模块。\n'
-      '- 发现工具：await listMcpServers() 查看 MCP 服务；await listTools({mcpServer: "服务名称"}) 列出服务工具；'
-      'await searchTool(query, options) 搜索；await describeTool(name) 查看定义。\n'
+      '- 发现工具：await listMcpServers() 查看 servers[]。'
+      'const {tools: items, next_cursor} = await listTools({mcp_server: "服务名"})，省略参数列出全部可用工具。'
+      'items 是数组，返回 next_cursor 时下一页传 cursor: next_cursor。'
+      'await searchTool(query, options) 也从 .tools 取结果。'
+      'complete、pending_servers、failed_servers 表示服务状态。await describeTool(name) 查看定义。\n'
       '- 调用：await tools[name](参数)，name 使用发现结果，参数与同名工具相同。成功返回结果对象；'
       '失败抛出 Error，带 error_code，可能带 error、hint、recovery。'
       'error_code 取值：invalid_argument、not_found、already_exists、conflict、'

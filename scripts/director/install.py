@@ -55,24 +55,28 @@ def main(source):
         (MODELS / "layout.dart").read_text().split("const worldKinds")[0].split("const worldPointKinds")[1],
     )
     names = {"props_" + group: pair for group, pair in GROUPS.items()}
-    rows, files = [], []
-    for group in GROUPS:
+    rows, basic, files = [], [], []
+    for group in [*GROUPS, "basic"]:
         for prop in json.loads((source / (group + ".json")).read_text()):
             name = prop["name"]
-            if name in titles or not re.fullmatch(group + "_[a-z0-9_]+", name):
+            pattern = r"[a-z][a-z0-9_]*" if group == "basic" else group + "_[a-z0-9_]+"
+            if name in titles or not re.fullmatch(pattern, name):
                 raise ValueError(name)
             names["prop_" + name] = (prop["zh"], prop["en"])
             titles[name] = (prop["zh"], prop["en"], prop["keywords"], prop["triangles"])
-            for ext in [".glb", ".glb.png", ".glb.back.png"]:
+            for ext in ([".glb"] if group == "basic" else [".glb", ".glb.png", ".glb.back.png"]):
                 files.append((source / (name + ext), ASSETS / (name + ext)))
             if prop["lod"]:
                 files.append((source / (name + "_far.glb"), ASSETS / (name + ".glb.lod")))
             extra = ""
+            if prop.get("direction"):
+                extra += ", direction: " + dart(prop["direction"])
             if prop["supports"]:
                 extra += ", supportHeights: " + vector(prop["supports"])
             if prop["lod"]:
                 extra += ", lodTriangles: " + str(prop["lod"])
-            rows.append(
+            target = basic if group == "basic" else rows
+            target.append(
                 f"  PropPreset('{name}', '{group}', {vector(prop['size'])}, {vector(prop['minimum'])}{extra}),"
             )
     for src, dst in files:
@@ -94,6 +98,9 @@ def main(source):
         "",
         "// dart format off",
         "const _stockGroups = " + str(list(GROUPS)) + ";",
+        "const _basicProps = <PropPreset>[",
+        *basic,
+        "];",
         "const _stockProps = <PropPreset>[",
         *rows,
         "];",
@@ -138,7 +145,7 @@ def main(source):
         at = mapping.index("  'prop_cube':")
         strings.write_text(mapping[:at] + "  ...LocaleKeys.directorStock,\n" + mapping[at:])
     print(
-        f"{len(rows)} new models, {len(titles)} GLB entries, {len(worlds)} procedural kinds, {len(files)} files"
+        f"{len(rows) + len(basic)} generated models, {len(titles)} GLB entries, {len(worlds)} procedural kinds, {len(files)} files"
     )
 
 

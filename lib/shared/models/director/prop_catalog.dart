@@ -62,6 +62,7 @@ const propPresets = [
     direction: 'XZ plane; double-sided',
     supportHeights: [0.0],
   ),
+  ..._basicProps,
   PropPreset(
     'table',
     'furniture',

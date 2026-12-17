@@ -7069,6 +7069,12 @@ abstract final class LocaleKeys {
     'prop_fantasy_beacon': 'director.prop_fantasy_beacon',
     'prop_fantasy_rover': 'director.prop_fantasy_rover',
     'prop_fantasy_observatory': 'director.prop_fantasy_observatory',
+    'prop_triangular_prism': 'director.prop_triangular_prism',
+    'prop_trapezoid': 'director.prop_trapezoid',
+    'prop_wedge': 'director.prop_wedge',
+    'prop_sector': 'director.prop_sector',
+    'prop_slanted_box': 'director.prop_slanted_box',
+    'prop_wings': 'director.prop_wings',
   };
   // END generated director catalogue
   static const directorPropsBasic = 'director.props_basic';
@@ -7155,6 +7161,26 @@ abstract final class LocaleKeys {
   static const directorPosition = 'director.position';
   static const directorRotation = 'director.rotation';
   static const directorAttachment = 'director.attachment';
+  static const directorAttachmentPreset = 'director.attachment_preset';
+  static const directorAttachmentPresetRightHand =
+      'director.attachment_preset_right_hand';
+  static const directorAttachmentPresetLeftHand =
+      'director.attachment_preset_left_hand';
+  static const directorAttachmentPresetBack = 'director.attachment_preset_back';
+  static const directorAttachmentPresetLeftShoulder =
+      'director.attachment_preset_left_shoulder';
+  static const directorAttachmentPresetRightShoulder =
+      'director.attachment_preset_right_shoulder';
+  static const directorAttachmentPresetLeftWaist =
+      'director.attachment_preset_left_waist';
+  static const directorAttachmentPresetRightWaist =
+      'director.attachment_preset_right_waist';
+  static const directorAttachmentPresetHeadTop =
+      'director.attachment_preset_head_top';
+  static const directorAttachmentPresetLeftWing =
+      'director.attachment_preset_left_wing';
+  static const directorAttachmentPresetRightWing =
+      'director.attachment_preset_right_wing';
   static const directorAttachmentPick = 'director.attachment_pick';
   static const directorAttachmentRelease = 'director.attachment_release';
   static const directorAttachmentRemove = 'director.attachment_remove';

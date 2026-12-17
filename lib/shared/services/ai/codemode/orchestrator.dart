@@ -422,25 +422,40 @@ class CodemodeOrchestrator {
         discover: catalog == null
             ? null
             : (method, args) async {
+                // 拒绝拼错的过滤字段，避免查询意外扩展到其他服务。
+                void checkKeys(Set<String> allowed) {
+                  for (final key in args.keys) {
+                    if (!allowed.contains(key)) {
+                      throw ArgumentError(
+                        'Unknown $method option "$key". Expected ${allowed.join(', ')}.',
+                      );
+                    }
+                  }
+                }
+
                 final Map<String, dynamic> result;
                 switch (method) {
                   case 'listMcpServers':
+                    checkKeys(const {'cursor'});
                     result = catalog.listMcpServers(
                       cursor: args['cursor'] as String?,
                     );
                   case 'listTools':
+                    checkKeys(const {'mcp_server', 'cursor'});
                     result = await catalog.listTools(
-                      mcpServer: args['mcpServer'] as String?,
+                      mcpServer: args['mcp_server'] as String?,
                       cursor: args['cursor'] as String?,
                     );
                   case 'searchTool':
+                    checkKeys(const {'query', 'mcp_server', 'source', 'limit'});
                     result = await catalog.searchTool(
                       args['query'] as String,
-                      mcpServer: args['mcpServer'] as String?,
+                      mcpServer: args['mcp_server'] as String?,
                       source: args['source'] as String?,
                       limit: args['limit'] as int? ?? 8,
                     );
                   case 'describeTool':
+                    checkKeys(const {'name'});
                     result = await catalog.describeTool(args['name'] as String);
                   default:
                     throw ArgumentError('Unknown discovery method');

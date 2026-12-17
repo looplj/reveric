@@ -40,14 +40,14 @@ void main() {
       };
       final result = await FjsRuntime().run(
         code: '''
-const tools = await listTools({ mcpServer: "search1api" });
+const tools = await listTools({ mcp_server: "search1api" });
 text(tools);
 ''',
         tools: const [],
         executeTool: (_, _) async => throw StateError('No tool should execute'),
         discover: (method, input) async {
           discoveries.add(method);
-          expect(input, {'mcpServer': 'search1api'});
+          expect(input, {'mcp_server': 'search1api'});
           return catalog;
         },
       );
@@ -96,6 +96,24 @@ text(tools);
         'ok': true,
         'input': {'value': 1},
       });
+    });
+  }, timeout: const Timeout(Duration(seconds: 30)));
+  testWidgets('uncaught discovery errors retain the option diagnostic', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final result = await FjsRuntime().run(
+        code: 'return await listTools({wrong_key: "notes"});',
+        tools: const [],
+        executeTool: _echo,
+        discover: (method, input) async =>
+            throw ArgumentError('Unknown option. Expected mcp_server, cursor.'),
+      );
+      expect(result.errorCode, 'codemode_script_error');
+      expect(result.toolError?['tool'], 'listTools');
+      expect(result.toolError?['error_code'], 'mcp_discovery_error');
+      expect(result.toolError?['error'], contains('mcp_server'));
+      expect(result.callCount, 0);
     });
   }, timeout: const Timeout(Duration(seconds: 30)));
   testWidgets('reports concrete JavaScript diagnostics from real FJS', (

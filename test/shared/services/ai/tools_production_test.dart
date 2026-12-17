@@ -1203,6 +1203,61 @@ void main() {
   });
 
   test(
+    'duplicate object IDs identify the failed edit and leave the batch unchanged',
+    () async {
+      final created = await director('create', {'title': 'Hall'});
+      final id = created['id'] as String;
+      const occupied = 'b0000000-0000-4000-8000-000000000020';
+      final plate = await applyEdit(id, 'objects', 'create', {
+        'data': {
+          ...actor(),
+          'name': '掀翻装甲板2',
+          'kind': 'prop',
+          'geometry_key': 'prop.cube.v1',
+          'pose': 'none',
+          'id': occupied,
+        },
+      });
+      ok(plate);
+      final before = await readDocument(id);
+      for (final collision in [occupied, occupied.toUpperCase()]) {
+        final result = await director('apply', {
+          'staging_id': id,
+          'edits': [
+            {'op': 'create', 'collection': 'objects', 'data': actor()},
+            {
+              'op': 'create',
+              'collection': 'objects',
+              'data': {...actor(), 'id': collision},
+            },
+          ],
+        });
+        expect(result['error_code'], 'invalid_argument');
+        final message = result['error'];
+        expect(message, contains('edits[1].id: duplicate_id'));
+        expect(message, contains(collision));
+        expect(message, contains('objects[0]'));
+        expect(message, contains('掀翻装甲板2'));
+        expect(message, contains('Omit id'));
+        final after = await director('read', {'staging_id': id});
+        expect(after['document'], before);
+        expect(after['version'], plate['version']);
+      }
+      final camera = before['cameras'].single;
+      final reusedCameraId = await applyEdit(id, 'objects', 'create', {
+        'data': {...actor(), 'id': camera['id']},
+      });
+      expect(reusedCameraId['error'], contains('edits[0].id: duplicate_id'));
+      expect(reusedCameraId['error'], contains('cameras[0]'));
+      expect(reusedCameraId['error'], contains(camera['name']));
+      expect(await readDocument(id), before);
+      final retry = await applyEdit(id, 'objects', 'create', {'data': actor()});
+      ok(retry);
+      expect(retry['id'], isNot(occupied));
+    },
+  );
+
+  test(
     'conflicting staging IDs reject the batch without saving earlier edits',
     () async {
       final created = await director('create', {
@@ -1238,6 +1293,55 @@ void main() {
         expect(current.document, created['document']);
         expect(current.version, created['version']);
       }
+    },
+  );
+
+  test(
+    'set_cut keeps the cut identity and validates optional captions atomically',
+    () async {
+      final created = await director('create', {'title': 'Sequence'});
+      final id = created['id'] as String;
+      final cut = {
+        'op': 'set_cut',
+        'frame': 24,
+        'camera_id': created['document']['default_camera_id'],
+      };
+      Future<Json> apply(Json command) => director('apply', {
+        'staging_id': id,
+        'commands': [command],
+      });
+      final initial = await apply({...cut, 'caption': '交锋'});
+      ok(initial);
+      final cutId = initial['command_results'].single['id'];
+      final same = await apply(cut);
+      ok(same);
+      expect(same['version'], initial['version']);
+      expect((await readDocument(id))['camera_cuts'].single, {
+        'id': cutId,
+        'frame': 24,
+        'camera_id': cut['camera_id'],
+        'caption': '交锋',
+      });
+      final longCaption = '🎬' * 1100;
+      final changed = await apply({...cut, 'caption': longCaption});
+      ok(changed);
+      expect(changed['command_results'].single['id'], cutId);
+      final before = await readDocument(id);
+      expect(before['camera_cuts'].single['caption'], longCaption);
+      for (final caption in [null, '', ' 字幕', '字幕 ', 42, '$longCaption!']) {
+        final failed = await director('apply', {
+          'staging_id': id,
+          'commands': [
+            {'op': 'set_title', 'title': 'Must not persist'},
+            {...cut, 'caption': caption},
+          ],
+        });
+        expect(failed['error_code'], 'invalid_argument');
+        expect(failed['error'], contains('command.caption: invalid_text'));
+      }
+      final after = await director('read', {'staging_id': id});
+      expect(after['document'], before);
+      expect(after['version'], changed['version']);
     },
   );
 
@@ -1519,6 +1623,14 @@ void main() {
         'duration_frames',
       ]);
       expect(schema['commands']['set_output']['required'], ['output']);
+      expect(schema['commands']['set_cut'], {
+        'required': ['frame', 'camera_id'],
+        'optional': ['caption'],
+      });
+      expect(
+        schema['command_inputs']['set_cut']['properties']['caption'],
+        schema['cut']['properties']['caption'],
+      );
       expect(schema['commands']['apply_pose'], {
         'required': ['target_id', 'preset'],
         'optional': ['frame'],
@@ -1613,6 +1725,84 @@ void main() {
         doc.objects.any((o) => o['geometry_key'] == 'prop.counter.v1'),
         isTrue,
       );
+    },
+  );
+
+  test(
+    'Run discovers a plate and mounts it on both sides of the back',
+    () async {
+      final assets = await director('presets', {
+        'catalog': 'assets',
+        'group': 'basic',
+        'query': '梯形板',
+      });
+      ok(assets);
+      final plate = assets['assets'].single;
+      final catalog = await director('presets', {'catalog': 'attachments'});
+      ok(catalog);
+      final wings = (catalog['attachments'] as List)
+          .where((item) => (item['id'] as String).endsWith('_wing'))
+          .toList();
+      expect(
+        wings.map((w) => w['id']),
+        unorderedEquals(['left_wing', 'right_wing']),
+      );
+      final created = await director('create', {'title': 'Wings'});
+      final id = created['id'] as String;
+      final added = await director('apply', {
+        'staging_id': id,
+        'edits': [
+          {'op': 'create', 'collection': 'objects', 'data': actor()},
+          for (final wing in wings)
+            {
+              'op': 'create',
+              'collection': 'objects',
+              'data': {
+                ...actor(),
+                'kind': 'prop',
+                'name': wing['id'],
+                'geometry_key': plate['geometry_key'],
+                'scale': [.5, 1.1, 1],
+                'pose': 'none',
+              },
+            },
+        ],
+      });
+      ok(added);
+      final ids = added['edit_results'];
+      final result = await director('apply', {
+        'staging_id': id,
+        'commands': [
+          for (final (i, wing) in wings.indexed)
+            {
+              'op': 'attach_prop',
+              'actor_id': ids.first['id'],
+              'prop_id': ids[i + 1]['id'],
+              'preset': wing['id'],
+            },
+        ],
+      });
+      ok(result);
+      final doc = await readDocument(id);
+      for (final (i, wing) in wings.indexed) {
+        final link = doc['objects'][i + 1]['attachments'].single;
+        expect(link['actor_id'], ids.first['id']);
+        expect(link['bone'], wing['bone']);
+        expect(link, isNot(contains('preset')));
+      }
+      final sampled = await director('sample', {
+        'staging_id': id,
+        'frames': [0],
+      });
+      ok(sampled);
+      final props = (sampled['samples'].single['objects'] as List).skip(1);
+      for (final p in props) {
+        expect(p['position'][2], lessThan(0));
+        expect(
+          p['position'][0],
+          p['name'] == 'left_wing' ? greaterThan(0) : lessThan(0),
+        );
+      }
     },
   );
 
@@ -2139,10 +2329,15 @@ void main() {
     final created = await director('create', {'title': 'Audit'});
     final stagingId = created['id'] as String;
     final camera = created['document']['cameras'][0];
+    final second = DirectorDocument.newCamera('Side', [4, 2, 0], [0, 1, 0], 35);
     ok(
       await director('apply', {
         'staging_id': stagingId,
+        'edits': [
+          {'op': 'create', 'collection': 'cameras', 'data': second},
+        ],
         'commands': [
+          {'op': 'set_cut', 'frame': 60, 'camera_id': second['id']},
           {
             'op': 'set_key',
             'target_id': camera['id'],
@@ -2154,17 +2349,27 @@ void main() {
       }),
     );
     final before = await stagingService.require(stagingId);
+    final frames = [0, 60, 119, for (var i = 1; i <= 12; i++) i, 120];
     final sampled = await director('sample', {
       'staging_id': stagingId,
-      'frames': [0, 119, 120],
+      'frames': frames,
     });
     ok(sampled);
-    expect(sampled['samples'][0]['effective_camera_id'], camera['id']);
-    expect(sampled['samples'][1]['diagnostics'], isEmpty);
-    expect(sampled['samples'][2]['diagnostics'], isNotEmpty);
+    final samples = jsonDecode(jsonEncode(sampled))['samples'] as List;
+    expect([for (final sample in samples) sample['frame']], frames);
+    final cameraIds = [camera['id'], second['id']];
+    for (final sample in samples.take(15)) {
+      expect(sample['diagnostics'], isEmpty);
+      final cameras = sample['cameras'] as List;
+      expect([for (final c in cameras) c['id']], cameraIds);
+      final active = sample['frame'] < 60 ? 0 : 1;
+      expect(sample['effective_camera_id'], cameraIds[active]);
+      expect(sample['effective_camera'], cameras[active]);
+    }
+    expect(samples.last['diagnostics'], isNotEmpty);
     for (final frames in [
       [],
-      List.filled(13, 0),
+      List.filled(17, 0),
       [0.5],
       [-1],
       [121],

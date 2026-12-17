@@ -96,10 +96,11 @@ String codemodePrelude(
     const response = parse(await bridge(stringify(message)));
     if (!response.ok) {
       const error = failure(response.error_code, response);
-      if (message.kind === 'tool') {
+      if (message.kind === 'tool' || message.kind === 'discover') {
         // Keep an independent copy: scripts may annotate a caught Error before
         // rethrowing it, but that must not change the public tool diagnostic.
-        rememberToolFailure(error, parse(stringify({tool: message.tool, ...response})));
+        const tool = message.kind === 'discover' ? message.method : message.tool;
+        rememberToolFailure(error, parse(stringify({tool, ...response})));
       }
       throw error;
     }

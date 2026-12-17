@@ -3,7 +3,9 @@
 //   lib/shared/models/director/rig.dart
 //   lib/shared/models/director/sampling.dart
 //   lib/shared/services/director/batch_commands.dart
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/shared/models/director/attachments.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/director/rig.dart';
 import 'package:reveric/shared/models/director/sampling.dart';
@@ -33,14 +35,172 @@ void main() {
   });
   tearDown(() => history.dispose());
 
+  Json mount(String id) => {
+    'op': 'attach_prop',
+    'prop_id': prop,
+    'actor_id': actor,
+    'preset': id,
+  };
+
+  test('catalog and commands expand presets without persisting preset IDs', () {
+    expect(directorPresets(), isNot(contains('attachments')));
+    final listed =
+        directorPresets(options: {'catalog': 'attachments'})['attachments']
+            as List;
+    expect(listed.map((p) => p['id']), attachmentPresetIds);
+    final details = directorPresets(
+      options: {
+        'catalog': 'attachments',
+        'ids': ['left_wing'],
+      },
+    );
+    expect(details['attachments'].single['placement'], contains('+Y'));
+    expect(
+      () => directorPresets(
+        options: {
+          'catalog': 'attachments',
+          'ids': ['unknown'],
+        },
+      ),
+      throwsA(isA<DocumentError>()),
+    );
+    for (final geometry in ['actor.male.v1', 'actor.female.v1']) {
+      history.execute((j) {
+        j['objects'][1]['geometry_key'] = geometry;
+        j['objects'][1]['scale'] = [2, 2, 2];
+      });
+      for (final info in listed) {
+        final preset = info['id'] as String;
+        applyDirectorCommands(history, [mount(preset)]);
+        final doc = DirectorDocument.parse(history.document.encode());
+        final link = doc.attachmentsFor(prop).single;
+        expect(
+          link.keys,
+          unorderedEquals([
+            'actor_id',
+            'bone',
+            'offset',
+            'rotation',
+            'start_frame',
+          ]),
+        );
+        expect(link['bone'], info['bone']);
+        expect(
+          matchingAttachmentPreset(
+            link,
+            actor: doc.objects.last,
+            prop: doc.objects.first,
+          ),
+          preset,
+        );
+        final frame = sampleDocument(doc, 0);
+        final position = frame.objects.first['position'] as List;
+        final person = frame.objects.last;
+        final side = preset.startsWith('left_') ? 1 : -1;
+        if (preset == 'head_top') {
+          expect(
+            position[1],
+            greaterThan(boneWorldPoint(person, 'head', [0, 0, 0])[1] + .4),
+          );
+        } else if (preset == 'back') {
+          expect(
+            position[2],
+            lessThan(boneWorldPoint(person, 'chest', [0, 0, 0])[2] - .25),
+          );
+        } else {
+          expect(
+            position[0] * side,
+            greaterThan(0),
+            reason: '$geometry $preset',
+          );
+        }
+      }
+    }
+    expect(jsonEncode(details), isNotEmpty);
+  });
+
+  test('wing roots face away from the chest and spread symmetrically', () {
+    history.execute((j) {
+      j['objects'][0]['geometry_key'] = 'prop.trapezoid.v1';
+      j['objects'][0]['scale'] = [.5, 1.1, 1];
+    });
+    for (final side in ['left', 'right']) {
+      applyDirectorCommands(history, [mount('${side}_wing')]);
+      final frame = sampleDocument(history.document, 0);
+      final wing = frame.objects.first;
+      final chest = boneWorldPoint(frame.objects.last, 'chest', [0, 0, 0]);
+      final root = objectWorldPoint(wing, [0, 0, 0]);
+      final tip = objectWorldPoint(wing, [0, 1, 0]);
+      expect(root[2], lessThan(chest[2] - .16));
+      expect(tip[2], lessThan(root[2] - .5));
+      expect((tip[0] - root[0]) * (side == 'left' ? 1 : -1), greaterThan(.75));
+      expect(tip[1], greaterThan(root[1]));
+    }
+  });
+
+  test('local prop centers use half depth in actor-local units', () {
+    history.execute((j) {
+      j['objects'][0]['geometry_key'] = 'prop.local.${'b' * 64}.v1';
+      j['objects'][0]['local_size_m'] = [1, 1, 1];
+      j['objects'][0]['scale'] = [1, 1, 3];
+      j['objects'][1]['scale'] = [2, 2, 2];
+    });
+    applyDirectorCommands(history, [mount('back')]);
+    final link = history.document.attachmentsFor(prop).single;
+    expect(link['offset'][2], closeTo(-.17 - .75, 1e-8));
+    expect(link['offset'][1], closeTo(.13 - .25, 1e-8));
+  });
+
+  test(
+    'explicit transforms override presets and invalid input leaves the prop unchanged',
+    () {
+      applyDirectorCommands(history, [
+        {
+          ...mount('left_hand'),
+          'offset': [.4, .2, .1],
+          'rotation': [0, 0, 0, 2],
+        },
+      ]);
+      final doc = history.document;
+      final link = doc.attachmentsFor(prop).single;
+      expect(link['offset'], [.4, .2, .1]);
+      expect(link['rotation'], [0, 0, 0, 1]);
+      expect(
+        matchingAttachmentPreset(
+          link,
+          actor: doc.objects.last,
+          prop: doc.objects.first,
+        ),
+        isNull,
+      );
+      for (final bad in [
+        mount('missing'),
+        {...attach, 'preset': 'back'},
+        {...attach}..remove('bone'),
+        {...mount('left_hand'), 'actor_id': prop},
+        {...mount('right_hand'), 'prop_id': actor},
+        {
+          ...mount('left_forearm'),
+          'offset': [1, 2],
+        },
+      ]) {
+        expect(
+          () => applyDirectorCommands(history, [bad]),
+          throwsA(isA<DocumentError>()),
+        );
+        expect(history.document.businessContent, doc.businessContent);
+      }
+    },
+  );
+
   test(
     'hand position and orientation follow pose, actor transform and camera target',
     () {
       final schema = directorSchema();
-      expect(
-        schema['command_inputs']['attach_prop']['required'],
-        contains('bone'),
-      );
+      final spec = schema['command_inputs']['attach_prop'];
+      expect(spec['required'], ['prop_id', 'actor_id']);
+      expect(spec['properties']['bone'], isNotNull);
+      expect(spec['properties']['preset']['enum'], attachmentPresetIds);
       history.execute((j) {
         j['objects'][1]['position'] = [2, 3, 4];
         j['objects'][1]['rotation'] = yawQuaternion(.7);

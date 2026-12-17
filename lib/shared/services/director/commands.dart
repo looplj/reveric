@@ -871,13 +871,13 @@ class CommandHistory extends ChangeNotifier {
   void removePath(String id) => execute(
     (j) => (j['motion_paths'] as List).removeWhere((p) => p['id'] == id),
   );
-  void setCut(int frame, String cameraId) => execute((j) {
+  void setCut(int frame, String cameraId, {String? caption}) => execute((j) {
     final cuts = j['camera_cuts'] as List;
     final prior = cuts.where((c) => c['frame'] == frame).firstOrNull;
     cuts.removeWhere((c) => c['frame'] == frame);
     cuts.add({
       'id': prior?['id'] ?? const Uuid().v4(),
-      if (prior?['caption'] != null) 'caption': prior['caption'],
+      'caption': ?(caption ?? prior?['caption']),
       'frame': frame,
       'camera_id': cameraId,
     });

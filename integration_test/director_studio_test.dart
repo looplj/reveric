@@ -148,7 +148,23 @@ void main() {
                     'value': posePreset(pose, geometry).toJson(),
                   },
               ]);
-              final doc = h.document;
+              for (final side in ['left_wing', 'right_wing']) {
+                h.addObject('prop.trapezoid.v1', side);
+                h.execute((j) {
+                  final wing = j['objects'].last;
+                  wing['scale'] = [.5, 1.1, 1];
+                  wing['color'] = '#26496D';
+                });
+                applyDirectorCommands(h, [
+                  {
+                    'op': 'attach_prop',
+                    'actor_id': actor,
+                    'prop_id': h.document.objects.last['id'],
+                    'preset': side,
+                  },
+                ]);
+              }
+              final doc = DirectorDocument.parse(h.document.encode());
               final scene = SceneBuilder(
                 doc,
                 props: await PropModels.load(doc),
@@ -166,6 +182,26 @@ void main() {
                     ),
                     lessThan(.0001),
                   );
+                  // 在渲染骨架的胸部坐标系内核对两侧翼尖，确保转身后仍向后展开。
+                  final inverse = v.Matrix4.inverted(
+                    scene.actors[actor]!.model
+                        .getChildByName('spine_02')!
+                        .globalTransform,
+                  );
+                  for (final wing in doc.objects.skip(2)) {
+                    final transform =
+                        inverse * scene.roots[wing['id']]!.globalTransform;
+                    final root = transform.getTranslation();
+                    final tip = transform.transformed3(v.Vector3(0, 1, 0));
+                    expect(root.z, lessThan(0));
+                    expect(tip.z, lessThan(root.z));
+                    expect(
+                      tip.x,
+                      wing['name'] == 'left_wing'
+                          ? greaterThan(root.x)
+                          : lessThan(root.x),
+                    );
+                  }
                 }
                 await draw(doc, geometry);
               } finally {
@@ -174,6 +210,58 @@ void main() {
             } finally {
               h.dispose();
             }
+          }
+          final wings = CommandHistory(empty);
+          try {
+            wings.addObject('actor.male.v1', 'Actor');
+            wings.addObject('prop.wings.v1', 'Wings');
+            applyDirectorCommands(wings, [
+              {
+                'op': 'attach_prop',
+                'actor_id': wings.document.objects.first['id'],
+                'prop_id': wings.document.objects.last['id'],
+                'preset': 'back',
+              },
+            ]);
+            final pair = DirectorDocument.parse(wings.document.encode());
+            expect(pair.objects.last['color'], '#FFFFFF');
+            for (final (angle, eye) in [
+              ('front', [0, 1.2, 5.4]),
+              ('back', [-1.9, 1.95, -5.1]),
+              ('side', [4.8, 2.3, -2.6]),
+            ]) {
+              final view = pair.mutate((j) {
+                j['output'] = {
+                  'width': 1280,
+                  'height': 720,
+                  'background': '#303742',
+                };
+                j['objects'][0]['color'] = '#858D97';
+                j['lighting']['ambient_intensity'] = .78;
+                j['lighting']['key_direction'] = [
+                  -.4,
+                  -1,
+                  angle == 'front' ? -.7 : .7,
+                ];
+                j['lighting']['key_intensity'] = 2.5;
+                j['cameras'][0]['position'] = eye;
+                j['cameras'][0]['focal_length_mm'] = 52;
+                j['cameras'][0]['camera_target'] = {
+                  'type': 'point',
+                  'position': [0, 1, -.22],
+                };
+              });
+              final pixels = await _pixels(await draw(view, 'wings-$angle'));
+              var bright = 0;
+              for (var i = 0; i < pixels.length; i += 4) {
+                if (pixels[i] > 160) {
+                  bright++;
+                }
+              }
+              expect(bright, greaterThan(2000), reason: angle);
+            }
+          } finally {
+            wings.dispose();
           }
         } finally {
           renderer.dispose();

@@ -2,12 +2,15 @@
 // 关联文件:
 //   lib/shared/widgets/director/inspector/object.dart
 //   lib/shared/widgets/director/inspector/controls.dart
+//   lib/shared/models/director/attachments.dart
 //   lib/shared/services/director/commands.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
 //   assets/translations/en/assets.json
 //   assets/translations/zh-CN/assets.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 // 遵循的 Rules: .agents/rules/hooks.md
 import 'dart:math' as math;
 
@@ -16,8 +19,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../components/reveric_button.dart';
 import '../../../components/reveric_select.dart';
+import '../../../models/director/attachments.dart';
 import '../../../models/director/document.dart';
-import '../../../models/director/prop_catalog.dart';
 import '../../../models/director/sampling.dart';
 import '../../../services/director/session.dart';
 import '../strings.dart';
@@ -40,18 +43,27 @@ class AttachmentInspector extends HookWidget {
     final history = session.history;
     final document = history.visible;
     final actors = useMemoized(
-      () => [
+      () => <String, Json>{
         for (final o in document.objects)
-          if (o['kind'] == 'actor')
-            RevericSelectItem<String>(value: o['id'], label: o['name']),
-      ],
+          if (o['kind'] == 'actor') o['id'] as String: o,
+      },
       [document],
+    );
+    final id = prop['id'] as String;
+    final current = link;
+    final preset = useMemoized(
+      () => current == null
+          ? null
+          : matchingAttachmentPreset(
+              current,
+              actor: actors[current['actor_id']]!,
+              prop: prop,
+            ),
+      [document, id, current?['start_frame']],
     );
     if (actors.isEmpty) {
       return const SizedBox.shrink();
     }
-    final id = prop['id'] as String;
-    final current = link;
     final frame = session.frame.value;
     final enabled = !session.readOnly && !session.playing;
     final segments = (prop['attachments'] as List?) ?? const [];
@@ -62,21 +74,19 @@ class AttachmentInspector extends HookWidget {
 
     void update(Json fields) =>
         history.attachProp(id, {...?current, ...fields});
-    void select(String actor) {
-      if (current != null) {
-        update({'actor_id': actor});
-        return;
-      }
-      // 手骨的 +Y 轴沿腕部指向手指，掌心在腕前，长柄武器朝手背前方。
-      final model = propByGeometry(prop['geometry_key']);
-      final blade = model?.direction.startsWith('+Y shaft/blade') == true;
+    void select(String actorId, String? selected) {
       update({
-        'actor_id': actor,
-        'bone': 'rightHand',
-        'start_frame': frame,
-        if (next != null) 'end_frame': next['start_frame'],
-        'offset': [0, 0.08, 0],
-        'rotation': blade ? eulerQuaternion([math.pi / 2, 0, 0]) : [0, 0, 1, 0],
+        'actor_id': actorId,
+        if (current == null) ...{
+          'start_frame': frame,
+          if (next != null) 'end_frame': next['start_frame'],
+        },
+        if (selected != null)
+          ...resolveAttachmentPreset(
+            selected,
+            actor: actors[actorId]!,
+            prop: prop,
+          ),
       });
     }
 
@@ -89,10 +99,33 @@ class AttachmentInspector extends HookWidget {
           value: current?['actor_id'],
           placeholder: tr(context, 'attachment_pick'),
           enabled: enabled,
-          items: actors,
-          onChanged: (actor) => session.attempt(() => select(actor)),
+          items: [
+            for (final entry in actors.entries)
+              RevericSelectItem(value: entry.key, label: entry.value['name']),
+          ],
+          onChanged: (actor) => session.attempt(
+            () => select(actor, current == null ? 'right_hand' : preset),
+          ),
         ),
         if (current != null) ...[
+          LabeledField(
+            label: tr(context, 'attachment_preset'),
+            child: RevericSelect<String>(
+              key: const ValueKey('director-attachment-preset'),
+              value: preset,
+              placeholder: tr(context, 'custom'),
+              enabled: enabled && !session.hasPendingInput,
+              items: [
+                for (final name in attachmentPresetIds)
+                  RevericSelectItem(
+                    value: name,
+                    label: tr(context, 'attachment_preset_$name'),
+                  ),
+              ],
+              onChanged: (name) =>
+                  session.attempt(() => select(current['actor_id'], name)),
+            ),
+          ),
           LabeledField(
             label: tr(context, 'bone'),
             child: RevericSelect<String>(

@@ -8,6 +8,14 @@ part of 'prop_catalog.dart';
 
 // dart format off
 const _stockGroups = ['transit', 'buildings', 'interiors', 'furnishings', 'urban', 'heritage', 'period', 'nature', 'daily', 'venues', 'fantasy'];
+const _basicProps = <PropPreset>[
+  PropPreset('triangular_prism', 'basic', [1.0, 1, 1.0], [-0.5, 0, -0.5], direction: "+Z triangular face, ridge along Z, apex +Y"),
+  PropPreset('trapezoid', 'basic', [1.0, 1, 0.1], [-0.5, 0, -0.05], direction: "+Z broad face, tapers along +Y from 1 m to 0.45 m", supportHeights: [1]),
+  PropPreset('wedge', 'basic', [1.0, 1, 1.0], [-0.5, 0, -0.5], direction: "+Z triangular face, slopes down toward +X"),
+  PropPreset('sector', 'basic', [1.0, 1, 0.1], [-0.5, 0, -0.05], direction: "+Z broad face, 60 degree arc opening toward +Y"),
+  PropPreset('slanted_box', 'basic', [1.0, 1, 1.0], [-0.5, 0, -0.5], direction: "+Z parallelogram face, top shifted 0.3 m toward +X", supportHeights: [1]),
+  PropPreset('wings', 'basic', [3.0999999, 1.3200001, 0.6305], [-1.55, 0, -0.31525], direction: "+Z away from wearer, paired wings. Use the back attachment."),
+];
 const _stockProps = <PropPreset>[
   PropPreset('transit_sedan', 'transit', [2.23, 1.487, 4.5599999], [-1.115, 0, -2.28], lodTriangles: 966),
   PropPreset('transit_roadster', 'transit', [1.938, 1.2375, 4.0890002], [-0.969, 0, -2.0445001], supportHeights: [0.61], lodTriangles: 1262),
@@ -827,6 +835,12 @@ const _propTitles = <String, (String, String, String, int)>{
   'fantasy_beacon': ("导航信标", "Navigation beacon", "灯塔 轨道 基地 signal tower", 644),
   'fantasy_rover': ("行星探测车", "Planetary rover", "太空 漫游车 space robot", 1260),
   'fantasy_observatory': ("天文观测穹顶", "Observatory dome", "天文台 科幻 telescope station", 1096),
+  'triangular_prism': ("三角柱", "Triangular prism", "三棱柱 棱镜 屋脊 roof ridge", 8),
+  'trapezoid': ("梯形板", "Trapezoid plate", "翼板 机翼 梯形片 trapezoidal panel wing fin", 12),
+  'wedge': ("楔形体", "Wedge", "楔块 斜坡 坡道 直角三棱柱 ramp slope", 8),
+  'sector': ("扇形", "Circular sector", "扇面 扇形板 圆扇形 fan arc", 100),
+  'slanted_box': ("斜切长方体", "Slanted box", "斜方块 斜柱 平行四边形 sheared block parallelepiped", 12),
+  'wings': ("翅膀", "Wings", "双翼 羽翼 羽毛 飞翼 机械翼 机翼 背饰 翼膀 wing pair feather", 356),
 };
 const worldTitles = <String, (String, String)>{
   'house': ("民居", "House"),

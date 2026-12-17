@@ -115,8 +115,8 @@ class AgentToolCatalog {
     }
     return {
       'complete': pending.isEmpty && failed.isEmpty,
-      'pendingServers': pending,
-      'failedServers': failed,
+      'pending_servers': pending,
+      'failed_servers': failed,
     };
   }
 
@@ -128,8 +128,8 @@ class AgentToolCatalog {
             'name': tool.name,
             'description': tool.description,
             'source': 'builtin',
-            'inputSchema': tool.inputSchema,
-            if (tool.outputSchema != null) 'outputSchema': tool.outputSchema,
+            'input_schema': tool.inputSchema,
+            if (tool.outputSchema != null) 'output_schema': tool.outputSchema,
           },
       if (source != 'builtin')
         for (final tool in tools.values.where(
@@ -138,7 +138,7 @@ class AgentToolCatalog {
           {
             ...tool.toJson(full: true),
             if (declarationErrors.containsKey(tool.name))
-              'declarationError': declarationErrors[tool.name],
+              'declaration_error': declarationErrors[tool.name],
           },
     ];
     result.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
@@ -146,7 +146,7 @@ class AgentToolCatalog {
   }
 
   Map<String, dynamic> _summary(Map<String, dynamic> tool) => {
-    for (final key in ['name', 'source', 'server', 'declarationError'])
+    for (final key in ['name', 'source', 'server', 'declaration_error'])
       if (tool.containsKey(key)) key: tool[key],
     'description': _short(tool['description'] as String, 500),
   };
@@ -202,18 +202,18 @@ class AgentToolCatalog {
               : null,
           description:
               '${tool['description']} ${serverDescriptions[tool['server']] ?? ''}',
-          inputSchema: tool['inputSchema'] as Map<String, dynamic>,
+          inputSchema: tool['input_schema'] as Map<String, dynamic>,
         ),
     ]);
     final result = _page(
       matches.take(limit).map((name) => _summary(definitions[name]!)).toList(),
       key: 'tools',
       extra: source == 'builtin'
-          ? {'complete': true, 'pendingServers': [], 'failedServers': []}
+          ? {'complete': true, 'pending_servers': [], 'failed_servers': []}
           : _status(mcpServer),
     );
     result['truncated'] = result['truncated'] == true || matches.length > limit;
-    result.remove('nextCursor');
+    result.remove('next_cursor');
     return result;
   }
 
@@ -237,7 +237,7 @@ class AgentToolCatalog {
         .replaceAll('&', '&amp;')
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;');
-    final failed = _status(null)['failedServers'] as List;
+    final failed = _status(null)['failed_servers'] as List;
     final failures = failed.isEmpty
         ? ''
         : '<unavailable_mcp_servers>${escape(jsonEncode(failed))}</unavailable_mcp_servers>\n';
@@ -269,7 +269,7 @@ class AgentToolCatalog {
       key: selected,
       ...extra,
       'truncated': next < entries.length,
-      if (next < entries.length) 'nextCursor': '$next',
+      if (next < entries.length) 'next_cursor': '$next',
     };
     while (next < entries.length) {
       selected.add(entries[next]);

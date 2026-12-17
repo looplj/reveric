@@ -145,6 +145,7 @@ class DirectorDocument {
       }
     }
   }
+
   late final List<MotionPath> samplingPaths = List.unmodifiable(
     (_value['motion_paths'] as List).map(
       (v) => MotionPath.fromJson(cloneJson(v)),
@@ -485,15 +486,24 @@ void validateDocument(Json d) {
     choice(world['weather'], 'world.weather', worldWeather);
     choice(world['ground'], 'world.ground', worldGrounds);
     choice(world['background'], 'world.background', worldBackgrounds);
-    if (world['background'] == 'image' && !world.containsKey('background_image')) {
+    if (world['background'] == 'image' &&
+        !world.containsKey('background_image')) {
       invalid('world.background_image', 'missing_field');
     }
     if (world.containsKey('background_image')) {
-      validateBackgroundImage(world['background_image'], 'world.background_image');
+      validateBackgroundImage(
+        world['background_image'],
+        'world.background_image',
+      );
     }
     choice(world['fog'], 'world.fog', worldFogModes);
     number(world['fog_density'], 'world.fog_density', 0, 1);
-    for (final key in ['ground_color', 'gradient_top', 'gradient_bottom', 'fog_color']) {
+    for (final key in [
+      'ground_color',
+      'gradient_top',
+      'gradient_bottom',
+      'fog_color',
+    ]) {
       color(world[key], 'world.$key');
     }
     for (final key in ['crowd', 'sunlight']) {
@@ -930,7 +940,7 @@ void validateDocument(Json d) {
     final p = 'camera_cuts[${entry.$1}]', cut = entry.$2;
     exactFields(cut, p, cameraCutRequiredFields, optional: 'caption');
     if (cut.containsKey('caption')) {
-      label(cut['caption'], '$p.caption', 1100);
+      label(cut['caption'], '$p.caption', cameraCutCaptionMaxLength);
     }
     id(cut['id'], '$p.id');
     final frame = number(

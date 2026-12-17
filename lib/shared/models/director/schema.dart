@@ -8,6 +8,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
+import 'attachments.dart';
 import 'catalog_search.dart';
 import 'document.dart';
 import 'entities.dart';
@@ -69,6 +70,17 @@ Json directorSchema() {
     'unit': 'frame',
   };
   final easing = _enum(TrackEasing.values.map((e) => e.name));
+  final cutFields = {
+    'id': _id,
+    'frame': frame,
+    'camera_id': _reference,
+    'caption': {
+      'type': 'string',
+      'minLength': 1,
+      'maxLength': cameraCutCaptionMaxLength,
+      'trimmed': true,
+    },
+  };
   final pose = _shape(poseParameters.map((p) => p.id).join(' '), {
     for (final p in poseParameters)
       p.id: {
@@ -341,16 +353,26 @@ Json directorSchema() {
         'lights': {
           'type': 'array',
           'maxItems': maxLocalLights,
-          'items': _shape('kind position color intensity range', {
-            'kind': _enum(['point', 'spot']),
-            'position': _vector(objectPositionLimit),
-            'color': _color,
-            'intensity': _number(0, maxLightIntensity, 'intensity at 1 meter'),
-            'range': _number(0, objectPositionLimit, 'meters; 0 means infinite'),
-            'direction': _direction,
-            'angle': _number(1, 89, 'cone half-angle in degrees'),
-          }, 'direction angle')..['rule'] =
-              'direction and angle required for spot, forbidden for point',
+          'items':
+              _shape('kind position color intensity range', {
+                  'kind': _enum(['point', 'spot']),
+                  'position': _vector(objectPositionLimit),
+                  'color': _color,
+                  'intensity': _number(
+                    0,
+                    maxLightIntensity,
+                    'intensity at 1 meter',
+                  ),
+                  'range': _number(
+                    0,
+                    objectPositionLimit,
+                    'meters; 0 means infinite',
+                  ),
+                  'direction': _direction,
+                  'angle': _number(1, 89, 'cone half-angle in degrees'),
+                }, 'direction angle')
+                ..['rule'] =
+                    'direction and angle required for spot, forbidden for point',
         },
       }, 'key_color key_shadows lights'),
       'objects': {'type': 'array', 'items': 'object'},
@@ -420,27 +442,22 @@ Json directorSchema() {
       'start_frame': frame,
       'end_frame': frame,
     }),
-    'cut': _shape(cameraCutRequiredFields, {
-      'id': _id,
-      'frame': frame,
-      'camera_id': _reference,
-      'caption': {
-        'type': 'string',
-        'minLength': 1,
-        'maxLength': 1100,
-        'trimmed': true,
-      },
-    }, 'caption'),
+    'cut': _shape(cameraCutRequiredFields, cutFields, 'caption'),
     'command_inputs': {
+      'set_cut': _shape('frame camera_id', cutFields, 'caption'),
       'set_lights': {
         'lights': 'Replaces document.lighting.lights; [] clears local lights.',
         'key_shadows': _boolean,
       },
-      'attach_prop': _shape(
-        'prop_id actor_id bone',
-        {'prop_id': _reference, ...attachment},
-        'start_frame end_frame offset rotation',
-      ),
+      'attach_prop': {
+        ..._shape('prop_id actor_id', {
+          'prop_id': _reference,
+          'preset': _enum(attachmentPresetIds),
+          ...attachment,
+        }, 'bone preset start_frame end_frame offset rotation'),
+        'rule':
+            'Use exactly one of bone or preset. Explicit offset and rotation override preset values.',
+      },
       'detach_prop': _shape('prop_id frame', {
         'prop_id': _reference,
         'frame': frame,
@@ -540,7 +557,7 @@ Json directorSchema() {
     },
     'limits': {'bytes': DirectorDocument.maxBytes},
     'control_rules': [
-      'attach_prop defaults to frame 0 through the last frame, zero offset and identity rotation. Same start replaces the segment. Bone-local transforms override world position and rotation, preserving prop scale and visibility.',
+      'attach_prop defaults to frame 0 through the last frame. Without preset, offset defaults to zero and rotation to identity. Same start replaces the segment. Bone-local transforms override world position and rotation, preserving prop scale and visibility.',
       'detach_prop at start removes the segment. At end_frame or later the release transform holds or interpolates toward the next manual key. Keys from end_frame take precedence.',
       'Integer frames. Intervals [start_frame,end_frame), start < end. Endpoint is editable/audited, MP4 excludes it.',
       'One track per target/property, ordered unique frames. Before first key use base; after last hold. Removing last key removes track.',
@@ -588,13 +605,14 @@ Json directorPresets({
   const catalogs = ['props', 'poses', 'cameras', 'moves'];
   final catalog = options['catalog'];
   if (options.containsKey('catalog')) {
-    choice(catalog, 'catalog', catalogs);
+    choice(catalog, 'catalog', [...catalogs, 'attachments']);
   }
   final available = <String, List<String>>{
     'props': propGeometries,
     'poses': poseIds,
     'cameras': cameraPresets,
     'moves': moveKinds,
+    'attachments': attachmentPresetIds,
   };
   List<String>? ids;
   if (options.containsKey('ids')) {
@@ -609,6 +627,15 @@ Json directorPresets({
       choice(raw[i], 'ids[$i]', available[catalog]!);
     }
     ids = raw.cast<String>();
+  }
+
+  if (catalog == 'attachments') {
+    return {
+      'attachments': [
+        for (final id in ids ?? attachmentPresetIds)
+          attachmentPresetInfo(id, details: ids != null),
+      ],
+    };
   }
 
   Json detail(String category, String id) {
@@ -747,15 +774,19 @@ Json _locationCatalog(Json options, Json zh, Json en) {
         if (details) 'preserves_environment': landscapePresets.contains(id),
       };
     },
-    searchEntry: (id, item) => CatalogEntry(id, [item['name'], item['en']], [
-      item['description'],
-      en['director.world_${id}_hint'],
-      locationSearchTerms[id]!,
-      item['group'],
-      item['group_name'],
-      en['director.world_setting_${item['group']}'],
-      for (final type in item['types']) ...[type, zh['director.world_$type']],
-    ].join(' ')),
+    searchEntry: (id, item) => CatalogEntry(
+      id,
+      [item['name'], item['en']],
+      [
+        item['description'],
+        en['director.world_${id}_hint'],
+        locationSearchTerms[id]!,
+        item['group'],
+        item['group_name'],
+        en['director.world_setting_${item['group']}'],
+        for (final type in item['types']) ...[type, zh['director.world_$type']],
+      ].join(' '),
+    ),
   );
 }
 
@@ -813,11 +844,16 @@ Json _searchCatalog(
   }
   final matches = query == null
       ? candidates.keys
-      : searchCatalog(query, candidates.entries.map((e) => searchEntry(e.key, e.value)));
+      : searchCatalog(
+          query,
+          candidates.entries.map((e) => searchEntry(e.key, e.value)),
+        );
   return {
     'groups': groups,
     'total': matches.length,
-    catalog: [for (final id in matches.skip(offset).take(limit)) candidates[id]!],
+    catalog: [
+      for (final id in matches.skip(offset).take(limit)) candidates[id]!,
+    ],
     if (offset + limit < matches.length) 'next_offset': offset + limit,
   };
 }

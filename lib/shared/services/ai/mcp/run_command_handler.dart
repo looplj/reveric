@@ -34,6 +34,8 @@ class McpRunCommandHandler {
     ToolExecutionContext? context,
   ) async {
     final watch = Stopwatch()..start();
+    // call 与直接调用共享 MCP 结果结构，目录操作使用发现接口字段。
+    final stateKey = action == 'call' ? 'executionState' : 'execution_state';
     Map<String, dynamic> payload;
     try {
       String requiredString(String field) {
@@ -108,7 +110,7 @@ class McpRunCommandHandler {
         'error_code': error is McpSessionFailure
             ? error.code
             : 'mcp_discovery_error',
-        if (error is McpSessionFailure) 'executionState': 'not_started',
+        if (error is McpSessionFailure) stateKey: 'not_started',
         'error': error.toString(),
       };
     }
@@ -122,10 +124,8 @@ class McpRunCommandHandler {
         'source_session_id':
             context?.sessionId ?? sourceSessionId ?? context?.sourceSessionId,
         'parent_call_id': context?.parentToolCallId,
-        if (payload['executionState'] != null)
-          'execution_state': payload['executionState'],
-        'effect_status':
-            action != 'call' || payload['executionState'] == 'not_started'
+        if (payload[stateKey] != null) 'execution_state': payload[stateKey],
+        'effect_status': action != 'call' || payload[stateKey] == 'not_started'
             ? 'none'
             : 'unknown',
       },

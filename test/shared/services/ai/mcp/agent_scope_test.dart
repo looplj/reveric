@@ -192,7 +192,7 @@ class McpCodemodeRuntime extends FjsRuntime {
       (listed['tools'] as List).where((t) => t['source'] == 'mcp'),
       isEmpty,
     );
-    expect((listed['failedServers'] as List).single['name'], 'notes');
+    expect((listed['failed_servers'] as List).single['name'], 'notes');
     result = await executeTool('mcp__notes__write', {'number': 1});
     onTerminate?.call(null);
     return const CodemodeRuntimeResult(
@@ -247,7 +247,7 @@ class UpdatingCodemodeRuntime extends FjsRuntime {
       'name': 'mcp__notes__write',
     });
     expect(
-      (original['inputSchema'] as Map)['properties']['number']['minimum'],
+      (original['input_schema'] as Map)['properties']['number']['minimum'],
       1,
     );
     connection.minimum = 2;
@@ -260,7 +260,7 @@ class UpdatingCodemodeRuntime extends FjsRuntime {
       'name': 'mcp__notes__write',
     });
     expect(
-      (refreshed['inputSchema'] as Map)['properties']['number']['minimum'],
+      (refreshed['input_schema'] as Map)['properties']['number']['minimum'],
       2,
     );
     final run = await executeTool('Run', {
@@ -492,6 +492,17 @@ void main() {
         rebuilt.catalog.listTools(mcpServer: 'notes'),
         throwsA(predicate((e) => e.toString().contains('connection refused'))),
       );
+      final listing = await rebuilt.executeTool(
+        name: 'Run',
+        input: {
+          'command': 'mcp',
+          'subcommand': 'list',
+          'options': {'server': 'notes'},
+        },
+      );
+      expect(listing['error_code'], 'mcp_connection_failed');
+      expect(listing['execution_state'], 'not_started');
+      expect(listing.containsKey('executionState'), isFalse);
       expect(attempts, 1);
       failing = false;
       await service.setForeground(false);
@@ -612,7 +623,7 @@ void main() {
       expect(bad['error_code'], 'mcp_configuration_error');
       expect(bad['error'], contains('Invalid MCP HTTP URL'));
       expect(
-        (dispatcher.catalog.listMcpServers()['failedServers'] as List)
+        (dispatcher.catalog.listMcpServers()['failed_servers'] as List)
             .single['name'],
         'bad',
       );
