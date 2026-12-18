@@ -457,7 +457,7 @@
   "ai.attachment_too_large": "This attachment is too large. Compress it or choose a smaller file.",
   "ai.attachment_too_many": "Too many attachments at once. Add them in smaller batches.",
   "ai.attachment_too_many_images": "You can add up to 4 images per message. Try with fewer images.",
-  "ai.attachment_text_limit": "Text files can contain up to 100,000 characters in total per message. Shorten them and try again.",
+  "ai.attachment_preview_truncated": "Large file — showing a preview of the beginning only.",
   "ai.attachment_empty": "This text attachment is empty. Choose another file.",
   "ai.attachment_invalid_image": "Could not read this image. Choose another image.",
   "ai.attachment_read_failed": "Could not read this attachment. Select the file again.",

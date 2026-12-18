@@ -457,7 +457,7 @@
   "ai.attachment_too_large": "附件太大，请压缩文件或换一个较小的文件。",
   "ai.attachment_too_many": "一次添加的附件太多，请分批添加。",
   "ai.attachment_too_many_images": "每条消息最多添加 4 张图片，请减少图片数量。",
-  "ai.attachment_text_limit": "每条消息的文本附件合计最多 10 万字，请删减后重试。",
+  "ai.attachment_preview_truncated": "文件较大，仅预览开头部分内容。",
   "ai.attachment_empty": "文本附件没有内容，请换一个文件。",
   "ai.attachment_invalid_image": "无法识别此图片，请换一张图片。",
   "ai.attachment_read_failed": "无法读取此附件，请重新选择文件。",

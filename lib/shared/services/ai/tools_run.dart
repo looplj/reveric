@@ -321,6 +321,7 @@ mixin _AiToolManagerRunMixin
       codemode: const {
         'list': _RunCodemodeAccess.read(),
         'read-text': _RunCodemodeAccess.read(),
+        'grep': _RunCodemodeAccess.read(),
         'read-video-metadata': _RunCodemodeAccess.read(),
         'read-audio-metadata': _RunCodemodeAccess.read(),
         'remove': _RunCodemodeAccess.write(),
@@ -331,6 +332,7 @@ mixin _AiToolManagerRunMixin
       session: true,
       subcommands: const {
         'read-text': RunPermission.required('files.read'),
+        'grep': RunPermission.required('files.read'),
         'view-image': RunPermission.required('files.read'),
         'read-video-metadata': RunPermission.required('files.read'),
         'read-audio-metadata': RunPermission.required('files.read'),
@@ -1119,8 +1121,9 @@ mixin _AiToolManagerRunMixin
     if (spec.subcommand == 'list' || spec.subcommand == 'remove') {
       return _runManagedFilesCommand(spec, options);
     }
+    final isGrep = spec.subcommand == 'grep';
     final mode = switch (spec.subcommand) {
-      'read-text' => 'text',
+      'read-text' || 'grep' => 'text',
       'view-image' => 'image',
       'read-video-metadata' => 'video',
       'read-audio-metadata' => 'audio',
@@ -1128,10 +1131,31 @@ mixin _AiToolManagerRunMixin
     };
     final accepted = {
       'path',
-      if (mode == 'text') ...['offset', 'limit', 'continuation'],
+      if (spec.subcommand == 'read-text') ...[
+        'offset',
+        'limit',
+        'continuation',
+      ],
+      if (isGrep) ...[
+        'pattern',
+        'ignore_case',
+        'literal',
+        'before',
+        'after',
+        'context',
+        'offset',
+        'limit',
+        'max_line_len',
+      ],
     };
     if (options.keys.any((key) => !accepted.contains(key))) {
       throw const FormatException('Unsupported files option.');
+    }
+    if (isGrep) {
+      final pattern = options['pattern'];
+      if (pattern is! String || pattern.isEmpty) {
+        throw const FormatException('pattern is required');
+      }
     }
     final context = _currentToolExecutionContext;
     final manager = operationHost?.operations;
@@ -1190,22 +1214,27 @@ mixin _AiToolManagerRunMixin
           () => unawaited(cancellation.cancel()),
         );
         try {
-          final result = await FileReader(files, FfmpegRunner())
-              .read(id, {
-                ...operation.input,
-                'path': source.path,
-                'mode': mode,
-              }, cancellation)
-              .timeout(
-                const Duration(seconds: 30) - elapsed.elapsed,
-                onTimeout: () async {
-                  await cancellation.cancel();
-                  throw const ToolOperationException(
-                    'timeout',
-                    'File reading exceeded 30 seconds.',
-                  );
-                },
+          final reader = FileReader(files, FfmpegRunner());
+          final Future<Map<String, dynamic>> future = isGrep
+              ? reader.grep(id, {
+                  ...operation.input,
+                  'path': source.path,
+                }, cancellation)
+              : reader.read(id, {
+                  ...operation.input,
+                  'path': source.path,
+                  'mode': mode,
+                }, cancellation);
+          final result = await future.timeout(
+            const Duration(seconds: 30) - elapsed.elapsed,
+            onTimeout: () async {
+              await cancellation.cancel();
+              throw const ToolOperationException(
+                'timeout',
+                'File reading exceeded 30 seconds.',
               );
+            },
+          );
           return commandFileResult(result, files);
         } on FormatException catch (error) {
           throw ToolOperationException(
@@ -2543,7 +2572,7 @@ String _operationHelpLines(String contentKind) =>
 
 String get _sessionHelpLines =>
     '''  settings        Open application settings for the user. Load AgentSkill "系统管理".
-  files           Read local files; list or remove managed files with glob patterns. Load AgentSkill "${bundledControlRunCommandToCallName['files']}".
+  files           Read or search local files; list or remove managed files with glob patterns. Load AgentSkill "${bundledControlRunCommandToCallName['files']}".
   operations      List, read, wait for, or cancel session operations. Load AgentSkill "${bundledControlRunCommandToCallName['operations']}".
 ''';
 

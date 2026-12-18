@@ -38,6 +38,7 @@
   "tool.run_files": "Files",
   "tool.run_files_list": "List files",
   "tool.run_files_read_text": "Read text",
+  "tool.run_files_grep": "Search text",
   "tool.run_view_image": "View image",
   "tool.run_files_read_video_metadata": "Read video metadata",
   "tool.run_files_read_audio_metadata": "Read audio metadata",

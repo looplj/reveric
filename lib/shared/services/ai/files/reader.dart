@@ -14,7 +14,7 @@ import '../chat_attachments.dart'
     show chatImageJpegQuality, chatImageMaxDimension;
 import 'attachments.dart';
 import 'text_reader.dart';
-export 'text_reader.dart' show decodeText, readTextPage;
+export 'text_reader.dart' show decodeText, grepTextFile, readTextPage;
 import 'session_files.dart';
 
 class FileReader {
@@ -169,6 +169,89 @@ class FileReader {
         'File reading was cancelled.',
       );
     }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> grep(
+    String sessionId,
+    Map<String, dynamic> options,
+    MediaCancellation cancellation,
+  ) async {
+    final path = options['path'];
+    if (path is! String || path.isEmpty) {
+      throw const FormatException('path is required');
+    }
+    const accepted = {
+      'path',
+      'pattern',
+      'ignore_case',
+      'literal',
+      'before',
+      'after',
+      'context',
+      'offset',
+      'limit',
+      'max_line_len',
+    };
+    if (options.keys.any((key) => !accepted.contains(key))) {
+      throw const FormatException('Unsupported file reader option');
+    }
+    final source = await files.resolve(path);
+    final ext = p.extension(source.path).toLowerCase();
+    final kind = switch (ext) {
+      '.png' || '.jpg' || '.jpeg' || '.webp' || '.gif' || '.bmp' => 'image',
+      '.mp4' || '.mov' || '.mkv' || '.webm' || '.avi' => 'video',
+      '.mp3' || '.wav' || '.m4a' || '.ogg' || '.flac' || '.aac' => 'audio',
+      _ => 'text',
+    };
+    if (kind != 'text') {
+      throw const FormatException(
+        'Requested content type does not match the file type',
+      );
+    }
+    final originalStat = await source.stat();
+    if (cancellation.cancelled) {
+      throw const ToolOperationException(
+        'cancelled',
+        'File reading was cancelled.',
+      );
+    }
+    final copy = await files.copy(
+      sessionId,
+      source,
+      cancelled: () => cancellation.cancelled,
+    );
+    final afterCopy = await source.stat();
+    if (afterCopy.size != originalStat.size ||
+        afterCopy.modified != originalStat.modified) {
+      throw const ToolOperationException(
+        'conflict',
+        'The file changed while being copied. Try again.',
+      );
+    }
+    final reference = files.reference(copy);
+    final page = await grepTextFile(copy, options, cancellation: cancellation);
+    if (cancellation.cancelled) {
+      throw const ToolOperationException(
+        'cancelled',
+        'File reading was cancelled.',
+      );
+    }
+    final result = <String, dynamic>{
+      'ok': true,
+      'content_format': 'session_files_v1',
+      'file_path': reference,
+      'kind': 'text',
+      'bytes': originalStat.size,
+      'mime_type': 'text/plain',
+      ...page,
+    };
+    result['content'] = [
+      {
+        'type': 'text',
+        'text': jsonEncode({...result}..remove('content_format')),
+      },
+    ];
     return result;
   }
 }

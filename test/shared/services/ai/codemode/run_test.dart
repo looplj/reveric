@@ -745,6 +745,7 @@ void main() {
     () async {
       for (final action in [
         'read-text',
+        'grep',
         'view-image',
         'read-video-metadata',
         'read-audio-metadata',
@@ -752,7 +753,11 @@ void main() {
         final result = await run({
           'command': 'files',
           'subcommand': action,
-          'options': {'path': 'anything.txt', 'unexpected': true},
+          'options': {
+            'path': 'anything.txt',
+            if (action == 'grep') 'pattern': 'x',
+            'unexpected': true,
+          },
         }, direct: true);
         expect(result['error_code'], 'invalid_argument');
         expect(result['error'], 'Unsupported files option.');
@@ -769,6 +774,7 @@ void main() {
     );
     for (final sample in [
       ('read-text', 'png'),
+      ('grep', 'png'),
       ('view-image', 'txt'),
       ('read-video-metadata', 'txt'),
       ('read-audio-metadata', 'mp4'),
@@ -778,7 +784,10 @@ void main() {
       final result = await run({
         'command': 'files',
         'subcommand': sample.$1,
-        'options': {'path': file.path},
+        'options': {
+          'path': file.path,
+          if (sample.$1 == 'grep') 'pattern': 'not',
+        },
       }, direct: true);
       expect(result['ok'], false, reason: '$sample: $result');
       expect(result['error_code'], 'invalid_argument');

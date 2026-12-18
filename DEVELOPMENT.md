@@ -8,7 +8,7 @@
 
 | 工具 | 要求 | 配置来源 |
 | --- | --- | --- |
-| Flutter | 提交 `0b771a584214b44aa1f94f9707f2756207356f41`，由 FVM 安装 | [.fvmrc](.fvmrc) |
+| Flutter | 提交 `12464d4ba645f63986454050241207ee4720a079`，由 FVM 安装 | [.fvmrc](.fvmrc) |
 | Dart | 使用上述 Flutter SDK 自带版本 | 无需单独安装项目用 Dart |
 | Rust | `1.99.1`，通过 rustup 安装 | [FJS 构建配方](third/fjs/libfjs/cargokit.yaml)、[Android 工具链](third/irondash_engine_context/android/rust/rust-toolchain.toml) |
 | Python | 建议 `3.12`，与 CI 一致；终端可执行 `python3` | [.github/workflows/build.yaml](.github/workflows/build.yaml) |

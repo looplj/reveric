@@ -25,7 +25,7 @@ import 'home_quick_create.dart';
 
 final _log = AppLogger.forModule('HomeAttachmentPicker');
 
-const int homeTextAttachmentMaxBytes = 400003;
+const int homeTextAttachmentMaxBytes = 32 * 1024 * 1024;
 const int homeImageAttachmentMaxBytes = 32 * 1024 * 1024;
 const int homeVideoAttachmentMaxBytes = 2 * 1024 * 1024 * 1024;
 const int homeMaxAttachmentCount = 8;
@@ -76,7 +76,9 @@ Future<HomeAttachmentPickResult> pickHomeAttachments({
   final List<XFile> selected;
   try {
     selected = await openFiles(
-      acceptedTypeGroups: [homeUploadTypeGroupForMode(mode, label: pickerLabel)],
+      acceptedTypeGroups: [
+        homeUploadTypeGroupForMode(mode, label: pickerLabel),
+      ],
     );
   } catch (error, stackTrace) {
     _log.error(
@@ -89,7 +91,9 @@ Future<HomeAttachmentPickResult> pickHomeAttachments({
     );
   }
   if (selected.isEmpty) {
-    _log.info('stage=select platform=$platform mode=${mode.name} result=cancelled');
+    _log.info(
+      'stage=select platform=$platform mode=${mode.name} result=cancelled',
+    );
     return const HomeAttachmentPickResult();
   }
 

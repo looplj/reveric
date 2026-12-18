@@ -38,6 +38,7 @@
   "tool.run_files": "文件",
   "tool.run_files_list": "列出文件",
   "tool.run_files_read_text": "读取文本",
+  "tool.run_files_grep": "搜索文本",
   "tool.run_view_image": "查看图片",
   "tool.run_files_read_video_metadata": "读取视频元数据",
   "tool.run_files_read_audio_metadata": "读取音频元数据",

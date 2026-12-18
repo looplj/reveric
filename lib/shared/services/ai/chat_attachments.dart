@@ -33,7 +33,7 @@ const chatImageMaxBytes = 1024 * 1024;
 const chatImageMaxCount = 4;
 const chatImageMaxDimension = 2048;
 const chatImageJpegQuality = 85;
-const chatTextMaxCharacters = 100000;
+const chatTextMaxBytes = 32 * 1024 * 1024;
 const chatAudioExtensions = ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'];
 const chatAudioMaxCount = 2;
 const chatFileExtensions = [
@@ -53,7 +53,6 @@ enum ChatAttachmentFailure {
   too_large,
   too_many_attachments,
   too_many_images,
-  text_limit,
   empty,
   invalid_image,
   invalid_audio,
@@ -75,7 +74,6 @@ class ChatAttachmentException implements Exception {
       LocaleKeys.aiAttachmentTooMany,
     ChatAttachmentFailure.too_many_images =>
       LocaleKeys.aiAttachmentTooManyImages,
-    ChatAttachmentFailure.text_limit => LocaleKeys.aiAttachmentTextLimit,
     ChatAttachmentFailure.empty => LocaleKeys.aiAttachmentEmpty,
     ChatAttachmentFailure.invalid_audio => LocaleKeys.aiAttachmentInvalidAudio,
     ChatAttachmentFailure.audio_too_long => LocaleKeys.aiAttachmentAudioTooLong,
@@ -115,7 +113,7 @@ class ChatDraftAttachment {
       ChatDraftAttachment(file, name: _name, imageNumber: number);
   String get name => _name ?? file.name;
   Future<Uint8List> readBytes() async {
-    final sizeLimit = isImage || isAudio ? 32 * 1024 * 1024 : 400003;
+    const sizeLimit = chatTextMaxBytes;
     if (await file.length() > sizeLimit) {
       throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
     }
@@ -162,7 +160,7 @@ class ChatAttachmentOrchestrator {
     final blocks = <AiMessageBlock>[];
     var imageCount = 0;
     var audioCount = 0;
-    var textCharacters = 0;
+    var textFiles = 0;
     final pendingText = StringBuffer();
     void flushText() {
       if (pendingText.isNotEmpty) {
@@ -245,17 +243,8 @@ class ChatAttachmentOrchestrator {
           outputExtension = '.wav';
           mime = 'audio/wav';
         } else {
-          final text = decodeImportedTextBytes(bytes);
-          if (text.trim().isEmpty) {
-            throw const ChatAttachmentException(ChatAttachmentFailure.empty);
-          }
-          textCharacters += text.runes.length;
-          if (textCharacters > chatTextMaxCharacters) {
-            throw const ChatAttachmentException(
-              ChatAttachmentFailure.text_limit,
-            );
-          }
-          bytes = Uint8List.fromList(utf8.encode(text));
+          bytes = await Isolate.run(() => _normalizeTextAttachment(bytes));
+          textFiles++;
         }
         ioFailure = ChatAttachmentFailure.save_failed;
         final target = await files.allocate(sessionId, outputExtension);
@@ -275,7 +264,7 @@ class ChatAttachmentOrchestrator {
       }
       flushText();
       _log.info(
-        'prepare completed session=$sessionId images=$imageCount textCharacters=$textCharacters',
+        'prepare completed session=$sessionId images=$imageCount textFiles=$textFiles',
       );
       return blocks;
     } catch (error, stack) {
@@ -365,6 +354,43 @@ String chatBlocksText(Iterable<AiMessageBlock> blocks) => blocks
     )
     .join();
 
+Uint8List _normalizeTextAttachment(Uint8List bytes) {
+  final text = decodeImportedTextBytes(bytes);
+  if (text.trim().isEmpty) {
+    throw const ChatAttachmentException(ChatAttachmentFailure.empty);
+  }
+  final encoded = Uint8List.fromList(utf8.encode(text));
+  if (encoded.length > chatTextMaxBytes) {
+    throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
+  }
+  return encoded;
+}
+
+Future<({int bytes, int lines, int chars})> _inspectTextAttachment(
+  File file,
+) async {
+  final byteLength = await file.length();
+  if (byteLength > chatTextMaxBytes) {
+    throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
+  }
+  var chars = 0;
+  var newlines = 0;
+  var lastWasNewline = false;
+  await for (final chunk in file.openRead().transform(utf8.decoder)) {
+    for (final rune in chunk.runes) {
+      chars++;
+      if (rune == 10) {
+        newlines++;
+        lastWasNewline = true;
+      } else {
+        lastWasNewline = false;
+      }
+    }
+  }
+  final lines = chars == 0 ? 0 : newlines + (lastWasNewline ? 0 : 1);
+  return (bytes: byteLength, lines: lines, chars: chars);
+}
+
 String _attribute(String value) =>
     const HtmlEscape(HtmlEscapeMode.attribute).convert(value);
 
@@ -390,6 +416,54 @@ Future<List<MessageBlock>> hydrateChatBlocks(
       final filename = label == block.name
           ? ''
           : ' filename="${_attribute(block.name)}"';
+      if (!block.isImage && !block.isAudio) {
+        try {
+          if (!SessionFiles.isSessionPath(block.path)) {
+            throw const FormatException(
+              'Attachment is outside session storage',
+            );
+          }
+          final file = await files.resolve(block.path);
+          final stats = await _inspectTextAttachment(file);
+          result.add(
+            TextBlock(
+              '<$tag name="${_attribute(label)}" path="${_attribute(block.path)}" '
+              'bytes="${stats.bytes}" lines="${stats.lines}" chars="${stats.chars}">',
+            ),
+          );
+          final encodedPath = jsonEncode(block.path);
+          result.add(
+            TextBlock(
+              'Text attachment is not inlined. '
+              'Read pages with Run {"command":"files","subcommand":"read-text","options":{"path":$encodedPath,"offset":0,"limit":200}}, '
+              'or search with Run {"command":"files","subcommand":"grep","options":{"path":$encodedPath,"pattern":"..."}}.',
+            ),
+          );
+          result.add(TextBlock('</$tag>'));
+        } catch (error, stack) {
+          _log.error(
+            'attachment unavailable id=${block.id}',
+            error: _safeFileError(error),
+            stackTrace: stack,
+          );
+          if (strict) {
+            if (error is ChatAttachmentException) {
+              rethrow;
+            }
+            throw const ChatAttachmentException(
+              ChatAttachmentFailure.read_failed,
+            );
+          }
+          result.add(
+            TextBlock(
+              '<$tag name="${_attribute(label)}" path="${_attribute(block.path)}">',
+            ),
+          );
+          result.add(TextBlock('File unavailable: ${block.path}'));
+          result.add(TextBlock('</$tag>'));
+        }
+        continue;
+      }
       result.add(
         TextBlock(
           '<$tag name="${_attribute(label)}"$filename path="${_attribute(block.path)}">',
@@ -405,7 +479,7 @@ Future<List<MessageBlock>> hydrateChatBlocks(
           result.add(TextBlock('</$tag>'));
           continue;
         }
-        final limit = block.isImage ? chatImageMaxBytes : 400003;
+        const limit = chatImageMaxBytes;
         if (await file.length() > limit) {
           throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
         }
@@ -414,9 +488,7 @@ Future<List<MessageBlock>> hydrateChatBlocks(
           throw const ChatAttachmentException(ChatAttachmentFailure.too_large);
         }
         result.add(
-          block.isImage
-              ? ImageBlock(data: base64Encode(bytes), mimeType: block.mimeType)
-              : TextBlock(utf8.decode(bytes)),
+          ImageBlock(data: base64Encode(bytes), mimeType: block.mimeType),
         );
       } catch (error, stack) {
         _log.error(

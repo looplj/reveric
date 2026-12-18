@@ -29,6 +29,7 @@ const _commands = <String, List<String>>{
   'files': [
     'list',
     'read-text',
+    'grep',
     'view-image',
     'read-video-metadata',
     'read-audio-metadata',
@@ -180,6 +181,7 @@ void main() {
         for (final action in [
           ('settings', 'open', '打开', 'Open'),
           ('files', 'read-text', '读取文本', 'Read text'),
+          ('files', 'grep', '搜索文本', 'Search text'),
           ('files', 'view-image', '查看图片', 'View image'),
           ('files', 'read-video-metadata', '读取视频元数据', 'Read video metadata'),
           ('files', 'read-audio-metadata', '读取音频元数据', 'Read audio metadata'),

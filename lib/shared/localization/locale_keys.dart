@@ -1374,7 +1374,7 @@ abstract final class LocaleKeys {
   static const aiAttachmentTooLarge = 'ai.attachment_too_large';
   static const aiAttachmentTooMany = 'ai.attachment_too_many';
   static const aiAttachmentTooManyImages = 'ai.attachment_too_many_images';
-  static const aiAttachmentTextLimit = 'ai.attachment_text_limit';
+  static const aiAttachmentPreviewTruncated = 'ai.attachment_preview_truncated';
   static const aiAttachmentEmpty = 'ai.attachment_empty';
   static const aiAttachmentInvalidImage = 'ai.attachment_invalid_image';
   static const aiAttachmentReadFailed = 'ai.attachment_read_failed';
@@ -5802,6 +5802,7 @@ abstract final class LocaleKeys {
   static const toolRunFiles = 'tool.run_files';
   static const toolRunFilesList = 'tool.run_files_list';
   static const toolRunFilesReadText = 'tool.run_files_read_text';
+  static const toolRunFilesGrep = 'tool.run_files_grep';
   static const toolRunViewImage = 'tool.run_view_image';
   static const toolRunFilesReadVideoMetadata =
       'tool.run_files_read_video_metadata';

@@ -148,6 +148,7 @@ const _runActionKeys = <(String, String), String>{
   ('production', 'trim-video'): LocaleKeys.productionTrim,
   ('files', 'list'): LocaleKeys.toolRunFilesList,
   ('files', 'read-text'): LocaleKeys.toolRunFilesReadText,
+  ('files', 'grep'): LocaleKeys.toolRunFilesGrep,
   ('files', 'view-image'): LocaleKeys.toolRunViewImage,
   ('files', 'read-video-metadata'): LocaleKeys.toolRunFilesReadVideoMetadata,
   ('files', 'read-audio-metadata'): LocaleKeys.toolRunFilesReadAudioMetadata,

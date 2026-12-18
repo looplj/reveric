@@ -1285,12 +1285,44 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           expect(broker.pending, isEmpty);
           await File(
             '${root.path}/file_workspaces/work/media/note.txt',
-          ).writeAsString('local read');
+          ).writeAsString('local read\nsecond line');
           final localRead = await run('read-text', path: 'media/note.txt');
           expect(localRead['status'], 'completed');
-          expect(localRead['result']['text'], 'local read');
+          expect(localRead['result']['text'], 'local read\nsecond line');
+          final localGrep = await manager.executeTool(
+            name: 'Run',
+            callId: 'files-grep-local',
+            context: ToolExecutionContext(
+              sessionId: 'owner',
+              sourceSessionId: 'owner',
+              sourceTurnId: 'turn',
+            ),
+            input: {
+              'command': 'files',
+              'subcommand': 'grep',
+              'options': {'path': 'media/note.txt', 'pattern': 'second'},
+            },
+          );
+          expect(localGrep['status'], 'completed');
+          expect(localGrep['result']['matched_count'], 1);
+          expect(localGrep['result']['matches'][0]['offset'], 1);
           final absoluteRead = await run('read-text', path: kept.path);
           expect(absoluteRead['error_code'], 'permission_denied');
+          final absoluteGrep = await manager.executeTool(
+            name: 'Run',
+            callId: 'files-grep-abs',
+            context: ToolExecutionContext(
+              sessionId: 'owner',
+              sourceSessionId: 'owner',
+              sourceTurnId: 'turn',
+            ),
+            input: {
+              'command': 'files',
+              'subcommand': 'grep',
+              'options': {'path': kept.path, 'pattern': 'keep'},
+            },
+          );
+          expect(absoluteGrep['error_code'], 'permission_denied');
           final absoluteList = await run('list', path: kept.parent.path);
           expect(absoluteList['error_code'], 'permission_denied');
           expect(broker.pending, isEmpty);

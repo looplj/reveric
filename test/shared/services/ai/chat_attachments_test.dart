@@ -271,7 +271,18 @@ void main() {
       expect((live[0] as TextBlock).text, '前');
       expect((live[3] as TextBlock).text, '</image>');
       expect((live[4] as TextBlock).text, '中');
-      expect((live[6] as TextBlock).text, '文件正文');
+      final savedText = stored.whereType<AiAttachmentBlock>().last;
+      expect(
+        await (await files.resolve(savedText.path)).readAsString(),
+        '文件正文',
+      );
+      expect((live[5] as TextBlock).text, contains('bytes="12"'));
+      expect((live[5] as TextBlock).text, contains('lines="1"'));
+      expect((live[5] as TextBlock).text, contains('chars="4"'));
+      expect((live[6] as TextBlock).text, isNot(contains('文件正文')));
+      expect((live[6] as TextBlock).text, contains('"subcommand":"read-text"'));
+      expect((live[6] as TextBlock).text, contains('"subcommand":"grep"'));
+      expect((live[7] as TextBlock).text, '</file>');
       expect((live[8] as TextBlock).text, '后');
     },
   );
@@ -302,6 +313,30 @@ void main() {
       expect(
         history.whereType<TextBlock>().map((b) => b.text).join(),
         contains('File unavailable: file_workspaces/work/sessions/s/gone.png'),
+      );
+
+      const missingText = [
+        AiAttachmentBlock(
+          id: 'text-file',
+          name: 'gone.txt',
+          path: 'file_workspaces/work/sessions/s/gone.txt',
+          mimeType: 'text/plain',
+        ),
+      ];
+      await expectLater(
+        hydrateChatBlocks(missingText, root: root.path, strict: true),
+        throwsA(
+          isA<ChatAttachmentException>().having(
+            (error) => error.messageKey,
+            'messageKey',
+            LocaleKeys.aiAttachmentReadFailed,
+          ),
+        ),
+      );
+      final textHistory = await hydrateChatBlocks(missingText, root: root.path);
+      expect(
+        textHistory.whereType<TextBlock>().map((b) => b.text).join(),
+        contains('File unavailable: file_workspaces/work/sessions/s/gone.txt'),
       );
     },
   );
@@ -346,21 +381,25 @@ void main() {
           ),
         ),
       });
-      await expectLater(
-        ChatAttachmentOrchestrator().prepare(
-          's',
-          texts,
-          novelId: 'work',
-          root: root.path,
-        ),
-        throwsA(
-          isA<ChatAttachmentException>().having(
-            (error) => error.messageKey,
-            'messageKey',
-            LocaleKeys.aiAttachmentTextLimit,
-          ),
-        ),
+      final textBlocks = await ChatAttachmentOrchestrator().prepare(
+        's',
+        texts,
+        novelId: 'work',
+        root: root.path,
       );
+      expect(textBlocks.whereType<AiAttachmentBlock>(), hasLength(2));
+      final hydratedTexts = await hydrateChatBlocks(
+        textBlocks,
+        root: root.path,
+        strict: true,
+      );
+      final joined = hydratedTexts
+          .whereType<TextBlock>()
+          .map((b) => b.text)
+          .join();
+      expect(joined, contains('chars="60000"'));
+      expect(joined, isNot(contains('中' * 100)));
+      expect(joined, isNot(contains('文' * 100)));
     },
   );
 

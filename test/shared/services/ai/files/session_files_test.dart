@@ -293,4 +293,74 @@ void main() {
     );
     expect(() => decodeText(Uint8List.fromList([255])), throwsFormatException);
   });
+
+  test(
+    'grepTextFile searches with regex, literal, context, pagination, and read-text offset alignment',
+    () async {
+      final source = File('${root.path}/novel.txt');
+      await source.writeAsString(
+        [
+          '序章 引子',
+          '林渊登场',
+          '平淡无奇的一天',
+          '第二章 伏笔[重要]',
+          '后续剧情发展',
+          '无关过场',
+          '无关过场2',
+          '第三章 LINYUAN 归来',
+          '尾声',
+        ].join('\r\n'),
+      );
+      final reader = FileReader(files, FfmpegRunner());
+      final first = await reader.grep('chat', {
+        'path': source.path,
+        'pattern': '林渊|linyuan',
+        'ignore_case': true,
+        'context': 1,
+        'limit': 1,
+      }, MediaCancellation());
+      expect(jsonDecode(jsonEncode(first)), isA<Map<String, dynamic>>());
+      expect(first['ok'], isTrue);
+      expect(first['matched_count'], 1);
+      expect(first['has_more'], isTrue);
+      expect(first['next_offset'], 1);
+      final firstMatch = (first['matches'] as List).single as Map;
+      expect(firstMatch['line'], 2);
+      expect(firstMatch['offset'], 1);
+      expect(first['text'], '1-序章 引子\n2:林渊登场\n3-平淡无奇的一天');
+
+      final second = await reader.grep('chat', {
+        'path': first['file_path'] as String,
+        'pattern': '林渊|linyuan',
+        'ignore_case': true,
+        'offset': first['next_offset'],
+        'limit': 5,
+      }, MediaCancellation());
+      expect(second['matched_count'], 1);
+      expect(second['has_more'], isFalse);
+      final secondMatch = (second['matches'] as List).single as Map;
+      expect(secondMatch['line'], 8);
+      expect(secondMatch['offset'], 7);
+
+      final readBack = await reader.read('chat', {
+        'path': first['file_path'] as String,
+        'offset': secondMatch['offset'],
+        'limit': 2,
+      }, MediaCancellation());
+      expect(readBack['text'], startsWith('第三章 LINYUAN 归来'));
+
+      final literal = await grepTextFile(source, {
+        'pattern': '[重要]',
+        'literal': true,
+        'max_line_len': 6,
+      });
+      expect(literal['matched_count'], 1);
+      expect((literal['matches'] as List).single['text'], '第二章 伏笔...');
+
+      await expectLater(
+        grepTextFile(source, {'pattern': '[unclosed'}),
+        throwsFormatException,
+      );
+    },
+  );
 }

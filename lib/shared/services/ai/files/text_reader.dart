@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/ai/files/reader.dart
 //   lib/shared/services/production/ffmpeg_runner.dart
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -189,4 +190,203 @@ Future<Map<String, dynamic>> readTextPage(
   }
   output.write(pending);
   return result(false);
+}
+
+String _truncateLine(String line, int maxLineLen) {
+  if (line.length <= maxLineLen) {
+    return line;
+  }
+  final buffer = StringBuffer();
+  var count = 0;
+  for (final rune in line.runes) {
+    if (count >= maxLineLen) {
+      buffer.write('...');
+      return buffer.toString();
+    }
+    buffer.writeCharCode(rune);
+    count++;
+  }
+  return line;
+}
+
+Future<Map<String, dynamic>> grepTextFile(
+  File file,
+  Map<String, dynamic> options, {
+  MediaCancellation? cancellation,
+}) async {
+  const maxOutputBytes = 64 * 1024;
+  final pattern = options['pattern'];
+  if (pattern is! String || pattern.isEmpty) {
+    throw const FormatException('pattern is required');
+  }
+  final ignoreCase = options['ignore_case'] ?? false;
+  final literal = options['literal'] ?? false;
+  final context = options['context'] ?? 0;
+  final before = options['before'] ?? context;
+  final after = options['after'] ?? context;
+  final offset = options['offset'] ?? 0;
+  final limit = options['limit'] ?? 50;
+  final maxLineLen = options['max_line_len'] ?? 500;
+  if (ignoreCase is! bool || literal is! bool) {
+    throw const FormatException('ignore_case and literal must be booleans');
+  }
+  if (context is! int ||
+      context < 0 ||
+      context > 20 ||
+      before is! int ||
+      before < 0 ||
+      before > 20 ||
+      after is! int ||
+      after < 0 ||
+      after > 20) {
+    throw const FormatException('context, before and after must be 0..20');
+  }
+  if (offset is! int ||
+      offset < 0 ||
+      limit is! int ||
+      limit < 1 ||
+      limit > 200) {
+    throw const FormatException(
+      'offset must be nonnegative and limit must be 1..200',
+    );
+  }
+  if (maxLineLen is! int || maxLineLen < 1 || maxLineLen > 10000) {
+    throw const FormatException('max_line_len must be 1..10000');
+  }
+
+  final RegExp regex;
+  try {
+    regex = RegExp(
+      literal ? RegExp.escape(pattern) : pattern,
+      caseSensitive: !ignoreCase,
+    );
+  } on FormatException catch (error) {
+    throw FormatException('Invalid regex pattern: ${error.message}');
+  }
+
+  final matches = <Map<String, dynamic>>[];
+  final textLines = <String>[];
+  final beforeBuffer = Queue<({int index, String text})>();
+  var outputBytes = 0;
+  var lastEmittedLineIndex = -1;
+  var pendingAfter = 0;
+  var seenMatches = 0;
+  var hasMore = false;
+  var lineIndex = 0;
+
+  bool processLine(String rawLine) {
+    final line = rawLine.endsWith('\r')
+        ? rawLine.substring(0, rawLine.length - 1)
+        : rawLine;
+    final matched = regex.hasMatch(line);
+    String? cachedDisplay;
+    String display() => cachedDisplay ??= _truncateLine(line, maxLineLen);
+
+    if (matched) {
+      seenMatches++;
+      if (seenMatches > offset) {
+        if (matches.length >= limit) {
+          hasMore = true;
+          return false;
+        }
+        final candidates = <String>[];
+        final pendingBefore = [
+          for (final entry in beforeBuffer)
+            if (entry.index > lastEmittedLineIndex) entry,
+        ];
+        final firstIndex = pendingBefore.isNotEmpty
+            ? pendingBefore.first.index
+            : lineIndex;
+        if (textLines.isNotEmpty && firstIndex > lastEmittedLineIndex + 1) {
+          candidates.add('--');
+        }
+        for (final entry in pendingBefore) {
+          candidates.add('${entry.index + 1}-${entry.text}');
+        }
+        final shown = display();
+        candidates.add('${lineIndex + 1}:$shown');
+
+        var addedBytes = 0;
+        for (final item in candidates) {
+          addedBytes += utf8.encode(item).length + 1;
+        }
+        if (matches.isNotEmpty && outputBytes + addedBytes > maxOutputBytes) {
+          hasMore = true;
+          return false;
+        }
+        textLines.addAll(candidates);
+        outputBytes += addedBytes;
+        lastEmittedLineIndex = lineIndex;
+        pendingAfter = after;
+        matches.add({
+          'line': lineIndex + 1,
+          'offset': lineIndex,
+          'text': shown,
+        });
+      }
+    } else if (pendingAfter > 0) {
+      final formatted = '${lineIndex + 1}-${display()}';
+      final lineBytes = utf8.encode(formatted).length + 1;
+      if (outputBytes + lineBytes <= maxOutputBytes) {
+        textLines.add(formatted);
+        outputBytes += lineBytes;
+        lastEmittedLineIndex = lineIndex;
+        pendingAfter--;
+      } else {
+        pendingAfter = 0;
+      }
+    }
+
+    if (before > 0) {
+      if (beforeBuffer.length == before) {
+        beforeBuffer.removeFirst();
+      }
+      beforeBuffer.addLast((index: lineIndex, text: display()));
+    }
+    lineIndex++;
+    return true;
+  }
+
+  final pendingLine = StringBuffer();
+  var stoppedEarly = false;
+  await for (final chunk in _decoded(file)) {
+    if (cancellation?.cancelled ?? false) {
+      throw const ToolOperationException(
+        'cancelled',
+        'File reading was cancelled.',
+      );
+    }
+    var start = 0;
+    while (true) {
+      final newline = chunk.indexOf('\n', start);
+      if (newline < 0) {
+        pendingLine.write(chunk.substring(start));
+        break;
+      }
+      pendingLine.write(chunk.substring(start, newline));
+      final keepGoing = processLine(pendingLine.toString());
+      pendingLine.clear();
+      if (!keepGoing) {
+        stoppedEarly = true;
+        break;
+      }
+      start = newline + 1;
+    }
+    if (stoppedEarly) {
+      break;
+    }
+  }
+  if (!stoppedEarly && pendingLine.isNotEmpty) {
+    processLine(pendingLine.toString());
+  }
+
+  return {
+    'text': textLines.join('\n'),
+    'matches': matches,
+    'matched_count': matches.length,
+    'has_more': hasMore,
+    'truncated': hasMore,
+    'next_offset': offset + matches.length,
+    'scanned_lines': lineIndex,
+  };
 }
