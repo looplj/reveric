@@ -103,6 +103,7 @@ final _launchStopwatch = Stopwatch();
 const _kStartupShowDelay = Duration(milliseconds: 800);
 bool get _isDesktopPlatform =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+bool get _supportsProduction => _isDesktopPlatform || Platform.isAndroid;
 
 Future<void> main() async {
   _launchStopwatch.start();
@@ -248,7 +249,7 @@ Future<void> _startApplication() async {
               loading: const _StartupLoadingApp(),
               child: ProviderScope(
                 overrides: [
-                  if (_isDesktopPlatform)
+                  if (_supportsProduction)
                     mediaOperationsSupportedProvider.overrideWithValue(true),
                 ],
                 observers: [if (kDebugMode) _AsyncProviderTransitionObserver()],
@@ -491,7 +492,7 @@ class MyApp extends ConsumerWidget {
     // Keep automatic backups scheduled for the app lifetime.
     ref.watch(autoBackupSchedulerProvider);
 
-    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+    if (_supportsProduction) {
       ref.watch(videoTaskServiceProvider);
       ref.watch(providerAssetServiceProvider);
       ref.watch(imageTaskRecoveryProvider);
@@ -840,7 +841,7 @@ class _AppLifecycleWatcherState extends ConsumerState<AppLifecycleWatcher>
         (Platform.isMacOS || Platform.isWindows)) {
       unawaited(ref.read(depthTaskProvider).stop());
     }
-    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+    if (_supportsProduction) {
       ref
           .read(videoTaskServiceProvider)
           .asData

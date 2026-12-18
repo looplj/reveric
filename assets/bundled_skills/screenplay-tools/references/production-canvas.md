@@ -95,7 +95,7 @@
 | 静音 `mute-video` | `node_id`；必须有音轨，生成无声视频副本 |
 | 裁剪 `trim-video` | `node_id`、整数 `start_ms` 和 `end_ms`；`0 ≤ start_ms < end_ms ≤ 实测时长`，左闭右开，不改剪辑时间线 |
 
-除此表外不接收其他参数。Windows/macOS 支持视频处理，Android 返回 unsupported。这些命令只处理当前作品内的节点素材，无需 files.read 审批。执行时解析当前采用的视频并检查素材有效性；处理开始后的节点编辑不触发快照冲突或二次确认。
+除此表外不接收其他参数。这些命令只处理当前作品内的节点素材，无需 files.read 审批。执行时解析当前采用的视频并检查素材有效性；处理开始后的节点编辑不触发快照冲突或二次确认。
 
 ```json
 {"command":"production","subcommand":"capture-frame","options":{"node_id":"{node_id}","position":"last"}}

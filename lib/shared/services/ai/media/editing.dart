@@ -508,11 +508,6 @@ class EditingToolHost {
               };
             }
             if (positions != null) {
-              if (!Platform.isMacOS && !Platform.isWindows) {
-                throw UnsupportedError(
-                  'Editing rendering requires Windows or macOS.',
-                );
-              }
               final sheet = await renderer.frames(
                 frozen,
                 positions,

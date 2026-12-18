@@ -424,6 +424,65 @@ void main() {
   tearDown(() => support.delete(recursive: true));
 
   test(
+    'Android FFmpeg accepts work inputs and blocks external dependencies before access',
+    () async {
+      final runner = _InputCaptureRunner();
+      final command = FfmpegCommand(files, runner);
+      await File('${root.path}/clip.mp4').writeAsBytes([1]);
+      final list = File('${root.path}/list.txt');
+      await list.writeAsString('file clip.mp4');
+      final concat = parse([
+        '-f',
+        'concat',
+        '-i',
+        'list.txt',
+        '-f',
+        'null',
+        '-',
+      ]);
+      Future<FfmpegInputs> inspect(FfmpegArguments args) => command.inspect(
+        args,
+        workRelativeOnly: true,
+        authorizeExternal: (_) async =>
+            fail('Outside files cannot be approved on Android'),
+      );
+      final plan = await inspect(concat);
+      await plan.verify();
+      expect(
+        (await command.run('session', plan, MediaCancellation()))['ok'],
+        true,
+      );
+      expect(runner.inputNames, hasLength(1));
+
+      await list.writeAsString('file /external/clip.mp4');
+      for (final input in [
+        concat,
+        FfmpegArguments.parse(['/external/clip.mp4'], probe: true),
+        parse(['-i', '/external/frame-%d.png', 'out.mp4']),
+        parse([
+          '-i',
+          'clip.mp4',
+          '-vf',
+          'subtitles=/external/text.srt',
+          'out.mp4',
+        ]),
+        parse([
+          '-i',
+          'clip.mp4',
+          '-vf',
+          'drawtext=text=ok:fontfile=/external/font.ttf',
+          'out.mp4',
+        ]),
+      ]) {
+        await expectLater(
+          inspect(input),
+          throwsA(isA<ToolPermissionException>()),
+        );
+      }
+    },
+  );
+
+  test(
     'sequence changes invalidate approval instead of silently reading new files',
     () async {
       for (final n in [1, 2]) {

@@ -14,5 +14,5 @@ final toolOperationRegistryProvider = Provider<ToolOperationRegistry>((ref) {
   return registry;
 });
 
-/// 宿主是否提供制片、剪辑、ffmpeg 等会话媒体操作；桌面入口覆盖为 true。
+/// 桌面端与 Android 提供制片服务，具体命令还受作品类型和平台能力限制。
 final mediaOperationsSupportedProvider = Provider<bool>((ref) => false);

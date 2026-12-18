@@ -1072,7 +1072,7 @@ extension _AssetCommands on _AiToolManagerBase {
     } on UnsupportedError {
       throw const ToolOperationException(
         'unsupported',
-        'Media inspection requires Windows or macOS.',
+        'Media inspection is unavailable on this device.',
       );
     } on FileSystemException catch (error, stack) {
       _log.error('Asset view failed', error: error, stackTrace: stack);

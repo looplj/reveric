@@ -70,12 +70,6 @@ class ProductionNodeCommands {
         'trim requires integer 0 <= start_ms < end_ms',
       );
     }
-    if (!Platform.isWindows && !Platform.isMacOS) {
-      throw const ToolOperationException(
-        'unsupported',
-        'Video node processing requires Windows or macOS.',
-      );
-    }
     try {
       final node = await canvas.requireNode(nodeId);
       late AssetRow source;

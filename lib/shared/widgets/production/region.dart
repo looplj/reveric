@@ -21,6 +21,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../database/app_database.dart'
@@ -57,6 +58,7 @@ import '../../theme/theme.dart';
 import '../confirm_dialog.dart';
 import '../screenplay/labels.dart';
 import '../canvas/floating_cluster.dart';
+import '../canvas/glass.dart';
 import '../editing/canvas_shell.dart' show CanvasEditingScope;
 import '../screenplay/chrome.dart';
 import 'board.dart';
@@ -196,8 +198,8 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     // 面板实例（草稿、滚动位置）得以保留。
     void setView(ProductionViewMode next) {
       view.value = next;
-      // 画布和列表都用浮窗聊天，只有分镜把聊天放回右栏。
-      chatState.setCanvas(next != ProductionViewMode.segments);
+      // 移动工作台始终保留浮窗，桌面分镜把聊天放回右栏。
+      chatState.setCanvas(touch || next != ProductionViewMode.segments);
       viewState.set(next);
     }
 
@@ -205,14 +207,14 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       // 从左栏「画布」进入时聊天外壳也要跟着进浮窗。
       final initial = view.value;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        chatState.setCanvas(initial != ProductionViewMode.segments);
+        chatState.setCanvas(touch || initial != ProductionViewMode.segments);
       });
       return () {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           chatState.setCanvas(false);
         });
       };
-    }, [chatState]);
+    }, [chatState, touch]);
     final workspace = canvasWork
         ? null
         : ref.watch(
@@ -1199,18 +1201,22 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       ],
     );
 
+    final storyboard =
+        view.value == ProductionViewMode.segments && storyboardBuilder != null;
     // 工具条只在画布和列表里挂出；画布视图里它浮在满铺的画布上，
     // 列表是滚动列表，内容从工具条下方开始，免得首行被胶囊盖住。
     return Stack(
       children: [
         Positioned.fill(
-          top: view.value == ProductionViewMode.grid
+          top: touch && storyboard
+              ? canvasTopInset
+              : view.value == ProductionViewMode.grid
               ? ScreenplayRegionToolbar.floatingExtent
               : 0,
           child: Stack(
             children: [
               Positioned.fill(
-                child: !touch && view.value == ProductionViewMode.segments
+                child: storyboard
                     ? storyboardBuilder!(
                         novel: novel,
                         editSession: session,
@@ -1562,6 +1568,32 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
             ],
           ),
         ),
+        if (touch && !canvasWork && storyboardBuilder != null)
+          Positioned(
+            top: RevericSpacing.xs,
+            right: RevericSpacing.md,
+            child: CanvasGlass(
+              child: RevericButton.text(
+                icon: storyboard
+                    ? RevericIcons.flow_arrow
+                    : RevericIcons.film_slate,
+                label: context.t(
+                  storyboard
+                      ? LocaleKeys.productionCanvas
+                      : LocaleKeys.storyboardBoard,
+                ),
+                onPressed: busy.value
+                    ? null
+                    : () => run(
+                        () => switchView(
+                          storyboard
+                              ? ProductionViewMode.canvas
+                              : ProductionViewMode.segments,
+                        ),
+                      ),
+              ),
+            ),
+          ),
         if (!touch && !canvasWork && view.value != ProductionViewMode.segments)
           Positioned(top: 0, left: 0, right: 0, child: toolbar),
         if (!touch &&

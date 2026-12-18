@@ -358,8 +358,13 @@ class FfmpegCommand {
   Future<FfmpegInputs> inspect(
     FfmpegArguments parsed, {
     Future<void> Function(List<String> paths)? authorizeExternal,
-  }) =>
-      FfmpegInputs.inspect(files, parsed, authorizeExternal: authorizeExternal);
+    bool workRelativeOnly = false,
+  }) => FfmpegInputs.inspect(
+    files,
+    parsed,
+    authorizeExternal: authorizeExternal,
+    workRelativeOnly: workRelativeOnly,
+  );
 
   Future<Map<String, dynamic>> run(
     String sessionId,

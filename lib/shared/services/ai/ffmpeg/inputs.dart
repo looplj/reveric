@@ -16,7 +16,8 @@ import 'filters.dart';
 import 'sequence.dart';
 
 class FfmpegInputs {
-  FfmpegInputs._(this.files, this.parsed);
+  FfmpegInputs._(this.files, this.parsed, this._workRelativeOnly);
+  final bool _workRelativeOnly;
   final SessionFiles files;
   final FfmpegArguments parsed;
   final _paths = <String>{};
@@ -51,6 +52,13 @@ class FfmpegInputs {
     if (pending.isEmpty) {
       return;
     }
+    // 在读取文件属性前拒绝外部路径，包含 concat 清单中后发现的依赖。
+    if (_workRelativeOnly) {
+      throw const ToolPermissionException(
+        'permission_denied',
+        'Use work-relative paths for all FFmpeg inputs and dependencies on Android.',
+      );
+    }
     final before = {
       for (final path in pending) path: await _accessIdentity(path),
     };
@@ -84,8 +92,9 @@ class FfmpegInputs {
     SessionFiles files,
     FfmpegArguments parsed, {
     Future<void> Function(List<String> paths)? authorizeExternal,
+    bool workRelativeOnly = false,
   }) async {
-    final plan = FfmpegInputs._(files, parsed)
+    final plan = FfmpegInputs._(files, parsed, workRelativeOnly)
       .._authorizeExternal = authorizeExternal;
     final direct = {
       ...parsed.inputs.values,
@@ -166,6 +175,7 @@ class FfmpegInputs {
     final current = await inspect(
       files,
       parsed,
+      workRelativeOnly: _workRelativeOnly,
       authorizeExternal: (paths) async {
         if (paths.any((path) => !_authorized.contains(path))) {
           throw const ToolOperationException(

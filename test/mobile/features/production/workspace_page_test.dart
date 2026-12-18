@@ -159,6 +159,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('Storyboard'), findsNothing);
         final board = find.byType(flow.NodeFlowEditor<String, String>);
         final editor = tester.widget<flow.NodeFlowEditor<String, String>>(
           board,
@@ -334,6 +335,130 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'episode storyboard follows scene changes and opens the corresponding canvas node',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(640, 320);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const systemUi = MethodChannel('reveric/system_ui');
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      final root = Directory.systemTemp.createTempSync('episode-storyboard-');
+      messenger.setMockMethodCallHandler(systemUi, (_) async => null);
+      messenger.setMockMethodCallHandler(pathProvider, (_) async => root.path);
+      await tester.runAsync(RevericPaths.initialize);
+      const id = 'episode-work';
+      const path = 'memory:episode-work';
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final library = MediaLibraryService(
+        app,
+        MediaService(FfmpegRunner()),
+        root,
+      );
+      try {
+        await app.novelDao.create(
+          id: id,
+          title: 'Episode workspace',
+          description: '',
+          contentKind: contentKindScreenplay,
+          contentDatabasePath: path,
+        );
+        final novel = (await app.novelDao.get(id))!;
+        final screenplay = ScreenplayService(db);
+        final episode = await screenplay.createInitialStructure();
+        final scene = await screenplay.createScene(
+          screenplayId: (await db.screenplayDao.getRoot())!.id,
+          episodeId: episode.episodeId,
+          title: 'Courtyard',
+        );
+        final service = ProductionCanvasService(
+          StoryboardService(db, contentKind: contentKindScreenplay),
+          library,
+          id,
+        );
+        await service.ensureCanvas(episode.episodeId);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(app),
+              appSettingsDatabaseProvider.overrideWithValue(app),
+              novelContentDatabaseProvider(path).overrideWithValue(db),
+              mediaLibraryServiceProvider.overrideWithValue(library),
+            ],
+            child: directorTestApp(
+              MobileProductionWorkspacePage.episode(
+                novel: novel,
+                seasonId: episode.seasonId,
+                episodeId: episode.episodeId,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final board = find.byType(flow.NodeFlowEditor<String, String>);
+        expect(board, findsOneWidget);
+        await tester.tap(find.text('Storyboard'));
+        await tester.pumpAndSettle();
+        expect(board, findsNothing);
+        expect(find.textContaining('Courtyard'), findsOneWidget);
+        expect(find.textContaining('No segments yet'), findsOneWidget);
+        final shot = await service.shots.create(
+          scene,
+          values: {
+            'title': 'Lantern',
+            'prompt': 'The light flickers.',
+            'duration_ms': 4000,
+          },
+        );
+        await tester.pumpAndSettle();
+        final row = find.textContaining('Lantern');
+        expect(row, findsOneWidget);
+        expect(find.byTooltip('View source'), findsOneWidget);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(board, findsOneWidget);
+        final node = await service.ensureShotNode(shot.id);
+        expect(
+          tester
+              .widget<flow.NodeFlowEditor<String, String>>(board)
+              .controller
+              .getNode(node.id),
+          isNotNull,
+        );
+        expect(
+          find.byKey(const ValueKey('production-open-composer')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Storyboard'));
+        await tester.pumpAndSettle();
+        expect(row, findsOneWidget);
+        await tester.tap(find.text('Canvas'));
+        await tester.pumpAndSettle();
+        expect(board, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('production-open-composer')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        messenger.setMockMethodCallHandler(systemUi, null);
+        messenger.setMockMethodCallHandler(pathProvider, null);
+        await tester.runAsync(() async {
+          await db.close();
+          await app.close();
+          await root.delete(recursive: true);
+        });
+      }
+    },
+  );
 
   testWidgets(
     'text generation and episode recognition preserve the workspace draft and pending turn',

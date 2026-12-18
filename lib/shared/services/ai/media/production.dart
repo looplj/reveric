@@ -51,8 +51,7 @@ class _DraftCompletionPreview {
   final app.GenerationTask source;
 }
 
-/// Session-bound operations. Approval-gated commands use [operations] on every platform;
-/// media commands are registered only when [media] is true.
+/// Session-bound operations. Approval-gated commands use [operations] on every platform.
 class ToolOperationHost {
   const ToolOperationHost(
     this.operations, {
@@ -60,13 +59,41 @@ class ToolOperationHost {
     this.externalAssetAccess = false,
     this.production,
     this.audioOnlyProduction,
+    this.restrictFfmpegToWork = false,
     this.openSettings,
   }) : assert(media ? audioOnlyProduction == null : production == null);
+
+  factory ToolOperationHost.forChat(
+    ToolOperationManager operations, {
+    required bool mediaSupported,
+    required bool android,
+    required String contentKind,
+    required Future<ProductionToolHost> Function()? production,
+    required void Function(String section) openSettings,
+  }) {
+    final productionWork =
+        contentKind == contentKindCanvas ||
+        contentKind == contentKindScreenplay;
+    final media =
+        mediaSupported && (!android || (productionWork && production != null));
+    return ToolOperationHost(
+      operations,
+      media: media,
+      production: media ? production : null,
+      audioOnlyProduction: android && !media ? production : null,
+      restrictFfmpegToWork: android,
+      openSettings: openSettings,
+    );
+  }
+
   final ToolOperationManager operations;
   final void Function(String section)? openSettings;
 
-  /// The host provides production, editing, ffmpeg and local file commands.
+  /// The host provides production, editing and asset commands.
   final bool media;
+
+  /// Android 的 FFmpeg 输入及其依赖仅接受当前作品内的相对路径。
+  final bool restrictFfmpegToWork;
 
   /// 外部客户端可查询小说生成素材，分享操作限定在本次明确指定的作品。
   final bool externalAssetAccess;
@@ -74,8 +101,7 @@ class ToolOperationHost {
   /// Absent when the session has no work content database.
   final Future<ProductionToolHost> Function()? production;
 
-  /// Android exposes only audio inspection. Other handlers must continue to
-  /// see no production host on this platform.
+  /// 普通小说会话可检查音频，但不提供制片服务给其他命令。
   final Future<ProductionToolHost> Function()? audioOnlyProduction;
   Future<ProductionToolHost> Function()? get audioProduction =>
       production ?? audioOnlyProduction;

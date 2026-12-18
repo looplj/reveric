@@ -624,7 +624,9 @@ class ChatTurnRunner {
         toolManager.sourceSessionId ?? toolManager.sessionId,
       ).notifier,
     );
-    final operationDatabasePath = databasePath;
+    final operationDatabasePath = databasePath?.isNotEmpty == true
+        ? databasePath
+        : null;
     toolManager.productionStyleServiceBuilder = operationDatabasePath == null
         ? null
         : () async => ProductionCanvasService(
@@ -637,21 +639,16 @@ class ChatTurnRunner {
             container.read(mediaLibraryServiceProvider),
             novel.id,
           );
-    // Android 只提供本地音频检查，保留其他媒体操作的宿主边界。
     final media = container.read(mediaOperationsSupportedProvider);
     Future<ProductionToolHost> buildProduction() async => container
         .productionToolHost(await toolManager.productionStyleServiceBuilder!());
-    toolManager.operationHost = ToolOperationHost(
+    toolManager.operationHost = ToolOperationHost.forChat(
       operationRuntime.operations,
       openSettings: container.read(settingsNavigationProvider).open,
-      media: media,
-      production: media && operationDatabasePath != null
-          ? buildProduction
-          : null,
-      audioOnlyProduction:
-          !media && Platform.isAndroid && operationDatabasePath != null
-          ? buildProduction
-          : null,
+      mediaSupported: media,
+      android: Platform.isAndroid,
+      contentKind: novel.contentKind,
+      production: operationDatabasePath == null ? null : buildProduction,
     );
     if (operationDatabasePath != null) {
       operationRuntime.persistOperation = container

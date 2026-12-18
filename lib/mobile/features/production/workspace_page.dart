@@ -55,6 +55,7 @@ import '../director/export.dart';
 import '../director/page.dart' show showMobileDirectorPanel;
 import '../editing/host.dart';
 import 'platform.dart';
+import 'storyboard.dart';
 
 class MobileProductionWorkspacePage extends HookConsumerWidget {
   const MobileProductionWorkspacePage.canvas({
@@ -418,6 +419,22 @@ class _WorkspaceCanvas extends StatelessWidget {
             canvasTopInset: RevericSpacing.xs + RevericSizes.touchTargetSize,
             registerFlush: registerFlush,
             sceneActions: actions,
+            storyboardBuilder: episodeId.isEmpty
+                ? null
+                : ({
+                    required novel,
+                    required editSession,
+                    required focusedClipId,
+                    required sceneActions,
+                    required taskActions,
+                    required onProduce,
+                  }) => MobileProductionStoryboard(
+                    novel: novel,
+                    episodeId: episodeId,
+                    focusedClipId: focusedClipId,
+                    onProduce: onProduce,
+                    onSource: sceneActions.openSource,
+                  ),
           ),
         ),
         Positioned(

@@ -282,6 +282,39 @@ void main() {
   );
 
   test(
+    'Android screenplay chat requires approval before generating and adopting video',
+    () async {
+      tools.operationHost = ToolOperationHost.forChat(
+        operations,
+        android: true,
+        mediaSupported: true,
+        contentKind: 'screenplay',
+        production: tools.operationHost!.production,
+        openSettings: (_) {},
+      );
+      await permissions.setRule(
+        'generation.video',
+        const ToolPermissionScope.global(),
+        ToolPermissionDecision.ask,
+      );
+      final waiting = approvals.stream.firstWhere((items) => items.isNotEmpty);
+      final receipt = await generate({});
+      expect(receipt['run_id'], isA<String>(), reason: '$receipt');
+      final approval = (await waiting).single;
+      expect(approval.action, 'generation.video');
+      expect(bodies, isEmpty);
+      await approvals.resolve(approval, allow: true);
+      final result = await finish(receipt);
+      expect(bodies, hasLength(1));
+      expect(result['result_applied'], isTrue);
+      expect(
+        (await readTask(result['task_id'] as String))['status'],
+        'completed',
+      );
+    },
+  );
+
+  test(
     'Agent discovers supported drafts, generates one, and reads its completion eligibility',
     () async {
       final schema = jsonEncode(

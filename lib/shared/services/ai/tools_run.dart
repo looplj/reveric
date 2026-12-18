@@ -981,7 +981,7 @@ mixin _AiToolManagerRunMixin
       } on UnsupportedError {
         throw const ToolOperationException(
           'unsupported',
-          'FFmpeg processing requires Windows or macOS.',
+          'FFmpeg processing is unavailable on this device.',
         );
       }
     }
@@ -1001,7 +1001,8 @@ mixin _AiToolManagerRunMixin
         ? contactSheetPositions(options['timestamps_ms'], 'timestamps_ms')
         : null;
     final source = fileInput ? _productionCommandText(options, 'path') : null;
-    if (_audioOnly && source != null && CommandPaths.isAbsolute(source)) {
+    final workOnly = _audioOnly || operationHost?.restrictFfmpegToWork == true;
+    if (workOnly && source != null && CommandPaths.isAbsolute(source)) {
       throw const ToolPermissionException(
         'permission_denied',
         'On Android, use an audio or video file in this work’s directory.',
@@ -1041,6 +1042,7 @@ mixin _AiToolManagerRunMixin
         try {
           final plan = await command.inspect(
             parsed,
+            workRelativeOnly: workOnly,
             authorizeExternal: (paths) async {
               final label = paths.take(3).map(p.basename).join(', ');
               final shortLabel = String.fromCharCodes(label.runes.take(160));
@@ -1093,7 +1095,7 @@ mixin _AiToolManagerRunMixin
             error.toString(),
             hint:
                 'Relative paths resolve from the work files directory; use Run '
-                'files list to find the exact path. Absolute paths must exist on '
+                'files list to find the exact path. On desktop, absolute paths must exist on '
                 'this device. Omit drawtext fontfile to use the built-in CJK '
                 'font. Do not construct filenames from asset IDs.',
           );
@@ -1244,7 +1246,7 @@ mixin _AiToolManagerRunMixin
         } on UnsupportedError {
           throw const ToolOperationException(
             'unsupported',
-            'Media inspection requires Windows or macOS.',
+            'Media inspection is unavailable on this device.',
           );
         } on FileSystemException catch (error, stack) {
           _log.error('File snapshot failed', error: error, stackTrace: stack);

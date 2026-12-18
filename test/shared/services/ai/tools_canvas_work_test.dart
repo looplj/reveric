@@ -241,6 +241,77 @@ void main() {
   });
 
   test(
+    'Android canvas chat creates a reference image clip and discovers production tools',
+    () async {
+      tools.operationHost = ToolOperationHost.forChat(
+        operations,
+        android: true,
+        mediaSupported: true,
+        contentKind: contentKindCanvas,
+        production: tools.operationHost!.production,
+        openSettings: (_) {},
+      );
+      final help = (await run('help', '', {}))['output'] as String;
+      for (final command in [
+        'production',
+        'styles',
+        'assets',
+        'stagings',
+        'editing',
+      ]) {
+        expect(help, contains('\n  $command '));
+      }
+      expect((await run('styles', 'list', {}))['entries'], isNotEmpty);
+      expect((await run('assets', 'list', {}))['ok'], isTrue);
+      final notes = await call('Create', 'production/canvas/nodes', {
+        'type': 'text',
+        'title': 'Design',
+        'content': 'Costume notes',
+      });
+      final result = await call('Create', 'production/clips', {
+        'kind': 'image',
+        'title': 'Character',
+        'prompt': 'Portrait',
+        'inputs': [
+          {
+            'id': 'notes',
+            'ref_type': 'node',
+            'ref_id': notes['id'],
+            'role': 'prompt',
+          },
+        ],
+      });
+      expect(result['ok'], true, reason: '$result');
+      final clip = await canvas.shots.getShot(result['id'] as String);
+      expect(clip!.inputs.single.refId, notes['id']);
+      final scriptHelp = await tools.executeTool(
+        name: 'Run',
+        input: {'command': 'help'},
+        context: ToolExecutionContext(
+          sessionId: 'session',
+          parentToolCallId: 'script',
+        ),
+      );
+      final output = scriptHelp['output'] as String;
+      expect(output, contains('generate-image'));
+      expect(output, contains('generate-video'));
+      expect(output, contains('generate-audio'));
+      expect(
+        output,
+        contains('ffmpeg: capabilities, probe, execute, inspect_audio'),
+      );
+      final invalid = await run('ffmpeg', 'execute', {});
+      expect(invalid['error'], contains('args must contain'));
+      final outside = await run('ffmpeg', 'inspect_audio', {
+        'path': '/external/audio.wav',
+        'start_ms': 0,
+        'end_ms': 100,
+      });
+      expect(outside['error_code'], 'permission_denied');
+    },
+  );
+
+  test(
     'assets resolve-path returns only visible, existing media files',
     () async {
       Future<void> addAsset(String id, String? owner, String path) =>
