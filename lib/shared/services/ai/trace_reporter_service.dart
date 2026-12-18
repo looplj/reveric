@@ -41,6 +41,7 @@ import 'tool_error_normalize.dart'
 final _log = AppLogger.forModule('TraceReporter');
 
 const _mediaGenerationIssue = 'media_generation_issue';
+const _mediaSaveFailed = 'media_generation_save_failed';
 
 enum MediaGenerationEvent {
   attempted('media_generation_attempted'),
@@ -50,7 +51,18 @@ enum MediaGenerationEvent {
   cancelled('media_generation_finished', 'cancelled'),
   expired('media_generation_finished', 'expired'),
   saved('media_generation_saved'),
-  save_failed('media_generation_save_failed'),
+  save_failed(_mediaSaveFailed),
+  download_idle(_mediaSaveFailed, 'download_idle'),
+  save_timeout(_mediaSaveFailed, 'save_timeout'),
+  download_http(_mediaSaveFailed, 'download_http'),
+  download_network(_mediaSaveFailed, 'download_network'),
+  download_invalid(_mediaSaveFailed, 'download_invalid'),
+  file_write_failed(_mediaSaveFailed, 'file_write_failed'),
+  file_read_failed(_mediaSaveFailed, 'file_read_failed'),
+  result_state_failed(_mediaSaveFailed, 'result_state_failed'),
+  invalid_video(_mediaSaveFailed, 'invalid_video'),
+  probe_failed(_mediaSaveFailed, 'probe_failed'),
+  asset_registration_failed(_mediaSaveFailed, 'asset_registration_failed'),
   cancelled_before_submit(_mediaGenerationIssue, 'cancelled_before_submit'),
   prepare_failed(_mediaGenerationIssue, 'prepare_failed'),
   submit_rate_limited(_mediaGenerationIssue, 'submit_rate_limited'),
@@ -283,6 +295,9 @@ class TraceReporterService {
         eventId: switch (event.eventType) {
           'media_generation_attempted' => taskKey,
           _mediaGenerationIssue => '$taskKey:issue:${event.outcome}',
+          // 同一原因只记一次，后续补存出现其他原因时仍可定位。
+          _mediaSaveFailed when event.outcome != null =>
+            '$taskKey:save:${event.outcome}',
           _ => '$taskKey:${event.eventType}',
         },
         // ComfyUI 的模型 ID 是用户命名的工作流路径，不能作为匿名型号上报。

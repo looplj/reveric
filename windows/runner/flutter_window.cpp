@@ -215,6 +215,15 @@ bool FlutterWindow::OnCreate() {
           result->Error("exit_watchdog_failed", "Unable to arm exit deadline");
           return;
         }
+        // 即使 Dart 随后已清除 marker，静态析构阶段的崩溃仍需保留退出来源。
+        if (call.arguments()) {
+          const auto* source = std::get_if<std::string>(call.arguments());
+          if (source && *source == "tray") {
+            crash_handler::RecordExitRequested("tray");
+          } else if (source && *source == "update") {
+            crash_handler::RecordExitRequested("update");
+          }
+        }
         result->Success();
       });
   update_channel_ =

@@ -31,6 +31,7 @@ class NativeCrashSummary {
     required this.module,
     required this.dumpPath,
     this.dumpError = 'unknown',
+    this.diagnostics = const {},
   });
 
   /// 摘要 txt 文件路径（上报成功后会被改名标记）。
@@ -52,6 +53,7 @@ class NativeCrashSummary {
   /// minidump 文件路径；dump 写入失败时为空字符串。
   final String dumpPath;
   final String dumpError;
+  final Map<String, String> diagnostics;
 
   @override
   String toString() =>
@@ -70,7 +72,8 @@ class NativeCrashReport implements Exception {
       'NativeCrashReport: classification=confirmed_crash kind=${summary.kind} dump_error=${summary.dumpError} '
       'code=${summary.exceptionCode} addr=${summary.exceptionAddress} '
       'module=${p.windows.basename(summary.module)} pid=${summary.pid} at=${summary.occurredAt} '
-      'dump_written=${summary.dumpPath.isNotEmpty}';
+      'dump_written=${summary.dumpPath.isNotEmpty}'
+      '${summary.diagnostics.entries.map((e) => ' ${e.key}=${e.value}').join()}';
 }
 
 /// Windows 原生崩溃转储的 Dart 侧桥接。
@@ -105,6 +108,20 @@ class NativeCrashReporting {
   static const int maxReportsPerLaunch = 5;
 
   static final RegExp _summaryFileName = RegExp(r'^crash_.*\.txt$');
+
+  // 旧摘要没有这些字段。新字段逐项校验，避免把任意文件内容带入匿名报告。
+  static final _diagnosticFields = {
+    'build': RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+(?:[+-][\w.-]+)?$'),
+    'rva': RegExp(r'^0x[0-9a-fA-F]{1,8}$'),
+    'access': RegExp(r'^(read|write|execute|unknown)$'),
+    'target': RegExp(r'^(null|near_null|other)$'),
+    'thread': RegExp(r'^(main|other)$'),
+    'uptime_ms': RegExp(r'^[0-9]{1,20}$'),
+    'exit_source': RegExp(r'^(none|tray|update|system|window)$'),
+    'prior_phase': RegExp(
+      r'^(running|requested|cleanup_completed|marker_delete_failed)$',
+    ),
+  };
 
   /// 保留历史转储，并以固定文件名提供最近一份非空转储。
   /// 同时覆盖升级前已经上报过摘要的 .dmp 文件。
@@ -255,6 +272,12 @@ class NativeCrashReporting {
       module: fields['module'] ?? '',
       dumpPath: fields['dump_file'] ?? '',
       dumpError: fields['dump_error'] ?? 'unknown',
+      diagnostics: {
+        for (final entry in _diagnosticFields.entries)
+          if (fields[entry.key] case final String value
+              when value.length <= 32 && entry.value.hasMatch(value))
+            entry.key: value,
+      },
     );
   }
 
@@ -312,10 +335,13 @@ class NativeCrashReporting {
     }
     for (final summary in pending.sublist(staleCount)) {
       try {
+        final report = NativeCrashReport(summary);
+        _log.warning(report.toString());
         final outcome = await _reportSink(
           phase: 'native_crash',
-          error: NativeCrashReport(summary),
-          stackTrace: StackTrace.current,
+          error: report,
+          // 当前栈只反映下次启动的补报流程，还会挤占原生摘要的 500 字符预算。
+          stackTrace: StackTrace.empty,
         );
         if (outcome != StartupFailureReportOutcome.retryableFailure) {
           await markReported(summary);

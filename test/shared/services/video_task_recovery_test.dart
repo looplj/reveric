@@ -2586,7 +2586,9 @@ void main() {
   test(
     'interrupted download leaves saving; explicit retry never submits',
     () async {
+      final events = <MediaGenerationEvent>[];
       final service = make(
+        onGenerationEvent: (_, event) async => events.add(event),
         download: (_) => throw const SocketException('interrupted'),
       );
       final id = await service.create(
@@ -2599,6 +2601,7 @@ void main() {
       );
       await service.submit(id);
       await service.refresh(id);
+      expect(events.last, MediaGenerationEvent.download_network);
       expect((await service.getTask(id))!.status, GenerationTaskStatus.saving);
       expect(
         await File(
@@ -2622,6 +2625,100 @@ void main() {
       expect(posts, 1);
     },
   );
+  test(
+    'stalled download times out and remains retrievable without a new submission',
+    () async {
+      final events = <MediaGenerationEvent>[];
+      final stalled = Completer<http.Response>();
+      final service = make(
+        onGenerationEvent: (_, event) async => events.add(event),
+        download: (_) => stalled.future,
+      );
+      final id = await service.create(
+        novelId: 'work',
+        sourceType: 'production_clip',
+        sourceId: 'clip',
+        providerId: provider.id,
+        request: request,
+      );
+      await service.submit(id);
+      // 只加速等待响应的两分钟计时器，保留真实文件和数据库 I/O。
+      await runZoned(
+        () => service.refresh(id),
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) =>
+              parent.createTimer(
+                zone,
+                duration == const Duration(minutes: 2)
+                    ? Duration.zero
+                    : duration,
+                callback,
+              ),
+        ),
+      ).timeout(const Duration(seconds: 5));
+      expect(events.last, MediaGenerationEvent.download_idle);
+      expect((await service.getTask(id))!.status, GenerationTaskStatus.saving);
+      stalled.complete(http.Response('late', 200));
+      service.dispose();
+      final restored = make();
+      await restored.retryDownload(id);
+      expect(
+        (await restored.getTask(id))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(posts, 1);
+    },
+  );
+
+  test(
+    'startup skips a failed local result and recovers the next video',
+    () async {
+      final events = <MediaGenerationEvent>[];
+      final service = make(
+        onGenerationEvent: (_, event) async => events.add(event),
+      );
+      for (final id in ['broken', 'healthy']) {
+        await service.create(
+          id: id,
+          novelId: 'work',
+          sourceType: 'production_clip',
+          sourceId: id,
+          providerId: provider.id,
+          request: request,
+        );
+        await db.generationTaskDao.transition(
+          id,
+          {GenerationTaskStatus.prepared},
+          const GenerationTasksCompanion(
+            status: Value(GenerationTaskStatus.saving),
+            providerTaskId: Value('remote'),
+          ),
+        );
+        final file = File('${root.path}/file_workspaces/work/videos/$id.mp4');
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes([1, 2, 3, 4]);
+      }
+      db.generationTaskDao.failResultStateOnce = 'broken';
+      await service.start();
+      expect(
+        (await service.getTask('broken'))!.status,
+        GenerationTaskStatus.saving,
+      );
+      expect(
+        (await service.getTask('healthy'))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(events, contains(MediaGenerationEvent.result_state_failed));
+      await service.refreshDue();
+      expect(
+        (await service.getTask('broken'))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(posts, 0);
+      expect(queries, 0);
+    },
+  );
+
   test('database failure during creation leaves nothing to recover', () async {
     final service = make();
     db.generationTaskDao.failCreateOnce = true;
@@ -2808,13 +2905,21 @@ void main() {
         'provider_type': provider.type,
         'outcome': 'succeeded',
       });
+      expect(jsonDecode(payloads[3]['message'] as String), {
+        'media_kind': 'video',
+        'provider_type': provider.type,
+        'outcome': 'probe_failed',
+      });
     },
   );
 
   test(
     'result registration rolls back atomically and recovers offline after restart',
     () async {
-      final service = make();
+      final events = <MediaGenerationEvent>[];
+      final service = make(
+        onGenerationEvent: (_, event) async => events.add(event),
+      );
       final id = await service.create(
         id: 'registration',
         providerId: provider.id,
@@ -2826,6 +2931,7 @@ void main() {
       db.assetDao.failAfterInsert = true;
       await service.submit(id);
       await service.refresh(id);
+      expect(events.last, MediaGenerationEvent.asset_registration_failed);
       final pending = (await service.getTask(id))!;
       expect(pending.status, GenerationTaskStatus.action_required);
       expect(pending.path, isNotNull);
@@ -2935,6 +3041,7 @@ class _RecoveryDatabase extends AppDatabase {
 class _RecoveryDao extends GenerationTaskDao {
   _RecoveryDao(super.db);
   Future<void> Function()? afterUploading;
+  String? failResultStateOnce;
   bool failRecoveryOnce = false;
   bool failCreateOnce = false;
 
@@ -2964,6 +3071,10 @@ class _RecoveryDao extends GenerationTaskDao {
     Set<GenerationTaskStatus> expected,
     GenerationTasksCompanion values,
   ) async {
+    if (id == failResultStateOnce && values.outputHash.present) {
+      failResultStateOnce = null;
+      throw StateError('simulated local result state failure');
+    }
     final changed = await super.transition(id, expected, values);
     if (changed &&
         values.status.present &&

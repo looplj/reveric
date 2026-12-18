@@ -145,6 +145,8 @@ class McpServerService {
       _run,
       availableSkills: _availableSkills,
     );
+    // Windows 图形应用可能没有有效的 stderr，服务诊断统一走 AppLogger。
+    sdk.silenceMcpLogs();
     final server = sdk.StreamableMcpServer(
       host: host,
       port: settings.port,

@@ -20,6 +20,7 @@ void main() {
   const windowManagerChannel = MethodChannel('window_manager');
   const exitChannel = MethodChannel('reveric/process_exit');
   final calls = <String>[];
+  Object? armedSource;
   Completer<Object?>? pendingWindowClose;
   var windowVisible = true;
   var windowMinimized = false;
@@ -29,6 +30,7 @@ void main() {
 
   setUp(() {
     calls.clear();
+    armedSource = null;
     pendingWindowClose = null;
     windowVisible = true;
     windowMinimized = false;
@@ -38,6 +40,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(exitChannel, (call) async {
           calls.add('process.${call.method}');
+          armedSource = call.arguments;
           if (failArm) {
             throw PlatformException(code: 'exit_watchdog_failed');
           }
@@ -91,6 +94,7 @@ void main() {
       (code) => calls.add('exit.$code'),
     );
 
+    expect(armedSource, 'tray');
     expect(calls, <String>[
       'process.arm',
       'window.setPreventClose',

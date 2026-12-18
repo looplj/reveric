@@ -148,6 +148,57 @@ void main() {
     expect(summary.exceptionAddress, '0x00007FFB12345678');
     expect(summary.module, r'C:\app\flutter_windows.dll');
     expect(summary.dumpPath, r'C:\app\crashes\crash.dmp');
+    expect(summary.diagnostics, isEmpty);
+  });
+
+  test(
+    'tray crash keeps the original build, fault and shutdown context',
+    () async {
+      final file = writeSummary(
+        'crash_tray.txt',
+        module: r'C:\app\cnativeapi.dll',
+        exceptionAddress: '0x00007FFB000947DC',
+      );
+      file.writeAsStringSync(
+        'build: 0.12.1+35\r\nrva: 0x000947DC\r\n'
+        'access: read\r\ntarget: near_null\r\nthread: main\r\n'
+        'uptime_ms: 32100\r\nexit_source: tray\r\nprior_phase: requested\r\n',
+        mode: FileMode.append,
+      );
+      final reports = <String>[];
+      await NativeCrashReporting(
+        reportSink:
+            ({required phase, required error, required stackTrace}) async {
+              expect(stackTrace.toString(), isEmpty);
+              reports.add('phase=$phase error=$error');
+              return StartupFailureReportOutcome.reported;
+            },
+      ).reportPendingCrashes(tempDir.path);
+      expect(reports.single.length, lessThanOrEqualTo(500));
+      expect(reports.single, contains('module=cnativeapi.dll'));
+      expect(reports.single, isNot(contains(r'C:\app')));
+      expect(reports.single, contains('build=0.12.1+35 rva=0x000947DC'));
+      expect(
+        reports.single,
+        contains('access=read target=near_null thread=main'),
+      );
+      expect(
+        reports.single,
+        contains('uptime_ms=32100 exit_source=tray prior_phase=requested'),
+      );
+    },
+  );
+
+  test('invalid optional values do not leak or suppress the crash', () {
+    final file = writeSummary('crash_invalid_fields.txt');
+    file.writeAsStringSync(
+      'rva: private\nexit_source: private\nthread: private\n'
+      'target: 0x123456789\naccess: write\nextra: private\n',
+      mode: FileMode.append,
+    );
+    final summary = NativeCrashReporting.tryParseSummary(file)!;
+    expect(summary.diagnostics, {'access': 'write'});
+    expect(NativeCrashReport(summary).toString(), isNot(contains('private')));
   });
 
   test(

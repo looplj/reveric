@@ -19,6 +19,8 @@
 namespace {
 
 std::atomic<bool> g_crash_handled(false);
+DWORD g_main_thread_id = 0;
+ULONGLONG g_started_ms = 0;
 std::wstring g_crash_dump_dir;
 std::wstring g_session_marker_path;
 std::string g_session_token;
@@ -149,7 +151,8 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
 
   g_exception_code = exception_pointers != nullptr && exception_pointers->ExceptionRecord != nullptr
       ? exception_pointers->ExceptionRecord->ExceptionCode : 0;
-  g_exit_phase = "crash_handler";
+  const char* prior_phase = g_exit_phase.exchange("crash_handler");
+  const char* exit_source = g_exit_source.load();
   WriteNativeState();
 
   const std::wstring dir =
@@ -164,12 +167,12 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
 
   unsigned long exception_code = 0;
   void* exception_address = nullptr;
+  HMODULE module = nullptr;
   std::wstring module_path;
   if (exception_pointers != nullptr &&
       exception_pointers->ExceptionRecord != nullptr) {
     exception_code = exception_pointers->ExceptionRecord->ExceptionCode;
     exception_address = exception_pointers->ExceptionRecord->ExceptionAddress;
-    HMODULE module = nullptr;
     if (::GetModuleHandleExW(
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -196,6 +199,28 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
     fwprintf(txt_file, L"exception_address: 0x%p\n", exception_address);
     fwprintf(txt_file, L"module: %ls\n",
              module_path.empty() ? L"" : module_path.c_str());
+    // ASLR 会改变加载地址。跨进程定位使用崩溃版本和模块内偏移。
+#ifdef FLUTTER_VERSION
+    fwprintf(txt_file, L"build: %hs\n", FLUTTER_VERSION);
+#endif
+    if (module != nullptr) {
+      const auto offset = reinterpret_cast<ULONG_PTR>(exception_address) -
+                          reinterpret_cast<ULONG_PTR>(module);
+      fwprintf(txt_file, L"rva: 0x%08lX\n", static_cast<DWORD>(offset));
+    }
+    if (exception_code == EXCEPTION_ACCESS_VIOLATION &&
+        exception_pointers->ExceptionRecord->NumberParameters >= 2) {
+      const auto* info = exception_pointers->ExceptionRecord->ExceptionInformation;
+      const char* access = info[0] == 0 ? "read" : info[0] == 1 ? "write" :
+                           info[0] == 8 ? "execute" : "unknown";
+      fwprintf(txt_file, L"access: %hs\ntarget: %hs\n", access,
+               info[1] == 0 ? "null" : info[1] < 65536 ? "near_null" : "other");
+    }
+    fwprintf(txt_file, L"thread: %hs\nuptime_ms: %llu\n",
+             ::GetCurrentThreadId() == g_main_thread_id ? "main" : "other",
+             ::GetTickCount64() - g_started_ms);
+    fwprintf(txt_file, L"exit_source: %hs\nprior_phase: %hs\n", exit_source,
+             prior_phase);
     // 先落最小异常摘要；即使后续 dump 写入卡住，仍保留异常码与模块。
     if (fflush(txt_file) != 0 || ferror(txt_file) || _commit(_fileno(txt_file)) != 0) {
       g_summary_error = static_cast<unsigned long>(errno);
@@ -261,6 +286,8 @@ void RevericAbortHandler(int) {
 namespace crash_handler {
 
 void Install() {
+  g_main_thread_id = ::GetCurrentThreadId();
+  g_started_ms = ::GetTickCount64();
   g_crash_dump_dir = ResolveCrashDumpDirectory();
   ::SHCreateDirectoryExW(nullptr, g_crash_dump_dir.c_str(), nullptr);
 
@@ -283,7 +310,7 @@ void SetSessionMarkerPath(const std::wstring& path, const std::string& session_t
 }
 
 void RecordExitRequested(const char* source) {
-  if (std::strcmp(g_exit_source.load(), "system") == 0 &&
+  if (std::strcmp(g_exit_source.load(), "none") != 0 &&
       std::strcmp(source, "window") == 0) {
     return;
   }

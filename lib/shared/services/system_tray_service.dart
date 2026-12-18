@@ -83,6 +83,13 @@ class SystemTrayService {
   bool _initialized = false;
   bool _systemExitHandlerRegistered = false;
 
+  // Windows 原生访问冲突会直接终止进程，异步日志可能来不及落盘。
+  void _trayCheckpoint(String event) {
+    if (Platform.isWindows) {
+      _log.checkpoint('tray=$event');
+    }
+  }
+
   /// 绑定原生退出通知通道（Windows WM_ENDSESSION / Restart Manager）。
   /// 独立于托盘图标创建，避免托盘初始化失败时丢失系统关闭响应。
   void registerSystemExitHandler() {
@@ -114,6 +121,7 @@ class SystemTrayService {
         throw StateError('Unable to load tray icon: $_iconPath');
       }
       _icon = icon;
+      _trayCheckpoint('create_icon');
       final trayIcon = tray.TrayIcon.create();
       if (trayIcon == null) {
         throw StateError('Unable to create tray icon');
@@ -125,10 +133,15 @@ class SystemTrayService {
         ..setTooltip('Reveric');
       _trayListener = trayIcon.addListener((event) async {
         if (event is tray.TrayIconClickedEvent) {
+          _trayCheckpoint('click');
           _runTrayAction(showMainWindow);
+        } else if (event is tray.TrayIconRightClickedEvent) {
+          _trayCheckpoint('right_click');
         }
       });
+      _trayCheckpoint('create_menu');
       _updateMenu(trayIcon);
+      _trayCheckpoint('show_icon');
       if (!trayIcon.setVisible(true)) {
         throw StateError('Unable to show tray icon');
       }
@@ -161,6 +174,7 @@ class SystemTrayService {
       }
       final listener = item.addListener((event) async {
         if (event is tray.MenuItemClickedEvent) {
+          _trayCheckpoint('menu_item action=$label');
           _runTrayAction(action);
         }
       });
@@ -183,6 +197,7 @@ class SystemTrayService {
   void _disposeTray() {
     final trayIcon = _trayIcon;
     final listener = _trayListener;
+    _trayCheckpoint('remove_listeners items=${_menuItems.length}');
     if (trayIcon != null && listener != null) {
       trayIcon.removeListener(listener);
     }
@@ -192,12 +207,15 @@ class SystemTrayService {
       item.dispose();
     }
     _menuItems.clear();
+    _trayCheckpoint('dispose_icon');
     trayIcon?.dispose();
     _trayIcon = null;
+    _trayCheckpoint('dispose_menu');
     _menu?.dispose();
     _menu = null;
     _icon?.dispose();
     _icon = null;
+    _trayCheckpoint('disposed');
   }
 
   /// 唤起主窗口：托盘点击、托盘菜单与第二实例激活请求共用。
@@ -408,7 +426,7 @@ class SystemTrayService {
       final armError = await stage(
         'arm',
         100,
-        () => _exitChannel.invokeMethod<void>('arm'),
+        () => _exitChannel.invokeMethod<void>('arm', exitSource),
       );
       _log.info(
         '[EXIT] requested source=$exitSource nativeDeadlineAcknowledged=${armError == null}',
@@ -563,6 +581,7 @@ class SystemTrayService {
       _log.info(
         '[EXIT] terminating source=$exitSource elapsedMs=${stopwatch.elapsedMilliseconds} failed=$failed',
       );
+      _trayCheckpoint('terminate source=$exitSource failed=$failed');
       (terminate ?? defaultTerminateForTesting ?? exit)(failed ? 1 : 0);
     }
   }

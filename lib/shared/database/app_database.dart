@@ -1536,6 +1536,7 @@ QueryExecutor _openConnection() {
   return driftDatabase(
     name: 'reveric',
     native: DriftNativeOptions(
+      setup: (db) => db.execute('PRAGMA busy_timeout = 3000'),
       databasePath: () async {
         final dir = await getApplicationSupportDirectory();
         if (!await dir.exists()) {

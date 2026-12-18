@@ -276,10 +276,10 @@ packages:
     dependency: transitive
     description:
       name: cnativeapi
-      sha256: c43703998995e132b0656d2b8a95ed2bedc6b22ccee2c827bcdc075e0330e319
+      sha256: "7b613385dc74dac10025854848317b8eff61b933e407d2f2dd9cad9e0a43e879"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.5.10"
+    version: "0.6.3"
   code_assets:
     dependency: transitive
     description:
@@ -1218,23 +1218,21 @@ packages:
     source: hosted
     version: "1.0.7"
   nativeapi:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
-      path: "bindings/dart/nativeapi"
-      ref: "1c56c2b691e7535ccc959230a81cf4026b59a0c7"
-      resolved-ref: "1c56c2b691e7535ccc959230a81cf4026b59a0c7"
-      url: "https://github.com/libnativeapi/nativeapi.git"
-    source: git
-    version: "0.5.10"
+      name: nativeapi
+      sha256: "0b27c3f31b3e41ba4e2d5484df5e7c5fc53f5e4836698d2643a3e41edd851b04"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.6.3"
   nativeapi_flutter:
-    dependency: "direct overridden"
+    dependency: transitive
     description:
-      path: "bindings/dart/nativeapi_flutter"
-      ref: "1c56c2b691e7535ccc959230a81cf4026b59a0c7"
-      resolved-ref: "1c56c2b691e7535ccc959230a81cf4026b59a0c7"
-      url: "https://github.com/libnativeapi/nativeapi.git"
-    source: git
-    version: "0.5.10"
+      name: nativeapi_flutter
+      sha256: "6d2ffc61d0ccd02dd8f569954e1558ecd3287296baa39eb599fdb287e898fa34"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.6.3"
   nested:
     dependency: transitive
     description:
@@ -1953,10 +1951,10 @@ packages:
     dependency: "direct main"
     description:
       name: tray_manager
-      sha256: "30c67f4f27a9b2ad56606b369b75256fd9ef25851b66788597d4df3fbbfa536a"
+      sha256: "56bb3987195cf1c9dfabe6db82da64d5a03cf6324a2a347b79d5052447fd53a7"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.8.3"
+    version: "0.9.2"
   typed_data:
     dependency: transitive
     description:
@@ -2252,5 +2250,5 @@ packages:
     source: hosted
     version: "2.2.4"
 sdks:
-  dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.47.0"
+  dart: ">=3.14.0 <4.0.0"
+  flutter: ">=3.50.0"
