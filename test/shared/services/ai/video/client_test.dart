@@ -1225,7 +1225,8 @@ void main() {
               seen.first.url.path,
               '/proxy/api/v3/contents/generations/tasks',
             );
-            if (model.startsWith('doubao-seedance-2-5-')) {
+            if (model.startsWith('doubao-seedance-2-5-') ||
+                model.startsWith('doubao-seedance-2-6-')) {
               expect(body['omni_reference_task_type'], 'reference');
             } else {
               expect(body.containsKey('omni_reference_task_type'), false);

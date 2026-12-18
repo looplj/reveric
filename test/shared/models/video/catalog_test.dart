@@ -13,6 +13,13 @@ void main() {
   });
 
   for (final entry in {
+    'seedance-2.6': 'doubao-seedance-2-6-261215',
+    'bytedance/seedance-2.6': 'doubao-seedance-2-6-261215',
+    'bytedance/seedance-2.6/image-to-video': 'doubao-seedance-2-6-261215',
+    'dreamina-seedance-2-6-261215': 'doubao-seedance-2-6-261215',
+    'seedance-2.6-flash': 'doubao-seedance-2-6-flash-261215',
+    'bytedance/seedance-2.6-flash': 'doubao-seedance-2-6-flash-261215',
+    'dreamina-seedance-2-6-flash-261215': 'doubao-seedance-2-6-flash-261215',
     'seedance-2.5': 'doubao-seedance-2-5-260628',
     'bytedance/seedance-2.5': 'doubao-seedance-2-5-260628',
     'bytedance/seedance-2.5/image-to-video': 'doubao-seedance-2-5-260628',
@@ -51,6 +58,10 @@ void main() {
       'bytedance/seedance-2.0-mini-fast/image-to-video',
       'seedance-2.50',
       'seedance-2.5.1',
+      'seedance-2.60',
+      'seedance-2.6.1',
+      'seedance-2.6-flash-pro',
+      'seedance-2.6pro',
       'seedance-2.05',
       'seedance-2.5pro',
       'notseedance-2.5',

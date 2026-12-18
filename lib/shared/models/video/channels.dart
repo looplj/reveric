@@ -249,6 +249,18 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         supportsOmniReferenceTaskType: true,
       ),
     ),
+    'doubao-seedance-2-6-261215': VideoChannelModel(
+      catalogId: 'doubao-seedance-2-6-261215',
+      protocolOptions: VideoProtocolOptions(
+        supportsOmniReferenceTaskType: true,
+      ),
+    ),
+    'doubao-seedance-2-6-flash-261215': VideoChannelModel(
+      catalogId: 'doubao-seedance-2-6-flash-261215',
+      protocolOptions: VideoProtocolOptions(
+        supportsOmniReferenceTaskType: true,
+      ),
+    ),
     'doubao-seedance-2-0-260128': VideoChannelModel(
       catalogId: 'doubao-seedance-2-0-260128',
     ),
@@ -2423,6 +2435,20 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
     ),
     'doubao-seedance-2-5-flash-261115': VideoChannelModel(
       catalogId: 'doubao-seedance-2-5-flash-261115',
+      capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
+      protocolOptions: VideoProtocolOptions(
+        supportsOmniReferenceTaskType: true,
+      ),
+    ),
+    'doubao-seedance-2-6-261215': VideoChannelModel(
+      catalogId: 'doubao-seedance-2-6-261215',
+      capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
+      protocolOptions: VideoProtocolOptions(
+        supportsOmniReferenceTaskType: true,
+      ),
+    ),
+    'doubao-seedance-2-6-flash-261215': VideoChannelModel(
+      catalogId: 'doubao-seedance-2-6-flash-261215',
       capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
       protocolOptions: VideoProtocolOptions(
         supportsOmniReferenceTaskType: true,

@@ -132,6 +132,8 @@ void main() {
         for (final id in [
           'doubao-seedance-2-0-260128',
           'doubao-seedance-2-0-mini-260615',
+          'doubao-seedance-2-6-261215',
+          'doubao-seedance-2-6-flash-261215',
           'unknown-model',
         ]) {
           for (final completion in [false, true]) {
