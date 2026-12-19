@@ -104,16 +104,35 @@
 {"command":"production","subcommand":"generate-video","options":{"clip_id":"{clip_id}","draft_task_id":"{draft_task_id}"}}
 ```
 
-生成记录和完成回执包含 `draft`、`draft_task_id`；视频另有 `draft_expires_at`、`can_complete_draft`、`draft_completion_blocked_reason`。到期时间按提交时间估算，最终以上游响应为准。不可生成时按返回原因处理，不重复提交绕过限制。提交结果不明或已有未结束的高清任务时，先处理原任务。草稿过期后本地视频仍能播放、采用和导出。
+生成记录和完成回执包含 `draft`、`draft_task_id`；视频另有 `draft_expires_at`、`can_complete_draft`、`draft_completion_blocked_reason`。到期时间按提交时间估算，最终以上游响应为准。不可生成时按返回原因处理，不重复提交绕过限制；同一草稿已有未结束的高清任务（含 `action_required`、`submission_unknown`、`reconciliation_required`）时，系统也会拦截再次转高清，先说明原任务状态，由用户在界面任务记录中处理。草稿过期后本地视频仍能播放、采用和导出。
 
 草稿和高清成功后均按最新结果规则自动采用；高清生成期间保留当前采用的草稿，完成后可手动切回历史草稿。
 
-普通生成和草稿生成使用已保存配置，不在 options 中临时塞入 prompt、模型或输入。每次调用都会发起新的生成尝试；查询已有任务使用返回的 `run_id` 或生成记录，不重复调用生成命令。同一片段有准备、提交或运行中的生成任务时，会拒绝再次生成。
+普通生成和草稿生成使用已保存配置，不在 options 中临时塞入 prompt、模型或输入。查询进度用返回的 `run_id` 或生成记录，不要为查进度调用生成命令。再次调用生成命令会发起新尝试；同一片段仍在准备、上传、提交、运行或保存时，系统会拒绝新尝试。
 
 返回后台回执后，用「媒体处理与剪辑」的后台任务附件读取、等待或取消对应 `run_id`。片段的 `generations` 列表返回状态、模型、创建时间、结果文件及 `result_applied` 等摘要；核对生成时的提示词和参考输入时，沿列表返回的记录 `path` 读取单条详情中的 `request`，也可读取该路径下的 `/request`。请求快照只在详情中返回；生成记录的 ID 不能当作运行 ID。
 
-需要采用已有结果时，Write 片段的 `adopted_asset_id`，使用 `Run assets list/read` 或生成记录返回的真实 asset id；设为 null 会清除当前采用结果。外部文件先导入成资产，再采用返回的 id。生成完成后仍须核对实际采用状态，不能把任务完成当成已采用；遇到 `action_required` 或 `submission_unknown` 先查记录并说明状态，不重复提交生成命令。
+遇到 `action_required`、`submission_unknown` 或 `reconciliation_required` 时，先查原任务记录（`status`、`error_code`、是否已有产物）并向用户说明状态：
+
+- `submission_unknown` 或已提交但结果待确认的任务，重新提交可能造成重复计费。
+- `action_required` 可能尚未提交（如提交前配置变更），也可能已有远端任务或本地产物但等待已中断、取回或登记失败；后者提醒用户可优先在界面处理原任务。
+
+普通生成／草稿生成未被拦截时，由用户确认是否重新提交；用户明确同意后再提交。草稿转高清被 `draft_active_task` 拦截时，不重复提交。
+
+生成完成后仍须核对片段当前采用的素材，不能把任务完成当成已采用。
 
 交付区分配置已保存、任务已提交、结果已生成、结果已采用。仅写提示词时不发起生成，失败或取消不宣称成片完成。
 
 参考素材上传因 `reference_storage` 失败时，按「系统管理」的 `references/settings.md` 打开存储设置，由用户完成配置后再继续；不要据此更换渠道或删除参考输入。
+
+### 采用已有素材或本地文件
+
+先读目标片段，核对 `kind` 和当前采用结果。批量回填时先将每个源文件对应到目标片段的 `path`，只对有歧义的项询问用户，不按导入成功的顺序配对。
+
+已有匹配素材时，直接使用 `Run assets list/read` 返回的 `id` 或生成记录的 `result_asset_id`。只有文件路径时，按[制作画布](production-canvas.md)的“把已有文件加入画布”自行导入，取素材节点的 `ref_id`，无需用户抄录 ID。确认素材类型与片段一致后，逐项 Write：
+
+```json
+{"path":"{目标片段的 path}","fields":{"adopted_asset_id":"{素材 ID}"}}
+```
+
+`adopted_asset_id` 不接受文件路径或节点 ID，设为 null 会清除采用结果。导入失败时保留原结果，写入失败时保留素材 ID 供重试。写后 Read 片段，核对 `adopted_asset_id` 与目标素材 ID 一致，分别报告已采用和未完成的项。
