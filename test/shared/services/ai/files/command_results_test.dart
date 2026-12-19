@@ -63,7 +63,7 @@ void main() {
             ToolCallBlock(
               callId: 'read',
               toolName: 'Run',
-              arguments: {'command': 'files', 'subcommand': 'view-image'},
+              arguments: {'command': 'images', 'subcommand': 'view'},
             ),
           ],
         ),

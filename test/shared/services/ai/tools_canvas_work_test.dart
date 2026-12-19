@@ -296,13 +296,12 @@ void main() {
       expect(output, contains('generate-image'));
       expect(output, contains('generate-video'));
       expect(output, contains('generate-audio'));
-      expect(
-        output,
-        contains('ffmpeg: capabilities, probe, execute, inspect_audio'),
-      );
+      expect(output, contains('ffmpeg: capabilities, probe, execute'));
+      expect(output, contains('audios: metadata, inspect'));
+      expect(output, contains('videos: metadata, inspect'));
       final invalid = await run('ffmpeg', 'execute', {});
       expect(invalid['error'], contains('args must contain'));
-      final outside = await run('ffmpeg', 'inspect_audio', {
+      final outside = await run('audios', 'inspect', {
         'path': '/external/audio.wav',
         'start_ms': 0,
         'end_ms': 100,
@@ -376,13 +375,16 @@ void main() {
         expect(result, isNot(contains('absolute_path')));
       }
       expect((await resolve('mismatched'))['error_code'], 'permission_denied');
-      for (final action in [
-        'visualize_audio',
-        'listen_audio',
-        'inspect_audio',
+      for (final (group, action) in [
+        ('audios', 'visualize'),
+        ('audios', 'listen'),
+        ('audios', 'inspect'),
+        ('videos', 'visualize'),
+        ('videos', 'watch'),
+        ('videos', 'inspect'),
       ]) {
         Future<Map<String, dynamic>> inspect(String id) =>
-            run('assets', action, {'id': id, 'start_ms': 0, 'end_ms': 1});
+            run(group, action, {'asset_id': id, 'start_ms': 0, 'end_ms': 1});
         for (final id in ['foreign', 'deleted', 'missing']) {
           final denied = await inspect(id);
           expect(
@@ -396,8 +398,8 @@ void main() {
           'permission_denied',
         );
         for (final id in ['local', 'shared']) {
-          final invalid = await run('assets', action, {
-            'id': id,
+          final invalid = await run(group, action, {
+            'asset_id': id,
             'start_ms': 1,
             'end_ms': 0,
           });
@@ -1226,7 +1228,7 @@ void main() {
       expect(unknown['output'], isNot(contains('剧本工具使用规范')));
       expect((await run('stagings', 'list', {}))['ok'], true);
       expect(
-        (await run('character', 'generate-avatar', {
+        (await run('characters', 'generate-avatar', {
           'character': 'fake',
           'prompt': 'portrait',
         }))['ok'],

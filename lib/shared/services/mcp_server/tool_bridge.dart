@@ -39,6 +39,9 @@ class McpToolBridge {
   };
   static const _workCommands = {
     'assets',
+    'images',
+    'audios',
+    'videos',
     'stagings',
     'styles',
     'operations',
@@ -46,11 +49,11 @@ class McpToolBridge {
     'ffmpeg',
     'production',
     'editing',
-    'character',
-    'item',
+    'characters',
+    'items',
     'agent-rules',
     'sessions',
-    'map',
+    'maps',
   };
   static final _log = AppLogger.forModule('McpServer');
 

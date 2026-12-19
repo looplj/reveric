@@ -25,8 +25,9 @@ class FileReader {
   Future<Map<String, dynamic>> read(
     String sessionId,
     Map<String, dynamic> options,
-    MediaCancellation cancellation,
-  ) async {
+    MediaCancellation cancellation, {
+    bool imageInfoOnly = false,
+  }) async {
     final path = options['path'];
     if (path is! String || path.isEmpty) {
       throw const FormatException('path is required');
@@ -62,6 +63,21 @@ class FileReader {
         'cancelled',
         'File reading was cancelled.',
       );
+    }
+    if (imageInfoOnly) {
+      if (kind != 'image') {
+        throw const FormatException('Expected an image file.');
+      }
+      final bytes = await source.readAsBytes();
+      final dimensions = await Isolate.run(() => _imageDimensions(bytes));
+      return {
+        'ok': true,
+        'kind': kind,
+        'bytes': size,
+        'width': dimensions.$1,
+        'height': dimensions.$2,
+        'format': dimensions.$3,
+      };
     }
     final copy = await files.copy(
       sessionId,
@@ -254,6 +270,15 @@ class FileReader {
     ];
     return result;
   }
+}
+
+(int, int, String) _imageDimensions(Uint8List bytes) {
+  final decoder = img.findDecoderForData(bytes);
+  final info = decoder?.startDecode(bytes);
+  if (info == null || decoder == null) {
+    throw const FormatException('Unreadable image');
+  }
+  return (info.width, info.height, decoder.format.name);
 }
 
 /// 与聊天发图同一套处理：转正方向、长边封顶、透明铺白底，再固定质量编码 JPEG。

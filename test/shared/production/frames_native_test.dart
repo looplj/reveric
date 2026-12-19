@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/editing/render_service.dart
 //   lib/shared/services/ai/ffmpeg/command.dart
+//   lib/shared/services/ai/media/video.dart
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -19,6 +20,7 @@ import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/command.dart';
 import 'package:reveric/shared/services/ai/media/audio.dart';
+import 'package:reveric/shared/services/ai/media/video.dart';
 import 'package:reveric/shared/agent/message.dart';
 import 'package:reveric/shared/services/ai/files/attachments.dart';
 import 'package:reveric/shared/services/ai/ffmpeg/arguments.dart';
@@ -310,6 +312,173 @@ void main() {
     skip: _binary.isEmpty
         ? 'Set FFMPEG_TEST_BIN for native audio checks.'
         : false,
+  );
+
+  test(
+    'video intervals reject invalid limits and cancellation before opening the source',
+    () async {
+      final token = MediaCancellation();
+      Future<Map<String, dynamic>> read(
+        String action,
+        int start,
+        int end, {
+        int? offset,
+      }) => readVideoInterval(
+        FfmpegRunner(),
+        SessionFiles(novelId: 'work'),
+        'session',
+        File('unreadable.mp4'),
+        action,
+        {'start_ms': start, 'end_ms': end, 'offset': ?offset},
+        token,
+      );
+      for (final request in [
+        () => read('inspect', -1, 1),
+        () => read('inspect', 0, 60001),
+        () => read('visualize', 10, 10),
+        () => read('visualize', 0, 10, offset: 1),
+        () => read('watch', 0, 10001),
+        () => read('watch', 0, 1000, offset: -1),
+      ]) {
+        await expectLater(request(), throwsFormatException);
+      }
+      await token.cancel();
+      await expectLater(
+        read('watch', 0, 10000),
+        throwsA(
+          isA<MediaException>().having(
+            (e) => e.reason,
+            'reason',
+            MediaFailure.cancelled,
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'video scan detects cuts, static spans and local changes, and renders selected source frames',
+    () async {
+      final root = await Directory.systemTemp.createTemp('reveric-scan-');
+      addTearDown(() => root.delete(recursive: true));
+      final runner = _NativeRunner();
+      final files = SessionFiles(root: root.path, novelId: 'work');
+      final video = File('${root.path}/样本 1.mp4');
+      await runner.execute(
+        [
+          '-f',
+          'lavfi',
+          '-i',
+          "color=black:s=320x192:r=16:d=3,"
+              "drawbox=c=white:x=100:y=100:w=32:h=32:t=fill:enable='between(n,16,19)',"
+              "drawbox=c=white:t=fill:enable='gte(n,32)'",
+          '-c:v',
+          'libx264',
+          video.path,
+        ],
+        probe: false,
+        cancellation: MediaCancellation(),
+      );
+      Future<Map<String, dynamic>> read(String action) => readVideoInterval(
+        runner,
+        files,
+        'session',
+        video,
+        action,
+        {'start_ms': 0, 'end_ms': 3000},
+        MediaCancellation(),
+      );
+      final metrics = await read('inspect');
+      expect(jsonEncode(metrics), isNotEmpty);
+      expect(metrics, isNot(contains('content')));
+      expect(metrics['scanned_frames'], 24);
+      expect(metrics['scene_cuts_ms'], [2000]);
+      expect((metrics['static_spans'] as List).first['start_ms'], 0);
+      expect(
+        (metrics['change_peaks'] as List).map((p) => p['timestamp_ms']),
+        contains(1000),
+      );
+      expect(await Directory('${root.path}/file_workspaces').exists(), isFalse);
+      final result = await read('visualize');
+      final cells = result['cells'] as List;
+      final times = cells.map((c) => c['timestamp_ms']).toList();
+      expect(times, containsAllInOrder([0, 1000, 1875, 2000, 2875]));
+      expect(times.length, lessThanOrEqualTo(7));
+      expect(cells[times.indexOf(1000)]['reason'], 'local_change');
+      final image = img.decodeJpg(
+        await (await files.resolve(
+          result['file_path'] as String,
+        )).readAsBytes(),
+      )!;
+      expect(image.getPixel(50, 55).r, lessThan(10));
+      final white = times.indexOf(2000);
+      final width = (image.width - 8) ~/ 3;
+      final height = (image.height - 4) ~/ 2;
+      expect(
+        image
+            .getPixel(
+              (white % 3) * (width + 4) + 50,
+              (white ~/ 3) * (height + 4) + 55,
+            )
+            .r,
+        greaterThan(240),
+      );
+    },
+    skip: _binary.isEmpty ? 'Set FFMPEG_TEST_BIN for video analysis.' : false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'watch preserves VFR timestamps across pages and excludes the right endpoint',
+    () async {
+      final root = await Directory.systemTemp.createTemp('reveric-watch-');
+      addTearDown(() => root.delete(recursive: true));
+      final runner = _NativeRunner();
+      final files = SessionFiles(root: root.path, novelId: 'work');
+      final video = File('${root.path}/vfr.mp4');
+      await runner.execute(
+        [
+          '-f',
+          'lavfi',
+          '-i',
+          'color=red:s=128x96:r=30:d=2',
+          '-vf',
+          "select='not(eq(n,8)+eq(n,20))'",
+          '-fps_mode',
+          'passthrough',
+          '-c:v',
+          'libx264',
+          video.path,
+        ],
+        probe: false,
+        cancellation: MediaCancellation(),
+      );
+      Future<Map<String, dynamic>> read(int offset) => readVideoInterval(
+        runner,
+        files,
+        'session',
+        video,
+        'watch',
+        {'start_ms': 111, 'end_ms': 1000, 'offset': offset},
+        MediaCancellation(),
+      );
+      final first = await read(0);
+      expect(first['has_more'], isTrue);
+      expect(first['next_offset'], 16);
+      final second = await read(first['next_offset'] as int);
+      expect(second['has_more'], isFalse);
+      expect(second, isNot(contains('next_offset')));
+      final cells = [...first['cells'] as List, ...second['cells'] as List];
+      expect(cells.map((c) => c['timestamp_us']), [
+        for (var n = 4; n < 30; n++)
+          if (n != 8 && n != 20) (n * 1000000 / 30).round(),
+      ]);
+      await expectLater(read(24), throwsFormatException);
+    },
+    skip: _binary.isEmpty
+        ? 'Set FFMPEG_TEST_BIN for continuous frames.'
+        : false,
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 
   test(

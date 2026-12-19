@@ -3,6 +3,8 @@
 //   lib/shared/widgets/ai/tools/tool_card_descriptor.dart
 //   lib/shared/widgets/ai/tools/run_tool_card_body.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/tool.json
+//   assets/translations/zh-CN/tool.json
 //   assets/translations/en/production.json
 //   assets/translations/zh-CN/production.json
 //   assets/translations/en/screenplay.json
@@ -143,7 +145,7 @@ void main() {
                         ('editing', 'apply', '调整剪辑', 'Edit timeline'),
                         ('operations', 'wait', '等待任务完成', 'Wait for task'),
                         ('ffmpeg', 'probe', '检查媒体信息', 'Inspect media'),
-                        ('ffmpeg', 'frames', '提取视频帧', 'Extract video frames'),
+                        ('videos', 'frames', '提取视频帧', 'Extract video frames'),
                       ]) {
                         final block = AiToolCallBlock(
                           id: 'media',
@@ -224,6 +226,9 @@ void main() {
                         ('production', '制作', 'Production'),
                         ('files', '文件', 'Files'),
                         ('assets', '素材', 'Assets'),
+                        ('images', '图片', 'Images'),
+                        ('audios', '音频', 'Audio'),
+                        ('videos', '视频', 'Videos'),
                         ('stagings', '导演台', 'Director'),
                         ('styles', '风格', 'Styles'),
                         ('editing', '剪辑', 'Editing'),
@@ -295,10 +300,10 @@ void main() {
                             result: null,
                           ));
                       expect(namedDirectorExport.target, 'scene01.mp4');
-                      for (final target in ['ffmpeg/frames', 'scene01.mp4']) {
+                      for (final target in ['videos/frames', 'scene01.mp4']) {
                         final frames = describeToolOperation(context, (
                           capability: null,
-                          kind: 'ffmpeg.frames',
+                          kind: 'videos.frames',
                           target: target,
                           status: 'completed',
                           result: null,
@@ -309,7 +314,7 @@ void main() {
                         );
                         expect(
                           frames.target,
-                          target == 'ffmpeg/frames' ? '' : target,
+                          target == 'videos/frames' ? '' : target,
                         );
                       }
                       return Column(

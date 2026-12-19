@@ -68,7 +68,7 @@ class RunToolCardBody extends StatelessWidget {
     if (topLevel == 'subagents') {
       return _SubagentsRunCardBody(block: block, parsed: parsed);
     }
-    if (topLevel == 'map' && parsed?.subcommand == 'draft') {
+    if (topLevel == 'maps' && parsed?.subcommand == 'draft') {
       return _MapRunCardBody(block: block, parsed: parsed!);
     }
     return _GenericRunCardBody(block: block, parsed: parsed);

@@ -5768,12 +5768,23 @@ abstract final class LocaleKeys {
   static const toolRunProductionDeriveView = 'tool.run_production_derive_view';
   static const toolRunProductionImagePreset =
       'tool.run_production_image_preset';
+  static const toolRunImages = 'tool.run_images';
+  static const toolRunImagesInspect = 'tool.run_images_inspect';
+  static const toolRunImagesView = 'tool.run_images_view';
+  static const toolRunAudios = 'tool.run_audios';
+  static const toolRunAudiosMetadata = 'tool.run_audios_metadata';
+  static const toolRunAudiosInspect = 'tool.run_audios_inspect';
+  static const toolRunAudiosVisualize = 'tool.run_audios_visualize';
+  static const toolRunAudiosListen = 'tool.run_audios_listen';
+  static const toolRunVideos = 'tool.run_videos';
+  static const toolRunVideosMetadata = 'tool.run_videos_metadata';
+  static const toolRunVideosInspect = 'tool.run_videos_inspect';
+  static const toolRunVideosVisualize = 'tool.run_videos_visualize';
+  static const toolRunVideosWatch = 'tool.run_videos_watch';
+  static const toolRunVideosFrames = 'tool.run_videos_frames';
   static const toolRunAssets = 'tool.run_assets';
   static const toolRunAssetsList = 'tool.run_assets_list';
   static const toolRunAssetsRead = 'tool.run_assets_read';
-  static const toolRunAssetsInspectAudio = 'tool.run_assets_inspect_audio';
-  static const toolRunAssetsVisualizeAudio = 'tool.run_assets_visualize_audio';
-  static const toolRunAssetsListenAudio = 'tool.run_assets_listen_audio';
   static const toolRunMcp = 'tool.run_mcp';
   static const toolRunMcpList = 'tool.run_mcp_list';
   static const toolRunMcpSearch = 'tool.run_mcp_search';
@@ -5803,11 +5814,6 @@ abstract final class LocaleKeys {
   static const toolRunFilesList = 'tool.run_files_list';
   static const toolRunFilesReadText = 'tool.run_files_read_text';
   static const toolRunFilesGrep = 'tool.run_files_grep';
-  static const toolRunViewImage = 'tool.run_view_image';
-  static const toolRunFilesReadVideoMetadata =
-      'tool.run_files_read_video_metadata';
-  static const toolRunFilesReadAudioMetadata =
-      'tool.run_files_read_audio_metadata';
   static const toolRunStyles = 'tool.run_styles';
   static const toolNameCodemode = 'tool.name_codemode';
   static const toolPending = 'tool.pending';
@@ -6058,10 +6064,6 @@ abstract final class LocaleKeys {
   static const toolRunFfmpeg = 'tool.run_ffmpeg';
   static const toolRunFfmpegCapabilities = 'tool.run_ffmpeg_capabilities';
   static const toolRunFfmpegProbe = 'tool.run_ffmpeg_probe';
-  static const toolRunFfmpegInspectAudio = 'tool.run_ffmpeg_inspect_audio';
-  static const toolRunFfmpegVisualizeAudio = 'tool.run_ffmpeg_visualize_audio';
-  static const toolRunFfmpegListenAudio = 'tool.run_ffmpeg_listen_audio';
-  static const toolRunFfmpegFrames = 'tool.run_ffmpeg_frames';
   static const toolRunFfmpegExecute = 'tool.run_ffmpeg_execute';
 
   // ── workspace ────────────────────────────────────────

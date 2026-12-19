@@ -82,11 +82,11 @@ void main() {
   test('handoff uses bundled draft tools and an available design skill', () {
     expect(mapAgentHandoffPrompt, contains('Read'));
     expect(mapAgentHandoffPrompt, contains('AgentSkill'));
-    expect(mapAgentHandoffPrompt, contains('Run help map'));
+    expect(mapAgentHandoffPrompt, contains('Run help maps'));
     expect(mapAgentHandoffPrompt, contains('根据本次任务与可用技能的描述'));
     expect(mapAgentHandoffPrompt, contains('地图设计类技能'));
     expect(mapAgentHandoffPrompt, contains('地点建模、校验'));
-    expect(mapAgentHandoffPrompt, isNot(contains('"command":"map"')));
+    expect(mapAgentHandoffPrompt, isNot(contains('"command":"maps"')));
     expect(mapAgentHandoffPrompt, isNot(contains('resolution')));
   });
 

@@ -586,7 +586,7 @@ void main() {
     );
     addTearDown(subscription.close);
     const args = {
-      'command': 'character',
+      'command': 'characters',
       'subcommand': 'generate-avatar',
       'options': {'character': 'character_1', 'prompt': '白发青年'},
     };
@@ -601,7 +601,7 @@ void main() {
           handler: (_, _) async => {
             'ok': true,
             'success': true,
-            'command': 'character generate-avatar',
+            'command': 'characters generate-avatar',
             'local_path': 'images/avatar.png',
             'asset_id': 'avatar-asset',
             'character_id': 'character_1',

@@ -96,6 +96,9 @@ const Map<String, String> bundledControlRunCommandToCallName = {
   'styles': '剧本工具使用规范',
   'production': '剧本工具使用规范',
   'editing': '媒体处理与剪辑',
+  'images': '媒体处理与剪辑',
+  'audios': '媒体处理与剪辑',
+  'videos': '媒体处理与剪辑',
   'ffmpeg': '媒体处理与剪辑',
   'files': '媒体处理与剪辑',
   'operations': '媒体处理与剪辑',
@@ -212,6 +215,7 @@ const List<_BundledControlSkillSpec> _bundledControlSkillSpecs = [
     assetPath: 'assets/bundled_skills/media-editing/SKILL.md',
     referenceAssetPaths: [
       'assets/bundled_skills/media-editing/references/files.md',
+      'assets/bundled_skills/media-editing/references/media.md',
       'assets/bundled_skills/media-editing/references/ffmpeg.md',
       'assets/bundled_skills/media-editing/references/editing.md',
       'assets/bundled_skills/media-editing/references/operations.md',

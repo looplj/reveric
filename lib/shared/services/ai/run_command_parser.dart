@@ -45,7 +45,7 @@ RunCommandUiResolution resolveRunCommandUi(Map<String, dynamic> arguments) {
       parsed: parsed,
     );
   }
-  if (topLevel == 'character' || topLevel == 'item') {
+  if (topLevel == 'characters' || topLevel == 'items') {
     final sub = parsed.subcommand?.trim() ?? '';
     if (sub.isEmpty) {
       return RunCommandUiResolution(
@@ -57,8 +57,9 @@ RunCommandUiResolution resolveRunCommandUi(Map<String, dynamic> arguments) {
       phase: RunCommandUiPhase.ready,
       parsed: parsed,
       imageToolName: switch ('$topLevel $sub') {
-        'character generate-avatar' => 'GenerateAvatar',
-        'character generate-photo' || 'item generate-photo' => 'GeneratePhoto',
+        'characters generate-avatar' => 'GenerateAvatar',
+        'characters generate-photo' ||
+        'items generate-photo' => 'GeneratePhoto',
         _ => null,
       },
     );
@@ -70,7 +71,7 @@ RunCommandUiResolution resolveRunCommandUi(Map<String, dynamic> arguments) {
     'themes',
     'agent-rules',
     'sessions',
-    'map',
+    'maps',
   };
   if (needsSubcommand.contains(topLevel)) {
     final sub = parsed.subcommand?.trim() ?? '';

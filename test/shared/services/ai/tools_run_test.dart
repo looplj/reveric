@@ -488,7 +488,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
     );
 
     test(
-      'ffmpeg frames validates input and obeys files.read permission',
+      'videos frames validates input and obeys files.read permission',
       () async {
         final root = await Directory.systemTemp.createTemp(
           'frames-permission-',
@@ -551,7 +551,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
               context: context,
               callId: 'frames',
               input: {
-                'command': 'ffmpeg',
+                'command': 'videos',
                 'subcommand': 'frames',
                 'options': options,
               },
@@ -568,33 +568,82 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           },
           {...options, 'path': 'https://example.com/video.mp4'},
           {...options, 'args': []},
+          {...options, 'request_id': 'old-request'},
         ]) {
           expect((await frames(invalid))['ok'], false);
         }
+        for (final (group, action) in [
+          ('assets', 'view-image'),
+          ('files', 'view-image'),
+          ('files', 'read-audio-metadata'),
+          ('files', 'read-video-metadata'),
+          ('ffmpeg', 'frames'),
+          for (final group in ['ffmpeg', 'assets'])
+            for (final op in [
+              'inspect_audio',
+              'visualize_audio',
+              'listen_audio',
+            ])
+              (group, op),
+        ]) {
+          expect(toolManager.runCommandActions[group], isNot(contains(action)));
+          final removed = await toolManager.executeTool(
+            name: 'Run',
+            context: context,
+            input: {'command': group, 'subcommand': action, 'options': options},
+          );
+          expect(removed['ok'], false, reason: '$group $action');
+        }
+        for (final group in ['images', 'audios', 'videos']) {
+          for (final input in [
+            <String, dynamic>{},
+            {'path': source.path, 'asset_id': 'id'},
+            {'asset_id': ''},
+            {'id': 'id'},
+          ]) {
+            final invalid = await toolManager.executeTool(
+              name: 'Run',
+              context: context,
+              input: {
+                'command': group,
+                'subcommand': 'inspect',
+                'options': input,
+              },
+            );
+            expect(
+              invalid['error_code'],
+              'invalid_argument',
+              reason: '$group $invalid',
+            );
+          }
+        }
         final denied = await frames(options);
         expect(denied['error_code'], 'permission_denied', reason: '$denied');
-        expect(denied['kind'], 'ffmpeg.frames');
-        for (final action in [
-          'inspect_audio',
-          'visualize_audio',
-          'listen_audio',
+        expect(denied['kind'], 'videos.frames');
+        for (final (group, action) in [
+          ('audios', 'inspect'),
+          ('audios', 'visualize'),
+          ('audios', 'listen'),
+          ('videos', 'inspect'),
+          ('videos', 'visualize'),
+          ('videos', 'watch'),
         ]) {
-          final deniedAudio = await toolManager.executeTool(
+          final deniedMedia = await toolManager.executeTool(
             name: 'Run',
             context: context,
             callId: action,
             input: {
-              'command': 'ffmpeg',
+              'command': group,
               'subcommand': action,
               'options': {'path': source.path, 'start_ms': 0, 'end_ms': 100},
             },
           );
           expect(
-            deniedAudio['error_code'],
+            deniedMedia['error_code'],
             'permission_denied',
-            reason: '$deniedAudio',
+            reason: '$deniedMedia',
           );
-          expect(deniedAudio['kind'], 'ffmpeg.$action');
+          expect(deniedMedia['kind'], '$group.$action');
         }
         final subtitle = File('${root.path}/caption.srt');
         await subtitle.writeAsString(
@@ -639,7 +688,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
               context: context,
               callId: 'missing-$subcommand',
               input: {
-                'command': 'ffmpeg',
+                'command': subcommand == 'frames' ? 'videos' : 'ffmpeg',
                 'subcommand': subcommand,
                 'options': {
                   if (subcommand == 'frames') ...{
@@ -822,7 +871,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       );
     }
 
-    for (final subcommand in ['execute', 'probe', 'frames']) {
+    for (final subcommand in ['execute', 'probe']) {
       test('Run ffmpeg $subcommand rejects removed request_id', () async {
         final manager = ToolOperationManager(
           ownerSessionId: 'owner',
@@ -935,14 +984,19 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           parentToolCallId: 'script',
         );
         for (final (command, type, filename) in [
-          ('listen_audio', 'audio', 'sample.wav'),
-          ('visualize_audio', 'image', 'chart.jpg'),
+          ('editing.listen_audio', 'audio', 'sample.wav'),
+          ('editing.visualize_audio', 'image', 'chart.jpg'),
+          ('audios.listen', 'audio', 'sample.wav'),
+          ('audios.visualize', 'image', 'chart.jpg'),
+          ('videos.watch', 'image', 'frames.jpg'),
+          ('videos.visualize', 'image', 'frames.jpg'),
+          ('images.view', 'image', 'view.jpg'),
         ]) {
           final completed = await operations.start(
             context: context,
             callId: command,
             workId: 'work',
-            kind: 'editing.$command',
+            kind: command,
             targetPath: '/editings/one',
             toolName: 'Run',
             background: false,
@@ -975,7 +1029,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           for (final action in ['read', 'wait']) {
             final replay = await run(action, options);
             expect(replay['error_code'], 'unsupported', reason: '$replay');
-            expect(replay['hint'], contains('inspect_audio'));
+            expect(replay['hint'], contains('inspect'));
             final nested = await run(action, options, caller: script);
             expect(
               nested['error_code'],
@@ -1603,7 +1657,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
                 ),
               ),
         );
-        final first = await runSubjectImage('character', 'generate-avatar', {
+        final first = await runSubjectImage('characters', 'generate-avatar', {
           'character': 'c_1',
           'prompt': 'first prompt',
         });
@@ -1634,7 +1688,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           name: 'Read',
           input: {'path': 'characters/c_1/avatar_asset_id'},
         );
-        final second = await runSubjectImage('character', 'generate-photo', {
+        final second = await runSubjectImage('characters', 'generate-photo', {
           'character': 'c_1',
           'prompt': 'edit prompt',
           'asset_id': avatar['value'],
@@ -1711,20 +1765,20 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       'routes character avatar and character photo through image handlers',
       () async {
         await useSubjectImageHost(approval: false);
-        final avatar = await runSubjectImage('character', 'generate-avatar', {
+        final avatar = await runSubjectImage('characters', 'generate-avatar', {
           'character': 'c_1',
           'prompt': 'stern mage',
         });
-        final photo = await runSubjectImage('character', 'generate-photo', {
+        final photo = await runSubjectImage('characters', 'generate-photo', {
           'character': 'c_1',
           'prompt': 'full body',
         });
 
-        expect(avatar['command'], 'character generate-avatar');
+        expect(avatar['command'], 'characters generate-avatar');
         expect(avatar['local_path'], startsWith('images/'));
         expect(avatar['asset_id'], isA<String>());
         expect(avatar['character_id'], 'c_1');
-        expect(photo['command'], 'character generate-photo');
+        expect(photo['command'], 'characters generate-photo');
         expect(photo['local_path'], startsWith('images/'));
         expect(photo['asset_id'], isA<String>());
         expect(photo['character_id'], 'c_1');
@@ -1758,24 +1812,24 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
 
     test('routes item photo command through item-only subcommand', () async {
       await useSubjectImageHost(approval: false);
-      final photo = await runSubjectImage('item', 'generate-photo', {
+      final photo = await runSubjectImage('items', 'generate-photo', {
         'item': 'item_1',
         'prompt': 'ancient sword',
       });
 
       expect(photo['ok'], isTrue);
       expect(photo['success'], isTrue);
-      expect(photo['command'], 'item generate-photo');
+      expect(photo['command'], 'items generate-photo');
       expect(photo['local_path'], startsWith('images/'));
       expect(photo['item_id'], 'item_1');
       expect(photo['_metadata'], containsPair('item_id', 'item_1'));
       expect(prompts, ['9:16:ancient sword']);
     });
 
-    for (final (command, subcommand, subject) in [
-      ('character', 'generate-avatar', 'c_1'),
-      ('character', 'generate-photo', 'c_1'),
-      ('item', 'generate-photo', 'item_1'),
+    for (final (command, subcommand, key, subject) in [
+      ('characters', 'generate-avatar', 'character', 'c_1'),
+      ('characters', 'generate-photo', 'character', 'c_1'),
+      ('items', 'generate-photo', 'item', 'item_1'),
     ]) {
       test(
         '$command $subcommand references valid work and shared images only',
@@ -1804,7 +1858,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
             novelId: 'work',
             purpose: AssetPurpose.avatar,
           );
-          final options = {command: subject, 'prompt': 'Keep the character'};
+          final options = {key: subject, 'prompt': 'Keep the character'};
           final result = await runSubjectImage(command, subcommand, {
             ...options,
             'asset_id': reference.id,
@@ -1909,7 +1963,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
         appDb,
       ).importFile(source.path, novelId: 'work', purpose: AssetPurpose.avatar);
       final waiting = broker.stream.firstWhere((rows) => rows.isNotEmpty);
-      final pending = runSubjectImage('character', 'generate-photo', {
+      final pending = runSubjectImage('characters', 'generate-photo', {
         'character': 'c_1',
         'prompt': 'Portrait',
         'asset_id': reference.id,
@@ -1930,7 +1984,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       () async {
         final broker = await useSubjectImageHost(approval: true);
         final waiting = broker.stream.firstWhere((rows) => rows.isNotEmpty);
-        final pending = runSubjectImage('character', 'generate-avatar', {
+        final pending = runSubjectImage('characters', 'generate-avatar', {
           'character': 'c_1',
           'prompt': 'stern mage',
         });
@@ -1948,13 +2002,13 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
 
     test('rejects unknown subjects and removed image command', () async {
       await useSubjectImageHost(approval: false);
-      final missing = await runSubjectImage('character', 'generate-avatar', {
+      final missing = await runSubjectImage('characters', 'generate-avatar', {
         'character': 'missing',
         'prompt': 'stern mage',
       });
       expect(missing['error_code'], 'not_found');
       final itemAsCharacter = await runSubjectImage(
-        'character',
+        'characters',
         'generate-photo',
         {'character': 'item_1', 'prompt': 'sword'},
       );
@@ -1967,11 +2021,26 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       expect(prompts, isEmpty);
     });
 
+    test('singular resource commands are no longer registered', () async {
+      for (final (command, action) in [
+        ('character', 'generate-avatar'),
+        ('item', 'generate-photo'),
+        ('map', 'draft'),
+      ]) {
+        final result = await toolManager.executeTool(
+          name: 'Run',
+          input: {'command': command, 'subcommand': action},
+        );
+        expect(result['exit_code'], 127, reason: command);
+        expect(result['error'], 'unknown command: $command');
+      }
+    });
+
     test('rejects unsupported mixed photo command', () async {
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'item',
+          'command': 'items',
           'subcommand': 'photo',
           'options': {'item': 'item_1', 'prompt': 'ancient sword'},
         },
@@ -1980,7 +2049,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
 
       expect(result['ok'], isFalse);
       expect(result['exit_code'], 1);
-      expect(result['output'], contains('item requires generate-photo'));
+      expect(result['output'], contains('items requires generate-photo'));
       expect(result['output'], contains('Item commands:'));
       expect(prompts, isEmpty);
     });
@@ -2252,6 +2321,9 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
               'production',
               'editing',
               'ffmpeg',
+              'images',
+              'audios',
+              'videos',
               'files',
               'operations',
               'settings',
@@ -2275,10 +2347,10 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
             'providers',
             'debug',
             'sessions',
-            'map',
+            'maps',
             'notify',
-            'character',
-            'item',
+            'characters',
+            'items',
             ...baseSkillCommands.keys,
           ]),
         );
@@ -2320,7 +2392,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
         expect(help['output'], isNot(contains('account')));
         expect(help['output'], isNot(contains('tips')));
         expect(help['output'], contains('sessions'));
-        expect(help['output'], contains('map'));
+        expect(help['output'], contains('maps'));
         expect(help['output'], contains('notify'));
       },
     );
@@ -2337,6 +2409,9 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           'editing',
           'production',
           'ffmpeg',
+          'images',
+          'audios',
+          'videos',
           'files',
           'operations',
           'settings',
@@ -2357,7 +2432,14 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           final hidden = await run({'command': 'help'});
           for (final command in commands) {
             if (host != null &&
-                {'files', 'operations', 'settings'}.contains(command)) {
+                {
+                  'files',
+                  'operations',
+                  'settings',
+                  'images',
+                  'audios',
+                  'videos',
+                }.contains(command)) {
               expect(hidden['output'], contains('\n  $command '));
               final directed = await run({
                 'command': 'help',
@@ -2385,23 +2467,33 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           media: false,
           audioOnlyProduction: () => throw StateError('No access expected'),
         );
-        for (final command in ['assets', 'ffmpeg', 'editing']) {
+        final limited = await run({'command': 'help'});
+        expect(limited['output'], contains('Read video metadata only'));
+        expect(limited['output'], isNot(contains('extract frames')));
+        for (final command in ['audios', 'editing']) {
           final help = await run({'command': 'help', 'subcommand': command});
-          expect(help['output'], contains('listen_audio'));
-          for (final action in ['visualize_audio', 'listen_audio']) {
+          expect(help['output'], contains('媒体处理与剪辑'));
+          for (final action in ['visualize', 'listen']) {
             final blocked = await run({
               'command': command,
-              'subcommand': action,
+              'subcommand': command == 'editing' ? '${action}_audio' : action,
             });
             expect(blocked['error_code'], 'unsupported', reason: '$blocked');
-            expect(blocked['hint'], contains('inspect_audio'));
+            expect(
+              blocked['hint'],
+              contains(
+                command == 'editing' ? 'inspect_audio' : 'audios inspect',
+              ),
+            );
           }
-          final hidden = await run({'command': command, 'subcommand': 'list'});
+        }
+        for (final command in ['assets', 'ffmpeg', 'editing', 'videos']) {
+          final hidden = await run({'command': command, 'subcommand': 'watch'});
           expect(hidden['error'], 'unknown command: $command');
         }
         final outside = await run({
-          'command': 'ffmpeg',
-          'subcommand': 'inspect_audio',
+          'command': 'audios',
+          'subcommand': 'inspect',
           'options': {
             'path': '/external/input.wav',
             'start_ms': 0,
@@ -2478,7 +2570,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'map',
+          'command': 'maps',
           'subcommand': 'draft',
           'options': {
             'location': 'world_1',
@@ -2494,7 +2586,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       );
 
       expect(result['ok'], isTrue);
-      expect(result['command'], 'map draft');
+      expect(result['command'], 'maps draft');
       expect(mapDrafts, hasLength(1));
       final draft = mapDrafts.single;
       expect(draft.worldId, 'world_1');
@@ -2512,7 +2604,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       () async {
         final help = await toolManager.executeTool(
           name: 'Run',
-          input: const {'command': 'help', 'subcommand': 'map'},
+          input: const {'command': 'help', 'subcommand': 'maps'},
           callId: 'call_run_help_map',
         );
 
@@ -2525,7 +2617,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           contains('a value supported by the selected image model'),
         );
         expect(help['output'], isNot(contains('1k | 2k | 4k')));
-        for (final command in ['character', 'item']) {
+        for (final command in ['characters', 'items']) {
           final subjectHelp = await toolManager.executeTool(
             name: 'Run',
             input: {'command': 'help', 'subcommand': command},
@@ -2541,7 +2633,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'map',
+          'command': 'maps',
           'subcommand': 'draft',
           'options': {'location': 'world_1', 'prompt': 'Map prompt'},
         },
@@ -2561,7 +2653,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'map',
+          'command': 'maps',
           'subcommand': 'draft',
           'options': {
             'location': 'world_1',
@@ -2584,7 +2676,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'map',
+          'command': 'maps',
           'subcommand': 'draft',
           'options': {
             'location': 'world_1',
@@ -2607,7 +2699,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'map',
+          'command': 'maps',
           'subcommand': 'draft',
           'options': {
             'location': 'world_1',
@@ -2627,7 +2719,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
       final result = await toolManager.executeTool(
         name: 'Run',
         input: {
-          'command': 'map',
+          'command': 'maps',
           'subcommand': 'draft',
           'options': {
             'location': 'world_1',
@@ -2652,7 +2744,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
         final result = await toolManager.executeTool(
           name: 'Run',
           input: {
-            'options': {'command': 'help', 'subcommand': 'character'},
+            'options': {'command': 'help', 'subcommand': 'characters'},
           },
           callId: 'call_run_nested',
         );

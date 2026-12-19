@@ -11,8 +11,8 @@ void main() {
       expect(resolveRunCommandUi({}).phase, RunCommandUiPhase.pending);
     });
 
-    test('character without subcommand awaits subcommand', () {
-      final resolution = resolveRunCommandUi({'command': 'character'});
+    test('characters without subcommand awaits subcommand', () {
+      final resolution = resolveRunCommandUi({'command': 'characters'});
       expect(resolution.phase, RunCommandUiPhase.awaitingSubcommand);
       expect(resolution.imageToolName, isNull);
     });
@@ -28,9 +28,9 @@ void main() {
       );
     });
 
-    test('character generate-avatar resolves to GenerateAvatar', () {
+    test('characters generate-avatar resolves to GenerateAvatar', () {
       final resolution = resolveRunCommandUi({
-        'command': 'character',
+        'command': 'characters',
         'subcommand': 'generate-avatar',
         'options': {'character': 'c_1', 'prompt': 'stern mage'},
       });
@@ -39,9 +39,9 @@ void main() {
       expect(resolution.parsed?.option('character'), 'c_1');
     });
 
-    test('character generate-photo resolves to GeneratePhoto', () {
+    test('characters generate-photo resolves to GeneratePhoto', () {
       final resolution = resolveRunCommandUi({
-        'command': 'character',
+        'command': 'characters',
         'subcommand': 'generate-photo',
         'options': {'character': 'c_1', 'prompt': 'full body'},
       });
@@ -50,9 +50,9 @@ void main() {
       expect(resolution.parsed?.option('character'), 'c_1');
     });
 
-    test('item generate-photo resolves to GeneratePhoto with item id', () {
+    test('items generate-photo resolves to GeneratePhoto with item id', () {
       final resolution = resolveRunCommandUi({
-        'command': 'item',
+        'command': 'items',
         'subcommand': 'generate-photo',
         'options': {'item': 'item_1', 'prompt': 'ancient sword'},
       });
@@ -116,7 +116,7 @@ void main() {
         id: 'b1',
         callId: 'c1',
         toolName: 'Run',
-        arguments: {'command': 'character'},
+        arguments: {'command': 'characters'},
       );
       expect(isRunToolCallReadyForDisplay(block), isFalse);
     });

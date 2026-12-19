@@ -128,10 +128,17 @@ class FfmpegCommand {
     String sessionId,
     String path,
     List<int> timestamps,
-    MediaCancellation cancellation,
-  ) async {
+    MediaCancellation cancellation, {
+    File? assetFile,
+  }) async {
     final positions = contactSheetPositions(timestamps, 'timestamps_ms');
-    final execution = _frames(sessionId, path, positions, cancellation);
+    final execution = _frames(
+      sessionId,
+      path,
+      positions,
+      cancellation,
+      assetFile,
+    );
     return execution.timeout(
       const Duration(minutes: 5),
       onTimeout: () async {
@@ -151,11 +158,12 @@ class FfmpegCommand {
     String path,
     List<int> positions,
     MediaCancellation cancellation,
+    File? assetFile,
   ) async {
     if (cancellation.cancelled) {
       throw const MediaException(MediaFailure.cancelled);
     }
-    final source = await CommandPaths(files).resolve(path);
+    final source = assetFile ?? await CommandPaths(files).resolve(path);
     final temporary = await Directory.systemTemp.createTemp(
       'reveric_ffmpeg_frames_',
     );

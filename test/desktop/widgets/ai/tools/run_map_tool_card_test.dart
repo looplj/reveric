@@ -35,7 +35,7 @@ void main() {
       callId: 'call_1',
       toolName: 'Run',
       arguments: {
-        'command': 'map',
+        'command': 'maps',
         'subcommand': 'draft',
         'options': {
           'prompt': '绘制一张水彩绘本地图',
@@ -47,7 +47,7 @@ void main() {
       status: AiToolCallStatus.success,
       result: {
         'ok': true,
-        'command': 'map draft',
+        'command': 'maps draft',
         'output': 'Map design draft is ready for review in Cartographer.',
       },
     );
@@ -95,7 +95,7 @@ void main() {
           id: 'block',
           callId: 'call',
           toolName: 'Run',
-          arguments: const {'command': 'map', 'subcommand': 'draft'},
+          arguments: const {'command': 'maps', 'subcommand': 'draft'},
           status: AiToolCallStatus.success,
           result: result,
         );

@@ -9,7 +9,7 @@ import '../database/novel_content_database.dart' show mapTypeRegion;
 import 'work_ref.dart';
 
 const mapAgentHandoffPrompt = '''
-请为引用的地点设计一张地图。先使用 Read 读取引用资源，再根据本次任务与可用技能的描述，匹配并通过 AgentSkill 加载适用的地图设计类技能，完成地点建模、校验后，按 Run help map 的说明提交制图草案。
+请为引用的地点设计一张地图。先使用 Read 读取引用资源，再根据本次任务与可用技能的描述，匹配并通过 AgentSkill 加载适用的地图设计类技能，完成地点建模、校验后，按 Run help maps 的说明提交制图草案。
 ''';
 
 /// [subMapScale] 非空表示目标是子地点的地图（如「城镇平面图」），

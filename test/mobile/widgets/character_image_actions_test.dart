@@ -214,9 +214,9 @@ void main() {
       expect(handoff.content, contains('Avatar portrait:'));
       expect(
         handoff.content,
-        contains('command=character，subcommand=generate-avatar'),
+        contains('command=characters，subcommand=generate-avatar'),
       );
-      expect(handoff.content, contains('command=help，subcommand=character'));
+      expect(handoff.content, contains('command=help，subcommand=characters'));
       expect(handoff.content, contains('新名字'));
       expect(handoff.content, contains('水墨\n\n黑发，白衣'));
       expect(handoff.references.single.itemId, characterId);
@@ -255,7 +255,7 @@ void main() {
       expect(page.handoff!.content, contains('Character photo:'));
       expect(
         page.handoff!.content,
-        contains('command=character，subcommand=generate-photo'),
+        contains('command=characters，subcommand=generate-photo'),
       );
       expect(
         page.handoff!.content,

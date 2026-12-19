@@ -150,11 +150,11 @@ const List<BundledOfficialSkillSpec> bundledOfficialSkillSpecs = [
       'assets/official_skills/map-design/references/cartography.md',
       'assets/official_skills/map-design/references/prompt-examples.md',
     ],
-    version: 1,
+    version: 2,
     contentHash:
-        '90d5b21aa57ac234f07f0cdb9a63bdf23cf083e52565a2effa932bcbc9c68111',
+        '8610c219e1853c6c5e79ec5c5c5bdc094ce4d27d30921de3c7c78a4a05067bad',
     sortOrder: 5,
-    updatedAt: '2026-10-22T17:37:42+08:00',
+    updatedAt: '2026-12-19T22:58:35+08:00',
   ),
   BundledOfficialSkillSpec(
     name: '剧本制片',

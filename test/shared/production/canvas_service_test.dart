@@ -2345,6 +2345,7 @@ void main() {
         workingOverlayService: overlay,
         contentKind: 'screenplay',
         sessionId: 'test',
+        supportsImageInput: true,
         workId: 'work',
         operationHost: ToolOperationHost(
           operations,
@@ -2370,7 +2371,7 @@ void main() {
         final node = await db.canvasDao.getNodeById(created['id'] as String);
         expect((await service.shots.getShot(node!.clipId!))!.kind, kind);
       }
-      await asset('tool-image');
+      await asset('tool-image', owner: 'work');
       final media = await tools.executeTool(
         name: 'Create',
         input: {
@@ -2502,7 +2503,7 @@ void main() {
         assetHelp.toString(),
         contains('assets certify: id and provider_id required'),
       );
-      expect(assetHelp['output'], contains('assets view-image: id required'));
+      expect(assetHelp['output'], isNot(contains('view-image')));
       expect(
         assetHelp['output'],
         contains('assets resolve-path: asset_id required'),
@@ -2523,22 +2524,33 @@ void main() {
         expect(metadata['ok'], true);
         expect(metadata['specifications'], contains('mime_type'));
         expect(
-          (await run('assets', 'view-image', {
-            'id': 'tool-$type',
+          (await run('images', 'view', {
+            'asset_id': 'tool-$type',
           }))['error_code'],
           'invalid_argument',
         );
       }
-      final view = await run('assets', 'view-image', {'id': 'tool-image'});
+      final info = await run('images', 'inspect', {'asset_id': 'tool-image'});
+      expect(info, containsPair('width', 2), reason: '$info');
+      expect(info['height'], 2);
+      expect(info, isNot(contains('content')));
+      expect(
+        (await run('images', 'inspect', {
+          'asset_id': 'other-work',
+        }))['error_code'],
+        'not_found',
+      );
+      final view = await run('images', 'view', {'asset_id': 'tool-image'});
       expect(view['ok'], isTrue, reason: '$view');
       expect(view['id'], 'tool-image');
-      expect(view['file_path'], 'tool-image.png');
+      expect(view['source_file_path'], 'tool-image.png');
+      expect(view['file_path'], startsWith('sessions/test/'));
       expect(
         (view['content'] as List).map((item) => (item as Map)['type']),
         contains('image'),
       );
       expect(
-        (await run('assets', 'view-image', {'id': 'missing'}))['error_code'],
+        (await run('images', 'view', {'asset_id': 'missing'}))['error_code'],
         'not_found',
       );
       expect(

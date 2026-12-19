@@ -112,10 +112,7 @@ void main() {
             id: 'listen',
             callId: 'listen',
             toolName: 'Run',
-            arguments: const {
-              'command': 'assets',
-              'subcommand': 'listen_audio',
-            },
+            arguments: const {'command': 'audios', 'subcommand': 'listen'},
             status: AiToolCallStatus.success,
             result: {'ok': true, 'result': result},
           ),

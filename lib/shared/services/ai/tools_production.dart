@@ -640,19 +640,10 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
   }
 }
 
-const _assetAudioHelp =
-    'assets inspect_audio: id, start_ms, end_ms required. Measure up to 10 seconds of audio or video, optional window_ms (10-1000). '
-    'assets visualize_audio: id, start_ms, end_ms required. Generate a waveform, spectrogram and level chart for up to 600 seconds. '
-    'assets listen_audio: id, start_ms, end_ms required. Listen to up to 60 seconds. '
-    'Call visualize_audio and listen_audio outside Codemode.';
-
 const _assetsHelp =
     'assets list: optional type and search (name substring). '
-    '$_assetAudioHelp '
     'assets read: id required. Returns id, name, type, file_path, specifications and certifications. '
     'assets resolve-path: asset_id required. Returns absolute_path for an existing local asset file. '
-    'assets view-image: id required. Returns the same fields plus viewable image content; '
-    'only image assets are accepted. '
     'assets share: id required. Makes an asset in a work\'s asset library '
     'available to all works, keeping its id and references. '
     'assets certify: id and provider_id required; image assets only. '
@@ -682,7 +673,7 @@ extension _AssetCommands on _AiToolManagerBase {
     final novelQuery =
         contentKind == contentKindNovel &&
         operationHost?.externalAssetAccess == true &&
-        const {'list', 'read', 'view-image'}.contains(action);
+        const {'list', 'read'}.contains(action);
     if (!novelQuery &&
         contentKind != contentKindScreenplay &&
         contentKind != contentKindCanvas) {
@@ -695,8 +686,6 @@ extension _AssetCommands on _AiToolManagerBase {
       'list',
       'read',
       'resolve-path',
-      'view-image',
-      ..._audioAccess.keys,
       'certify',
       'share',
       'transcribe',
@@ -709,8 +698,6 @@ extension _AssetCommands on _AiToolManagerBase {
     _productionCommandKeys(options, switch (action) {
       'list' => {'type', 'search', 'work_id'},
       'resolve-path' => {'asset_id'},
-      'inspect_audio' => {'id', 'start_ms', 'end_ms', 'window_ms'},
-      'visualize_audio' || 'listen_audio' => {'id', 'start_ms', 'end_ms'},
       'certify' => {'id', 'provider_id'},
       'transcribe' => {'id', 'provider_id', 'model_id'},
       _ => {'id'},
@@ -728,10 +715,7 @@ extension _AssetCommands on _AiToolManagerBase {
         throw FormatException('$key must be a string.');
       }
     }
-    final audio = _audioAccess.containsKey(action);
-    final build = audio
-        ? operationHost?.audioProduction
-        : operationHost?.production;
+    final build = operationHost?.production;
     if (build == null) {
       throw const ToolOperationException(
         'unavailable',
@@ -757,106 +741,9 @@ extension _AssetCommands on _AiToolManagerBase {
     if (action == 'share') {
       return _shareAsset(host, id!);
     }
-    if (action == 'resolve-path' || audio) {
-      final asset = await host.database.assetDao.getAsset(id!);
-      if (asset == null ||
-          (asset.novelId != null && asset.novelId != host.canvas.novelId)) {
-        throw const ToolOperationException(
-          'not_found',
-          'Asset not found in this work.',
-        );
-      }
-      if (asset.path == null) {
-        throw const ToolOperationException(
-          'not_found',
-          'The asset has no local file.',
-        );
-      }
-      if (audio && asset.type != 'audio' && asset.type != 'video') {
-        throw const FormatException('Select an audio or video asset.');
-      }
-      final library = host.canvas.library;
-      final File file;
-      try {
-        file = File(library.resolve(asset)).absolute;
-      } on MediaException {
-        throw const ToolOperationException(
-          'failed_precondition',
-          'The asset has an invalid stored file path.',
-        );
-      }
-      final shared = RevericPaths.fileWorkspaceDirectory(null);
-      final workspace = RevericPaths.fileWorkspaceDirectory(asset.novelId);
-      if (!p.isWithin(
-            p.join(library.root.absolute.path, workspace),
-            file.path,
-          ) &&
-          !p.isWithin(p.join(library.root.absolute.path, shared), file.path)) {
-        throw const ToolPermissionException(
-          'permission_denied',
-          'The asset file is outside its registered work directory.',
-        );
-      }
-      await RevericPaths.requireNoLinks(library.root, file.path);
-      if (!await file.exists()) {
-        throw const ToolOperationException(
-          'not_found',
-          'The asset file does not exist.',
-        );
-      }
-      if (audio) {
-        final session = _currentToolExecutionContext?.sessionId ?? sessionId;
-        if (session == null) {
-          throw const ToolOperationException(
-            'unavailable',
-            'Audio inspection requires an active chat session.',
-          );
-        }
-        final files = SessionFiles(
-          root: library.root.path,
-          novelId: host.canvas.novelId,
-        );
-        final command = FfmpegCommand(files, FfmpegRunner());
-        final cancellation = MediaCancellation();
-        final unlink = _currentToolExecutionContext?.cancellationToken
-            ?.onCancel(() => unawaited(cancellation.cancel()));
-        try {
-          final result = action == 'inspect_audio'
-              ? await command.inspectAudio(
-                  asset.path!,
-                  options,
-                  cancellation,
-                  assetFile: file,
-                )
-              : await command.audioContent(
-                  session,
-                  asset.path!,
-                  options,
-                  cancellation,
-                  listen: action == 'listen_audio',
-                  assetFile: file,
-                );
-          return commandFileResult({...result, 'id': id}, files);
-        } on MediaException catch (error) {
-          return {
-            'ok': false,
-            'error_code': error.reason.name,
-            'error': error.message ?? 'Cannot read audio from this asset.',
-            if (error.nativeLog != null) ...{
-              'exit_code': error.nativeExitCode,
-              'log': error.nativeLog,
-            },
-          };
-        } on UnsupportedError {
-          throw const ToolOperationException(
-            'unsupported',
-            'Audio inspection is unavailable on this device.',
-          );
-        } finally {
-          unlink?.call();
-        }
-      }
-      return {'ok': true, 'asset_id': id, 'absolute_path': file.path};
+    if (action == 'resolve-path') {
+      final source = await _resolveMediaAsset(host, id!);
+      return {'ok': true, 'asset_id': id, 'absolute_path': source.file.path};
     }
     if (action == 'transcribe' || action == 'separate-audio') {
       final manager = operationHost?.operations;
@@ -933,27 +820,67 @@ extension _AssetCommands on _AiToolManagerBase {
         'Asset not found in this work.',
       );
     }
-    final entry = entries.single;
     if (action == 'read') {
-      return {'ok': true, ...entry};
+      return {'ok': true, ...entries.single};
     }
-    if (action == 'certify') {
-      return _certifyAsset(
-        host,
-        assets.singleWhere((asset) => asset.id == id),
-        _productionCommandText(options, 'provider_id'),
+    return _certifyAsset(
+      host,
+      assets.singleWhere((asset) => asset.id == id),
+      _productionCommandText(options, 'provider_id'),
+    );
+  }
+
+  Future<({AssetRow asset, File file})> _resolveMediaAsset(
+    ProductionToolHost host,
+    String id, {
+    String? kind,
+  }) async {
+    final asset = await host.database.assetDao.getAsset(id);
+    if (asset == null ||
+        (asset.novelId != null && asset.novelId != host.canvas.novelId)) {
+      throw const ToolOperationException(
+        'not_found',
+        'Asset not found in this work.',
       );
     }
-    if (entry['type'] != 'image') {
-      throw const FormatException(
-        'assets view-image requires an image asset. Use assets read for metadata.',
+    if (asset.path == null) {
+      throw const ToolOperationException(
+        'not_found',
+        'The asset has no local file.',
       );
     }
-    final stored = assets.singleWhere((asset) => asset.id == id).path;
-    return {
-      ...commandFileResult(await _viewAssetFile(stored), files),
-      ...entry,
-    };
+    if (kind != null &&
+        asset.type != kind &&
+        !(kind == 'audio' && asset.type == 'video')) {
+      throw FormatException('This command requires a $kind asset.');
+    }
+    final library = host.canvas.library;
+    final File file;
+    try {
+      file = File(library.resolve(asset)).absolute;
+    } on MediaException {
+      throw const ToolOperationException(
+        'failed_precondition',
+        'The asset has an invalid stored file path.',
+      );
+    }
+    final shared = RevericPaths.fileWorkspaceDirectory(null);
+    final workspace = RevericPaths.fileWorkspaceDirectory(asset.novelId);
+    if (!p.isWithin(p.join(library.root.absolute.path, workspace), file.path) &&
+        !p.isWithin(p.join(library.root.absolute.path, shared), file.path)) {
+      throw const ToolPermissionException(
+        'permission_denied',
+        'The asset file is outside its registered work directory.',
+      );
+    }
+    await RevericPaths.requireNoLinks(library.root, file.path);
+    if (!await file.exists()) {
+      throw const ToolOperationException(
+        'not_found',
+        'The asset file does not exist.',
+      );
+    }
+    return (asset: asset, file: file);
   }
 
   Future<Map<String, dynamic>> _shareAsset(
@@ -1035,53 +962,5 @@ extension _AssetCommands on _AiToolManagerBase {
       'provider_id': providerId,
       'status': ProviderAssetStatus.processing.name,
     };
-  }
-
-  /// Asset content is the work's own data: read it directly without the files.read gate.
-  Future<Map<String, dynamic>> _viewAssetFile(String? path) async {
-    final session = _currentToolExecutionContext?.sessionId ?? sessionId;
-    if (session == null) {
-      throw const ToolOperationException(
-        'unavailable',
-        'Viewing assets requires an active chat session.',
-      );
-    }
-    if (path == null || path.isEmpty) {
-      throw const ToolOperationException(
-        'not_found',
-        'This asset has no file.',
-      );
-    }
-    final cancellation = MediaCancellation();
-    final unlink = _currentToolExecutionContext?.cancellationToken?.onCancel(
-      () => unawaited(cancellation.cancel()),
-    );
-    try {
-      return await FileReader(SessionFiles(novelId: workId), FfmpegRunner())
-          .read(session, {'path': path, 'mode': 'image'}, cancellation)
-          .timeout(
-            const Duration(seconds: 30),
-            onTimeout: () async {
-              await cancellation.cancel();
-              throw const ToolOperationException(
-                'timeout',
-                'Viewing the asset exceeded 30 seconds.',
-              );
-            },
-          );
-    } on UnsupportedError {
-      throw const ToolOperationException(
-        'unsupported',
-        'Media inspection is unavailable on this device.',
-      );
-    } on FileSystemException catch (error, stack) {
-      _log.error('Asset view failed', error: error, stackTrace: stack);
-      throw const ToolOperationException(
-        'unavailable',
-        'The asset file could not be read.',
-      );
-    } finally {
-      unlink?.call();
-    }
   }
 }

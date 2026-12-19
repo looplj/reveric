@@ -26,23 +26,11 @@ import 'package:reveric/shared/localization/app_localization.dart';
 const _commands = <String, List<String>>{
   'settings': ['open'],
   'debug': ['log'],
-  'files': [
-    'list',
-    'read-text',
-    'grep',
-    'view-image',
-    'read-video-metadata',
-    'read-audio-metadata',
-    'remove',
-  ],
-  'assets': [
-    'list',
-    'read',
-    'view-image',
-    'inspect_audio',
-    'visualize_audio',
-    'listen_audio',
-  ],
+  'files': ['list', 'read-text', 'grep', 'remove'],
+  'assets': ['list', 'read'],
+  'images': ['inspect', 'view'],
+  'audios': ['metadata', 'inspect', 'visualize', 'listen'],
+  'videos': ['metadata', 'inspect', 'visualize', 'watch', 'frames'],
   'stagings': [
     'schema',
     'presets',
@@ -68,7 +56,7 @@ const _commands = <String, List<String>>{
     'visualize_audio',
     'listen_audio',
   ],
-  'ffmpeg': ['inspect_audio', 'visualize_audio', 'listen_audio'],
+  'ffmpeg': ['capabilities', 'probe', 'execute'],
   'agent-skills': [
     'list',
     'read',
@@ -90,10 +78,10 @@ const _commands = <String, List<String>>{
   'subagents': ['list', 'read', 'create', 'update', 'delete'],
   'sessions': ['list', 'read', 'search', 'get'],
   'novel': ['add-to-library'],
-  'map': ['draft'],
+  'maps': ['draft'],
   'notify': ['progress', 'question', 'complete', 'error'],
-  'character': ['generate-avatar', 'generate-photo'],
-  'item': ['generate-photo'],
+  'characters': ['generate-avatar', 'generate-photo'],
+  'items': ['generate-photo'],
 };
 
 AiToolCallBlock _run(
@@ -182,10 +170,10 @@ void main() {
           ('settings', 'open', '打开', 'Open'),
           ('files', 'read-text', '读取文本', 'Read text'),
           ('files', 'grep', '搜索文本', 'Search text'),
-          ('files', 'view-image', '查看图片', 'View image'),
-          ('files', 'read-video-metadata', '读取视频元数据', 'Read video metadata'),
-          ('files', 'read-audio-metadata', '读取音频元数据', 'Read audio metadata'),
-          ('assets', 'view-image', '查看图片', 'View image'),
+          ('images', 'view', '查看图片', 'View image'),
+          ('videos', 'metadata', '读取视频元数据', 'Read video metadata'),
+          ('audios', 'metadata', '读取音频元数据', 'Read audio metadata'),
+          ('videos', 'watch', '查看连续帧', 'View consecutive frames'),
         ]) {
           final expected = locale.languageCode == 'zh' ? action.$3 : action.$4;
           expect(
@@ -209,6 +197,19 @@ void main() {
             result: {'command': '${action.$1} ${action.$2}'},
           );
           expect(localizedToolCallTitle(context, restored), expected);
+        }
+
+        for (final command in ['images', 'audios', 'videos']) {
+          final file = _run(command, 'inspect', options: {'path': '媒体/样例'});
+          expect(toolRowTarget(context, file, null), '媒体/样例');
+          final asset = _run(
+            command,
+            'inspect',
+            options: {'asset_id': 'media-1'},
+          );
+          expect(toolRowTarget(context, asset, null), 'media-1');
+          final named = asset.copyWith(result: {'name': '片尾'});
+          expect(toolRowTarget(context, named, null), '片尾');
         }
 
         for (final (section, zh, en) in [

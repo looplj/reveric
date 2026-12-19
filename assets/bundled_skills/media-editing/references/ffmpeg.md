@@ -2,7 +2,7 @@
 
 FFmpeg 负责素材加工与检查；组织镜头、音轨和字幕来剪辑成片使用 editing。拼接、混音、叠加可以用于制作中间素材，产物需要显式加入或替换到工程中。
 
-先确定输入文件与所需变换。熟悉的抽帧、缩放、裁剪、转码等常规操作按本附件的参数与文件边界直接执行；查看画面优先使用 frames，读取规格使用 probe。首次使用不需要预读 capabilities。
+先确定输入文件与所需变换。熟悉的抽帧、缩放、裁剪、转码等常规操作按本附件的参数与文件边界直接执行；检查画面和原声见[媒体检查](media.md)。首次使用不需要预读 capabilities。
 
 仅在不确定组件参数、需要确认本机支持情况，或实际错误指向编码器／滤镜缺失及参数不支持时查询 capabilities。参数疑问用 component 查询目标组件帮助；需要核对引擎能力或应用允许范围时，在 Codemode 内读取能力清单并筛选，只输出目标组件是否存在、是否允许及相关限制，保留查询失败的错误信息。
 
@@ -16,29 +16,13 @@ usable_filters 是当前引擎已提供且入口允许的滤镜；其他能力�
 |---|---|---|
 | `capabilities` | 无 | 按需传 component 查询组件帮助，如 encoder=libx264、filter=loudnorm、demuxer=image2；空 options 返回完整能力清单，筛选后再输出所需信息 |
 | `probe` | `args` | 只检查一个输入文件 |
-| `inspect_audio` | `path`、`start_ms`、`end_ms` | 检查第一条音频流的左闭右开区间（最多 10 秒）；`window_ms` 默认 100，范围 10–1000。一次返回分窗峰值与 RMS（dBFS，数字零电平返回 null）、峰值不高于 −60 dBFS 的连续窗口。 |
-| `visualize_audio` | `path`、`start_ms`、`end_ms` | 查看第一条音频流的波形、声谱图和 RMS 电平曲线，左闭右开，最多 600 秒。 |
-| `listen_audio` | `path`、`start_ms`、`end_ms` | 听取第一条音频流的实际声音，左闭右开，最多 60 秒。 |
-| `frames` | `path`、`timestamps_ms` | 返回带时间标注的画面拼图 |
 | `execute` | `args` | 加工显式输入并生成新输出文件 |
-
-从文件读取声音用 `Run ffmpeg`，从当前作品或共享素材读取用 `Run assets`，后者将 `path` 换成素材 `id`，其余音频参数相同。先用 `visualize_audio` 看长段结构和节奏，精确测量短区间用 `inspect_audio`。判断台词、音色、情绪、音乐或环境声时直接用 `listen_audio`，核对音画同步时结合相同区间的 `frames`。图和原声要在 Codemode 外单独调用，分别需要模型支持图片和音频。只有实际收到原声才可以声称听过，只拿到图或数值时说明判断依据。
 
 检查文件规格：
 
 ```json
 {"command":"ffmpeg","subcommand":"probe","options":{"args":["-show_format","-show_streams","-of","json","{file_path}"]}}
 ```
-
-检查多个时间位置的画面，优先使用 frames：
-
-```json
-{"command":"ffmpeg","subcommand":"frames","options":{"path":"{file_path}","timestamps_ms":[0,1000,3000]}}
-```
-
-`path` 是待提帧的输入视频路径，输出位置由系统管理。timestamps_ms 是从视频开始计算的毫秒位置，必须包含 1..16 个非负整数，且严格小于视频时长；顺序与重复位置原样保留。提取指定位置处或之后的首个可解码画面，不用平均帧率换算帧号。位置处没有画面时返回错误，不静默改取末帧。只接受本地视频；无视频轨或无法确定正时长时拒绝。
-
-成功结果包含 file_path、width、height、cells 和可直接查看的图片 content；cells 按请求顺序记录 label 与 timestamp_ms（请求位置）。单取一个时间点时保留源画面细节，最长边超过 2048 像素才缩小。16 帧按 4×4 排列，拼图最长边不超过 2048 像素，保存为会话 JPEG，无需自定输出名称，也不修改原视频。拼图随会话文件管理，不使用 editing cleanup 删除。
 
 从视频第 1 秒提取一帧并保存为独立 PNG 文件：
 
@@ -118,7 +102,7 @@ concat 列表通过 -f concat -i list.txt 输入。绝对路径或不符合 FFmp
 
 ## 批量图片序列
 
-批量生成独立图片使用 execute 的序列输出；少量画面检查及带标签拼图仍优先使用 frames。
+批量生成独立图片使用 execute 的序列输出；检查指定位置的画面用 `videos frames`。
 
 每秒抽取一张 JPEG，最多 12 张，从 1 开始编号：
 
@@ -140,7 +124,7 @@ concat 列表通过 -f concat -i list.txt 输入。绝对路径或不符合 FFmp
 
 execute 的命令执行结果包含 exit_code、log、log_truncated 与 status；ok 表示执行成功。status 区分 completed、failed、cancelled、timed_out、start_failed、execution_failed 和 resource_limit。没有取得原生退出码时 exit_code 为 null。应用侧启动、结果读取或资源限制错误另有 error_code 和 error；FFmpeg 自身的失败原因读取 log。
 
-输出路径由 args 指定。读取文本用 files read-text，查看图片用 files view-image，检查音视频规格用 files read-video-metadata / read-audio-metadata 或 probe，观察视频画面用 frames。
+输出路径由 args 指定。读取文本用 files read-text，查看图片用 images view，检查音视频规格用 audios metadata / videos metadata 或 ffmpeg probe，查看视频概览用 videos visualize。
 
 失败、取消、超时或资源限额中断时，已经写出的文件保留在原位置。依据状态和日志决定下一步，不把留下的文件当作成功结果；重试仍需遵守不得覆盖已有文件的约束。
 

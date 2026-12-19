@@ -785,6 +785,7 @@ void main() {
         media.references.map((ref) => ref.path),
         unorderedEquals([
           'references/files.md',
+          'references/media.md',
           'references/ffmpeg.md',
           'references/editing.md',
           'references/operations.md',
@@ -915,6 +916,38 @@ void main() {
     },
   );
 
+  test(
+    'media skill routes inspection, overview and exact samples to resource commands',
+    () async {
+      final skill = (await loader.findByCallName(bundle, '媒体处理与剪辑'))!;
+      final content = skill.references
+          .singleWhere((ref) => ref.path == 'references/media.md')
+          .content;
+      for (final group in ['images', 'audios', 'videos']) {
+        expect(bundledControlRunCommandToCallName[group], skill.callName);
+        expect(content, contains('$group inspect'));
+      }
+      final examples = RegExp(r'```json\n([\s\S]*?)\n```').allMatches(content);
+      final actions = <String>{};
+      for (final example in examples) {
+        final input = jsonDecode(example.group(1)!) as Map<String, dynamic>;
+        expect(input['command'], 'videos');
+        final options = input['options'] as Map<String, dynamic>;
+        expect(options.containsKey('asset_id'), !options.containsKey('path'));
+        actions.add(input['subcommand'] as String);
+        if (input['subcommand'] == 'frames') {
+          expect(
+            contactSheetPositions(options['timestamps_ms'], 'timestamps_ms'),
+            isNotEmpty,
+          );
+        } else {
+          expect(options['start_ms'], lessThan(options['end_ms'] as int));
+        }
+      }
+      expect(actions, containsAll(['visualize', 'watch', 'frames']));
+    },
+  );
+
   test('FFmpeg skill examples obey the executable argument contract', () async {
     final skill = (await loader.findByCallName(bundle, '媒体处理与剪辑'))!;
     final reference = skill.references.singleWhere(
@@ -927,14 +960,7 @@ void main() {
     for (final example in examples) {
       final input = jsonDecode(example.group(1)!) as Map<String, dynamic>;
       final options = input['options'] as Map<String, dynamic>;
-      if (input['subcommand'] == 'frames') {
-        FfmpegArguments.localPath(options['path'] as String);
-        expect(
-          contactSheetPositions(options['timestamps_ms'], 'timestamps_ms'),
-          isNotEmpty,
-        );
-        continue;
-      }
+      expect(input['command'], 'ffmpeg');
       final parsed = FfmpegArguments.parse(
         options['args'],
         probe: input['subcommand'] == 'probe',
@@ -1076,7 +1102,7 @@ void main() {
       });
     }
 
-    for (final command in ['image', 'character', 'item']) {
+    for (final command in ['characters', 'items', 'maps']) {
       test('$command command does not map to a skill', () async {
         expect(await loader.findByRunCommand(bundle, command), isNull);
       });
@@ -1091,7 +1117,7 @@ void main() {
   group('创作向导 has no Run command', () {
     test('setup skill runCommand is null', () async {
       // 关键不对称:setup/SKILL.md 没有 Run 命令,因为它由 AI 在写作流程中主动判断触发,
-      // 不像 agent-rules/agent-skills/image 由用户显式 Run 调用。
+      // 不像 agent-rules/agent-skills/images 由用户显式 Run 调用。
       // 若此处变成非 null,意味着有人误给 setup 加了 Run 命令,会破坏触发语义。
       final skill = await loader.findByCallName(bundle, '创作向导');
       expect(skill, isNotNull);

@@ -423,7 +423,9 @@ void main() {
         'generate-image',
         'generate-video',
         'generate-audio',
-        'view-image',
+        'images:',
+        'audios:',
+        'videos:',
       ]) {
         expect(help['output'], contains(action));
       }
@@ -431,7 +433,37 @@ void main() {
         'command': 'help',
         'subcommand': 'files',
       });
-      expect(fileHelp['output'], contains('view-image'));
+      expect(fileHelp['output'], isNot(contains('view-image')));
+      for (final (command, action) in [
+        ('images', 'view'),
+        ('audios', 'listen'),
+        ('videos', 'watch'),
+      ]) {
+        final details = await client.call('Run', {
+          'command': 'help',
+          'subcommand': command,
+        });
+        expect(details['output'], contains(action));
+        final missing = await client.call('Run', {
+          'command': command,
+          'subcommand': action,
+        }, isError: true);
+        expect(missing['error_code'], 'work_id_required');
+      }
+      for (final (command, action) in [
+        ('assets', 'view-image'),
+        ('files', 'view-image'),
+        ('assets', 'inspect_audio'),
+        ('ffmpeg', 'listen_audio'),
+        ('ffmpeg', 'frames'),
+      ]) {
+        final denied = await client.call('Run', {
+          'command': command,
+          'subcommand': action,
+          'work_id': 'work-a',
+        }, isError: true);
+        expect(denied['error_code'], 'permission_denied');
+      }
       expect(fileHelp['output'], isNot(contains('remove')));
       for (final command in ['notify', 'mcp', 'debug']) {
         expect(help['output'], isNot(contains('  $command:')));
@@ -493,7 +525,7 @@ void main() {
   );
 
   test(
-    'Run files reads work and external files without allowing removal',
+    'Run images and files read work and external files without allowing removal',
     () async {
       final client = _Connection(http, await start());
       await client.initialize();
@@ -515,7 +547,12 @@ void main() {
       };
       final result = await client.rpc('tools/call', {
         'name': 'Run',
-        'arguments': args('view-image', '海报.png'),
+        'arguments': {
+          'command': 'images',
+          'subcommand': 'view',
+          'work_id': id,
+          'options': {'path': '海报.png'},
+        },
       });
       final blocks = result['content'] as List;
       expect(blocks, hasLength(2), reason: '$result');
@@ -612,7 +649,7 @@ void main() {
     final result = await client
         .call('Run', {
           'work_id': workId,
-          'command': 'character',
+          'command': 'characters',
           'subcommand': 'generate-avatar',
           'options': {'character': 'hero', 'prompt': 'ink portrait'},
         })
@@ -859,14 +896,19 @@ void main() {
         }, isError: true);
         expect(denied['error_code'], 'not_found');
       }
+      final viewImage = {
+        'command': 'images',
+        'subcommand': 'view',
+        'options': {'asset_id': assetId},
+      };
+      final wrongWork = await client.call('Run', {
+        ...viewImage,
+        'work_id': otherCanvas['id'],
+      }, isError: true);
+      expect(wrongWork['error_code'], 'not_found');
       final viewed = await client.rpc('tools/call', {
         'name': 'Run',
-        'arguments': {
-          'command': 'assets',
-          'subcommand': 'view-image',
-          'work_id': id,
-          'options': {'id': assetId},
-        },
+        'arguments': {...viewImage, 'work_id': id},
       });
       expect(viewed['content'], contains(containsPair('type', 'image')));
     },

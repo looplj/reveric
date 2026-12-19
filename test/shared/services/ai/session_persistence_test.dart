@@ -681,7 +681,7 @@ void main() {
         final files = SessionFiles(novelId: 'novel_1');
         await service.createActiveSession(id: 'source', title: 'Source');
         final blocks = <AiMessageBlock>[];
-        for (final command in ['listen_audio', 'visualize_audio']) {
+        for (final command in ['listen', 'visualize']) {
           final payload = commandFileResult(
             await deliverAudioContent(
               files,
@@ -690,7 +690,7 @@ void main() {
               0,
               100,
               MediaCancellation(),
-              listen: command == 'listen_audio',
+              listen: command == 'listen',
             ),
             files,
           );
@@ -701,23 +701,20 @@ void main() {
             sourceTurnId: 'turn',
             callId: command,
             workId: 'novel_1',
-            kind: 'ffmpeg.$command',
-            targetPath: 'ffmpeg/$command',
+            kind: 'audios.$command',
+            targetPath: 'audios/$command',
             background: false,
             createdAt: DateTime.now(),
             result: payload,
             status: ToolOperationStatus.completed,
           );
-          final operation = command == 'listen_audio';
+          final operation = command == 'listen';
           blocks.add(
             AiToolCallBlock(
               id: 'tool_$command',
               callId: command,
               toolName: 'Run',
-              arguments: {
-                'command': operation ? 'ffmpeg' : 'assets',
-                'subcommand': command,
-              },
+              arguments: {'command': 'audios', 'subcommand': command},
               status: AiToolCallStatus.success,
               result: operation ? record.response() : payload,
               metadata: operation

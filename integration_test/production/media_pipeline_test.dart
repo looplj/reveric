@@ -4,6 +4,7 @@
 //   lib/shared/services/production/playback_service.dart
 //   lib/shared/services/production/runtime.dart
 //   test/fixtures/video_media.dart
+//   lib/shared/services/ai/media/video.dart
 
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:drift/native.dart';
@@ -19,6 +20,8 @@ import 'package:fvp/src/lib.dart' show Libmdk;
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/services/ai/files/session_files.dart';
+import 'package:reveric/shared/services/ai/media/video.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/playback_service.dart';
@@ -117,6 +120,29 @@ void main() {
           expect(encoded.info.pixelFormat, 'yuv420p');
           expect(encoded.info.duration.inMilliseconds, closeTo(1000, 100));
           expect(encoded.info.frameRate, 24);
+          final files = SessionFiles(
+            root: directory.path,
+            novelId: 'native-media',
+          );
+          for (final action in ['visualize', 'watch']) {
+            final result = await readVideoInterval(
+              runner,
+              files,
+              'check',
+              encoded.file,
+              action,
+              {'start_ms': 0, 'end_ms': 500},
+              MediaCancellation(),
+            );
+            expect(
+              result['cells'],
+              action == 'watch' ? hasLength(12) : isNotEmpty,
+            );
+            expect(result['content'], contains(containsPair('type', 'image')));
+            if (action == 'visualize') {
+              expect(result['scanned_frames'], 4);
+            }
+          }
           final db = AppDatabase.forTest(NativeDatabase.memory());
           try {
             final library = MediaLibraryService(

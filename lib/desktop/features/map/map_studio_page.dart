@@ -307,7 +307,7 @@ class _SelectedMapStudio extends HookConsumerWidget {
       mapStudioControllerProvider((work: work, mapId: map.id)),
     );
 
-    // Run map draft 可能发生在地图页面之外；草稿抵达时主动露出下一步入口。
+    // Run maps draft 可能发生在地图页面之外；草稿抵达时主动露出下一步入口。
     useEffect(() {
       if (agentDraft == null || cartographerOpen.value) {
         return null;

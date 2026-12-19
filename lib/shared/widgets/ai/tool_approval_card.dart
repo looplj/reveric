@@ -952,7 +952,12 @@ describeToolOperation(
                 run.target.startsWith('/editings/')) ||
             (run.kind == 'director.output' &&
                 run.target.startsWith('director/')) ||
-            (run.kind.startsWith('ffmpeg.') &&
+            (const {
+                  'ffmpeg',
+                  'images',
+                  'audios',
+                  'videos',
+                }.contains(kind.first) &&
                 run.target == run.kind.replaceFirst('.', '/'))
         ? ''
         : run.target,
