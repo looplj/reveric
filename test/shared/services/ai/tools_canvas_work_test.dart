@@ -836,6 +836,102 @@ void main() {
     );
   });
 
+  test(
+    'asset adoption diagnoses the rejected field and preserves the previous selection',
+    () async {
+      final clip = await call('Create', 'production/clips', {
+        'kind': 'image',
+        'title': 'Original',
+      });
+      final path = "production/clips/${clip['id']}";
+      await call('Create', 'production/canvas/nodes', {
+        'type': 'image',
+        'ref_id': clip['id'],
+      });
+      for (final id in [
+        'legacy',
+        'foreign',
+        'audio',
+        'empty',
+        'removed',
+        'lost',
+      ]) {
+        final audio = id == 'audio';
+        final stored = 'file_workspaces/work/$id.${audio ? 'wav' : 'png'}';
+        if (id != 'lost') {
+          final file = File(canvas.library.resolvePath(stored));
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(id == 'empty' ? [] : [1]);
+        }
+        await app.assetDao.insertAsset(
+          AssetsCompanion.insert(
+            id: id,
+            novelId: Value(id == 'foreign' ? 'other' : 'work'),
+            type: audio ? 'audio' : 'image',
+            path: Value(stored),
+            purpose: 'production_output',
+            content: Value(
+              audio
+                  ? const AudioAssetContent(mimeType: 'audio/wav')
+                  : const ImageAssetContent(mimeType: 'image/png'),
+            ),
+          ),
+        );
+      }
+      await app.assetDao.softDeleteAsset('removed');
+      final adopted = await call('Write', path, {'adopted_asset_id': 'legacy'});
+      expect(adopted['ok'], isTrue, reason: '$adopted');
+      for (final (id, issue) in [
+        ('ast_123456789012', 'asset_not_found'),
+        ('removed', 'asset_not_found'),
+        ('clip_123456', 'asset_id_expected'),
+        ('cnd_123456', 'asset_id_expected'),
+        ('foreign', 'asset_work_mismatch'),
+        ('audio', 'asset_type_mismatch'),
+        ('empty', 'asset_file_empty'),
+        ('lost', 'asset_file_missing'),
+      ]) {
+        final result = await call('Write', path, {
+          'title': 'Should roll back',
+          'adopted_asset_id': id,
+        });
+        expect(result['error_code'], 'invalid_argument', reason: '$result');
+        expect(result['validation_errors'], [
+          {'field': 'adopted_asset_id', 'code': issue},
+        ]);
+        expect(result['hint'], contains('Run assets list/read'));
+        expect(result['recovery'], {
+          'field': 'adopted_asset_id',
+          'reason': issue,
+          'tool': 'Run',
+          'input': {'command': 'assets', 'subcommand': 'list'},
+        });
+        if (id == 'audio') {
+          expect(result['error'], allOf(contains('image'), contains('audio')));
+        }
+        final current = await call('Read', path);
+        expect(current['adopted_asset_id'], 'legacy');
+        expect(current['title'], 'Original');
+      }
+      final fieldWrite = await tools.executeTool(
+        name: 'Write',
+        input: {
+          'path': '$path/adopted_asset_id',
+          'value': 'private/path/input.png',
+        },
+        context: ToolExecutionContext(
+          sessionId: 'session',
+          sourceTurnId: 'turn',
+        ),
+      );
+      expect(jsonEncode(fieldWrite), isNot(contains('private/path')));
+      expect(fieldWrite['hint'], allOf(contains('Create'), contains('ref_id')));
+      expect(fieldWrite['validation_errors'], [
+        {'field': 'adopted_asset_id', 'code': 'asset_id_expected'},
+      ]);
+    },
+  );
+
   test('canvas characters bind image nodes and voice inputs', () async {
     final temp = await Directory(
       '${root.path}/file_workspaces/work',

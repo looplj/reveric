@@ -14,6 +14,8 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:ui' show Offset;
 import 'package:drift/drift.dart';
+import '../../logger/app_logger.dart';
+import '../../models/production/asset_content.dart' show fileAssetTypes;
 import '../../database/app_database.dart'
     show AssetRow, GenerationTask, GenerationTaskRequest;
 import '../../models/generation/task.dart';
@@ -52,6 +54,33 @@ import 'ffmpeg_runner.dart';
 import 'media_file.dart';
 import 'voices.dart';
 export 'media_file.dart';
+
+final _log = AppLogger.forModule('ProductionCanvas');
+
+/// 保留界面使用的 invalid_asset，同时让调用方区分素材校验失败的原因。
+class AssetAdoptionException extends StoryboardException {
+  const AssetAdoptionException(this.issue, String detail)
+    : super('invalid_asset', detail);
+
+  final String issue;
+}
+
+// 只在查询失败后识别输入形态，不按当前 ID 格式拒绝历史或导入的素材。
+String _assetIdShape(String id) {
+  if (id.trim().isEmpty) {
+    return 'empty';
+  }
+  if (id.contains('://')) {
+    return 'uri';
+  }
+  if (id.contains('/') || id.contains(r'\')) {
+    return 'path';
+  }
+  if (id.startsWith('cnd_') || id.startsWith('clip_')) {
+    return 'node_or_clip';
+  }
+  return RegExp(r'^ast_[a-zA-Z0-9]{12}$').hasMatch(id) ? 'asset' : 'other';
+}
 
 bool canAdoptProductionTask(GenerationTask task) =>
     task.status == GenerationTaskStatus.completed && task.resultAssetId != null;
@@ -1193,19 +1222,81 @@ class ProductionCanvasService {
     }),
   );
 
-  Future<AssetRow> requireAsset(String id, {String? type}) async {
+  Future<AssetRow> requireAsset(String id, {String? type}) =>
+      _requireAsset(id, type: type, adopting: false);
+
+  Future<AssetRow> _requireAsset(
+    String id, {
+    required String? type,
+    required bool adopting,
+  }) async {
     final asset = await library.database.assetDao.getAsset(id);
-    if (asset == null ||
-        (asset.novelId != null && asset.novelId != novelId) ||
-        (type != null && asset.type != type) ||
-        !{'image', 'video', 'audio'}.contains(asset.type)) {
+    late final shape = _assetIdShape(id);
+    String mediaType(String? value) => value == null
+        ? 'unknown'
+        : fileAssetTypes.contains(value)
+        ? value
+        : 'other';
+    Never reject(String issue, String message) {
+      _log.warning(
+        'operation=${adopting ? 'adopt' : 'requireAsset'} platform=${Platform.operatingSystem} '
+        'stage=validate result=failed reason=$issue idLength=${id.length} '
+        'idShape=$shape expectedType=${mediaType(type)} '
+        'actualType=${mediaType(asset?.type)}',
+      );
+      if (adopting) {
+        throw AssetAdoptionException(issue, message);
+      }
       throw const StoryboardException('invalid_asset');
     }
+
+    if (asset == null) {
+      if (adopting && shape != 'asset' && shape != 'other') {
+        reject(
+          'asset_id_expected',
+          'adopted_asset_id requires a registered asset ID. Received $shape.',
+        );
+      }
+      reject(
+        'asset_not_found',
+        'No active asset exists for this ID. It may have been deleted.',
+      );
+    }
+    if (asset.novelId != null && asset.novelId != novelId) {
+      reject(
+        'asset_work_mismatch',
+        'The asset belongs to another work. Use an asset from this work or the shared library.',
+      );
+    }
+    if (!fileAssetTypes.contains(asset.type)) {
+      reject(
+        'asset_type_unsupported',
+        'Only image, video and audio assets are supported.',
+      );
+    }
+    if (type != null && asset.type != type) {
+      reject(
+        'asset_type_mismatch',
+        'Expected asset type ${mediaType(type)}, received ${asset.type}.',
+      );
+    }
     final file = File(library.resolve(asset));
-    final handle = await file.open();
+    final RandomAccessFile handle;
+    try {
+      handle = await file.open();
+    } on PathNotFoundException {
+      // 音色绑定等调用方按文件异常区分资源不可用和参数错误。
+      if (!adopting) {
+        rethrow;
+      }
+      reject(
+        'asset_file_missing',
+        'The asset is registered but its file is missing.',
+      );
+    }
     try {
       if (await handle.length() == 0) {
-        throw const StoryboardException('invalid_asset');
+        reject('asset_file_empty', 'The registered asset file is empty.');
       }
     } finally {
       await handle.close();
@@ -2167,7 +2258,7 @@ class ProductionCanvasService {
     if (node.clipId == null) {
       throw const StoryboardException('invalid_config');
     }
-    final asset = await requireAsset(assetId, type: node.type);
+    final asset = await _requireAsset(assetId, type: node.type, adopting: true);
     await appendSubjectPhoto((await shots.getShot(node.clipId!))!, asset.id);
     await (db.update(
       db.productionClips,

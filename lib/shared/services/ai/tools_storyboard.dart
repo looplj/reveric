@@ -339,6 +339,28 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
       );
     } on ToolOperationException catch (error) {
       return {'ok': false, 'error_code': error.code, 'error': error.message};
+    } on AssetAdoptionException catch (e) {
+      const field = 'adopted_asset_id';
+      final error = _resourceError(
+        parsed.displayPath,
+        ToolErrorCode.invalid_argument,
+        e.detail!,
+        hint:
+            'Use Run assets list/read to find an id matching the clip kind. '
+            'If you only have a file, use Create on the current canvas nodes '
+            'with type=media and path, then use its ref_id as adopted_asset_id. '
+            'Do not write a path, node ID or clip ID.',
+      );
+      // Codemode 保留 recovery，不转发完整的字段校验列表。
+      error['recovery'] = {
+        'field': field,
+        'reason': e.issue,
+        'tool': 'Run',
+        'input': {'command': 'assets', 'subcommand': 'list'},
+      };
+      return _resourceValidationResult(parsed, operation.tool, [
+        _ResourceInputIssue(e.issue, field: field),
+      ], error: error);
     } on StoryboardException catch (e) {
       final (field, message) = switch ((e.code, e.field)) {
         ('invalid_config', 'model') => (

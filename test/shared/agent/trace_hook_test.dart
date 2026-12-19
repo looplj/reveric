@@ -31,6 +31,62 @@ import '../../helpers/novel_write_fixture.dart';
 
 void main() {
   test(
+    'only a missing adoption record is omitted from anonymous tool errors',
+    () async {
+      final fixture = await _TraceFixture.create();
+      addTearDown(fixture.dispose);
+      final hook = fixture.hook();
+      Future<void> report(
+        String code, {
+        String field = 'adopted_asset_id',
+        bool script = false,
+      }) async {
+        final failure = {
+          'ok': false,
+          'error_code': 'invalid_argument',
+          'error': 'Invalid reference',
+          'recovery': {'field': field, 'reason': code},
+        };
+        await hook.afterToolCall(
+          AfterToolCallContext(
+            call: ToolCall(
+              callId: 'write',
+              toolName: script ? 'Codemode' : 'Write',
+              arguments: const {},
+            ),
+            result: script
+                ? {
+                    'ok': false,
+                    'error_code': 'codemode_script_error',
+                    'tool_error': {'tool': 'Write', ...failure},
+                  }
+                : failure,
+          ),
+        );
+      }
+
+      Future<int> errors() async {
+        final rows = await fixture.database
+            .select(fixture.database.anonymousOutboxEvents)
+            .get();
+        return rows.where((row) => row.channel == 'toolError').length;
+      }
+
+      await report('asset_not_found');
+      await report('asset_not_found', script: true);
+      expect(await errors(), 0);
+      await report('asset_work_mismatch');
+      await report('asset_id_expected');
+      await report('asset_type_mismatch');
+      await report('asset_type_mismatch', script: true);
+      await report('asset_file_missing');
+      await report('asset_file_empty');
+      await report('asset_not_found', field: 'inputs[0].ref_id');
+      expect(await errors(), 7);
+    },
+  );
+
+  test(
     'turn usage carries the active supplier type through the outbox',
     () async {
       final fixture = await _TraceFixture.create();

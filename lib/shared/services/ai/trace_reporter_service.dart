@@ -471,6 +471,25 @@ class TraceReporterService {
     Map<String, dynamic>? toolInput,
     String errorKind = 'execution_error',
   }) async {
+    // 仅忽略采用时查无有效记录。先检查脚本的原始工具错误，再做匿名化。
+    final writeFailure = switch ((toolName, result)) {
+      ('Write', _) => result,
+      (
+        'Codemode',
+        {
+          'error_code': 'codemode_script_error',
+          'tool_error': {'tool': 'Write'} && final nested,
+        },
+      ) =>
+        nested,
+      _ => null,
+    };
+    if (writeFailure case {
+      'error_code': 'invalid_argument',
+      'recovery': {'field': 'adopted_asset_id', 'reason': 'asset_not_found'},
+    }) {
+      return;
+    }
     if (toolName == 'Codemode') {
       result = codemodeAnonymousFailure(result, toolInput);
     }
