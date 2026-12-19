@@ -1,4 +1,4 @@
-// 职责: 验证手机横屏导演台的舞台手势、时间轴和抽屉中的属性编辑。
+// 职责: 验证手机横屏导演台的舞台手势、时间轴和抽屉中的角色添加与属性编辑。
 // 关联文件:
 //   lib/shared/widgets/director/workspace.dart
 //   lib/mobile/features/director/page.dart
@@ -135,6 +135,42 @@ void main() {
       }),
     );
   }
+
+  testWidgets(
+    'add a temporary actor from the landscape drawer with the keyboard open',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(568, 320);
+      addTearDown(tester.view.reset);
+      final session = DirectorSession(DirectorDocument.blank('Scene'));
+      addTearDown(session.dispose);
+      await tester.pumpWidget(_app(session));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('director-tab:actors')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add temporary actor'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 140);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('director-actor-name')),
+        'Extra',
+      );
+      await tester.pumpAndSettle();
+      final add = find.text('Add');
+      await tester.ensureVisible(add);
+      await tester.pumpAndSettle();
+      expect(add.hitTestable(), findsOneWidget);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      final actor = session.history.document.objects.single;
+      expect(actor['name'], 'Extra');
+      expect(actor['geometry_key'], 'actor.male.v1');
+      expect(session.selected, actor['id']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
 
   testWidgets('combine setting, scene type and search when changing sets', (
     tester,

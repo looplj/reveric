@@ -189,6 +189,7 @@ const _keys = <String, String>{
 
   'title': LocaleKeys.directorTitle,
   'new': LocaleKeys.commonCreate,
+  'add': LocaleKeys.commonAdd,
   'open': LocaleKeys.commonOpen,
   'cancel': LocaleKeys.commonCancel,
   'export': LocaleKeys.commonExport,
@@ -650,6 +651,9 @@ const _keys = <String, String>{
   'aspect_viewport': LocaleKeys.directorAspectViewport,
   'default_actor_male': LocaleKeys.directorDefaultActorMale,
   'default_actor_female': LocaleKeys.directorDefaultActorFemale,
+  'add_temporary_actor': LocaleKeys.directorAddTemporaryActor,
+  'temporary_actor_hint': LocaleKeys.directorTemporaryActorHint,
+  'actor_name_length': LocaleKeys.directorActorNameLength,
   'search_actors': LocaleKeys.directorSearchActors,
   'actor_catalog_hint': LocaleKeys.directorActorCatalogHint,
   'actors_loading': LocaleKeys.directorActorsLoading,

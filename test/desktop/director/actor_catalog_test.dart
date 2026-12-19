@@ -1,4 +1,4 @@
-// 职责: 验证角色目录的默认选项、异步初始人物、搜索、添加与桌面移动布局。
+// 职责: 验证角色目录的加载、搜索、添加与临时角色在桌面和移动布局中的创建。
 // 关联文件:
 //   lib/shared/widgets/director/workspace.dart
 //   lib/shared/widgets/director/panels/actors.dart
@@ -270,6 +270,73 @@ void main() {
     await mount(tester, catalog: const DirectorActorCatalog(initialActors: []));
     expect(find.text('No actors available'), findsOneWidget);
     expect(find.text('Male actor'), findsNothing);
+  });
+  testWidgets('an empty catalog allows adding a named scene-only actor', (
+    tester,
+  ) async {
+    final session = await mount(
+      tester,
+      catalog: const DirectorActorCatalog(initialActors: []),
+    );
+    await tester.tap(find.byTooltip('Add temporary actor'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('director-actor-name')),
+      '  林音  ',
+    );
+    await tester.tap(find.text('Female actor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+
+    final history = session.history;
+    final actor = history.document.objects.single;
+    expect(actor['name'], '林音');
+    expect(actor['kind'], 'actor');
+    expect(actor['geometry_key'], 'actor.female.v1');
+    expect(actor.containsKey('catalog_id'), isFalse);
+    expect(session.selected, actor['id']);
+    expect(find.text('No actors available'), findsOneWidget);
+    history.undo();
+    expect(history.document.objects, isEmpty);
+    history.redo();
+    final reopened = DirectorDocument.parse(history.document.encode());
+    expect(reopened.objects.single, actor);
+    await tester.tap(find.byKey(const ValueKey('director-tab:objects')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('director-object:${actor['id']}')),
+        matching: find.text('林音'),
+      ),
+      findsOneWidget,
+    );
+  });
+  testWidgets('invalid names and cancel leave the scene unchanged', (
+    tester,
+  ) async {
+    final session = await mount(tester);
+    final before = session.history.document.encode();
+    final open = find.byTooltip('Add temporary actor');
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('director-actor-name'));
+    for (final name in ['   ', '人' * 41]) {
+      await tester.enterText(field, name);
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a name between 1 and 40 characters.'),
+        findsOneWidget,
+      );
+      expect(session.history.canUndo, isFalse);
+    }
+    await tester.enterText(field, 'Extra');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(open, findsOneWidget);
+    expect(session.history.document.objects, isEmpty);
+    expect(session.history.document.encode(), before);
   });
   testWidgets('loader failure shows retry and never substitutes defaults', (
     tester,

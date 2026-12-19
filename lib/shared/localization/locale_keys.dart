@@ -7612,6 +7612,9 @@ abstract final class LocaleKeys {
   static const directorRecognizeConfirm = 'director.recognize_confirm';
   static const directorDefaultActorMale = 'director.default_actor_male';
   static const directorDefaultActorFemale = 'director.default_actor_female';
+  static const directorAddTemporaryActor = 'director.add_temporary_actor';
+  static const directorTemporaryActorHint = 'director.temporary_actor_hint';
+  static const directorActorNameLength = 'director.actor_name_length';
   static const directorSearchActors = 'director.search_actors';
   static const directorActorCatalogHint = 'director.actor_catalog_hint';
   static const directorActorsLoading = 'director.actors_loading';

@@ -1,9 +1,10 @@
-// 职责: 分组搜索角色目录中的人物，将其名称与模型作为独立实例添加到布景。
+// 职责: 将目录人物或手动创建的临时角色加入当前布景。
 // 关联文件:
 //   lib/shared/models/director/actor_catalog.dart
 //   lib/shared/services/director/actor_catalog.dart
 //   lib/shared/services/director/session.dart
 //   lib/shared/widgets/director/panels/common.dart
+//   lib/shared/widgets/director/panels/temporary_actor_form.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/director.json
 //   assets/translations/zh-CN/director.json
@@ -16,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../components/reveric_button.dart';
+import '../../../components/reveric_icon_button.dart';
 import '../../../components/reveric_placeholder.dart';
 import '../../../components/reveric_search_field.dart';
 import '../../../models/director/actor_catalog.dart';
@@ -24,6 +26,7 @@ import '../../../services/director/session.dart';
 import '../../../theme/theme.dart';
 import '../strings.dart';
 import 'common.dart';
+import 'temporary_actor_form.dart';
 
 class DirectorActorsPanel extends HookWidget {
   const DirectorActorsPanel({
@@ -37,6 +40,7 @@ class DirectorActorsPanel extends HookWidget {
   @override
   Widget build(BuildContext context) {
     useListenable(catalog);
+    final creating = useState(false);
     final search = useDebouncedSearch();
     final matches = useMemoized(
       () => catalog.actors
@@ -44,6 +48,16 @@ class DirectorActorsPanel extends HookWidget {
           .toList(),
       [catalog.actors, search.query],
     );
+    if (creating.value) {
+      return TemporaryActorForm(
+        onCancel: () => creating.value = false,
+        onAdd: (name, body) => session.attempt(() {
+          session.history.addObject(body.geometryKey, name);
+          session.select(session.history.document.objects.last['id']);
+          creating.value = false;
+        }),
+      );
+    }
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
@@ -78,7 +92,19 @@ class DirectorActorsPanel extends HookWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PanelTitle(tr(context, 'actors')),
+        Row(
+          children: [
+            Expanded(child: PanelTitle(tr(context, 'actors'))),
+            Padding(
+              padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
+              child: RevericIconButton(
+                icon: RevericIcons.add,
+                tooltip: tr(context, 'add_temporary_actor'),
+                onPressed: () => creating.value = true,
+              ),
+            ),
+          ],
+        ),
         RevericSearchField(
           key: const ValueKey('director-actor-search'),
           controller: search.controller,
