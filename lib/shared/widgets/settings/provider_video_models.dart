@@ -5,6 +5,8 @@
 //   lib/shared/models/ai_provider.dart
 //   lib/shared/widgets/settings/provider_video_highlights.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/ai.json
+//   assets/translations/zh-CN/ai.json
 //   assets/translations/en/provider.json
 //   assets/translations/zh-CN/provider.json
 // 遵循的 Rules:
@@ -16,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/ai_provider.dart';
+import '../../models/provider_model.dart';
 import 'provider_models_editor.dart';
 import 'provider_video_highlights.dart';
 
@@ -42,6 +45,11 @@ class ProviderVideoModels extends StatelessWidget {
       models: config.availableVideoModels,
       onChanged: onChanged,
       fetchButton: fetchButton,
+      errorForModel: requiresVideoModelMapping(config.type)
+          ? (model) => resolveVideoModel(config, model) == null
+                ? context.t(LocaleKeys.aiModelUnsupported)
+                : null
+          : null,
       modelTrailing: (model) =>
           providerVideoHighlights(context, config.type, model),
       modelNotice: (model) => providerVideoNotice(context, config.type, model),

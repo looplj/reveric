@@ -83,11 +83,11 @@ class NarrationService {
     if (provider == null ||
         !provider.enabled ||
         !provider.availableAudioModels.contains(settings.modelId) ||
-        lookupAudioChannelModel(
+        audioModelOptions(
               provider.type,
               settings.modelId,
               providerId: provider.id,
-            )?.capabilities.requiresVoice !=
+            )?.supportsVoiceSelection !=
             true) {
       throw const AudioException('invalid_config');
     }

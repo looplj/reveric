@@ -20,9 +20,6 @@ class OpenRouterAudioClient extends AudioClient {
   @override
   Uri get requestUrl => Uri.parse('https://openrouter.ai/api/v1/audio/speech');
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('mp3'));
-  @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
   @override
   Map<String, dynamic> encode(

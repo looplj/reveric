@@ -35,18 +35,15 @@ class AtlasCloudAudioClient extends AudioClient {
   @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('mp3'));
-
-  @override
   Map<String, dynamic> encode(
     AudioRequest request, {
     List<Uint8List> references = const [],
   }) {
     final channel = lookupAudioChannelModel(providerType, request.modelId);
     final parameters = request.parameters;
-    if (channel == null ||
-        parameters.responseFormat != channel.requestDefaults.responseFormat ||
+    if ((channel != null &&
+            parameters.responseFormat !=
+                channel.requestDefaults.responseFormat) ||
         parameters.instructions?.isNotEmpty == true) {
       throw const AudioException('invalid_config');
     }

@@ -78,6 +78,7 @@ final productionAudioInvokeProvider = Provider<ProductionAudioInvoke>(
         AudioProtocol.qwen_tts => QwenAudioClient(
           httpClient,
           apiKey,
+          providerType: type,
           endpoint: qwenAudioEndpoint(
             provider.effectiveBaseUrl,
             modelId: request.modelId,

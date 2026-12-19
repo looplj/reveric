@@ -11,12 +11,61 @@ import 'package:http/testing.dart';
 import 'package:reveric/shared/models/audio/request.dart';
 import 'package:reveric/shared/models/audio/speech.dart';
 import 'package:reveric/shared/models/audio/exception.dart';
+import 'package:reveric/shared/services/ai/audio/mimo.dart';
+import 'package:reveric/shared/services/ai/audio/moss.dart';
+import 'package:reveric/shared/services/ai/audio/qwen.dart';
 import 'package:reveric/shared/services/ai/audio/openrouter.dart';
 import 'package:reveric/shared/services/ai/audio/minimax.dart';
 import 'package:reveric/shared/services/production/audio_generate_orchestrator.dart';
 import 'package:reveric/shared/models/storyboard/prompt.dart';
 
 void main() {
+  test('custom speech omits blank voice fields and trims supplied IDs', () {
+    final transport = MockClient((_) async => fail('encode only'));
+    addTearDown(transport.close);
+    final mimo = MimoAudioClient(
+      transport,
+      'key',
+      baseUrl: 'https://example.test',
+    );
+    final qwen = QwenAudioClient(
+      transport,
+      'key',
+      endpoint: Uri.https('example.test'),
+    );
+    final moss = MossAudioClient(transport, 'key');
+    for (final (voice, expected) in [
+      (null, null),
+      ('', null),
+      (' \t ', null),
+      ('  custom voice  ', 'custom voice'),
+    ]) {
+      final request = AudioRequest(
+        providerId: 'p',
+        modelId: 'custom-speech',
+        prompt: 'Hello',
+        originalPrompt: 'Hello',
+        parameters: AudioRequestDefaults(voice: ConfigValue(voice)),
+      );
+      final audio =
+          mimo.encode(resolveAudioRequest('mimo', request))['audio'] as Map;
+      final input =
+          qwen.encode(resolveAudioRequest('qwen', request))['input'] as Map;
+      final body = moss.encode(resolveAudioRequest('moss', request));
+      for (final (fields, key) in [
+        (audio, 'voice'),
+        (input, 'voice'),
+        (body, 'voice_id'),
+      ]) {
+        if (expected != null) {
+          expect(fields[key], expected);
+        } else {
+          expect(fields.containsKey(key), isFalse);
+        }
+      }
+    }
+  });
+
   for (final entry in speechModels.entries) {
     test(
       '${entry.key} sends voice and decodes its default audio format',

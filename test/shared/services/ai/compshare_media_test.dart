@@ -157,7 +157,7 @@ void main() {
     });
   }
 
-  for (final model in ['indextts2', 'indextts2.5']) {
+  for (final model in ['indextts2', 'indextts2.5', 'future-tts']) {
     test('$model selects a platform voice and returns a WAV receipt', () async {
       final transport = MockClient((request) async {
         expect(request.headers['authorization'], 'Bearer key');
@@ -169,7 +169,7 @@ void main() {
           expect(request.url.path, '/audio/v1/speech/jobs');
           expect(request.headers['idempotency-key'], isNotEmpty);
           expect(jsonDecode(request.body), {
-            if (model == 'indextts2') 'model': 'indextts2',
+            if (model != 'indextts2.5') 'model': model,
             'text': 'Hello',
             'language': 'EN',
             'voice': {'source': 'preset', 'voice_id': 'preset-id'},

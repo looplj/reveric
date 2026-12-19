@@ -36,10 +36,6 @@ class DoubaoTtsClient extends AudioClient {
   };
 
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults();
-
-  @override
   Map<String, dynamic> encode(
     AudioRequest request, {
     List<Uint8List> references = const [],

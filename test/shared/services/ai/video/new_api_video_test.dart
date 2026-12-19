@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/provider_model.dart';
+import 'package:reveric/shared/models/video/capabilities.dart';
 import 'package:reveric/shared/models/video/channels.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
@@ -27,6 +29,48 @@ http.Response jsonResponse(Object data) => http.Response(
 );
 
 void main() {
+  test(
+    'unmapped New API IDs are unavailable before preview and never submitted',
+    () async {
+      for (final id in [
+        'vendor/custom-video',
+        'wan3.future',
+        'viduq5-future',
+      ]) {
+        final config = provider('api88').copyWith(videoModels: [id]);
+        expect(videoModelOptions(config, id), isNull);
+        final transport = MockClient((_) async => fail('unexpected POST'));
+        addTearDown(transport.close);
+        final client = NewApiClient(config).video(transport);
+        final invalid = throwsA(
+          isA<VideoException>()
+              .having(
+                (e) => e.code,
+                'code',
+                VideoErrorCode.configuration_required,
+              )
+              .having((e) => e.field, 'field', 'model'),
+        );
+        for (final mode in VideoMode.generationModes) {
+          final request = VideoRequest(
+            modelId: id,
+            prompt: 'Train',
+            mode: mode,
+            ratio: '16:9',
+            resolution: '720p',
+          );
+          expect(
+            () => VideoCapabilities.forProvider(
+              config,
+            ).validateParameters(request, []),
+            invalid,
+          );
+          await expectLater(client.submitNative(request, []), invalid);
+        }
+      }
+    },
+  );
+
   test(
     '88API MAGI-2 sends mixed references and polls for the public URL',
     () async {

@@ -3280,6 +3280,49 @@ void main() {
   );
 
   test(
+    'custom video compilation keeps audio choices only on protocols that encode them',
+    () {
+      for (final (type, supportsAudio) in [
+        ('qwen', true),
+        ('qwen_token_plan', true),
+        ('doubao', true),
+        ('openrouter', true),
+        ('atlascloud', true),
+        ('bach', true),
+        ('compshare', true),
+        ('metaso', false),
+        ('minimax', false),
+        ('agnes', false),
+        ('purefox_media', false),
+      ]) {
+        final provider = aiProviderBuiltinById(
+          'openai',
+        )!.copyWith(type: type, videoModels: ['future-video']);
+        for (final audio in [null, false, true]) {
+          final compiled = compileProductionVideoRequest(
+            provider,
+            VideoRequest(
+              modelId: 'future-video',
+              prompt: 'Rain',
+              mode: VideoMode.text,
+              resolution: '720P',
+              ratio: '16:9',
+              audio: audio,
+            ),
+            [],
+            {},
+          );
+          expect(compiled.audio, supportsAudio ? audio : null, reason: type);
+          expect(
+            VideoRequest.fromJson(compiled.toJson()).audio,
+            compiled.audio,
+          );
+        }
+      }
+    },
+  );
+
+  test(
     'video compilation applies channel defaults while preserving explicit false',
     () {
       for (final chosen in [null, false]) {

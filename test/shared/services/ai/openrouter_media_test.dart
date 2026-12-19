@@ -89,28 +89,25 @@ void main() {
           ),
         ),
       );
-      expect(refreshed, isEmpty);
+      expect(refreshed, [shared]);
 
       void assertCatalogs() {
         for (final id in [removed, shared]) {
           expect(
-            () => resolveAudioRequest(
-              'openrouter',
-              AudioRequest(
-                providerId: provider.id,
-                modelId: id,
-                prompt: 'Hello',
-                originalPrompt: 'Hello',
-              ),
-            ),
-            throwsA(
-              isA<AudioException>().having(
-                (error) => error.code,
-                'code',
-                'invalid_config',
-              ),
+            lookupAudioChannelModel('openrouter', id, providerId: provider.id),
+            isNull,
+          );
+          final resolved = resolveAudioRequest(
+            'openrouter',
+            AudioRequest(
+              providerId: provider.id,
+              modelId: id,
+              prompt: 'Hello',
+              originalPrompt: 'Hello',
             ),
           );
+          expect(resolved.modelId, id);
+          expect(resolved.parameters.responseFormat, 'mp3');
         }
         expect(
           lookupAudioChannelModel(
@@ -310,7 +307,7 @@ void main() {
             kind: AiModelKind.audio,
             cache: cache,
           ),
-          [seedId, audioId],
+          [seedId, audioId, 'vendor/unsupported-audio'],
         );
         expect(
           await fetchProviderModels(
@@ -318,7 +315,7 @@ void main() {
             kind: AiModelKind.video,
             cache: cache,
           ),
-          [videoId],
+          [videoId, 'vendor/unsupported-video'],
         );
       },
       () => MockClient((request) async {

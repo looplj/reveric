@@ -21,11 +21,6 @@ class NewApiAudioClient extends AudioClient {
   @override
   Uri get requestUrl => endpoint.replace(path: '${endpoint.path}/audio/speech');
   @override
-  AudioRequestDefaults get unlistedModelDefaults => const AudioRequestDefaults(
-    responseFormat: ConfigValue('mp3'),
-    voice: ConfigValue('alloy'),
-  );
-  @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
   @override
   Map<String, dynamic> encode(

@@ -20,10 +20,6 @@ class MimoAudioClient extends AudioClient {
   final Uri requestUrl;
 
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('wav'));
-
-  @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
 
   @override
@@ -35,8 +31,7 @@ class MimoAudioClient extends AudioClient {
     final format = parameters.responseFormat;
     final instructions = parameters.instructions?.trim();
     final modelId = request.modelId;
-    if (!mimoSpeechModels.containsKey(modelId) ||
-        !{'wav', 'mp3'}.contains(format) ||
+    if (!{'wav', 'mp3'}.contains(format) ||
         parameters.sampleRate != null ||
         parameters.bitrate != null) {
       throw const AudioException('invalid_config');
@@ -63,8 +58,9 @@ class MimoAudioClient extends AudioClient {
       if (references.isNotEmpty) {
         throw const AudioException('invalid_reference');
       }
-      if (modelId == mimoSpeechModel) {
-        voice = parameters.voice?.trim();
+      if (modelId == mimoSpeechModel ||
+          !mimoSpeechModels.containsKey(modelId)) {
+        voice = parameters.voice;
       }
     }
     return {

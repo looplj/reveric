@@ -184,8 +184,13 @@ void main() {
       expect(entry['provider_id'], 'openrouter');
       expect(entry['kind'], 'asr');
       expect(entry['available'], true);
-      expect(entry['capabilities_known'], true);
-      expect(entry['capabilities']['input_formats'], contains('mp3'));
+      expect(entry['capabilities_known'], false);
+      expect(
+        entry['capabilities']['input_formats'],
+        unorderedEquals(['mp3', 'wav', 'm4a']),
+      );
+      expect(entry['capabilities']['max_input_bytes'], 25000000);
+      expect(entry['capabilities']['requires_source_url'], false);
       expect(jsonEncode(asr), isNot(contains('secret')));
 
       final all = await run('models', {
@@ -193,10 +198,9 @@ void main() {
         'view': 'summary',
       });
       final allEntries = all['entries'] as List;
-      expect(
-        allEntries.singleWhere((item) => item['kind'] == 'asr')['id'],
-        modelId,
-      );
+      final summary = allEntries.singleWhere((item) => item['kind'] == 'asr');
+      expect(summary['id'], modelId);
+      expect(summary['capabilities_known'], false);
       final audio = await run('models', {
         'provider_id': 'openrouter',
         'kind': 'audio',
@@ -209,10 +213,9 @@ void main() {
         'provider_id': 'qwen',
         'kind': 'asr',
       });
-      expect(
-        (disabled['entries'] as List).single['unavailable_reason'],
-        'provider_disabled',
-      );
+      final registered = (disabled['entries'] as List).single;
+      expect(registered['unavailable_reason'], 'provider_disabled');
+      expect(registered['capabilities_known'], true);
     },
   );
 
@@ -677,6 +680,55 @@ void main() {
     );
     expect(unknown.containsKey('catalog_model_id'), true);
     expect(unknown['catalog_model_id'], isNull);
+  });
+
+  test(
+    'configured custom media gets protocol options without claiming verified limits',
+    () {
+      const id = 'future-custom-model';
+      for (final type in customAiProviderTypes.where((t) => t != 'comfyui')) {
+        final config = provider(
+          type,
+        ).copyWith(videoModels: [id], audioModels: [id], asrModels: [id]);
+        for (final kind in ['video', 'audio', 'asr']) {
+          if (!config.supportsModelKind(AiModelKind.values.byName(kind))) {
+            continue;
+          }
+          final entry = providerModelResource(config, kind, id);
+          if (kind == 'video' && config.typeConfig.usesNewApi) {
+            expect(entry['available'], false, reason: type);
+            expect(entry['unavailable_reason'], 'model_unsupported_by_adapter');
+            expect(entry['capabilities'], isNull);
+            continue;
+          }
+          expect(entry['available'], true, reason: '$type/$kind');
+          expect(entry['unavailable_reason'], isNull);
+          expect(entry['capabilities'], isNotNull);
+          expect(jsonEncode(entry), contains(id));
+          if (kind == 'video') {
+            expect(entry['capabilities_known'], false);
+            expect(entry['capabilities']['modes'], contains('text'));
+            expect(entry['capabilities']['max_references'], isNull);
+            expect(entry['defaults']['duration'], 5);
+          }
+        }
+      }
+    },
+  );
+
+  test('Token Plan uses the Wan protocol for configured Wan IDs', () {
+    final config = provider(
+      'qwen_token_plan',
+    ).copyWith(videoModels: ['happywan', 'wan3.0-video']);
+    for (final id in config.videoModels) {
+      final entry = providerModelResource(config, 'video', id);
+      expect(entry['available'], true);
+      expect(entry['catalog_model_id'], id);
+      expect(
+        entry['capabilities']['durations'].last,
+        id == 'happywan' ? 45 : 30,
+      );
+    }
   });
 
   test('video and audio expose adapter limits and consumed defaults', () async {

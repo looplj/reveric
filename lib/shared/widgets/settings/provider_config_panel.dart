@@ -1165,21 +1165,10 @@ Future<List<String>> fetchProviderModels(
     };
 
     if (config.typeEnum == AiProviderType.openrouter) {
-      final supported = models.where(
-        (id) => switch (kind) {
-          AiModelKind.audio =>
-            lookupAudioChannelModel(config.type, id, providerId: config.id) !=
-                null,
-          AiModelKind.video =>
-            lookupVideoChannelModel(config.type, id, providerId: config.id) !=
-                null,
-          _ => true,
-        },
-      );
       if (kind == AiModelKind.audio ||
           kind == AiModelKind.video ||
           kind == AiModelKind.image) {
-        return {...supported, ...config.modelsForKind(kind)}.toList()..sort();
+        return {...models, ...config.modelsForKind(kind)}.toList()..sort();
       }
     }
     if (config.typeEnum == AiProviderType.mimo && kind == AiModelKind.chat) {

@@ -159,18 +159,91 @@ void main() {
     },
   );
 
-  test('known models never authorize an unsupported channel', () {
+  test('unlisted speech uses protocol defaults for blank voice IDs', () {
+    for (final (type, model, expected) in [
+      ('api88', 'custom-tts', 'alloy'),
+      ('api88', 'gemini-custom-tts', 'Kore'),
+      ('compshare', 'custom-speech', 'auto'),
+    ]) {
+      for (final voice in [null, '', ' \t ']) {
+        final resolved = resolveAudioRequest(
+          type,
+          request(
+            model,
+            parameters: AudioRequestDefaults(voice: ConfigValue(voice)),
+          ),
+        );
+        expect(resolved.parameters.voice, expected, reason: model);
+      }
+    }
+  });
+
+  test(
+    'custom speech does not insert a preset voice alongside a reference',
+    () {
+      final resolved = resolveAudioRequest(
+        'compshare',
+        AudioRequest(
+          providerId: 'p',
+          modelId: 'custom-speech',
+          prompt: 'Rain',
+          originalPrompt: 'Rain',
+          parameters: const AudioRequestDefaults(voice: ConfigValue('   ')),
+          references: const [
+            AudioReference(
+              assetId: 'sample',
+              kind: 'audio',
+              mimeType: 'audio/wav',
+              bytes: 42,
+            ),
+          ],
+        ),
+      );
+      expect(resolved.parameters.voice, isNull);
+      expect(resolved.references.single.assetId, 'sample');
+      expect(const AudioReferenceLimits(maxCount: 0).allowsCount(1), isFalse);
+    },
+  );
+
+  test(
+    'reuse resolved parameters only for the same provider and unchanged request',
+    () {
+      final resolved = resolveAudioRequest('openrouter', request('custom'));
+      expect(resolveAudioRequest('openrouter', resolved), same(resolved));
+      expect(
+        resolveAudioRequest('atlascloud', resolved),
+        isNot(same(resolved)),
+      );
+      final modified = resolved.withDefaults(
+        const AudioRequestDefaults(bitrate: ConfigValue(-1)),
+      );
+      expect(
+        () => resolveAudioRequest('openrouter', modified),
+        throwsA(isA<AudioException>()),
+      );
+      final restored = AudioRequest.fromJson(resolved.toJson());
+      expect(
+        resolveAudioRequest('openrouter', restored),
+        isNot(same(restored)),
+      );
+    },
+  );
+
+  test('unlisted audio IDs keep the chosen protocol and original model ID', () {
     for (final (protocol, id) in [
       (AudioProtocol.openrouter_speech, nativeId),
       (AudioProtocol.seed_audio, routerId),
       (AudioProtocol.minimax_music, nativeId),
       (AudioProtocol.openrouter_speech, '$routerId-fast'),
     ]) {
+      final resolved = resolveAudioRequest(
+        audioProviderType(protocol),
+        request(id),
+      );
+      expect(resolved.modelId, id);
       expect(
-        () => resolveAudioRequest(audioProviderType(protocol), request(id)),
-        throwsA(
-          isA<AudioException>().having((e) => e.code, 'code', 'invalid_config'),
-        ),
+        resolved.parameters.responseFormat,
+        protocol == AudioProtocol.seed_audio ? 'wav' : 'mp3',
       );
     }
   });

@@ -899,7 +899,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
               shot.providerId!,
             )
           : null;
-      final audioChannel = lookupAudioChannelModel(
+      final audioChannel = audioModelOptions(
         audioProvider?.type ?? '',
         shot.modelId,
         providerId: audioProvider?.id,

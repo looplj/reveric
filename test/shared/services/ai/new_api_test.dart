@@ -68,7 +68,7 @@ void main() {
     expect(await NewApiClient(provider).models(httpClient: client), isEmpty);
   });
   test(
-    '91Token separates native video families from chat without an exact model whitelist',
+    '91Token excludes unrecognized video IDs from both video and chat',
     () async {
       expect(customAiProviderTypes, contains('token91'));
       await http.runWithClient(
@@ -91,7 +91,6 @@ void main() {
             'viduq3-pro',
             'viduq3-turbo',
             'viduq4-preview',
-            'viduq5-future',
             'wan3.0-video',
           ]);
         },
@@ -252,18 +251,13 @@ void _testProvider(String type, String baseUrl) {
                 _provider(type),
                 kind: AiModelKind.audio,
               ),
-              ['gemini-3.1-flash-tts'],
+              ['custom-tts', 'gemini-3.1-flash-tts', 'voice-preview'],
             );
             final videos = await fetchProviderModels(
               _provider(type),
               kind: AiModelKind.video,
             );
-            expect(videos, [
-              'seedance-2.0官方版',
-              'unknown-video',
-              flash,
-              'veo-3.1',
-            ]);
+            expect(videos, ['seedance-2.0官方版', flash, 'veo-3.1']);
             final provider = _provider(type).copyWith(videoModels: videos);
             final spec = resolveVideoModel(provider, flash)!;
             expect(spec.resolutions, {'480p', '720p'});
@@ -283,6 +277,8 @@ void _testProvider(String type, String baseUrl) {
                 _model('renamed-gemini-model', ['gemini']),
                 _model('gemini-3.1-flash-image', ['gemini', 'openai']),
                 _model('gemini-3.1-flash-tts', ['gemini', 'openai']),
+                _model('custom-tts', ['openai']),
+                _model('voice-preview', ['audio-speech']),
                 _model('seedance-2.0官方版', ['openai-video']),
                 _model(flash, ['openai']),
                 _model('veo-3.1', ['openai-video']),

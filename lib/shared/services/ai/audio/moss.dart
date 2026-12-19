@@ -22,10 +22,6 @@ class MossAudioClient extends AudioClient {
       : requestUrl;
 
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('mp3'));
-
-  @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
 
   @override
@@ -35,19 +31,13 @@ class MossAudioClient extends AudioClient {
   }) {
     final design = request.modelId == 'moss-voice-generator-1.0';
     final parameters = request.parameters;
-    if (!{
-          'moss-tts-1.5-flash',
-          'moss-tts-1.0-pro',
-          'moss-voice-generator-1.0',
-        }.contains(request.modelId) ||
-        references.isNotEmpty ||
+    if (references.isNotEmpty ||
         request.references.isNotEmpty ||
         !{'mp3', 'wav'}.contains(parameters.responseFormat) ||
         parameters.sampleRate != null ||
         parameters.bitrate != null ||
         (design && (parameters.instructions?.trim().isEmpty ?? true)) ||
-        (design && (parameters.voice?.isNotEmpty ?? false)) ||
-        (!design && (parameters.voice?.trim().isEmpty ?? true))) {
+        (design && (parameters.voice?.isNotEmpty ?? false))) {
       throw const AudioException('invalid_config');
     }
     return {
@@ -56,7 +46,7 @@ class MossAudioClient extends AudioClient {
       if (design)
         'instruction': parameters.instructions
       else
-        'voice_id': parameters.voice,
+        'voice_id': ?parameters.voice,
       'response_format': parameters.responseFormat,
       'delivery_method': 'url',
     };

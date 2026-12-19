@@ -194,6 +194,7 @@ void main() {
     'Token Plan lists split HappyHorse models with mode-specific limits',
     () {
       expect(videoModelsForProvider('qwen_token_plan'), [
+        ...videoModelsForProvider('qwen'),
         'happyhorse-1.1-t2v',
         'happyhorse-1.1-i2v',
         'happyhorse-1.1-r2v',

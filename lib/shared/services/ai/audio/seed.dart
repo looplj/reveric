@@ -23,9 +23,6 @@ class SeedAudioClient extends AudioClient {
   @override
   Uri get requestUrl => endpoint;
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('wav'));
-  @override
   Map<String, String> get headers => {'X-Api-Key': apiKey};
 
   @override

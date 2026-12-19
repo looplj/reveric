@@ -358,6 +358,48 @@ void main() {
     },
   );
 
+  test(
+    'Token Plan submits a custom model and parameters outside the picker presets',
+    () async {
+      const id = 'future-video';
+      final api = WanVideoClient(
+        providerType: 'qwen_token_plan',
+        endpoint: Uri.parse('https://example.test'),
+        apiKey: 'key',
+        httpClient: MockClient((r) async {
+          expect(r.method, 'POST');
+          final body = jsonDecode(r.body);
+          expect(body['model'], id);
+          expect(body['parameters'], {
+            'duration': 73,
+            'resolution': '1440P',
+            'ratio': '2:1',
+            'audio': false,
+          });
+          expect(body['input']['media'].single['type'], 'reference_image');
+          return http.Response(
+            '{"output":{"task_id":"task-1","task_status":"PENDING"}}',
+            200,
+          );
+        }),
+      );
+      addTearDown(api.httpClient.close);
+      final task = await api.submitNative(
+        const VideoRequest(
+          modelId: id,
+          prompt: 'Train',
+          durationSeconds: 73,
+          resolution: '1440P',
+          ratio: '2:1',
+          audio: false,
+          mode: VideoMode.reference,
+        ),
+        [reference(VideoInputRole.reference_image)],
+      );
+      expect(task.taskId, 'task-1');
+    },
+  );
+
   for (final (suffix, mode, role) in [
     ('t2v', VideoMode.text, null),
     ('i2v', VideoMode.first_frame, VideoInputRole.first_frame),

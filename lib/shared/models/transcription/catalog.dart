@@ -64,6 +64,35 @@ const _asrChannelModels = <String, List<TranscriptionModel>>{
   ],
 };
 
+/// 自定义型号沿用渠道上传协议和文件边界，保留用户填写的资源 ID。
+TranscriptionModel? resolveAsrModel(String type, String id) {
+  if (id.trim().isEmpty) {
+    return null;
+  }
+  final known = lookupAsrModel(type, id);
+  if (known != null) {
+    return known;
+  }
+  if (type == 'openrouter') {
+    return TranscriptionModel(
+      id,
+      TranscriptionProtocol.openai_multipart,
+      25 * 1000 * 1000,
+      const {'mp3', 'wav', 'm4a'},
+    );
+  }
+  final channel = _asrChannelModels[type]?.firstOrNull;
+  return channel == null
+      ? null
+      : TranscriptionModel(
+          id,
+          channel.protocol,
+          channel.maxBytes,
+          channel.formats,
+          maxDuration: channel.maxDuration,
+        );
+}
+
 bool supportsAsrForProvider(String type) =>
     type == 'openrouter' || _asrChannelModels.containsKey(type);
 
@@ -73,11 +102,4 @@ List<String> asrModelsForProvider(String type) => [
 ];
 
 TranscriptionModel? lookupAsrModel(String type, String id) =>
-    type == 'openrouter'
-    ? TranscriptionModel(
-        id,
-        TranscriptionProtocol.openai_multipart,
-        25 * 1000 * 1000,
-        const {'mp3', 'wav', 'm4a'},
-      )
-    : _asrChannelModels[type]?.where((model) => model.id == id).firstOrNull;
+    _asrChannelModels[type]?.where((model) => model.id == id).firstOrNull;

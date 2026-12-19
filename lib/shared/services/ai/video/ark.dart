@@ -90,7 +90,7 @@ class ArkVideoClient extends VideoClient {
     'resolution': request.resolution,
     'duration': request.durationSeconds,
     'ratio': request.ratio,
-    'generate_audio': request.audio,
+    'generate_audio': ?request.audio,
     if (request.mode == VideoMode.reference &&
         (lookupVideoChannelModel(
               providerType,

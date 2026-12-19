@@ -31,7 +31,6 @@ import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/audio/request.dart';
 import '../../models/audio/settings.dart';
-import '../../models/audio/channels.dart';
 import '../../services/production/audio_generate_orchestrator.dart';
 import '../../models/video/request.dart';
 import '../../providers/novel_providers.dart';
@@ -163,8 +162,7 @@ class _AudioForm extends HookConsumerWidget {
     final providers = useAiProviders(service.library.database);
     final provider = providers.data?.where((p) => p.id == model.$1).firstOrNull;
     final capability =
-        provider == null ||
-            !AudioCapabilities(model.$2).supportsProvider(provider)
+        provider == null || !provider.availableAudioModels.contains(model.$2)
         ? null
         : AudioCapabilities.forProvider(model.$2, provider);
     final voice = useListenableSelector(
@@ -192,12 +190,7 @@ class _AudioForm extends HookConsumerWidget {
             ? LocaleKeys.productionFailed
             : LocaleKeys.productionGenerateChecking,
       );
-    } else if (provider == null ||
-        !provider.enabled ||
-        !AudioCapabilities(model.$2).supportsProvider(provider) ||
-        capability == null ||
-        model.$2.trim().isEmpty ||
-        !provider.availableAudioModels.contains(model.$2)) {
+    } else if (provider == null || !provider.enabled || capability == null) {
       blockedReason = context.t(LocaleKeys.productionGenerateModelRequired);
     }
     if (blockedReason == null && !capability!.accepts(inputKinds)) {
@@ -667,16 +660,7 @@ class _AudioForm extends HookConsumerWidget {
                                     in providers.data ?? <AiProvider>[])
                                   if (p.enabled &&
                                       AudioCapabilities.supports(p))
-                                    for (final m
-                                        in p.availableAudioModels.where(
-                                          (m) =>
-                                              lookupAudioChannelModel(
-                                                p.type,
-                                                m,
-                                                providerId: p.id,
-                                              ) !=
-                                              null,
-                                        ))
+                                    for (final m in p.availableAudioModels)
                                       RevericSelectItem(
                                         value: (p.id, m),
                                         label: m,
@@ -705,7 +689,7 @@ class _AudioForm extends HookConsumerWidget {
                       ),
                     ),
                   ),
-                  if (capability?.model.requiresVoice == true)
+                  if (capability?.supportsVoiceSelection == true)
                     ProductionSpeechVoiceSelect(
                       capability: capability!.model,
                       hasReference: inputs.value.isNotEmpty,

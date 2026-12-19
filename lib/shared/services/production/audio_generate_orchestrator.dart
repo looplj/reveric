@@ -66,14 +66,8 @@ class ProductionAudioGenerateOrchestrator {
 
   Future<List<Uint8List>> prepareReferences(
     AudioRequest request,
-    MediaLibraryService library, {
-    required String providerType,
-  }) async {
-    AudioCapabilities(
-      request.modelId,
-      providerType: providerType,
-      providerId: request.providerId,
-    ).validate(request);
+    MediaLibraryService library,
+  ) async {
     final references = <Uint8List>[];
     for (final ref in request.references) {
       if (cancelled) {
@@ -123,9 +117,6 @@ class ProductionAudioGenerateOrchestrator {
       null => 'provider_not_found',
       AiProvider(enabled: false) => 'provider_disabled',
       _ when modelId.isEmpty => 'model_not_selected',
-      final AiProvider config
-          when !AudioCapabilities(modelId).supportsProvider(config) =>
-        'model_not_recognized',
       AiProvider(:final availableAudioModels)
           when !availableAudioModels.contains(modelId) =>
         'model_not_configured',
@@ -155,12 +146,7 @@ class ProductionAudioGenerateOrchestrator {
         );
       }
     }
-    final references = await resolveAudioReferences(
-      service,
-      modelId,
-      inputs,
-      providerId: provider.id,
-    );
+    final references = await _readAudioReferences(service, inputs);
     final capability = AudioCapabilities.forProvider(modelId, provider);
     final prompt = compileAudioPrompt(
       clip.prompt,
@@ -200,11 +186,7 @@ class ProductionAudioGenerateOrchestrator {
       if (cancelled || task.status != GenerationTaskStatus.running) {
         return;
       }
-      final references = await prepareReferences(
-        request,
-        jobs.library,
-        providerType: provider.type,
-      );
+      final references = await prepareReferences(request, jobs.library);
       if (cancelled) {
         return;
       }
@@ -312,9 +294,19 @@ Future<List<AudioReference>> resolveAudioReferences(
   if (provider == null) {
     throw const AudioException('invalid_config');
   }
-  final capabilities = AudioCapabilities.forProvider(modelId, provider);
-  final mediaInputs = inputs.where((input) => !input.isPrompt).toList();
-  capabilities.validateSelection(mediaInputs.map((r) => r.role.kind.name));
+  final references = await _readAudioReferences(service, inputs);
+  AudioCapabilities.forProvider(
+    modelId,
+    provider,
+  ).validateReferences(references);
+  return references;
+}
+
+Future<List<AudioReference>> _readAudioReferences(
+  ProductionCanvasService service,
+  List<ProductionInput> inputs,
+) async {
+  final mediaInputs = inputs.where((input) => !input.isPrompt);
   if (inputs.map((r) => r.identity).toSet().length != inputs.length) {
     throw const AudioException('invalid_reference');
   }
@@ -330,10 +322,6 @@ Future<List<AudioReference>> resolveAudioReferences(
     );
     final file = File(service.library.resolvePath(asset.path));
     final size = await file.length();
-    final limits = capabilities.model.references[asset.type]!;
-    if (size <= 0 || size > limits.maxBytes) {
-      throw const AudioException('audio_reference_size');
-    }
     final info = await service.library.probePath(asset.path);
     if ((asset.type == 'audio' &&
             (!info.hasAudio ||
@@ -353,7 +341,6 @@ Future<List<AudioReference>> resolveAudioReferences(
       durationMs: asset.type == 'audio' ? info.duration.inMilliseconds : null,
       inputId: input.id,
     );
-    capabilities.validateReference(reference);
     references.add(reference);
   }
   return references;

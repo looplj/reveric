@@ -1,4 +1,4 @@
-// 职责: 验证 MiniMax 音乐协议、模型隔离、业务错误和 MP3 回执。
+// 职责: 验证 MiniMax 音乐与语音合成请求、模型隔离、业务错误和 MP3 回执。
 // 关联文件:
 //   lib/shared/services/ai/audio/minimax.dart
 //   lib/shared/models/audio/channels.dart
@@ -31,6 +31,55 @@ void main() {
     'base_resp': {'status_code': 0, 'status_msg': 'success'},
     'data': {'audio': audio, 'status': status},
   };
+
+  test(
+    'unlisted MiniMax speech only sends voice settings for a nonblank ID',
+    () async {
+      final bodies = <Map>[];
+      final transport = MockClient((r) async {
+        expect(r.url.path, '/v1/t2a_v2');
+        bodies.add(jsonDecode(r.body) as Map);
+        return http.Response(jsonEncode(receipt()), 200);
+      });
+      addTearDown(transport.close);
+      final api = MinimaxAudioClient(
+        transport,
+        'key',
+        endpoint: Uri.https('example.test'),
+        providerType: 'minimax',
+      );
+      for (final voice in [null, '', '  ', ' custom-id ']) {
+        await api.generate(
+          request(
+            model: 'speech-custom',
+          ).withDefaults(AudioRequestDefaults(voice: ConfigValue(voice))),
+        );
+      }
+      expect(bodies, hasLength(4));
+      for (final body in bodies.take(3)) {
+        expect(body.containsKey('voice_setting'), isFalse);
+      }
+      expect(bodies.last['voice_setting'], {
+        'voice_id': 'custom-id',
+        'speed': 1,
+        'vol': 1,
+        'pitch': 0,
+      });
+    },
+  );
+
+  test('registered MiniMax speech still requires a voice', () {
+    expect(
+      () => resolveAudioRequest('minimax', request(model: 'speech-2.8-hd')),
+      throwsA(
+        isA<AudioException>().having(
+          (e) => e.code,
+          'code',
+          'audio_voice_required',
+        ),
+      ),
+    );
+  });
 
   for (final model in ['music-3.0', 'music-2.6']) {
     test(

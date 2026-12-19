@@ -34,11 +34,6 @@ class GeminiAudioClient extends AudioClient {
   @override
   Map<String, String> get headers => {'x-goog-api-key': apiKey};
   @override
-  AudioRequestDefaults get unlistedModelDefaults => const AudioRequestDefaults(
-    responseFormat: ConfigValue('wav'),
-    voice: ConfigValue('Kore'),
-  );
-  @override
   Map<String, dynamic> encode(
     AudioRequest request, {
     List<Uint8List> references = const [],

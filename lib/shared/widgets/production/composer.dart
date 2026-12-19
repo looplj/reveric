@@ -264,7 +264,12 @@ class _ComposerForm extends HookConsumerWidget {
         .firstOrNull;
     final modelConfig = selectedProvider == null
         ? null
-        : resolveVideoModel(selectedProvider, modelSelection?.$2);
+        : videoModelOptions(selectedProvider, modelSelection?.$2);
+    final optionalAudio =
+        selectedProvider != null &&
+        modelConfig != null &&
+        supportsUnlistedVideoAudio(selectedProvider) &&
+        resolveVideoModel(selectedProvider, modelSelection?.$2) == null;
     final editingModes = selectedProvider == null || modelConfig == null
         ? const <VideoMode>[]
         : productionEditingModes(selectedProvider, modelConfig);
@@ -795,7 +800,7 @@ class _ComposerForm extends HookConsumerWidget {
         if (e.field == 'references') {
           return context.t(
             productionReferenceErrorKey(
-              channel: resolveVideoModel(provider, model!.$2)!,
+              channel: videoModelOptions(provider, model!.$2)!,
               mode: mode,
               roles: roles,
             ),
@@ -1133,7 +1138,7 @@ class _ComposerForm extends HookConsumerWidget {
                                       for (final model in p.videoModels.where((
                                         m,
                                       ) {
-                                        final model = resolveVideoModel(p, m);
+                                        final model = videoModelOptions(p, m);
                                         return model != null &&
                                             (!mode.usesSourceVideo ||
                                                 model.capabilities.modes
@@ -1161,7 +1166,7 @@ class _ComposerForm extends HookConsumerWidget {
                                   final provider = providers.data!.firstWhere(
                                     (p) => p.id == v.$1,
                                   );
-                                  final next = resolveVideoModel(
+                                  final next = videoModelOptions(
                                     provider,
                                     v.$2,
                                   )!;
@@ -1183,7 +1188,9 @@ class _ComposerForm extends HookConsumerWidget {
                                           .contains(currentDuration)) {
                                     form.updateValue(
                                       ShotField.duration,
-                                      '${next.minDurationSeconds}',
+                                      resolveVideoModel(provider, v.$2) == null
+                                          ? '5'
+                                          : '${next.minDurationSeconds}',
                                     );
                                   }
                                   final ratios =
@@ -1230,8 +1237,14 @@ class _ComposerForm extends HookConsumerWidget {
                       sample: supportsDraft ? sample : null,
                       sampleResolution:
                           modelConfig?.capabilities.draft?.resolution,
-                      audio: modelConfig?.requiresAudio == true
+                      audio: optionalAudio || modelConfig?.requiresAudio == true
                           ? generateAudio ?? modelConfig?.requestDefaults.audio
+                          : null,
+                      onAudioDefault: optionalAudio
+                          ? () => form.updateValue<bool>(
+                              ShotField.generateAudio,
+                              null,
+                            )
                           : null,
                       onAudio: (value) {
                         form.updateValue(ShotField.generateAudio, value);

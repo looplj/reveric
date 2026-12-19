@@ -47,13 +47,11 @@ class QwenAudioClient extends AudioClient {
     super.apiKey, {
     required this.endpoint,
     super.timeout = const Duration(minutes: 5),
-  }) : super(providerType: 'qwen');
+    super.providerType = 'qwen',
+  });
   final Uri endpoint;
   @override
   Uri get requestUrl => endpoint;
-  @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('wav'));
   @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
 
@@ -62,7 +60,7 @@ class QwenAudioClient extends AudioClient {
     AudioRequest request, {
     List<Uint8List> references = const [],
   }) {
-    final channel = lookupAudioChannelModel('qwen', request.modelId);
+    final channel = lookupAudioChannelModel(providerType, request.modelId);
     if (request.parameters.responseFormat != 'wav' ||
         request.parameters.bitrate != null) {
       throw const AudioException('invalid_config');
@@ -75,11 +73,11 @@ class QwenAudioClient extends AudioClient {
           : const {8000, 16000, 24000, 44100, 48000};
       if (sampleRate != null && !sampleRates.contains(sampleRate) ||
           speech &&
-              (request.parameters.voice?.trim().isNotEmpty != true ||
+              (request.parameters.voice == null ||
                   request.references.isNotEmpty ||
                   references.isNotEmpty) ||
           !speech &&
-              (request.parameters.voice?.isNotEmpty == true ||
+              (request.parameters.voice != null ||
                   request.parameters.instructions?.isNotEmpty == true)) {
         throw const AudioException('invalid_config');
       }
@@ -116,13 +114,12 @@ class QwenAudioClient extends AudioClient {
     if (references.isNotEmpty ||
         request.references.isNotEmpty ||
         request.parameters.sampleRate != null ||
-        request.parameters.voice?.trim().isNotEmpty != true ||
         request.parameters.instructions?.isNotEmpty == true) {
       throw const AudioException('invalid_config');
     }
     return {
       'model': request.modelId,
-      'input': {'text': request.prompt, 'voice': request.parameters.voice},
+      'input': {'text': request.prompt, 'voice': ?request.parameters.voice},
     };
   }
 

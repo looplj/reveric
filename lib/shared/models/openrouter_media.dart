@@ -89,6 +89,11 @@ List<String> _register(
           images[id] = spec;
         }
       case AiModelKind.audio:
+        if (row['architecture'] case {
+          'output_modalities': final List outputs,
+        } when outputs.isNotEmpty && !outputs.contains('speech')) {
+          continue;
+        }
         if (_speech(row) case final spec?) {
           audio[id] = spec;
         }

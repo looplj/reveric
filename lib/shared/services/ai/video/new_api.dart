@@ -47,9 +47,10 @@ class NewApiVideoClient extends VideoClient {
       draft: draft,
       draftId: draftId,
     );
-    final catalogId =
-        lookupVideoChannelModel(providerType, request.modelId)?.catalogId ??
-        request.modelId;
+    final catalogId = lookupVideoChannelModel(
+      providerType,
+      request.modelId,
+    )!.catalogId;
     if (catalogId.startsWith('veo-') && references.isNotEmpty) {
       final ref = references.single;
       final referenceUrl = Uri.parse(ref.url);
@@ -105,10 +106,15 @@ class NewApiVideoClient extends VideoClient {
     VideoRequest request,
     List<VideoReference> references,
   ) {
-    final channel = lookupVideoChannelModel(providerType, request.modelId);
-    final catalogId = channel?.catalogId ?? request.modelId;
+    final channel =
+        lookupVideoChannelModel(providerType, request.modelId) ??
+        (throw const VideoException(
+          VideoErrorCode.configuration_required,
+          field: 'model',
+        ));
+    final catalogId = channel.catalogId;
     final supportsReferenceTaskType =
-        channel?.protocolOptions.supportsReferenceTaskType == true;
+        channel.protocolOptions.supportsReferenceTaskType;
     final edit =
         supportsReferenceTaskType && request.mode == VideoMode.video_edit;
     if (request.prompt.trim().isEmpty ||
@@ -183,11 +189,7 @@ class NewApiVideoClient extends VideoClient {
           'ratio': request.ratio,
           if (request.audio != null) 'generate_audio': request.audio,
           if (request.mode == VideoMode.reference &&
-              lookupVideoChannelModel(
-                    providerType,
-                    request.modelId,
-                  )?.protocolOptions.supportsOmniReferenceTaskType ==
-                  true)
+              channel.protocolOptions.supportsOmniReferenceTaskType)
             'omni_reference_task_type': 'reference',
         },
       };

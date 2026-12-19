@@ -92,11 +92,11 @@ class NarrationSetup extends HookConsumerWidget {
       for (final provider in providers.data ?? [])
         if (provider.enabled)
           for (final id in provider.audioModels)
-            if (lookupAudioChannelModel(
+            if (audioModelOptions(
                   provider.type,
                   id,
                   providerId: provider.id,
-                )?.capabilities.requiresVoice ==
+                )?.supportsVoiceSelection ==
                 true)
               (provider: provider, id: id),
     ];
@@ -105,7 +105,7 @@ class NarrationSetup extends HookConsumerWidget {
         .firstOrNull;
     final capability = selected == null
         ? null
-        : lookupAudioChannelModel(
+        : audioModelOptions(
             selected.provider.type,
             selected.id,
             providerId: selected.provider.id,
@@ -212,7 +212,7 @@ class NarrationSetup extends HookConsumerWidget {
         final choice = choices.firstWhere(
           (c) => (c.provider.id, c.id) == value,
         );
-        final available = lookupAudioChannelModel(
+        final available = audioModelOptions(
           choice.provider.type,
           choice.id,
           providerId: choice.provider.id,

@@ -276,7 +276,7 @@ class VideoTaskService {
       throw const VideoException(VideoErrorCode.configuration_required);
     }
     final modelSpec = resolveVideoModel(provider, request.modelId);
-    if ((provider.isPluginProvider || provider.isComfy) && modelSpec == null) {
+    if (requiresVideoModelMapping(provider.type) && modelSpec == null) {
       throw const VideoException(
         VideoErrorCode.configuration_required,
         field: 'model',

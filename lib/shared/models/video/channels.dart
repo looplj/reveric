@@ -2833,6 +2833,7 @@ final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
   // https://platform.qianwenai.com/docs/api-reference/video-generation/happyhorse-image-to-video/create-task
   // https://platform.qianwenai.com/docs/api-reference/video-generation/happyhorse-reference-to-video/create-task
   'qwen_token_plan': {
+    ...videoChannelModels[VideoProtocol.wan_video]!,
     'happyhorse-1.1-t2v': VideoChannelModel(
       catalogId: 'happyhorse-1.1',
       capabilities: VideoModelCapabilities(

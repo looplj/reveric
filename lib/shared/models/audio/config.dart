@@ -18,10 +18,13 @@ class AudioReferenceLimits {
 
   final int? _maxCount;
   int get maxCount => _maxCount ?? 0;
+  bool allowsCount(int count) => _maxCount == null || count <= _maxCount;
   final Set<String>? _mimeTypes;
   Set<String> get mimeTypes => _mimeTypes ?? const {};
   final int? _maxBytes;
   int get maxBytes => _maxBytes ?? 0;
+  bool allowsBytes(int bytes) =>
+      bytes > 0 && (_maxBytes == null || bytes <= _maxBytes);
   final ConfigValue<int>? _maxDurationMs;
   int? get maxDurationMs => _maxDurationMs?.value;
 
@@ -116,7 +119,11 @@ class AudioRequestDefaults {
   });
 
   final ConfigValue<String>? _voice;
-  String? get voice => _voice?.value;
+  String? get voice {
+    final value = _voice?.value?.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
+
   final ConfigValue<String>? _instructions;
   String? get instructions => _instructions?.value;
   final ConfigValue<String>? _responseFormat;

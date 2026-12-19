@@ -10,7 +10,6 @@ import 'dart:typed_data';
 import '../../../localization/locale_keys.dart';
 import '../../../models/audio/exception.dart';
 import '../../../models/audio/request.dart';
-import '../../../models/audio/channels.dart';
 import '../media_diagnostics.dart';
 import 'client.dart';
 
@@ -25,9 +24,6 @@ class MinimaxAudioClient extends AudioClient {
 
   final Uri endpoint;
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('mp3'));
-  @override
   Map<String, String> get headers => {'Authorization': 'Bearer $apiKey'};
   @override
   Uri get requestUrl {
@@ -39,11 +35,7 @@ class MinimaxAudioClient extends AudioClient {
 
   @override
   Uri submissionUrl(AudioRequest request) {
-    if (lookupAudioChannelModel(
-          providerType,
-          request.modelId,
-        )?.capabilities.speech !=
-        true) {
+    if (!request.modelId.startsWith('speech-')) {
       return requestUrl;
     }
     final path = endpoint.path.replaceFirst(RegExp(r'/+$'), '');
@@ -64,16 +56,18 @@ class MinimaxAudioClient extends AudioClient {
       throw const AudioException('invalid_config');
     }
     final speech = request.modelId.startsWith('speech-');
+    final voice = request.parameters.voice;
     return {
       'model': request.modelId,
       if (speech) ...{
         'text': request.prompt,
-        'voice_setting': {
-          'voice_id': request.parameters.voice,
-          'speed': 1,
-          'vol': 1,
-          'pitch': 0,
-        },
+        if (voice != null)
+          'voice_setting': {
+            'voice_id': voice,
+            'speed': 1,
+            'vol': 1,
+            'pitch': 0,
+          },
         'language_boost': 'auto',
       } else
         'prompt': request.prompt,

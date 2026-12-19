@@ -18,7 +18,6 @@ import '../../../models/ai_run_failure.dart';
 import '../../../models/ai_provider.dart';
 import '../../../models/audio/exception.dart';
 import '../../../models/audio/request.dart';
-import '../../../models/audio/channels.dart';
 import '../../../models/audio/result.dart';
 import '../media_diagnostics.dart';
 import 'retry.dart';
@@ -41,9 +40,6 @@ abstract class AudioClient {
   final String providerType;
   final Duration timeout;
   final Duration readRetryDelay;
-
-  /// 渠道未登记的型号没有型号默认值，按协议能解码的输出格式发送。
-  AudioRequestDefaults get unlistedModelDefaults;
 
   Uri get requestUrl;
   Uri submissionUrl(AudioRequest request) => requestUrl;
@@ -70,16 +66,7 @@ abstract class AudioClient {
     if (apiKey.trim().isEmpty) {
       throw const AudioException('invalid_config');
     }
-    // 未登记型号不校验能力，是否允许使用由业务层决定。
-    request =
-        lookupAudioChannelModel(
-              providerType,
-              request.modelId,
-              providerId: request.providerId,
-            ) ==
-            null
-        ? request.withDefaults(unlistedModelDefaults)
-        : resolveAudioRequest(providerType, request);
+    request = resolveAudioRequest(providerType, request);
     final endpoint = submissionUrl(request);
     final body = encode(request, references: references);
     return executeRequest(

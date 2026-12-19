@@ -99,7 +99,11 @@ void main() {
     },
   );
 
-  for (final modelId in ['volc.seedasr.auc', 'volc.bigasr.auc']) {
+  for (final modelId in [
+    'volc.seedasr.auc',
+    'volc.bigasr.auc',
+    'custom.resource',
+  ]) {
     test('Doubao submits and queries standard ASR with $modelId', () async {
       final provider = aiProviderBuiltinById(
         'openai',
@@ -162,7 +166,7 @@ void main() {
       final adapter = TranscriptionClient(
         client,
         provider,
-        lookupAsrModel('doubao_audio', modelId)!,
+        resolveAsrModel('doubao_audio', modelId)!,
       );
       await expectLater(
         adapter.submit(audio, 'mp3'),

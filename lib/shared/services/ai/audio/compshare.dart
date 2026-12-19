@@ -34,16 +34,11 @@ class CompShareAudioClient extends AudioClient {
   bool isSuccessfulStatus(int status) => status >= 200 && status < 300;
 
   @override
-  AudioRequestDefaults get unlistedModelDefaults =>
-      const AudioRequestDefaults(responseFormat: ConfigValue('wav'));
-
-  @override
   Map<String, dynamic> encode(
     AudioRequest request, {
     List<Uint8List> references = const [],
   }) {
-    if (!{'indextts2', 'indextts2.5'}.contains(request.modelId) ||
-        request.parameters.responseFormat != 'wav' ||
+    if (request.parameters.responseFormat != 'wav' ||
         request.parameters.sampleRate != null ||
         request.parameters.bitrate != null) {
       throw const AudioException('invalid_config');
@@ -56,7 +51,7 @@ class CompShareAudioClient extends AudioClient {
     }
     return {
       // 省略 model 时优云智算使用 IndexTTS 2.5。
-      if (request.modelId == 'indextts2') 'model': 'indextts2',
+      if (request.modelId != 'indextts2.5') 'model': request.modelId,
       'text': request.prompt,
       'language':
           RegExp(r'\p{Script=Han}', unicode: true).hasMatch(request.prompt)

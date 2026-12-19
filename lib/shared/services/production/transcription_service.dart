@@ -80,7 +80,7 @@ class TranscriptionService {
     final provider = await database.aiProviderDao.getById(trimmedProvider);
     final model = provider == null
         ? null
-        : lookupAsrModel(provider.type, trimmedModel);
+        : resolveAsrModel(provider.type, trimmedModel);
     if (provider == null ||
         !provider.enabled ||
         model == null ||
@@ -556,7 +556,7 @@ class TranscriptionService {
           _fingerprint(provider) != request.channelFingerprint) {
         throw const TranscriptionException('invalid_config');
       }
-      final model = lookupAsrModel(provider.type, request.modelId);
+      final model = resolveAsrModel(provider.type, request.modelId);
       if (model == null || task.providerTaskId == null) {
         throw const TranscriptionException('invalid_task_state');
       }

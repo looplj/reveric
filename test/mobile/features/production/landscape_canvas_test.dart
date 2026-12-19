@@ -321,6 +321,59 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets(
+    'custom video audio can return to default within the mobile sheet',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 380);
+      addTearDown(tester.view.reset);
+      final audio = ValueNotifier<bool?>(null);
+      addTearDown(audio.dispose);
+      await tester.pumpWidget(
+        directorTestApp(
+          ProductionPlatformScope(
+            adapter: const MobileProductionPlatformAdapter(),
+            child: Center(
+              child: ValueListenableBuilder(
+                valueListenable: audio,
+                builder: (context, value, _) => ProductionSpecPill(
+                  ratios: const ['16:9'],
+                  resolutions: const ['720P'],
+                  ratio: '16:9',
+                  resolution: '720P',
+                  audio: value,
+                  onAudio: (value) => audio.value = value,
+                  onAudioDefault: () => audio.value = null,
+                  onChanged: ({ratio, resolution}) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ProductionSpecPill));
+      await tester.pumpAndSettle();
+      for (final (label, expected) in [
+        ('Audio off', false),
+        ('Audio on', true),
+        ('Default', null),
+      ]) {
+        final option = find.descendant(
+          of: find.byType(ProductionSpecPanel),
+          matching: find.text(label),
+        );
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(audio.value, expected);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('all Bach specs remain reachable at 640×320 with large text', (
     tester,
   ) async {

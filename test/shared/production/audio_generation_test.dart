@@ -10,7 +10,6 @@ import 'package:reveric/shared/models/video/task_result.dart';
 import 'dart:convert';
 import 'package:reveric/shared/models/audio/exception.dart';
 import 'package:reveric/shared/models/audio/request.dart';
-import 'package:reveric/shared/models/audio/channels.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:archive/archive_io.dart';
@@ -46,7 +45,6 @@ import 'package:reveric/shared/services/production/result_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
-import '../../helpers/media_provider_types.dart';
 
 class _Media extends MediaService {
   _Media() : super(FfmpegRunner());
@@ -197,6 +195,35 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test(
+    'unlisted audio survives preview, submission and output registration',
+    () async {
+      const id = 'future-audio';
+      final provider = (await appDb.aiProviderDao.getById('audio'))!;
+      await appDb.aiProviderDao.upsert(provider.copyWith(audioModels: [id]));
+      final clip = (await canvas.shots.getShot(node.clipId!))!;
+      await canvas.shots.apply(clip.id, {
+        ...canvas.shots.snapshot(clip),
+        'model_id': id,
+      });
+      final p = await preview();
+      final service = jobs((_, request, _, _) async {
+        expect(request, same(p.request));
+        expect(request.modelId, id);
+        expect(request.parameters.responseFormat, 'wav');
+        return AudioGenerationResult(bytes);
+      });
+      addTearDown(service.shutdown);
+      final task = await service.requireRun(await submit(service, p));
+      expect(task.status, GenerationTaskStatus.completed);
+      expect(task.path, endsWith('.wav'));
+      expect(
+        await File(canvas.library.resolvePath(task.path!)).readAsBytes(),
+        bytes,
+      );
+    },
+  );
+
   test('audio preview logs why a disabled provider cannot be used', () async {
     final provider = (await appDb.aiProviderDao.getById('audio'))!;
     await appDb.aiProviderDao.upsert(
@@ -231,8 +258,9 @@ void main() {
   });
 
   test(
-    'saved audio uses the actual MIME and preserves returned bytes',
+    'saved audio preserves valid output beyond catalog duration and uses actual MIME',
     () async {
+      media.duration = const Duration(minutes: 5);
       final p = await preview();
       final service = jobs(
         (_, _, _, _) async =>
@@ -928,7 +956,6 @@ void main() {
       final prepared = await operation.prepareReferences(
         frozen.request,
         canvas.library,
-        providerType: audioProviderType(AudioProtocol.seed_audio),
       );
       final encoded = client.encode(frozen.request, references: prepared);
       expect((encoded['references'] as List).first, {
@@ -958,7 +985,6 @@ void main() {
       final current = await operation.prepareReferences(
         frozen.request,
         canvas.library,
-        providerType: audioProviderType(AudioProtocol.seed_audio),
       );
       expect(current.first, List.filled(65, 7));
       expect(calls, 1);
@@ -984,11 +1010,7 @@ void main() {
           ).encode(
             p.request,
             references: await ProductionAudioGenerateOrchestrator()
-                .prepareReferences(
-                  p.request,
-                  canvas.library,
-                  providerType: audioProviderType(AudioProtocol.seed_audio),
-                ),
+                .prepareReferences(p.request, canvas.library),
           );
       expect((encoded['references'] as List).single.keys, ['image_data']);
       final audio = await source('voice', 'audio');
@@ -1177,11 +1199,13 @@ void main() {
       ]);
       expect(frozen.request.prompt, contains('图片1 中的角色使用 音频2 的音色'));
       expect(
-        await previewVideoPrompt(canvas, video.id, shotVideoRequest(video), [
-          music,
-          first,
-          second,
-        ], await appDb.aiProviderDao.getById('video')),
+        await previewVideoPrompt(
+          canvas,
+          video.id,
+          shotVideoRequest(video),
+          [music, first, second],
+          await appDb.aiProviderDao.getById('video'),
+        ),
         frozen.request.prompt,
       );
       expect(frozen.request.prompt, contains('图片2 中的角色使用 音频3 的音色'));

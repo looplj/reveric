@@ -103,7 +103,7 @@ class AtlasCloudVideoClient extends VideoClient {
       'duration': request.durationSeconds,
       'resolution': request.resolution,
       'ratio': request.ratio,
-      'generate_audio': request.audio,
+      'generate_audio': ?request.audio,
       for (final ref in references)
         if (ref.role == VideoInputRole.first_frame)
           'image': ref.url

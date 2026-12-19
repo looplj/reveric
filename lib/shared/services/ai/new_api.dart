@@ -92,10 +92,23 @@ class NewApiClient {
     return (list
         .where((model) {
           final image = lookupImageChannelModel(config.type, model.id) != null;
-          final audio = lookupAudioChannelModel(config.type, model.id) != null;
+          final audio =
+              lookupAudioChannelModel(config.type, model.id) != null ||
+              model.endpointTypes.any(
+                const {
+                  'audio-speech',
+                  'audio-generation',
+                  'text-to-speech',
+                }.contains,
+              ) ||
+              RegExp(
+                r'(^|[-/_.])tts($|[-/_.])',
+                caseSensitive: false,
+              ).hasMatch(model.id);
+          final videoChannel = lookupVideoChannelModel(config.type, model.id);
           final video =
+              videoChannel != null ||
               isNewApiVideoModel(model.id) ||
-              lookupVideoChannelModel(config.type, model.id) != null ||
               model.endpointTypes.contains('openai-video') ||
               model.endpointTypes.contains('video-generation');
           return switch (kind) {
@@ -104,17 +117,8 @@ class NewApiClient {
                   model.endpointTypes.contains('image-generation') ||
                   model.endpointTypes.contains('image-edit') ||
                   (model.endpointTypes.contains('gemini') && !audio && !video),
-            AiModelKind.audio =>
-              audio &&
-                  model.endpointTypes.contains(
-                    lookupAudioChannelModel(
-                          config.type,
-                          model.id,
-                        )!.catalogId.contains('gemini-')
-                        ? 'gemini'
-                        : 'openai',
-                  ),
-            AiModelKind.video => video,
+            AiModelKind.audio => audio,
+            AiModelKind.video => videoChannel != null,
             AiModelKind.asr => false,
             AiModelKind.chat =>
               !image &&

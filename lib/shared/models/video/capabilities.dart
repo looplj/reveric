@@ -27,7 +27,7 @@ bool videoEditSourceDurationAllowed(int durationMs) =>
     durationMs >= videoEditSourceMinDurationMs - videoEditDurationSlackMs &&
     durationMs <= videoEditSourceMaxDurationMs + videoEditDurationSlackMs;
 
-/// 内置未登记型号保留原有校验；插件必须提供实例声明或冻结能力。
+/// 按渠道声明或任务快照校验视频参数和参考素材。
 class VideoCapabilities {
   const VideoCapabilities(this.providerType, {this.providerId})
     : _provider = null,
@@ -77,7 +77,7 @@ class VideoCapabilities {
   void validateParameters(VideoRequest request, List<VideoInputRole> roles) {
     final channel = _model(request.modelId);
     if (channel == null) {
-      if (providerType == 'comfyui' || providerType.startsWith('plugin:')) {
+      if (requiresVideoModelMapping(providerType)) {
         throw const VideoException(
           VideoErrorCode.configuration_required,
           field: 'model',

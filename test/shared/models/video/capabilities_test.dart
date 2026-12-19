@@ -398,7 +398,7 @@ void main() {
       final other = sample.protocol == VideoProtocol.ark_video
           ? VideoProtocol.wan_video
           : VideoProtocol.ark_video;
-      // 未登记型号由业务层拦截，底层校验原样放行。
+      // 未登记型号不套用其他渠道的参数限制。
       expect(
         () => VideoCapabilities(
           videoProviderType(other),

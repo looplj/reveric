@@ -99,6 +99,7 @@ void main() {
     ]);
   });
   for (final model in [
+    'custom-voice-model',
     'moss-tts-1.5-flash',
     'moss-tts-1.0-pro',
     'moss-voice-generator-1.0',

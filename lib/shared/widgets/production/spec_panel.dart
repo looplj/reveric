@@ -16,6 +16,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../components/reveric_segmented_control.dart';
 import '../../components/reveric_switch.dart';
 import '../../models/optional.dart';
 import '../../models/work_ref.dart';
@@ -108,6 +109,7 @@ class ProductionSpecPanel extends StatelessWidget {
     this.sample,
     this.audio,
     this.onAudio,
+    this.onAudioDefault,
     this.onSample,
   });
   final List<String> ratios;
@@ -120,6 +122,7 @@ class ProductionSpecPanel extends StatelessWidget {
   final ValueChanged<String>? onComplexity;
   final bool? audio;
   final ValueChanged<bool>? onAudio;
+  final VoidCallback? onAudioDefault;
   final String? note;
 
   /// 模型支持样片时不为 null：分辨率末尾多一个「样片」，与分辨率互斥；
@@ -300,7 +303,34 @@ class ProductionSpecPanel extends StatelessWidget {
             ],
           ),
         ],
-        if (audio != null) ...[
+        if (onAudioDefault case final reset?) ...[
+          const SizedBox(height: RevericSpacing.lg),
+          title(LocaleKeys.productionGenerateAudio),
+          RevericSegmentedControl<bool?>(
+            segments: [
+              RevericSegment(
+                value: null,
+                label: context.t(LocaleKeys.commonDefault),
+              ),
+              RevericSegment(
+                value: true,
+                label: context.t(LocaleKeys.productionAudioOn),
+              ),
+              RevericSegment(
+                value: false,
+                label: context.t(LocaleKeys.productionAudioOff),
+              ),
+            ],
+            selected: audio,
+            onChanged: (value) {
+              if (value == null) {
+                reset();
+              } else {
+                onAudio?.call(value);
+              }
+            },
+          ),
+        ] else if (audio != null) ...[
           const SizedBox(height: RevericSpacing.lg),
           MergeSemantics(
             child: Material(
@@ -388,6 +418,7 @@ class ProductionSpecPill extends StatelessWidget {
     this.sampleResolution,
     this.audio,
     this.onAudio,
+    this.onAudioDefault,
   }) : assert(sample == null || sampleResolution != null);
   final List<String> ratios;
   final List<String> resolutions;
@@ -400,6 +431,7 @@ class ProductionSpecPill extends StatelessWidget {
   final ValueChanged<String>? onComplexity;
   final bool? audio;
   final ValueChanged<bool>? onAudio;
+  final VoidCallback? onAudioDefault;
   final ValueNotifier<bool>? sample;
   final String? sampleResolution;
   @override
@@ -467,6 +499,7 @@ class ProductionSpecPill extends StatelessWidget {
         sample: sampleOn,
         audio: audio,
         onAudio: onAudio,
+        onAudioDefault: onAudioDefault,
         onSample: sample == null ? null : (on) => sample!.value = on,
       ),
     );

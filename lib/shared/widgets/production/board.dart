@@ -961,7 +961,7 @@ class ProductionBoard extends HookConsumerWidget {
             final audioAllowed =
                 target?.type == canvasNodeTypeAudio &&
                 kind != null &&
-                lookupAudioChannelModel(
+                audioModelOptions(
                       provider?.type ?? '',
                       targetInfo?.modelId,
                       providerId: targetInfo?.providerId,

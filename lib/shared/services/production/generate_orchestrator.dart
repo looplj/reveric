@@ -26,9 +26,9 @@ VideoProtocol productionProtocol(String type) =>
     aiProviderTypeConfigFor(type)?.videoProtocol ??
     (throw const StoryboardException('invalid_config'));
 
-/// 制作只允许渠道登记了能力的型号；底层视频接口本身不拦截未登记型号。
+/// 内置协议允许自定义型号，工作流和插件仍须能解析执行声明。
 bool productionSupportsVideoModel(AiProvider provider, String? modelId) =>
-    resolveVideoModel(provider, modelId) != null;
+    videoModelOptions(provider, modelId) != null;
 
 VideoRequest shotVideoRequest(ProductionClipRow shot) => VideoRequest(
   modelId: shot.modelId ?? '',
@@ -341,6 +341,8 @@ VideoRequest compileProductionVideoRequest(
   bool draft = false,
 }) {
   final model = resolveVideoModel(provider, raw.modelId);
+  final supportsAudio =
+      model?.requiresAudio ?? supportsUnlistedVideoAudio(provider);
   return compileProductionPrompt(
     provider,
     VideoRequest(
@@ -356,7 +358,7 @@ VideoRequest compileProductionVideoRequest(
           : raw.resolution,
       ratio: raw.ratio,
       durationSeconds: raw.durationSeconds,
-      audio: model?.requiresAudio == true ? raw.audio : null,
+      audio: supportsAudio ? raw.audio : null,
     ),
     ordered,
     textInputs: textInputs,
