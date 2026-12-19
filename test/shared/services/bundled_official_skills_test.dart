@@ -283,7 +283,7 @@ void main() {
 
   test('production keeps its name and neutral tool-skill routing', () async {
     final skill = await loader.get(bundle, '剧本制片');
-    expect(skill.version, 11);
+    expect(skill.version, 12);
     expect(skill.name, '剧本制片');
     expect(skill.prompt, contains('画布作品工具'));
     expect(skill.whenToUse, contains('适用于剧本和画布作品'));
@@ -365,7 +365,7 @@ void main() {
 
   test('writing method defers resource location to the tool skill', () async {
     final skill = await loader.get(bundle, '剧本写作');
-    expect(skill.version, 5);
+    expect(skill.version, 6);
     expect(skill.whenToUse, startsWith('适用于剧本：'));
     expect(skill.whenToUse, isNot(contains('小说局部对白')));
     expect(skill.prompt, contains('剧本工具使用规范'));
