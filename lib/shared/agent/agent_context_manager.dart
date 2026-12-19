@@ -20,11 +20,32 @@ const _compressedUserMessagesMaxTokens = 2048;
 /// 未知模型没有上下文限制时使用的保守默认窗口。
 const defaultContextTokenLimit = 200000;
 
-/// 返回在模型上下文窗口使用到 80% 时触发压缩的 token 阈值。
+/// 大上下文窗口的默认压缩触发上限（400K tokens）。
+///
+/// 500K / 1M 模型按纯比例 80% 拖到 400K 以上易出现上下文衰减与高输入成本，
+/// 统一封顶在 400K（与主流 1M Agent 自动压缩线对齐）。
+const maxCompactThresholdTokens = 400000;
+
+/// 新用户回合压缩时，紧邻其前的上一轮纯文本 assistant 回复的保留上限（tokens）。
+///
+/// 仅在普通新回合保留这 1 条（不含 tool_call），兼顾「把刚才那段改短 / 继续」
+/// 类追问，同时避免重新带回旧工具历史或大段膨胀。
+const maxRetainedLastAssistantTokens = 8000;
+
+/// 清理旧工具结果时，从对话尾部保护的近期 token 预算。
+const defaultToolResultPurgeProtectTokens = 40000;
+
+/// 单条工具结果至少达到该 token 估算值才值得清理；简短回执直接保留。
+const defaultToolResultPurgeMinBlockTokens = 400;
+
+/// 触发批量清理至少需要回收的 token 下限，避免收益过小时打断前缀缓存。
+const defaultToolResultPurgeMinReclaimTokens = 20000;
+
+/// 返回模型触发上下文压缩的 token 阈值：`min(80% 窗口, 400K)`。
 ///
 /// 此处只描述压缩时机；单轮输出预算由 Agent 的固定上限负责。
 int compactThresholdForContextLimit(int contextTokens) =>
-    (contextTokens * 0.8).floor();
+    min((contextTokens * 0.8).floor(), maxCompactThresholdTokens);
 
 /// Context manager 运行时快照，供 fork 或持久化使用。
 class AgentContextSnapshot {
@@ -108,6 +129,28 @@ class CompactionOutcome {
   final int overflowCount;
 
   bool get skipped => cutKind == CompactionCutKind.skipped;
+}
+
+/// 批量清理旧工具结果的结果。
+class ToolResultPurgeOutcome {
+  const ToolResultPurgeOutcome({
+    required this.purgedCount,
+    this.purgedToolCallIds = const {},
+    required this.tokensBefore,
+    required this.tokensAfterEstimate,
+  });
+
+  /// 被替换正文的工具结果块数量；为 0 表示未执行清理。
+  final int purgedCount;
+  final Set<String> purgedToolCallIds;
+
+  /// 清理前的评估 token 数。
+  final int tokensBefore;
+
+  /// 清理后的估算 token 数。
+  final int tokensAfterEstimate;
+
+  bool get purged => purgedCount > 0;
 }
 
 /// Agent 对话历史的抽象。
@@ -220,6 +263,10 @@ class SmartAgentContextManager implements AgentContextManager {
     this.contextTokens = 200000,
     this.outputFloor = 16000,
     this.summaryMaxChars = 8000,
+    this.toolResultPurgeProtectTokens = defaultToolResultPurgeProtectTokens,
+    this.toolResultPurgeMinBlockTokens = defaultToolResultPurgeMinBlockTokens,
+    this.toolResultPurgeMinReclaimTokens =
+        defaultToolResultPurgeMinReclaimTokens,
     this.contextSupplementProvider,
   }) : _inner = inner ?? SimpleAgentContextManager();
 
@@ -229,6 +276,10 @@ class SmartAgentContextManager implements AgentContextManager {
     int contextTokens = 200000,
     int outputFloor = 16000,
     int summaryMaxChars = 8000,
+    int toolResultPurgeProtectTokens = defaultToolResultPurgeProtectTokens,
+    int toolResultPurgeMinBlockTokens = defaultToolResultPurgeMinBlockTokens,
+    int toolResultPurgeMinReclaimTokens =
+        defaultToolResultPurgeMinReclaimTokens,
     AgentSummarizer? summarizer,
     AgentContextSupplementProvider? contextSupplementProvider,
   }) {
@@ -241,6 +292,9 @@ class SmartAgentContextManager implements AgentContextManager {
       contextTokens: contextTokens,
       outputFloor: outputFloor,
       summaryMaxChars: summaryMaxChars,
+      toolResultPurgeProtectTokens: toolResultPurgeProtectTokens,
+      toolResultPurgeMinBlockTokens: toolResultPurgeMinBlockTokens,
+      toolResultPurgeMinReclaimTokens: toolResultPurgeMinReclaimTokens,
       contextSupplementProvider: contextSupplementProvider,
     );
     manager.summarizer = summarizer;
@@ -251,7 +305,7 @@ class SmartAgentContextManager implements AgentContextManager {
 
   final AgentContextManager _inner;
 
-  /// 触发压缩的输入 token 线（= 模型窗口 − outputFloor − 漂移余量）。
+  /// 触发压缩的输入 token 线（`min(80% 窗口, 400K)`）。
   final int compactThreshold;
 
   /// 模型上下文窗口大小，供上下文压缩策略和诊断使用。
@@ -263,6 +317,15 @@ class SmartAgentContextManager implements AgentContextManager {
   /// 摘要最大字符数（与提示词约束对齐）。
   final int summaryMaxChars;
 
+  /// 清理旧工具结果时尾部保护预算（tokens）。
+  final int toolResultPurgeProtectTokens;
+
+  /// 单条工具结果达到该 token 估算值才参与清理。
+  final int toolResultPurgeMinBlockTokens;
+
+  /// 单次批量清理的最小回收 token 门槛。
+  final int toolResultPurgeMinReclaimTokens;
+
   AgentSummarizer? summarizer;
   AgentContextSupplementProvider? contextSupplementProvider;
 
@@ -270,11 +333,15 @@ class SmartAgentContextManager implements AgentContextManager {
   List<AgentMessage> _contextSupplement = const [];
   int _compactionCount = 0;
 
-  /// 上次压缩时的轮次，用于判断 usage 是否过期。
+  /// 上次压缩时的轮次，用于判断同轮无增量时跳过重复压缩。
   int _roundIndexAtLastCompaction = -1;
 
-  /// 上次压缩时 retained 的消息数，用于判断 usage 是否来自压缩后。
+  /// 上次压缩时 retained 的消息数，供 UI / 持久化定位压缩发生位置。
   int _messageCountAtLastCompaction = 0;
+
+  /// 该下标及之后生成的 assistant usage 才可作为有效 token 基线；
+  /// 压缩或旧工具结果清理后会推进到新列表末尾，避免复用过期 usage。
+  int _usageValidFromIndex = 0;
 
   /// 本 turn 内是否因失败退避。
   bool _suppressedThisTurn = false;
@@ -303,9 +370,17 @@ class SmartAgentContextManager implements AgentContextManager {
     if (snapshot.compactionCount > 0) {
       _roundIndexAtLastCompaction = _inner.roundIndex;
       _messageCountAtLastCompaction = snapshot.messages.length;
+      // 摘要后的清理提供了更精确的边界，后续回复的 usage 已基于占位内容。
+      final purgeIndex = snapshot.messages.lastIndexWhere(
+        (message) => message.purgedToolCallIds.isNotEmpty,
+      );
+      _usageValidFromIndex = purgeIndex < 0
+          ? snapshot.messages.length
+          : purgeIndex + 1;
     } else {
       _roundIndexAtLastCompaction = -1;
       _messageCountAtLastCompaction = 0;
+      _usageValidFromIndex = 0;
     }
     final tokensBefore = snapshot.lastCompactionTokensBefore;
     final tokensAfter = snapshot.lastCompactionTokensAfter;
@@ -332,6 +407,7 @@ class SmartAgentContextManager implements AgentContextManager {
     _compactionCount = 0;
     _roundIndexAtLastCompaction = -1;
     _messageCountAtLastCompaction = 0;
+    _usageValidFromIndex = 0;
     _suppressedThisTurn = false;
     _lastCompactionOutcome = null;
   }
@@ -415,21 +491,25 @@ class SmartAgentContextManager implements AgentContextManager {
     final msgs = _inner.messages;
     final derivedTokens = estimateAgentMessagesTokens(_summaryMessages());
 
-    // 尝试取最近一条带 usage 的 assistant 消息（仅压缩后生成的才有效）。
+    // 尝试取最近一条带 usage 的 assistant 消息（仅压缩或清理后生成的才有效）。
     for (var i = msgs.length - 1; i >= 0; i--) {
       final m = msgs[i];
+      // 标记位于清理前最后一条消息上，其自身 usage 也已过期。
+      if (m.purgedToolCallIds.isNotEmpty) {
+        break;
+      }
       if (m.role == AgentMessageRole.assistant &&
           m.usage != null &&
           m.usage!.inputTokens > 0) {
-        // 只有压缩后生成的 usage 才有效（避免用过期基线重复触发）。
-        if (i >= _messageCountAtLastCompaction) {
+        // 只有压缩或清理后生成的 usage 才有效（避免用过期基线重复触发）。
+        if (i >= _usageValidFromIndex) {
           // inputTokens 是生成当前 assistant 消息之前的请求输入；当前
           // assistant 及其后的工具结果都会进入下一次请求，需要一并估算。
           final messagesAddedSinceUsage = msgs.sublist(i);
           return m.usage!.inputTokens +
               estimateAgentMessagesTokens(messagesAddedSinceUsage);
         }
-        break; // 找到的是压缩前的 usage，不用它
+        break; // 找到的是压缩/清理前的 usage，不用它
       }
     }
 
@@ -439,10 +519,152 @@ class SmartAgentContextManager implements AgentContextManager {
         systemPromptTokens;
   }
 
+  /// 高水位批量清理旧工具结果正文，尝试免去一次有损 LLM 摘要压缩。
+  ///
+  /// 仅在即将触发全量压缩时调用，平时不改写历史前缀以保住 Prompt Cache。
+  /// 保护条件：
+  /// 1. 最后一条 assistant 及其后的 tool_result（当前尚未回应的步骤）绝不清理；
+  /// 2. 尾部近期保护区（`min(toolResultPurgeProtectTokens, compactThreshold ~/ 4)`）
+  ///    内的工具输出保留原文；
+  /// 3. 只有回收量达到门槛且清理后估算 token 回落到 `<= compactThreshold` 时才提交；
+  ///    否则保持原历史不变，让后续全量压缩仍能命中原前缀缓存并读取完整上下文。
+  ToolResultPurgeOutcome purgeOldToolResults({int systemPromptTokens = 0}) {
+    final msgs = _inner.messages;
+    final tokensBefore = _estimateCurrentTokens(
+      systemPromptTokens: systemPromptTokens,
+    );
+    if (msgs.isEmpty) {
+      return ToolResultPurgeOutcome(
+        purgedCount: 0,
+        tokensBefore: tokensBefore,
+        tokensAfterEstimate: tokensBefore,
+      );
+    }
+
+    final protectBudget = min(
+      toolResultPurgeProtectTokens,
+      compactThreshold ~/ 4,
+    );
+    var protectStart = msgs.length;
+    var protectedTokens = 0;
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      final msgTokens = estimateAgentMessagesTokens([msgs[i]]);
+      if (protectedTokens + msgTokens > protectBudget &&
+          protectStart < msgs.length) {
+        break;
+      }
+      protectedTokens += msgTokens;
+      protectStart = i;
+    }
+
+    final lastAssistantIdx = _lastAssistantIndex(msgs);
+    if (lastAssistantIdx >= 0 && protectStart > lastAssistantIdx) {
+      protectStart = lastAssistantIdx;
+    }
+
+    if (protectStart <= 0) {
+      return ToolResultPurgeOutcome(
+        purgedCount: 0,
+        tokensBefore: tokensBefore,
+        tokensAfterEstimate: tokensBefore,
+      );
+    }
+
+    final placeholderTokens = estimateTextTokens(purgedToolResultPlaceholder);
+    final candidateMessages = List<AgentMessage>.of(msgs);
+    final purgedToolCallIds = <String>{};
+    var reclaimedTokens = 0;
+
+    for (var i = 0; i < protectStart; i++) {
+      final msg = msgs[i];
+      if (msg.type != AgentMessageType.tool_result) {
+        continue;
+      }
+
+      // 只清理能按调用 ID 回放的结果，保留无 ID 的历史原文。
+      List<MessageBlock>? updatedBlocks;
+      for (var j = 0; j < msg.blocks.length; j++) {
+        final block = msg.blocks[j];
+        if (block is! ToolResultBlock || block.toolCallId.isEmpty) {
+          continue;
+        }
+        final blockTokens = estimateMessageBlockTokens(block);
+        // 已清理的结果与占位等长，不会重复计入回收量。
+        if (blockTokens < toolResultPurgeMinBlockTokens ||
+            blockTokens <= placeholderTokens) {
+          continue;
+        }
+        updatedBlocks ??= List.of(msg.blocks);
+        updatedBlocks[j] = ToolResultBlock(
+          toolCallId: block.toolCallId,
+          toolName: block.toolName,
+          isError: block.isError,
+          payload: block.payload,
+          content: const [TextBlock(purgedToolResultPlaceholder)],
+        );
+        purgedToolCallIds.add(block.toolCallId);
+        reclaimedTokens += blockTokens - placeholderTokens;
+      }
+      if (updatedBlocks != null) {
+        candidateMessages[i] = msg.copyWith(content: '', blocks: updatedBlocks);
+      }
+    }
+
+    final minReclaim = min(
+      toolResultPurgeMinReclaimTokens,
+      max(1, (compactThreshold * 0.15).round()),
+    );
+    if (purgedToolCallIds.isEmpty || reclaimedTokens < minReclaim) {
+      return ToolResultPurgeOutcome(
+        purgedCount: 0,
+        tokensBefore: tokensBefore,
+        tokensAfterEstimate: tokensBefore,
+      );
+    }
+
+    final summaryTokens = estimateAgentMessagesTokens(_summaryMessages());
+    final contextTokensBefore =
+        estimateAgentMessagesTokens(msgs) + summaryTokens;
+    final contextTokensAfter =
+        estimateAgentMessagesTokens(candidateMessages) + summaryTokens;
+    final tokensAfterEstimate = max(
+      contextTokensAfter,
+      tokensBefore - contextTokensBefore + contextTokensAfter,
+    );
+    if (tokensAfterEstimate > compactThreshold) {
+      return ToolResultPurgeOutcome(
+        purgedCount: 0,
+        tokensBefore: tokensBefore,
+        tokensAfterEstimate: tokensBefore,
+      );
+    }
+
+    // 子会话直接从 Agent 历史落库，独立 tool_result 会并入对应的 assistant。
+    final anchor = candidateMessages.lastIndexWhere(
+      (m) =>
+          m.type == AgentMessageType.text && m.role != AgentMessageRole.system,
+    );
+    if (anchor >= 0) {
+      final message = candidateMessages[anchor];
+      candidateMessages[anchor] = message.copyWith(
+        purgedToolCallIds: {...message.purgedToolCallIds, ...purgedToolCallIds},
+      );
+    }
+    _inner.setMessages(candidateMessages);
+    _usageValidFromIndex = candidateMessages.length;
+    return ToolResultPurgeOutcome(
+      purgedCount: purgedToolCallIds.length,
+      purgedToolCallIds: Set.unmodifiable(purgedToolCallIds),
+      tokensBefore: tokensBefore,
+      tokensAfterEstimate: tokensAfterEstimate,
+    );
+  }
+
   /// 执行压缩。
   ///
-  /// 切点优先落在 turn 边界（user text 消息），当前用户指令永不丢失；
-  /// tool_call/tool_result 配对在 retained 内始终完整。
+  /// 早期历史全量压进摘要（不保留已完成的历史轮次）；普通新回合保留末尾待回复
+  /// 的 user 消息及紧邻的 1 条纯文本 assistant（≤8K tokens）；工具循环或续跑
+  /// 中途触发则保住最后一条 assistant 及其后未消费的步骤，并以 restate 承接任务。
   /// 失败时异常向上抛由 Agent 处理（不静默吞掉）。
   ///
   /// [systemPromptTokens] 与 [shouldCompact] 传入的值一致，使 outcome 的前后
@@ -563,6 +785,7 @@ class SmartAgentContextManager implements AgentContextManager {
       _inner.setMessages(retained);
       _roundIndexAtLastCompaction = _inner.roundIndex;
       _messageCountAtLastCompaction = retained.length;
+      _usageValidFromIndex = retained.length;
       _lastCompactionOutcome = outcome;
       _contextSupplement = const [];
       return outcome;
@@ -639,101 +862,121 @@ class SmartAgentContextManager implements AgentContextManager {
     return withoutSupplement.substring(0, markerIndex).trim();
   }
 
-  /// 选切点：从尾部向前累积估算 token，在候选边界（user text 消息）
-  /// 中选择「retained 估算 ≤ 0.35 × compactThreshold」的最老一个。
-  /// 无候选时 fallback 到 assistant 边界 + 配对校验 + restate。
+  /// 选切点：全量压缩已完成历史，只保留当前未消费步骤或新回合最小上下文。
+  ///
+  /// 1. 末尾为工具调用步骤（最后一条 assistant 后存在 tool_result）或末尾就是
+  ///    assistant 本身：切在最后一条 assistant 处，保住未发给主模型的工具结果及
+  ///    配对 tool_call（`intraTurn`，头部追加 restate）。
+  /// 2. 末尾为截断续写 / thinking-only 续跑 / 自动续跑提醒（最后一条 assistant
+  ///    后紧跟 `incomplete_continue` / `todo_continuation` / `auto_verify_` /
+  ///    `loop_hint_`）：切在最后一条 assistant 处，保住刚写出的截断正文或思考
+  ///    自述（`intraTurn`，头部追加 restate），不受 8K 上限截断。
+  /// 3. 普通新用户回合（末尾为待回复的 user text 消息）：保留末尾连续待回复的
+  ///    user 消息（超半数阈值时至少保留最后一条）；若紧邻其前是一条非空纯文本
+  ///    assistant（不含 tool_call），且在 [maxRetainedLastAssistantTokens] 与
+  ///    半数阈值预算内、前面仍有可压缩历史，则一并保留这 1 条。
   ///
   /// 返回 (cutIndex, cutKind, needsRestate)。
   (int, CompactionCutKind, bool) _selectCutPoint(List<AgentMessage> msgs) {
-    final keepTarget = (compactThreshold * 0.35).round();
-
-    // Pass 1: 找所有 user text 候选边界
-    final candidates = <int>[];
-    for (var i = 0; i < msgs.length; i++) {
-      final m = msgs[i];
-      if (m.role == AgentMessageRole.user && m.type == AgentMessageType.text) {
-        candidates.add(i);
-      }
-    }
-
-    // 从最老的候选开始检查，选第一个满足 retained <= keepTarget 的
-    for (final candidate in candidates) {
-      final retained = msgs.sublist(candidate);
-      final estimate = estimateAgentMessagesTokens(retained);
-      if (estimate <= keepTarget) {
-        // 校验配对完整性
-        final adjusted = _ensureToolPairing(retained, candidate, msgs);
-        return (adjusted, CompactionCutKind.turnBoundary, false);
-      }
-    }
-
-    // Fallback: 最后一个 assistant 边界
-    var cutIdx = _lastAssistantIndex(msgs);
-    if (cutIdx <= 0) {
+    if (msgs.isEmpty) {
       return (0, CompactionCutKind.skipped, false);
     }
 
-    // 向前调整直到 retained 内所有 tool_result 都有配对 tool_call
-    final retained = msgs.sublist(cutIdx);
-    final adjustedRetained = _ensureToolPairingFallback(retained, cutIdx, msgs);
-    cutIdx = adjustedRetained;
+    final lastAssistantIdx = _lastAssistantIndex(msgs);
+    if (lastAssistantIdx >= 0) {
+      final hasTrailingMessages = lastAssistantIdx < msgs.length - 1;
+      final hasTrailingToolResult =
+          hasTrailingMessages &&
+          msgs
+              .sublist(lastAssistantIdx + 1)
+              .any((m) => m.type == AgentMessageType.tool_result);
+      final isContinuationAfterAssistant =
+          hasTrailingMessages &&
+          _isContinuationRemind(msgs[lastAssistantIdx + 1]);
 
-    return (cutIdx, CompactionCutKind.intraTurn, true);
-  }
-
-  /// 校验 retained 内 tool_result/tool_call 配对完整性。
-  /// 如果首个消息是 orphan tool_result，向前移动切点。
-  int _ensureToolPairing(
-    List<AgentMessage> retained,
-    int originalCutIdx,
-    List<AgentMessage> allMsgs,
-  ) {
-    var cutIdx = originalCutIdx;
-    // 如果 retained 首条是 tool_result（orphan），向前找到其配对的 assistant
-    while (cutIdx < allMsgs.length) {
-      final first = allMsgs[cutIdx];
-      if (first.type != AgentMessageType.tool_result) {
-        break;
-      }
-      // tool_result 不应是 retained 首条 — 向后移
-      cutIdx++;
-    }
-    return cutIdx;
-  }
-
-  /// Fallback 配对校验：确保 retained 内所有 tool_result 都有配对 tool_call。
-  int _ensureToolPairingFallback(
-    List<AgentMessage> retained,
-    int originalCutIdx,
-    List<AgentMessage> allMsgs,
-  ) {
-    var cutIdx = originalCutIdx;
-
-    // 收集 retained 内所有 tool_call IDs
-    final toolCallIds = <String>{};
-    for (final m in allMsgs.sublist(cutIdx)) {
-      for (final b in m.blocks) {
-        if (b is ToolCallBlock) {
-          toolCallIds.add(b.callId);
+      if (!hasTrailingMessages ||
+          hasTrailingToolResult ||
+          isContinuationAfterAssistant) {
+        if (lastAssistantIdx <= 0) {
+          return (0, CompactionCutKind.skipped, false);
         }
+        return (lastAssistantIdx, CompactionCutKind.intraTurn, true);
       }
     }
 
-    // 检查 retained 内所有 tool_result 是否有配对
-    // 如果有 orphan tool_result，向前移动切点到该 tool_result 之后
-    for (var i = cutIdx; i < allMsgs.length; i++) {
-      final m = allMsgs[i];
-      if (m.type != AgentMessageType.tool_result) continue;
-      for (final b in m.blocks) {
-        if (b is ToolResultBlock && !toolCallIds.contains(b.toolCallId)) {
-          // orphan — 移动切点到这条之后
-          cutIdx = i + 1;
+    final last = msgs.last;
+    if (last.role == AgentMessageRole.user &&
+        last.type == AgentMessageType.text) {
+      if (msgs.length == 1) {
+        return (0, CompactionCutKind.skipped, false);
+      }
+
+      var cutIdx = msgs.length - 1;
+      var retainedTokens = estimateAgentMessagesTokens([last]);
+      final trailingBudget = max(1, compactThreshold ~/ 2);
+      while (cutIdx > 1) {
+        final prev = msgs[cutIdx - 1];
+        if (prev.role != AgentMessageRole.user ||
+            prev.type != AgentMessageType.text) {
           break;
         }
+        final prevTokens = estimateAgentMessagesTokens([prev]);
+        if (retainedTokens + prevTokens > trailingBudget) {
+          break;
+        }
+        cutIdx--;
+        retainedTokens += prevTokens;
       }
+
+      // 若紧邻待回复 user 段之前是一条非空纯文本 assistant（不含 tool_call），
+      // 且大小在 8K 及半数阈值预算内、前面仍有可压缩历史，则一并保留。
+      if (lastAssistantIdx > 0 && cutIdx == lastAssistantIdx + 1) {
+        final prevAssistant = msgs[lastAssistantIdx];
+        if (_isRetainablePlainTextAssistant(prevAssistant)) {
+          final assistantTokens = estimateAgentMessagesTokens([prevAssistant]);
+          if (assistantTokens <= maxRetainedLastAssistantTokens &&
+              retainedTokens + assistantTokens <= trailingBudget) {
+            cutIdx = lastAssistantIdx;
+          }
+        }
+      }
+
+      return (cutIdx, CompactionCutKind.turnBoundary, false);
     }
 
-    return cutIdx;
+    return (msgs.length, CompactionCutKind.intraTurn, true);
+  }
+
+  static bool _isContinuationRemind(AgentMessage msg) {
+    if (msg.role != AgentMessageRole.user ||
+        msg.type != AgentMessageType.text) {
+      return false;
+    }
+    if (msg.id.startsWith('auto_incomplete_continue_') ||
+        msg.id.startsWith('auto_thinking_continue_') ||
+        msg.id.startsWith('auto_verify_') ||
+        msg.id.startsWith('loop_hint_')) {
+      return true;
+    }
+    final trimmed = msg.content.trim();
+    return trimmed.startsWith("<system-remind type='incomplete_continue'") ||
+        trimmed.startsWith('<system-remind type="incomplete_continue"') ||
+        trimmed.startsWith("<system-remind type='todo_continuation'") ||
+        trimmed.startsWith('<system-remind type="todo_continuation"');
+  }
+
+  static bool _isRetainablePlainTextAssistant(AgentMessage msg) {
+    if (msg.role != AgentMessageRole.assistant ||
+        msg.type != AgentMessageType.text) {
+      return false;
+    }
+    if (msg.blocks.any((b) => b is ToolCallBlock)) {
+      return false;
+    }
+    if (msg.content.trim().isNotEmpty) {
+      return true;
+    }
+    return msg.blocks.any((b) => b is TextBlock && b.text.trim().isNotEmpty);
   }
 
   @override
@@ -754,9 +997,11 @@ class SmartAgentContextManager implements AgentContextManager {
 
   static int _lastAssistantIndex(List<AgentMessage> msgs) {
     for (var i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role == AgentMessageRole.assistant) return i;
+      if (msgs[i].role == AgentMessageRole.assistant) {
+        return i;
+      }
     }
-    return 0;
+    return -1;
   }
 }
 

@@ -119,6 +119,28 @@ void main() {
         ],
       );
       expect(messageHasAudio(tool), isTrue);
+      final purgedHistory = [
+        tool,
+        AiMessage.user(
+          id: 'next',
+          content: 'next',
+          metadata: toolResultPurgeMetadata({'listen'}),
+        ),
+      ];
+      expect(historyHasAudio(purgedHistory), isFalse);
+      final purged = await restoreAgentMessages(purgedHistory, root: root.path);
+      final placeholder = purged
+          .expand((m) => m.blocks)
+          .whereType<ToolResultBlock>()
+          .single;
+      expect(
+        (placeholder.content.single as TextBlock).text,
+        purgedToolResultPlaceholder,
+      );
+      expect(
+        placeholder.payload,
+        (tool.blocks.single as AiToolCallBlock).result,
+      );
       final history = await restoreAgentMessages([tool], root: root.path);
       final delivered = history
           .expand((m) => m.blocks)

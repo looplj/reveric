@@ -125,6 +125,7 @@ bool promoteQueuedMessageForSurvivingTurn(AiChatRuntime runtime) {
       content: queued.modelBlocks.isEmpty ? queued.agentText : '',
       blocks: queued.modelBlocks,
     ),
+    taskText: queued.agentText,
   );
   runtime.stagePendingNextTurnMessage();
   return true;
@@ -410,9 +411,7 @@ class ChatSessionController {
             !saved.whereType<AiAttachmentBlock>().any(
               (block) => block.isAudio,
             ) &&
-            !messagesSinceLatestCompact(
-              session.messages,
-            ).any(messageHasAudio))) {
+            !historyHasAudio(messagesSinceLatestCompact(session.messages)))) {
       return false;
     }
     final provider = container.read(

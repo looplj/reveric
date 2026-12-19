@@ -153,6 +153,33 @@ List<AiMessage> messagesSinceLatestCompact(List<AiMessage> messages) {
   return [summary, ...retained];
 }
 
+const _purgeKey = 'context_purge';
+
+/// 每次清理只在发生处记录增量，回退和分叉直接沿用消息的截断边界。
+Map<String, dynamic> toolResultPurgeMetadata(Set<String> callIds) => {
+  _purgeKey: callIds.toList(growable: false),
+};
+
+Set<String> messagePurgedToolCallIds(AiMessage message) {
+  final ids = message.metadata?[_purgeKey] as List?;
+  return ids?.cast<String>().toSet() ?? const {};
+}
+
+/// 只处理当前回放窗口内、清理发生前的调用。摘要之前的调用 ID 可被后续请求复用。
+Set<String> _collectPurgedToolCallIds(List<AiMessage> history) {
+  final purged = <String>{};
+  final previousCalls = <String>{};
+  for (final message in history) {
+    for (final call in message.blocks.whereType<AiToolCallBlock>()) {
+      previousCalls.add(call.callId);
+    }
+    purged.addAll(
+      messagePurgedToolCallIds(message).where(previousCalls.contains),
+    );
+  }
+  return purged;
+}
+
 /// SpawnAgent 子会话落库：转换 Agent 历史并合并 tool_result，避免过程轮次被过滤掉。
 List<AiMessage> prepareSpawnAgentRunMessagesForPersistence(
   List<AgentMessage> messages,
@@ -166,7 +193,10 @@ List<AiMessage> prepareSpawnAgentRunMessagesForPersistence(
 
 AiMessage convertAgentMessageToAiMessage(AgentMessage message) {
   final blocks = <AiMessageBlock>[];
-  final metadata = <String, dynamic>{};
+  final metadata = <String, dynamic>{
+    if (message.purgedToolCallIds.isNotEmpty)
+      ...toolResultPurgeMetadata(message.purgedToolCallIds),
+  };
   final textBuffer = StringBuffer();
 
   for (final block in message.blocks) {
@@ -263,7 +293,10 @@ AiMessage convertAgentMessageToAiMessage(AgentMessage message) {
   );
 }
 
-List<AgentMessage> convertAiMessageToAgentMessagesForModel(AiMessage message) {
+List<AgentMessage> convertAiMessageToAgentMessagesForModel(
+  AiMessage message, {
+  Set<String> purgedToolCallIds = const {},
+}) {
   final blocks = <MessageBlock>[];
   final toolResults = <AgentMessage>[];
   for (var blockIndex = 0; blockIndex < message.blocks.length; blockIndex++) {
@@ -363,7 +396,10 @@ List<AgentMessage> convertAiMessageToAgentMessagesForModel(AiMessage message) {
                       effectiveStatus == AiToolCallStatus.error ||
                       effectiveError != null ||
                       !toolResultIsSuccess(payload),
-                  content: [TextBlock(jsonEncode(payload))],
+                  content: purgedToolCallIds.contains(effectiveCallId)
+                      ? const [TextBlock(purgedToolResultPlaceholder)]
+                      : [TextBlock(jsonEncode(payload))],
+                  payload: payload,
                 ),
               ],
             ),
@@ -392,6 +428,7 @@ List<AgentMessage> convertAiMessageToAgentMessagesForModel(AiMessage message) {
     content: message.content,
     blocks: blocks,
     usage: message.usage,
+    purgedToolCallIds: messagePurgedToolCallIds(message),
   );
   if (message.role == AiMessageRole.assistant &&
       message.content.isEmpty &&
@@ -431,8 +468,18 @@ bool _isFileResultText(String text) {
   }
 }
 
-/// Includes tool snapshots that will be reattached on a model switch.
-bool messageHasAudio(AiMessage message) {
+/// 模型切换只检查会实际回放的音频。
+bool historyHasAudio(List<AiMessage> history) {
+  final purged = _collectPurgedToolCallIds(history);
+  return history.any(
+    (message) => messageHasAudio(message, purgedToolCallIds: purged),
+  );
+}
+
+bool messageHasAudio(
+  AiMessage message, {
+  Set<String> purgedToolCallIds = const {},
+}) {
   bool hasAudio(Map<String, dynamic>? payload) {
     if (payload == null) {
       return false;
@@ -447,6 +494,7 @@ bool messageHasAudio(AiMessage message) {
       return true;
     }
     if (block is AiToolCallBlock &&
+        !purgedToolCallIds.contains(block.callId) &&
         hasAudio(aiToolOperationResult(block) ?? block.result)) {
       return true;
     }
@@ -461,6 +509,7 @@ Future<List<AgentMessage>> restoreAgentMessages(
 }) async {
   final restored = <AgentMessage>[];
   final history = messages.toList();
+  final purged = _collectPurgedToolCallIds(history);
   final delivered = <String>{
     for (final message in history)
       if (operationCompletionPayload(message.content) != null)
@@ -496,23 +545,23 @@ Future<List<AgentMessage>> restoreAgentMessages(
           );
     if (message.blocks.any((b) => b is AiAttachmentBlock)) {
       restored.add(
-        AgentMessage.user(
+        AgentMessage(
           id: message.id,
-          content: '',
+          role: AgentMessageRole.user,
+          purgedToolCallIds: messagePurgedToolCallIds(message),
           blocks: await hydrateChatBlocks(message.blocks, root: root),
         ),
       );
       continue;
     }
-    for (final mapped in convertAiMessageToAgentMessagesForModel(message)) {
+    for (final mapped in convertAiMessageToAgentMessagesForModel(
+      message,
+      purgedToolCallIds: purged,
+    )) {
       final blocks = <MessageBlock>[];
       for (final block in mapped.blocks) {
-        if (block is ToolResultBlock) {
-          final text = block.content
-              .whereType<TextBlock>()
-              .map((b) => b.text)
-              .join();
-          final payload = jsonDecode(text) as Map<String, dynamic>;
+        if (block is ToolResultBlock && !purged.contains(block.toolCallId)) {
+          final payload = block.payload!;
           blocks.add(
             ToolResultBlock(
               toolCallId: block.toolCallId,

@@ -346,36 +346,78 @@ void main() {
       },
     );
 
+    test('inserts before the first message produced after compaction when '
+        'persisted later', () {
+      final uiMessages = [
+        AiMessage.user(id: 'old_user', content: '重写第一集'),
+        AiMessage.user(id: 'current_user', content: '开始准备画布'),
+        AiMessage.assistant(id: 'step_before', content: '补全了 22 个节点'),
+        AiMessage.assistant(id: 'step_after', content: '整理布局'),
+        AiMessage.assistant(id: 'final', content: '画布已整理完成'),
+      ];
+      final retained = [
+        AgentMessage.user(id: 'current_user', content: '开始准备画布'),
+        AgentMessage.assistant(id: 'asst_before', content: '补全了 22 个节点'),
+        AgentMessage.assistant(id: 'asst_after', content: '整理布局'),
+        AgentMessage.assistant(id: 'asst_final', content: '画布已整理完成'),
+      ];
+
+      final placement = resolveCompactSummaryPlacement(
+        uiMessages: uiMessages,
+        retainedMessages: retained,
+        sessionId: 'sess',
+        compactedMessageCount: 2,
+      );
+
+      expect(placement?.replayFromMessageId, 'current_user');
+      expect(
+        placement?.insertIndex,
+        uiMessages.indexWhere((message) => message.id == 'step_after'),
+      );
+    });
+
     test(
-      'inserts before the first message produced after compaction when '
-      'persisted later',
+      'places summary before streaming tail when full compaction leaves only restate',
       () {
         final uiMessages = [
           AiMessage.user(id: 'old_user', content: '重写第一集'),
+          AiMessage.assistant(id: 'old_answer', content: '已重写'),
           AiMessage.user(id: 'current_user', content: '开始准备画布'),
           AiMessage.assistant(id: 'step_before', content: '补全了 22 个节点'),
-          AiMessage.assistant(id: 'step_after', content: '整理布局'),
-          AiMessage.assistant(id: 'final', content: '画布已整理完成'),
+          AiMessage.assistant(id: 'streaming', content: '', isStreaming: true),
         ];
         final retained = [
-          AgentMessage.user(id: 'current_user', content: '开始准备画布'),
-          AgentMessage.assistant(id: 'asst_before', content: '补全了 22 个节点'),
-          AgentMessage.assistant(id: 'asst_after', content: '整理布局'),
-          AgentMessage.assistant(id: 'asst_final', content: '画布已整理完成'),
+          AgentMessage.user(id: 'ctx_restate_1', content: '[用户当前指令原文] 开始准备画布'),
         ];
 
         final placement = resolveCompactSummaryPlacement(
           uiMessages: uiMessages,
           retainedMessages: retained,
           sessionId: 'sess',
-          compactedMessageCount: 2,
-        );
+          compactedMessageCount: retained.length,
+        )!;
 
-        expect(placement?.replayFromMessageId, 'current_user');
-        expect(
-          placement?.insertIndex,
-          uiMessages.indexWhere((message) => message.id == 'step_after'),
-        );
+        expect(placement.insertIndex, 4);
+        expect(placement.replayFromMessageId, isNull);
+
+        final persisted = [
+          ...uiMessages.sublist(0, 4),
+          AiMessage.user(
+            id: compactSummaryMessageId('sess', 1),
+            content: '已补全 22 个节点',
+            type: AiMessageType.compact_summary,
+            metadata: buildCompactSummaryMetadata(
+              compactionCount: 1,
+              replayFromMessageId: placement.replayFromMessageId,
+            ),
+          ),
+          AiMessage.assistant(id: 'step_after', content: '整理布局'),
+        ];
+        final replay = messagesSinceLatestCompact(persisted);
+        expect(replay.map((m) => m.id), [
+          compactSummaryMessageId('sess', 1),
+          'step_after',
+        ]);
       },
     );
   });

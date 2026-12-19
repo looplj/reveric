@@ -63,6 +63,9 @@ class AudioBlock extends MessageBlock {
   });
 }
 
+/// 清理旧工具结果时即时请求与历史回放共用的模型占位文本。
+const purgedToolResultPlaceholder = '[历史工具输出已清理]';
+
 class ToolResultBlock extends MessageBlock {
   final String toolCallId;
   final String toolName;
@@ -114,6 +117,9 @@ class AgentMessage {
   final List<MessageBlock> blocks;
   final AiUsage? usage;
 
+  /// 在此消息之后清理的工具调用 ID，随历史截断和分叉。
+  final Set<String> purgedToolCallIds;
+
   const AgentMessage({
     required this.id,
     required this.role,
@@ -121,6 +127,7 @@ class AgentMessage {
     this.content = '',
     this.blocks = const [],
     this.usage,
+    this.purgedToolCallIds = const {},
   });
 
   factory AgentMessage.user({
@@ -170,6 +177,7 @@ class AgentMessage {
     String? content,
     List<MessageBlock>? blocks,
     AiUsage? usage,
+    Set<String>? purgedToolCallIds,
   }) {
     return AgentMessage(
       id: id ?? this.id,
@@ -178,6 +186,7 @@ class AgentMessage {
       content: content ?? this.content,
       blocks: blocks ?? this.blocks,
       usage: usage ?? this.usage,
+      purgedToolCallIds: purgedToolCallIds ?? this.purgedToolCallIds,
     );
   }
 }

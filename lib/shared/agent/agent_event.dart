@@ -72,6 +72,12 @@ class AgentRoundComplete extends AgentRoundStreamEvent {
   final AgentRoundResult result;
 }
 
+/// 工具正文已替换为占位，调用方在下一次请求前记录清理位置。
+class AgentToolResultsPurged extends AgentEvent {
+  const AgentToolResultsPurged(this.callIds);
+  final Set<String> callIds;
+}
+
 /// Agent process 开始。
 class AgentStart extends AgentEvent {
   const AgentStart({required this.task});

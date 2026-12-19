@@ -19,7 +19,9 @@ import 'package:drift/native.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/agent_context_manager.dart';
+import 'package:reveric/shared/agent/client.dart' show AiUsage;
 import 'package:reveric/shared/agent/message.dart';
+import 'package:reveric/shared/agent/token_estimator.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
@@ -484,6 +486,109 @@ void main() {
   });
 
   group('AiSessionPersistenceService.upsertCompletedMessages', () {
+    for (final laterReplies in [true, false]) {
+      test('restart after purge then compaction ignores pre-summary usage '
+          '(laterReplies=$laterReplies)', () async {
+        const sessionId = 'purge_then_compact';
+        SmartAgentContextManager manager() =>
+            SmartAgentContextManager(compactThreshold: 1200)
+              ..summarizer =
+                  ({
+                    required messages,
+                    previousSummary,
+                    cancellationToken,
+                  }) async => '摘要';
+        AiMessage read(String id, String text, {AiUsage? usage}) =>
+            AiMessage.assistant(
+              id: id,
+              content: '',
+              usage: usage,
+              blocks: [
+                AiToolCallBlock(
+                  id: 'block_$id',
+                  callId: 'call_$id',
+                  toolName: 'Read',
+                  arguments: {'path': id},
+                  status: AiToolCallStatus.success,
+                  result: {'ok': true, 'content': text},
+                ),
+              ],
+            );
+        final history = [
+          AiMessage.user(id: 'start', content: '阅读章节'),
+          AiMessage.assistant(id: 'intro', content: '背景' * 400),
+          read('old', '章' * 900),
+          read('a1', '第二章', usage: const AiUsage(inputTokens: 1800)),
+        ];
+        final live = manager()
+          ..setMessages(await restoreAgentMessages(history));
+        expect(live.shouldCompact(systemPromptTokens: 0), isTrue);
+        final purge = live.purgeOldToolResults();
+        expect(live.shouldCompact(systemPromptTokens: 0), isFalse);
+        expect(purge.purgedToolCallIds, {'call_old'});
+        history.last = history.last.copyWith(
+          metadata: toolResultPurgeMetadata(purge.purgedToolCallIds),
+        );
+        final later = [
+          if (laterReplies) ...[
+            read('a2', '第三章', usage: const AiUsage(inputTokens: 700)),
+            AiMessage.assistant(
+              id: 'a3',
+              content: '读完了',
+              usage: const AiUsage(inputTokens: 1199),
+            ),
+          ],
+          // 清理后立即追加指令，或经过两轮回复再触发压缩。
+          AiMessage.user(
+            id: 'pending',
+            content: laterReplies ? '继续' : '补充' * 220,
+          ),
+        ];
+        live.addMessages(await restoreAgentMessages(later));
+        expect(live.shouldCompact(systemPromptTokens: 0), isTrue);
+        await live.compact(taskText: laterReplies ? '继续' : '阅读章节');
+        await service.upsertCompletedMessages(
+          sessionId: sessionId,
+          novelDatabase: novelDb,
+          messages: [...history, ...later],
+          contextSnapshot: live.snapshot(),
+        );
+
+        // 摘要已落库，下一条 assistant 回复还没有产生。
+        final saved = await service.loadSessionMessages(
+          sessionId: sessionId,
+          novelDatabase: novelDb,
+        );
+        final context = restorePersistedChatContext(saved.messages);
+        expect(context.compactionCount, 1);
+        expect(context.retainedMessages.map((m) => m.id), [
+          laterReplies ? 'a3' : 'a1',
+          'pending',
+        ]);
+        final retained = context.retainedMessages.first;
+        expect(retained.usage?.inputTokens, laterReplies ? 1199 : 1800);
+        expect(
+          messagePurgedToolCallIds(retained),
+          laterReplies ? isEmpty : equals({'call_old'}),
+        );
+        final restarted = manager()
+          ..restoreSnapshot(
+            AgentContextSnapshot(
+              messages: await restoreAgentMessages(context.retainedMessages),
+              summary: context.summary,
+              compactionCount: context.compactionCount,
+            ),
+          );
+        // 跨轮检查，避免命中同轮无增量的短路。
+        restarted.roundIndex++;
+        expect(
+          restarted.currentTokensEstimate(systemPromptTokens: 0),
+          estimateAgentMessagesTokens(await restarted.buildMessages()),
+        );
+        expect(restarted.shouldCompact(systemPromptTokens: 0), isFalse);
+      });
+    }
+
     test(
       'round-trips timeout source, automatic answers and unanswered IDs',
       () async {
@@ -764,6 +869,100 @@ void main() {
             .expand((b) => b.content);
         expect(media.whereType<AudioBlock>().single.durationMs, 100);
         expect(media.whereType<ImageBlock>().single.mimeType, 'image/jpeg');
+      },
+    );
+
+    test(
+      'fork and rollback apply only purges inside the retained prefix',
+      () async {
+        const sessionId = 'purge_source';
+        AiMessage read(String id) => AiMessage.assistant(
+          id: id,
+          content: '',
+          blocks: [
+            AiToolCallBlock(
+              id: 'block_$id',
+              callId: id,
+              toolName: 'Read',
+              arguments: const {},
+              status: AiToolCallStatus.success,
+              result: {'ok': true, 'content': 'original $id'},
+            ),
+          ],
+        );
+        AiMessage mark(String id) => AiMessage.user(
+          id: 'mark_$id',
+          content: 'continue',
+          metadata: toolResultPurgeMetadata({id}),
+        );
+        final messages = [read('a'), read('b'), mark('a'), mark('b')];
+        await service.createActiveSession(id: sessionId, title: 'Source');
+        Future<void> save(List<AiMessage> history) => service.saveMessages(
+          sessionId: sessionId,
+          messages: history,
+          novelDatabase: novelDb,
+        );
+        Future<List<String>> replay(String session) async {
+          final data = await service.loadSessionMessages(
+            sessionId: session,
+            novelDatabase: novelDb,
+          );
+          final history = restorePersistedChatContext(data.messages);
+          final restored = await restoreAgentMessages(history.retainedMessages);
+          return restored
+              .expand((m) => m.blocks)
+              .whereType<ToolResultBlock>()
+              .map((b) => (b.content.single as TextBlock).text)
+              .toList();
+        }
+
+        await save(messages);
+        expect(await replay(sessionId), [
+          purgedToolResultPlaceholder,
+          purgedToolResultPlaceholder,
+        ]);
+        for (final cut in ['b', 'mark_a', 'mark_b']) {
+          final fork = await service.forkSession(
+            sourceSessionId: sessionId,
+            cutAtSourceId: cut,
+            titleSuffix: 'copy',
+            novelDatabase: novelDb,
+          );
+          final texts = await replay(fork);
+          expect(
+            texts[0],
+            cut == 'b'
+                ? contains('original a')
+                : equals(purgedToolResultPlaceholder),
+          );
+          expect(
+            texts[1],
+            cut == 'mark_b'
+                ? equals(purgedToolResultPlaceholder)
+                : contains('original b'),
+          );
+        }
+        await save(messages.take(2).toList());
+        expect(await replay(sessionId), [
+          contains('original a'),
+          contains('original b'),
+        ]);
+
+        // 完整压缩把旧工具移出回放窗口，保留下来的标记不影响新调用。
+        await save([
+          ...messages,
+          AiMessage.user(
+            id: 'summary',
+            content: 'summary',
+            type: AiMessageType.compact_summary,
+            metadata: buildCompactSummaryMetadata(
+              compactionCount: 1,
+              replayFromMessageId: 'mark_b',
+            ),
+          ),
+          read('b').copyWith(id: 'new_b'),
+        ]);
+        expect(await replay(sessionId), [contains('original b')]);
       },
     );
 

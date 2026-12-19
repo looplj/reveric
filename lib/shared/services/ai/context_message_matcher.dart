@@ -22,15 +22,15 @@ const compactReplayFromMessageIdKey = 'replay_from_message_id';
 String compactSummaryMessageId(String sessionId, int compactionCount) =>
     'ctx_summary_${sessionId}_$compactionCount';
 
-/// 摘要插入位置，以及 retained 对应的第一条 UI 消息 id。
+/// 摘要插入位置，以及 retained 对应的第一条 UI 消息 id（全量压空时为 null）。
 class CompactSummaryPlacement {
   const CompactSummaryPlacement({
     required this.insertIndex,
-    required this.replayFromMessageId,
+    this.replayFromMessageId,
   });
 
   final int insertIndex;
-  final String replayFromMessageId;
+  final String? replayFromMessageId;
 }
 
 /// 判断 UI 消息与 Agent 消息是否描述同一上下文内容。
@@ -121,12 +121,16 @@ Map<int, int> _matchUiIndexByAgent(
 
 /// 在 UI 消息列表中定位摘要插入位置。
 ///
-/// 返回插入 index，或 -1 表示未命中（调用方应跳过插入并告警）。
+/// 全量压缩后没有可回放的 retained UI 消息时，插在末尾连续流式占位之前；
+/// 否则从尾部对齐 retained，返回插入 index，未命中返回 -1（调用方应跳过插入并告警）。
 int resolveCompactionInsertIndex({
   required List<AiMessage> uiMessages,
   required List<AgentMessage> retainedMessages,
   required String sessionId,
 }) {
+  if (_firstReplayableRetainedMessage(retainedMessages) == null) {
+    return _streamingTailInsertIndex(uiMessages);
+  }
   final retainedIds = resolveUiContextMessageIds(uiMessages, retainedMessages);
   if (retainedIds.isEmpty) {
     _log.warning(
@@ -142,6 +146,9 @@ int resolveCompactionInsertIndex({
 ///
 /// 回放起点优先用 retained 里第一条可回放消息的 id 在 UI 列表中查找（用户消息
 /// 发送时两边共用这个 id），找不到再回退到内容匹配。
+/// 全量压缩后若无任何可回放 retained UI 消息（例如中途触发后仅剩 restate），
+/// 直接插在末尾流式占位之前，且 [CompactSummaryPlacement.replayFromMessageId]
+/// 为 null（重建时按摘要自身位置往后截取）。
 ///
 /// 给出 [compactedMessageCount]（压缩完成时 retained 的长度）时，摘要插在压缩
 /// 实际发生的位置：第一条压缩后产生的消息之前；尚无此类消息时插在末尾的流式
@@ -154,6 +161,11 @@ CompactSummaryPlacement? resolveCompactSummaryPlacement({
   required String sessionId,
   int? compactedMessageCount,
 }) {
+  if (_firstReplayableRetainedMessage(retainedMessages) == null) {
+    return CompactSummaryPlacement(
+      insertIndex: _streamingTailInsertIndex(uiMessages),
+    );
+  }
   final boundary = _replayBoundary(
     uiMessages: uiMessages,
     retainedMessages: retainedMessages,
@@ -218,6 +230,10 @@ int _compactionOccurrenceIndex(
       return firstAfter;
     }
   }
+  return _streamingTailInsertIndex(uiMessages);
+}
+
+int _streamingTailInsertIndex(List<AiMessage> uiMessages) {
   var index = uiMessages.length;
   while (index > 0 && uiMessages[index - 1].isStreaming) {
     index--;
@@ -287,13 +303,13 @@ bool _sameSharedIdentity(AiMessage uiMessage, AgentMessage agentMessage) {
 /// 压缩摘要落库 / 写入 UI 时的 metadata。
 Map<String, dynamic> buildCompactSummaryMetadata({
   required int compactionCount,
-  required String replayFromMessageId,
+  String? replayFromMessageId,
   int? tokensBefore,
   int? tokensAfter,
 }) {
   return <String, dynamic>{
     'compaction_count': compactionCount,
-    compactReplayFromMessageIdKey: replayFromMessageId,
+    compactReplayFromMessageIdKey: ?replayFromMessageId,
     'tokens_before': ?tokensBefore,
     'tokens_after': ?tokensAfter,
   };

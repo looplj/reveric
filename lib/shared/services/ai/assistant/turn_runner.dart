@@ -235,7 +235,7 @@ class AssistantTurnRunner {
     final outputFloor = catalogLimit?.output != null
         ? min(16000, catalogLimit!.output!)
         : 16000;
-    final compactThreshold = max(20000, contextTokens - outputFloor - 4000);
+    final compactThreshold = compactThresholdForContextLimit(contextTokens);
     _log.info(
       '[ctx] scope=assistant model=$model context=$contextTokens '
       'compactAt=$compactThreshold',
@@ -331,6 +331,9 @@ class AssistantTurnRunner {
             _log.info('AgentMessageEnd round=$round');
           case AgentLoopDetected(:final reason):
             _log.warning('loop detected: $reason');
+          case AgentToolResultsPurged():
+            // 独立助手只保存最终文本，不回放工具历史。
+            break;
           case AgentCompactionStart(:final tokensBefore):
             _log.info(
               'AgentCompactionStart sessionId=$sessionId tokensBefore=$tokensBefore',

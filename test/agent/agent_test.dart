@@ -722,6 +722,301 @@ void main() {
         );
       },
     );
+
+    test(
+      'purges stale large tool results before falling back to LLM compaction',
+      () async {
+        var summarizeCalls = 0;
+        final manager =
+            SmartAgentContextManager(
+                compactThreshold: 1500,
+                contextTokens: 2000,
+                outputFloor: 1,
+                toolResultPurgeProtectTokens: 300,
+                toolResultPurgeMinBlockTokens: 400,
+                toolResultPurgeMinReclaimTokens: 300,
+              )
+              ..summarizer =
+                  ({
+                    required messages,
+                    previousSummary,
+                    cancellationToken,
+                  }) async {
+                    summarizeCalls++;
+                    return 'summary';
+                  };
+        final client = FakeProviderClient(
+          responses: const [FakeProviderClientResponse.text('done')],
+        );
+        final agent = Agent.custom(
+          id: 'purge_before_compact',
+          systemPrompt: 'test',
+          client: client,
+          config: const AgentConfig(maxTokens: 1),
+          toolManager: FakeAgentToolDispatcher(),
+          contextManager: manager,
+          initialMessages: [
+            AgentMessage.user(id: 'u1', content: '读第一章'),
+            const AgentMessage(
+              id: 'a1',
+              role: AgentMessageRole.assistant,
+              blocks: [
+                ToolCallBlock(
+                  callId: 'call_read_1',
+                  toolName: 'Read',
+                  arguments: {'path': '/chapters/ch_01'},
+                ),
+              ],
+            ),
+            AgentMessage(
+              id: 't1',
+              role: AgentMessageRole.user,
+              type: AgentMessageType.tool_result,
+              blocks: [
+                ToolResultBlock(
+                  toolCallId: 'call_read_1',
+                  toolName: 'Read',
+                  content: [TextBlock('章' * 1600)],
+                ),
+              ],
+            ),
+            AgentMessage.assistant(id: 'a2', content: '读完了'),
+          ],
+        );
+
+        final events = await agent.process('继续写第二章').toList();
+
+        expect(events.whereType<AgentError>(), isEmpty);
+        expect(events.whereType<AgentDone>().single.finalText, 'done');
+        expect(summarizeCalls, 0);
+        final purged = events.whereType<AgentToolResultsPurged>().single;
+        expect(purged.callIds, {'call_read_1'});
+        expect(events.whereType<AgentCompactionStart>(), isEmpty);
+        expect(manager.compactionCount, 0);
+        final sentToolResult = client.capturedStreamRequests.single.messages
+            .firstWhere((m) => m.id == 't1');
+        final text =
+            ((sentToolResult.blocks.single as ToolResultBlock).content.single
+                    as TextBlock)
+                .text;
+        expect(text, '[历史工具输出已清理]');
+      },
+    );
+
+    for (final afterTool in [true, false]) {
+      test('queued user owns restate afterTool=$afterTool', () async {
+        const call = ToolCall(callId: 'read', toolName: 'Read', arguments: {});
+        final client = FakeProviderClient(
+          responses: [
+            if (afterTool)
+              const FakeProviderClientResponse.toolCalls([
+                ToolCall(callId: 'first', toolName: 'Echo', arguments: {}),
+              ])
+            else
+              const FakeProviderClientResponse.text('first answer'),
+            const FakeProviderClientResponse.toolCalls([call]),
+            const FakeProviderClientResponse.text('done'),
+          ],
+        );
+        final agent = Agent.custom(
+          id: 'queued',
+          systemPrompt: 'system',
+          client: client,
+          config: const AgentConfig(),
+          toolManager: FakeAgentToolDispatcher.withResults(
+            results: {
+              'Echo': {'ok': true},
+              'Read': {'ok': true, 'content': '章' * 500},
+            },
+          ),
+          contextManager: SmartAgentContextManager(compactThreshold: 300)
+            ..summarizer =
+                ({
+                  required messages,
+                  previousSummary,
+                  cancellationToken,
+                }) async => 'summary',
+        );
+        await for (final event in agent.process('任务 A')) {
+          if (event is AgentMessageStart && event.round == 1) {
+            agent.stageNextTurn(
+              'queued_chat',
+              AgentMessage.user(
+                id: 'queued_chat',
+                content: afterTool ? '任务 B' : '',
+                blocks: afterTool
+                    ? const []
+                    : const [
+                        TextBlock('<file name="chapter.txt">'),
+                        TextBlock('任务 B'),
+                      ],
+              ),
+              taskText: afterTool ? null : '[chapter.txt]任务 B',
+            );
+            agent.stageNextTurn(
+              'remind',
+              AgentMessage.user(
+                id: 'remind',
+                content: '<system-remind type="workspace" />',
+              ),
+            );
+          }
+        }
+        expect(client.capturedStreamRequests, hasLength(3));
+        final restate = client.capturedStreamRequests.last.messages.singleWhere(
+          (m) => m.id.startsWith('ctx_restate_'),
+        );
+        expect(
+          restate.content,
+          afterTool ? '[用户当前指令原文] 任务 B' : '[用户当前指令原文] [chapter.txt]任务 B',
+        );
+      });
+    }
+
+    test(
+      'mid-turn tool compaction preserves unconsumed tool call and tool result',
+      () async {
+        final manager =
+            SmartAgentContextManager(
+                compactThreshold: 100,
+                contextTokens: 2000,
+                outputFloor: 1,
+              )
+              ..summarizer =
+                  ({
+                    required messages,
+                    previousSummary,
+                    cancellationToken,
+                  }) async => 'tool loop summary';
+        final client = FakeProviderClient(
+          responses: const [
+            FakeProviderClientResponse.toolCalls([
+              ToolCall(
+                callId: 'call_read_ch5',
+                toolName: 'Read',
+                arguments: {'path': '/chapters/ch_05'},
+              ),
+            ]),
+            FakeProviderClientResponse.text('已完成第五章审阅'),
+          ],
+        );
+        final toolManager = FakeAgentToolDispatcher.withResults(
+          results: {
+            'Read': {'ok': true, 'content': '第五章关键剧情：${'字' * 200}'},
+          },
+        );
+        final agent = Agent.custom(
+          id: 'mid_turn_tool_compact',
+          systemPrompt: 'test',
+          client: client,
+          config: const AgentConfig(maxTokens: 1),
+          toolManager: toolManager,
+          contextManager: manager,
+        );
+
+        final events = await agent.process('读一下第五章').toList();
+
+        expect(events.whereType<AgentError>(), isEmpty);
+        expect(events.whereType<AgentDone>().single.finalText, '已完成第五章审阅');
+        expect(manager.compactionCount, 1);
+        final secondRequestMessages = client.capturedStreamRequests[1].messages;
+        expect(
+          secondRequestMessages.any(
+            (m) => m.type == AgentMessageType.compact_summary,
+          ),
+          isTrue,
+        );
+        expect(
+          secondRequestMessages.any(
+            (m) => m.blocks.any(
+              (b) => b is ToolCallBlock && b.callId == 'call_read_ch5',
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          secondRequestMessages.any(
+            (m) => m.blocks.any(
+              (b) =>
+                  b is ToolResultBlock &&
+                  b.toolCallId == 'call_read_ch5' &&
+                  b.content.whereType<TextBlock>().any(
+                    (t) => t.text.contains('第五章关键剧情'),
+                  ),
+            ),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'truncated continuation compaction keeps partial assistant prefix',
+      () async {
+        final partialPrefix = '第一段已写好的正文内容。' * 15;
+        final manager =
+            SmartAgentContextManager(
+                compactThreshold: 100,
+                contextTokens: 2000,
+                outputFloor: 1,
+              )
+              ..summarizer =
+                  ({
+                    required messages,
+                    previousSummary,
+                    cancellationToken,
+                  }) async => 'truncated summary';
+        final client = _FlakyStreamClient([
+          _StreamScript(
+            events: [
+              TextDelta(partialPrefix),
+              StreamComplete(finishReason: StreamFinishReason.length),
+            ],
+          ),
+          _StreamScript(
+            events: [
+              TextDelta('第二段续写收尾。'),
+              StreamComplete(finishReason: StreamFinishReason.stop),
+            ],
+          ),
+        ]);
+        final agent = Agent.custom(
+          id: 'truncated_compact',
+          systemPrompt: 'test',
+          client: client,
+          config: const AgentConfig(maxTokens: 1),
+          toolManager: FakeAgentToolDispatcher(),
+          contextManager: manager,
+        );
+
+        final events = await agent.process('继续写正文').toList();
+
+        expect(events.whereType<AgentError>(), isEmpty);
+        expect(manager.compactionCount, 1);
+        expect(client.calls, 2);
+        final secondRequestMessages = client.capturedMessages[1];
+        expect(
+          secondRequestMessages.any(
+            (m) => m.type == AgentMessageType.compact_summary,
+          ),
+          isTrue,
+        );
+        expect(
+          secondRequestMessages.any(
+            (m) =>
+                m.role == AgentMessageRole.assistant &&
+                m.content == partialPrefix,
+          ),
+          isTrue,
+        );
+        expect(
+          secondRequestMessages.any(
+            (m) => m.content == truncatedResponseContinuationRemind,
+          ),
+          isTrue,
+        );
+      },
+    );
   });
 
   test(

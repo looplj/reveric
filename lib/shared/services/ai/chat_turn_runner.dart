@@ -2571,6 +2571,30 @@ class ChatTurnRunner {
             _log.info(
               'requestId=$requestId AgentLoopDetected reason=$reason details=$details',
             );
+          case AgentToolResultsPurged(:final callIds):
+            // 流式占位尚未产生回复。把清理记录留在请求前最后一条已完成消息上。
+            final anchor = container
+                .read(aiChatSessionProvider(sessionId))
+                .messages
+                .lastWhere(
+                  (m) =>
+                      !m.isStreaming &&
+                      m.role != AiMessageRole.system &&
+                      m.type != AiMessageType.compact_summary,
+                );
+            sessionNotifier.updateMessageMetadata(
+              anchor.id,
+              toolResultPurgeMetadata({
+                ...messagePurgedToolCallIds(anchor),
+                ...callIds,
+              }),
+            );
+            final persisted = await persistCompletedMessagesFromAgentEvent(
+              'AgentToolResultsPurged',
+            );
+            if (!persisted && databasePath?.isNotEmpty == true) {
+              throw StateError('Tool result purge could not be saved.');
+            }
           case AgentCompactionStart(:final tokensBefore):
             _log.info(
               'requestId=$requestId AgentCompactionStart tokensBefore=$tokensBefore',

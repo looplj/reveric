@@ -274,6 +274,15 @@ void main() {
                     : 0),
           );
       expect(images(await restoreAgentMessages([tool], root: root.path)), 1);
+      final purged = AiMessage.user(
+        id: 'next',
+        content: 'continue',
+        metadata: toolResultPurgeMetadata({'call'}),
+      );
+      expect(
+        images(await restoreAgentMessages([tool, purged], root: root.path)),
+        0,
+      );
       expect(
         images(await restoreAgentMessages([tool, reminder], root: root.path)),
         1,

@@ -66,7 +66,7 @@ final _spawnAgentLog = AppLogger.forModule('SpawnAgent');
 typedef SpawnAgentSessionStartedCallback =
     void Function(String callId, String subSessionId);
 
-/// 子 Agent 运行事件透传给调用方；子会话消息要跑完才落库，运行中只能靠它展示动态。
+/// 子 Agent 运行事件透传给调用方；运行中的动态展示由事件驱动。
 typedef SpawnAgentEventCallback =
     void Function(String callId, AgentEvent event);
 
@@ -449,6 +449,31 @@ class SpawnAgentHandler {
       )) {
         _notifySubAgentEvent(execution: execution, event: event);
         switch (event) {
+          case AgentToolResultsPurged():
+            // 下一次请求前保存清理位置。运行中只增量写入，终态再统一同步。
+            final snapshot = subCtxMgr.snapshot();
+            final current = _messagesForPersistence(
+              execution,
+              snapshot.messages,
+            );
+            if (snapshot.compactionCount > 0) {
+              // 此次运行中发生过压缩时，旧前缀仍在库里，保留它以免重排后的序号交错。
+              final saved = await persistence.loadSessionMessages(
+                sessionId: subSessionId,
+                novelDatabase: novelDatabase,
+              );
+              final ids = current.map((message) => message.id).toSet();
+              current.insertAll(
+                0,
+                saved.messages.where((m) => !ids.contains(m.id)),
+              );
+            }
+            await persistence.upsertCompletedMessages(
+              sessionId: subSessionId,
+              messages: current,
+              novelDatabase: novelDatabase,
+              contextSnapshot: snapshot,
+            );
           case AgentDone(:final finalText):
             output = finalText;
           case AgentError(:final failure):
@@ -1021,6 +1046,27 @@ class SpawnAgentHandler {
     );
   }
 
+  List<AiMessage> _messagesForPersistence(
+    SpawnAgentRun execution,
+    List<AgentMessage> messages,
+  ) => prepareSpawnAgentRunMessagesForPersistence(messages)
+      .map(
+        (message) => message.copyWith(
+          blocks: [
+            for (final block in message.blocks)
+              if (block is AiToolCallBlock &&
+                  execution._nestedCalls.containsKey(block.callId))
+                block.copyWith(
+                  nestedCalls: execution._nestedCalls[block.callId]!.values
+                      .toList(),
+                )
+              else
+                block,
+          ],
+        ),
+      )
+      .toList();
+
   /// 尽力记录终态；子代理开始运行后，落库失败不得改写已经确定的工具结果。
   Future<void> _tryFinalizePersistedRun({
     required SpawnAgentRun execution,
@@ -1034,26 +1080,9 @@ class SpawnAgentHandler {
     final novelDatabase = this.novelDatabase!;
     String? persistenceErrorCode;
     try {
-      final aiMessages = prepareSpawnAgentRunMessagesForPersistence(messages)
-          .map(
-            (message) => message.copyWith(
-              blocks: [
-                for (final block in message.blocks)
-                  if (block is AiToolCallBlock &&
-                      execution._nestedCalls.containsKey(block.callId))
-                    block.copyWith(
-                      nestedCalls: execution._nestedCalls[block.callId]!.values
-                          .toList(),
-                    )
-                  else
-                    block,
-              ],
-            ),
-          )
-          .toList();
       await persistence.saveMessages(
         sessionId: sessionId,
-        messages: aiMessages,
+        messages: _messagesForPersistence(execution, messages),
         novelDatabase: novelDatabase,
         contextSnapshot: contextSnapshot,
       );

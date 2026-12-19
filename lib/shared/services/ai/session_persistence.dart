@@ -875,7 +875,7 @@ class AiSessionPersistenceService {
 
   Map<String, dynamic> _buildCompactionMetadata(
     AgentContextSnapshot? snapshot, {
-    required String replayFromMessageId,
+    required String? replayFromMessageId,
   }) {
     return buildCompactSummaryMetadata(
       compactionCount: snapshot?.compactionCount ?? 0,

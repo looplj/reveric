@@ -1385,6 +1385,139 @@ void main() {
       },
     );
 
+    test('purge survives restart before and after the next response', () async {
+      const sessionId = 'purge_session';
+      const databasePath = 'purge_db';
+      final appDb = AppDatabase.forTest(NativeDatabase.memory());
+      final novelDb = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final container = buildTestContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(appDb),
+          novelContentDatabaseProvider(databasePath).overrideWithValue(novelDb),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await novelDb.close();
+        await appDb.close();
+      });
+      final persistence = AiSessionPersistenceService(appDb, 'test_work');
+      Future<List<AiMessage>> load() async =>
+          (await persistence.loadSessionMessages(
+            sessionId: sessionId,
+            novelDatabase: novelDb,
+          )).messages;
+      final original = {'ok': true, 'content': '章' * 450};
+      late List<AiMessage> beforeResponse;
+      final client = FakeProviderClient(
+        responder: (request) async {
+          if (request.callIndex == 0) {
+            return const FakeProviderClientResponse.toolCalls([
+              ToolCall(
+                callId: 'large',
+                toolName: 'Read',
+                arguments: {'path': 'a'},
+              ),
+              ToolCall(
+                callId: 'other',
+                toolName: 'Read',
+                arguments: {'path': 'b'},
+              ),
+            ]);
+          }
+          if (request.callIndex == 1) {
+            return const FakeProviderClientResponse.toolCalls([
+              ToolCall(callId: 'recent', toolName: 'Echo', arguments: {}),
+            ], usage: AiUsage(inputTokens: 1300));
+          }
+          beforeResponse = await load();
+          return const FakeProviderClientResponse.text(
+            'done',
+            usage: AiUsage(inputTokens: 410),
+          );
+        },
+      );
+      final manager =
+          SmartAgentContextManager(
+              compactThreshold: 1200,
+              toolResultPurgeProtectTokens: 100,
+            )
+            ..summarizer =
+                ({
+                  required messages,
+                  previousSummary,
+                  cancellationToken,
+                }) async => 'unexpected';
+      final agent = Agent.custom(
+        id: 'purge',
+        systemPrompt: 'system',
+        config: const AgentConfig(),
+        client: client,
+        contextManager: manager,
+        toolManager: FakeAgentToolDispatcher.withResults(
+          results: {
+            'Read': original,
+            'Echo': {'ok': true},
+          },
+        ),
+      );
+      final seeded = seedSession(container, sessionId: sessionId, agent: agent);
+      final outcome = await buildRunner(
+        container,
+        databasePath: databasePath,
+      ).runTurn('hello', requestId: seeded.requestId, sessionId: sessionId);
+      expect(outcome.status, ChatTurnStatus.completed);
+      expect(client.streamCallCount, 3);
+      expect(manager.compactionCount, 0);
+      void checkToolResults(List<AgentMessage> messages) {
+        final results = {
+          for (final block
+              in messages.expand((m) => m.blocks).whereType<ToolResultBlock>())
+            block.toolCallId: (block.content.single as TextBlock).text,
+        };
+        expect(results['large'], '[历史工具输出已清理]');
+        expect(results['other'], '[历史工具输出已清理]');
+        expect(jsonDecode(results['recent']!), {'ok': true});
+      }
+
+      checkToolResults(client.capturedStreamRequests.last.messages);
+      expect(beforeResponse.last.usage?.inputTokens, 1300);
+      expect(beforeResponse.last.metadata?['context_purge'], [
+        'large',
+        'other',
+      ]);
+      final interrupted = SmartAgentContextManager()
+        ..restoreSnapshot(
+          AgentContextSnapshot(
+            messages: await restoreAgentMessages(beforeResponse),
+          ),
+        );
+      checkToolResults(interrupted.messages);
+      expect(
+        interrupted.currentTokensEstimate(systemPromptTokens: 10),
+        lessThan(200),
+      );
+      final saved = await load();
+      final call = saved
+          .expand((m) => m.blocks)
+          .whereType<AiToolCallBlock>()
+          .singleWhere((b) => b.callId == 'large');
+      expect(call.result, original);
+      final replay = await restoreAgentMessages(saved);
+      checkToolResults(replay);
+      for (final hasPriorSummary in [true, false]) {
+        final restored = SmartAgentContextManager()
+          ..restoreSnapshot(
+            AgentContextSnapshot(
+              messages: replay,
+              summary: hasPriorSummary ? 'previous summary' : null,
+              compactionCount: hasPriorSummary ? 1 : 0,
+            ),
+          );
+        expect(restored.currentTokensEstimate(systemPromptTokens: 10), 411);
+      }
+    });
+
     test(
       'reports each successful compaction before the turn completes',
       () async {

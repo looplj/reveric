@@ -293,7 +293,7 @@ class Agent {
   AgentCancellationController? _activeCancellationController;
 
   final List<AgentMessage> _steeringQueue = [];
-  final List<AgentMessage> _nextTurnQueue = [];
+  final List<({AgentMessage message, String? taskText})> _nextTurnQueue = [];
   final List<AgentMessage> _followUpQueue = [];
 
   // ---------------------------------------------------------------------------
@@ -348,13 +348,20 @@ class Agent {
   }
 
   /// NextTurn:不打断当前 round/tool,在下一次 LLM 请求前追加 user message。
-  void stageNextTurn(String slotId, AgentMessage? msg) {
-    _nextTurnQueue.removeWhere((message) => message.id == slotId);
+  /// [taskText] 是带附件用户消息展开为模型 blocks 前的原文，供压缩重述。
+  void stageNextTurn(String slotId, AgentMessage? msg, {String? taskText}) {
+    _nextTurnQueue.removeWhere((entry) => entry.message.id == slotId);
     if (msg != null) {
       if (msg.id != slotId) {
         throw ArgumentError.value(msg.id, 'msg.id', 'must match slotId');
       }
-      _nextTurnQueue.add(msg);
+      final isUserTask =
+          msg.role == AgentMessageRole.user &&
+          !msg.content.trimLeft().startsWith('<system-remind');
+      _nextTurnQueue.add((
+        message: msg,
+        taskText: taskText ?? (isUserTask ? msg.content : null),
+      ));
     }
   }
 
@@ -413,6 +420,9 @@ class Agent {
         contextTokens: smart.contextTokens,
         outputFloor: smart.outputFloor,
         summaryMaxChars: smart.summaryMaxChars,
+        toolResultPurgeProtectTokens: smart.toolResultPurgeProtectTokens,
+        toolResultPurgeMinBlockTokens: smart.toolResultPurgeMinBlockTokens,
+        toolResultPurgeMinReclaimTokens: smart.toolResultPurgeMinReclaimTokens,
         summarizer: smart.summarizer,
         contextSupplementProvider: smart.contextSupplementProvider,
       ),
@@ -588,6 +598,21 @@ class Agent {
       }
       var hasInput = !completionInput;
 
+      int drainNextTurns() {
+        if (_nextTurnQueue.isEmpty) {
+          return 0;
+        }
+        final pending = <AgentMessage>[];
+        // 工作区等系统提醒与排队输入共用队列，不改变当前任务。
+        for (final entry in _nextTurnQueue) {
+          pending.add(entry.message);
+          task = entry.taskText ?? task;
+        }
+        _nextTurnQueue.clear();
+        _contextManager.addMessages(pending);
+        return pending.length;
+      }
+
       Iterable<AgentMessage> takeCompletions() sync* {
         if (_cancelled) {
           return;
@@ -640,7 +665,7 @@ class Agent {
         if (steered > 0) {
           yield AgentSteeringApplied(steered);
         }
-        final nextTurn = _drainNextTurns();
+        final nextTurn = drainNextTurns();
         if (nextTurn > 0) {
           hasInput = true;
           yield AgentNextTurnApplied(nextTurn);
@@ -709,50 +734,68 @@ class Agent {
                 if (smart.shouldCompact(
                   systemPromptTokens: systemPromptTokens,
                 )) {
-                  final tokensBefore = smart.currentTokensEstimate(
+                  final purgeOutcome = smart.purgeOldToolResults(
                     systemPromptTokens: systemPromptTokens,
                   );
-                  yield AgentCompactionStart(tokensBefore: tokensBefore);
-                  try {
-                    final outcome = await smart.compact(
-                      taskText: task,
-                      cancellationToken: cancellationController.token,
-                      systemPromptTokens: systemPromptTokens,
+                  if (purgeOutcome.purged) {
+                    yield AgentToolResultsPurged(
+                      purgeOutcome.purgedToolCallIds,
                     );
                     if (_cancelled) {
                       throw const _AgentCancelledException();
                     }
                     _log.info(
-                      'compaction triggered tokensBefore=${outcome.tokensBefore} '
-                      'tokensAfter=${outcome.tokensAfterEstimate} '
-                      'cutKind=${outcome.cutKind.name} '
-                      'overflowCount=${outcome.overflowCount}',
+                      'tool result purge skipped compaction '
+                      'purgedBlocks=${purgeOutcome.purgedCount} '
+                      'tokensBefore=${purgeOutcome.tokensBefore} '
+                      'tokensAfter=${purgeOutcome.tokensAfterEstimate}',
                     );
-                    yield AgentCompactionEnd(
-                      ok: true,
-                      tokensBefore: outcome.tokensBefore,
-                      tokensAfter: outcome.tokensAfterEstimate,
+                  } else {
+                    final tokensBefore = smart.currentTokensEstimate(
+                      systemPromptTokens: systemPromptTokens,
                     );
-                  } catch (e) {
+                    yield AgentCompactionStart(tokensBefore: tokensBefore);
+                    try {
+                      final outcome = await smart.compact(
+                        taskText: task,
+                        cancellationToken: cancellationController.token,
+                        systemPromptTokens: systemPromptTokens,
+                      );
+                      if (_cancelled) {
+                        throw const _AgentCancelledException();
+                      }
+                      _log.info(
+                        'compaction triggered tokensBefore=${outcome.tokensBefore} '
+                        'tokensAfter=${outcome.tokensAfterEstimate} '
+                        'cutKind=${outcome.cutKind.name} '
+                        'overflowCount=${outcome.overflowCount}',
+                      );
+                      yield AgentCompactionEnd(
+                        ok: true,
+                        tokensBefore: outcome.tokensBefore,
+                        tokensAfter: outcome.tokensAfterEstimate,
+                      );
+                    } catch (e) {
+                      if (_cancelled) {
+                        await _runOnCancelled();
+                        inbox?.close();
+                        yield const AgentCancelled();
+                        return;
+                      }
+                      _log.error('compaction failed error=$e');
+                      yield AgentCompactionEnd(
+                        ok: false,
+                        tokensBefore: tokensBefore,
+                        tokensAfter: tokensBefore,
+                        reason: e.toString(),
+                      );
+                    }
                     if (_cancelled) {
                       await _runOnCancelled();
                       inbox?.close();
                       yield const AgentCancelled();
                       return;
                     }
-                    _log.error('compaction failed error=$e');
-                    yield AgentCompactionEnd(
-                      ok: false,
-                      tokensBefore: tokensBefore,
-                      tokensAfter: tokensBefore,
-                      reason: e.toString(),
-                    );
-                  }
-                  if (_cancelled) {
-                    await _runOnCancelled();
-                    inbox?.close();
-                    yield const AgentCancelled();
-                    return;
                   }
                 }
               }
@@ -1325,7 +1368,7 @@ class Agent {
         if (round.toolCalls.isEmpty) {
           // 模型脱离了 tool 循环，重置连续重复检测状态。
           loopDetector.resetConsecutive();
-          final nextTurn = _drainNextTurns();
+          final nextTurn = drainNextTurns();
           if (nextTurn > 0) {
             yield AgentNextTurnApplied(nextTurn);
             continue;
@@ -1806,7 +1849,7 @@ class Agent {
             toolCallId: call.callId,
             toolName: call.toolName,
             isError: !ok,
-            payload: structured != null ? modelResult : null,
+            payload: modelResult,
             content: structured?.content.isNotEmpty == true
                 ? structured!.content
                 : [TextBlock(jsonEncode(modelResult))],
@@ -1843,14 +1886,6 @@ class Agent {
     final n = _steeringQueue.length;
     _contextManager.addMessages(_steeringQueue.toList());
     _steeringQueue.clear();
-    return n;
-  }
-
-  int _drainNextTurns() {
-    if (_nextTurnQueue.isEmpty) return 0;
-    final n = _nextTurnQueue.length;
-    _contextManager.addMessages(_nextTurnQueue.toList());
-    _nextTurnQueue.clear();
     return n;
   }
 

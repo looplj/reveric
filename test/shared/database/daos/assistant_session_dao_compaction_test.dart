@@ -207,5 +207,37 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      'appends compact_summary at end when full compaction leaves no retained UI messages',
+      () async {
+        final snap = snapshot(
+          summary: 'full summary',
+          compactionCount: 1,
+          retained: [
+            AgentMessage.user(
+              id: 'ctx_restate_1',
+              content: '[用户当前指令原文] question',
+            ),
+          ],
+          tokensBefore: 180000,
+          tokensAfter: 1200,
+        );
+
+        await dao.upsertMessages(
+          sessionId: 'wxid_test',
+          messages: [
+            AiMessage.user(id: 'u1', content: 'question'),
+            AiMessage.assistant(id: 'a1', content: 'answer'),
+          ],
+          contextSnapshot: snap,
+        );
+
+        final rows = await dao.loadMessages('wxid_test');
+        expect(rows.map((r) => r.id), ['u1', 'a1', 'ctx_summary_wxid_test_1']);
+        expect(rows.last.type, AiMessageType.compact_summary);
+        expect(rows.last.content, 'full summary');
+      },
+    );
   });
 }

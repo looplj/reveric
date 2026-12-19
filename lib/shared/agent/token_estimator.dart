@@ -33,13 +33,14 @@ int estimateAgentMessagesTokens(List<AgentMessage> messages) {
   for (final msg in messages) {
     total += estimateTextTokens(msg.content);
     for (final block in msg.blocks) {
-      total += _estimateBlockTokens(block);
+      total += estimateMessageBlockTokens(block);
     }
   }
   return total;
 }
 
-int _estimateBlockTokens(MessageBlock block) {
+/// 估算单个 [MessageBlock] 的 token 数。
+int estimateMessageBlockTokens(MessageBlock block) {
   return switch (block) {
     TextBlock(:final text) => estimateTextTokens(text),
     ThinkingBlock(:final text) => estimateTextTokens(text),
@@ -48,7 +49,7 @@ int _estimateBlockTokens(MessageBlock block) {
     ),
     ToolResultBlock(:final content) => content.fold(
       0,
-      (sum, b) => sum + _estimateBlockTokens(b),
+      (sum, b) => sum + estimateMessageBlockTokens(b),
     ),
     ImageBlock() => 1600, // 固定估值
     // 按每秒 32 token 保守估算，避免将 Base64 当作文本。
