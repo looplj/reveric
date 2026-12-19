@@ -225,6 +225,23 @@ int version() => Libmdk.instance.MDK_version();
 
 /// Global options: https://github.com/wang-bin/mdk-sdk/wiki/Global-Options
 void setGlobalOption<T>(String name, T value) {
+  if (value is DynamicLibrary) {
+    // Pass the already loaded module to MDK, without another filename search.
+    using((arena) {
+      final key = name.toNativeUtf8(allocator: arena).cast<Char>();
+      final handle = value.handle;
+      if (handle == nullptr) {
+        throw StateError('Invalid MDK library handle: $name');
+      }
+      final mdk = Libmdk.instance;
+      mdk.MDK_setGlobalOptionPtr(key, handle);
+      final bound = arena<Pointer<Void>>();
+      if (!mdk.MDK_getGlobalOptionPtr(key, bound) || bound.value != handle) {
+        throw StateError('MDK did not accept library handle: $name');
+      }
+    });
+    return;
+  }
   final k = name.toNativeUtf8();
   if (value is String) {
     // T == String

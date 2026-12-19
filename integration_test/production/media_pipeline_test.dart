@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/media_service.dart
 //   lib/shared/services/production/playback_service.dart
+//   lib/shared/services/production/runtime.dart
 //   test/fixtures/video_media.dart
 
 import 'package:reveric/shared/models/asset_purpose.dart';
@@ -14,7 +15,9 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fvp/src/lib.dart' show Libmdk;
 import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
@@ -34,13 +37,26 @@ void main() {
           'reveric_media_pipeline_',
         );
         EncodedMedia? encoded;
+        final previousFfmpegEnv = Platform.isWindows
+            ? Platform.environment.entries
+                  .where((entry) => entry.key.toUpperCase() == 'FFMPEG')
+                  .firstOrNull
+                  ?.value
+            : null;
         try {
+          if (Platform.isWindows) {
+            // 指向当前可执行文件，验证 MDK 不会被外部 FFMPEG 环境变量劫持。
+            _setWindowsEnv('FFMPEG', Platform.resolvedExecutable);
+          }
           for (var i = 0; i < 24; i++) {
             await File(
               '${directory.path}/frame-${i.toString().padLeft(3, '0')}.png',
             ).writeAsBytes(base64Decode(videoReferencePngBase64));
           }
           final audio = '${directory.path}/tone.wav';
+          final initialFfmpeg = Platform.isWindows
+              ? _windowsModule('ffmpeg.dll')
+              : nullptr;
           final runner = FfmpegRunner();
           final version = await runner.execute(
             ['-version'],
@@ -156,7 +172,7 @@ void main() {
               path: encoded.file.path,
               play: true,
             );
-            _expectSharedFfmpeg();
+            _expectSharedFfmpeg(initialFfmpeg);
             final info = await media.probe(encoded.file.path);
             expect(info.width, 64);
             expect(info.height, 96);
@@ -214,6 +230,9 @@ void main() {
             throwsA(isA<MediaException>()),
           );
         } finally {
+          if (Platform.isWindows) {
+            _setWindowsEnv('FFMPEG', previousFfmpegEnv);
+          }
           await playback.dispose();
           await encoded?.dispose();
           await directory.delete(recursive: true);
@@ -225,7 +244,42 @@ void main() {
   );
 }
 
-void _expectSharedFfmpeg() {
+final _getModuleHandle = DynamicLibrary.open('kernel32.dll')
+    .lookupFunction<
+      Pointer<Void> Function(Pointer<Utf16>),
+      Pointer<Void> Function(Pointer<Utf16>)
+    >('GetModuleHandleW');
+
+final _setEnvironmentVariable = DynamicLibrary.open('kernel32.dll')
+    .lookupFunction<
+      Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+      int Function(Pointer<Utf16>, Pointer<Utf16>)
+    >('SetEnvironmentVariableW');
+
+final _wputenvS = DynamicLibrary.open('ucrtbase.dll')
+    .lookupFunction<
+      Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+      int Function(Pointer<Utf16>, Pointer<Utf16>)
+    >('_wputenv_s');
+
+Pointer<Void> _windowsModule(String path) =>
+    using((arena) => _getModuleHandle(path.toNativeUtf16(allocator: arena)));
+
+void _setWindowsEnv(String name, String? value) {
+  using((arena) {
+    final key = name.toNativeUtf16(allocator: arena);
+    if (value == null) {
+      _wputenvS(key, ''.toNativeUtf16(allocator: arena));
+      _setEnvironmentVariable(key, nullptr);
+    } else {
+      final native = value.toNativeUtf16(allocator: arena);
+      _wputenvS(key, native);
+      _setEnvironmentVariable(key, native);
+    }
+  });
+}
+
+void _expectSharedFfmpeg(Pointer<Void> initialFfmpeg) {
   if (Platform.isMacOS) {
     final process = DynamicLibrary.process();
     final count = process.lookupFunction<Uint32 Function(), int Function()>(
@@ -246,24 +300,63 @@ void _expectSharedFfmpeg() {
     expect(paths.any((p) => p.contains('mdk.framework')), true);
     debugPrint('Shared playback/encoding codec: ${codecs.single}');
   } else if (Platform.isWindows) {
-    final kernel = DynamicLibrary.open('kernel32.dll');
-    final getModule = kernel
-        .lookupFunction<
-          Pointer<Void> Function(Pointer<Utf16>),
-          Pointer<Void> Function(Pointer<Utf16>)
-        >('GetModuleHandleW');
-    bool loaded(String library) {
-      final name = library.toNativeUtf16();
-      try {
-        return getModule(name) != nullptr;
-      } finally {
-        calloc.free(name);
+    expect(_windowsModule('ffmpeg.dll'), initialFfmpeg);
+    expect(_windowsModule('mdk.dll'), isNot(nullptr));
+    expect(_windowsModule('ffmpeg-9.dll'), nullptr);
+    expect(_windowsModule('libmpv-2.dll'), nullptr);
+    using((arena) {
+      // FFmpegKit 也会加载这些 DLL，单凭进程模块列表无法证明 MDK 使用了它们。
+      final directory = p.dirname(Platform.resolvedExecutable);
+      for (final file in [
+        'avutil-60.dll',
+        'swresample-6.dll',
+        'swscale-9.dll',
+        'avcodec-62.dll',
+        'avformat-62.dll',
+        'avfilter-11.dll',
+        'avdevice-62.dll',
+      ]) {
+        final expected = _windowsModule(p.join(directory, file));
+        expect(expected, isNot(nullptr), reason: file);
+        final key = file.split('-').first.toNativeUtf8(allocator: arena);
+        final bound = arena<Pointer<Void>>();
+        expect(
+          Libmdk.instance.MDK_getGlobalOptionPtr(key.cast(), bound),
+          isTrue,
+          reason: file,
+        );
+        expect(bound.value, expected, reason: file);
       }
-    }
-
-    expect(loaded('mdk.dll'), true);
-    expect(loaded('avcodec-62.dll'), true);
-    expect(loaded('ffmpeg-9.dll'), false);
-    expect(loaded('libmpv-2.dll'), false);
+      final avutilConfig =
+          DynamicLibrary.open(p.join(directory, 'avutil-60.dll'))
+              .lookupFunction<
+                Pointer<Utf8> Function(),
+                Pointer<Utf8> Function()
+              >('avutil_configuration')()
+              .toDartString();
+      final mdkConfigKey = 'ffmpeg.configuration'.toNativeUtf8(
+        allocator: arena,
+      );
+      final mdkConfig = arena<Pointer<Char>>();
+      expect(
+        Libmdk.instance.MDK_getGlobalOptionString(
+          mdkConfigKey.cast(),
+          mdkConfig,
+        ),
+        isTrue,
+      );
+      expect(mdkConfig.value, isNot(nullptr));
+      expect(mdkConfig.value.cast<Utf8>().toDartString(), avutilConfig);
+      final mdkVersionKey = 'ffmpeg.version'.toNativeUtf8(allocator: arena);
+      final mdkVersion = arena<Int>();
+      expect(
+        Libmdk.instance.MDK_getGlobalOptionInt32(
+          mdkVersionKey.cast(),
+          mdkVersion,
+        ),
+        isTrue,
+      );
+      expect(mdkVersion.value, 8);
+    });
   }
 }

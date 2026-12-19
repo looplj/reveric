@@ -2,8 +2,10 @@
 // 关联文件:
 //   lib/shared/services/production/playback_service.dart
 //   lib/shared/services/production/ffmpeg_runner.dart
+//   third/fvp/lib/src/global.dart
 import 'dart:ffi';
 import 'dart:io';
+import 'package:ffi/ffi.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit_config.dart';
 import 'package:ffmpeg_kit_flutter_new/log_redirection_strategy.dart';
 import 'package:fvp/fvp.dart' as fvp;
@@ -11,13 +13,32 @@ import 'package:path/path.dart' as p;
 
 Future<void>? _initialization;
 
-const _ffmpegAbi = {
+final _ffmpegAbi = {
   'avutil': 60,
   'swresample': 6,
   'swscale': 9,
   'avcodec': 62,
   'avformat': 62,
   'avfilter': 11,
+  if (Platform.isWindows) 'avdevice': 62,
+};
+
+// 在 MDK 的读帧线程启动前检查打开媒体和解码所需的入口。
+const _windowsPlaybackSymbols = {
+  'avutil': ['av_log_set_callback'],
+  'avformat': [
+    'av_demuxer_iterate',
+    'avformat_open_input',
+    'avformat_find_stream_info',
+    'av_read_frame',
+    'avformat_close_input',
+  ],
+  'avcodec': [
+    'avcodec_find_decoder',
+    'avcodec_open2',
+    'avcodec_send_packet',
+    'avcodec_receive_frame',
+  ],
 };
 
 Future<void> initializeMediaRuntime() => _initialization ??= _initialize();
@@ -45,6 +66,9 @@ Future<void> _initialize() async {
     }
     return p.join(directory, '$name-$version.dll');
   });
+  if (Platform.isWindows) {
+    _clearWindowsFfmpegEnvironment(libraries.keys);
+  }
   await fvp.registerWith(
     options: <String, dynamic>{
       'platforms': <String>['macos', 'windows'],
@@ -114,9 +138,51 @@ Map<String, Object> _openFfmpegAbi(
     if (version >> 16 != entry.value) {
       throw StateError('Unexpected FFmpeg ABI for $name: ${version >> 16}');
     }
-    libraries[name] = path;
+    if (Platform.isWindows) {
+      for (final symbol in _windowsPlaybackSymbols[name] ?? const <String>[]) {
+        if (!library.providesSymbol(symbol)) {
+          throw StateError('Missing Windows FFmpeg symbol: $name.$symbol');
+        }
+      }
+      // MDK 通过 LoadLibraryA 重开 UTF-8 路径时可能丢失中文字符，随后按名
+      // 搜索到其他程序的 ffmpeg.dll。直接复用上述已验证的应用内模块。
+      libraries[name] = library;
+    } else {
+      libraries[name] = path;
+    }
   }
   return libraries;
+}
+
+void _clearWindowsFfmpegEnvironment(Iterable<String> libraries) {
+  final setEnvironmentVariable = DynamicLibrary.open('kernel32.dll')
+      .lookupFunction<
+        Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+        int Function(Pointer<Utf16>, Pointer<Utf16>)
+      >('SetEnvironmentVariableW');
+  final wputenvS = DynamicLibrary.open('ucrtbase.dll')
+      .lookupFunction<
+        Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+        int Function(Pointer<Utf16>, Pointer<Utf16>)
+      >('_wputenv_s');
+  final variables = <String>[
+    'FFMPEG',
+    'LIBFFMPEG',
+    for (final name in libraries) ...[
+      name.toUpperCase(),
+      'LIB${name.toUpperCase()}',
+    ],
+  ];
+  using((arena) {
+    final empty = ''.toNativeUtf16(allocator: arena);
+    for (final variable in variables) {
+      final name = variable.toNativeUtf16(allocator: arena);
+      // MDK 在读取指针句柄前先查这些环境变量。清空 UCRT 与 Win32 环境块，
+      // 避免外部 FFMPEG 环境变量把 LoadLibraryA 引向其他二进制。
+      wputenvS(name, empty);
+      setEnvironmentVariable(name, nullptr);
+    }
+  });
 }
 
 Future<void> _startFfmpegKit() async {
