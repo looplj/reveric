@@ -10,8 +10,8 @@
 // 会话哨兵文件（崩溃哨兵方案的原生侧兜底）。
 namespace crash_handler {
 
-// 解析崩溃转储目录（%APPDATA%\<ProductName>\crashes，与 Dart path_provider 的
-// Application Support 目录算法一致），创建目录并安装崩溃处理器。
+// 解析崩溃转储目录（%APPDATA%\<CompanyName>\<ProductName>\crashes，与 Dart
+// path_provider 的 Application Support 目录算法一致），创建目录并安装崩溃处理器。
 // 必须在创建任何窗口 / 引擎之前调用。
 void Install();
 
@@ -20,6 +20,9 @@ std::wstring GetCrashDumpDirectory();
 
 // 记录 Dart 侧会话哨兵文件路径，供正常退出时删除。
 void SetSessionMarkerPath(const std::wstring& path, const std::string& session_token);
+
+// 只接受已知播放阶段，异常处理器只读取定长快照。
+bool RecordPlaybackPhase(const std::string& phase);
 
 // 仅记录诊断，不改变窗口关闭或关机的处理结果。
 void RecordExitRequested(const char* source);

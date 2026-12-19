@@ -12,7 +12,6 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:archive/archive.dart';
-import 'package:path/path.dart' as p;
 
 import '../logger/app_logger.dart';
 import 'anonymous_file_service.dart';
@@ -24,14 +23,18 @@ class DiagnosticsUploadOrchestrator {
   Future<UploadResult> upload({
     required String logPath,
     required AnonymousFileService uploadService,
+    String? crashDumpDir,
   }) async {
     var stage = 'collect';
     try {
       final logFile = File(logPath);
       final logBytes = await logFile.readAsBytes();
-      final dump = await NativeCrashReporting.prepareLatestDump(
-        p.join(logFile.parent.parent.path, 'crashes'),
-      );
+      final dumpDir =
+          crashDumpDir ??
+          await NativeCrashReporting.resolveCrashDumpDir(logPath: logPath);
+      final dump = dumpDir == null
+          ? null
+          : await NativeCrashReporting.prepareLatestDump(dumpDir);
       final hasDump = dump != null;
       final List<int> bytes;
       if (dump != null) {

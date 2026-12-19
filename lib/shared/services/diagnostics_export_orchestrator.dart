@@ -35,16 +35,18 @@ class DiagnosticsExportOrchestrator {
   Future<Uint8List> buildBundle({
     required Map<String, dynamic> feedback,
     required String? logPath,
+    String? crashDumpDir,
   }) async {
     final logFile = logPath == null ? null : File(logPath);
     final logBytes = logFile != null && await logFile.exists()
         ? await logFile.readAsBytes()
         : null;
-    final dump = logFile == null
+    final dumpDir =
+        crashDumpDir ??
+        await NativeCrashReporting.resolveCrashDumpDir(logPath: logPath);
+    final dump = dumpDir == null
         ? null
-        : await NativeCrashReporting.prepareLatestDump(
-            p.join(logFile.parent.parent.path, 'crashes'),
-          );
+        : await NativeCrashReporting.prepareLatestDump(dumpDir);
     final dumpBytes = await dump?.readAsBytes();
     final feedbackBytes = utf8.encode(
       const JsonEncoder.withIndent('  ').convert(feedback),

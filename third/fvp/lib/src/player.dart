@@ -140,7 +140,8 @@ class Player {
           _videoSize = Completer<ui.Size?>();
         }
       }
-      if (oldValue.test(MediaStatus.loading) &&
+      if (!_videoSize.isCompleted &&
+          oldValue.test(MediaStatus.loading) &&
           newValue.test(MediaStatus.invalid | MediaStatus.stalled)) {
         _videoSize.complete(null);
       }
@@ -244,6 +245,10 @@ class Player {
     if ((textureId.value ?? -1) >= 0) {
       await FvpPlatform.instance.releaseTexture(nativeHandle, textureId.value!);
       textureId.value = null;
+    }
+    // Disposal must not wait for metadata from an unopened or failed stream.
+    if ((width != null && width <= 0) || (height != null && height <= 0)) {
+      return -1;
     }
     final size = await _videoSize.future;
     if (size == null) {

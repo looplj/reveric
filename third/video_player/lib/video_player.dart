@@ -631,16 +631,20 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
       videoPlayerOptions: videoPlayerOptions,
     );
 
-    if (videoPlayerOptions?.mixWithOthers != null) {
-      await _videoPlayerPlatform.setMixWithOthers(
-        videoPlayerOptions!.mixWithOthers,
-      );
-    }
+    try {
+      if (videoPlayerOptions?.mixWithOthers != null) {
+        await _videoPlayerPlatform.setMixWithOthers(
+          videoPlayerOptions!.mixWithOthers,
+        );
+      }
 
-    _playerId =
-        (await _videoPlayerPlatform.createWithOptions(creationOptions)) ??
-        kUninitializedPlayerId;
-    _creatingCompleter!.complete(null);
+      _playerId =
+          (await _videoPlayerPlatform.createWithOptions(creationOptions)) ??
+          kUninitializedPlayerId;
+    } finally {
+      // A failed platform create must also unblock concurrent disposal.
+      _creatingCompleter!.complete(null);
+    }
     final initializingCompleter = Completer<void>();
 
     await _videoPlayerPlatform.setPreventsDisplaySleepDuringVideoPlayback(
@@ -743,7 +747,9 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
         _isDisposed = true;
         _timer?.cancel();
         await _eventSubscription?.cancel();
-        await _videoPlayerPlatform.dispose(_playerId);
+        if (_playerId != kUninitializedPlayerId) {
+          await _videoPlayerPlatform.dispose(_playerId);
+        }
       }
       _lifeCycleObserver?.dispose();
     }

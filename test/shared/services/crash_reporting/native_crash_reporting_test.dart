@@ -189,10 +189,76 @@ void main() {
     },
   );
 
+  test(
+    'native crash preserves playback order and elapsed time on replay',
+    () async {
+      final file = writeSummary('crash_playback.txt');
+      file.writeAsStringSync(
+        'playback: playing>releasing\nplayback_ms: 125\n'
+        'build: 0.13.0+45\nrva: 0x00000000\naccess: execute\ntarget: null\n'
+        'thread: other\nuptime_ms: 6570813\nexit_source: none\nprior_phase: running\n',
+        mode: FileMode.append,
+      );
+      final reports = <String>[];
+      final reporting = NativeCrashReporting(
+        reportSink:
+            ({required phase, required error, required stackTrace}) async {
+              reports.add('phase=$phase error=$error');
+              return StartupFailureReportOutcome.reported;
+            },
+      );
+      await reporting.reportPendingCrashes(tempDir.path);
+      await reporting.reportPendingCrashes(tempDir.path);
+      expect(
+        reports.single,
+        contains('playback=playing>releasing playback_ms=125'),
+      );
+      expect(reports.single, contains('prior_phase=running'));
+      expect(reports.single.length, lessThanOrEqualTo(500));
+    },
+  );
+
+  test('playback channel sends only phase names', () async {
+    const channel = MethodChannel('reveric/crash_reporting');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    for (final phase in PlaybackPhase.values) {
+      await NativeCrashReporting.recordPlaybackPhase(phase);
+    }
+    expect(calls.map((c) => c.method), everyElement('recordPlaybackPhase'));
+    expect(
+      calls.map((c) => c.arguments),
+      PlaybackPhase.values.map((p) => p.name),
+    );
+  });
+
+  test('getCrashDumpDir queries the native crash_reporting channel', () async {
+    const channel = MethodChannel('reveric/crash_reporting');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final methods = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      methods.add(call.method);
+      return r'C:\Users\tester\AppData\Roaming\ai.reveric\Reveric\crashes';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final dir = await NativeCrashReporting.getCrashDumpDir();
+    expect(methods, ['getCrashDumpDir']);
+    expect(dir, r'C:\Users\tester\AppData\Roaming\ai.reveric\Reveric\crashes');
+  });
+
   test('invalid optional values do not leak or suppress the crash', () {
     final file = writeSummary('crash_invalid_fields.txt');
     file.writeAsStringSync(
       'rva: private\nexit_source: private\nthread: private\n'
+      'playback: playing>private\nplayback_ms: private\n'
       'target: 0x123456789\naccess: write\nextra: private\n',
       mode: FileMode.append,
     );

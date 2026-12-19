@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <cstring>
 #include <io.h>
+#include <iterator>
 #include <csignal>
 #include <cstdio>
 #include <string>
@@ -31,6 +32,19 @@ std::atomic<unsigned long> g_summary_error(0);
 std::atomic<unsigned long> g_marker_error(0);
 std::atomic<unsigned long> g_exception_code(0);
 std::atomic<const char*> g_dump_status("not_started");
+
+// 与 Dart PlaybackPhase 对齐。用索引而非平台通道传入的字符串，避免崩溃时
+// 引用已销毁的消息，或等待被异常线程持有的锁。
+constexpr const char* kPlaybackPhases[] = {
+    "idle", "opening", "ready", "playing", "paused", "capture",
+    "releasing", "failed"};
+struct PlaybackSnapshot {
+  DWORD tick;
+  WORD previous;
+  WORD current;
+};
+static_assert(std::atomic<PlaybackSnapshot>::is_always_lock_free);
+std::atomic<PlaybackSnapshot> g_playback(PlaybackSnapshot{});
 
 bool OwnsSessionMarker() {
   if (g_session_marker_path.empty() || g_session_token.empty()) {
@@ -78,42 +92,14 @@ void WriteNativeState() {
 }
 
 // 与 path_provider_windows 的 Application Support 目录算法保持一致：
-// %APPDATA%\<ProductName>，ProductName 取自 exe 版本资源。
-// 读取失败时回退 "Reveric"（与 Runner.rc 中的 ProductName 一致）。
-std::wstring ReadProductName() {
-  wchar_t module_path[MAX_PATH] = {};
-  if (::GetModuleFileNameW(nullptr, module_path, MAX_PATH) == 0) {
-    return L"Reveric";
-  }
-  DWORD handle = 0;
-  const DWORD info_size = ::GetFileVersionInfoSizeW(module_path, &handle);
-  if (info_size == 0) {
-    return L"Reveric";
-  }
-  std::vector<BYTE> info(info_size);
-  if (!::GetFileVersionInfoW(module_path, handle, info_size, info.data())) {
-    return L"Reveric";
-  }
-
-  std::vector<DWORD> lang_codes;
-  DWORD* translations = nullptr;
-  UINT translations_size = 0;
-  if (::VerQueryValueW(info.data(), L"\\VarFileInfo\\Translation",
-                       reinterpret_cast<LPVOID*>(&translations),
-                       &translations_size) &&
-      translations != nullptr) {
-    const UINT count = translations_size / sizeof(DWORD);
-    for (UINT i = 0; i < count; ++i) {
-      lang_codes.push_back(translations[i]);
-    }
-  }
-  // 常见回退：en-US Unicode / en-US CP1252。
-  lang_codes.push_back(0x040904B0);
-  lang_codes.push_back(0x040904E4);
-
-  for (const DWORD lang_code : lang_codes) {
+// %APPDATA%\<CompanyName>\<ProductName>\crashes，按 en-US CP1252 -> en-US Unicode
+// 顺序从 exe 版本资源读取，与 Runner.rc 和 logs/ 目录完全对齐。
+std::wstring QueryVersionString(const std::vector<BYTE>& info,
+                                const wchar_t* key) {
+  constexpr const wchar_t* kLangCodePages[] = {L"040904E4", L"040904B0"};
+  for (const wchar_t* lang_code : kLangCodePages) {
     wchar_t sub_block[64] = {};
-    swprintf(sub_block, 64, L"\\StringFileInfo\\%08lX\\ProductName", lang_code);
+    swprintf(sub_block, 64, L"\\StringFileInfo\\%ls\\%ls", lang_code, key);
     wchar_t* value = nullptr;
     UINT value_size = 0;
     if (::VerQueryValueW(info.data(), sub_block,
@@ -122,7 +108,37 @@ std::wstring ReadProductName() {
       return value;
     }
   }
-  return L"Reveric";
+  return {};
+}
+
+std::wstring ResolveApplicationSubdirectory() {
+#ifdef _DEBUG
+  constexpr const wchar_t* kDefaultCompany = L"ai.reveric.debug";
+#else
+  constexpr const wchar_t* kDefaultCompany = L"ai.reveric";
+#endif
+  constexpr const wchar_t* kDefaultProduct = L"Reveric";
+
+  wchar_t module_path[MAX_PATH] = {};
+  if (::GetModuleFileNameW(nullptr, module_path, MAX_PATH) == 0) {
+    return std::wstring(kDefaultCompany) + L"\\" + kDefaultProduct;
+  }
+  DWORD handle = 0;
+  const DWORD info_size = ::GetFileVersionInfoSizeW(module_path, &handle);
+  if (info_size == 0) {
+    return std::wstring(kDefaultCompany) + L"\\" + kDefaultProduct;
+  }
+  std::vector<BYTE> info(info_size);
+  if (!::GetFileVersionInfoW(module_path, handle, info_size, info.data())) {
+    return std::wstring(kDefaultCompany) + L"\\" + kDefaultProduct;
+  }
+  const std::wstring company = QueryVersionString(info, L"CompanyName");
+  const std::wstring product = QueryVersionString(info, L"ProductName");
+  const std::wstring resolved_company =
+      company.empty() ? std::wstring(kDefaultCompany) : company;
+  const std::wstring resolved_product =
+      product.empty() ? std::wstring(kDefaultProduct) : product;
+  return resolved_company + L"\\" + resolved_product;
 }
 
 std::wstring ResolveCrashDumpDirectory() {
@@ -137,8 +153,11 @@ std::wstring ResolveCrashDumpDirectory() {
     wchar_t temp_path[MAX_PATH] = {};
     const DWORD length = ::GetTempPathW(MAX_PATH, temp_path);
     base = length > 0 ? temp_path : L".";
+    while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) {
+      base.pop_back();
+    }
   }
-  return base + L"\\" + ReadProductName() + L"\\crashes";
+  return base + L"\\" + ResolveApplicationSubdirectory() + L"\\crashes";
 }
 
 // 把 minidump 与摘要 txt 写入崩溃目录。在崩溃 handler 内运行，只做最必要的
@@ -221,6 +240,14 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
              ::GetTickCount64() - g_started_ms);
     fwprintf(txt_file, L"exit_source: %hs\nprior_phase: %hs\n", exit_source,
              prior_phase);
+    const auto playback = g_playback.load();
+    const DWORD playback_ms = ::GetTickCount() - playback.tick;
+    // 释放后的迟到回调也可能崩溃。仅短暂保留明确标为 idle 的关联信息。
+    if (playback.current != 0 || (playback.previous != 0 && playback_ms <= 5000)) {
+      fwprintf(txt_file, L"playback: %hs>%hs\nplayback_ms: %lu\n",
+               kPlaybackPhases[playback.previous], kPlaybackPhases[playback.current],
+               playback_ms);
+    }
     // 先落最小异常摘要；即使后续 dump 写入卡住，仍保留异常码与模块。
     if (fflush(txt_file) != 0 || ferror(txt_file) || _commit(_fileno(txt_file)) != 0) {
       g_summary_error = static_cast<unsigned long>(errno);
@@ -307,6 +334,19 @@ void SetSessionMarkerPath(const std::wstring& path, const std::string& session_t
   g_session_marker_path = path;
   g_session_token = session_token;
   WriteNativeState();
+}
+
+bool RecordPlaybackPhase(const std::string& phase) {
+  for (WORD i = 0; i < std::size(kPlaybackPhases); ++i) {
+    if (phase == kPlaybackPhases[i]) {
+      const auto last = g_playback.load();
+      if (last.current != i) {
+        g_playback.store({::GetTickCount(), last.current, i});
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 void RecordExitRequested(const char* source) {

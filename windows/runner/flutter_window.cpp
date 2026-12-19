@@ -408,6 +408,15 @@ bool FlutterWindow::OnCreate() {
       [](const flutter::MethodCall<flutter::EncodableValue>& call,
          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
              result) {
+        if (call.method_name() == "recordPlaybackPhase") {
+          const auto* phase = std::get_if<std::string>(call.arguments());
+          if (phase && crash_handler::RecordPlaybackPhase(*phase)) {
+            result->Success();
+          } else {
+            result->Error("invalid_phase", "Unknown playback phase");
+          }
+          return;
+        }
         if (call.method_name() == "configure") {
           // Dart 侧传入会话哨兵文件路径；正常退出（消息循环结束）时原生侧删除它，
           // 残留即表示上次会话异常终止。

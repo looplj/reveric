@@ -58,6 +58,33 @@ void main() {
       expect(log.existsSync(), true);
     });
   }
+  test(
+    'uploads dump from explicit crashDumpDir outside the log parent',
+    () async {
+      final externalCrashes = Directory('${directory.path}/native_crashes')
+        ..createSync();
+      File(
+        '${externalCrashes.path}/crash_20261219_183411.dmp',
+      ).writeAsBytesSync([9, 8, 7]);
+      final client = MockClient((request) async {
+        expect(request.headers['Content-Type'], 'application/zip');
+        final archive = ZipDecoder().decodeBytes(request.bodyBytes);
+        expect(archive.files.map((f) => f.name), ['latest.log', 'latest.dump']);
+        expect(archive.findFile('latest.dump')!.content, [9, 8, 7]);
+        return http.Response('{"upload_id":"test-external-dump"}', 201);
+      });
+      addTearDown(client.close);
+      final result = await DiagnosticsUploadOrchestrator().upload(
+        logPath: log.path,
+        crashDumpDir: externalCrashes.path,
+        uploadService: AnonymousFileService(
+          createClient: () => client,
+          baseUrl: 'https://example.com',
+        ),
+      );
+      expect(result.success, true);
+    },
+  );
   test('rate limit failure is reported and preserves local log', () async {
     final client = MockClient(
       (_) async => http.Response('{"error":"rate_limited"}', 429),

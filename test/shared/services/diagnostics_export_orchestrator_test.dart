@@ -63,6 +63,30 @@ void main() {
     expect(files.containsKey('latest.log'), isTrue);
   });
 
+  test(
+    'includes crash dump from explicit crashDumpDir outside the log parent',
+    () async {
+      final externalCrashes = Directory('${directory.path}/native_crashes')
+        ..createSync();
+      File(
+        '${externalCrashes.path}/crash_20261219_183411.dmp',
+      ).writeAsBytesSync([4, 5, 6]);
+
+      final bytes = await DiagnosticsExportOrchestrator().buildBundle(
+        feedback: {'description': '闪退'},
+        logPath: log.path,
+        crashDumpDir: externalCrashes.path,
+      );
+      final files = {
+        for (final file in ZipDecoder().decodeBytes(bytes).files)
+          file.name: file.content,
+      };
+
+      expect(files['latest.dump'], [4, 5, 6]);
+      expect(files.containsKey('latest.log'), isTrue);
+    },
+  );
+
   test('still bundles feedback when no log is available', () async {
     final files = await bundle(null);
 

@@ -4,6 +4,7 @@
 //   lib/shared/logger/startup_failure_reporter.dart
 //   lib/shared/services/crash_reporting/crash_sentinel.dart
 //   lib/shared/services/diagnostics_export_orchestrator.dart
+//   lib/shared/services/diagnostics_upload_orchestrator.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 import 'dart:io';
@@ -18,6 +19,18 @@ import '../../logger/startup_failure_reporter.dart';
 import 'crash_sentinel.dart';
 
 final _log = AppLogger.forModule('NativeCrashReporting');
+
+/// 与 Windows runner 的 kPlaybackPhases 共享名称，禁止包含用户输入。
+enum PlaybackPhase {
+  idle,
+  opening,
+  ready,
+  playing,
+  paused,
+  capture,
+  releasing,
+  failed,
+}
 
 /// 一次原生崩溃的摘要，由 Windows runner 写入的 `crash_*.txt` 解析而来。
 class NativeCrashSummary {
@@ -79,7 +92,7 @@ class NativeCrashReport implements Exception {
 /// Windows 原生崩溃转储的 Dart 侧桥接。
 ///
 /// 原生侧（windows/runner/crash_handler.cpp）在进程崩溃时把 minidump 与摘要
-/// 写入 `%APPDATA%\<ProductName>\crashes`；这里在下次启动时扫描该目录，
+/// 写入 `%APPDATA%\<CompanyName>\<ProductName>\crashes`；这里在下次启动时扫描该目录，
 /// 上报未处理过的摘要并把 txt 改名为 `.reported.txt` 防止重复上报。
 /// minidump 文件保留在本地，最近一份另存为 latest.dump，供用户主动上传诊断日志。
 class NativeCrashReporting {
@@ -104,13 +117,69 @@ class NativeCrashReporting {
     'reveric/crash_reporting',
   );
 
+  static Future<String?> getCrashDumpDir() async {
+    try {
+      final dir = await _channel
+          .invokeMethod<String>('getCrashDumpDir')
+          .timeout(const Duration(seconds: 1));
+      if (dir != null && dir.isNotEmpty) {
+        return dir;
+      }
+      _log.error('Native getCrashDumpDir returned unexpected payload: $dir');
+      return null;
+    } catch (error, stackTrace) {
+      _log.error(
+        'Failed to query native crash dump directory',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return null;
+    }
+  }
+
+  /// 解析崩溃转储目录。
+  ///
+  /// Windows 上优先向原生 runner 查询（`%APPDATA%\<CompanyName>\<ProductName>\crashes`，
+  /// 与 `logs/` 同级），保持原生侧为单一路径真源；其他平台按日志目录的同级 `crashes` 解析。
+  static Future<String?> resolveCrashDumpDir({String? logPath}) async {
+    if (Platform.isWindows) {
+      final nativeDir = await getCrashDumpDir();
+      if (nativeDir != null) {
+        return nativeDir;
+      }
+    }
+    if (logPath == null) {
+      return null;
+    }
+    return p.join(File(logPath).parent.parent.path, 'crashes');
+  }
+
+  static Future<void> recordPlaybackPhase(PlaybackPhase phase) async {
+    try {
+      await _channel
+          .invokeMethod<void>('recordPlaybackPhase', phase.name)
+          .timeout(const Duration(seconds: 1));
+    } catch (error, stackTrace) {
+      _log.error(
+        'Failed to record playback phase=${phase.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   /// 单次启动最多上报的崩溃数量；更早的标记为已上报但不发送，避免积压刷屏。
   static const int maxReportsPerLaunch = 5;
 
   static final RegExp _summaryFileName = RegExp(r'^crash_.*\.txt$');
 
   // 旧摘要没有这些字段。新字段逐项校验，避免把任意文件内容带入匿名报告。
+  static final _phase = PlaybackPhase.values
+      .map((phase) => phase.name)
+      .join('|');
   static final _diagnosticFields = {
+    'playback': RegExp('^($_phase)>($_phase)\$'),
+    'playback_ms': RegExp(r'^[0-9]{1,10}$'),
     'build': RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+(?:[+-][\w.-]+)?$'),
     'rva': RegExp(r'^0x[0-9a-fA-F]{1,8}$'),
     'access': RegExp(r'^(read|write|execute|unknown)$'),

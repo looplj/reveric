@@ -15,7 +15,6 @@ using namespace std;
 #define MS_ENSURE(f, ...) MS_CHECK(f, return __VA_ARGS__;)
 #define MS_WARN(f) MS_CHECK(f)
 #define MS_CHECK(f, ...)  do { \
-        while (FAILED(GetLastError())) {} \
         HRESULT __ms_hr__ = (f); \
         if (FAILED(__ms_hr__)) { \
             std::clog << #f "  ERROR@" << __LINE__ << __FUNCTION__ << ": (" << std::hex << __ms_hr__ << std::dec << ") " << std::error_code(__ms_hr__, std::system_category()).message() << std::endl << std::flush; \
@@ -59,33 +58,38 @@ public:
             //kFlutterDesktopGpuSurfaceTypeD3d11Texture2D
             , [pflt_surface_desc = flt_surface_desc.get(), this](size_t width, size_t height) {
                 //printf("ObtainDescriptorCallback %llux%llu. shared_handle_ %p\n", width, height, shared_handle_); fflush(nullptr);
-                //player.renderVideo(); // stutter
-                scoped_lock lock(mtx);
+                // Render on Flutter's raster thread. MDK holds its callback
+                // mutex during setRenderCallback notifications.
+                renderVideo();
                 ctx->CopyResource(tex.Get(), rt.Get());
                 ctx->Flush();
                 return pflt_surface_desc;
             }));
         textureId = texRegistrar->RegisterTexture(flt_tex.get());
-
+        if (textureId < 0) {
+            return;
+        }
 
         D3D11RenderAPI ra{};
         ra.rtv = rt.Get();
         setRenderAPI(&ra);
         setVideoSurfaceSize(desc.Width, desc.Height);
         setRenderCallback([this, texRegistrar](void*) {
-            scoped_lock lock(mtx);
-            renderVideo();
             texRegistrar->MarkTextureFrameAvailable(textureId);
-            });
+        });
+        // The first frame may already be available before callback installation.
+        texRegistrar->MarkTextureFrameAvailable(textureId);
 
     }
 
     ~TexturePlayer() override {
-        setRenderCallback(nullptr);
-        setVideoSurfaceSize(-1, -1);
+        if (textureId >= 0) {
+            setRenderCallback(nullptr);
+            setVideoSurfaceSize(-1, -1);
+        }
     }
 
-    int64_t textureId;
+    int64_t textureId = -1;
 
 private:
     unique_ptr<flutter::TextureVariant> flt_tex;
@@ -93,7 +97,6 @@ private:
     ComPtr<ID3D11Texture2D> tex;
     ComPtr<ID3D11Texture2D> rt;
     ComPtr<ID3D11DeviceContext> ctx;
-    mutex mtx;
 };
 
 template<typename T>
@@ -148,7 +151,7 @@ void FvpPlugin::HandleMethodCall(
 
       MS_WARN(D3D11CreateDevice(adapter_.Get(), adapter_ ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &dev_, nullptr, &ctx_));
       if (!dev_) {
-          result->Error("device", "create device failed");
+          result->Success(flutter::EncodableValue(int64_t{-1}));
           return;
       }
       ComPtr<ID3D10Multithread> mt;
@@ -171,14 +174,18 @@ void FvpPlugin::HandleMethodCall(
       ComPtr<ID3D11Texture2D> tex;
       MS_WARN(dev_->CreateTexture2D(&desc, nullptr, &tex));
       if (!tex) {
-          result->Success();
+          result->Success(flutter::EncodableValue(int64_t{-1}));
           return;
       }
 
       const auto handle = args[flutter::EncodableValue("player")].LongValue();
       auto player = make_shared<TexturePlayer>(handle, tex, texture_registrar_);
+      // Negative IDs enter FVP's error stream and keep the MDK player
+      // reachable for disposal even if the graphics device failed.
+      if (player->textureId >= 0) {
+          players_[player->textureId] = player;
+      }
       result->Success(flutter::EncodableValue(player->textureId));
-      players_[player->textureId] = player;
   } else if (method_call.method_name() == "ReleaseRT") {
     auto args = std::get<flutter::EncodableMap>(*method_call.arguments());
     const auto texId = args[flutter::EncodableValue("texture")].LongValue();

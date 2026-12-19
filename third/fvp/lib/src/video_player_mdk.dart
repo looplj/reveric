@@ -35,10 +35,21 @@ const _kDefaultMdkKey =
 
 class MdkVideoPlayer extends mdk.Player {
   final streamCtl = StreamController<VideoEvent>();
+  PlatformException? _openError;
   bool _initialized = false;
   bool _playRequested = false;
   bool _playingOnRequest = false;
   bool _atOpenEnd = false;
+
+  void _emit(VideoEvent event) {
+    if (_openError == null && !streamCtl.isClosed) {
+      streamCtl.add(event);
+    }
+  }
+
+  Stream<VideoEvent> get events => _openError != null
+      ? Stream<VideoEvent>.error(_openError!)
+      : streamCtl.stream;
 
   @override
   set state(mdk.PlaybackState value) {
@@ -52,7 +63,13 @@ class MdkVideoPlayer extends mdk.Player {
   @override
   Future<void> dispose() async {
     await super.dispose();
-    await streamCtl.close();
+    if (streamCtl.hasListener) {
+      await streamCtl.close();
+    } else {
+      // Single-subscription controllers never complete close() if unlistened
+      // (for example after failOpen routes VideoPlayerController to _openError).
+      unawaited(streamCtl.close());
+    }
     _initialized = false;
   }
 
@@ -78,10 +95,10 @@ class MdkVideoPlayer extends mdk.Player {
         }
         _initialized = true;
         textureSize.then((size) {
-          if (size == null) {
+          if (size == null || _openError != null || streamCtl.isClosed) {
             return;
           }
-          streamCtl.add(
+          _emit(
             VideoEvent(
               eventType: VideoEventType.initialized,
               duration: Duration(
@@ -96,21 +113,24 @@ class MdkVideoPlayer extends mdk.Player {
         });
       } else if (!oldValue.test(mdk.MediaStatus.buffering) &&
           newValue.test(mdk.MediaStatus.buffering)) {
-        streamCtl.add(VideoEvent(eventType: VideoEventType.bufferingStart));
+        _emit(VideoEvent(eventType: VideoEventType.bufferingStart));
       } else if (!oldValue.test(mdk.MediaStatus.buffered) &&
           newValue.test(mdk.MediaStatus.buffered)) {
-        streamCtl.add(VideoEvent(eventType: VideoEventType.bufferingEnd));
+        _emit(VideoEvent(eventType: VideoEventType.bufferingEnd));
       }
     });
 
     onEvent.listen((ev) {
+      if (_openError != null || streamCtl.isClosed) {
+        return;
+      }
       _log.fine(
         '$hashCode player$nativeHandle onEvent: ${ev.category} - ${ev.detail} - ${ev.error}',
       );
       if (ev.category == "reader.buffering") {
         final pos = position;
         final bufLen = buffered();
-        streamCtl.add(
+        _emit(
           VideoEvent(
             eventType: VideoEventType.bufferingUpdate,
             buffered: [
@@ -125,6 +145,9 @@ class MdkVideoPlayer extends mdk.Player {
     });
 
     onStateChanged.listen((event) {
+      if (_openError != null || streamCtl.isClosed) {
+        return;
+      }
       _log.fine(
         '$hashCode player$nativeHandle onPlaybackStateChanged: ${event.oldValue} => ${event.newValue}',
       );
@@ -139,10 +162,10 @@ class MdkVideoPlayer extends mdk.Player {
         _atOpenEnd = true;
       }
       if (event.newValue == mdk.PlaybackState.stopped || completedWhileOpen) {
-        streamCtl.add(VideoEvent(eventType: VideoEventType.completed));
+        _emit(VideoEvent(eventType: VideoEventType.completed));
         return;
       }
-      streamCtl.add(
+      _emit(
         VideoEvent(
           eventType: VideoEventType.isPlayingStateUpdate,
           isPlaying: event.newValue == mdk.PlaybackState.playing,
@@ -385,18 +408,33 @@ class MdkVideoPlayerPlatform extends VideoPlayerPlatform {
       player.setProperty('avio.headers', headers);
     }
     player.media = uri;
-    int ret = await player.prepare(); // required!
-    if (ret < 0) {
-      // no throw, handle error in controller.addListener
-      _players[-hashCode] = player;
-      player.streamCtl.addError(
-        PlatformException(
-          code: 'media open error',
-          message: 'invalid or unsupported media',
-        ),
-      );
-      //player.dispose(); // dispose for throw
-      return -hashCode;
+    // Deliver errors on an isolated stream so buffered or late native
+    // initialized events cannot mask an open or texture failure, while
+    // retaining the native player until the controller disposes it.
+    int failOpen(String code, String message) {
+      final id = -player.nativeHandle;
+      _players[id] = player;
+      player._openError = PlatformException(code: code, message: message);
+      return id;
+    }
+
+    final localWindows = Platform.isWindows &&
+        dataSource.sourceType == DataSourceType.file;
+    const metadataTimeout = Duration(seconds: 15);
+    try {
+      final preparation = player.prepare();
+      final ret = localWindows
+          ? await preparation.timeout(metadataTimeout)
+          : await preparation;
+      if (ret < 0) {
+        return failOpen('media open error', 'invalid or unsupported media');
+      }
+      if (localWindows) {
+        // Bound the metadata wait, never abandon an in-flight CreateRT.
+        await player.textureSize.timeout(metadataTimeout);
+      }
+    } on TimeoutException {
+      return failOpen('media timeout', 'media preparation timed out');
     }
     if (viewType == VideoViewType.platformView) {
       // SurfaceView output (Android): no Flutter texture. The surface is
@@ -406,14 +444,7 @@ class MdkVideoPlayerPlatform extends VideoPlayerPlatform {
       // resolution. playerId is the native handle instead of a texture id.
       final size = await player.textureSize;
       if (size == null || size.width <= 0 || size.height <= 0) {
-        _players[-hashCode] = player;
-        player.streamCtl.addError(
-          PlatformException(
-            code: 'video size error',
-            message: 'invalid or unsupported media with invalid video size',
-          ),
-        );
-        return -hashCode;
+        return failOpen('video size error', 'invalid video size');
       }
       final id = player.nativeHandle;
       // Clamp the GL render target as the texture path does — full 4K RGBA can
@@ -469,15 +500,7 @@ class MdkVideoPlayerPlatform extends VideoPlayerPlatform {
       fit: _fitMaxSize,
     );
     if (tex < 0) {
-      _players[-hashCode] = player;
-      player.streamCtl.addError(
-        PlatformException(
-          code: 'video size error',
-          message: 'invalid or unsupported media with invalid video size',
-        ),
-      );
-      //player.dispose();
-      return -hashCode;
+      return failOpen('video size error', 'invalid video size or texture');
     }
     _log.fine('$hashCode player${player.nativeHandle} textureId/playerId=$tex');
     _players[tex] = player;
@@ -519,13 +542,13 @@ class MdkVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<Duration> getPosition(int playerId) async {
     final player = _players[playerId];
-    if (player == null) {
+    if (player == null || player._openError != null) {
       return Duration.zero;
     }
     final pos = player.position;
     final bufLen = player.buffered();
     final ranges = player.bufferedTimeRanges();
-    player.streamCtl.add(
+    player._emit(
       VideoEvent(
         eventType: VideoEventType.bufferingUpdate,
         buffered: ranges +
@@ -544,7 +567,7 @@ class MdkVideoPlayerPlatform extends VideoPlayerPlatform {
   Stream<VideoEvent> videoEventsFor(int playerId) {
     final player = _players[playerId];
     if (player != null) {
-      return player.streamCtl.stream;
+      return player.events;
     }
     throw Exception('No Stream<VideoEvent> for textureId/playerId: $playerId.');
   }
