@@ -20,6 +20,7 @@ import '../../../shared/database/app_database.dart' show AssetRow;
 import '../../../shared/hooks/use_ai_mode_model_selection.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/services/production/canvas_service.dart';
+import '../../../shared/utils/export_save_location.dart';
 import '../../../shared/utils/image_clipboard.dart';
 import '../../../shared/widgets/editing/host.dart';
 import '../../../shared/widgets/production/platform_adapter.dart';
@@ -112,7 +113,7 @@ class DesktopProductionPlatform extends ProductionPlatformAdapter {
     required String name,
     required String mimeType,
   }) async {
-    final location = await getSaveLocation(suggestedName: name);
+    final location = await getExportSaveLocation(suggestedName: name);
     if (location == null) {
       return false;
     }

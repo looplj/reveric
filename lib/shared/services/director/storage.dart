@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/models/director/document.dart
 //   lib/shared/services/director/export_task.dart
+import '../../utils/export_save_location.dart';
 import '../../utils/storage_paths.dart';
 import 'package:path/path.dart' as p;
 import 'dart:convert';
@@ -87,7 +88,7 @@ class DirectorStorage {
           ? 'cancelled'
           : 'panel_opened';
     }
-    final location = await getSaveLocation(suggestedName: name);
+    final location = await getExportSaveLocation(suggestedName: name);
     if (location == null) {
       return 'cancelled';
     }

@@ -53,6 +53,7 @@ import '../../../shared/providers/production_media.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
 import '../../../shared/services/production/share_asset_orchestrator.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/utils/export_save_location.dart';
 import '../../../shared/widgets/app_background.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../widgets/desktop_window_frame.dart';
@@ -431,7 +432,7 @@ class AssetLibraryView extends HookConsumerWidget {
     }
 
     Future<void> exportAsset(AssetRow asset) async {
-      final location = await getSaveLocation(suggestedName: asset.name);
+      final location = await getExportSaveLocation(suggestedName: asset.name);
       if (location == null || !context.mounted) {
         return;
       }

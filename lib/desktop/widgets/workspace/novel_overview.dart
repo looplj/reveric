@@ -19,7 +19,6 @@
 //   .agents/rules/i18n.md
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -35,6 +34,7 @@ import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/content_status.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/utils/export_save_location.dart';
 import '../agent_management/ai_providers_page.dart';
 import '../novel_create_submitter.dart';
 import 'hero.dart';
@@ -647,7 +647,7 @@ void _showCoverPreview(BuildContext context, File coverFile) {
 }
 
 Future<void> _saveCoverLocally(BuildContext context, File coverFile) async {
-  final location = await getSaveLocation(
+  final location = await getExportSaveLocation(
     suggestedName: coverFile.uri.pathSegments.last,
   );
   if (!context.mounted || location == null) {

@@ -62,6 +62,7 @@ import '../../../shared/providers/novel_agent_skill_providers.dart';
 import '../../../shared/services/agent_skill_import_orchestrator.dart';
 import '../../../shared/services/agent_skill_transfer.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/utils/export_save_location.dart';
 import '../../../shared/widgets/agent_skill_export_dialog.dart';
 import '../../../shared/widgets/agent_skill_import_dialog.dart';
 import '../../../shared/widgets/agent_skill_import_source_form.dart';
@@ -334,7 +335,7 @@ class SkillSetupPanel extends HookConsumerWidget {
             ),
           );
         } else {
-          // ZIP：桌面用 getSaveLocation，移动端用 share_plus 分享。
+          // ZIP：桌面选择保存位置，移动端用 share_plus 分享。
           if (Platform.isIOS || Platform.isAndroid) {
             final dir = await _temporaryZipDir();
             final zipPath = '${dir.path}/agent_skills.zip';
@@ -350,7 +351,7 @@ class SkillSetupPanel extends HookConsumerWidget {
               ),
             );
           } else {
-            final location = await getSaveLocation(
+            final location = await getExportSaveLocation(
               suggestedName: 'agent_skills.zip',
             );
             if (!context.mounted || location == null) return;

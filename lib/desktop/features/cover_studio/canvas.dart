@@ -15,7 +15,6 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -25,6 +24,7 @@ import '../../../shared/providers/cover_studio_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/services/cover_prompt_builder.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/utils/export_save_location.dart';
 import '../../../shared/widgets/cover_studio/slot_view.dart';
 import '../../widgets/desktop_window_frame.dart';
 
@@ -138,7 +138,7 @@ class _Toolbar extends ConsumerWidget {
 
   Future<void> _export(BuildContext context, String sourcePath) async {
     final source = File(sourcePath);
-    final location = await getSaveLocation(
+    final location = await getExportSaveLocation(
       suggestedName: source.uri.pathSegments.last,
     );
     if (!context.mounted || location == null) return;
