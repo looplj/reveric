@@ -2,9 +2,11 @@
 // 关联文件:
 //   lib/shared/models/storyboard/prompt.dart
 //   lib/shared/widgets/production/composer.dart
+//   lib/shared/utils/utf16_safe_text.dart
 import 'package:material_ui/material_ui.dart';
 import '../../models/storyboard/prompt.dart';
 import '../../theme/theme.dart';
+import '../../utils/utf16_safe_text.dart';
 
 class ProductionPromptController extends TextEditingController {
   ProductionPromptController(String source) {
@@ -53,24 +55,43 @@ class ProductionPromptController extends TextEditingController {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final spans = <InlineSpan>[];
+    // 输入法偏移量按 UTF-16 计数。只向外调整下划线边界，保留原始选区和组词范围。
+    final range = value.composing;
+    final composing =
+        withComposing && value.isComposingRangeValid && !range.isCollapsed
+        ? range
+        : TextRange.empty;
+    var from = composing.start;
+    var to = composing.end;
+    if (splitsSurrogatePair(text, from)) {
+      from--;
+    }
+    if (splitsSurrogatePair(text, to)) {
+      to++;
+    }
+
+    var start = 0;
+    void addText(int end) {
+      if (start == end) {
+        return;
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(start, end),
+          style: start >= from && start < to
+              ? (style ?? typo.bodySmall).copyWith(
+                  decoration: TextDecoration.underline,
+                )
+              : null,
+        ),
+      );
+    }
+
     for (var i = 0; i < text.length; i++) {
       final ref = _references[text[i]];
-      if (ref == null) {
-        spans.add(
-          TextSpan(
-            text: text[i],
-            style:
-                withComposing &&
-                    value.composing.isValid &&
-                    i >= value.composing.start &&
-                    i < value.composing.end
-                ? (style ?? typo.bodySmall).copyWith(
-                    decoration: TextDecoration.underline,
-                  )
-                : null,
-          ),
-        );
-      } else {
+      if (ref != null) {
+        addText(i);
+        start = i + 1;
         final valid = inputIds.contains(ref.inputId);
         spans.add(
           WidgetSpan(
@@ -95,8 +116,12 @@ class ProductionPromptController extends TextEditingController {
             ),
           ),
         );
+      } else if (i == from || i == to) {
+        addText(i);
+        start = i;
       }
     }
+    addText(text.length);
     return TextSpan(style: style, children: spans);
   }
 }
