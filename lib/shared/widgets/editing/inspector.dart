@@ -64,43 +64,70 @@ class EditingInspector extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerHigh,
+            color: colors.surfaceContainer,
             border: Border.all(color: colors.borderInput),
             borderRadius: BorderRadius.circular(RevericRadius.small),
           ),
           child: Text(
             keyLabel,
-            style: typo.uiTiny.copyWith(color: colors.textSecondary),
+            style: typo.uiTinySemibold.copyWith(
+              color: colors.textSecondary,
+              fontSize: 10.5,
+            ),
           ),
         ),
-        const SizedBox(width: 4),
-        Text(action, style: typo.uiTiny.copyWith(color: colors.textSubtle)),
+        const SizedBox(width: 5),
+        Text(action, style: typo.uiTiny.copyWith(color: colors.textMuted)),
       ],
+    );
+    Widget metaRow(String label, Widget value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Text(label, style: typo.uiSmall.copyWith(color: colors.textMuted)),
+          const SizedBox(width: RevericSpacing.md),
+          Expanded(
+            child: Align(alignment: Alignment.centerRight, child: value),
+          ),
+        ],
+      ),
     );
     return [
       _Head(
+        icon: RevericIcons.film_slate,
         title: context.t(
           LocaleKeys.editingOverviewTitle,
           namedArgs: {'episode': title},
         ),
         subtitle: context.t(LocaleKeys.editingSelectHint),
       ),
-      _Row(
-        label: context.t(LocaleKeys.editingDuration),
-        child: Text(
+      const SizedBox(height: RevericSpacing.xs),
+      metaRow(
+        context.t(LocaleKeys.editingDuration),
+        Text(
           editingTimecode(doc.totalFrames),
-          style: typo.mono.copyWith(color: colors.textSecondary),
+          style: typo.mono.copyWith(
+            fontSize: 12,
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w500,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
-      _Row(
-        label: context.t(LocaleKeys.editingPicture),
-        child: Text(spec, style: typo.uiSmall),
+      metaRow(
+        context.t(LocaleKeys.editingPicture),
+        Text(
+          spec,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: typo.uiSmall.copyWith(color: colors.textPrimary),
+        ),
       ),
-      _Row(
-        label: context.t(LocaleKeys.editingTracks),
-        child: Text(
+      metaRow(
+        context.t(LocaleKeys.editingTracks),
+        Text(
           context.t(
             LocaleKeys.editingTrackSummary,
             namedArgs: {
@@ -108,11 +135,18 @@ class EditingInspector extends StatelessWidget {
               'clips': '${doc.clips.length}',
             },
           ),
-          style: typo.uiSmall,
+          style: typo.uiSmall.copyWith(
+            color: colors.textPrimary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ),
-      Padding(
+      Container(
+        margin: const EdgeInsets.only(top: RevericSpacing.md),
         padding: const EdgeInsets.only(top: RevericSpacing.md),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.borderSubtle)),
+        ),
         child: Wrap(
           spacing: RevericSpacing.lg,
           runSpacing: RevericSpacing.sm,
@@ -149,6 +183,8 @@ class EditingInspector extends StatelessWidget {
     int frames(double seconds) => (seconds * editingFps).round();
     double seconds(int frames) => frames / editingFps;
     final head = _Head(
+      icon: editingTrackIcon(track),
+      accentColor: editingRoleColor(RevericTheme.colorsOf(context), track.role),
       title: content is EditingTextContent
           ? context.t(
               content.style == 'title'
@@ -472,34 +508,88 @@ class EditingInspector extends StatelessWidget {
 }
 
 class _Head extends StatelessWidget {
-  const _Head({required this.title, required this.subtitle});
+  const _Head({
+    required this.title,
+    required this.subtitle,
+    this.icon,
+    this.accentColor,
+  });
   final String title, subtitle;
+  final String? icon;
+  final Color? accentColor;
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final tint = accentColor;
     return Container(
       padding: const EdgeInsets.only(
-        top: RevericSpacing.sm,
+        top: RevericSpacing.md,
         bottom: RevericSpacing.md,
       ),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: colors.borderSubtle)),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: typo.uiSemibold.copyWith(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w700,
+          if (icon != null) ...[
+            Container(
+              width: 28,
+              height: 28,
+              margin: const EdgeInsets.only(top: 1, right: RevericSpacing.sm),
+              decoration: BoxDecoration(
+                color: tint == null
+                    ? colors.surfaceContainer
+                    : Color.lerp(
+                        colors.surface,
+                        tint,
+                        colors.isDark ? .22 : .14,
+                      ),
+                border: Border.all(
+                  color: tint == null
+                      ? colors.borderSubtle
+                      : Color.lerp(
+                          colors.surface,
+                          tint,
+                          colors.isDark ? .45 : .32,
+                        )!,
+                ),
+                borderRadius: BorderRadius.circular(RevericRadius.medium),
+              ),
+              child: Center(
+                child: RevericIcon(
+                  icon!,
+                  size: 14,
+                  color: tint == null
+                      ? colors.textSecondary
+                      : Color.lerp(
+                          colors.textPrimary,
+                          tint,
+                          colors.isDark ? .25 : .4,
+                        ),
+                ),
+              ),
+            ),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: typo.uiSemibold.copyWith(color: colors.textPrimary),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: typo.uiTiny.copyWith(color: colors.textMuted),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 3),
-          Text(subtitle, style: typo.uiSmall.copyWith(color: colors.textMuted)),
         ],
       ),
     );
@@ -662,8 +752,11 @@ class _Range extends HookWidget {
           child: SliderTheme(
             data: SliderTheme.of(context).copyWith(
               overlayShape: SliderComponentShape.noOverlay,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              trackHeight: 2.5,
+              activeTrackColor: colors.accent,
+              inactiveTrackColor: colors.borderInput,
+              thumbColor: colors.accent,
             ),
             child: Slider(
               value: draft.value.clamp(min, math.max(min, max)),
@@ -684,11 +777,15 @@ class _Range extends HookWidget {
           ),
         ),
         SizedBox(
-          width: 46,
+          width: 48,
           child: Text(
             format(draft.value),
             textAlign: TextAlign.right,
-            style: typo.uiTiny.copyWith(color: colors.textSecondary),
+            style: typo.mono.copyWith(
+              fontSize: 11,
+              color: colors.textSecondary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ],
@@ -819,31 +916,38 @@ class EditingMediaThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(RevericRadius.small),
-      child: SizedBox.fromSize(
-        size: size,
-        child: type == 'image' && path != null
-            ? Image.file(
-                File(path!),
-                fit: BoxFit.cover,
-                cacheHeight: (size.height * dpr).round(),
-                errorBuilder: (_, _, _) => ColoredBox(color: colors.surfaceDim),
-              )
-            : ColoredBox(
-                color: colors.surfaceDim,
-                child: Center(
-                  child: RevericIcon(
-                    switch (type) {
-                      'video' => RevericIcons.movie_outlined,
-                      'audio' => RevericIcons.waveform,
-                      _ => RevericIcons.image_outlined,
-                    },
-                    size: 14,
-                    color: colors.textSubtle,
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(RevericRadius.small),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(RevericRadius.small - 1),
+        child: SizedBox.fromSize(
+          size: size,
+          child: type == 'image' && path != null
+              ? Image.file(
+                  File(path!),
+                  fit: BoxFit.cover,
+                  cacheHeight: (size.height * dpr).round(),
+                  errorBuilder: (_, _, _) =>
+                      ColoredBox(color: colors.surfaceDim),
+                )
+              : ColoredBox(
+                  color: colors.surfaceDim,
+                  child: Center(
+                    child: RevericIcon(
+                      switch (type) {
+                        'video' => RevericIcons.movie_outlined,
+                        'audio' => RevericIcons.waveform,
+                        _ => RevericIcons.image_outlined,
+                      },
+                      size: 14,
+                      color: colors.textMuted,
+                    ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }

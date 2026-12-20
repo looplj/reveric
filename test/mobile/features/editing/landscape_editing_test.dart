@@ -159,6 +159,13 @@ void main() {
         ),
       );
       const path = 'memory:landscape-editing';
+      await app.novelDao.create(
+        id: 'work',
+        title: 'Screenplay',
+        description: '',
+        contentKind: 'screenplay',
+        contentDatabasePath: path,
+      );
       final episodeId = (await ScreenplayService(
         db,
       ).createInitialStructure()).episodeId;

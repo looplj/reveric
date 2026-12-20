@@ -107,13 +107,25 @@ String editingTrackIcon(EditingTrack track) => switch (track.role) {
   _ => RevericIcons.waveform,
 };
 
-/// 片段配色跟随轨道角色，取主题里的强调色族。
+/// 片段配色跟随轨道角色，复用主题中跨深浅与多套配色协调的五色系。
 Color editingRoleColor(RevericColors colors, String role) => switch (role) {
-  EditingRole.dialogue => colors.accentWarm,
-  EditingRole.sfx => colors.success,
-  EditingRole.music || EditingRole.audio => colors.accentAmber,
-  _ => colors.accent,
+  EditingRole.main => RevericColors.avatarTones[1],
+  EditingRole.overlay => RevericColors.avatarTones[0],
+  EditingRole.subtitle || EditingRole.text => RevericColors.avatarTones[2],
+  EditingRole.dialogue => colors.success,
+  EditingRole.sfx => RevericColors.avatarTones[4],
+  EditingRole.music || EditingRole.audio => RevericColors.avatarTones[3],
+  _ => RevericColors.avatarTones[1],
 };
+
+/// 预览画面的暗色监视器底色：深色主题贴近 canvas，浅色主题用柔和炭黑托起画面。
+Color editingViewportColor(RevericColors colors) => colors.isDark
+    ? colors.canvas
+    : Color.lerp(colors.textPrimary, colors.surface, 0.08)!;
+
+/// 预览画面的文字与图标色（位于暗色监视器底色之上）。
+Color editingViewportForeground(RevericColors colors) =>
+    colors.isDark ? colors.textSecondary : colors.surface;
 
 String editingClipLabel(EditingController controller, EditingClip clip) =>
     switch (clip.content) {

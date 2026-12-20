@@ -415,8 +415,8 @@ class _EditingWorkspace extends HookWidget {
                             ),
                             onPressed: () => editingRun(context, close),
                           ),
-                          const SizedBox(width: RevericSpacing.sm),
                           if (host.readOnly) ...[
+                            const SizedBox(width: RevericSpacing.sm),
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 280),
                               child: Text(
@@ -436,22 +436,60 @@ class _EditingWorkspace extends HookWidget {
                               color: colors.textMuted,
                             ),
                           ] else ...[
-                            RevericIcon(
-                              session.error != null
-                                  ? RevericIcons.warning_circle
-                                  : RevericIcons.check,
-                              size: 12,
-                              color: session.error != null
-                                  ? colors.warningText
-                                  : colors.textSubtle,
+                            _BarDivider(color: colors.borderSubtle),
+                            _PanelToggleButton(
+                              icon: RevericIcons.folder_outlined,
+                              tooltip: context.t(LocaleKeys.editingAssets),
+                              active: controller.mediaPanelOpen,
+                              onPressed: controller.toggleMediaPanel,
                             ),
-                            const SizedBox(width: 3),
-                            Text(
-                              saveLabel,
-                              style: typo.uiTiny.copyWith(
+                            _BarDivider(color: colors.borderSubtle),
+                            RevericIconButton(
+                              icon: RevericIcons.undo,
+                              tooltip: context.t(LocaleKeys.editingUndo),
+                              onPressed: session.canUndo ? session.undo : null,
+                            ),
+                            RevericIconButton(
+                              icon: RevericIcons.redo,
+                              tooltip: context.t(LocaleKeys.editingRedo),
+                              onPressed: session.canRedo ? session.redo : null,
+                            ),
+                            const SizedBox(width: RevericSpacing.sm),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: RevericSpacing.sm,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
                                 color: session.error != null
-                                    ? colors.warningText
-                                    : colors.textSubtle,
+                                    ? colors.warningBg
+                                    : colors.surfaceDim.withValues(alpha: .7),
+                                borderRadius: BorderRadius.circular(
+                                  RevericRadius.capsule,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  RevericIcon(
+                                    session.error != null
+                                        ? RevericIcons.warning_circle
+                                        : RevericIcons.check,
+                                    size: 11,
+                                    color: session.error != null
+                                        ? colors.warningText
+                                        : colors.textMuted,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    saveLabel,
+                                    style: typo.uiTiny.copyWith(
+                                      color: session.error != null
+                                          ? colors.warningText
+                                          : colors.textMuted,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -518,28 +556,47 @@ class _EditingWorkspace extends HookWidget {
                         Flexible(
                           child: Tooltip(
                             message: context.t(LocaleKeys.editingSpecHint),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                RevericIcon(
-                                  RevericIcons.frame_corners,
-                                  size: 13,
-                                  color: colors.textMuted,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: RevericSpacing.md,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerHigh,
+                                border: Border.all(color: colors.borderSubtle),
+                                borderRadius: BorderRadius.circular(
+                                  RevericRadius.capsule,
                                 ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    spec,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: typo.uiSmall.copyWith(
-                                      color: colors.textMuted,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  RevericIcon(
+                                    RevericIcons.frame_corners,
+                                    size: 12,
+                                    color: colors.textMuted,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      spec,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: typo.uiTinySemibold.copyWith(
+                                        color: colors.textSecondary,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
+                        ),
+                        _PanelToggleButton(
+                          icon: RevericIcons.tune,
+                          tooltip: context.t(LocaleKeys.editingProperties),
+                          active: controller.inspectorPanelOpen,
+                          onPressed: controller.toggleInspectorPanel,
                         ),
                         if (!host.readOnly) ...[
                           Container(
@@ -615,40 +672,39 @@ class _EditingWorkspace extends HookWidget {
                             double.infinity,
                           ),
                         );
+                        final wide =
+                            !host.readOnly && constraints.maxWidth >= 960;
                         return Column(
                           children: [
                             Expanded(
                               child: Row(
                                 children: [
+                                  if (wide && controller.mediaPanelOpen)
+                                    _MediaPanel(
+                                      controller: controller,
+                                      host: host,
+                                    ),
                                   Expanded(
                                     child: EditingPreview(
                                       controller: controller,
                                       renderer: host.renderer,
                                     ),
                                   ),
-                                  if (host.readOnly)
-                                    Container(
-                                      width: 288,
-                                      decoration: BoxDecoration(
-                                        color: colors.surface,
-                                        border: Border(
-                                          left: BorderSide(
-                                            color: colors.border,
-                                          ),
-                                        ),
+                                  if (host.readOnly) ...[
+                                    if (controller.inspectorPanelOpen)
+                                      _InspectorPanel(
+                                        controller: controller,
+                                        title: title,
+                                        spec: spec,
                                       ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: RevericSpacing.sm,
-                                        ),
-                                        child: EditingInspector(
-                                          controller: controller,
-                                          title: title,
-                                          spec: spec,
-                                        ),
+                                  ] else if (wide) ...[
+                                    if (controller.inspectorPanelOpen)
+                                      _InspectorPanel(
+                                        controller: controller,
+                                        title: title,
+                                        spec: spec,
                                       ),
-                                    )
-                                  else
+                                  ] else if (controller.inspectorPanelOpen)
                                     _Side(
                                       controller: controller,
                                       host: host,
@@ -658,38 +714,15 @@ class _EditingWorkspace extends HookWidget {
                                 ],
                               ),
                             ),
-                            MouseRegion(
-                              cursor: SystemMouseCursors.resizeUpDown,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onVerticalDragUpdate: (d) =>
-                                    timelineHeight.value = (height - d.delta.dy)
-                                        .clamp(
-                                          220.0,
-                                          (constraints.maxHeight - 240).clamp(
-                                            220.0,
-                                            double.infinity,
-                                          ),
-                                        ),
-                                child: Tooltip(
-                                  message: context.t(
-                                    LocaleKeys.editingResizeTimeline,
-                                  ),
-                                  waitDuration: const Duration(seconds: 1),
-                                  child: Container(
-                                    height: 5,
-                                    decoration: BoxDecoration(
-                                      color: colors.surfaceContainer,
-                                      border: Border(
-                                        top: BorderSide(color: colors.border),
-                                        bottom: BorderSide(
-                                          color: colors.borderSubtle,
-                                        ),
-                                      ),
+                            _TimelineSplitter(
+                              onDragDelta: (dy) =>
+                                  timelineHeight.value = (height - dy).clamp(
+                                    220.0,
+                                    (constraints.maxHeight - 240).clamp(
+                                      220.0,
+                                      double.infinity,
                                     ),
                                   ),
-                                ),
-                              ),
                             ),
                             SizedBox(
                               height: height,
@@ -720,7 +753,211 @@ class _SubpageReporter extends HookConsumerWidget {
   }
 }
 
-/// 右栏：「属性 / 素材」切换。
+/// 顶栏竖向分割线。
+class _BarDivider extends StatelessWidget {
+  const _BarDivider({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 1,
+    height: 16,
+    margin: const EdgeInsets.symmetric(horizontal: RevericSpacing.xs),
+    color: color,
+  );
+}
+
+/// 顶栏侧板展开/收起按钮。
+class _PanelToggleButton extends StatelessWidget {
+  const _PanelToggleButton({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onPressed,
+  });
+  final String icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? colors.selected : Colors.transparent,
+        borderRadius: BorderRadius.circular(RevericRadius.iconButton),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(RevericRadius.iconButton),
+          onTap: onPressed,
+          child: SizedBox.square(
+            dimension: RevericSizes.iconButtonSize,
+            child: Center(
+              child: RevericIcon(
+                icon,
+                size: 17,
+                color: active ? colors.textPrimary : colors.textMuted,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 宽屏左栏：独立素材库面板。
+class _MediaPanel extends StatelessWidget {
+  const _MediaPanel({required this.controller, required this.host});
+  final EditingController controller;
+  final EditingWorkspaceHost host;
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    return Container(
+      width: 256,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(right: BorderSide(color: colors.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.lg),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+            ),
+            child: Row(
+              children: [
+                RevericIcon(
+                  RevericIcons.folder_outlined,
+                  size: 13,
+                  color: colors.textMuted,
+                ),
+                const SizedBox(width: RevericSpacing.xs),
+                Text(
+                  context.t(LocaleKeys.editingAssets),
+                  style: typo.uiSmallSemibold.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: EditingAssets(controller: controller, host: host),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 宽屏与只读模式右栏：独立属性检查器面板。
+class _InspectorPanel extends StatelessWidget {
+  const _InspectorPanel({
+    required this.controller,
+    required this.title,
+    required this.spec,
+  });
+  final EditingController controller;
+  final String title, spec;
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    return Container(
+      width: 276,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(left: BorderSide(color: colors.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.lg),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+            ),
+            child: Row(
+              children: [
+                RevericIcon(
+                  RevericIcons.tune,
+                  size: 13,
+                  color: colors.textMuted,
+                ),
+                const SizedBox(width: RevericSpacing.xs),
+                Text(
+                  context.t(LocaleKeys.editingProperties),
+                  style: typo.uiSmallSemibold.copyWith(
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: EditingInspector(
+              controller: controller,
+              title: title,
+              spec: spec,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 预览区与时间线之间的拖拽分割条。
+class _TimelineSplitter extends HookWidget {
+  const _TimelineSplitter({required this.onDragDelta});
+  final ValueChanged<double> onDragDelta;
+  @override
+  Widget build(BuildContext context) {
+    final hovered = useState(false);
+    final colors = RevericTheme.colorsOf(context);
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeUpDown,
+      onEnter: (_) => hovered.value = true,
+      onExit: (_) => hovered.value = false,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: (d) => onDragDelta(d.delta.dy),
+        child: Tooltip(
+          message: context.t(LocaleKeys.editingResizeTimeline),
+          waitDuration: const Duration(seconds: 1),
+          child: Container(
+            height: 7,
+            decoration: BoxDecoration(
+              color: hovered.value ? colors.hover : colors.surfaceContainer,
+              border: Border(
+                top: BorderSide(color: colors.border),
+                bottom: BorderSide(color: colors.borderSubtle),
+              ),
+            ),
+            child: Center(
+              child: Container(
+                width: 32,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: hovered.value ? colors.textMuted : colors.borderInput,
+                  borderRadius: BorderRadius.circular(RevericRadius.capsule),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 窄屏桌面右栏：「属性 / 素材」切换。
 class _Side extends StatelessWidget {
   const _Side({
     required this.controller,
@@ -735,7 +972,7 @@ class _Side extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     return Container(
-      width: 288,
+      width: 276,
       decoration: BoxDecoration(
         color: colors.surface,
         border: Border(left: BorderSide(color: colors.border)),
@@ -746,12 +983,13 @@ class _Side extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(
               RevericSpacing.lg,
-              RevericSpacing.md,
+              RevericSpacing.sm,
               RevericSpacing.lg,
               RevericSpacing.sm,
             ),
             child: RevericSegmentedControl<bool>(
               selected: controller.assets,
+              height: 30,
               segments: [
                 RevericSegment(
                   value: false,

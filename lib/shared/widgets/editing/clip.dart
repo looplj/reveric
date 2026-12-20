@@ -46,6 +46,7 @@ class EditingTimelineClip extends HookWidget {
   Widget build(BuildContext context) {
     final mode = useState<_Drag?>(null);
     final delta = useState(Offset.zero);
+    final hovered = useState(false);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final doc = controller.doc;
@@ -257,23 +258,36 @@ class EditingTimelineClip extends HookWidget {
                   c.startFrame + frames < o.endFrame,
             );
     final tint = editingRoleColor(colors, track.role);
-    final background = Color.lerp(colors.surface, tint, .16)!;
+    final baseSurface = colors.isDark
+        ? colors.surfaceContainer
+        : colors.surface;
+    final background = Color.lerp(
+      baseSurface,
+      tint,
+      colors.isDark ? (hovered.value ? .34 : .26) : (hovered.value ? .22 : .15),
+    )!;
     final line = overlapping
         ? colors.error
         : selected
         ? colors.accent
-        : Color.lerp(colors.surface, tint, .45)!;
-    final ink = Color.lerp(colors.textPrimary, tint, .45)!;
+        : hovered.value
+        ? Color.lerp(baseSurface, tint, colors.isDark ? .72 : .6)!
+        : Color.lerp(baseSurface, tint, colors.isDark ? .52 : .4)!;
+    final ink = Color.lerp(
+      colors.textPrimary,
+      tint,
+      colors.isDark ? .14 : .35,
+    )!;
     final visual = source != null && track.kind == 'video';
 
     Widget handle(_Drag side) => Positioned(
-      left: side == _Drag.left ? 0 : null,
-      right: side == _Drag.right ? 0 : null,
+      left: side == _Drag.left ? .5 : null,
+      right: side == _Drag.right ? .5 : null,
       top: 0,
       bottom: 0,
       width: touch
           ? math.min(RevericSizes.touchTargetSize / 2, math.max(4.0, width) / 3)
-          : (selected ? 6 : 8),
+          : (selected ? 7 : 8),
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeLeftRight,
         child: GestureDetector(
@@ -289,21 +303,43 @@ class EditingTimelineClip extends HookWidget {
                   alignment: side == _Drag.left
                       ? Alignment.centerLeft
                       : Alignment.centerRight,
-                  child: SizedBox(
-                    width: 6,
+                  child: Container(
+                    width: 7,
                     height: double.infinity,
-                    child: ColoredBox(
+                    decoration: BoxDecoration(
                       color: colors.accent,
-                      child: Center(
-                        child: Container(
-                          width: 2,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: colors.onAccent,
-                            borderRadius: BorderRadius.circular(1),
-                          ),
+                      borderRadius: BorderRadius.horizontal(
+                        left: side == _Drag.left
+                            ? const Radius.circular(RevericRadius.medium)
+                            : Radius.zero,
+                        right: side == _Drag.right
+                            ? const Radius.circular(RevericRadius.medium)
+                            : Radius.zero,
+                      ),
+                    ),
+                    child: Center(
+                      child: Container(
+                        width: 2,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: colors.onAccent,
+                          borderRadius: BorderRadius.circular(1),
                         ),
                       ),
+                    ),
+                  ),
+                )
+              : hovered.value && !touch
+              ? Align(
+                  alignment: side == _Drag.left
+                      ? Alignment.centerLeft
+                      : Alignment.centerRight,
+                  child: Container(
+                    width: 3,
+                    margin: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: line.withValues(alpha: .75),
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 )
@@ -335,6 +371,8 @@ class EditingTimelineClip extends HookWidget {
                 onPanEnd: draggable ? (_) => end() : null,
                 onPanCancel: draggable ? cancel : null,
                 child: MouseRegion(
+                  onEnter: (_) => hovered.value = true,
+                  onExit: (_) => hovered.value = false,
                   cursor: locked
                       ? SystemMouseCursors.basic
                       : dragging
@@ -344,6 +382,7 @@ class EditingTimelineClip extends HookWidget {
                     duration: const Duration(milliseconds: 120),
                     opacity: track.hidden || track.muted ? .4 : 1,
                     child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: .5),
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
                         color: background,
@@ -377,6 +416,18 @@ class EditingTimelineClip extends HookWidget {
                                 height: height,
                               ),
                             ),
+                          if (visual && height >= 44)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              top: 0,
+                              height: 22,
+                              child: ColoredBox(
+                                color: tint.withValues(
+                                  alpha: colors.isDark ? .14 : .08,
+                                ),
+                              ),
+                            ),
                           if (track.kind == 'audio' ||
                               (visual &&
                                   !video!.audioDetached &&
@@ -407,13 +458,13 @@ class EditingTimelineClip extends HookWidget {
                             ),
                           if (width > 20)
                             Positioned(
-                              left: 6,
-                              right: 6,
-                              top: track.kind == 'text' ? 0 : 3,
+                              left: selected ? 9 : 6,
+                              right: selected ? 9 : 6,
+                              top: track.kind == 'text' ? 0 : 4,
                               bottom: track.kind == 'text' ? 0 : null,
                               child: Row(
                                 children: [
-                                  if (width > 32 &&
+                                  if (width > 34 &&
                                       visual &&
                                       source.mediaType == 'video')
                                     Padding(
@@ -421,16 +472,16 @@ class EditingTimelineClip extends HookWidget {
                                       child: RevericIcon(
                                         RevericIcons.movie_outlined,
                                         size: 11,
-                                        color: ink,
+                                        color: ink.withValues(alpha: .8),
                                       ),
                                     ),
-                                  if (width > 32 && text?.style == 'title')
+                                  if (width > 34 && text?.style == 'title')
                                     Padding(
                                       padding: const EdgeInsets.only(right: 4),
                                       child: RevericIcon(
                                         RevericIcons.title,
                                         size: 11,
-                                        color: ink,
+                                        color: ink.withValues(alpha: .8),
                                       ),
                                     ),
                                   Flexible(
@@ -438,46 +489,79 @@ class EditingTimelineClip extends HookWidget {
                                       editingClipLabel(controller, c),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: typo.uiTinySemibold.copyWith(
+                                      style: typo.uiTiny.copyWith(
+                                        fontWeight: FontWeight.w500,
                                         color: text != null
                                             ? colors.textPrimary
                                             : ink,
                                       ),
                                     ),
                                   ),
-                                  if (width > 48 &&
+                                  if (width > 52 &&
                                       media != null &&
                                       media.speed != 1)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 4),
+                                    Container(
+                                      margin: const EdgeInsets.only(left: 4),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: baseSurface.withValues(
+                                          alpha: .65,
+                                        ),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
                                       child: Text(
                                         editingSpeedLabel(media.speed),
-                                        style: typo.uiTiny.copyWith(color: ink),
+                                        style: typo.mono.copyWith(
+                                          fontSize: 9.5,
+                                          height: 1.1,
+                                          color: ink,
+                                        ),
                                       ),
                                     ),
-                                  if (width > 64 &&
+                                  if (width > 68 &&
                                       visual &&
                                       !track.main &&
                                       video!.opacity < 1)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 4),
+                                    Container(
+                                      margin: const EdgeInsets.only(left: 4),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: baseSurface.withValues(
+                                          alpha: .65,
+                                        ),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
                                       child: Text(
                                         '${(video.opacity * 100).round()}%',
-                                        style: typo.uiTiny.copyWith(color: ink),
+                                        style: typo.mono.copyWith(
+                                          fontSize: 9.5,
+                                          height: 1.1,
+                                          color: ink,
+                                        ),
                                       ),
                                     ),
                                 ],
                               ),
                             ),
-                          if (width > 56 && text == null)
+                          if (width > 52 && text == null)
                             Positioned(
-                              right: 6,
-                              bottom: 3,
+                              right: selected ? 9 : 6,
+                              bottom: 4,
                               child: Text(
                                 editingDurationLabel(c.durationFrames),
-                                style: typo.uiTiny.copyWith(
-                                  color: ink,
-                                  fontSize: 10,
+                                style: typo.mono.copyWith(
+                                  color: ink.withValues(alpha: .78),
+                                  fontSize: 9.5,
+                                  height: 1.1,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             ),

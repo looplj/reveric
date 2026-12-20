@@ -251,89 +251,208 @@ class EditingPreview extends HookConsumerWidget {
       return (image: snapshot.image, frame: frame);
     }
 
+    final viewportBg = editingViewportColor(colors);
+    final viewportFg = editingViewportForeground(colors);
     return Column(
       children: [
         Expanded(
           child: ColoredBox(
             color: colors.surfaceDim,
             child: Padding(
-              padding: const EdgeInsets.all(RevericSpacing.lg),
+              padding: EdgeInsets.symmetric(
+                horizontal: touch ? RevericSpacing.sm : RevericSpacing.x2l,
+                vertical: touch ? RevericSpacing.xs : RevericSpacing.lg,
+              ),
               child: Center(
                 child: AspectRatio(
                   aspectRatio: ratio[0] / ratio[1],
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(RevericRadius.small),
-                    child: ColoredBox(
-                      color: colors.surfaceContainerHigh,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (showing)
-                            VideoPlayer(player.player)
-                          else if (still != null)
-                            Image.memory(
-                              still,
-                              fit: BoxFit.contain,
-                              gaplessPlayback: true,
-                            ),
-                          if (readyPlayer == null &&
-                              !empty &&
-                              (busy.value || showing || still == null))
-                            ColoredBox(
-                              color: showing || still != null
-                                  ? colors.surfaceDim.withValues(alpha: .72)
-                                  : Colors.transparent,
-                              child: Center(
-                                child: Padding(
-                                  padding: EdgeInsets.all(
-                                    touch
-                                        ? RevericSpacing.xs
-                                        : RevericSpacing.lg,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          context.t(
-                                            busy.value
-                                                ? LocaleKeys.editingPreparing
-                                                : LocaleKeys
-                                                      .editingPreviewStale,
-                                            namedArgs: {
-                                              'percent':
-                                                  '${(progress.value * 100).floor()}',
-                                            },
+                  child: MouseRegion(
+                    cursor: empty
+                        ? SystemMouseCursors.basic
+                        : SystemMouseCursors.click,
+                    child: GestureDetector(
+                      onTap: empty ? null : () => editingRun(context, toggle),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: viewportBg,
+                          borderRadius: BorderRadius.circular(
+                            RevericRadius.large,
+                          ),
+                          border: Border.all(
+                            color: colors.isDark
+                                ? colors.border
+                                : colors.textPrimary.withValues(alpha: .14),
+                          ),
+                          boxShadow: revericCardShadows(colors),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            RevericRadius.large,
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (showing)
+                                VideoPlayer(player.player)
+                              else if (still != null)
+                                Image.memory(
+                                  still,
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                ),
+                              if (empty)
+                                Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(
+                                      touch
+                                          ? RevericSpacing.xs
+                                          : RevericSpacing.lg,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (!touch) ...[
+                                          Container(
+                                            width: 40,
+                                            height: 40,
+                                            decoration: BoxDecoration(
+                                              color: viewportFg.withValues(
+                                                alpha: .08,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    RevericRadius.xl,
+                                                  ),
+                                            ),
+                                            child: Center(
+                                              child: RevericIcon(
+                                                RevericIcons.movie_outlined,
+                                                size: 18,
+                                                color: viewportFg.withValues(
+                                                  alpha: .65,
+                                                ),
+                                              ),
+                                            ),
                                           ),
+                                          const SizedBox(
+                                            height: RevericSpacing.md,
+                                          ),
+                                        ],
+                                        Text(
+                                          context.t(LocaleKeys.editingDragHint),
                                           textAlign: TextAlign.center,
-                                          maxLines: touch ? 2 : null,
-                                          overflow: touch
-                                              ? TextOverflow.ellipsis
-                                              : null,
                                           style: typo.uiSmall.copyWith(
-                                            color: showing || still != null
-                                                ? colors.textPrimary
-                                                : colors.textMuted,
-                                          ),
-                                        ),
-                                      ),
-                                      if (busy.value) ...[
-                                        const SizedBox(
-                                          height: RevericSpacing.sm,
-                                        ),
-                                        SizedBox(
-                                          width: 120,
-                                          child: LinearProgressIndicator(
-                                            value: progress.value,
+                                            color: viewportFg.withValues(
+                                              alpha: .68,
+                                            ),
                                           ),
                                         ),
                                       ],
-                                    ],
+                                    ),
+                                  ),
+                                )
+                              else if (readyPlayer == null &&
+                                  (busy.value || showing || still == null))
+                                ColoredBox(
+                                  color: showing || still != null
+                                      ? viewportBg.withValues(alpha: .64)
+                                      : Colors.transparent,
+                                  child: Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(
+                                        touch
+                                            ? RevericSpacing.xs
+                                            : RevericSpacing.lg,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (!touch && !busy.value) ...[
+                                            Container(
+                                              width: 40,
+                                              height: 40,
+                                              decoration: BoxDecoration(
+                                                color: viewportFg.withValues(
+                                                  alpha: .1,
+                                                ),
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: viewportFg.withValues(
+                                                    alpha: .16,
+                                                  ),
+                                                ),
+                                              ),
+                                              child: Center(
+                                                child: RevericIcon(
+                                                  RevericIcons.play_arrow,
+                                                  size: 16,
+                                                  color: viewportFg.withValues(
+                                                    alpha: .88,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(
+                                              height: RevericSpacing.md,
+                                            ),
+                                          ],
+                                          Flexible(
+                                            child: Text(
+                                              context.t(
+                                                busy.value
+                                                    ? LocaleKeys
+                                                          .editingPreparing
+                                                    : LocaleKeys
+                                                          .editingPreviewStale,
+                                                namedArgs: {
+                                                  'percent':
+                                                      '${(progress.value * 100).floor()}',
+                                                },
+                                              ),
+                                              textAlign: TextAlign.center,
+                                              maxLines: touch ? 2 : null,
+                                              overflow: touch
+                                                  ? TextOverflow.ellipsis
+                                                  : null,
+                                              style: typo.uiSmall.copyWith(
+                                                color: viewportFg.withValues(
+                                                  alpha: .82,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          if (busy.value) ...[
+                                            const SizedBox(
+                                              height: RevericSpacing.sm,
+                                            ),
+                                            SizedBox(
+                                              width: 136,
+                                              child: ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      RevericRadius.capsule,
+                                                    ),
+                                                child: LinearProgressIndicator(
+                                                  value: progress.value,
+                                                  minHeight: 3,
+                                                  backgroundColor: viewportFg
+                                                      .withValues(alpha: .18),
+                                                  valueColor:
+                                                      AlwaysStoppedAnimation(
+                                                        viewportFg,
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                        ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -352,7 +471,7 @@ class EditingPreview extends HookConsumerWidget {
               renderer: renderer,
               preparing: busy.value,
               capturePreview: readyPlayer == null ? null : capturePreview,
-              compact: constraints.maxWidth < 720,
+              compact: constraints.maxWidth < 560,
             ),
             onToggle: () => editingRun(context, toggle),
           ),
@@ -527,7 +646,7 @@ class _Transport extends StatelessWidget {
       height: touch ? RevericSizes.touchTargetSize : 44,
       padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.lg),
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
+        color: colors.surface,
         border: Border(top: BorderSide(color: colors.borderSubtle)),
       ),
       child: ValueListenableBuilder<int>(
@@ -536,19 +655,38 @@ class _Transport extends StatelessWidget {
           final current = doc.mainClips
               .where((c) => frame >= c.startFrame && frame < c.endFrame)
               .firstOrNull;
+          final clipLabel = doc.totalFrames == 0
+              ? ''
+              : current == null
+              ? context.t(LocaleKeys.editingEnd)
+              : editingClipLabel(controller, current);
           return Row(
             children: [
               Expanded(
-                child: Text(
-                  doc.totalFrames == 0
-                      ? ''
-                      : current == null
-                      ? context.t(LocaleKeys.editingEnd)
-                      : editingClipLabel(controller, current),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: typo.uiSmall.copyWith(color: colors.textMuted),
-                ),
+                child: clipLabel.isEmpty
+                    ? const SizedBox.shrink()
+                    : Row(
+                        children: [
+                          if (current != null) ...[
+                            RevericIcon(
+                              RevericIcons.movie_outlined,
+                              size: 13,
+                              color: colors.textSubtle,
+                            ),
+                            const SizedBox(width: RevericSpacing.xs),
+                          ],
+                          Flexible(
+                            child: Text(
+                              clipLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: typo.uiSmall.copyWith(
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
               RevericIconButton(
                 icon: RevericIcons.skip_back,
@@ -566,18 +704,18 @@ class _Transport extends StatelessWidget {
                     ),
                     child: Material(
                       color: doc.totalFrames == 0
-                          ? colors.accent.withValues(alpha: .4)
+                          ? colors.accent.withValues(alpha: .35)
                           : colors.accent,
                       shape: const CircleBorder(),
                       child: InkWell(
                         customBorder: const CircleBorder(),
                         onTap: doc.totalFrames == 0 ? null : onToggle,
                         child: SizedBox.square(
-                          dimension: 34,
+                          dimension: 32,
                           child: Center(
                             child: RevericIcon(
                               on ? RevericIcons.pause : RevericIcons.play_arrow,
-                              size: 16,
+                              size: 14,
                               color: colors.onAccent,
                             ),
                           ),
@@ -607,16 +745,28 @@ class _Transport extends StatelessWidget {
                               TextSpan(
                                 text: editingTimecode(frame),
                                 style: typo.mono.copyWith(
+                                  fontSize: 12.5,
                                   color: colors.textPrimary,
                                   fontWeight: FontWeight.w600,
+                                  height: 1.2,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                               TextSpan(
                                 text: ' / ${editingTimecode(doc.totalFrames)}',
+                                style: typo.mono.copyWith(
+                                  fontSize: 11,
+                                  color: colors.textMuted,
+                                  height: 1.2,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
                             ],
                           ),
-                          style: typo.mono.copyWith(color: colors.textSubtle),
                         ),
                       ),
                     ),

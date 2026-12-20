@@ -140,7 +140,7 @@ class EditingFrameChat extends HookWidget {
         : attach;
     return Padding(
       padding: EdgeInsets.only(
-        right: compact ? RevericSpacing.xs : RevericSpacing.lg,
+        right: compact ? RevericSpacing.xs : RevericSpacing.md,
       ),
       child: compact
           ? RevericIconButton(
@@ -148,7 +148,7 @@ class EditingFrameChat extends HookWidget {
               tooltip: label,
               onPressed: onPressed,
             )
-          : RevericButton.primary(
+          : RevericButton.secondary(
               icon: RevericIcons.add_comment_outlined,
               label: label,
               size: RevericButtonSize.compact,

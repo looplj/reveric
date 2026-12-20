@@ -15,7 +15,6 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../components/horizontal_wheel_scroll.dart';
-import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -27,18 +26,18 @@ import 'controller.dart';
 import 'host.dart';
 import 'support.dart';
 
-const editingHeadWidth = 150.0;
-const _rulerHeight = 38.0;
+const editingHeadWidth = 168.0;
+const _rulerHeight = 32.0;
 const _minPps = 6.0;
 const _maxPps = 90.0;
 
 double editingRowHeight(EditingTrack t) => t.main
-    ? 64
+    ? 62
     : t.kind == 'text'
     ? 32
     : t.kind == 'video'
-    ? 46
-    : 42;
+    ? 44
+    : 40;
 
 /// 拖素材悬停在某条轨道上时的落点提示。
 typedef _DropHint = ({String trackId, double x, double width, bool ok});
@@ -260,32 +259,29 @@ class _Toolbar extends StatelessWidget {
     final narrow = touch || MediaQuery.sizeOf(context).width < 900;
     Widget labeled(String icon, String label, VoidCallback? onPressed) => narrow
         ? RevericIconButton(icon: icon, tooltip: label, onPressed: onPressed)
-        : RevericButton.text(
-            icon: icon,
-            label: label,
-            size: RevericButtonSize.compact,
-            onPressed: onPressed,
-          );
+        : _ToolbarAction(icon: icon, label: label, onPressed: onPressed);
     Widget separator() => Container(
       width: 1,
-      height: 18,
+      height: 16,
       margin: const EdgeInsets.symmetric(horizontal: RevericSpacing.xs),
       color: colors.borderSubtle,
     );
     final controls = Row(
       children: [
         if (!controller.readOnly) ...[
-          RevericIconButton(
-            icon: RevericIcons.undo,
-            tooltip: context.t(LocaleKeys.editingUndo),
-            onPressed: session.canUndo ? session.undo : null,
-          ),
-          RevericIconButton(
-            icon: RevericIcons.redo,
-            tooltip: context.t(LocaleKeys.editingRedo),
-            onPressed: session.canRedo ? session.redo : null,
-          ),
-          separator(),
+          if (touch) ...[
+            RevericIconButton(
+              icon: RevericIcons.undo,
+              tooltip: context.t(LocaleKeys.editingUndo),
+              onPressed: session.canUndo ? session.undo : null,
+            ),
+            RevericIconButton(
+              icon: RevericIcons.redo,
+              tooltip: context.t(LocaleKeys.editingRedo),
+              onPressed: session.canRedo ? session.redo : null,
+            ),
+            separator(),
+          ],
           ValueListenableBuilder<int>(
             valueListenable: controller.playhead,
             builder: (context, _, _) => labeled(
@@ -296,12 +292,28 @@ class _Toolbar extends StatelessWidget {
                   : () => controller.split(context),
             ),
           ),
+          const SizedBox(width: 2),
           labeled(
             RevericIcons.delete_outline,
             context.t(LocaleKeys.commonDelete),
             session.selected == null ? null : () => controller.remove(context),
           ),
           separator(),
+          labeled(
+            RevericIcons.add,
+            context.t(LocaleKeys.editingTextTrack),
+            () => controller.addTextTrack(context),
+          ),
+          const SizedBox(width: 2),
+          labeled(
+            RevericIcons.add,
+            context.t(LocaleKeys.editingAudioTrack),
+            () => controller.addAudioTrack(context),
+          ),
+        ],
+        if (!touch) const Spacer(),
+        if (!controller.readOnly) ...[
+          if (touch) separator(),
           _Toggle(
             icon: RevericIcons.magnet,
             tooltip: context.t(
@@ -313,18 +325,8 @@ class _Toolbar extends StatelessWidget {
             size: 28,
             onTap: controller.toggleSnap,
           ),
-          labeled(
-            RevericIcons.add,
-            context.t(LocaleKeys.editingTextTrack),
-            () => controller.addTextTrack(context),
-          ),
-          labeled(
-            RevericIcons.add,
-            context.t(LocaleKeys.editingAudioTrack),
-            () => controller.addAudioTrack(context),
-          ),
+          separator(),
         ],
-        if (!touch) const Spacer(),
         RevericIconButton(
           icon: RevericIcons.remove,
           tooltip: context.t(LocaleKeys.editingZoomOut),
@@ -332,12 +334,17 @@ class _Toolbar extends StatelessWidget {
         ),
         if (!narrow)
           SizedBox(
-            width: 96,
+            width: 92,
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 overlayShape: SliderComponentShape.noOverlay,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(
+                  enabledThumbRadius: 5.5,
+                ),
+                trackHeight: 2.5,
+                activeTrackColor: colors.accent,
+                inactiveTrackColor: colors.borderInput,
+                thumbColor: colors.accent,
               ),
               child: Slider(
                 value: math
@@ -362,10 +369,10 @@ class _Toolbar extends StatelessWidget {
       ],
     );
     return Container(
-      height: touch ? RevericSizes.touchTargetSize : 40,
+      height: touch ? RevericSizes.touchTargetSize : 38,
       padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.md),
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
+        color: colors.surface,
         border: Border(bottom: BorderSide(color: colors.borderSubtle)),
       ),
       child: touch
@@ -378,26 +385,79 @@ class _Toolbar extends StatelessWidget {
   }
 }
 
-/// 轨道头上的小开关（锁定、静音、隐藏），比普通图标按钮紧凑，开启时带选中底色。
+/// 时间线工具条里的紧凑图文按钮。
+class _ToolbarAction extends StatelessWidget {
+  const _ToolbarAction({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+  final String icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    final enabled = onPressed != null;
+    final fg = enabled
+        ? colors.textSecondary
+        : colors.textSubtle.withValues(alpha: .55);
+    return Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(RevericRadius.medium),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(RevericRadius.medium),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: RevericSpacing.sm,
+            vertical: 5,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RevericIcon(icon, size: 14, color: fg),
+              const SizedBox(width: 5),
+              Text(label, style: typo.uiSmall.copyWith(color: fg)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 轨道头与工具条上的紧凑状态开关（锁定、静音、隐藏、吸附）。
 class _Toggle extends StatelessWidget {
   const _Toggle({
     required this.icon,
     required this.tooltip,
     required this.on,
     required this.onTap,
-    this.size = 22,
+    this.size = 20,
+    this.muted = false,
+    this.warning = false,
   });
   final String icon, tooltip;
   final bool on;
   final VoidCallback? onTap;
   final double size;
+  final bool muted;
+  final bool warning;
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
+    final activeBg = warning ? colors.warningBg : colors.selected;
+    final activeFg = warning ? colors.warningText : colors.accent;
+    final inactiveFg = muted
+        ? colors.textSubtle.withValues(alpha: .5)
+        : colors.textMuted;
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: on ? colors.selected : Colors.transparent,
+        color: on ? activeBg : Colors.transparent,
         borderRadius: BorderRadius.circular(RevericRadius.small),
         child: InkWell(
           borderRadius: BorderRadius.circular(RevericRadius.small),
@@ -408,7 +468,7 @@ class _Toggle extends StatelessWidget {
               child: RevericIcon(
                 icon,
                 size: size > 24 ? 15 : 12,
-                color: on ? colors.accentWarm : colors.textSubtle,
+                color: on ? activeFg : inactiveFg,
               ),
             ),
           ),
@@ -443,8 +503,11 @@ class _Corner extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: typo.mono.copyWith(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w600,
+            fontSize: 11,
+            color: colors.textMuted,
+            fontWeight: FontWeight.w500,
+            height: 1.2,
+            fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
       ),
@@ -452,7 +515,7 @@ class _Corner extends StatelessWidget {
   }
 }
 
-class _TrackHead extends StatelessWidget {
+class _TrackHead extends HookWidget {
   const _TrackHead({
     required this.controller,
     required this.track,
@@ -468,15 +531,24 @@ class _TrackHead extends StatelessWidget {
     BuildContext context,
     EditingTrack t, {
     BuildContext? sheet,
+    bool hovered = false,
   }) {
     Widget action({
       required String icon,
       required String tooltip,
       required bool on,
       required VoidCallback? onTap,
+      bool warning = false,
     }) {
       if (sheet == null) {
-        return _Toggle(icon: icon, tooltip: tooltip, on: on, onTap: onTap);
+        return _Toggle(
+          icon: icon,
+          tooltip: tooltip,
+          on: on,
+          onTap: onTap,
+          muted: !hovered,
+          warning: warning,
+        );
       }
       return ListTile(
         leading: RevericIcon(icon),
@@ -526,6 +598,7 @@ class _TrackHead extends StatelessWidget {
             t.locked ? LocaleKeys.editingUnlock : LocaleKeys.editingLock,
           ),
           on: t.locked,
+          warning: true,
           onTap: controller.readOnly
               ? null
               : () => controller.changeTrack(
@@ -543,6 +616,7 @@ class _TrackHead extends StatelessWidget {
               t.muted ? LocaleKeys.editingUnmute : LocaleKeys.editingMute,
             ),
             on: t.muted,
+            warning: true,
             onTap: controller.readOnly || t.locked
                 ? null
                 : () => controller.changeTrack(
@@ -559,6 +633,7 @@ class _TrackHead extends StatelessWidget {
             t.hidden ? LocaleKeys.editingShow : LocaleKeys.editingHide,
           ),
           on: t.hidden,
+          warning: true,
           onTap: controller.readOnly || t.locked
               ? null
               : () => controller.changeTrack(
@@ -571,112 +646,137 @@ class _TrackHead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hovered = useState(false);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final t = track;
     final presenter = presentPanel;
-    return Container(
-      height: height,
-      padding: EdgeInsets.only(
-        left: presenter == null ? RevericSpacing.md : RevericSpacing.xs,
-        right: presenter == null ? 4 : 0,
-      ),
+    final tint = editingRoleColor(colors, t.role);
+    final badgeBg = Color.lerp(
+      colors.surface,
+      tint,
+      colors.isDark ? .24 : .14,
+    )!;
+    final badgeBorder = Color.lerp(
+      colors.surface,
+      tint,
+      colors.isDark ? .48 : .34,
+    )!;
+    final badgeInk = Color.lerp(
+      colors.textPrimary,
+      tint,
+      colors.isDark ? .2 : .42,
+    )!;
+    final codeBadge = Container(
+      width: 24,
+      height: 18,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: t.main ? colors.surfaceContainerHigh : colors.surface,
-        border: Border(
-          right: BorderSide(color: colors.border),
-          bottom: BorderSide(color: colors.borderSubtle),
+        color: badgeBg,
+        border: Border.all(color: badgeBorder),
+        borderRadius: BorderRadius.circular(RevericRadius.small),
+      ),
+      child: Text(
+        editingTrackCode(t),
+        style: typo.uiTinySemibold.copyWith(
+          fontSize: 10,
+          height: 1,
+          color: badgeInk,
         ),
       ),
-      child: presenter != null
-          ? Row(
-              children: [
-                Expanded(
-                  child: Tooltip(
-                    message: editingTrackName(context, t),
+    );
+    return MouseRegion(
+      onEnter: (_) => hovered.value = true,
+      onExit: (_) => hovered.value = false,
+      child: Container(
+        height: height,
+        padding: EdgeInsets.only(
+          left: presenter == null ? RevericSpacing.sm : RevericSpacing.xs,
+          right: presenter == null ? 4 : 0,
+        ),
+        decoration: BoxDecoration(
+          color: t.main ? colors.surfaceContainer : colors.surface,
+          border: Border(
+            right: BorderSide(color: colors.border),
+            bottom: BorderSide(color: colors.borderSubtle),
+          ),
+        ),
+        child: presenter != null
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Tooltip(
+                      message: editingTrackName(context, t),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: codeBadge,
+                      ),
+                    ),
+                  ),
+                  if (!controller.readOnly)
+                    RevericIconButton(
+                      icon: RevericIcons.more_horiz,
+                      tooltip: editingTrackName(context, t),
+                      onPressed: () =>
+                          presenter(context, controller.session, (sheet) {
+                            final current = controller.doc.tracks
+                                .where((track) => track.id == t.id)
+                                .firstOrNull;
+                            return (
+                              title: editingTrackName(sheet, current ?? t),
+                              body: current == null
+                                  ? Center(
+                                      child: Text(
+                                        sheet.t(LocaleKeys.commonLoadFailed),
+                                      ),
+                                    )
+                                  : ListView(
+                                      children: _actions(
+                                        context,
+                                        current,
+                                        sheet: sheet,
+                                      ),
+                                    ),
+                            );
+                          }),
+                    ),
+                ],
+              )
+            : Row(
+                children: [
+                  codeBadge,
+                  const SizedBox(width: 6),
+                  Expanded(
                     child: Text(
-                      editingTrackCode(t),
+                      editingTrackName(context, t),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: typo.uiSmallSemibold.copyWith(
-                        color: colors.textSecondary,
-                      ),
+                      style: (t.main ? typo.uiSmallSemibold : typo.uiSmall)
+                          .copyWith(
+                            color: t.main
+                                ? colors.textPrimary
+                                : colors.textSecondary,
+                          ),
                     ),
                   ),
-                ),
-                if (!controller.readOnly)
-                  RevericIconButton(
-                    icon: RevericIcons.more_horiz,
-                    tooltip: editingTrackName(context, t),
-                    onPressed: () =>
-                        presenter(context, controller.session, (sheet) {
-                          final current = controller.doc.tracks
-                              .where((track) => track.id == t.id)
-                              .firstOrNull;
-                          return (
-                            title: editingTrackName(sheet, current ?? t),
-                            body: current == null
-                                ? Center(
-                                    child: Text(
-                                      sheet.t(LocaleKeys.commonLoadFailed),
-                                    ),
-                                  )
-                                : ListView(
-                                    children: _actions(
-                                      context,
-                                      current,
-                                      sheet: sheet,
-                                    ),
-                                  ),
-                          );
-                        }),
-                  ),
-              ],
-            )
-          : Row(
-              children: [
-                RevericIcon(
-                  editingTrackIcon(t),
-                  size: 13,
-                  color: colors.textSecondary,
-                ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          editingTrackName(context, t),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: typo.uiSmallSemibold.copyWith(
-                            color: colors.textSecondary,
-                          ),
+                  if (t.main)
+                    Tooltip(
+                      message: context.t(LocaleKeys.editingMagnetHint),
+                      child: SizedBox(
+                        width: 18,
+                        child: RevericIcon(
+                          RevericIcons.magnet,
+                          size: 11,
+                          color: hovered.value
+                              ? colors.accent
+                              : colors.textSubtle,
                         ),
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        editingTrackCode(t),
-                        style: typo.uiTiny.copyWith(color: colors.textSubtle),
-                      ),
-                    ],
-                  ),
-                ),
-                if (t.main)
-                  Tooltip(
-                    message: context.t(LocaleKeys.editingMagnetHint),
-                    child: SizedBox(
-                      width: 20,
-                      child: RevericIcon(
-                        RevericIcons.magnet,
-                        size: 12,
-                        color: colors.accent,
-                      ),
                     ),
-                  ),
-                ..._actions(context, t),
-              ],
-            ),
+                  ..._actions(context, t, hovered: hovered.value),
+                ],
+              ),
+      ),
     );
   }
 }
@@ -752,8 +852,10 @@ class _Ruler extends StatelessWidget {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _TickPainter(
-                      color: colors.borderInput,
-                      every: tickEvery * secondPx,
+                      minorColor: colors.borderInput.withValues(alpha: .6),
+                      majorColor: colors.textSubtle.withValues(alpha: .65),
+                      minorEvery: tickEvery * secondPx,
+                      majorEvery: labelEvery * secondPx,
                     ),
                   ),
                 ),
@@ -763,23 +865,15 @@ class _Ruler extends StatelessWidget {
                   s += labelEvery
                 )
                   Positioned(
-                    left: s * secondPx,
-                    bottom: 6,
-                    child: Container(
-                      height: 10,
-                      padding: const EdgeInsets.only(left: 3),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: colors.textSubtle),
-                        ),
-                      ),
-                      child: Text(
-                        '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}',
-                        style: typo.uiTiny.copyWith(
-                          color: colors.textSubtle,
-                          fontSize: 10,
-                          height: 1,
-                        ),
+                    left: s * secondPx + 4,
+                    top: 6,
+                    child: Text(
+                      '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}',
+                      style: typo.mono.copyWith(
+                        color: colors.textMuted,
+                        fontSize: 9.5,
+                        height: 1,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
@@ -787,18 +881,69 @@ class _Ruler extends StatelessWidget {
                   left: controller.doc.totalFrames * framePx,
                   top: 0,
                   bottom: 0,
-                  child: Container(width: 1, color: colors.textMuted),
+                  child: Container(
+                    width: 1,
+                    color: colors.textSubtle.withValues(alpha: .6),
+                  ),
                 ),
                 ValueListenableBuilder<int>(
                   valueListenable: controller.playhead,
-                  builder: (context, frame, _) => Positioned(
-                    left: frame * framePx - 5.5,
-                    bottom: 0,
-                    child: CustomPaint(
-                      size: const Size(11, 15),
-                      painter: _KnobPainter(colors.accentWarm),
-                    ),
-                  ),
+                  builder: (context, frame, _) {
+                    const pillWidth = 54.0;
+                    final x = frame * framePx;
+                    final lineLeft = math.max(1.0, x - .75);
+                    final pillLeft = (x - pillWidth / 2)
+                        .clamp(
+                          1.0,
+                          math.max(1.0, constraints.maxWidth - pillWidth - 1.0),
+                        )
+                        .toDouble();
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: lineLeft,
+                          top: 20,
+                          bottom: 0,
+                          child: Container(width: 1.5, color: colors.accent),
+                        ),
+                        Positioned(
+                          left: pillLeft,
+                          top: 3,
+                          width: pillWidth,
+                          height: 20,
+                          child: Container(
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: colors.accent,
+                              border: Border.all(
+                                color: colors.surfaceContainer,
+                                width: 1.5,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                RevericRadius.small + 1,
+                              ),
+                            ),
+                            child: Text(
+                              editingTimecode(frame),
+                              maxLines: 1,
+                              softWrap: false,
+                              style: typo.mono.copyWith(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.2,
+                                height: 1,
+                                color: colors.onAccent,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -810,39 +955,32 @@ class _Ruler extends StatelessWidget {
 }
 
 class _TickPainter extends CustomPainter {
-  const _TickPainter({required this.color, required this.every});
-  final Color color;
-  final double every;
+  const _TickPainter({
+    required this.minorColor,
+    required this.majorColor,
+    required this.minorEvery,
+    required this.majorEvery,
+  });
+  final Color minorColor, majorColor;
+  final double minorEvery, majorEvery;
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = color;
-    for (var x = 0.0; x < size.width; x += every) {
-      canvas.drawRect(Rect.fromLTWH(x, size.height - 5, 1, 5), paint);
+    final minorPaint = Paint()..color = minorColor;
+    for (var x = 0.0; x < size.width; x += minorEvery) {
+      canvas.drawRect(Rect.fromLTWH(x, size.height - 4, 1, 4), minorPaint);
+    }
+    final majorPaint = Paint()..color = majorColor;
+    for (var x = 0.0; x < size.width; x += majorEvery) {
+      canvas.drawRect(Rect.fromLTWH(x, size.height - 8, 1, 8), majorPaint);
     }
   }
 
   @override
   bool shouldRepaint(_TickPainter old) =>
-      old.color != color || old.every != every;
-}
-
-class _KnobPainter extends CustomPainter {
-  const _KnobPainter(this.color);
-  final Color color;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * .6)
-      ..lineTo(size.width / 2, size.height)
-      ..lineTo(0, size.height * .6)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(_KnobPainter old) => old.color != color;
+      old.minorColor != minorColor ||
+      old.majorColor != majorColor ||
+      old.minorEvery != minorEvery ||
+      old.majorEvery != majorEvery;
 }
 
 class _Playhead extends StatelessWidget {
@@ -865,10 +1003,10 @@ class _Playhead extends StatelessWidget {
             ValueListenableBuilder<int>(
               valueListenable: controller.playhead,
               builder: (context, frame, _) => Positioned(
-                left: frame * framePx,
+                left: math.max(1.0, frame * framePx - .75),
                 top: _rulerHeight,
                 height: height,
-                child: Container(width: 1, color: colors.accentWarm),
+                child: Container(width: 1.5, color: colors.accent),
               ),
             ),
             ValueListenableBuilder<int?>(
@@ -982,6 +1120,32 @@ class _Lane extends StatelessWidget {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _HatchPainter(colors.borderSubtle),
+                  ),
+                ),
+              if (t.main && clips.isEmpty && !controller.readOnly)
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: RevericSpacing.lg,
+                      vertical: RevericSpacing.xs,
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surface.withValues(alpha: .55),
+                        border: Border.all(color: colors.borderSubtle),
+                        borderRadius: BorderRadius.circular(
+                          RevericRadius.medium,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          context.t(LocaleKeys.editingDragHint),
+                          style: RevericTheme.typographyOf(
+                            context,
+                          ).uiSmall.copyWith(color: colors.textSubtle),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               for (final c in clips)

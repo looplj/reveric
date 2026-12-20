@@ -21,7 +21,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_more_menu_button.dart';
-import '../../components/reveric_segmented_control.dart';
 import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AssetMediaSummary;
 import '../../localization/app_localization.dart';
@@ -195,16 +194,30 @@ class EditingAssets extends HookConsumerWidget {
       );
     }
 
-    Widget section(String label) => Padding(
+    Widget section(String label, {int? count}) => Padding(
       padding: const EdgeInsets.fromLTRB(
         RevericSpacing.xs,
         RevericSpacing.md,
         RevericSpacing.xs,
         RevericSpacing.xs,
       ),
-      child: Text(
-        label,
-        style: typo.uiTinySemibold.copyWith(color: colors.textSubtle),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: typo.uiTinySemibold.copyWith(color: colors.textMuted),
+            ),
+          ),
+          if (count != null)
+            Text(
+              '$count',
+              style: typo.uiTiny.copyWith(
+                color: colors.textSubtle,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
       ),
     );
 
@@ -257,10 +270,10 @@ class EditingAssets extends HookConsumerWidget {
         if (replacing != null)
           Container(
             margin: const EdgeInsets.fromLTRB(
-              RevericSpacing.lg,
-              0,
-              RevericSpacing.lg,
+              RevericSpacing.md,
               RevericSpacing.sm,
+              RevericSpacing.md,
+              RevericSpacing.xs,
             ),
             padding: const EdgeInsets.fromLTRB(RevericSpacing.md, 2, 2, 2),
             decoration: BoxDecoration(
@@ -297,43 +310,25 @@ class EditingAssets extends HookConsumerWidget {
               ],
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            RevericSpacing.lg,
-            0,
-            RevericSpacing.lg,
-            RevericSpacing.xs,
-          ),
-          child: RevericSegmentedControl<String>(
-            selected: filter.value,
-            segments: [
-              RevericSegment(
-                value: 'video',
-                label: context.t(LocaleKeys.editingFilterVideo),
-              ),
-              RevericSegment(
-                value: 'image',
-                label: context.t(LocaleKeys.editingFilterImage),
-              ),
-              RevericSegment(
-                value: 'audio',
-                label: context.t(LocaleKeys.editingFilterAudio),
-              ),
-            ],
-            onChanged: (v) => filter.value = v,
-          ),
+        _MediaCategoryTabs(
+          selected: filter.value,
+          touch: touch,
+          onChanged: (v) => filter.value = v,
         ),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(
               RevericSpacing.sm,
-              0,
+              RevericSpacing.xs,
               RevericSpacing.sm,
               RevericSpacing.lg,
             ),
             children: [
               if (filter.value == 'video') ...[
-                section(context.t(LocaleKeys.editingAdoptedSegments)),
+                section(
+                  context.t(LocaleKeys.editingAdoptedSegments),
+                  count: segments.length,
+                ),
                 if (canvasClips.hasError)
                   Text(context.t(LocaleKeys.commonLoadFailed)),
                 for (final s in segments)
@@ -360,37 +355,62 @@ class EditingAssets extends HookConsumerWidget {
                             ),
                     ),
                 if (others.isNotEmpty) ...[
-                  section(context.t(LocaleKeys.editingOtherVideos)),
+                  section(
+                    context.t(LocaleKeys.editingOtherVideos),
+                    count: others.length,
+                  ),
                   for (final m in others) item(m),
                 ],
-              ] else if (filter.value == 'image')
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    const gap = RevericSpacing.sm;
-                    final width = (constraints.maxWidth - gap) / 2;
-                    return Wrap(
-                      spacing: gap,
-                      runSpacing: gap,
-                      children: [
-                        for (final m in of('image'))
-                          SizedBox(width: width, child: item(m, tile: true)),
-                      ],
-                    );
-                  },
-                )
-              else
-                for (final m in of(filter.value)) item(m),
+                if (segments.isEmpty && others.isEmpty && !canvasClips.hasError)
+                  _EmptyBinBox(
+                    icon: RevericIcons.movie_outlined,
+                    message: context.t(LocaleKeys.editingDragHint),
+                  ),
+              ] else if (filter.value == 'image') ...[
+                if (of('image').isEmpty)
+                  _EmptyBinBox(
+                    icon: RevericIcons.image_outlined,
+                    message: context.t(LocaleKeys.editingDragHint),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = RevericSpacing.sm;
+                      final width = (constraints.maxWidth - gap) / 2;
+                      final images = of('image');
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: [
+                          for (final m in images)
+                            SizedBox(width: width, child: item(m, tile: true)),
+                        ],
+                      );
+                    },
+                  ),
+              ] else ...[
+                if (of(filter.value).isEmpty)
+                  _EmptyBinBox(
+                    icon: RevericIcons.music_notes,
+                    message: context.t(LocaleKeys.editingDragHint),
+                  )
+                else
+                  for (final m in of(filter.value)) item(m),
+              ],
             ],
           ),
         ),
         Container(
           padding: const EdgeInsets.all(RevericSpacing.md),
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.border)),
+            border: Border(top: BorderSide(color: colors.borderSubtle)),
           ),
           child: RevericButton.secondary(
             label: context.t(LocaleKeys.commonImport),
             icon: RevericIcons.upload,
+            size: touch
+                ? RevericButtonSize.standard
+                : RevericButtonSize.compact,
             onPressed: busy.value ? null : () => act(import),
           ),
         ),
@@ -545,6 +565,146 @@ class _BinItem extends HookWidget {
           ),
           child: item,
         ),
+      ),
+    );
+  }
+}
+
+/// 顶部图标 + 标签分类条，带底部高亮指示条。
+class _MediaCategoryTabs extends StatelessWidget {
+  const _MediaCategoryTabs({
+    required this.selected,
+    required this.touch,
+    required this.onChanged,
+  });
+  final String selected;
+  final bool touch;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    final tabs = [
+      (
+        value: 'video',
+        icon: RevericIcons.movie_outlined,
+        label: context.t(LocaleKeys.editingFilterVideo),
+      ),
+      (
+        value: 'image',
+        icon: RevericIcons.image_outlined,
+        label: context.t(LocaleKeys.editingFilterImage),
+      ),
+      (
+        value: 'audio',
+        icon: RevericIcons.music_notes,
+        label: context.t(LocaleKeys.editingFilterAudio),
+      ),
+    ];
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          for (final tab in tabs)
+            Expanded(
+              child: InkWell(
+                onTap: () => onChanged(tab.value),
+                child: SizedBox(
+                  height: touch ? RevericSizes.touchTargetSize : 46,
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            RevericIcon(
+                              tab.icon,
+                              size: 15,
+                              color: selected == tab.value
+                                  ? colors.textPrimary
+                                  : colors.textMuted,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              tab.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  (selected == tab.value
+                                          ? typo.uiTinySemibold
+                                          : typo.uiTiny)
+                                      .copyWith(
+                                        color: selected == tab.value
+                                            ? colors.textPrimary
+                                            : colors.textMuted,
+                                      ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: RevericSpacing.lg,
+                        right: RevericSpacing.lg,
+                        bottom: 0,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          height: 2,
+                          decoration: BoxDecoration(
+                            color: selected == tab.value
+                                ? colors.accent
+                                : Colors.transparent,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 空分类占位盒。
+class _EmptyBinBox extends StatelessWidget {
+  const _EmptyBinBox({required this.icon, required this.message});
+  final String icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    return Container(
+      margin: const EdgeInsets.only(top: RevericSpacing.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: RevericSpacing.lg,
+        vertical: RevericSpacing.x3l,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainer.withValues(alpha: .6),
+        border: Border.all(color: colors.borderSubtle),
+        borderRadius: BorderRadius.circular(RevericRadius.large),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RevericIcon(icon, size: 18, color: colors.textSubtle),
+          const SizedBox(height: RevericSpacing.sm),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: typo.uiTiny.copyWith(color: colors.textMuted),
+          ),
+        ],
       ),
     );
   }

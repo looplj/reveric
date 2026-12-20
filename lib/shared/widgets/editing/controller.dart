@@ -48,6 +48,8 @@ class EditingController extends ChangeNotifier {
   /// 预览区注册的播放／暂停，供空格快捷键调用。
   VoidCallback? togglePlay;
   bool assets = false;
+  bool mediaPanelOpen = true;
+  bool inspectorPanelOpen = true;
   String? replaceFor;
 
   /// 片段源资产，由剪辑区随资产表刷新；路径和名称只在显示时从这里取。
@@ -78,9 +80,27 @@ class EditingController extends ChangeNotifier {
       return;
     }
     assets = value;
-    if (!value) {
+    if (value) {
+      mediaPanelOpen = true;
+    } else {
       replaceFor = null;
     }
+    notifyListeners();
+  }
+
+  void toggleMediaPanel() {
+    if (readOnly) {
+      return;
+    }
+    mediaPanelOpen = !mediaPanelOpen;
+    if (!mediaPanelOpen) {
+      replaceFor = null;
+    }
+    notifyListeners();
+  }
+
+  void toggleInspectorPanel() {
+    inspectorPanelOpen = !inspectorPanelOpen;
     notifyListeners();
   }
 
@@ -88,6 +108,7 @@ class EditingController extends ChangeNotifier {
     session.select(id);
     if (id != null) {
       assets = false;
+      inspectorPanelOpen = true;
       replaceFor = null;
       notifyListeners();
     }
@@ -106,6 +127,7 @@ class EditingController extends ChangeNotifier {
     }
     replaceFor = id;
     assets = true;
+    mediaPanelOpen = true;
     notifyListeners();
   }
 
