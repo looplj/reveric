@@ -63,12 +63,14 @@ class AssetPreviewDialog extends ConsumerWidget {
     required this.asset,
     this.work,
     this.autoplayVideo = false,
+    this.clipboard,
     this.onAddFrameToChat,
   });
 
   final AssetRef asset;
   final WorkRef? work;
   final bool autoplayVideo;
+  final clip.ClipboardWriter? clipboard;
   final AddVideoFrameToChat? onAddFrameToChat;
 
   @override
@@ -79,6 +81,7 @@ class AssetPreviewDialog extends ConsumerWidget {
         key: ObjectKey(value.media.handle),
         preview: value,
         autoplay: autoplayVideo && value.asset.type == 'video',
+        clipboard: clipboard,
         onAddFrameToChat: onAddFrameToChat,
       ),
       loading: () => const Center(child: CircularProgressIndicator()),

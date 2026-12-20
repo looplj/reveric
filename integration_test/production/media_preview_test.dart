@@ -10,8 +10,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cross_file/cross_file.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +25,10 @@ import 'package:video_player/video_player.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:reveric/desktop/features/asset/media_preview.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/logger/startup_failure_reporter.dart';
+import 'package:reveric/shared/models/production/asset_content.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -51,7 +55,13 @@ void main() {
     (tester) async {
       final directory = await Directory.systemTemp.createTemp('media_preview_');
       final db = AppDatabase.forTest(NativeDatabase.memory());
-      final playback = PlaybackService();
+      final playback = PlaybackService(
+        // The intentional timeout must stay out of application diagnostics.
+        reporter: UnhandledErrorReporter(
+          createReporter: () =>
+              StartupFailureReporter(getEnabled: () async => false),
+        ),
+      );
       final runner = FfmpegRunner();
       final media = MediaService(runner);
       final clipboard = _Clipboard();
@@ -89,25 +99,24 @@ void main() {
         false,
         reason: 'Exercise a video-only director output',
       );
-      final now = DateTime.now();
-      final asset = AssetRow(
-        id: 'silent-video',
-        type: 'video',
-        name: '双人对话 · 机位 A · MP4',
-        purpose: 'general',
-        source: 'director',
-        path: assetPath,
-        favorite: false,
-        inLibrary: false,
-
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: DateTime.fromMillisecondsSinceEpoch(0),
-      );
+      final asset = localAssetRef('silent-video');
       try {
+        await db.assetDao.insertAsset(
+          AssetsCompanion.insert(
+            id: asset.assetId,
+            novelId: const Value('preview'),
+            type: 'video',
+            name: const Value('双人对话 · 机位 A · MP4'),
+            purpose: 'general',
+            source: const Value('director'),
+            path: const Value(assetPath),
+            content: const Value(VideoAssetContent(mimeType: 'video/mp4')),
+          ),
+        );
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              appDatabaseProvider.overrideWithValue(db),
               playbackServiceProvider.overrideWithValue(playback),
               mediaLibraryServiceProvider.overrideWithValue(
                 MediaLibraryService(db, media, directory),
@@ -118,8 +127,9 @@ void main() {
                 builder: (context) => TextButton(
                   onPressed: () => showDialog<void>(
                     context: context,
-                    builder: (_) => MediaPreviewDialog(
+                    builder: (_) => AssetPreviewDialog(
                       asset: asset,
+                      work: localWorkRef('preview'),
                       clipboard: clipboard,
                       onAddFrameToChat: (caption, image) async {
                         await WidgetsBinding.instance.endOfFrame;
@@ -128,7 +138,6 @@ void main() {
                         }
                         attached = (caption, image);
                       },
-                      pathResolver: MediaLibraryService(db, media, directory),
                     ),
                   ),
                   child: const Text('open'),
@@ -156,23 +165,26 @@ void main() {
           expect(find.text('Export'), findsNothing);
           if (opening == 0) {
             final owner = playback.active.value!;
-            // Expire the request before Dart can dispatch its native reply.
-            // Retry immediately, while that first reply is still outstanding.
-            fakeAsync((clock) {
-              Object? failure;
-              unawaited(
-                playback
-                    .captureFrame(owner)
-                    .then<void>(
-                      (frame) => frame.image.dispose(),
-                      onError: (Object error) {
-                        failure = error;
-                      },
-                    ),
-              );
-              clock.elapse(const Duration(seconds: 5));
-              expect(failure, isA<TimeoutException>());
-            });
+            // Keep the playback queue on the real event loop. Expire only the
+            // first snapshot timer before the native reply can be dispatched.
+            final firstCapture = runZoned(
+              () => playback.captureFrame(owner),
+              zoneSpecification: ZoneSpecification(
+                createTimer: (self, parent, zone, duration, callback) {
+                  final timer = parent.createTimer(zone, duration, callback);
+                  if (duration == const Duration(seconds: 5)) {
+                    zone.scheduleMicrotask(() {
+                      if (timer.isActive) {
+                        timer.cancel();
+                        callback();
+                      }
+                    });
+                  }
+                  return timer;
+                },
+              ),
+            );
+            await expectLater(firstCapture, throwsA(isA<TimeoutException>()));
             final retry = await playback.captureFrame(owner);
             try {
               expect(retry.image.width, info.width);
