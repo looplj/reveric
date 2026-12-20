@@ -12,6 +12,36 @@ import 'package:reveric/shared/services/ai/session_commands.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_send_completion_guard.dart';
 
 void main() {
+  test('回退时等待组词上屏，切换会话后不再回填或抢焦点', () {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    var current = true;
+    var focused = 0;
+    void append() {
+      controller.value = const TextEditingValue(
+        text: 'ni',
+        composing: TextRange(start: 0, end: 2),
+      );
+      appendRolledBackPrompt(
+        controller: controller,
+        prompt: '重新起草',
+        isCurrent: () => current,
+        focus: () => focused++,
+      );
+      expect(controller.text, 'ni');
+    }
+
+    append();
+    controller.text = '你';
+    expect(controller.text, '你\n重新起草');
+    expect(focused, 1);
+    append();
+    current = false;
+    controller.text = '新草稿';
+    expect(controller.text, '新草稿');
+    expect(focused, 1);
+  });
+
   testWidgets('发送期间宿主卸载后跳过 UI 收尾', (tester) async {
     final sendCompleter = Completer<SubmitOutcome>();
     late BuildContext hostContext;

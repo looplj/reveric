@@ -30,7 +30,8 @@ import '../../../../shared/logger/app_logger.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
 import '../../../../shared/providers/novel_providers.dart';
-import '../../../../shared/services/novel_content.dart';
+import '../../../../shared/components/reveric_placeholder.dart';
+import '../../../../shared/services/working_changes.dart';
 import '../../../../shared/services/working_change_summary.dart';
 import '../../../../shared/services/working_overlay.dart';
 import '../../../../shared/theme/theme.dart';
@@ -74,46 +75,35 @@ class PendingChangesDetailItem {
 class PendingChangesDetailDialog extends HookConsumerWidget {
   const PendingChangesDetailDialog({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.items,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final List<PendingChangesDetailItem> items;
 
   static Future<void> show(
     BuildContext context, {
-    required String databasePath,
-    required String novelId,
+    required WorkRef work,
     required List<PendingChangesDetailItem> items,
   }) {
     return showRevericDialog(
       context: context,
       builder: (_) => DialogFeedback.scope(
-        builder: (_) => PendingChangesDetailDialog(
-          novelId: novelId,
-          databasePath: databasePath,
-          items: items,
-        ),
+        builder: (_) => PendingChangesDetailDialog(work: work, items: items),
       ),
     );
   }
 
   static Future<void> showFromChanges(
     BuildContext context, {
-    required String databasePath,
-    required String novelId,
-    required List<WorkingChange> changes,
+    required WorkRef work,
+    List<WorkingChange>? changes,
   }) {
     return showRevericDialog(
       context: context,
-      builder: (_) => _PendingChangesDetailDialogFromChanges(
-        novelId: novelId,
-        databasePath: databasePath,
-        changes: changes,
-      ),
+      builder: (_) =>
+          _PendingChangesDetailDialogFromChanges(work: work, changes: changes),
     );
   }
 
@@ -128,9 +118,7 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
     // 避免每张 diff 卡片各 watch 一遍。
     final characterNames = {
       for (final profile
-          in ref
-                  .watch(characterProfilesProvider(localWorkRef(novelId)))
-                  .value ??
+          in ref.watch(characterProfilesProvider(work)).value ??
               const <CharacterProfile>[])
         profile.id: profile.name,
     };
@@ -214,10 +202,11 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
     }
 
     /// 应用全部已标记的按行退回，返回成功退回的行数（无标记时为 0）。
-    /// 应用失败或弹窗已关闭时
-    /// 返回 null，调用方应中止后续提交（已成功的部分保持已应用，未成功的标记保留）。
-    Future<int?> applyMarkedLineRollbacks() async {
-      final pendingSnapshot = pendingReviewKeys.value;
+    /// 应用失败时返回 null，中止后续提交并保留未成功的标记。
+    Future<int?> applyMarkedLineRollbacks(
+      WorkingChangeCommands commands,
+      Map<String, Set<String>> pendingSnapshot,
+    ) async {
       final targets = [
         for (final entry in pendingSnapshot.entries)
           if (entry.value.isNotEmpty) entry.key,
@@ -225,9 +214,6 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
       if (targets.isEmpty) {
         return 0;
       }
-      final service = ref.read(
-        workOverlayServiceProvider((path: databasePath, novelId: novelId)),
-      );
       final nextPending = Map<String, Set<String>>.from(pendingSnapshot);
       var revertedCount = 0;
       var failed = false;
@@ -240,7 +226,7 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
           return;
         }
         final keys = pendingSnapshot[fieldKey]!;
-        final result = await service.rollbackFieldLines(review, keys);
+        final result = await commands.rollbackFieldLines(work, review, keys);
         if (result == RollbackChangeResult.skipped) {
           failed = true;
           return;
@@ -259,14 +245,14 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
         }
       } catch (error, stackTrace) {
         _log.error(
-          'Apply line rollbacks failed databasePath=$databasePath',
+          'Apply line rollbacks failed workId=${work.workId}',
           error: error,
           stackTrace: stackTrace,
         );
         failed = true;
       }
       if (!context.mounted) {
-        return null;
+        return failed ? null : revertedCount;
       }
       pendingReviewKeys.value = {
         for (final entry in nextPending.entries)
@@ -296,22 +282,23 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
       }
 
       isRunning.value = true;
+      // 确认时冻结行选择，解析作品期间的刷新和弹窗关闭都不应改变本次提交。
+      final pendingSnapshot = pendingReviewKeys.value;
       try {
-        final service = ref.read(
-          workOverlayServiceProvider((path: databasePath, novelId: novelId)),
+        final commands = await ref.read(
+          workingChangeCommandsProvider(work).future,
         );
         // 先按展示快照应用行选择，再接受剩余 active 原始记录。
         // 部分回退提交原始记录并另存反向改动，不改变原轮次快照。
-        final revertedCount = await applyMarkedLineRollbacks();
-        if (revertedCount == null || !context.mounted) {
+        final revertedCount = await applyMarkedLineRollbacks(
+          commands,
+          pendingSnapshot,
+        );
+        if (revertedCount == null) {
           return;
         }
         if (activeChangeIds.isNotEmpty) {
-          await service.commitWorkingChanges(
-            activeChangeIds,
-            source: workingChangeSourceAi,
-            message: 'history.commit_message.accept_all_pending_ai_changes',
-          );
+          await commands.accept(work, activeChangeIds);
         }
         if (!context.mounted) {
           return;
@@ -333,7 +320,7 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
         Navigator.of(context).pop();
       } catch (error, stackTrace) {
         _log.error(
-          'Accept pending AI changes failed databasePath=$databasePath',
+          'Accept pending AI changes failed workId=${work.workId}',
           error: error,
           stackTrace: stackTrace,
         );
@@ -372,10 +359,10 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
 
       isRunning.value = true;
       try {
-        final service = ref.read(
-          workOverlayServiceProvider((path: databasePath, novelId: novelId)),
+        final commands = await ref.read(
+          workingChangeCommandsProvider(work).future,
         );
-        final result = await service.rollbackFields([
+        final result = await commands.rollbackFields(work, [
           for (final item in items) ...item.fields,
         ]);
         if (!context.mounted) {
@@ -399,7 +386,7 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
         Navigator.of(context).pop();
       } catch (error, stackTrace) {
         _log.error(
-          'Rollback pending AI changes failed databasePath=$databasePath',
+          'Rollback pending AI changes failed workId=${work.workId}',
           error: error,
           stackTrace: stackTrace,
         );
@@ -475,7 +462,7 @@ class PendingChangesDetailDialog extends HookConsumerWidget {
           child: items.isEmpty
               ? Center(
                   child: Text(
-                    context.t(LocaleKeys.aiNoMessagesYet),
+                    context.t(LocaleKeys.workspaceNoPendingChanges),
                     style: typo.uiMedium.copyWith(color: colors.textMuted),
                   ),
                 )
@@ -868,28 +855,42 @@ class _FileDetail extends StatelessWidget {
 
 class _PendingChangesDetailDialogFromChanges extends HookConsumerWidget {
   const _PendingChangesDetailDialogFromChanges({
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.changes,
   });
 
-  final String databasePath;
-  final String novelId;
-  final List<WorkingChange> changes;
+  final WorkRef work;
+
+  /// 未指定时展示作品内跨会话的全部待接受记录。
+  final List<WorkingChange>? changes;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sessionId = changes.isEmpty ? null : changes.first.sourceSessionId;
-    final currentChanges = sessionId == null
-        ? changes
-        : ref.watch(sessionChangesProvider(databasePath, sessionId)).value ??
-              changes;
+    final sessionId = changes?.firstOrNull?.sourceSessionId;
+    final rows = changes == null
+        ? ref.watch(workingChangesProvider(work))
+        : sessionId == null
+        ? AsyncValue.data(changes!)
+        : ref.watch(sessionChangesProvider(work, sessionId));
+    final currentChanges = useMemoized(
+      () => changes == null
+          ? rows.value
+                    ?.where(
+                      (row) =>
+                          row.source == workingChangeSourceAi &&
+                          row.status == workingChangeStatusActive,
+                    )
+                    .toList() ??
+                const <WorkingChange>[]
+          : rows.value ?? changes!,
+      [changes, rows.value],
+    );
     final reviews = ref.watch(
-      workingFieldReviewsProvider(databasePath, currentChanges),
+      workingFieldReviewsProvider(work, currentChanges),
     );
     // 切换到新记录集合的 provider 时先保留已展示快照；只有真实数据才能清空选择。
     final loadedReviews = useRef<List<WorkingFieldReview>?>(null);
-    if (reviews.value != null) {
+    if (reviews.value != null && rows.hasValue) {
       loadedReviews.value = reviews.value;
     }
     final localeName = Localizations.localeOf(context).toString();
@@ -897,19 +898,21 @@ class _PendingChangesDetailDialogFromChanges extends HookConsumerWidget {
     final resolvedFuture = useMemoized(
       () => loadedReviews.value == null
           ? null
-          : _resolveChanges(
-              ref,
-              databasePath,
-              novelId,
-              loadedReviews.value!,
-              fieldLabels,
-            ),
-      [novelId, databasePath, loadedReviews.value, localeName],
+          : _resolveChanges(ref, work, loadedReviews.value!, fieldLabels),
+      [work, loadedReviews.value, localeName],
     );
     final snapshot = useFuture(resolvedFuture);
 
     final resolvedResult = snapshot.data;
 
+    if (rows.hasError || reviews.hasError || snapshot.hasError) {
+      return AlertDialog(
+        content: RevericPlaceholder.error(
+          title: context.t(LocaleKeys.commonLoadFailed),
+          compact: true,
+        ),
+      );
+    }
     if (resolvedResult == null) {
       final colors = RevericTheme.colorsOf(context);
       return AlertDialog(
@@ -928,25 +931,18 @@ class _PendingChangesDetailDialogFromChanges extends HookConsumerWidget {
     }
 
     return DialogFeedback.scope(
-      builder: (_) => PendingChangesDetailDialog(
-        novelId: novelId,
-        databasePath: databasePath,
-        items: resolvedResult,
-      ),
+      builder: (_) =>
+          PendingChangesDetailDialog(work: work, items: resolvedResult),
     );
   }
 }
 
 Future<List<PendingChangesDetailItem>> _resolveChanges(
   WidgetRef ref,
-  String databasePath,
-  String novelId,
+  WorkRef work,
   List<WorkingFieldReview> reviews,
   Map<String, String> fieldLabels,
 ) async {
-  final service = ref.read(
-    workContentServiceProvider((path: databasePath, novelId: novelId)),
-  );
   final grouped = <String, List<WorkingFieldReview>>{};
   for (final change in reviews) {
     final key =
@@ -958,7 +954,7 @@ Future<List<PendingChangesDetailItem>> _resolveChanges(
   final resolved = <PendingChangesDetailItem>[];
   for (final entry in grouped.entries) {
     resolved.add(
-      await _resolveGroup(entry.value, service, fieldLabels, container),
+      await _resolveGroup(entry.value, work, fieldLabels, container),
     );
   }
   return resolved;
@@ -966,7 +962,7 @@ Future<List<PendingChangesDetailItem>> _resolveChanges(
 
 Future<PendingChangesDetailItem> _resolveGroup(
   List<WorkingFieldReview> reviews,
-  NovelContentService service,
+  WorkRef work,
   Map<String, String> fieldLabels,
   ProviderContainer container,
 ) async {
@@ -997,7 +993,7 @@ Future<PendingChangesDetailItem> _resolveGroup(
     fieldLabels,
     resourceType: change.resourceType,
   );
-  final title = await resolveChangeResourceTitle(changes, service, container);
+  final title = await resolveChangeResourceTitle(changes, work, container);
 
   return PendingChangesDetailItem(
     changes: changes,

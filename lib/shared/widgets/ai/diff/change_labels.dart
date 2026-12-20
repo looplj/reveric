@@ -3,7 +3,7 @@
 //   lib/shared/widgets/ai/diff/recent_changes_log.dart
 //   lib/desktop/widgets/ai/diff/pending_changes_detail_dialog.dart
 //   lib/shared/widgets/ai/tools/tool_resource_resolver.dart
-//   lib/shared/services/novel_content.dart
+//   lib/shared/models/work_ref.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
@@ -21,8 +21,6 @@ import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../models/work_ref.dart';
 import '../../../providers/novel_providers.dart';
-import '../../../services/novel_content.dart';
-import '../../../services/storyboard/service.dart';
 import '../../../services/working_change_summary.dart';
 import '../../../utils/resource_path.dart';
 import '../tools/tool_resource_resolver.dart';
@@ -48,7 +46,7 @@ class ChangeResourceTitle {
 
 Future<ChangeResourceTitle> resolveChangeResourceTitle(
   List<WorkingChange> changes,
-  NovelContentService service,
+  WorkRef work,
   ProviderContainer container,
 ) async {
   final change = changes.first;
@@ -63,7 +61,6 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
   if (id != null) {
     switch (type) {
       case 'chapters':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           chapterQueriesProvider(work).future,
         );
@@ -80,7 +77,6 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
           }
         }
       case 'volumes':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           chapterQueriesProvider(work).future,
         );
@@ -93,19 +89,16 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
           ordinals[LocaleKeys.workspaceVolumeNumber] = volume!.volumeNum!;
         }
       case 'characters':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           characterQueriesProvider(work).future,
         );
         title = (await queries.getProfile(id))?.name;
       case 'foreshadowing':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           foreshadowingQueriesProvider(work).future,
         );
         title = (await queries.get((work: work, foreshadowingId: id)))?.title;
       case 'outlines':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           outlineQueriesProvider(work).future,
         );
@@ -113,7 +106,6 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
       case 'lore':
       case 'worldbuilding':
       case 'materials':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           documentQueriesProvider(work).future,
         );
@@ -125,21 +117,21 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
       case 'items':
       case 'factions':
       case 'creatures':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(itemQueriesProvider(work).future);
         title = (await queries.getItem((work: work, itemId: id)))?.title;
       case 'locations':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(mapQueriesProvider(work).future);
         title = (await queries.getLocationById((
           work: work,
           locationId: id,
         )))?.name;
       case 'production_clips':
-        title = (await StoryboardService(service.database).getShot(id))?.title;
+        final queries = await container.read(
+          workingChangeQueriesProvider(work).future,
+        );
+        title = await queries.getShotTitle(work, id);
         labelKey = LocaleKeys.storyboardBoard;
       case 'screenplay_episodes':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           screenplayQueriesProvider(work).future,
         );
@@ -156,7 +148,6 @@ Future<ChangeResourceTitle> resolveChangeResourceTitle(
           ordinals[LocaleKeys.screenplayEpisode] = episode.episodeNumber;
         }
       case 'screenplay_scenes':
-        final work = localWorkRef(await service.requireNovelId());
         final queries = await container.read(
           screenplayQueriesProvider(work).future,
         );

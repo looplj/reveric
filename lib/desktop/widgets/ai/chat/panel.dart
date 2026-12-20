@@ -319,9 +319,9 @@ class AiChatPanel extends HookConsumerWidget {
         );
       };
     }, [runtimeSessionId]);
-    final sessionChangesAsync = databasePath != null && databasePath!.isNotEmpty
-        ? ref.watch(sessionChangesProvider(databasePath!, activeSessionId))
-        : const AsyncValue<List<WorkingChange>>.loading();
+    final sessionChangesAsync = ref.watch(
+      sessionChangesProvider(localWorkRef(novelId), activeSessionId),
+    );
     final pendingAiChanges =
         sessionChangesAsync.asData?.value ?? const <WorkingChange>[];
     final isCreatingSession = useRef(false);
@@ -380,7 +380,8 @@ class AiChatPanel extends HookConsumerWidget {
     );
     final s = useAiChatPanelState(
       ref: ref,
-      databasePath: databasePath,
+      work: localWorkRef(novelId),
+      activeSessionId: activeSessionId,
       pendingAiChanges: pendingAiChanges,
       isAgentTurnActive: runtimeState?.isEditing ?? false,
       composerFocusNode: composerFocusNode,
@@ -543,6 +544,12 @@ class AiChatPanel extends HookConsumerWidget {
         if (sid.startsWith('__new__') || sid.startsWith('__handoff')) {
           return;
         }
+        if (includeMessages &&
+            providerContainer
+                .read(aiChatRuntimeProvider(sid))
+                .isSessionMutationInFlight) {
+          return;
+        }
         final generation = ++saveGeneration;
         final persistence = providerContainer.read(
           aiSessionPersistenceServiceProvider(
@@ -563,7 +570,11 @@ class AiChatPanel extends HookConsumerWidget {
           if (!includeMessages || session.messages.isEmpty) {
             return;
           }
-          if (generation != saveGeneration) {
+          // 回退命令会同步截断后的消息，禁止防抖或离页保存把旧快照写回。
+          if (generation != saveGeneration ||
+              providerContainer
+                  .read(aiChatRuntimeProvider(sid))
+                  .isSessionMutationInFlight) {
             return;
           }
           final contextSnapshot = providerContainer
@@ -648,11 +659,9 @@ class AiChatPanel extends HookConsumerWidget {
             unawaited(persistSession(session: next, includeMessages: false));
           }
 
-          if (next.messages.isEmpty) {
-            messageSaveTimer?.cancel();
+          if (identical(previous?.messages, next.messages)) {
             return;
           }
-
           final isStreaming = next.messages.any(
             (message) => message.isStreaming,
           );
@@ -662,9 +671,15 @@ class AiChatPanel extends HookConsumerWidget {
           if (hasActiveToolCalls(next.messages)) {
             return;
           }
-          if (identical(previous?.messages, next.messages)) {
+          if (next.messages.isEmpty ||
+              providerContainer
+                  .read(aiChatRuntimeProvider(activeSessionId))
+                  .isSessionMutationInFlight) {
+            saveGeneration++;
+            messageSaveTimer?.cancel();
             return;
           }
+
           scheduleMessageSave(next);
         },
       );
@@ -1483,11 +1498,9 @@ class AiChatPanel extends HookConsumerWidget {
                 // 执行中）不展示待处理变更摘要。
                 if (!isExpanded &&
                     runtimeState?.isEditing == false &&
-                    pendingAiChanges.isNotEmpty &&
-                    databasePath != null)
+                    pendingAiChanges.isNotEmpty)
                   PendingChangesSummaryCard(
-                    novelId: novelId,
-                    databasePath: databasePath!,
+                    work: localWorkRef(novelId),
                     changes: pendingAiChanges,
                   ),
                 // 点「新对话」后的一次性提议，5 秒后自动隐藏。

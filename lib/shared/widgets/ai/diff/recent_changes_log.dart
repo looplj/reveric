@@ -22,7 +22,8 @@ import '../../../localization/locale_keys.dart';
 import '../../../models/novel_workspace.dart';
 import '../../../providers/novel_providers.dart';
 import '../../../providers/workspace_navigation_provider.dart';
-import '../../../services/novel_content.dart';
+import '../../../components/reveric_placeholder.dart';
+import '../../../models/work_ref.dart';
 import '../../../services/working_change_summary.dart';
 import '../../../services/working_overlay.dart';
 import '../../../theme/theme.dart';
@@ -49,8 +50,7 @@ int countChangeGroups(List<WorkingChange> changes) {
 class RecentChangesLog extends ConsumerStatefulWidget {
   const RecentChangesLog({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.changes,
     this.showRollbackAll = true,
     this.bounded = true,
@@ -58,8 +58,7 @@ class RecentChangesLog extends ConsumerStatefulWidget {
     this.onNavigate,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final List<WorkingChange> changes;
   final bool showRollbackAll;
   final bool bounded;
@@ -93,6 +92,17 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
   }
 
   @override
+  void didUpdateWidget(RecentChangesLog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.work != oldWidget.work ||
+        widget.changes.firstOrNull?.sourceSessionId !=
+            oldWidget.changes.firstOrNull?.sourceSessionId) {
+      _loadedReviews = null;
+      _resolvedChangesFuture = Future.value(const []);
+    }
+  }
+
+  @override
   void dispose() {
     _changesScrollController.dispose();
     super.dispose();
@@ -101,12 +111,7 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
   Future<List<_ResolvedWorkingChange>> _loadResolvedChanges(
     List<WorkingFieldReview> reviews,
   ) async {
-    final service = ref.read(
-      workContentServiceProvider((
-        path: widget.databasePath,
-        novelId: widget.novelId,
-      )),
-    );
+    final work = widget.work;
     final grouped = <String, List<WorkingFieldReview>>{};
     for (final change in reviews) {
       final key =
@@ -117,14 +122,14 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
     final container = ProviderScope.containerOf(context, listen: false);
     final resolved = <_ResolvedWorkingChange>[];
     for (final entry in grouped.entries) {
-      resolved.add(await _resolveChanges(entry.value, service, container));
+      resolved.add(await _resolveChanges(entry.value, work, container));
     }
     return resolved;
   }
 
   Future<_ResolvedWorkingChange> _resolveChanges(
     List<WorkingFieldReview> reviews,
-    NovelContentService service,
+    WorkRef work,
     ProviderContainer container,
   ) async {
     final changes = [for (final review in reviews) ...review.changes];
@@ -142,7 +147,7 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
     return _ResolvedWorkingChange(
       changes: changes,
       reviews: reviews,
-      title: await resolveChangeResourceTitle(changes, service, container),
+      title: await resolveChangeResourceTitle(changes, work, container),
       fields: fields,
       changeType: changeType,
       resourceType: change.resourceType,
@@ -165,7 +170,7 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
       await action();
     } catch (error, stackTrace) {
       AppLogger.forModule('RecentChangesLog').error(
-        'Historical rollback failed databasePath=${widget.databasePath}',
+        'Historical rollback failed workId=${widget.work.workId}',
         error: error,
         stackTrace: stackTrace,
       );
@@ -183,13 +188,9 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
 
   /// 将选中改动恢复到各自的历史目标。
   Future<void> _rollback(List<WorkingFieldReview> reviews) async {
-    final service = ref.read(
-      workOverlayServiceProvider((
-        path: widget.databasePath,
-        novelId: widget.novelId,
-      )),
-    );
-    final result = await service.rollbackFields(reviews);
+    final work = widget.work;
+    final commands = await ref.read(workingChangeCommandsProvider(work).future);
+    final result = await commands.rollbackFields(work, reviews);
     if (mounted) {
       if (result.skippedPaths.isNotEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -225,7 +226,7 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final reviews = ref.watch(
-      workingFieldReviewsProvider(widget.databasePath, widget.changes),
+      workingFieldReviewsProvider(widget.work, widget.changes),
     );
     if (reviews.value != null && !listEquals(_loadedReviews, reviews.value)) {
       _loadedReviews = reviews.value;
@@ -233,8 +234,15 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
     }
 
     return FutureBuilder<List<_ResolvedWorkingChange>>(
+      key: ValueKey((widget.work, widget.changes.firstOrNull?.sourceSessionId)),
       future: _resolvedChangesFuture,
       builder: (context, snapshot) {
+        if (reviews.hasError || snapshot.hasError) {
+          return RevericPlaceholder.error(
+            title: context.t(LocaleKeys.commonLoadFailed),
+            compact: true,
+          );
+        }
         final items = snapshot.data ?? const <_ResolvedWorkingChange>[];
 
         return Column(
@@ -248,7 +256,9 @@ class _RecentChangesLogState extends ConsumerState<RecentChangesLog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   OutlinedButton(
-                    onPressed: _isBusy ? null : () => _rollbackAll(items),
+                    onPressed: _isBusy || items.isEmpty
+                        ? null
+                        : () => _rollbackAll(items),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.deletionBorder,
                     ),

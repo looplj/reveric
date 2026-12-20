@@ -24,6 +24,7 @@ import '../../components/dialog_feedback.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../logger/app_logger.dart';
 import '../../providers/novel_providers.dart';
 import '../../services/working_change_summary.dart';
 import '../../services/working_overlay.dart';
@@ -33,6 +34,8 @@ import '../ai/diff/change_labels.dart';
 import '../ai/diff/diff_view.dart';
 import '../confirm_dialog.dart';
 import '../../components/reveric_dialog.dart';
+
+final _log = AppLogger.forModule('ChangeHistory');
 
 /// 修改历史来源过滤。
 enum HistorySourceFilter { all, ai, manual }
@@ -387,15 +390,13 @@ String _localizedFieldLabel(BuildContext context, String fieldKey) {
 class CommitDetail extends ConsumerWidget {
   const CommitDetail({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.commit,
     this.resourceId,
     this.onClose,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final ChangeCommit commit;
   final String? resourceId;
   final VoidCallback? onClose;
@@ -409,17 +410,15 @@ class CommitDetail extends ConsumerWidget {
     // 渲染（退化成显示 id），加载完成后自然重建。
     final characterNames = {
       for (final profile
-          in ref
-                  .watch(characterProfilesProvider(localWorkRef(novelId)))
-                  .value ??
+          in ref.watch(characterProfilesProvider(work)).value ??
               const <CharacterProfile>[])
         profile.id: profile.name,
     };
     final itemsAsync = ref.watch(
       scopedResourceId == null
-          ? changeCommitItemsProvider(path: databasePath, commitId: commit.id)
+          ? changeCommitItemsProvider(work: work, commitId: commit.id)
           : changeCommitResourceItemsProvider(
-              path: databasePath,
+              work: work,
               commitId: commit.id,
               resourceId: scopedResourceId,
             ),
@@ -464,8 +463,7 @@ class CommitDetail extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     HistoryCommitActionButton(
-                      novelId: novelId,
-                      databasePath: databasePath,
+                      work: work,
                       resourceId: scopedResourceId,
                       commitId: commit.id,
                       action: HistoryCommitAction.rollback,
@@ -473,8 +471,7 @@ class CommitDetail extends ConsumerWidget {
                     ),
                     const SizedBox(width: RevericSpacing.xs),
                     HistoryCommitActionButton(
-                      novelId: novelId,
-                      databasePath: databasePath,
+                      work: work,
                       resourceId: scopedResourceId,
                       commitId: commit.id,
                       action: HistoryCommitAction.restore,
@@ -488,8 +485,7 @@ class CommitDetail extends ConsumerWidget {
                   child: Align(
                     alignment: Alignment.topRight,
                     child: HistoryCommitActionButton(
-                      novelId: novelId,
-                      databasePath: databasePath,
+                      work: work,
                       commitId: commit.id,
                       action: HistoryCommitAction.rollback,
                       onClose: onClose,
@@ -542,16 +538,14 @@ enum HistoryCommitAction { rollback, restore }
 class HistoryCommitActionButton extends ConsumerStatefulWidget {
   const HistoryCommitActionButton({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.commitId,
     required this.action,
     this.resourceId,
     this.onClose,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final String? resourceId;
   final String commitId;
   final HistoryCommitAction action;
@@ -567,22 +561,23 @@ class _HistoryCommitActionButtonState
   bool _running = false;
 
   Future<void> _confirmAndRun() async {
+    final target = widget;
     final confirmed = await showRevericDialog<bool>(
       context: context,
       builder: (dialogContext) {
-        final titleKey = switch (widget.action) {
+        final titleKey = switch (target.action) {
           HistoryCommitAction.rollback =>
             LocaleKeys.historyRollbackConfirmTitle,
           HistoryCommitAction.restore => LocaleKeys.historyRevertConfirmTitle,
         };
-        final messageKey = switch (widget.action) {
+        final messageKey = switch (target.action) {
           HistoryCommitAction.rollback =>
-            widget.resourceId == null
+            target.resourceId == null
                 ? LocaleKeys.historyRollbackCommitConfirmMessage
                 : LocaleKeys.historyRollbackConfirmMessage,
           HistoryCommitAction.restore => LocaleKeys.historyRevertConfirmMessage,
         };
-        final actionKey = switch (widget.action) {
+        final actionKey = switch (target.action) {
           HistoryCommitAction.rollback =>
             LocaleKeys.historyRollbackConfirmAction,
           HistoryCommitAction.restore => LocaleKeys.historyRevertConfirmAction,
@@ -602,19 +597,31 @@ class _HistoryCommitActionButtonState
 
     setState(() => _running = true);
     try {
-      final service = ref
-          .read(workingOverlayServiceProvider(widget.databasePath))
-          .forNovel(widget.novelId);
-      final result = switch (widget.action) {
-        HistoryCommitAction.rollback => await service.rollbackCommit(
-          commitId: widget.commitId,
-          resourceId: widget.resourceId,
-        ),
-        HistoryCommitAction.restore => await service.restoreResourceToCommit(
-          resourceId: widget.resourceId!,
-          commitId: widget.commitId,
-        ),
-      };
+      RestoreResourceResult result;
+      try {
+        final commands = await ref.read(
+          changeHistoryCommandsProvider(target.work).future,
+        );
+        result = switch (target.action) {
+          HistoryCommitAction.rollback => await commands.rollbackCommit(
+            target.work,
+            commitId: target.commitId,
+            resourceId: target.resourceId,
+          ),
+          HistoryCommitAction.restore => await commands.restoreResourceToCommit(
+            target.work,
+            resourceId: target.resourceId!,
+            commitId: target.commitId,
+          ),
+        };
+      } catch (error, stackTrace) {
+        _log.error(
+          'History action=${target.action.name} commit=${target.commitId} failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        result = RestoreResourceResult.failed;
+      }
       if (!mounted) {
         return;
       }

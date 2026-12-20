@@ -458,7 +458,7 @@ class StoryboardRegion extends HookConsumerWidget {
                               '${sceneMap[group.key]?.sceneNumber ?? '?'}.${i + 1}',
                           marks: [
                             ProductionAiMark(
-                              path: path,
+                              work: localWorkRef(novel.id),
                               clipId: group.value[i].id,
                             ),
                             ProductionTaskStatus(

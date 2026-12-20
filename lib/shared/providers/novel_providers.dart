@@ -12,14 +12,13 @@ import 'relation_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart'
     show FutureProvider, Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:drift/drift.dart' show TableInfo;
-import 'package:flutter/foundation.dart' show listEquals;
 
 import '../database/app_database.dart';
 import '../database/novel_content_database.dart';
 import '../models/ai_session_mode.dart';
 import '../models/work_ref.dart';
 import '../services/ai/session_persistence.dart';
+import '../services/change_history.dart';
 import '../services/novel_content.dart';
 import '../services/novel_write.dart';
 import '../services/novel_commands.dart';
@@ -28,6 +27,7 @@ import '../services/novel_export.dart';
 import '../services/image_library_service.dart';
 import '../services/working_overlay.dart';
 import '../services/working_change_summary.dart';
+import '../services/working_changes.dart';
 import 'production_media.dart' show mediaLibraryServiceProvider;
 import 'ai_providers.dart' show AiChatCancelSource, aiChatRuntimeProvider;
 import 'mcp_server_providers.dart' show mcpServerServiceProvider;
@@ -267,129 +267,164 @@ final workOverlayServiceProvider = Provider.autoDispose
     );
 
 @riverpod
-Stream<List<WorkingChange>> workingChanges(Ref ref, String databasePath) {
-  final service = ref.watch(workingOverlayServiceProvider(databasePath));
-  return service.watchWorkingChanges();
+Future<WorkingChangeQueries> workingChangeQueries(Ref ref, WorkRef work) async {
+  final lease = ref.keepAlive();
+  try {
+    return LocalWorkingChangeQueries(
+      await ref.watch(resolvedWorkOverlayProvider(work).future),
+    );
+  } finally {
+    lease.close();
+  }
+}
+
+@riverpod
+Future<WorkingChangeCommands> workingChangeCommands(
+  Ref ref,
+  WorkRef work,
+) async {
+  if (work.source != localSource) {
+    throw StateError('workspace.read_only');
+  }
+  final lease = ref.keepAlive();
+  try {
+    return LocalWorkingChangeCommands(
+      await ref.watch(resolvedWorkOverlayProvider(work).future),
+    );
+  } finally {
+    lease.close();
+  }
+}
+
+@riverpod
+Stream<List<WorkingChange>> workingChanges(Ref ref, WorkRef work) async* {
+  final queries = await ref.watch(workingChangeQueriesProvider(work).future);
+  yield* queries.watchChanges(work);
 }
 
 @riverpod
 Stream<List<WorkingChange>> sessionChanges(
   Ref ref,
-  String databasePath,
+  WorkRef work,
   String? sessionId,
-) {
-  final service = ref.watch(workingOverlayServiceProvider(databasePath));
-  return service.watchSessionChanges(sessionId);
+) async* {
+  if (sessionId == null || sessionId.isEmpty) {
+    yield const [];
+    return;
+  }
+  final queries = await ref.watch(workingChangeQueriesProvider(work).future);
+  yield* queries.watchSessionChanges((work: work, sessionId: sessionId));
 }
 
-/// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
 @riverpod
 Stream<List<WorkingFieldReview>> workingFieldReviews(
   Ref ref,
-  String databasePath,
+  WorkRef work,
   List<WorkingChange> changes,
-) {
-  final service = ref.watch(workingOverlayServiceProvider(databasePath));
-  final db = ref.watch(novelContentServiceProvider(databasePath)).database;
-  final tables = <TableInfo>{db.workingChanges};
-  for (final type in changes.map((row) => row.resourceType).toSet()) {
-    tables.addAll(switch (type) {
-      'novel' => <TableInfo>[],
-      'chapters' || 'volumes' => [db.chapters],
-      'characters' => [db.characterProfiles],
-      'foreshadowing' => [db.foreshadowings],
-      'locations' => [db.locations],
-      'outlines' => [db.outlines, db.outlineBeats, db.documents],
-      'screenplay_scenes' => [db.screenplayScenes, db.screenplaySceneElements],
-      'screenplay_episodes' => [db.screenplayEpisodes],
-      'production_clips' => [db.productionClips],
-      'lore' || 'worldbuilding' || 'materials' => [db.documents],
-      _ => [db.items],
-    });
+) async* {
+  // 作品元数据在应用库中，不会触发内容库的表更新通知。
+  if (changes.any((row) => row.resourceType == 'novel')) {
+    ref.watch(novelProvider(work));
   }
-  for (final novelId
-      in changes
-          .where((row) => row.resourceType == 'novel')
-          .map((row) => row.resourceId)
-          .nonNulls
-          .toSet()) {
-    ref.watch(novelProvider(localWorkRef(novelId)));
+  final queries = await ref.watch(workingChangeQueriesProvider(work).future);
+  yield* queries.watchFieldReviews(work, changes);
+}
+
+@riverpod
+Future<ChangeHistoryQueries> changeHistoryQueries(Ref ref, WorkRef work) async {
+  final lease = ref.keepAlive();
+  try {
+    return LocalChangeHistoryQueries(
+      await ref.watch(resolvedWorkOverlayProvider(work).future),
+    );
+  } finally {
+    lease.close();
   }
-  return db
-      .customSelect('SELECT 1', readsFrom: tables)
-      .watch()
-      .asyncMap((_) async {
-        final current = <WorkingChange>[];
-        for (final row in changes) {
-          final saved = await db.workingChangeDao.getById(row.id);
-          if (saved != null &&
-              (saved.status == workingChangeStatusActive ||
-                  saved.status == workingChangeStatusCommitted)) {
-            current.add(saved);
-          }
-        }
-        return service.resolveFieldReviews(current);
-      })
-      .distinct(listEquals);
+}
+
+@riverpod
+Future<ChangeHistoryCommands> changeHistoryCommands(
+  Ref ref,
+  WorkRef work,
+) async {
+  if (work.source != localSource) {
+    throw StateError('workspace.read_only');
+  }
+  final lease = ref.keepAlive();
+  try {
+    // 同一次解析绑定回滚目标和截断消息的内容库，避免会话沿用旧路径。
+    final path = await _resolveWorkPath(ref, work);
+    return LocalChangeHistoryCommands(
+      ref.watch(workOverlayServiceProvider((path: path, novelId: work.workId))),
+      ref.watch(
+        aiSessionPersistenceServiceProvider(
+          novelId: work.workId,
+          databasePath: path,
+        ),
+      ),
+      ref.watch(novelContentDatabaseProvider(path)),
+    );
+  } finally {
+    lease.close();
+  }
 }
 
 @riverpod
 Stream<List<ChangeCommit>> changeCommits(
   Ref ref, {
-  required String path,
+  required WorkRef work,
   int? limit,
-}) {
-  final service = ref.watch(workingOverlayServiceProvider(path));
-  return service.watchChangeCommits(limit: limit);
+}) async* {
+  final queries = await ref.watch(changeHistoryQueriesProvider(work).future);
+  yield* queries.watchCommits(work, limit: limit);
 }
 
 @riverpod
 Future<List<ChangeCommitItem>> changeCommitItems(
   Ref ref, {
-  required String path,
+  required WorkRef work,
   required String commitId,
-}) {
-  final service = ref.watch(workingOverlayServiceProvider(path));
-  return service.getChangeCommitItemsForCommit(commitId);
+}) async {
+  // 手动保存可能追加到当前提交，提交 ID 不变也要刷新明细。
+  ref.watch(changeCommitsProvider(work: work));
+  final queries = await ref.watch(changeHistoryQueriesProvider(work).future);
+  return queries.commitItems(work, commitId: commitId);
 }
 
 @riverpod
 Future<List<ChangeCommitItem>> changeCommitResourceItems(
   Ref ref, {
-  required String path,
+  required WorkRef work,
   required String commitId,
   required String resourceId,
-}) {
-  ref.watch(changeCommitsProvider(path: path, limit: null));
-  final service = ref.watch(workingOverlayServiceProvider(path));
-  return service.getChangeCommitItemsForCommitAndResourceId(
-    commitId,
-    resourceId,
-  );
+}) async {
+  ref.watch(changeCommitsProvider(work: work));
+  final queries = await ref.watch(changeHistoryQueriesProvider(work).future);
+  return queries.commitItems(work, commitId: commitId, resourceId: resourceId);
 }
 
 @riverpod
 Future<List<ChangeCommitItem>> resourceChangeHistory(
   Ref ref, {
-  required String path,
+  required WorkRef work,
   required String resourcePath,
   int? limit,
-}) {
-  ref.watch(changeCommitsProvider(path: path, limit: null));
-  final service = ref.watch(workingOverlayServiceProvider(path));
-  return service.getChangeCommitItemsForResource(resourcePath, limit: limit);
+}) async {
+  ref.watch(changeCommitsProvider(work: work));
+  final queries = await ref.watch(changeHistoryQueriesProvider(work).future);
+  return queries.pathHistory(work, resourcePath: resourcePath, limit: limit);
 }
 
 @riverpod
 Future<List<ChangeCommitItem>> resourceIdChangeHistory(
   Ref ref, {
-  required String path,
+  required WorkRef work,
   required String resourceId,
   int? limit,
-}) {
-  ref.watch(changeCommitsProvider(path: path, limit: null));
-  final service = ref.watch(workingOverlayServiceProvider(path));
-  return service.getChangeCommitItemsForResourceId(resourceId, limit: limit);
+}) async {
+  ref.watch(changeCommitsProvider(work: work));
+  final queries = await ref.watch(changeHistoryQueriesProvider(work).future);
+  return queries.resourceHistory(work, resourceId: resourceId, limit: limit);
 }
 
 @Riverpod(keepAlive: true)

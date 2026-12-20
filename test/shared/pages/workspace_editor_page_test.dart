@@ -1,4 +1,4 @@
-// 职责: 验证移动端统一作品入口按内容类型分派到剧本编辑器。
+// 职责: 验证移动端统一作品入口的剧本分派与画布聊天接力。
 // 关联文件:
 //   lib/mobile/pages/workspace_editor_page.dart
 //   lib/shared/models/content_kind.dart
@@ -9,16 +9,31 @@
 // test/desktop/widgets/sidebar/rail_groups_test.dart）。把 `NovelEditorPage`
 // 的页面集成行为由对应编辑器测试覆盖。
 
+import 'dart:io';
+
+import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
+import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/providers/production_media.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/library_service.dart';
+import 'package:reveric/shared/services/production/media_service.dart';
+import 'package:reveric/shared/services/ai/prompt_template.dart';
+import 'package:reveric/shared/services/screenplay_service.dart';
+import 'package:reveric/shared/widgets/ai/chat/attachment_input.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
@@ -34,6 +49,7 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
+    await PromptTemplateService.loadAll();
   });
 
   testWidgets('mobile routes screenplay works to the screenplay editor', (
@@ -69,7 +85,37 @@ void main() {
   testWidgets('mobile opens the target work chat with an unsent handoff', (
     tester,
   ) async {
-    final work = _work(kind: contentKindCanvas, path: 'new_work.sqlite');
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 380);
+    addTearDown(tester.view.reset);
+    const path = 'memory:handoff';
+    final app = AppDatabase.forTest(NativeDatabase.memory());
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    addTearDown(app.close);
+    addTearDown(db.close);
+    await app.novelDao.create(
+      id: 'target',
+      title: 'Target',
+      description: '',
+      contentKind: contentKindCanvas,
+      contentDatabasePath: path,
+    );
+    final work = (await app.novelDao.get('target'))!;
+    await ScreenplayService(db).createCanvasStructure();
+    final library = MediaLibraryService(
+      app,
+      MediaService(FfmpegRunner()),
+      Directory.systemTemp,
+    );
+    final client = http.Client();
+    final outbox = AnonymousOutboxService(
+      database: app,
+      httpClient: client,
+      getBaseUrl: () => null,
+      getEnabled: () => false,
+    );
+    addTearDown(client.close);
+    addTearDown(outbox.dispose);
     const handoff = PendingChatHandoff(
       label: '原对话',
       content: '<user-remind work-id="source"/>',
@@ -78,9 +124,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          novelProvider(
-            localWorkRef(work.id),
-          ).overrideWith((ref) => Stream.value(null)),
+          appDatabaseProvider.overrideWithValue(app),
+          anonymousOutboxServiceProvider.overrideWithValue(outbox),
+          appSettingsDatabaseProvider.overrideWithValue(app),
+          novelContentDatabaseProvider(path).overrideWithValue(db),
+          mediaLibraryServiceProvider.overrideWithValue(library),
         ],
         child: _wrap(
           MobileWorkspaceEditorPage(novel: work, initialChatHandoff: handoff),
@@ -89,14 +137,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final chat = tester.widget<MobileNovelChatPage>(
-      find.byType(MobileNovelChatPage),
+    final chat = tester.widget<MobileNovelChatPanel>(
+      find.byType(MobileNovelChatPanel),
     );
     expect(chat.novelId, work.id);
     expect(chat.databasePath, work.contentDatabasePath);
     expect(chat.existingSessionId, isNull);
     expect(chat.handoff, same(handoff));
     expect(chat.handoff!.autoSend, isFalse);
+    expect(chat.visible, isTrue);
+    final input = tester.widget<ChatAttachmentInput>(
+      find.byType(ChatAttachmentInput),
+    );
+    expect(input.controller.text, handoff.initialText);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

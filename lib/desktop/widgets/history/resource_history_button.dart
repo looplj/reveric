@@ -8,20 +8,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../../shared/components/dialog_feedback.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/theme/theme.dart';
 import 'change_history_panel.dart';
 
 class ResourceHistoryButton extends StatelessWidget {
   const ResourceHistoryButton({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.resourceId,
     required this.resourceLabel,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final String resourceId;
   final String resourceLabel;
 
@@ -37,8 +36,7 @@ class ResourceHistoryButton extends StatelessWidget {
       ),
       onPressed: () => showResourceHistoryDialog(
         context,
-        databasePath: databasePath,
-        novelId: novelId,
+        work: work,
         resourceId: resourceId,
         resourceLabel: resourceLabel,
       ),
@@ -48,8 +46,7 @@ class ResourceHistoryButton extends StatelessWidget {
 
 Future<void> showResourceHistoryDialog(
   BuildContext context, {
-  required String databasePath,
-  required String novelId,
+  required WorkRef work,
   required String resourceId,
   required String resourceLabel,
 }) {
@@ -64,8 +61,7 @@ Future<void> showResourceHistoryDialog(
           height: 720,
           child: DialogFeedback(
             builder: (context) => ChangeHistoryPanel(
-              novelId: novelId,
-              databasePath: databasePath,
+              work: work,
               resourceId: resourceId,
               resourceLabel: resourceLabel,
               onClose: () => Navigator.of(dialogContext).pop(),

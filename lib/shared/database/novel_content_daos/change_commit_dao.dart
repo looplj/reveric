@@ -33,35 +33,65 @@ class ChangeCommitDao extends DatabaseAccessor<NovelContentDatabase>
     )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
-  Future<List<ChangeCommit>> getAll({int? limit}) {
-    final query = select(changeCommits)
-      ..orderBy([
-        (table) =>
-            OrderingTerm(expression: table.createdAt, mode: OrderingMode.desc),
-      ]);
-    if (limit != null) {
-      query.limit(limit);
-    }
-    return query.get();
+  // 多个登记共用一个内容库时，作品元数据仍由具体作品独占。
+  Expression<bool> _visibleItem(String novelId) =>
+      changeCommitItems.resourceType.equals('novel').not() |
+      changeCommitItems.resourceId.equals(novelId);
+
+  Future<bool> canAmendForWork(String commitId, String novelId) async {
+    final items = changeCommitItems;
+    final foreign = selectOnly(items)
+      ..addColumns([items.id])
+      ..where(
+        items.commitId.equals(commitId) &
+            items.resourceType.equals('novel') &
+            (items.resourceId.isNull() |
+                items.resourceId.equals(novelId).not()),
+      )
+      ..limit(1);
+    return await foreign.getSingleOrNull() == null;
   }
 
-  Stream<List<ChangeCommit>> watchAll({int? limit}) {
+  SimpleSelectStatement<$ChangeCommitsTable, ChangeCommit> _commits(
+    String? novelId,
+    int? limit,
+  ) {
     final query = select(changeCommits)
-      ..orderBy([
-        (table) =>
-            OrderingTerm(expression: table.createdAt, mode: OrderingMode.desc),
-      ]);
+      ..orderBy([(table) => OrderingTerm.desc(table.createdAt)]);
+    if (novelId != null) {
+      final visible = selectOnly(changeCommitItems)
+        ..addColumns([changeCommitItems.commitId])
+        ..where(_visibleItem(novelId));
+      query.where((table) => table.id.isInQuery(visible));
+    }
     if (limit != null) {
       query.limit(limit);
     }
-    return query.watch();
+    return query;
+  }
+
+  Future<List<ChangeCommit>> getAll({String? novelId, int? limit}) =>
+      _commits(novelId, limit).get();
+
+  Stream<List<ChangeCommit>> watchAll({String? novelId, int? limit}) =>
+      _commits(novelId, limit).watch();
+
+  SimpleSelectStatement<$ChangeCommitItemsTable, ChangeCommitItem> _items(
+    String? novelId,
+  ) {
+    final query = select(changeCommitItems);
+    if (novelId != null) {
+      query.where((_) => _visibleItem(novelId));
+    }
+    return query;
   }
 
   Future<List<ChangeCommitItem>> getItemsByResource(
     String resourcePath, {
+    String? novelId,
     int? limit,
   }) {
-    final query = select(changeCommitItems)
+    final query = _items(novelId)
       ..where(
         (table) => matchesWorkingChangePath(
           resourcePath,
@@ -82,9 +112,10 @@ class ChangeCommitDao extends DatabaseAccessor<NovelContentDatabase>
 
   Future<List<ChangeCommitItem>> getItemsByResourceId(
     String resourceId, {
+    String? novelId,
     int? limit,
   }) {
-    final query = select(changeCommitItems)
+    final query = _items(novelId)
       ..where((table) => table.resourceId.equals(resourceId))
       ..orderBy([
         (table) =>
@@ -96,8 +127,11 @@ class ChangeCommitDao extends DatabaseAccessor<NovelContentDatabase>
     return query.get();
   }
 
-  Future<List<ChangeCommitItem>> getItemsByCommit(String commitId) {
-    return (select(changeCommitItems)
+  Future<List<ChangeCommitItem>> getItemsByCommit(
+    String commitId, {
+    String? novelId,
+  }) {
+    return (_items(novelId)
           ..where((table) => table.commitId.equals(commitId))
           ..orderBy([(table) => OrderingTerm(expression: table.createdAt)]))
         .get();
@@ -105,9 +139,10 @@ class ChangeCommitDao extends DatabaseAccessor<NovelContentDatabase>
 
   Future<List<ChangeCommitItem>> getItemsByCommitAndResourceId(
     String commitId,
-    String resourceId,
-  ) {
-    return (select(changeCommitItems)
+    String resourceId, {
+    String? novelId,
+  }) {
+    return (_items(novelId)
           ..where(
             (table) =>
                 table.commitId.equals(commitId) &

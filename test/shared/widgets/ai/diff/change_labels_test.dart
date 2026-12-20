@@ -71,7 +71,7 @@ void main() {
     final initial = await ScreenplayService(db).createInitialStructure();
     final episodes = await resolveChangeResourceTitle(
       [_change('screenplay_episodes', initial.episodeId, 'outline')],
-      service,
+      localWorkRef('work'),
       container,
     );
     expect(episodes.ordinals, {
@@ -85,7 +85,7 @@ void main() {
     final scenes = await db.screenplayDao.getSceneRows(initial.episodeId);
     final scene = await resolveChangeResourceTitle(
       [_change('screenplay_scenes', scenes.first.id, 'elements')],
-      service,
+      localWorkRef('work'),
       container,
     );
     expect(scene.ordinals[LocaleKeys.screenplayScene], 1);
@@ -96,7 +96,7 @@ void main() {
     expect(
       (await resolveChangeResourceTitle(
         [_change('locations', location, 'description')],
-        service,
+        localWorkRef('work'),
         container,
       )).title,
       '山间木屋',
@@ -104,7 +104,7 @@ void main() {
     expect(
       (await resolveChangeResourceTitle(
         [_change('creatures', creature, 'content')],
-        service,
+        localWorkRef('work'),
         container,
       )).title,
       '雪鸮',
@@ -120,7 +120,7 @@ void main() {
           _change('volumes', id, 'outline'),
           _change('volumes', id, null, preview: '旧标题\n\n旧大纲'),
         ],
-        service,
+        localWorkRef('work'),
         container,
       );
       expect(title.title, '风起');
@@ -129,7 +129,7 @@ void main() {
       final untitledId = await service.createVolume(title: '  ');
       final untitled = await resolveChangeResourceTitle(
         [_change('volumes', untitledId, 'title')],
-        service,
+        localWorkRef('work'),
         container,
       );
       expect(untitled.title, isEmpty);
@@ -153,13 +153,17 @@ void main() {
       );
       final title = await resolveChangeResourceTitle(
         [edited, created],
-        service,
+        localWorkRef('work'),
         container,
       );
       expect(title.title, '风起');
       expect(title.ordinals, isEmpty);
       expect(
-        (await resolveChangeResourceTitle([edited], service, container)).title,
+        (await resolveChangeResourceTitle(
+          [edited],
+          localWorkRef('work'),
+          container,
+        )).title,
         '$type/removed/outline',
       );
     });
@@ -175,12 +179,20 @@ void main() {
         preview: '林岚\n\n角色：supporting',
       );
       expect(
-        (await resolveChangeResourceTitle([created], service, container)).title,
+        (await resolveChangeResourceTitle(
+          [created],
+          localWorkRef('work'),
+          container,
+        )).title,
         '林岚',
       );
       final missing = _change('screenplay_episodes', 'removed', 'outline');
       expect(
-        (await resolveChangeResourceTitle([missing], service, container)).title,
+        (await resolveChangeResourceTitle(
+          [missing],
+          localWorkRef('work'),
+          container,
+        )).title,
         'episodes/removed/outline',
       );
       final legacy = missing.copyWith(resourceId: const Value(null));
@@ -215,11 +227,7 @@ void main() {
         _wrap(
           locale,
           service,
-          PendingChangesDetailDialog(
-            novelId: 'work',
-            databasePath: 'test',
-            items: [item],
-          ),
+          PendingChangesDetailDialog(work: localWorkRef('work'), items: [item]),
         ),
       );
       await tester.pumpAndSettle();
@@ -254,8 +262,7 @@ void main() {
           locale,
           service,
           RecentChangesLog(
-            novelId: 'work',
-            databasePath: 'test',
+            work: localWorkRef('work'),
             changes: [change],
             bounded: false,
           ),
@@ -308,7 +315,6 @@ Widget _wrap(Locale locale, NovelContentService service, Widget child) {
       resolvedWorkContentProvider(
         localWorkRef('work'),
       ).overrideWith((ref) async => service),
-      novelContentServiceProvider('test').overrideWithValue(service),
       workingFieldReviewsProvider.overrideWith(
         (ref, args) => Stream.value([
           for (final change in args.$2)

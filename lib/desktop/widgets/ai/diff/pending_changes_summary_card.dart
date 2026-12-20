@@ -16,6 +16,7 @@ import '../../../../shared/components/reveric_surfaces.dart';
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
+import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/theme/theme.dart';
 import '../../../../shared/widgets/ai/diff/recent_changes_log.dart';
 import 'pending_changes_detail_dialog.dart';
@@ -23,8 +24,7 @@ import 'pending_changes_detail_dialog.dart';
 class PendingChangesSummaryCard extends ConsumerStatefulWidget {
   const PendingChangesSummaryCard({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.changes,
     this.onClose,
     this.initialExpanded = false,
@@ -36,8 +36,7 @@ class PendingChangesSummaryCard extends ConsumerStatefulWidget {
     ),
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final List<WorkingChange> changes;
   final VoidCallback? onClose;
   final bool initialExpanded;
@@ -137,8 +136,7 @@ class _PendingChangesSummaryCardState
                         onPressed: () =>
                             PendingChangesDetailDialog.showFromChanges(
                               context,
-                              databasePath: widget.databasePath,
-                              novelId: widget.novelId,
+                              work: widget.work,
                               changes: widget.changes,
                             ),
                       ),
@@ -178,8 +176,7 @@ class _PendingChangesSummaryCardState
                 RevericSpacing.lg,
               ),
               child: RecentChangesLog(
-                novelId: widget.novelId,
-                databasePath: widget.databasePath,
+                work: widget.work,
                 changes: widget.changes,
                 enableNavigation: true,
               ),

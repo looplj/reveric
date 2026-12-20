@@ -159,7 +159,7 @@ class ExpandedChatArea extends ConsumerWidget {
         effectiveSessionId,
       ).select((async) => async.asData?.value.isNotEmpty ?? false),
     );
-    final hasChanges = databasePath != null && pendingAiChanges.isNotEmpty;
+    final hasChanges = pendingAiChanges.isNotEmpty;
     final hasSidePanelContent = hasTodos || hasChanges;
 
     return _ExpandedChatMotion(
@@ -225,7 +225,6 @@ class ExpandedChatArea extends ConsumerWidget {
                     child: RepaintBoundary(
                       child: ChatSidePanel(
                         novelId: novel.id,
-                        databasePath: databasePath,
                         changes: pendingAiChanges,
                         sessionId: effectiveSessionId,
                       ),

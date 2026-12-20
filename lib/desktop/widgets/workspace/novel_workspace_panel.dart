@@ -979,7 +979,6 @@ class NovelWorkspacePanel extends ConsumerWidget {
     final dbPath = databasePath;
     final showHistoryButton =
         resourceId != null &&
-        dbPath != null &&
         selection.section != NovelWorkspaceSection.overview &&
         selection.section != NovelWorkspaceSection.novel_description &&
         selection.section != NovelWorkspaceSection.outlines &&
@@ -1019,8 +1018,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
           ],
           if (showHistoryButton) ...[
             ResourceHistoryButton(
-              novelId: novel.id,
-              databasePath: dbPath,
+              work: localWorkRef(novel.id),
               resourceId: resourceId,
               resourceLabel: _resourceHistoryLabel(context),
             ),
@@ -1245,7 +1243,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
           const SizedBox(width: RevericSpacing.xs),
         ],
         _PendingChangesBadge(
-          databasePath: databasePath,
+          work: localWorkRef(novel.id),
           onViewPendingChanges: onViewPendingChanges,
         ),
         if (showHistoryButton)
@@ -1925,20 +1923,16 @@ int countReviewableWorkspaceChanges(Iterable<WorkingChange> changes) {
 
 class _PendingChangesBadge extends ConsumerWidget {
   const _PendingChangesBadge({
-    required this.databasePath,
+    required this.work,
     required this.onViewPendingChanges,
   });
 
-  final String? databasePath;
+  final WorkRef work;
   final VoidCallback onViewPendingChanges;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final dbPath = databasePath;
-    if (dbPath == null || dbPath.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final changes = ref.watch(workingChangesProvider(dbPath)).asData?.value;
+    final changes = ref.watch(workingChangesProvider(work)).asData?.value;
     final count = changes == null
         ? 0
         : countReviewableWorkspaceChanges(changes);

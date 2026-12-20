@@ -10,12 +10,14 @@ import '../models/character_patch.dart';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../database/app_database.dart' show Novel;
 import '../database/novel_content_database.dart';
 import '../database/novel_content_daos/working_change_dao.dart';
 import '../database/type_converters.dart';
 import '../models/optional.dart';
+import '../models/work_ref.dart';
 import '../models/outline.dart';
 import '../models/outline_edit.dart';
 import '../models/foreshadowing_edit.dart';
@@ -190,6 +192,7 @@ class WorkingOverlayService {
   /// 读取作品记录作审阅基线和内容类型；由装配层绑定作品库的只读实现。
   final Future<Novel?> Function(String novelId) _readNovel;
   final String? _novelId;
+  String? get novelId => _novelId;
 
   /// 按已绑定的作品与内容库核对历史写入目标，防止同 ID 的其他剧集被误写。
   void checkScreenplayOwner(NovelContentService owner) =>
@@ -242,40 +245,105 @@ class WorkingOverlayService {
     },
   );
 
-  Stream<List<WorkingChange>> watchWorkingChanges() {
-    return _contentDatabase.workingChangeDao.watchAll();
-  }
+  bool _belongsToWork(WorkingChange row) =>
+      _novelId == null ||
+      row.resourceType != 'novel' ||
+      row.resourceId == _novelId;
 
-  Stream<List<WorkingChange>> watchSessionChanges(String? sessionId) {
-    return _contentDatabase.workingChangeDao.watchSessionChanges(sessionId);
+  List<WorkingChange> _visibleChanges(List<WorkingChange> rows) =>
+      _novelId == null ? rows : rows.where(_belongsToWork).toList();
+
+  Stream<List<WorkingChange>> watchWorkingChanges() =>
+      _contentDatabase.workingChangeDao.watchAll().map(_visibleChanges);
+
+  Stream<List<WorkingChange>> watchSessionChanges(String? sessionId) =>
+      _contentDatabase.workingChangeDao
+          .watchSessionChanges(sessionId)
+          .map(_visibleChanges);
+
+  Future<String?> getShotTitle(String clipId) async =>
+      (await _storyboardService.getShot(clipId))?.title;
+
+  /// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
+  Stream<List<WorkingFieldReview>> watchFieldReviews(
+    List<WorkingChange> changes,
+  ) {
+    final db = _contentDatabase;
+    final tables = <TableInfo>{db.workingChanges};
+    for (final type in changes.map((row) => row.resourceType).toSet()) {
+      tables.addAll(switch (type) {
+        'novel' => <TableInfo>[],
+        'chapters' || 'volumes' => [db.chapters],
+        'characters' => [db.characterProfiles],
+        'foreshadowing' => [db.foreshadowings],
+        'locations' => [db.locations],
+        'outlines' => [db.outlines, db.outlineBeats, db.documents],
+        'screenplay_scenes' => [
+          db.screenplayScenes,
+          db.screenplaySceneElements,
+        ],
+        'screenplay_episodes' => [db.screenplayEpisodes],
+        'production_clips' => [db.productionClips],
+        'lore' || 'worldbuilding' || 'materials' => [db.documents],
+        _ => [db.items],
+      });
+    }
+    return db
+        .customSelect('SELECT 1', readsFrom: tables)
+        .watch()
+        .asyncMap((_) async {
+          final current = <WorkingChange>[];
+          for (final row in changes) {
+            final saved = await getWorkingChangeById(row.id);
+            if (saved != null &&
+                (saved.status == workingChangeStatusActive ||
+                    saved.status == workingChangeStatusCommitted)) {
+              current.add(saved);
+            }
+          }
+          return resolveFieldReviews(current);
+        })
+        .distinct(listEquals);
   }
 
   Future<List<WorkingChange>> getWorkingChanges() {
-    return _contentDatabase.workingChangeDao.getAll();
+    return _contentDatabase.workingChangeDao.getAll().then(_visibleChanges);
   }
 
   Future<List<WorkingChange>> getWorkingChangesForResource(
     String resourcePath,
   ) {
-    return _contentDatabase.workingChangeDao.getByResource(resourcePath);
+    return _contentDatabase.workingChangeDao
+        .getByResource(resourcePath)
+        .then(_visibleChanges);
   }
 
-  Future<WorkingChange?> getWorkingChangeById(String id) {
-    return _contentDatabase.workingChangeDao.getById(id);
+  Future<WorkingChange?> getWorkingChangeById(String id) async {
+    final row = await _contentDatabase.workingChangeDao.getById(id);
+    return row != null && _belongsToWork(row) ? row : null;
   }
 
   Stream<List<ChangeCommit>> watchChangeCommits({int? limit}) {
-    return _contentDatabase.changeCommitDao.watchAll(limit: limit);
+    return _contentDatabase.changeCommitDao.watchAll(
+      novelId: _novelId,
+      limit: limit,
+    );
   }
 
   Future<List<ChangeCommit>> getChangeCommits({int? limit}) {
-    return _contentDatabase.changeCommitDao.getAll(limit: limit);
+    return _contentDatabase.changeCommitDao.getAll(
+      novelId: _novelId,
+      limit: limit,
+    );
   }
 
   Future<List<ChangeCommitItem>> getChangeCommitItemsForCommit(
     String commitId,
   ) {
-    return _contentDatabase.changeCommitDao.getItemsByCommit(commitId);
+    return _contentDatabase.changeCommitDao.getItemsByCommit(
+      commitId,
+      novelId: _novelId,
+    );
   }
 
   Future<List<ChangeCommitItem>> getChangeCommitItemsForCommitAndResourceId(
@@ -285,6 +353,7 @@ class WorkingOverlayService {
     return _contentDatabase.changeCommitDao.getItemsByCommitAndResourceId(
       commitId,
       resourceId,
+      novelId: _novelId,
     );
   }
 
@@ -294,6 +363,7 @@ class WorkingOverlayService {
   }) {
     return _contentDatabase.changeCommitDao.getItemsByResource(
       resourcePath,
+      novelId: _novelId,
       limit: limit,
     );
   }
@@ -304,6 +374,7 @@ class WorkingOverlayService {
   }) {
     return _contentDatabase.changeCommitDao.getItemsByResourceId(
       resourceId,
+      novelId: _novelId,
       limit: limit,
     );
   }
@@ -1048,21 +1119,26 @@ class WorkingOverlayService {
   /// 实时读取并提交指定会话仍处于 active 状态的 AI 变更。
   Future<String?> commitActiveAiChangesForSession(
     String sessionId, {
+    Set<String>? sourceTurnIds,
     required String message,
   }) async {
     final normalizedSessionId = sessionId.trim();
     if (normalizedSessionId.isEmpty) {
       return null;
     }
-    final changeIds = (await getWorkingChanges())
-        .where(
-          (change) =>
-              change.status == workingChangeStatusActive &&
-              change.source == workingChangeSourceAi &&
-              change.sourceSessionId == normalizedSessionId,
-        )
-        .map((change) => change.id)
-        .toList();
+    final table = _contentDatabase.workingChanges;
+    final query = _contentDatabase.selectOnly(table)
+      ..addColumns([table.id])
+      ..where(
+        table.status.equals(workingChangeStatusActive) &
+            table.source.equals(workingChangeSourceAi) &
+            table.sourceSessionId.equals(normalizedSessionId),
+      )
+      ..orderBy([OrderingTerm.desc(table.updatedAt)]);
+    if (sourceTurnIds != null) {
+      query.where(table.sourceTurnId.isIn(sourceTurnIds));
+    }
+    final changeIds = await query.map((row) => row.read(table.id)!).get();
     return commitWorkingChanges(
       changeIds,
       source: workingChangeSourceAi,
@@ -1165,41 +1241,47 @@ class WorkingOverlayService {
     if (changeIds.isEmpty) {
       return null;
     }
-    final rows = <WorkingChange>[];
-    for (final id in changeIds) {
-      final row = await _contentDatabase.workingChangeDao.getById(id);
-      if (row != null &&
-          row.status == workingChangeStatusActive &&
-          row.source == source) {
-        rows.add(row);
+    // 接受与自动提交可能并发，必须在写事务内重新核对状态，避免一条记录提交两次。
+    return _writeWorkingChanges('commit ids=${changeIds.join(',')}', () async {
+      final rows = <WorkingChange>[];
+      for (final id in changeIds.toSet()) {
+        final row = await getWorkingChangeById(id);
+        if (row != null &&
+            row.status == workingChangeStatusActive &&
+            row.source == source) {
+          rows.add(row);
+        }
       }
-    }
-    if (rows.isEmpty) {
-      return null;
-    }
+      if (rows.isEmpty) {
+        return null;
+      }
 
-    final now = DateTime.now();
+      final now = DateTime.now();
 
-    String commitId;
-    int baseChangeCount;
-    if (allowAmend) {
-      final last = await _contentDatabase.changeCommitDao.getLatestCommit();
-      if (last != null &&
-          last.source == source &&
-          last.message == message &&
-          now.difference(last.createdAt).inHours < 1) {
-        commitId = last.id;
-        baseChangeCount = last.changeCount;
+      String commitId;
+      int baseChangeCount;
+      if (allowAmend) {
+        final last = await _contentDatabase.changeCommitDao.getLatestCommit();
+        if (last != null &&
+            last.source == source &&
+            last.message == message &&
+            now.difference(last.createdAt).inHours < 1 &&
+            (_novelId == null ||
+                await _contentDatabase.changeCommitDao.canAmendForWork(
+                  last.id,
+                  _novelId,
+                ))) {
+          commitId = last.id;
+          baseChangeCount = last.changeCount;
+        } else {
+          commitId = buildRandomId('commit');
+          baseChangeCount = 0;
+        }
       } else {
         commitId = buildRandomId('commit');
         baseChangeCount = 0;
       }
-    } else {
-      commitId = buildRandomId('commit');
-      baseChangeCount = 0;
-    }
 
-    await _contentDatabase.transaction(() async {
       if (baseChangeCount == 0) {
         await _contentDatabase
             .into(_contentDatabase.changeCommits)
@@ -1249,8 +1331,8 @@ class WorkingOverlayService {
           ),
         );
       }
+      return commitId;
     });
-    return commitId;
   }
 
   Future<List<String>> _getActiveAiChangeIdsInScopes(
@@ -2182,11 +2264,23 @@ class WorkingOverlayService {
   /// 一次确定整个截断范围的字段基线，避免按消息重放交错写入。
   Future<TurnRollbackResult> rollbackTurns({
     required Iterable<String> turnIds,
+    String? sessionId,
   }) => _writeWorkingChanges('rollback turns=${turnIds.join(',')}', () async {
     final changes = await _contentDatabase.workingChangeDao.getBySourceTurnIds(
       turnIds,
     );
-    return _rollbackChangesInTransaction(changes);
+    // 子代理的变更继承父会话；没有来源会话的历史记录沿用轮次归属。
+    return _rollbackChangesInTransaction(
+      changes
+          .where(
+            (row) =>
+                _belongsToWork(row) &&
+                (sessionId == null ||
+                    row.sourceSessionId == null ||
+                    row.sourceSessionId == sessionId),
+          )
+          .toList(),
+    );
   });
 
   Future<TurnRollbackResult> _rollbackChangesInTransaction(
@@ -2331,7 +2425,13 @@ class WorkingOverlayService {
               resourceId: first.resourceId,
               resourceField: first.field,
             );
-      reviews.add(WorkingFieldReview(changes: group, currentText: current));
+      reviews.add(
+        WorkingFieldReview(
+          work: _novelId == null ? null : localWorkRef(_novelId),
+          changes: group,
+          currentText: current,
+        ),
+      );
     }
     return reviews;
   });

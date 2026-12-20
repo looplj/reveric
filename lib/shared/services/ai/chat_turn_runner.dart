@@ -105,8 +105,6 @@ import 'spawn_agent_handler.dart';
 import 'tool_result_payloads.dart';
 import 'sessions/run_command_handler.dart';
 import 'tool_error_normalize.dart';
-import '../working_overlay.dart'
-    show workingChangeSourceAi, workingChangeStatusActive;
 import 'tools.dart';
 
 final _log = AppLogger.forModule('ChatTurnRunner');
@@ -2823,40 +2821,22 @@ class ChatTurnRunner {
     if (!force && !container.read(aiAgentAutoAcceptProvider)) {
       return;
     }
-    final dbPath = databasePath;
     final normalizedSessionId = sessionId?.trim();
-    if (dbPath == null ||
-        dbPath.isEmpty ||
+    // 未启用持久化的内存会话没有可提交的作品改动，不能据作品快照打开内容库。
+    if (databasePath?.isNotEmpty != true ||
         normalizedSessionId == null ||
         normalizedSessionId.isEmpty) {
       return;
     }
     try {
-      final overlay = container.read(
-        workOverlayServiceProvider((path: dbPath, novelId: novel.id)),
+      final work = localWorkRef(novel.id);
+      final commands = await container.read(
+        workingChangeCommandsProvider(work).future,
       );
-      if (sourceTurnIds != null) {
-        final ids = (await overlay.getWorkingChanges())
-            .where(
-              (change) =>
-                  change.sourceSessionId == normalizedSessionId &&
-                  sourceTurnIds.contains(change.sourceTurnId) &&
-                  change.source == workingChangeSourceAi &&
-                  change.status == workingChangeStatusActive,
-            )
-            .map((change) => change.id)
-            .toList();
-        await overlay.commitWorkingChanges(
-          ids,
-          source: workingChangeSourceAi,
-          message: 'history.commit_message.auto_commit_ai_changes',
-        );
-      } else {
-        await overlay.commitActiveAiChangesForSession(
-          normalizedSessionId,
-          message: 'history.commit_message.auto_commit_ai_changes',
-        );
-      }
+      await commands.commitSession((
+        work: work,
+        sessionId: normalizedSessionId,
+      ), sourceTurnIds: sourceTurnIds);
     } catch (error, stackTrace) {
       _log.error(
         'autoCommitTurn session=$sessionId error=$error',

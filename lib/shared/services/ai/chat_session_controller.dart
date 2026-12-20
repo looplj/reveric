@@ -1455,13 +1455,26 @@ class ChatSessionController {
         return null;
       }
 
-      final dbPath = scope.databasePath;
-      if (dbPath != null && dbPath.isNotEmpty) {
+      final truncated = container
+          .read(aiChatSessionProvider(targetSessionId))
+          .messages
+          .sublist(0, latestUserMessageIndex);
+      // 持久化失败时也不能复用已回滚的 Agent 上下文。先保留原消息，
+      // 等内容回滚和会话截断都成功后再替换运行时列表。
+      runtime.invalidateAgent();
+      if (targetSessionId != null &&
+          (scope.databasePath?.isNotEmpty == true ||
+              scope.novel.contentDatabasePath?.isNotEmpty == true)) {
         try {
-          final overlay = container.read(
-            workOverlayServiceProvider((path: dbPath, novelId: scope.novel.id)),
+          final work = localWorkRef(scope.novel.id);
+          final commands = await container.read(
+            changeHistoryCommandsProvider(work).future,
           );
-          final result = await overlay.rollbackTurns(turnIds: rollbackTurnIds);
+          final result = await commands.rollbackTurns(
+            (work: work, sessionId: targetSessionId),
+            turnIds: rollbackTurnIds,
+            retainedMessages: truncated,
+          );
           if (result.skippedPaths.isNotEmpty) {
             host.onComposerWarning?.call(
               tr(
@@ -1485,50 +1498,9 @@ class ChatSessionController {
         }
       }
 
-      final sessionNotifier = container.read(
-        aiChatSessionProvider(targetSessionId).notifier,
-      );
-      final messagesCopy = List<AiMessage>.from(
-        container.read(aiChatSessionProvider(targetSessionId)).messages,
-      );
-      final truncated = messagesCopy.sublist(0, latestUserMessageIndex);
-      sessionNotifier.replaceMessages(truncated);
-
-      // Invalidate before any persistence await. The runtime mutation guard
-      // prevents a new send from being started until this history is durable.
-      runtime.invalidateAgent();
-
-      // 持久化截断：把会话已落库消息同步成截断后的列表（syncSession 会删除多余行），
-      // 否则重新打开会话会从 DB 加载到回退前的消息。
-      final novelId = scope.novel.id;
-      if (dbPath != null && dbPath.isNotEmpty && targetSessionId != null) {
-        try {
-          final persistence = container.read(
-            aiSessionPersistenceServiceProvider(
-              novelId: novelId,
-              databasePath: dbPath,
-            ),
-          );
-          final novelDatabase = container.read(
-            novelContentDatabaseProvider(dbPath),
-          );
-          await persistence.saveMessages(
-            sessionId: targetSessionId,
-            messages: truncated,
-            novelDatabase: novelDatabase,
-          );
-        } catch (error, stackTrace) {
-          _log.error(
-            'rollbackTurnAndPrepareResend persist truncation error=$error '
-            'sessionId=$targetSessionId userMessageId=$userMessageId',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          sessionNotifier.replaceMessages(messagesCopy);
-          host.onComposerWarning?.call(tr(LocaleKeys.historyRollbackFailed));
-          return null;
-        }
-      }
+      container
+          .read(aiChatSessionProvider(targetSessionId).notifier)
+          .replaceMessages(truncated);
 
       if (userMessage.blocks.any((b) => b is AiAttachmentBlock)) {
         return host.encodeComposerBlocks?.call(userMessage.blocks) ??

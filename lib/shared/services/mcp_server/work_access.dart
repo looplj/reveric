@@ -8,7 +8,7 @@ import 'dart:async';
 
 import '../../database/app_database.dart';
 import '../../database/novel_content_database.dart';
-import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
 import '../../models/optional.dart';
 import '../ai/tools.dart';
 import '../image_library_service.dart';
@@ -17,6 +17,7 @@ import '../novel_content.dart';
 import '../production/canvas_service.dart';
 import '../production/library_service.dart';
 import '../storyboard/service.dart';
+import '../working_changes.dart';
 import '../working_overlay.dart';
 
 class McpWorkAccess implements CrossWorkAccess {
@@ -153,10 +154,10 @@ class McpWorkAccess implements CrossWorkAccess {
         work.workId,
       ),
       commitAiChanges: (sessionId) async {
-        await overlay.commitActiveAiChangesForSession(
-          sessionId,
-          message: LocaleKeys.historyCommitMessageAutoCommitAiChanges,
-        );
+        await LocalWorkingChangeCommands(overlay).commitSession((
+          work: localWorkRef(work.workId),
+          sessionId: sessionId,
+        ));
       },
       release: database.close,
     );

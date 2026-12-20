@@ -711,8 +711,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => MobileChapterHistoryPage(
-                novelId: novel.id,
-                databasePath: databasePath,
+                work: work,
                 resourceId: chapter.id,
                 resourceLabel: (chapter.title?.isNotEmpty ?? false)
                     ? chapter.title!

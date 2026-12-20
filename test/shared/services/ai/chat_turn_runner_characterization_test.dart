@@ -273,6 +273,15 @@ void main() {
     deletedAt: notDeletedSentinel,
   );
 
+  Future<void> registerWork(AppDatabase app, String id, String path) async {
+    await app.novelDao.create(
+      id: id,
+      title: 'Test work',
+      description: '',
+      contentDatabasePath: path,
+    );
+  }
+
   // 提供绑定作品快照；databasePath 留空，隔离与事件循环无关的持久化。
   // agent 直接注入 runtime，绕过 getOrCreateChatAgent 的真实构建。
   ChatTurnRunner buildRunner(
@@ -553,6 +562,7 @@ void main() {
       release.complete();
       expect((await turn).status, ChatTurnStatus.cancelled);
       await settled;
+      expect(container.read(appDatabaseProvider.exists), isFalse);
       final state = container.read(aiChatSessionProvider(seeded.sessionId));
       final parent = session.findToolCallByCallId('parent')!.$2;
       expect(parent.status, AiToolCallStatus.cancelled);
@@ -734,6 +744,7 @@ void main() {
     setUp(() async {
       fixture = SpawnAgentRuntimeFixture();
       await fixture.initialize();
+      await registerWork(fixture.appDb, 'novel', path);
       persistence = _CompletionPersistence(fixture.appDb, 'novel');
       container = buildTestContainer(
         overrides: [
@@ -1389,6 +1400,7 @@ void main() {
       const sessionId = 'purge_session';
       const databasePath = 'purge_db';
       final appDb = AppDatabase.forTest(NativeDatabase.memory());
+      await registerWork(appDb, 'test_work', databasePath);
       final novelDb = NovelContentDatabase.forTest(NativeDatabase.memory());
       final container = buildTestContainer(
         overrides: [
@@ -1858,6 +1870,7 @@ void main() {
         };
         const metadata = {'sub_agent_model': 'test-model'};
         final appDb = AppDatabase.forTest(NativeDatabase.memory());
+        await registerWork(appDb, 'novel_1', databasePath);
         final novelDb = NovelContentDatabase.forTest(NativeDatabase.memory());
         final container = buildTestContainer(
           overrides: [
@@ -2373,6 +2386,7 @@ void main() {
       () async {
         const databasePath = 'in-memory-incomplete-recovery';
         final appDb = AppDatabase.forTest(NativeDatabase.memory());
+        await registerWork(appDb, 'novel_1', databasePath);
         final novelDb = NovelContentDatabase.forTest(NativeDatabase.memory());
         final container = buildTestContainer(
           overrides: [
@@ -2553,6 +2567,7 @@ void main() {
       () async {
         const databasePath = 'in-memory-thinking-only-remind';
         final appDb = AppDatabase.forTest(NativeDatabase.memory());
+        await registerWork(appDb, 'novel_1', databasePath);
         final novelDb = NovelContentDatabase.forTest(NativeDatabase.memory());
         final container = buildTestContainer(
           overrides: [

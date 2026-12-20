@@ -14,6 +14,7 @@ import '../../../../shared/database/novel_content_database.dart'
     show WorkingChange;
 import '../../../../shared/models/novel_workspace.dart';
 import '../../../../shared/models/slash_entry.dart';
+import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/providers/settings_providers.dart';
 import '../../../../shared/services/ai/chat_session_controller.dart';
 import '../../../../shared/services/working_overlay.dart';
@@ -31,6 +32,7 @@ class ComposerNotice {
 
 class AiChatPanelState {
   AiChatPanelState({
+    required this.currentSession,
     required this.composerController,
     required this.composerFocusNode,
     required this.sendGuardUntil,
@@ -52,6 +54,7 @@ class AiChatPanelState {
     required this.pendingModelSelection,
   });
 
+  final ObjectRef<({WorkRef work, String? sessionId})> currentSession;
   final ChatComposerController composerController;
   final FocusNode composerFocusNode;
   final ObjectRef<DateTime?> sendGuardUntil;
@@ -84,12 +87,15 @@ class AiChatPanelState {
 }
 
 AiChatPanelState useAiChatPanelState({
-  WidgetRef? ref,
-  String? databasePath,
+  required WidgetRef ref,
+  required WorkRef work,
+  required String? activeSessionId,
   List<WorkingChange> pendingAiChanges = const [],
   bool isAgentTurnActive = false,
   FocusNode? composerFocusNode,
 }) {
+  final target = (work: work, sessionId: activeSessionId);
+  final currentSession = useRef(target)..value = target;
   final composerController = useChatComposerController();
   // hooks 规则要求无条件调用;外部节点优先,自建节点在外部提供时仅创建/释放不用。
   final ownComposerFocusNode = useFocusNode();
@@ -123,17 +129,20 @@ AiChatPanelState useAiChatPanelState({
   final pendingAiChangeIdSet = pendingAiChangeIds.toSet();
 
   useEffect(() {
-    if (ref == null || databasePath == null || databasePath.isEmpty) {
-      return null;
-    }
-    ref
-        .read(aiAutoAcceptFailedChangeIdsProvider(databasePath).notifier)
-        .retainOnly(pendingAiChangeIdSet);
-    return null;
-  }, [ref, databasePath, pendingAiChangeIds.join(',')]);
+    var active = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (active) {
+        ref
+            .read(aiAutoAcceptFailedChangeIdsProvider(work).notifier)
+            .retainOnly(pendingAiChangeIdSet);
+      }
+    });
+    return () => active = false;
+  }, [ref, work, pendingAiChangeIds.join(',')]);
 
   return useMemoized(
     () => AiChatPanelState(
+      currentSession: currentSession,
       composerController: composerController,
       composerFocusNode: effectiveComposerFocusNode,
       sendGuardUntil: sendGuardUntil,
@@ -155,6 +164,7 @@ AiChatPanelState useAiChatPanelState({
       pendingModelSelection: pendingModelSelection,
     ),
     [
+      currentSession,
       composerController,
       effectiveComposerFocusNode,
       sendGuardUntil,

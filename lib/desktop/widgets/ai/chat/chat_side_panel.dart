@@ -11,6 +11,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/database/novel_content_database.dart'
     show WorkingChange;
+import '../../../../shared/models/work_ref.dart';
 import '../../../../shared/providers/todo_providers.dart';
 import '../../../../shared/theme/theme.dart';
 import '../../../../shared/widgets/app_background.dart';
@@ -21,13 +22,11 @@ import '../diff/pending_changes_summary_card.dart';
 class ChatSidePanel extends HookConsumerWidget {
   const ChatSidePanel({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.changes,
     this.sessionId,
   });
 
-  final String? databasePath;
   final String novelId;
   final List<WorkingChange> changes;
   final String? sessionId;
@@ -40,7 +39,7 @@ class ChatSidePanel extends HookConsumerWidget {
         sessionId,
       ).select((async) => async.asData?.value.isNotEmpty ?? false),
     );
-    final hasChanges = databasePath != null && changes.isNotEmpty;
+    final hasChanges = changes.isNotEmpty;
 
     return Container(
       color: appChromeBackgroundColor(
@@ -72,8 +71,7 @@ class ChatSidePanel extends HookConsumerWidget {
               child: RepaintBoundary(
                 child: SingleChildScrollView(
                   child: PendingChangesSummaryCard(
-                    novelId: novelId,
-                    databasePath: databasePath!,
+                    work: localWorkRef(novelId),
                     changes: changes,
                     initialExpanded: true,
                     // 这里卡片直接贴分隔线，顶部补回一格外边距。

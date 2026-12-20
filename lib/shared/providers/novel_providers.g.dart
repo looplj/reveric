@@ -1077,6 +1077,162 @@ final class WorkingOverlayServiceFamily extends $Family
   String toString() => r'workingOverlayServiceProvider';
 }
 
+@ProviderFor(workingChangeQueries)
+final workingChangeQueriesProvider = WorkingChangeQueriesFamily._();
+
+final class WorkingChangeQueriesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<WorkingChangeQueries>,
+          WorkingChangeQueries,
+          FutureOr<WorkingChangeQueries>
+        >
+    with
+        $FutureModifier<WorkingChangeQueries>,
+        $FutureProvider<WorkingChangeQueries> {
+  WorkingChangeQueriesProvider._({
+    required WorkingChangeQueriesFamily super.from,
+    required WorkRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'workingChangeQueriesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workingChangeQueriesHash();
+
+  @override
+  String toString() {
+    return r'workingChangeQueriesProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<WorkingChangeQueries> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<WorkingChangeQueries> create(Ref ref) {
+    final argument = this.argument as WorkRef;
+    return workingChangeQueries(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkingChangeQueriesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workingChangeQueriesHash() =>
+    r'bdfcb662c5f5cfe91b4fb9a43cdf5869796ac912';
+
+final class WorkingChangeQueriesFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<WorkingChangeQueries>, WorkRef> {
+  WorkingChangeQueriesFamily._()
+    : super(
+        retry: null,
+        name: r'workingChangeQueriesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  WorkingChangeQueriesProvider call(WorkRef work) =>
+      WorkingChangeQueriesProvider._(argument: work, from: this);
+
+  @override
+  String toString() => r'workingChangeQueriesProvider';
+}
+
+@ProviderFor(workingChangeCommands)
+final workingChangeCommandsProvider = WorkingChangeCommandsFamily._();
+
+final class WorkingChangeCommandsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<WorkingChangeCommands>,
+          WorkingChangeCommands,
+          FutureOr<WorkingChangeCommands>
+        >
+    with
+        $FutureModifier<WorkingChangeCommands>,
+        $FutureProvider<WorkingChangeCommands> {
+  WorkingChangeCommandsProvider._({
+    required WorkingChangeCommandsFamily super.from,
+    required WorkRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'workingChangeCommandsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$workingChangeCommandsHash();
+
+  @override
+  String toString() {
+    return r'workingChangeCommandsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<WorkingChangeCommands> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<WorkingChangeCommands> create(Ref ref) {
+    final argument = this.argument as WorkRef;
+    return workingChangeCommands(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is WorkingChangeCommandsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$workingChangeCommandsHash() =>
+    r'f06136a2870f43a674988016c6d765c92775c79d';
+
+final class WorkingChangeCommandsFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<WorkingChangeCommands>, WorkRef> {
+  WorkingChangeCommandsFamily._()
+    : super(
+        retry: null,
+        name: r'workingChangeCommandsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  WorkingChangeCommandsProvider call(WorkRef work) =>
+      WorkingChangeCommandsProvider._(argument: work, from: this);
+
+  @override
+  String toString() => r'workingChangeCommandsProvider';
+}
+
 @ProviderFor(workingChanges)
 final workingChangesProvider = WorkingChangesFamily._();
 
@@ -1092,7 +1248,7 @@ final class WorkingChangesProvider
         $StreamProvider<List<WorkingChange>> {
   WorkingChangesProvider._({
     required WorkingChangesFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'workingChangesProvider',
@@ -1119,7 +1275,7 @@ final class WorkingChangesProvider
 
   @override
   Stream<List<WorkingChange>> create(Ref ref) {
-    final argument = this.argument as String;
+    final argument = this.argument as WorkRef;
     return workingChanges(ref, argument);
   }
 
@@ -1134,10 +1290,10 @@ final class WorkingChangesProvider
   }
 }
 
-String _$workingChangesHash() => r'16d4f6623289d795e770361069aa035cac215d0a';
+String _$workingChangesHash() => r'ff411a49992b7c5312c87e9c5ea5f9e994db9738';
 
 final class WorkingChangesFamily extends $Family
-    with $FunctionalFamilyOverride<Stream<List<WorkingChange>>, String> {
+    with $FunctionalFamilyOverride<Stream<List<WorkingChange>>, WorkRef> {
   WorkingChangesFamily._()
     : super(
         retry: null,
@@ -1147,8 +1303,8 @@ final class WorkingChangesFamily extends $Family
         isAutoDispose: true,
       );
 
-  WorkingChangesProvider call(String databasePath) =>
-      WorkingChangesProvider._(argument: databasePath, from: this);
+  WorkingChangesProvider call(WorkRef work) =>
+      WorkingChangesProvider._(argument: work, from: this);
 
   @override
   String toString() => r'workingChangesProvider';
@@ -1169,7 +1325,7 @@ final class SessionChangesProvider
         $StreamProvider<List<WorkingChange>> {
   SessionChangesProvider._({
     required SessionChangesFamily super.from,
-    required (String, String?) super.argument,
+    required (WorkRef, String?) super.argument,
   }) : super(
          retry: null,
          name: r'sessionChangesProvider',
@@ -1196,7 +1352,7 @@ final class SessionChangesProvider
 
   @override
   Stream<List<WorkingChange>> create(Ref ref) {
-    final argument = this.argument as (String, String?);
+    final argument = this.argument as (WorkRef, String?);
     return sessionChanges(ref, argument.$1, argument.$2);
   }
 
@@ -1211,13 +1367,13 @@ final class SessionChangesProvider
   }
 }
 
-String _$sessionChangesHash() => r'9a220b23a867efcc3de02a95d8f3464071efef89';
+String _$sessionChangesHash() => r'672826c6628f8937781e05a3d3e757139b40b7a7';
 
 final class SessionChangesFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<WorkingChange>>,
-          (String, String?)
+          (WorkRef, String?)
         > {
   SessionChangesFamily._()
     : super(
@@ -1228,19 +1384,15 @@ final class SessionChangesFamily extends $Family
         isAutoDispose: true,
       );
 
-  SessionChangesProvider call(String databasePath, String? sessionId) =>
-      SessionChangesProvider._(argument: (databasePath, sessionId), from: this);
+  SessionChangesProvider call(WorkRef work, String? sessionId) =>
+      SessionChangesProvider._(argument: (work, sessionId), from: this);
 
   @override
   String toString() => r'sessionChangesProvider';
 }
 
-/// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
-
 @ProviderFor(workingFieldReviews)
 final workingFieldReviewsProvider = WorkingFieldReviewsFamily._();
-
-/// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
 
 final class WorkingFieldReviewsProvider
     extends
@@ -1252,10 +1404,9 @@ final class WorkingFieldReviewsProvider
     with
         $FutureModifier<List<WorkingFieldReview>>,
         $StreamProvider<List<WorkingFieldReview>> {
-  /// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
   WorkingFieldReviewsProvider._({
     required WorkingFieldReviewsFamily super.from,
-    required (String, List<WorkingChange>) super.argument,
+    required (WorkRef, List<WorkingChange>) super.argument,
   }) : super(
          retry: null,
          name: r'workingFieldReviewsProvider',
@@ -1282,7 +1433,7 @@ final class WorkingFieldReviewsProvider
 
   @override
   Stream<List<WorkingFieldReview>> create(Ref ref) {
-    final argument = this.argument as (String, List<WorkingChange>);
+    final argument = this.argument as (WorkRef, List<WorkingChange>);
     return workingFieldReviews(ref, argument.$1, argument.$2);
   }
 
@@ -1298,15 +1449,13 @@ final class WorkingFieldReviewsProvider
 }
 
 String _$workingFieldReviewsHash() =>
-    r'aa6b3fea64fb03965a5c1abd66edadae1bf8b9af';
-
-/// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
+    r'0977ee016fb8d9829e4ee435c8b1051dffe05a5c';
 
 final class WorkingFieldReviewsFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<WorkingFieldReview>>,
-          (String, List<WorkingChange>)
+          (WorkRef, List<WorkingChange>)
         > {
   WorkingFieldReviewsFamily._()
     : super(
@@ -1317,18 +1466,167 @@ final class WorkingFieldReviewsFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// 只订阅审阅涉及的资源表；直接手动编辑也会使右侧快照刷新。
-
-  WorkingFieldReviewsProvider call(
-    String databasePath,
-    List<WorkingChange> changes,
-  ) => WorkingFieldReviewsProvider._(
-    argument: (databasePath, changes),
-    from: this,
-  );
+  WorkingFieldReviewsProvider call(WorkRef work, List<WorkingChange> changes) =>
+      WorkingFieldReviewsProvider._(argument: (work, changes), from: this);
 
   @override
   String toString() => r'workingFieldReviewsProvider';
+}
+
+@ProviderFor(changeHistoryQueries)
+final changeHistoryQueriesProvider = ChangeHistoryQueriesFamily._();
+
+final class ChangeHistoryQueriesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<ChangeHistoryQueries>,
+          ChangeHistoryQueries,
+          FutureOr<ChangeHistoryQueries>
+        >
+    with
+        $FutureModifier<ChangeHistoryQueries>,
+        $FutureProvider<ChangeHistoryQueries> {
+  ChangeHistoryQueriesProvider._({
+    required ChangeHistoryQueriesFamily super.from,
+    required WorkRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'changeHistoryQueriesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$changeHistoryQueriesHash();
+
+  @override
+  String toString() {
+    return r'changeHistoryQueriesProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<ChangeHistoryQueries> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<ChangeHistoryQueries> create(Ref ref) {
+    final argument = this.argument as WorkRef;
+    return changeHistoryQueries(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ChangeHistoryQueriesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$changeHistoryQueriesHash() =>
+    r'05d23759f0fb677861e9a8b9274b8b00675ceee6';
+
+final class ChangeHistoryQueriesFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<ChangeHistoryQueries>, WorkRef> {
+  ChangeHistoryQueriesFamily._()
+    : super(
+        retry: null,
+        name: r'changeHistoryQueriesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  ChangeHistoryQueriesProvider call(WorkRef work) =>
+      ChangeHistoryQueriesProvider._(argument: work, from: this);
+
+  @override
+  String toString() => r'changeHistoryQueriesProvider';
+}
+
+@ProviderFor(changeHistoryCommands)
+final changeHistoryCommandsProvider = ChangeHistoryCommandsFamily._();
+
+final class ChangeHistoryCommandsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<ChangeHistoryCommands>,
+          ChangeHistoryCommands,
+          FutureOr<ChangeHistoryCommands>
+        >
+    with
+        $FutureModifier<ChangeHistoryCommands>,
+        $FutureProvider<ChangeHistoryCommands> {
+  ChangeHistoryCommandsProvider._({
+    required ChangeHistoryCommandsFamily super.from,
+    required WorkRef super.argument,
+  }) : super(
+         retry: null,
+         name: r'changeHistoryCommandsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$changeHistoryCommandsHash();
+
+  @override
+  String toString() {
+    return r'changeHistoryCommandsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<ChangeHistoryCommands> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<ChangeHistoryCommands> create(Ref ref) {
+    final argument = this.argument as WorkRef;
+    return changeHistoryCommands(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ChangeHistoryCommandsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$changeHistoryCommandsHash() =>
+    r'307385758f6883811f3517fdc83b1396eba4e4b8';
+
+final class ChangeHistoryCommandsFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<ChangeHistoryCommands>, WorkRef> {
+  ChangeHistoryCommandsFamily._()
+    : super(
+        retry: null,
+        name: r'changeHistoryCommandsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  ChangeHistoryCommandsProvider call(WorkRef work) =>
+      ChangeHistoryCommandsProvider._(argument: work, from: this);
+
+  @override
+  String toString() => r'changeHistoryCommandsProvider';
 }
 
 @ProviderFor(changeCommits)
@@ -1346,7 +1644,7 @@ final class ChangeCommitsProvider
         $StreamProvider<List<ChangeCommit>> {
   ChangeCommitsProvider._({
     required ChangeCommitsFamily super.from,
-    required ({String path, int? limit}) super.argument,
+    required ({WorkRef work, int? limit}) super.argument,
   }) : super(
          retry: null,
          name: r'changeCommitsProvider',
@@ -1373,8 +1671,8 @@ final class ChangeCommitsProvider
 
   @override
   Stream<List<ChangeCommit>> create(Ref ref) {
-    final argument = this.argument as ({String path, int? limit});
-    return changeCommits(ref, path: argument.path, limit: argument.limit);
+    final argument = this.argument as ({WorkRef work, int? limit});
+    return changeCommits(ref, work: argument.work, limit: argument.limit);
   }
 
   @override
@@ -1388,13 +1686,13 @@ final class ChangeCommitsProvider
   }
 }
 
-String _$changeCommitsHash() => r'eefd28ffe1eec5620a6daeee0a8aa6f0c28e8aeb';
+String _$changeCommitsHash() => r'b70c8d221554f35ea70fddb1608bfde2770d032a';
 
 final class ChangeCommitsFamily extends $Family
     with
         $FunctionalFamilyOverride<
           Stream<List<ChangeCommit>>,
-          ({String path, int? limit})
+          ({WorkRef work, int? limit})
         > {
   ChangeCommitsFamily._()
     : super(
@@ -1405,8 +1703,8 @@ final class ChangeCommitsFamily extends $Family
         isAutoDispose: true,
       );
 
-  ChangeCommitsProvider call({required String path, int? limit}) =>
-      ChangeCommitsProvider._(argument: (path: path, limit: limit), from: this);
+  ChangeCommitsProvider call({required WorkRef work, int? limit}) =>
+      ChangeCommitsProvider._(argument: (work: work, limit: limit), from: this);
 
   @override
   String toString() => r'changeCommitsProvider';
@@ -1427,7 +1725,7 @@ final class ChangeCommitItemsProvider
         $FutureProvider<List<ChangeCommitItem>> {
   ChangeCommitItemsProvider._({
     required ChangeCommitItemsFamily super.from,
-    required ({String path, String commitId}) super.argument,
+    required ({WorkRef work, String commitId}) super.argument,
   }) : super(
          retry: null,
          name: r'changeCommitItemsProvider',
@@ -1454,10 +1752,10 @@ final class ChangeCommitItemsProvider
 
   @override
   FutureOr<List<ChangeCommitItem>> create(Ref ref) {
-    final argument = this.argument as ({String path, String commitId});
+    final argument = this.argument as ({WorkRef work, String commitId});
     return changeCommitItems(
       ref,
-      path: argument.path,
+      work: argument.work,
       commitId: argument.commitId,
     );
   }
@@ -1473,13 +1771,13 @@ final class ChangeCommitItemsProvider
   }
 }
 
-String _$changeCommitItemsHash() => r'3e5ab450ca1e9eba30158eef7e9fbc9201b7c7ee';
+String _$changeCommitItemsHash() => r'86f65aff760f674c7423d84a42c0f07a59e27a94';
 
 final class ChangeCommitItemsFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<List<ChangeCommitItem>>,
-          ({String path, String commitId})
+          ({WorkRef work, String commitId})
         > {
   ChangeCommitItemsFamily._()
     : super(
@@ -1491,10 +1789,10 @@ final class ChangeCommitItemsFamily extends $Family
       );
 
   ChangeCommitItemsProvider call({
-    required String path,
+    required WorkRef work,
     required String commitId,
   }) => ChangeCommitItemsProvider._(
-    argument: (path: path, commitId: commitId),
+    argument: (work: work, commitId: commitId),
     from: this,
   );
 
@@ -1517,7 +1815,8 @@ final class ChangeCommitResourceItemsProvider
         $FutureProvider<List<ChangeCommitItem>> {
   ChangeCommitResourceItemsProvider._({
     required ChangeCommitResourceItemsFamily super.from,
-    required ({String path, String commitId, String resourceId}) super.argument,
+    required ({WorkRef work, String commitId, String resourceId})
+    super.argument,
   }) : super(
          retry: null,
          name: r'changeCommitResourceItemsProvider',
@@ -1545,10 +1844,10 @@ final class ChangeCommitResourceItemsProvider
   @override
   FutureOr<List<ChangeCommitItem>> create(Ref ref) {
     final argument =
-        this.argument as ({String path, String commitId, String resourceId});
+        this.argument as ({WorkRef work, String commitId, String resourceId});
     return changeCommitResourceItems(
       ref,
-      path: argument.path,
+      work: argument.work,
       commitId: argument.commitId,
       resourceId: argument.resourceId,
     );
@@ -1567,13 +1866,13 @@ final class ChangeCommitResourceItemsProvider
 }
 
 String _$changeCommitResourceItemsHash() =>
-    r'6a738764e78c244f3ff1ef607ad0a9e179cd3e57';
+    r'170c42411a995a2188acf5ad07161da5fc06015e';
 
 final class ChangeCommitResourceItemsFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<List<ChangeCommitItem>>,
-          ({String path, String commitId, String resourceId})
+          ({WorkRef work, String commitId, String resourceId})
         > {
   ChangeCommitResourceItemsFamily._()
     : super(
@@ -1585,11 +1884,11 @@ final class ChangeCommitResourceItemsFamily extends $Family
       );
 
   ChangeCommitResourceItemsProvider call({
-    required String path,
+    required WorkRef work,
     required String commitId,
     required String resourceId,
   }) => ChangeCommitResourceItemsProvider._(
-    argument: (path: path, commitId: commitId, resourceId: resourceId),
+    argument: (work: work, commitId: commitId, resourceId: resourceId),
     from: this,
   );
 
@@ -1612,7 +1911,7 @@ final class ResourceChangeHistoryProvider
         $FutureProvider<List<ChangeCommitItem>> {
   ResourceChangeHistoryProvider._({
     required ResourceChangeHistoryFamily super.from,
-    required ({String path, String resourcePath, int? limit}) super.argument,
+    required ({WorkRef work, String resourcePath, int? limit}) super.argument,
   }) : super(
          retry: null,
          name: r'resourceChangeHistoryProvider',
@@ -1640,10 +1939,10 @@ final class ResourceChangeHistoryProvider
   @override
   FutureOr<List<ChangeCommitItem>> create(Ref ref) {
     final argument =
-        this.argument as ({String path, String resourcePath, int? limit});
+        this.argument as ({WorkRef work, String resourcePath, int? limit});
     return resourceChangeHistory(
       ref,
-      path: argument.path,
+      work: argument.work,
       resourcePath: argument.resourcePath,
       limit: argument.limit,
     );
@@ -1661,13 +1960,13 @@ final class ResourceChangeHistoryProvider
 }
 
 String _$resourceChangeHistoryHash() =>
-    r'899322893be596960d75c024a2d4e60a55ca2035';
+    r'5f10e6a2eb9adb9f3aec1aea839eceb9731f63de';
 
 final class ResourceChangeHistoryFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<List<ChangeCommitItem>>,
-          ({String path, String resourcePath, int? limit})
+          ({WorkRef work, String resourcePath, int? limit})
         > {
   ResourceChangeHistoryFamily._()
     : super(
@@ -1679,11 +1978,11 @@ final class ResourceChangeHistoryFamily extends $Family
       );
 
   ResourceChangeHistoryProvider call({
-    required String path,
+    required WorkRef work,
     required String resourcePath,
     int? limit,
   }) => ResourceChangeHistoryProvider._(
-    argument: (path: path, resourcePath: resourcePath, limit: limit),
+    argument: (work: work, resourcePath: resourcePath, limit: limit),
     from: this,
   );
 
@@ -1706,7 +2005,7 @@ final class ResourceIdChangeHistoryProvider
         $FutureProvider<List<ChangeCommitItem>> {
   ResourceIdChangeHistoryProvider._({
     required ResourceIdChangeHistoryFamily super.from,
-    required ({String path, String resourceId, int? limit}) super.argument,
+    required ({WorkRef work, String resourceId, int? limit}) super.argument,
   }) : super(
          retry: null,
          name: r'resourceIdChangeHistoryProvider',
@@ -1734,10 +2033,10 @@ final class ResourceIdChangeHistoryProvider
   @override
   FutureOr<List<ChangeCommitItem>> create(Ref ref) {
     final argument =
-        this.argument as ({String path, String resourceId, int? limit});
+        this.argument as ({WorkRef work, String resourceId, int? limit});
     return resourceIdChangeHistory(
       ref,
-      path: argument.path,
+      work: argument.work,
       resourceId: argument.resourceId,
       limit: argument.limit,
     );
@@ -1756,13 +2055,13 @@ final class ResourceIdChangeHistoryProvider
 }
 
 String _$resourceIdChangeHistoryHash() =>
-    r'3817726f389e4a894c67c5d04900e7ba24769fcb';
+    r'cda1d96c22cb913390bb54f683911a706151be5d';
 
 final class ResourceIdChangeHistoryFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<List<ChangeCommitItem>>,
-          ({String path, String resourceId, int? limit})
+          ({WorkRef work, String resourceId, int? limit})
         > {
   ResourceIdChangeHistoryFamily._()
     : super(
@@ -1774,11 +2073,11 @@ final class ResourceIdChangeHistoryFamily extends $Family
       );
 
   ResourceIdChangeHistoryProvider call({
-    required String path,
+    required WorkRef work,
     required String resourceId,
     int? limit,
   }) => ResourceIdChangeHistoryProvider._(
-    argument: (path: path, resourceId: resourceId, limit: limit),
+    argument: (work: work, resourceId: resourceId, limit: limit),
     from: this,
   );
 

@@ -14,25 +14,25 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../shared/components/reveric_placeholder.dart';
 import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/providers/novel_providers.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/history/change_history_components.dart';
 
 class ChangeHistoryPanel extends ConsumerStatefulWidget {
   const ChangeHistoryPanel({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     this.resourceId,
     this.resourceLabel,
     this.onClose,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final String? resourceId;
   final String? resourceLabel;
   final VoidCallback? onClose;
@@ -51,13 +51,13 @@ class _ChangeHistoryPanelState extends ConsumerState<ChangeHistoryPanel> {
     final typo = RevericTheme.typographyOf(context);
     final scopedResourceId = widget.resourceId;
     final commitsAsync = ref.watch(
-      changeCommitsProvider(path: widget.databasePath, limit: 200),
+      changeCommitsProvider(work: widget.work, limit: 200),
     );
     final resourceHistoryAsync = scopedResourceId == null
         ? const AsyncValue<List<ChangeCommitItem>>.data(<ChangeCommitItem>[])
         : ref.watch(
             resourceIdChangeHistoryProvider(
-              path: widget.databasePath,
+              work: widget.work,
               resourceId: scopedResourceId,
               limit: 200,
             ),
@@ -78,7 +78,15 @@ class _ChangeHistoryPanelState extends ConsumerState<ChangeHistoryPanel> {
             Expanded(
               child: commitsAsync.when(
                 data: (commits) {
-                  final resourceHistory = resourceHistoryAsync.asData?.value;
+                  final resourceHistory = resourceHistoryAsync.value;
+                  if (resourceHistory == null &&
+                      resourceHistoryAsync.hasError) {
+                    return Center(
+                      child: RevericPlaceholder.error(
+                        title: context.t(LocaleKeys.historyLoadingFailed),
+                      ),
+                    );
+                  }
                   if (scopedResourceId != null && resourceHistory == null) {
                     return const Center(child: CircularProgressIndicator());
                   }
@@ -118,8 +126,8 @@ class _ChangeHistoryPanelState extends ConsumerState<ChangeHistoryPanel> {
                       VerticalDivider(width: 1, color: colors.borderSubtle),
                       Expanded(
                         child: CommitDetail(
-                          novelId: widget.novelId,
-                          databasePath: widget.databasePath,
+                          key: ValueKey((widget.work, widget.resourceId)),
+                          work: widget.work,
                           commit: selected,
                           resourceId: widget.resourceId,
                           onClose: widget.onClose,

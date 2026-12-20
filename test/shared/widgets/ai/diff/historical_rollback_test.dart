@@ -13,6 +13,7 @@
 //   assets/translations/en/history.json
 //   assets/translations/zh-CN/history.json
 import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/models/outline_edit.dart';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -114,6 +115,67 @@ void main() {
   }
 
   testWidgets(
+    'workspace review accepts pending edits across sessions and excludes committed edits',
+    (tester) async {
+      await tester.runAsync(() async {
+        for (final session in ['one', 'two', 'done']) {
+          final id = await content.createChapter(
+            siblingOrder: 1,
+            title: session,
+          );
+          final change = await overlay.stageTextChange(
+            resourcePath: 'chapters/$id/content',
+            resourceType: 'chapters',
+            resourceId: id,
+            field: 'content',
+            oldText: '',
+            newText: 'AI $session',
+            source: workingChangeSourceAi,
+            sourceSessionId: session,
+          );
+          if (session == 'done') {
+            await overlay.commitWorkingChanges(
+              [change.id],
+              source: workingChangeSourceAi,
+              message: 'auto accept',
+            );
+          }
+        }
+      });
+      await mount(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => PendingChangesDetailDialog.showFromChanges(
+              context,
+              work: localWorkRef('work'),
+            ),
+            child: const Text('Review'),
+          ),
+        ),
+        mobile: false,
+      );
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+      final detail = tester.widget<PendingChangesDetailDialog>(
+        find.byType(PendingChangesDetailDialog),
+      );
+      expect(
+        detail.items.map((item) => item.changes.single.sourceSessionId),
+        unorderedEquals(['one', 'two']),
+      );
+      await tester.tap(find.byType(FilledButton).last);
+      await tester.pumpAndSettle();
+      expect((await overlay.getChangeCommits()).map((row) => row.changeCount),
+          unorderedEquals([1, 2]));
+      expect(find.byType(PendingChangesDetailDialog), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
+
+  testWidgets(
     'session refresh preserves selection until that field snapshot changes',
     (tester) async {
       final rows = (await tester.runAsync(() async {
@@ -151,8 +213,7 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => PendingChangesDetailDialog.showFromChanges(
               context,
-              novelId: 'work',
-              databasePath: _path,
+              work: localWorkRef('work'),
               changes: rows,
             ),
             child: const Text('Review'),
@@ -287,8 +348,7 @@ void main() {
             tester,
             SingleChildScrollView(
               child: RecentChangesLog(
-                novelId: 'work',
-                databasePath: _path,
+                work: localWorkRef('work'),
                 changes: changes,
                 bounded: !mobile,
                 enableNavigation: false,
@@ -378,8 +438,7 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => PendingChangesDetailDialog.showFromChanges(
                 context,
-                novelId: 'work',
-                databasePath: _path,
+                work: localWorkRef('work'),
                 changes: changes,
               ),
               child: const Text('Review'),
@@ -469,8 +528,7 @@ void main() {
         await mount(
           tester,
           RecentChangesLog(
-            novelId: 'work',
-            databasePath: _path,
+            work: localWorkRef('work'),
             changes: fixture.rows,
             bounded: !mobile,
           ),
@@ -527,8 +585,7 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => PendingChangesDetailDialog.showFromChanges(
               context,
-              novelId: 'work',
-              databasePath: _path,
+              work: localWorkRef('work'),
               changes: fixture.rows,
             ),
             child: const Text('Review'),
@@ -623,8 +680,7 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () => PendingChangesDetailDialog.showFromChanges(
               context,
-              novelId: 'work',
-              databasePath: _path,
+              work: localWorkRef('work'),
               changes: changes,
             ),
             child: const Text('Review'),

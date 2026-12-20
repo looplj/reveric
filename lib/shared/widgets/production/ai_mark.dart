@@ -11,6 +11,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../services/working_overlay.dart';
 import '../../theme/theme.dart';
@@ -18,13 +19,13 @@ import '../../theme/theme.dart';
 /// AI 改动写入即生效，这里只说「AI 动过这一段」，不提供接受步骤。
 /// 新增用 accentWarm、改写用 accent，与「最近改动」条目图标同色。
 class ProductionAiMark extends ConsumerWidget {
-  const ProductionAiMark({super.key, required this.path, required this.clipId});
-  final String path;
+  const ProductionAiMark({super.key, required this.work, required this.clipId});
+  final WorkRef work;
   final String clipId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final changes =
-        (ref.watch(workingChangesProvider(path)).value ?? <WorkingChange>[])
+        (ref.watch(workingChangesProvider(work)).value ?? <WorkingChange>[])
             .where(
               (c) =>
                   c.resourceType == 'production_clips' &&

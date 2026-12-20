@@ -4,6 +4,7 @@
 //   lib/desktop/widgets/history/change_history_panel.dart
 //   lib/shared/services/working_overlay.dart
 import 'package:flutter/foundation.dart' show listEquals;
+import '../models/work_ref.dart';
 import '../utils/text_unit_count.dart';
 import '../utils/resource_path.dart';
 import '../database/novel_content_database.dart';
@@ -83,11 +84,13 @@ String? extractCreatedChapterTitle(String? previewText) {
 /// 不可变的字段审阅快照；changes 按落库顺序保留，不能作为合并记录写库。
 class WorkingFieldReview {
   WorkingFieldReview({
+    this.work,
     required List<WorkingChange> changes,
     required String? currentText,
   }) : changes = List.unmodifiable(changes),
        newText = currentText;
 
+  final WorkRef? work;
   final List<WorkingChange> changes;
   final String? newText;
   WorkingChange get _first => changes.first;
@@ -117,10 +120,11 @@ class WorkingFieldReview {
   @override
   bool operator ==(Object other) =>
       other is WorkingFieldReview &&
+      work == other.work &&
       listEquals(changes, other.changes) &&
       newText == other.newText;
   @override
-  int get hashCode => Object.hash(Object.hashAll(changes), newText);
+  int get hashCode => Object.hash(work, Object.hashAll(changes), newText);
 
   bool get reviewable => changes.every(
     (row) =>

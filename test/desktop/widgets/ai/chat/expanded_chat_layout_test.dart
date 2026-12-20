@@ -110,7 +110,6 @@ void main() {
             height: 600,
             child: ChatSidePanel(
               novelId: 'n1',
-              databasePath: '/tmp/n1.db',
               changes: <WorkingChange>[],
               sessionId: 's1',
             ),

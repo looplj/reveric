@@ -1436,21 +1436,22 @@ class _MobileNovelChatBody extends HookConsumerWidget {
 
     // 回退本轮 AI 改动并把原 prompt 放回输入框供编辑重发；冲突时弹覆盖确认。
     Future<void> rollbackTurnAndRedraft(String messageId) async {
+      bool isCurrent() =>
+          context.mounted && activeSessionIdRef.value == sessionId;
       final confirmed = await showAiRollbackMessageConfirmDialog(context);
-      if (!confirmed || !context.mounted) {
+      if (!confirmed || !isCurrent()) {
         return;
       }
       final prompt = await buildController().rollbackTurnAndPrepareResend(
         messageId,
       );
       if (prompt != null) {
-        final current = composerController.value.text;
-        final text = current.isEmpty ? prompt : '$current\n$prompt';
-        composerController.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
+        appendRolledBackPrompt(
+          controller: composerController,
+          prompt: prompt,
+          isCurrent: isCurrent,
+          focus: composerFocusNode.requestFocus,
         );
-        composerFocusNode.requestFocus();
       }
     }
 
@@ -1544,21 +1545,19 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     }
 
     // 本会话最近 AI 改动（active + committed）。用于底部「最近改动」bar 与轮次 ↩ 门控。
-    final sessionChanges = databasePath.isEmpty
-        ? const <WorkingChange>[]
-        : (ref
-                  .watch(sessionChangesProvider(databasePath, sessionId))
-                  .asData
-                  ?.value ??
-              const <WorkingChange>[]);
+    final sessionChanges =
+        ref
+            .watch(sessionChangesProvider(localWorkRef(novelId), sessionId))
+            .asData
+            ?.value ??
+        const <WorkingChange>[];
 
     Future<void> openRecentChangesSheet() async {
       final request = await showMobileSheet<WorkspaceNavigationRequest>(
         context: context,
         wide: true,
         builder: (sheetContext) => _RecentChangesSheet(
-          novelId: novelId,
-          databasePath: databasePath,
+          work: localWorkRef(novelId),
           sessionId: sessionId,
         ),
       );
@@ -2123,27 +2122,17 @@ class _RecentChangesBar extends StatelessWidget {
 /// 直接 watch [sessionChangesProvider]，回退后列表实时更新（已回退项即时消失），
 /// 避免用 sheet 打开时的快照导致「已回退仍可点击」。
 class _RecentChangesSheet extends ConsumerWidget {
-  const _RecentChangesSheet({
-    required this.databasePath,
-    required this.novelId,
-    required this.sessionId,
-  });
+  const _RecentChangesSheet({required this.work, required this.sessionId});
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final String sessionId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final changes = databasePath.isEmpty
-        ? const <WorkingChange>[]
-        : (ref
-                  .watch(sessionChangesProvider(databasePath, sessionId))
-                  .asData
-                  ?.value ??
-              const <WorkingChange>[]);
+    final rows = ref.watch(sessionChangesProvider(work, sessionId));
+    final changes = rows.value ?? const <WorkingChange>[];
 
     return SafeArea(
       child: ConstrainedBox(
@@ -2169,21 +2158,26 @@ class _RecentChangesSheet extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: RevericSpacing.md),
-              if (changes.isEmpty)
+              if (rows.isLoading && !rows.hasValue)
+                const Center(child: CircularProgressIndicator())
+              else if (changes.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     vertical: RevericSpacing.x2l,
                   ),
                   child: Text(
-                    context.t(LocaleKeys.workspaceNoPendingChanges),
+                    context.t(
+                      rows.hasError
+                          ? LocaleKeys.commonLoadFailed
+                          : LocaleKeys.workspaceNoPendingChanges,
+                    ),
                     textAlign: TextAlign.center,
                     style: typo.uiSmall.copyWith(color: colors.textMuted),
                   ),
                 )
               else
                 RecentChangesLog(
-                  novelId: novelId,
-                  databasePath: databasePath,
+                  work: work,
                   changes: changes,
                   bounded: false,
                   onNavigate: (request) {

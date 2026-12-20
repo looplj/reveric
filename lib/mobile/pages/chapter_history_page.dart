@@ -18,10 +18,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/database/novel_content_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/history/change_history_components.dart';
 
@@ -29,14 +31,12 @@ import '../../shared/widgets/history/change_history_components.dart';
 class MobileChapterHistoryPage extends HookConsumerWidget {
   const MobileChapterHistoryPage({
     super.key,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.resourceId,
     required this.resourceLabel,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final String resourceId;
   final String resourceLabel;
 
@@ -47,11 +47,11 @@ class MobileChapterHistoryPage extends HookConsumerWidget {
     final filter = useState<HistorySourceFilter>(HistorySourceFilter.all);
 
     final commitsAsync = ref.watch(
-      changeCommitsProvider(path: databasePath, limit: 200),
+      changeCommitsProvider(work: work, limit: 200),
     );
     final resourceHistoryAsync = ref.watch(
       resourceIdChangeHistoryProvider(
-        path: databasePath,
+        work: work,
         resourceId: resourceId,
         limit: 200,
       ),
@@ -110,7 +110,15 @@ class MobileChapterHistoryPage extends HookConsumerWidget {
             Expanded(
               child: commitsAsync.when(
                 data: (commits) {
-                  final resourceHistory = resourceHistoryAsync.asData?.value;
+                  final resourceHistory = resourceHistoryAsync.value;
+                  if (resourceHistory == null &&
+                      resourceHistoryAsync.hasError) {
+                    return Center(
+                      child: RevericPlaceholder.error(
+                        title: context.t(LocaleKeys.historyLoadingFailed),
+                      ),
+                    );
+                  }
                   if (resourceHistory == null) {
                     return const Center(child: CircularProgressIndicator());
                   }
@@ -140,8 +148,7 @@ class MobileChapterHistoryPage extends HookConsumerWidget {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => _ChapterCommitDetailPage(
-                            novelId: novelId,
-                            databasePath: databasePath,
+                            work: work,
                             commit: selected,
                             resourceId: resourceId,
                           ),
@@ -168,14 +175,12 @@ class MobileChapterHistoryPage extends HookConsumerWidget {
 
 class _ChapterCommitDetailPage extends StatelessWidget {
   const _ChapterCommitDetailPage({
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
     required this.commit,
     required this.resourceId,
   });
 
-  final String databasePath;
-  final String novelId;
+  final WorkRef work;
   final ChangeCommit commit;
   final String resourceId;
 
@@ -203,8 +208,7 @@ class _ChapterCommitDetailPage extends StatelessWidget {
       body: SafeArea(
         top: false,
         child: CommitDetail(
-          novelId: novelId,
-          databasePath: databasePath,
+          work: work,
           commit: commit,
           resourceId: resourceId,
           onClose: () => Navigator.of(context).maybePop(),

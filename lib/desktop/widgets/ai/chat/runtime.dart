@@ -144,13 +144,17 @@ extension _AiChatPanelRuntime on AiChatPanel {
     required ChatPromptBuilder promptBuilder,
     required AiPromptService aiPromptService,
   }) async {
+    // 消息行在截断时会被移除，宿主生命周期以消息列表为准。
+    final host = ref.context;
+    final target = (work: localWorkRef(novelId), sessionId: activeSessionId);
+    bool isCurrent() => host.mounted && state.currentSession.value == target;
     final confirmed = await showAiRollbackMessageConfirmDialog(context);
-    if (!confirmed || !context.mounted) {
+    if (!confirmed || !host.mounted || state.currentSession.value != target) {
       return;
     }
     final controller = _buildChatSessionController(
-      context: context,
-      container: ProviderScope.containerOf(context, listen: false),
+      context: host,
+      container: ProviderScope.containerOf(host, listen: false),
       state: state,
       availableSubAgents: availableSubAgents,
       aiPromptService: aiPromptService,
@@ -159,12 +163,12 @@ extension _AiChatPanelRuntime on AiChatPanel {
     );
     final prompt = await controller.rollbackTurnAndPrepareResend(userMessageId);
     if (prompt != null) {
-      // 写入时刻才 append：若用户正在组词而被延后，要基于组词上屏后的内容拼接。
-      writeControllerTextAfterComposing(
-        state.composerController,
-        (currentText) => currentText.isEmpty ? prompt : '$currentText\n$prompt',
+      appendRolledBackPrompt(
+        controller: state.composerController,
+        prompt: prompt,
+        isCurrent: isCurrent,
+        focus: state.composerFocusNode.requestFocus,
       );
-      state.composerFocusNode.requestFocus();
     }
   }
 }

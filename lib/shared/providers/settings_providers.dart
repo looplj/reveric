@@ -26,6 +26,7 @@ import '../models/network_proxy.dart';
 import '../models/app_settings_aggregate_data.dart';
 import '../models/editor_settings_data.dart';
 import '../models/webdav_backup_config.dart';
+import '../models/work_ref.dart';
 import '../services/auto_backup_scheduler.dart';
 import '../services/themes_orchestrator.dart';
 import '../services/backup_orchestrator.dart';
@@ -3528,13 +3529,13 @@ final aiAutoAcceptFailedChangeIdsProvider =
     NotifierProvider.family<
       AiAutoAcceptFailedChangeIdsNotifier,
       Set<String>,
-      String
+      WorkRef
     >(AiAutoAcceptFailedChangeIdsNotifier.new);
 
 class AiAutoAcceptFailedChangeIdsNotifier extends Notifier<Set<String>> {
-  AiAutoAcceptFailedChangeIdsNotifier(this.databasePath);
+  AiAutoAcceptFailedChangeIdsNotifier(this.work);
 
-  final String databasePath;
+  final WorkRef work;
 
   @override
   Set<String> build() => <String>{};

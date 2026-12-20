@@ -188,6 +188,7 @@ ChatSessionController _buildController(
   required String sessionId,
   required ChatComposerStore store,
   String? activeSessionId,
+  String workId = 'test_work',
   void Function()? clearComposer,
   void Function(String text)? restoreComposerText,
   bool Function()? isMounted,
@@ -200,7 +201,7 @@ ChatSessionController _buildController(
     container: container,
     scope: ChatScope(
       activeSessionId: activeSessionId ?? sessionId,
-      novel: buildTestNovel(),
+      novel: buildTestNovel(id: workId),
       databasePath: databasePath,
       workspaceSection: NovelWorkspaceSection.novel_description,
     ),
@@ -299,6 +300,7 @@ void main() {
     setUp(() async {
       fixture = SpawnAgentRuntimeFixture();
       await fixture.initialize();
+      await _seedMaterializationWork(fixture.appDb, 'novel', completionPath);
       content = NovelContentService(fixture.novelDb);
       overlay = WorkingOverlayService(
         fixture.novelDb,
@@ -340,6 +342,7 @@ void main() {
         container,
         sessionId: 'parent',
         store: store,
+        workId: 'novel',
       );
       callSequence = 0;
     });
@@ -427,7 +430,7 @@ void main() {
         final parentWork =
             ChatTurnRunner(
                   container: container,
-                  novel: buildTestNovel(),
+                  novel: buildTestNovel(id: 'novel'),
                   databasePath: null,
                   aiPromptService: AiPromptService(),
                   promptContext: const AiSessionContext(),
@@ -674,12 +677,13 @@ void main() {
           container,
           sessionId: 'parent',
           store: store,
+          workId: 'novel',
           databasePath: completionPath,
         );
         integratedController.enableCompletionDelivery('parent');
         final runner = ChatTurnRunner(
           container: container,
-          novel: buildTestNovel(),
+          novel: buildTestNovel(id: 'novel'),
           databasePath: completionPath,
           aiPromptService: AiPromptService(),
           promptContext: const AiSessionContext(),
@@ -878,6 +882,7 @@ void main() {
           container,
           sessionId: 'parent',
           store: store,
+          workId: 'novel',
           databasePath: completionPath,
         );
         var returned = false;
@@ -1066,6 +1071,7 @@ void main() {
           container,
           sessionId: 'parent',
           store: store,
+          workId: 'novel',
           onContextSettled: (_) {
             saved = container.read(aiChatSessionProvider('parent')).messages;
             settledRequests.add(
@@ -1157,7 +1163,7 @@ void main() {
         final request = runtime.startRequest();
         final runner = ChatTurnRunner(
           container: container,
-          novel: buildTestNovel(),
+          novel: buildTestNovel(id: 'novel'),
           databasePath: null,
           aiPromptService: AiPromptService(),
           promptContext: const AiSessionContext(),
@@ -1204,7 +1210,7 @@ void main() {
         final request = runtime.startRequest();
         final runner = ChatTurnRunner(
           container: container,
-          novel: buildTestNovel(),
+          novel: buildTestNovel(id: 'novel'),
           databasePath: null,
           aiPromptService: AiPromptService(),
           promptContext: const AiSessionContext(),
@@ -1301,6 +1307,7 @@ void main() {
           container,
           sessionId: 'parent',
           store: store,
+          workId: 'novel',
           databasePath: completionPath,
         );
         controller.enableCompletionDelivery('parent');
@@ -1528,6 +1535,7 @@ void main() {
           readNovel: appDb.novelDao.get,
         );
         const path = 'controller-historical-rollback';
+        await _seedMaterializationWork(appDb, buildTestNovel().id, path);
         final container = ProviderContainer(
           overrides: [
             appDatabaseProvider.overrideWithValue(appDb),
@@ -1595,6 +1603,18 @@ void main() {
           );
         }
         const sessionId = 'historical-rollback-session';
+        await AiSessionPersistenceService(
+          appDb,
+          buildTestNovel().id,
+          novelContentDatabase: db,
+        ).createActiveSession(
+          id: sessionId,
+          title: 'Rollback',
+          provider: 'provider',
+          model: 'model',
+          mode: 'chat',
+          agentSlug: 'orchestrator',
+        );
         final notifier = container.read(
           aiChatSessionProvider(sessionId).notifier,
         );
@@ -1610,7 +1630,7 @@ void main() {
           container,
           sessionId: sessionId,
           store: DefaultChatComposerStore(),
-          databasePath: path,
+          databasePath: 'stale-controller-path',
           onComposerWarning: missing ? warnings.add : null,
         );
         final prompt = await controller.rollbackTurnAndPrepareResend('u1');
