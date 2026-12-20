@@ -1,8 +1,13 @@
-// 职责: 渲染期消息分组 — 过滤 model-only 的 system_remind 消息，把连续的、仅含 thinking/普通 tool call 的 assistant 消息合并为一条 UIMessage，供聊天列表渲染
+// 职责: 渲染期消息分组与按会话缓存 — 过滤 model-only 的 system_remind 消息，把连续的、仅含 thinking/普通 tool call 的 assistant 消息合并为一条 UIMessage，供聊天列表按行订阅渲染
 // 关联文件:
 //   lib/shared/models/ai_chat_models.dart
+//   lib/shared/providers/ai_providers.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
+import 'package:collection/collection.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
 import '../../../models/ai_chat_models.dart';
+import '../../../providers/ai_providers.dart';
 
 /// 纯渲染期的消息单元。把「相邻的、带 blocks 的 assistant 消息」合并成一条，
 /// 让连续多轮（thinking + 普通 tool call，中间无 text 等特殊 block）渲染为单张活动卡。
@@ -46,7 +51,62 @@ class UIMessage {
 
   /// 合并进来的全部源消息 id（调试 / 后续扩展用）。
   final List<String> sourceIds;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) {
+      return true;
+    }
+    if (other is! UIMessage) {
+      return false;
+    }
+    return id == other.id &&
+        role == other.role &&
+        type == other.type &&
+        content == other.content &&
+        isStreaming == other.isStreaming &&
+        isStreamingTail == other.isStreamingTail &&
+        const DeepCollectionEquality().equals(metadata, other.metadata) &&
+        const ListEquality<AiMessageBlock>().equals(blocks, other.blocks) &&
+        const ListEquality<String>().equals(sourceIds, other.sourceIds);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    role,
+    type,
+    content,
+    isStreaming,
+    isStreamingTail,
+    const DeepCollectionEquality().hash(metadata),
+    Object.hashAll(blocks),
+    Object.hashAll(sourceIds),
+  );
 }
+
+/// 会话消息分组缓存键。
+///
+/// 移动端过滤 `AiMessageRole.system`，桌面端仅过滤 `system_remind`。
+typedef ChatUiMessagesKey = ({String? sessionId, bool excludeSystem});
+
+/// 缓存指定会话分组后的 [UIMessage] 列表，供聊天列表按行 `select` 订阅，
+/// 避免流式更新尾部消息时重建视口内所有历史消息。
+final chatUiMessagesProvider = Provider.autoDispose
+    .family<List<UIMessage>, ChatUiMessagesKey>((ref, key) {
+      final rawMessages = ref.watch(
+        aiChatSessionProvider(
+          key.sessionId,
+        ).select((session) => session.messages),
+      );
+      if (!key.excludeSystem) {
+        return groupMessagesForUi(rawMessages);
+      }
+      final filtered = rawMessages
+          .where((message) => message.role != AiMessageRole.system)
+          .toList(growable: false);
+      return groupMessagesForUi(filtered);
+    });
 
 /// 把 [messages] 分组为渲染用的 [UIMessage] 列表。
 ///

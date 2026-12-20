@@ -15,16 +15,13 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
   Widget _buildChatMessage(
     BuildContext context,
     WidgetRef ref,
-    RevericColors colors,
     UIMessage message,
-    AiChatPanelState state,
-    ChatPromptBuilder promptBuilder, {
-    required AiSessionContext promptContext,
-    required List<SubAgent> availableSubAgents,
+    AiChatPanelState state, {
+    required _ChatMessageListHost host,
+    required String? persistedSessionId,
     required bool isCompactingContext,
     required bool isWaitingForResponse,
     required String retryProgress,
-    required AiChatSessionState sessionState,
   }) {
     final isSentByMe = message.role == AiMessageRole.user;
     // 回退入口在所有用户消息上常驻展示（回退本轮对作品改动 + 截断会话 + 回填 prompt）。
@@ -38,8 +35,8 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
     // 仅已落库的真实会话可分叉；临时会话（__new__ / __handoff_draft__）不分叉。
     final canFork =
         !isSentByMe &&
-        sessionState.sessionId != null &&
-        !isTemporaryAiChatSessionId(sessionState.sessionId);
+        persistedSessionId != null &&
+        !isTemporaryAiChatSessionId(persistedSessionId);
 
     return ChatMessageView(
       key: ValueKey(message.id),
@@ -48,14 +45,14 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
       databasePath: databasePath,
       novelId: novelId,
       onRetry: isRetryable
-          ? () => _retryAssistantMessage(
+          ? () => host.panel._retryAssistantMessage(
               context,
               ref,
               message.id,
               state: state,
-              availableSubAgents: availableSubAgents,
-              promptContext: promptContext,
-              promptBuilder: promptBuilder,
+              availableSubAgents: host.availableSubAgents,
+              promptContext: host.promptContext,
+              promptBuilder: host.promptBuilder,
               aiPromptService: ref.read(aiPromptServiceProvider),
             )
           : null,
@@ -63,36 +60,48 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
       onFeedback: () => showAiChatFeedbackDialog(
         context: context,
         ref: ref,
-        sessionState: sessionState,
+        sessionState: ref.read(aiChatSessionProvider(activeSessionId)),
         novelId: novelId,
         databasePath: databasePath,
       ),
       onFork: canFork
-          ? () => _forkFromMessage(
+          ? () => host.panel._forkFromMessage(
               context,
               ref,
-              sourceSessionId: sessionState.sessionId!,
+              sourceSessionId: persistedSessionId,
               cutAtSourceId: message.sourceIds.last,
             )
           : null,
       onRollbackTurn: canRollbackTurn
           ? (messageId) async {
-              await _rollbackTurnAndRedraft(
+              await host.panel._rollbackTurnAndRedraft(
                 context,
                 ref,
                 messageId,
                 state: state,
-                availableSubAgents: availableSubAgents,
-                promptContext: promptContext,
-                promptBuilder: promptBuilder,
+                availableSubAgents: host.availableSubAgents,
+                promptContext: host.promptContext,
+                promptBuilder: host.promptBuilder,
                 aiPromptService: ref.read(aiPromptServiceProvider),
               );
               return null;
             }
           : null,
-      onSetAsAvatar: onSetAsAvatar,
-      onAddPhoto: onAddPhoto,
-      onOpenSessionReference: onOpenSessionReference,
+      onSetAsAvatar: host.panel.onSetAsAvatar == null
+          ? null
+          : (assetId, characterId) =>
+                host.panel.onSetAsAvatar!(assetId, characterId),
+      onAddPhoto: host.panel.onAddPhoto == null
+          ? null
+          : (assetId, {characterId, itemId}) => host.panel.onAddPhoto!(
+              assetId,
+              characterId: characterId,
+              itemId: itemId,
+            ),
+      onOpenSessionReference: host.panel.onOpenSessionReference == null
+          ? null
+          : (sessionId, mode) =>
+                host.panel.onOpenSessionReference!(sessionId, mode),
       isCompactingContext: isCompactingContext,
       isWaitingForResponse: isWaitingForResponse,
       retryProgress: retryProgress,

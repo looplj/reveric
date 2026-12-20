@@ -12,8 +12,10 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../models/ai_message_block.dart';
+import '../../../providers/ai_providers.dart';
 import '../tool_approval_card.dart';
 import 'ui_message.dart';
 
@@ -34,12 +36,97 @@ ScrollController useChatAutoScroll({
   required String? sessionId,
   bool hasTrailingActivity = false,
 }) {
+  final messagesRef = useRef(uiMessages);
+  messagesRef.value = uiMessages;
+  final trailingRef = useRef(hasTrailingActivity);
+  trailingRef.value = hasTrailingActivity;
+  final core = _useChatAutoScrollCore(
+    readUiMessages: () => messagesRef.value,
+    readHasTrailingActivity: () => trailingRef.value,
+    userScrolledUp: userScrolledUp,
+    sessionId: sessionId,
+  );
+
+  // 消息列表变化（流式/新消息/ask-user）→ 按需自动贴底。
+  useEffect(() {
+    if (uiMessages.isEmpty) {
+      return null;
+    }
+    core.scheduleAutoScroll();
+    return null;
+  }, [uiMessages, hasTrailingActivity]);
+
+  return core.controller;
+}
+
+/// 通过 `ref.listenManual` 订阅会话消息变化来驱动自动贴底，避免消息列表容器为
+/// 滚动逻辑而 `ref.watch` 整份消息列表导致流式期间整表重建。
+ScrollController useSessionChatAutoScroll({
+  required WidgetRef ref,
+  required ChatUiMessagesKey uiMessagesKey,
+  required ObjectRef<bool> userScrolledUp,
+  required String? sessionId,
+}) {
+  final core = _useChatAutoScrollCore(
+    readUiMessages: () => ref.read(chatUiMessagesProvider(uiMessagesKey)),
+    readHasTrailingActivity: () {
+      final session = ref.read(aiChatSessionProvider(uiMessagesKey.sessionId));
+      return session.isCompactingContext || session.isWaitingForResponse;
+    },
+    userScrolledUp: userScrolledUp,
+    sessionId: sessionId,
+  );
+
+  useEffect(() {
+    final subMessages = ref.listenManual(
+      chatUiMessagesProvider(uiMessagesKey),
+      (previous, next) {
+        if (next.isEmpty) {
+          return;
+        }
+        core.scheduleAutoScroll();
+      },
+      fireImmediately: true,
+    );
+    final subTrailing = ref.listenManual(
+      aiChatSessionProvider(uiMessagesKey.sessionId).select(
+        (session) =>
+            session.isCompactingContext || session.isWaitingForResponse,
+      ),
+      (previous, next) {
+        if (previous == next) {
+          return;
+        }
+        core.scheduleAutoScroll();
+      },
+    );
+    return () {
+      subMessages.close();
+      subTrailing.close();
+    };
+  }, [ref, uiMessagesKey, sessionId]);
+
+  return core.controller;
+}
+
+({ScrollController controller, VoidCallback scheduleAutoScroll})
+_useChatAutoScrollCore({
+  required List<UIMessage> Function() readUiMessages,
+  required bool Function() readHasTrailingActivity,
+  required ObjectRef<bool> userScrolledUp,
+  required String? sessionId,
+}) {
   final context = useContext();
   final scrollController = useScrollController(keepScrollOffset: false);
   final isAutoScrolling = useRef(false);
+  final autoScrollScheduled = useRef(false);
   final revealedPendingAskUserKey = useRef<String?>(null);
+  final readUiMessagesRef = useRef(readUiMessages);
+  readUiMessagesRef.value = readUiMessages;
+  final readHasTrailingActivityRef = useRef(readHasTrailingActivity);
+  readHasTrailingActivityRef.value = readHasTrailingActivity;
 
-  String? pendingAskUserKey() {
+  String? pendingAskUserKey(List<UIMessage> uiMessages) {
     final callIds = <String>[];
     for (final m in uiMessages) {
       for (final b in m.blocks) {
@@ -56,12 +143,22 @@ ScrollController useChatAutoScroll({
 
   // lazy 项布局后 maxScrollExtent 可能增长，跨帧重复贴底直到收敛。
   void convergeJumpToBottom(int attempt) {
-    if (!scrollController.hasClients || !context.mounted) return;
-    if (userScrolledUp.value) return; // 用户上滑 → 停止收敛
-    if (attempt >= 6) return;
+    if (!scrollController.hasClients || !context.mounted) {
+      return;
+    }
+    if (userScrolledUp.value) {
+      return; // 用户上滑 → 停止收敛
+    }
+    if (attempt >= 6) {
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!scrollController.hasClients || !context.mounted) return;
-      if (userScrolledUp.value) return;
+      if (!scrollController.hasClients || !context.mounted) {
+        return;
+      }
+      if (userScrolledUp.value) {
+        return;
+      }
       final pos = scrollController.position;
       if (!pos.hasContentDimensions) {
         return;
@@ -76,27 +173,37 @@ ScrollController useChatAutoScroll({
   }
 
   void jumpToBottom({bool converge = false}) {
-    if (!scrollController.hasClients) return;
+    if (!scrollController.hasClients) {
+      return;
+    }
     final pos = scrollController.position;
     if (!pos.hasContentDimensions) {
       return;
     }
-    if (pos.maxScrollExtent <= 0) return;
+    if (pos.maxScrollExtent <= 0) {
+      return;
+    }
     // 流式每帧 jumpTo 会同步触发滚动监听；置 isAutoScrolling 让监听器忽略本次程序滚动，
     // 避免把用户上滑时刚置位的 userScrolledUp 又冲回 false（移动端流式无法上滑的根因）。
     isAutoScrolling.value = true;
     scrollController.jumpTo(pos.maxScrollExtent);
     isAutoScrolling.value = false;
-    if (converge) convergeJumpToBottom(0);
+    if (converge) {
+      convergeJumpToBottom(0);
+    }
   }
 
   Future<void> animateToBottom() async {
-    if (!scrollController.hasClients) return;
+    if (!scrollController.hasClients) {
+      return;
+    }
     final pos = scrollController.position;
     if (!pos.hasContentDimensions) {
       return;
     }
-    if (pos.maxScrollExtent <= 0) return;
+    if (pos.maxScrollExtent <= 0) {
+      return;
+    }
     if (pos.pixels >= pos.maxScrollExtent - 1) {
       userScrolledUp.value = false;
       return;
@@ -108,22 +215,26 @@ ScrollController useChatAutoScroll({
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
       );
-      if (!context.mounted) return;
+      if (!context.mounted) {
+        return;
+      }
       userScrolledUp.value = false;
     } finally {
       isAutoScrolling.value = false;
     }
   }
 
-  void maybeAutoScroll() {
-    if (!scrollController.hasClients) return;
+  void maybeAutoScroll(List<UIMessage> uiMessages, bool hasTrailingActivity) {
+    if (!scrollController.hasClients) {
+      return;
+    }
     final pos = scrollController.position;
     if (!pos.hasContentDimensions) {
       return;
     }
     // ask-user pending：新问题出现时贴底一次以展示问题；之后尊重用户上滑，
     // 避免 pending 期间持续滚底导致回看困难、点击卡片时滚动抖动和高 CPU。
-    final askUserKey = pendingAskUserKey();
+    final askUserKey = pendingAskUserKey(uiMessages);
     if (askUserKey != null) {
       if (revealedPendingAskUserKey.value != askUserKey) {
         revealedPendingAskUserKey.value = askUserKey;
@@ -140,7 +251,9 @@ ScrollController useChatAutoScroll({
     revealedPendingAskUserKey.value = null;
 
     // 用户手动上滑 → 不自动滚动。
-    if (userScrolledUp.value) return;
+    if (userScrolledUp.value) {
+      return;
+    }
     final streaming =
         hasTrailingActivity ||
         (uiMessages.isNotEmpty &&
@@ -164,12 +277,34 @@ ScrollController useChatAutoScroll({
     }
   }
 
+  void scheduleAutoScroll() {
+    if (autoScrollScheduled.value) {
+      return;
+    }
+    autoScrollScheduled.value = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      autoScrollScheduled.value = false;
+      if (!context.mounted) {
+        return;
+      }
+      final uiMessages = readUiMessagesRef.value();
+      if (uiMessages.isEmpty) {
+        return;
+      }
+      maybeAutoScroll(uiMessages, readHasTrailingActivityRef.value());
+    });
+  }
+
   // 监听滚动位置 → 维护 userScrolledUp（用户上滑标记）。
   useEffect(() {
     void listener() {
-      if (!scrollController.hasClients) return;
+      if (!scrollController.hasClients) {
+        return;
+      }
       final pos = scrollController.position;
-      if (!pos.hasContentDimensions) return; // viewport 尚未应用 content dimensions
+      if (!pos.hasContentDimensions) {
+        return; // viewport 尚未应用 content dimensions
+      }
       // 用户主动上滑（forward = 朝列表顶部；手指拖动 / 滚轮 / 触控板都会经
       // updateUserScrollDirection 置位）→ 立刻暂停自动跟随。程序 jumpTo/animateTo
       // 走 ballistic/idle，userScrollDirection 不会是 forward，故只会捕获真实用户操作，
@@ -181,13 +316,19 @@ ScrollController useChatAutoScroll({
       final atBottom = pos.pixels >= pos.maxScrollExtent - 48;
       // 程序滚动（流式 jumpTo / 贴底动画）期间一律忽略：既不误判为「用户上滑」，
       // 也不把用户上滑刚置位的 userScrolledUp 在贴底瞬间冲回 false。
-      if (isAutoScrolling.value) return;
+      if (isAutoScrolling.value) {
+        return;
+      }
       if (atBottom) {
         // 回到底部 → 恢复自动跟随。
-        if (userScrolledUp.value) userScrolledUp.value = false;
+        if (userScrolledUp.value) {
+          userScrolledUp.value = false;
+        }
       } else {
         // 离开底部但非 forward 来源（如拖动滚动条）→ 也暂停跟随。
-        if (!userScrolledUp.value) userScrolledUp.value = true;
+        if (!userScrolledUp.value) {
+          userScrolledUp.value = true;
+        }
       }
     }
 
@@ -201,17 +342,7 @@ ScrollController useChatAutoScroll({
     return null;
   }, [sessionId]);
 
-  // 消息列表变化（流式/新消息/ask-user）→ 按需自动贴底。
-  useEffect(() {
-    if (uiMessages.isEmpty) return null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
-      maybeAutoScroll();
-    });
-    return null;
-  }, [uiMessages, hasTrailingActivity]);
-
-  return scrollController;
+  return (controller: scrollController, scheduleAutoScroll: scheduleAutoScroll);
 }
 
 /// 揭示审批卡最多滚动的帧数；首帧按比例估算，之后每帧移动一屏。
@@ -226,15 +357,23 @@ const _maxRevealSteps = 40;
 Widget Function(int index, Widget child) useApprovalReveal({
   required ToolApprovalLocator locator,
   required ScrollController controller,
-  required List<UIMessage> uiMessages,
+  List<UIMessage>? uiMessages,
+  List<UIMessage> Function()? readUiMessages,
 }) {
+  assert(
+    uiMessages != null || readUiMessages != null,
+    'Either uiMessages or readUiMessages must be provided.',
+  );
   final built = useMemoized(() => <int>{});
-  final messages = useRef(uiMessages);
-  messages.value = uiMessages;
+  final readMessagesRef = useRef<List<UIMessage> Function()>(
+    readUiMessages ?? () => uiMessages!,
+  );
+  readMessagesRef.value = readUiMessages ?? () => uiMessages!;
 
   useEffect(() {
     Future<void> reveal(String approvalId, String hostCallId) async {
-      final target = messages.value.indexWhere(
+      final currentMessages = readMessagesRef.value();
+      final target = currentMessages.indexWhere(
         (message) => message.blocks.any(
           (block) => switch (block) {
             AiToolCallBlock(:final callId) => callId == hostCallId,
@@ -260,7 +399,7 @@ Widget Function(int index, Widget child) useApprovalReveal({
           locator.focus(approvalId);
           return;
         }
-        final count = messages.value.length;
+        final count = readMessagesRef.value().length;
         final next = step == 0 && count > 1
             ? pos.maxScrollExtent * target / (count - 1)
             : target < first

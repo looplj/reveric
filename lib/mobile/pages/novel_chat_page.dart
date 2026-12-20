@@ -1909,45 +1909,25 @@ class _MobileChatMessageList extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final messages = ref
-        .watch(
-          aiChatSessionProvider(
-            sessionId,
-          ).select((session) => session.messages),
-        )
-        .where((m) => m.role != AiMessageRole.system)
-        .toList(growable: false);
-    final uiMessages = groupMessagesForUi(messages);
-    // 该状态由 ChatTurnRunner 在 AgentCompactionStart/End 间维护，瞬态字段直接订阅。
-    final isCompacting = ref.watch(
-      aiChatSessionProvider(
-        sessionId,
-      ).select((session) => session.isCompactingContext),
+    final uiMessagesKey = (sessionId: sessionId, excludeSystem: true);
+    final itemCount = ref.watch(
+      chatUiMessagesProvider(uiMessagesKey).select((list) => list.length),
     );
-    final retryProgress = ref.watch(
-      aiChatSessionProvider(
-        sessionId,
-      ).select((session) => session.retryProgress),
-    );
-    final isWaitingForResponse = ref.watch(
-      aiChatSessionProvider(
-        sessionId,
-      ).select((session) => session.isWaitingForResponse),
-    );
-    // 共享 hook 负责流式贴底、用户上滑暂停、AskUser 强制滚底。
-    final scrollController = useChatAutoScroll(
-      uiMessages: uiMessages,
+    // 共享 hook 通过 ref.listenManual 驱动流式贴底、用户上滑暂停、AskUser 强制滚底，
+    // 避免列表容器因流式消息更新而整表重建。
+    final scrollController = useSessionChatAutoScroll(
+      ref: ref,
+      uiMessagesKey: uiMessagesKey,
       userScrolledUp: userScrolledUp,
       sessionId: sessionId,
-      hasTrailingActivity: isCompacting || isWaitingForResponse,
     );
     final revealSlot = useApprovalReveal(
       locator: ref.watch(toolApprovalLocatorProvider),
       controller: scrollController,
-      uiMessages: uiMessages,
+      readUiMessages: () => ref.read(chatUiMessagesProvider(uiMessagesKey)),
     );
 
-    if (messages.isEmpty) {
+    if (itemCount == 0) {
       return AssistantEmptyState(
         actions: emptyStateActions,
         onActionTap: onEmptyStateAction,
@@ -1965,61 +1945,121 @@ class _MobileChatMessageList extends HookConsumerWidget {
           RevericSpacing.lg,
           RevericSpacing.lg,
         ),
-        itemCount: uiMessages.length,
+        itemCount: itemCount,
         separatorBuilder: (_, _) => const SizedBox(height: RevericSpacing.lg),
         itemBuilder: (context, index) {
-          final msg = uiMessages[index];
           return revealSlot(
             index,
-            ChatMessageView(
-              message: msg,
-              activeSessionId: sessionId,
-              onConfigureImageModel: () =>
-                  openMobileAiProvidersSettingsPage(context),
-              onSetAsAvatar: (assetId, characterId) =>
-                  setGeneratedImageAsAvatar(
-                    context,
-                    ref,
-                    novelId: novelId,
-                    assetId: assetId,
-                    characterId: characterId,
-                  ),
-              onAddPhoto: (assetId, {characterId, itemId}) =>
-                  addGeneratedImageAsPhoto(
-                    context,
-                    ref,
-                    novelId: novelId,
-                    assetId: assetId,
-                    characterId: characterId,
-                    itemId: itemId,
-                  ),
-              onOpenSessionReference: onOpenSessionReference,
-              databasePath: databasePath,
+            _MobileChatMessageItem(
+              uiMessagesKey: uiMessagesKey,
+              index: index,
+              sessionId: sessionId,
               novelId: novelId,
-              isCompactingContext:
-                  isCompacting && index == uiMessages.length - 1,
-              isWaitingForResponse:
-                  isWaitingForResponse && index == uiMessages.length - 1,
-              retryProgress: index == uiMessages.length - 1
-                  ? retryProgress
-                  : '',
-              // 事件回调按需 read 全量会话态，不在 build 期订阅。
-              onFeedback: () => showAiChatFeedbackDialog(
-                context: context,
-                ref: ref,
-                sessionState: ref.read(aiChatSessionProvider(sessionId)),
-                novelId: novelId,
-                databasePath: databasePath,
-              ),
-              onFork: () => onFork(msg.sourceIds.last),
-              onRollbackTurn: (id) async {
-                await onRollbackTurn(id);
-                return null;
-              },
+              databasePath: databasePath,
+              onFork: onFork,
+              onOpenSessionReference: onOpenSessionReference,
+              onRollbackTurn: onRollbackTurn,
             ),
           );
         },
       ),
+    );
+  }
+}
+
+/// 移动端单条消息订阅边界：仅 watch 自身下标对应的 [UIMessage]（末条再 watch
+/// 瞬态压缩/等待/重试状态），流式输出时历史消息零重建。
+class _MobileChatMessageItem extends ConsumerWidget {
+  const _MobileChatMessageItem({
+    required this.uiMessagesKey,
+    required this.index,
+    required this.sessionId,
+    required this.novelId,
+    required this.databasePath,
+    required this.onFork,
+    required this.onOpenSessionReference,
+    required this.onRollbackTurn,
+  });
+
+  final ChatUiMessagesKey uiMessagesKey;
+  final int index;
+  final String sessionId;
+  final String novelId;
+  final String databasePath;
+  final ValueChanged<String> onFork;
+  final Future<void> Function(String, AiSessionMode) onOpenSessionReference;
+  final Future<void> Function(String messageId) onRollbackTurn;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final msg = ref.watch(
+      chatUiMessagesProvider(
+        uiMessagesKey,
+      ).select((list) => index < list.length ? list[index] : null),
+    );
+    if (msg == null) {
+      return const SizedBox.shrink();
+    }
+    final isLast = ref.watch(
+      chatUiMessagesProvider(
+        uiMessagesKey,
+      ).select((list) => index == list.length - 1),
+    );
+    final trailing = isLast
+        ? ref.watch(
+            aiChatSessionProvider(sessionId).select(
+              (session) => (
+                isCompacting: session.isCompactingContext,
+                isWaitingForResponse: session.isWaitingForResponse,
+                retryProgress: session.retryProgress,
+              ),
+            ),
+          )
+        : const (
+            isCompacting: false,
+            isWaitingForResponse: false,
+            retryProgress: '',
+          );
+
+    return ChatMessageView(
+      key: ValueKey(msg.id),
+      message: msg,
+      activeSessionId: sessionId,
+      onConfigureImageModel: () => openMobileAiProvidersSettingsPage(context),
+      onSetAsAvatar: (assetId, characterId) => setGeneratedImageAsAvatar(
+        context,
+        ref,
+        novelId: novelId,
+        assetId: assetId,
+        characterId: characterId,
+      ),
+      onAddPhoto: (assetId, {characterId, itemId}) => addGeneratedImageAsPhoto(
+        context,
+        ref,
+        novelId: novelId,
+        assetId: assetId,
+        characterId: characterId,
+        itemId: itemId,
+      ),
+      onOpenSessionReference: onOpenSessionReference,
+      databasePath: databasePath,
+      novelId: novelId,
+      isCompactingContext: trailing.isCompacting,
+      isWaitingForResponse: trailing.isWaitingForResponse,
+      retryProgress: trailing.retryProgress,
+      // 事件回调按需 read 全量会话态，不在 build 期订阅。
+      onFeedback: () => showAiChatFeedbackDialog(
+        context: context,
+        ref: ref,
+        sessionState: ref.read(aiChatSessionProvider(sessionId)),
+        novelId: novelId,
+        databasePath: databasePath,
+      ),
+      onFork: () => onFork(msg.sourceIds.last),
+      onRollbackTurn: (id) async {
+        await onRollbackTurn(id);
+        return null;
+      },
     );
   }
 }

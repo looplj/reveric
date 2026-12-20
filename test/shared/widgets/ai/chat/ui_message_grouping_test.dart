@@ -3,8 +3,11 @@
 //   lib/shared/widgets/ai/chat/ui_message.dart
 //   lib/shared/models/ai_chat_models.dart
 //   lib/shared/models/ai_message_block.dart
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
+import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 
 AiMessage _assistant(
@@ -180,6 +183,91 @@ void main() {
       expect(ui, hasLength(2));
       expect(ui.every((m) => !m.content.contains('system-remind')), isTrue);
       expect(ui.first.content, '你好');
+    });
+
+    test('流式更新尾部消息时，chatUiMessagesProvider 仅通知尾行，不触发历史行和长度订阅', () {
+      fakeAsync((async) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        const sessionId = 'session_stream_isolation';
+        const key = (sessionId: sessionId, excludeSystem: false);
+        // 保活 autoDispose 会话 provider，模拟面板挂载期间的真实订阅。
+        final keepAlive = container.listen(
+          aiChatSessionProvider(sessionId),
+          (_, _) {},
+        );
+        addTearDown(keepAlive.close);
+
+        final notifier = container.read(
+          aiChatSessionProvider(sessionId).notifier,
+        );
+        notifier.addUserMessage('第一句');
+        notifier.startStreamingMessage();
+        notifier.appendTextDelta('第一轮回复');
+        notifier.endStreamingMessage();
+        notifier.addUserMessage('第二句');
+        notifier.startStreamingMessage();
+        notifier.appendTextDelta('正在生成');
+
+        // 让初始化阶段的节流窗口自然结束，再挂订阅测后续流式增量。
+        async.elapse(const Duration(milliseconds: 250));
+
+        var lengthNotifications = 0;
+        var firstUserNotifications = 0;
+        var firstAssistantNotifications = 0;
+        var secondUserNotifications = 0;
+        var tailNotifications = 0;
+
+        final subs = [
+          container.listen<int>(
+            chatUiMessagesProvider(key).select((list) => list.length),
+            (_, _) => lengthNotifications++,
+          ),
+          container.listen<UIMessage?>(
+            chatUiMessagesProvider(key).select((list) => list[0]),
+            (_, _) => firstUserNotifications++,
+          ),
+          container.listen<UIMessage?>(
+            chatUiMessagesProvider(key).select((list) => list[1]),
+            (_, _) => firstAssistantNotifications++,
+          ),
+          container.listen<UIMessage?>(
+            chatUiMessagesProvider(key).select((list) => list[2]),
+            (_, _) => secondUserNotifications++,
+          ),
+          container.listen<UIMessage?>(
+            chatUiMessagesProvider(key).select((list) => list[3]),
+            (_, _) => tailNotifications++,
+          ),
+        ];
+        addTearDown(() {
+          for (final sub in subs) {
+            sub.close();
+          }
+        });
+
+        notifier.appendTextDelta('的后续内容');
+        async.elapse(const Duration(milliseconds: 30));
+        expect(tailNotifications, 1);
+
+        // 同 100ms 窗口内第二块被合帧，窗口结束后以尾沿通知补发。
+        notifier.appendTextDelta('（同窗口合帧）');
+        async.elapse(const Duration(milliseconds: 10));
+        expect(tailNotifications, 1);
+
+        async.elapse(const Duration(milliseconds: 100));
+
+        expect(lengthNotifications, 0);
+        expect(firstUserNotifications, 0);
+        expect(firstAssistantNotifications, 0);
+        expect(secondUserNotifications, 0);
+        expect(tailNotifications, 2);
+        expect(
+          container.read(chatUiMessagesProvider(key))[3].content,
+          '正在生成的后续内容（同窗口合帧）',
+        );
+      });
     });
   });
 }

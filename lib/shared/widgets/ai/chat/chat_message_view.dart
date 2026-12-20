@@ -768,18 +768,20 @@ class ChatMessageView extends ConsumerWidget {
   }) {
     // 复制按钮 hover 淡入、悬浮在文本块右上角（覆盖在正文之上，故自带底色与描边
     // 以免压住文字）；不占布局空间，块间距仍由外层 margin 提供。
+    // 将正文块建在 HoverRegion 外侧保持同一 Widget 实例，hover 切换只刷新复制按钮。
+    final textBlock = CollapsibleTextBlock(
+      content: text,
+      textStyle: typo.ui,
+      selectable: selectable,
+      loadInlineImages: !readOnly,
+      imageScope: _imageScope,
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: RevericSpacing.sm),
       child: HoverRegion(
         builder: (context, hovered) => Stack(
           children: [
-            CollapsibleTextBlock(
-              content: text,
-              textStyle: typo.ui,
-              selectable: selectable,
-              loadInlineImages: !readOnly,
-              imageScope: _imageScope,
-            ),
+            textBlock,
             Positioned(
               top: RevericSpacing.xs,
               right: RevericSpacing.xs,
@@ -887,6 +889,9 @@ class ChatMessageView extends ConsumerWidget {
 /// AI 消息左侧头像沟槽：把头像 sticky 贴在滚动 viewport 顶部，并 clamp 在所属消息
 /// （整轮）的垂直范围内，长轮次滚动时头像始终可见。无 Scrollable 祖先（如非列表
 /// 场景）时退回顶部对齐，保持旧行为。
+///
+/// 通过 [Flow] + [FlowDelegate] 直接在 paint 阶段跟随 `scrollable.position` 偏移，
+/// 滚动时零 widget rebuild、零 layout，并由 [RepaintBoundary] 隔离与正文的互扰。
 class _StickyMessageAvatar extends StatelessWidget {
   const _StickyMessageAvatar({required this.avatar, required this.avatarSize});
 
@@ -899,43 +904,78 @@ class _StickyMessageAvatar extends StatelessWidget {
     if (scrollable == null) {
       return Align(alignment: Alignment.topLeft, child: avatar);
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return AnimatedBuilder(
-          animation: scrollable.position,
-          child: avatar,
-          builder: (context, child) {
-            final top = _stickyTop(context, scrollable);
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  top: top,
-                  left: 0,
-                  width: avatarSize,
-                  height: avatarSize,
-                  child: child!,
-                ),
-              ],
-            );
-          },
-        );
-      },
+    return RepaintBoundary(
+      child: Flow(
+        delegate: _StickyAvatarFlowDelegate(
+          scrollable: scrollable,
+          position: scrollable.position,
+          gutterContext: context,
+          avatarSize: avatarSize,
+        ),
+        children: [avatar],
+      ),
+    );
+  }
+}
+
+class _StickyAvatarFlowDelegate extends FlowDelegate {
+  _StickyAvatarFlowDelegate({
+    required this.scrollable,
+    required this.position,
+    required this.gutterContext,
+    required this.avatarSize,
+  }) : super(repaint: position);
+
+  final ScrollableState scrollable;
+  final ScrollPosition position;
+  final BuildContext gutterContext;
+  final double avatarSize;
+
+  @override
+  Size getSize(BoxConstraints constraints) {
+    return Size(
+      constraints.hasBoundedWidth ? constraints.maxWidth : avatarSize,
+      constraints.hasBoundedHeight ? constraints.maxHeight : avatarSize,
     );
   }
 
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) {
+    return BoxConstraints.tightFor(width: avatarSize, height: avatarSize);
+  }
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final top = _stickyTop(context.size.height);
+    if (top == 0) {
+      context.paintChild(0);
+      return;
+    }
+    context.paintChild(0, transform: Matrix4.translationValues(0, top, 0));
+  }
+
+  @override
+  bool shouldRepaint(_StickyAvatarFlowDelegate oldDelegate) {
+    return oldDelegate.scrollable != scrollable ||
+        oldDelegate.position != position ||
+        oldDelegate.avatarSize != avatarSize;
+  }
+
   /// 头像在沟槽内的纵向偏移：让其顶边贴 viewport 顶，并 clamp 在沟槽内
-  /// （[0, 沟槽高 - 头像高]）。几何取上一帧布局，快速滚动时可能滞后一帧，可接受。
-  double _stickyTop(BuildContext context, ScrollableState scrollable) {
-    final box = context.findRenderObject() as RenderBox?;
+  /// （[0, 沟槽高 - 头像高]）。
+  double _stickyTop(double gutterHeight) {
+    final maxTop = gutterHeight - avatarSize;
+    if (maxTop <= 0) {
+      return 0;
+    }
+    if (!gutterContext.mounted || !scrollable.mounted) {
+      return 0;
+    }
+    final box = gutterContext.findRenderObject() as RenderBox?;
     final viewport = scrollable.context.findRenderObject() as RenderBox?;
     if (box == null ||
         viewport == null ||
         !_hasLaidOutAncestorChain(box, viewport)) {
-      return 0;
-    }
-    final maxTop = box.size.height - avatarSize;
-    if (maxTop <= 0) {
       return 0;
     }
     // 必须带 ancestor: viewport。无 ancestor 的 localToGlobal/globalToLocal

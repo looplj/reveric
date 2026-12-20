@@ -9,7 +9,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
+import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/widgets/ai/chat/auto_scroll_hook.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 import 'package:reveric/shared/widgets/ai/tool_approval_card.dart';
@@ -120,6 +122,143 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 2));
   });
+
+  testWidgets(
+    'useSessionChatAutoScroll follows streaming growth without rebuilding list container or historical rows',
+    (tester) async {
+      const sessionId = 'session_auto_scroll_isolation';
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(aiChatSessionProvider(sessionId).notifier);
+      for (var i = 0; i < 6; i++) {
+        notifier.addUserMessage('历史消息 $i');
+      }
+      notifier.startStreamingMessage();
+      notifier.appendTextDelta(
+        List.generate(12, (i) => '初始段落 $i').join('\n'),
+      );
+
+      var listBuilds = 0;
+      final rowBuilds = <int, int>{};
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _wrap(
+            _SessionAutoScrollHarness(
+              sessionId: sessionId,
+              onListBuild: () => listBuilds++,
+              onRowBuild: (index) =>
+                  rowBuilds[index] = (rowBuilds[index] ?? 0) + 1,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      expect(position.pixels, position.maxScrollExtent);
+
+      final listBuildsBefore = listBuilds;
+      final historicalBuildsBefore = Map<int, int>.of(rowBuilds);
+      final tailIndex = 6;
+      final tailBuildsBefore = rowBuilds[tailIndex] ?? 0;
+
+      // 超过 100ms streaming 合帧窗口后追加大量内容，验证贴底跟随且仅尾行重建。
+      await tester.pump(const Duration(milliseconds: 120));
+      notifier.appendTextDelta(
+        '\n${List.generate(20, (i) => '追加内容 $i').join('\n')}',
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(listBuilds, listBuildsBefore, reason: '流式增量不应重建列表容器');
+      for (var i = 0; i < tailIndex; i++) {
+        expect(
+          rowBuilds[i] ?? 0,
+          historicalBuildsBefore[i] ?? 0,
+          reason: '流式增量不应重建历史行 $i',
+        );
+      }
+      expect(
+        rowBuilds[tailIndex] ?? 0,
+        greaterThan(tailBuildsBefore),
+        reason: '正在流式的尾行必须更新',
+      );
+      expect(position.pixels, position.maxScrollExtent);
+      // 冲掉 AiChatSession 的 100ms 合帧定时器，满足测试不变量。
+      await tester.pump(const Duration(milliseconds: 150));
+    },
+  );
+}
+
+class _SessionAutoScrollHarness extends HookConsumerWidget {
+  const _SessionAutoScrollHarness({
+    required this.sessionId,
+    required this.onListBuild,
+    required this.onRowBuild,
+  });
+
+  final String sessionId;
+  final VoidCallback onListBuild;
+  final ValueChanged<int> onRowBuild;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    onListBuild();
+    final uiKey = (sessionId: sessionId, excludeSystem: false);
+    final itemCount = ref.watch(
+      chatUiMessagesProvider(uiKey).select((list) => list.length),
+    );
+    final userScrolledUp = useRef(false);
+    final controller = useSessionChatAutoScroll(
+      ref: ref,
+      uiMessagesKey: uiKey,
+      userScrolledUp: userScrolledUp,
+      sessionId: sessionId,
+    );
+    return ListView.builder(
+      controller: controller,
+      itemCount: itemCount,
+      itemBuilder: (context, index) => _SessionAutoScrollRow(
+        uiKey: uiKey,
+        index: index,
+        onBuild: () => onRowBuild(index),
+      ),
+    );
+  }
+}
+
+class _SessionAutoScrollRow extends ConsumerWidget {
+  const _SessionAutoScrollRow({
+    required this.uiKey,
+    required this.index,
+    required this.onBuild,
+  });
+
+  final ChatUiMessagesKey uiKey;
+  final int index;
+  final VoidCallback onBuild;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    onBuild();
+    final message = ref.watch(
+      chatUiMessagesProvider(
+        uiKey,
+      ).select((list) => index < list.length ? list[index] : null),
+    );
+    if (message == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Text(message.content),
+    );
+  }
 }
 
 List<UIMessage> _messagesWithApprovalHost({required int hostIndex}) {

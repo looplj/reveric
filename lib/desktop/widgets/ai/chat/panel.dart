@@ -1355,6 +1355,83 @@ class AiChatPanel extends HookConsumerWidget {
       }
     }
 
+    void handleQuickAction(ChatNextAction action) {
+      if (!isConfigured) {
+        return;
+      }
+      // 空态卡片的提示词类沿用旧行为：填入后立刻发送。
+      final prompt = resolveNextActionPrompt(context, action);
+      if (prompt.isNotEmpty) {
+        if (runtimeState?.isRequestInFlight == true) {
+          return;
+        }
+        s.composerController.value = TextEditingValue(
+          text: prompt,
+          selection: TextSelection.collapsed(offset: prompt.length),
+        );
+        s.composerNotice.value = null;
+        s.userScrolledUp.value = false;
+        _handleSendMessage(
+          context,
+          ref,
+          prompt,
+          state: s,
+          availableSubAgents: availableSubAgents,
+          promptContext: promptContext,
+          promptBuilder: promptBuilder,
+          aiPromptService: aiPromptService,
+        );
+        return;
+      }
+      handleNextAction(action);
+    }
+
+    // 把会随编辑器正文 / slash / 模型选择频繁变化的上下文放进可变 host 容器，
+    // 让 _ChatMessageListArea 自身实例保持稳定，阻断父级 rebuild 穿透到消息列表。
+    final messageListHost = useMemoized(
+      () => _ChatMessageListHost(
+        panel: this,
+        promptBuilder: promptBuilder,
+        promptContext: promptContext,
+        availableSubAgents: availableSubAgents,
+        emptyStateActions: emptyActions,
+        onQuickAction: handleQuickAction,
+      ),
+      const [],
+    );
+    messageListHost
+      ..panel = this
+      ..promptBuilder = promptBuilder
+      ..promptContext = promptContext
+      ..availableSubAgents = availableSubAgents
+      ..emptyStateActions = emptyActions
+      ..onQuickAction = handleQuickAction;
+
+    final messageListArea = useMemoized(
+      () => _ChatMessageListArea(
+        host: messageListHost,
+        activeSessionId: activeSessionId,
+        runtimeSessionId: runtimeSessionId,
+        panelState: s,
+      ),
+      [
+        messageListHost,
+        activeSessionId,
+        runtimeSessionId,
+        s,
+        novelId,
+        databasePath,
+        suggestionsEnabled,
+        nextActionEnv.hasCover,
+        nextActionEnv.metadataReady,
+        nextActionEnv.setupDone,
+        onOpenFeature != null,
+        onSetAsAvatar != null,
+        onAddPhoto != null,
+        onOpenSessionReference != null,
+      ],
+    );
+
     final onboardingOverlayController = useMemoized(
       () => OverlayPortalController(debugLabel: 'chat_onboarding'),
       [],
@@ -1431,48 +1508,7 @@ class AiChatPanel extends HookConsumerWidget {
                 Expanded(
                   // Todo 和变更卡片迁入或移出侧栏时，保留消息列表的滚动状态。
                   key: const ValueKey('chat_message_list'),
-                  child: _ChatMessageListArea(
-                    panel: this,
-                    runtimeSessionId: runtimeSessionId,
-                    panelState: s,
-                    sessionState: sessionState,
-                    promptBuilder: promptBuilder,
-                    promptContext: promptContext,
-                    availableSubAgents: availableSubAgents,
-                    emptyStateActions: emptyActions,
-                    onQuickAction: (action) {
-                      if (!isConfigured) {
-                        return;
-                      }
-                      // 空态卡片的提示词类沿用旧行为：填入后立刻发送。
-                      final prompt = resolveNextActionPrompt(context, action);
-                      if (prompt.isNotEmpty) {
-                        if (runtimeState?.isRequestInFlight == true) {
-                          return;
-                        }
-                        s.composerController.value = TextEditingValue(
-                          text: prompt,
-                          selection: TextSelection.collapsed(
-                            offset: prompt.length,
-                          ),
-                        );
-                        s.composerNotice.value = null;
-                        s.userScrolledUp.value = false;
-                        _handleSendMessage(
-                          context,
-                          ref,
-                          prompt,
-                          state: s,
-                          availableSubAgents: availableSubAgents,
-                          promptContext: promptContext,
-                          promptBuilder: promptBuilder,
-                          aiPromptService: aiPromptService,
-                        );
-                        return;
-                      }
-                      handleNextAction(action);
-                    },
-                  ),
+                  child: messageListArea,
                 ),
                 // composer 正上方。无建议时 NextActionBar 自己返回
                 // SizedBox.shrink()，这里不留占位。
@@ -1676,14 +1712,11 @@ class AiChatPanel extends HookConsumerWidget {
   }
 }
 
-/// 消息列表区（空态 / ListView）。把 `messages` 的订阅收在这里，
-/// streaming delta 高频更新时只重建本区域，面板其余部分不陪跑。
-class _ChatMessageListArea extends HookConsumerWidget {
-  const _ChatMessageListArea({
+/// 消息列表的易变动作上下文容器：由 [AiChatPanel.build] 就地刷新，
+/// 避免把频繁变化的上下文/闭包作为构造参数传入 [_ChatMessageListArea] 导致整表重建。
+class _ChatMessageListHost {
+  _ChatMessageListHost({
     required this.panel,
-    required this.runtimeSessionId,
-    required this.panelState,
-    required this.sessionState,
     required this.promptBuilder,
     required this.promptContext,
     required this.availableSubAgents,
@@ -1691,60 +1724,53 @@ class _ChatMessageListArea extends HookConsumerWidget {
     required this.onQuickAction,
   });
 
-  final AiChatPanel panel;
+  AiChatPanel panel;
+  ChatPromptBuilder promptBuilder;
+  AiSessionContext promptContext;
+  List<SubAgent> availableSubAgents;
+  List<ChatNextAction> emptyStateActions;
+  ValueChanged<ChatNextAction> onQuickAction;
+}
+
+/// 消息列表区（空态 / ListView）。仅订阅消息分组数量，单行再按 index 订阅各自
+/// 的 [UIMessage]；流式 delta 到达时只重建最后一条消息，列表容器与历史行不陪跑。
+class _ChatMessageListArea extends HookConsumerWidget {
+  const _ChatMessageListArea({
+    required this.host,
+    required this.activeSessionId,
+    required this.runtimeSessionId,
+    required this.panelState,
+  });
+
+  final _ChatMessageListHost host;
+  final String? activeSessionId;
   final String? runtimeSessionId;
   final AiChatPanelState panelState;
-  final AiChatSessionState sessionState;
-  final ChatPromptBuilder promptBuilder;
-  final AiSessionContext promptContext;
-  final List<SubAgent> availableSubAgents;
-  final List<ChatNextAction> emptyStateActions;
-  final ValueChanged<ChatNextAction> onQuickAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = RevericTheme.colorsOf(context);
-    final messages = ref.watch(
-      aiChatSessionProvider(
-        panel.activeSessionId,
-      ).select((session) => session.messages),
-    );
-    final uiMessages = groupMessagesForUi(messages);
-    // 该状态由 ChatTurnRunner 在 AgentCompactionStart/End 间维护。
-    // 直接订阅，避免上层为降低 streaming rebuild 而构造的 sessionState 丢失瞬态字段。
-    final isCompacting = ref.watch(
-      aiChatSessionProvider(
-        panel.activeSessionId,
-      ).select((session) => session.isCompactingContext),
-    );
-    final retryProgress = ref.watch(
-      aiChatSessionProvider(
-        panel.activeSessionId,
-      ).select((session) => session.retryProgress),
-    );
-    final isWaitingForResponse = ref.watch(
-      aiChatSessionProvider(
-        panel.activeSessionId,
-      ).select((session) => session.isWaitingForResponse),
+    final uiMessagesKey = (sessionId: activeSessionId, excludeSystem: false);
+    final itemCount = ref.watch(
+      chatUiMessagesProvider(uiMessagesKey).select((list) => list.length),
     );
     // 自动贴底滚动（流式跟随 / 用户上滑暂停 / ask-user 强制滚底 / 会话切换重置）
-    // 逻辑封装在 shared hook，桌面与移动端复用。
-    final scrollController = useChatAutoScroll(
-      uiMessages: uiMessages,
+    // 通过 ref.listenManual 订阅，避免本容器因流式消息更新而整表重建。
+    final scrollController = useSessionChatAutoScroll(
+      ref: ref,
+      uiMessagesKey: uiMessagesKey,
       userScrolledUp: panelState.userScrolledUp,
       sessionId: runtimeSessionId,
-      hasTrailingActivity: isCompacting || isWaitingForResponse,
     );
     final revealSlot = useApprovalReveal(
       locator: ref.watch(toolApprovalLocatorProvider),
       controller: scrollController,
-      uiMessages: uiMessages,
+      readUiMessages: () => ref.read(chatUiMessagesProvider(uiMessagesKey)),
     );
 
-    if (uiMessages.isEmpty) {
+    if (itemCount == 0) {
       return AssistantEmptyState(
-        actions: emptyStateActions,
-        onActionTap: onQuickAction,
+        actions: host.emptyStateActions,
+        onActionTap: (action) => host.onQuickAction(action),
       );
     }
     // SliverSpacing 已经会加上 composer 实测高度（由 _MeasuredComposer 上报到
@@ -1757,27 +1783,82 @@ class _ChatMessageListArea extends HookConsumerWidget {
         top: RevericSpacing.x2l,
         bottom: bottomPadding,
       ),
-      itemCount: uiMessages.length,
+      itemCount: itemCount,
       itemBuilder: (context, index) {
         return revealSlot(
           index,
-          panel._buildChatMessage(
-            context,
-            ref,
-            colors,
-            uiMessages[index],
-            panelState,
-            promptBuilder,
-            promptContext: promptContext,
-            availableSubAgents: availableSubAgents,
-            isCompactingContext: isCompacting && index == uiMessages.length - 1,
-            isWaitingForResponse:
-                isWaitingForResponse && index == uiMessages.length - 1,
-            retryProgress: index == uiMessages.length - 1 ? retryProgress : '',
-            sessionState: sessionState,
+          _ChatMessageListItem(
+            host: host,
+            uiMessagesKey: uiMessagesKey,
+            index: index,
+            panelState: panelState,
           ),
         );
       },
+    );
+  }
+}
+
+/// 单条消息订阅边界：只 watch 自身下标对应的 [UIMessage]，并仅在末条时订阅
+/// 压缩/等待/重试瞬态字段，历史消息在流式期间零重建。
+class _ChatMessageListItem extends ConsumerWidget {
+  const _ChatMessageListItem({
+    required this.host,
+    required this.uiMessagesKey,
+    required this.index,
+    required this.panelState,
+  });
+
+  final _ChatMessageListHost host;
+  final ChatUiMessagesKey uiMessagesKey;
+  final int index;
+  final AiChatPanelState panelState;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final message = ref.watch(
+      chatUiMessagesProvider(
+        uiMessagesKey,
+      ).select((list) => index < list.length ? list[index] : null),
+    );
+    if (message == null) {
+      return const SizedBox.shrink();
+    }
+    final isLast = ref.watch(
+      chatUiMessagesProvider(
+        uiMessagesKey,
+      ).select((list) => index == list.length - 1),
+    );
+    final persistedSessionId = ref.watch(
+      aiChatSessionProvider(
+        uiMessagesKey.sessionId,
+      ).select((session) => session.sessionId),
+    );
+    final trailing = isLast
+        ? ref.watch(
+            aiChatSessionProvider(uiMessagesKey.sessionId).select(
+              (session) => (
+                isCompacting: session.isCompactingContext,
+                isWaitingForResponse: session.isWaitingForResponse,
+                retryProgress: session.retryProgress,
+              ),
+            ),
+          )
+        : const (
+            isCompacting: false,
+            isWaitingForResponse: false,
+            retryProgress: '',
+          );
+    return host.panel._buildChatMessage(
+      context,
+      ref,
+      message,
+      panelState,
+      host: host,
+      persistedSessionId: persistedSessionId,
+      isCompactingContext: trailing.isCompacting,
+      isWaitingForResponse: trailing.isWaitingForResponse,
+      retryProgress: trailing.retryProgress,
     );
   }
 }
