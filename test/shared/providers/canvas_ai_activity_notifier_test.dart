@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/canvas_ai_activity.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/canvas_providers.dart';
 
 CanvasAiActivity _addNode(String canvasId, String nodeId) {
@@ -21,13 +22,30 @@ CanvasAiActivity _addNode(String canvasId, String nodeId) {
 void main() {
   late ProviderContainer container;
   late CanvasAiActivityNotifier notifier;
+  final provider = canvasAiActivityProvider(localWorkRef('first'));
 
   setUp(() {
     container = ProviderContainer();
-    notifier = container.read(canvasAiActivityProvider.notifier);
+    container.listen(provider, (_, _) {});
+    notifier = container.read(provider.notifier);
   });
 
   tearDown(() => container.dispose());
+
+  test('两个作品中同 ID 画布的镜头和导航独立', () async {
+    final other = canvasAiActivityProvider(localWorkRef('second'));
+    container.listen(other, (_, _) {});
+    final second = container.read(other.notifier);
+    final received = <String>[];
+    notifier.attachPacer('same', (_) async => received.add('first'));
+    second.attachPacer('same', (_) async => received.add('second'));
+    await second.report(_addNode('same', 'n2'));
+    expect(received, ['second']);
+    expect(container.read(provider), isNull);
+    await notifier.report(_addNode('same', 'n1'));
+    expect(received, ['second', 'first']);
+    expect(container.read(other)?.focusNodeIds, ['n2']);
+  });
 
   test('同一帧连报多条全部送达节拍器，不会只剩最后一条', () {
     final received = <String>[];
@@ -42,7 +60,7 @@ void main() {
     }
 
     expect(received, ['n0', 'n1', 'n2']);
-    expect(container.read(canvasAiActivityProvider)?.focusNodeIds, ['n2']);
+    expect(container.read(provider)?.focusNodeIds, ['n2']);
   });
 
   test('report 透传节拍器的 Future；别的画布或没挂节拍器时立即完成', () async {

@@ -63,20 +63,23 @@ typedef CanvasLayoutBoundary =
 class CanvasService {
   CanvasService(
     this._database, {
+    this._workId,
     ShortEntityIdBuilder idBuilder = buildShortEntityId,
     this._layoutComputer = _computeCanvasLayout,
   }) : _buildEntityId = idBuilder;
 
   final NovelContentDatabase _database;
+  final String? _workId;
   final ShortEntityIdBuilder _buildEntityId;
   final CanvasLayoutComputer _layoutComputer;
 
   // 同一内容库可由 UI、AI 或 cross-work 构造不同 Service。仅共享打开中的
   // 画布执行回调；草稿/交互状态仍由 region 持有，DB 弱键不会保活已关闭的库。
-  static final _layoutBoundaries = Expando<Map<String, CanvasLayoutBoundary>>();
+  static final _layoutBoundaries =
+      Expando<Map<(String?, String), CanvasLayoutBoundary>>();
 
   void registerLayoutBoundary(String canvasId, CanvasLayoutBoundary boundary) {
-    (_layoutBoundaries[_database] ??= {})[canvasId] = boundary;
+    (_layoutBoundaries[_database] ??= {})[(_workId, canvasId)] = boundary;
   }
 
   void unregisterLayoutBoundary(
@@ -84,8 +87,8 @@ class CanvasService {
     CanvasLayoutBoundary boundary,
   ) {
     final boundaries = _layoutBoundaries[_database];
-    if (identical(boundaries?[canvasId], boundary)) {
-      boundaries!.remove(canvasId);
+    if (identical(boundaries?[(_workId, canvasId)], boundary)) {
+      boundaries!.remove((_workId, canvasId));
     }
   }
 
@@ -754,7 +757,7 @@ class CanvasService {
         message: 'Unknown canvas layout: $mode',
       );
     }
-    final boundary = _layoutBoundaries[_database]?[canvasId];
+    final boundary = _layoutBoundaries[_database]?[(_workId, canvasId)];
     return boundary == null
         ? _applyLayout(canvasId, mode)
         : boundary(() => _applyLayout(canvasId, mode));
@@ -776,7 +779,7 @@ class CanvasService {
     }
 
     final before = await _database.transaction(readSnapshot);
-    if (before.canvas == null) {
+    if (before.canvas?.kind != canvasKindUser) {
       throw CanvasServiceException(
         errorCode: 'canvas_not_found',
         message: 'Canvas not found: $canvasId',
@@ -841,7 +844,7 @@ class CanvasService {
       await _database.transaction(() async {
         final current = await readSnapshot();
         const equality = DeepCollectionEquality();
-        if (current.canvas == null ||
+        if (current.canvas?.kind != canvasKindUser ||
             current.canvas!.layout != before.canvas!.layout ||
             !equality.equals(
               before.nodes.map((n) => n.toJson()).toList(),
@@ -1060,6 +1063,7 @@ class CanvasService {
   /// 刷新某资源对应的所有未软删引用节点的缓存 title。
   /// 资源已被删除(查不到)时跳过,不报错——失效态由 UI 层渲染时检测。
   Future<void> refreshReferenceTitle({
+    String? canvasId,
     required String refType,
     required String refId,
   }) async {
@@ -1069,6 +1073,7 @@ class CanvasService {
     }
     try {
       await _database.canvasDao.updateReferenceTitles(
+        canvasId: canvasId,
         refType: refType,
         refId: refId,
         title: title,
@@ -1096,7 +1101,11 @@ class CanvasService {
       if (refType == null || refId == null) {
         continue;
       }
-      await refreshReferenceTitle(refType: refType, refId: refId);
+      await refreshReferenceTitle(
+        canvasId: canvasId,
+        refType: refType,
+        refId: refId,
+      );
     }
   }
 

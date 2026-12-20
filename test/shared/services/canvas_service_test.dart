@@ -1,6 +1,8 @@
 // 职责: 测试 CanvasService — 校验/级联/引用标题刷新/不污染 entity_graph
 // 关联文件:
 //   lib/shared/services/canvas_service.dart
+//   lib/shared/services/canvas_queries.dart
+//   lib/shared/services/canvas_commands.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/database/novel_content_daos/canvas_dao.dart
 // 遵循的 Rules:
@@ -15,7 +17,12 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/database/novel_content_daos/canvas_dao.dart';
+import 'package:reveric/shared/models/canvas_export.dart';
 import 'package:reveric/shared/models/canvas_layout.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/canvas_commands.dart';
+import 'package:reveric/shared/services/canvas_queries.dart';
+import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/canvas_service.dart';
 import 'package:reveric/shared/utils/short_entity_id.dart';
 
@@ -30,6 +37,204 @@ void main() {
 
   tearDown(() async {
     await db.close();
+  });
+
+  group('work scoped canvas', () {
+    final work = localWorkRef('author');
+    late LocalCanvasCommands commands;
+    late LocalCanvasQueries queries;
+    late CanvasRef target;
+
+    setUp(() async {
+      final content = NovelContentService(db, novelId: work.workId);
+      commands = LocalCanvasCommands(content);
+      queries = LocalCanvasQueries(content);
+      target = (
+        work: work,
+        canvasId: await commands.createCanvas(work, name: 'Plan'),
+      );
+    });
+
+    Future<String> sticky(CanvasRef canvas, String content) => commands.addNode(
+      canvas,
+      type: canvasNodeTypeSticky,
+      content: content,
+      x: 2,
+      y: 3,
+    );
+
+    Matcher missing(String code) => throwsA(
+      isA<CanvasServiceException>().having(
+        (e) => e.errorCode,
+        'errorCode',
+        code,
+      ),
+    );
+
+    test('拒绝其他作品与来源操作，导出使用目标作品身份', () async {
+      final id = await sticky(target, 'first');
+      for (final foreign in [
+        localWorkRef('other'),
+        (workId: work.workId, source: (sourceId: 'remote')),
+      ]) {
+        final wrong = (work: foreign, canvasId: target.canvasId);
+        await expectLater(queries.getCanvasById(wrong), throwsStateError);
+        expect(
+          () => queries.exportSnapshot(wrong, contentKind: 'novel'),
+          throwsStateError,
+        );
+        expect(() => commands.softDeleteNode(wrong, id), throwsStateError);
+        expect(
+          () => commands.applyLayout(wrong, canvasLayoutGrid),
+          throwsStateError,
+        );
+      }
+      final snapshot = await queries.exportSnapshot(
+        target,
+        contentKind: 'novel',
+      );
+      expect(snapshot.json['source'], containsPair('work_id', work.workId));
+      expect(snapshot.nodes.single['content'], 'first');
+    });
+
+    test('按字段更新元数据，冲突时保留已有值', () async {
+      await commands.updateMetadata(
+        target,
+        name: 'New',
+        description: 'Summary',
+      );
+      expect(
+        (await queries.getCanvasByName(work, 'New'))?.description,
+        'Summary',
+      );
+      await commands.updateMetadata(target, description: 'Changed');
+      expect((await queries.getCanvasById(target))?.name, 'New');
+      await commands.updateMetadata(target, name: 'Final');
+      expect(
+        (await queries.getCanvasByName(work, 'Final'))?.description,
+        'Changed',
+      );
+      await commands.createCanvas(work, name: 'Taken');
+      await expectLater(
+        commands.updateMetadata(target, name: 'Taken', description: 'Conflict'),
+        missing('duplicate_name'),
+      );
+      expect(
+        (await queries.getCanvasByName(work, 'Final'))?.description,
+        'Changed',
+      );
+    });
+
+    test('同作品的另一张画布不能读取、修改或移除当前节点和连线', () async {
+      final other = (
+        work: work,
+        canvasId: await commands.createCanvas(work, name: 'Other'),
+      );
+      final first = await sticky(target, 'first');
+      final second = await sticky(target, 'second');
+      final edge = await commands.addEdge(
+        target,
+        sourceNodeId: first,
+        targetNodeId: second,
+        type: canvasEdgeTypeTimeline,
+      );
+      expect(await queries.getNodeById(other, first), isNull);
+      await expectLater(
+        commands.updateNodeContent(other, nodeId: first, content: 'mutated'),
+        missing('node_not_found'),
+      );
+      await expectLater(
+        commands.softDeleteNode(other, first),
+        missing('node_not_found'),
+      );
+      await expectLater(
+        commands.updateEdge(other, edgeId: edge, label: 'mutated'),
+        missing('edge_not_found'),
+      );
+      await expectLater(
+        commands.softDeleteEdge(other, edge),
+        missing('edge_not_found'),
+      );
+      expect((await queries.getNodeById(target, first))?.content, 'first');
+      expect(
+        (await queries.watchCanvasContent(target).first).edges.single.label,
+        isNull,
+      );
+      await commands.softDeleteCanvas(target);
+      await expectLater(sticky(target, 'late'), missing('canvas_not_found'));
+      expect(await db.canvasDao.getNodesByCanvas(target.canvasId), isEmpty);
+    });
+
+    test('构思画布入口拒绝制片画布的查询、修改、布局和导出', () async {
+      final production = (
+        work: work,
+        canvasId: await service.createCanvas(
+          name: 'Production',
+          kind: canvasKindProduction,
+        ),
+      );
+      expect(await queries.getCanvasByName(work, 'Production'), isNull);
+      expect(await queries.getCanvasById(production), isNull);
+      expect(await queries.watchCanvasById(production).first, isNull);
+      expect((await queries.getAllCanvases(work)).single.id, target.canvasId);
+      await expectLater(
+        queries.watchCanvasContent(production).first,
+        missing('canvas_not_found'),
+      );
+      await expectLater(
+        sticky(production, 'wrong'),
+        missing('canvas_not_found'),
+      );
+      await expectLater(
+        commands.applyLayout(production, canvasLayoutGrid),
+        missing('canvas_not_found'),
+      );
+      await expectLater(
+        commands.softDeleteCanvas(production),
+        missing('canvas_not_found'),
+      );
+      await expectLater(
+        queries.exportSnapshot(production, contentKind: 'novel'),
+        throwsA(
+          isA<CanvasExportException>().having(
+            (e) => e.code,
+            'code',
+            'canvas_not_found',
+          ),
+        ),
+      );
+      expect(await db.canvasDao.getCanvasById(production.canvasId), isNotNull);
+    });
+
+    test('共享内容库的作品独立绑定布局前的编辑等待回调', () async {
+      final otherWork = localWorkRef('another');
+      final other = LocalCanvasCommands(
+        NovelContentService(db, novelId: otherWork.workId),
+      );
+      final tools = LocalCanvasCommands(
+        NovelContentService(db, novelId: work.workId),
+      );
+      var calls = 0;
+      Future<CanvasLayoutSaveResult> boundary(
+        Future<CanvasLayoutSaveResult> Function() action,
+      ) {
+        calls++;
+        return action();
+      }
+
+      commands.registerLayoutBoundary(target, boundary);
+      try {
+        await other.applyLayout((
+          work: otherWork,
+          canvasId: target.canvasId,
+        ), canvasLayoutGrid);
+        expect(calls, 0);
+        await tools.applyLayout(target, canvasLayoutTidy);
+        expect(calls, 1);
+      } finally {
+        commands.unregisterLayoutBoundary(target, boundary);
+      }
+    });
   });
 
   group('atomic layout', () {
@@ -1432,6 +1637,14 @@ void main() {
           y: 0,
         );
 
+        final otherNode = await service.addNode(
+          canvasId: await service.createCanvas(name: 'other'),
+          type: canvasNodeTypeReference,
+          refType: entityTypeCharacter,
+          refId: 'char_1',
+          x: 0,
+          y: 0,
+        );
         await renameCharacter('char_1', '新名A');
         await (db.update(db.foreshadowings)..where((t) => t.id.equals('fs_1')))
             .write(ForeshadowingsCompanion(title: Value('新伏笔')));
@@ -1439,6 +1652,7 @@ void main() {
         await service.refreshReferenceTitlesForCanvas(canvasId);
 
         expect((await db.canvasDao.getNodeById(nChar))!.title, '新名A');
+        expect((await db.canvasDao.getNodeById(otherNode))!.title, '旧名A');
         expect((await db.canvasDao.getNodeById(nFs))!.title, '新伏笔');
         // 便签不受影响
         expect((await db.canvasDao.getNodeById(nSticky))!.content, '便签');

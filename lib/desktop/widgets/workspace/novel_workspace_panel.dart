@@ -309,13 +309,12 @@ class NovelWorkspacePanel extends ConsumerWidget {
     final appBackgroundActive = ref.watch(appBackgroundActiveProvider);
     final selectedCanvasName =
         selection.section == NovelWorkspaceSection.canvas &&
-            selection.itemId != null &&
-            databasePath != null
+            selection.itemId != null
         ? ref
               .watch(
                 canvasEntryProvider((
                   canvasId: selection.itemId!,
-                  databasePath: databasePath!,
+                  work: localWorkRef(novel.id),
                 )),
               )
               .asData
@@ -891,28 +890,29 @@ class NovelWorkspacePanel extends ConsumerWidget {
   /// 画布嵌在工作区主内容区，复用工作区那一个聊天面板（不再单开路由页）。
   Widget _buildCanvasPanel(BuildContext context) {
     final canvasId = selection.itemId;
-    final path = databasePath;
-    if (canvasId == null || canvasId.isEmpty || path == null) {
+    if (canvasId == null || canvasId.isEmpty) {
       return _buildCanvasEmptyState(context);
     }
+    final target = (work: localWorkRef(novel.id), canvasId: canvasId);
     return CanvasRegion(
-      canvasId: canvasId,
-      databasePath: path,
-      workId: novel.id,
-      exportSource: (id: novel.id, contentKind: novel.contentKind),
+      key: ValueKey(target),
+      target: target,
+      exportContentKind: novel.contentKind,
     );
   }
 
   Future<void> _saveCanvas(BuildContext context, WidgetRef ref) async {
     final canvasId = selection.itemId;
-    final path = databasePath;
-    if (canvasId == null || path == null) {
+    if (canvasId == null || canvasId.isEmpty) {
       return;
     }
     try {
-      await ref
-          .read(canvasServiceProvider(path))
-          .refreshReferenceTitlesForCanvas(canvasId);
+      final work = localWorkRef(novel.id);
+      final commands = await ref.read(canvasCommandsProvider(work).future);
+      await commands.refreshReferenceTitlesForCanvas((
+        work: work,
+        canvasId: canvasId,
+      ));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.t(LocaleKeys.commonSaved))),

@@ -39,6 +39,7 @@ import '../../models/queued_chat_message.dart';
 import '../../models/subagent.dart';
 import '../../heuristic/chat_next_action.dart';
 import '../../providers/ai_providers.dart';
+import '../../providers/canvas_providers.dart';
 import '../../providers/maps_providers.dart';
 import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
@@ -2100,11 +2101,13 @@ class ChatSessionController {
     if (itemId == null || itemId.isEmpty) {
       return null;
     }
-    if (section == NovelWorkspaceSection.canvas && databasePath != null) {
-      final canvas = await container
-          .read(novelContentServiceProvider(databasePath))
-          .canvasService
-          .getCanvasById(itemId);
+    if (section == NovelWorkspaceSection.canvas) {
+      final work = localWorkRef(scope.novel.id);
+      final queries = await container.read(canvasQueriesProvider(work).future);
+      final canvas = await queries.getCanvasById((
+        work: work,
+        canvasId: itemId,
+      ));
       if (canvas == null) {
         return null;
       }

@@ -27,6 +27,7 @@ import 'package:reveric/shared/models/canvas_export.dart';
 import 'package:reveric/shared/providers/canvas_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/canvas_service.dart';
+import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/canvas_export/save.dart';
 import 'package:reveric/shared/theme/theme.dart';
 
@@ -61,10 +62,12 @@ void main() {
       final exported = Completer<CanvasExportArtifact>();
       final container = ProviderContainer(
         overrides: [
-          novelContentDatabaseProvider('memory:export').overrideWithValue(db),
+          resolvedWorkContentProvider(localWorkRef('work')).overrideWith(
+            (ref) async => NovelContentService(db, novelId: 'work'),
+          ),
           canvasContentStreamProvider((
+            work: localWorkRef('work'),
             canvasId: canvas,
-            databasePath: 'memory:export',
           )).overrideWith(
             (ref) => Stream.value((nodes: [node], edges: <CanvasEdge>[])),
           ),
@@ -72,7 +75,6 @@ void main() {
           canvasInvalidNodeIdsProvider((
             work: localWorkRef('work'),
             canvasId: canvas,
-            databasePath: 'memory:export',
           )).overrideWith((ref) async => const <String>{}),
           canvasSceneReferencesProvider(
             localWorkRef('work'),
@@ -112,9 +114,7 @@ void main() {
                 ),
                 CanvasExportButton(
                   source: (
-                    canvasId: canvas,
-                    databasePath: 'memory:export',
-                    workId: 'work',
+                    target: (work: localWorkRef('work'), canvasId: canvas),
                     contentKind: 'novel',
                   ),
                   session: session,
@@ -195,13 +195,13 @@ void main() {
         );
         final container = ProviderContainer(
           overrides: [
-            novelContentDatabaseProvider('memory:export').overrideWith(
+            resolvedWorkContentProvider(localWorkRef('work')).overrideWith(
               (ref) =>
                   throw StateError('Database must not open during composition'),
             ),
             canvasContentStreamProvider((
+              work: localWorkRef('work'),
               canvasId: 'canvas',
-              databasePath: 'memory:export',
             )).overrideWith(
               (ref) => Stream.value((
                 nodes: count == 0 ? <CanvasNode>[] : [node],
@@ -212,7 +212,6 @@ void main() {
             canvasInvalidNodeIdsProvider((
               work: localWorkRef('work'),
               canvasId: 'canvas',
-              databasePath: 'memory:export',
             )).overrideWith((ref) async => const <String>{}),
             canvasSceneReferencesProvider(
               localWorkRef('work'),
@@ -225,9 +224,7 @@ void main() {
             child: _wrap(
               CanvasExportButton(
                 source: (
-                  canvasId: 'canvas',
-                  databasePath: 'memory:export',
-                  workId: 'work',
+                  target: (work: localWorkRef('work'), canvasId: 'canvas'),
                   contentKind: 'novel',
                 ),
                 session: session,

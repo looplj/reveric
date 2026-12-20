@@ -127,6 +127,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     List<String> focusNodeIds = const <String>[],
   }) async {
     final pacing = canvasActivityReporter?.call(
+      _work,
       CanvasAiActivity(
         canvasId: canvasId,
         kind: kind,
@@ -193,7 +194,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     String operation,
   ) async {
     try {
-      final canvas = await _contentService.canvasService.getCanvasByName(name);
+      final canvas = await _canvasQueries.getCanvasByName(_work, name);
       if (canvas == null) {
         return (null, _canvasNotFound(name, operation));
       }
@@ -214,7 +215,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
   Future<({List<CanvasNode> nodes, List<CanvasEdge> edges})> _canvasSnapshot(
     String canvasId,
   ) {
-    return _contentService.canvasService.watchCanvasContent(canvasId).first;
+    return _canvasQueries.watchCanvasContent(_canvasRef(canvasId)).first;
   }
 
   // ---- 执行 ----
@@ -311,7 +312,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
           edit.replaceAll,
         );
       case (_ResourceTool.remove, 'canvas', _ResourceTargetKind.resource):
-        await _contentService.canvasService.softDeleteCanvas(entry.id);
+        await _canvasCommands.softDeleteCanvas(_canvasRef(entry.id));
         return {
           'ok': true,
           'path': _canvasResourcePath(entry.name),
@@ -337,7 +338,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
   }
 
   Future<Map<String, dynamic>> _readCanvasCollection() async {
-    final canvases = await _contentService.database.canvasDao.getAllCanvases();
+    final canvases = await _canvasQueries.getAllCanvases(_work);
     final entries = <Map<String, dynamic>>[];
     for (final canvas in canvases) {
       final snapshot = await _canvasSnapshot(canvas.id);
@@ -485,14 +486,8 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     return {'path': '$path/$field', 'value': json[field]};
   }
 
-  /// 读节点并校验它属于这张画布 —— 光按 id 查会让模型改到另一张画布上的节点。
-  Future<CanvasNode?> _loadCanvasNode(String canvasId, String nodeId) async {
-    final node = await _contentService.database.canvasDao.getNodeById(nodeId);
-    if (node == null || node.canvasId != canvasId) {
-      return null;
-    }
-    return node;
-  }
+  Future<CanvasNode?> _loadCanvasNode(String canvasId, String nodeId) =>
+      _canvasQueries.getNodeById(_canvasRef(canvasId), nodeId);
 
   Map<String, dynamic> _canvasNodeNotFound(
     String canvasName,
@@ -531,7 +526,8 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     final name = fields['name'] as String;
     final String canvasId;
     try {
-      canvasId = await _contentService.canvasService.createCanvas(
+      canvasId = await _canvasCommands.createCanvas(
+        _work,
         name: name,
         description: fields['description'] as String? ?? '',
       );
@@ -583,8 +579,8 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
         direction: direction,
       );
       final position = placement.position;
-      final nodeId = await _contentService.canvasService.addNode(
-        canvasId: canvas.id,
+      final nodeId = await _canvasCommands.addNode(
+        _canvasRef(canvas.id),
         type: type,
         refType: fields['ref_type'] as String?,
         refId: fields['ref_id'] as String?,
@@ -693,8 +689,8 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     final label = fields['label'] as String?;
 
     try {
-      final edgeId = await _contentService.canvasService.addEdge(
-        canvasId: canvas.id,
+      final edgeId = await _canvasCommands.addEdge(
+        _canvasRef(canvas.id),
         sourceNodeId: sourceNodeId,
         targetNodeId: targetNodeId,
         type: type,
@@ -730,8 +726,8 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
   ) async {
     final path = 'canvas/${canvas.name}/$canvasLayoutField';
     try {
-      final result = await _contentService.canvasService.applyLayout(
-        canvas.id,
+      final result = await _canvasCommands.applyLayout(
+        _canvasRef(canvas.id),
         mode,
       );
       await _reportCanvasActivity(canvas.id, CanvasAiActivityKind.auto_layout);
@@ -766,26 +762,19 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     CanvasEntry canvas,
     Map<String, dynamic> fields,
   ) async {
-    final hasName = fields.containsKey('name');
-    final hasDescription = fields.containsKey('description');
-    var resolvedName = canvas.name;
-    final updated = <String>[];
+    final name = fields['name'] as String?;
+    final description = fields['description'] as String?;
+    final rename = name != null && name != canvas.name;
+    final describe = description != null && description != canvas.description;
+    final resolvedName = name ?? canvas.name;
+    final updated = [if (rename) 'name', if (describe) 'description'];
     try {
-      if (hasName && fields['name'] != canvas.name) {
-        final newName = fields['name'] as String;
-        await _contentService.canvasService.renameCanvas(
-          canvasId: canvas.id,
-          name: newName,
+      if (updated.isNotEmpty) {
+        await _canvasCommands.updateMetadata(
+          _canvasRef(canvas.id),
+          name: rename ? name : null,
+          description: describe ? description : null,
         );
-        resolvedName = newName;
-        updated.add('name');
-      }
-      if (hasDescription && fields['description'] != canvas.description) {
-        await _contentService.canvasService.updateCanvasDescription(
-          canvasId: canvas.id,
-          description: fields['description'] as String,
-        );
-        updated.add('description');
       }
     } on CanvasServiceException catch (e) {
       return _canvasError(
@@ -861,15 +850,16 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
           updated.add(hasGrid ? 'col/row' : 'x/y');
         }
       }
-      await _contentService.canvasService.updateNode(
+      await _canvasCommands.updateNode(
+        _canvasRef(canvas.id),
         nodeId: nodeId,
         type: fields['type'] as String?,
         refType: fields.containsKey('ref_type')
-            ? Value(fields['ref_type'] as String?)
-            : const Value.absent(),
+            ? Optional.present(fields['ref_type'] as String?)
+            : const Optional.absent(),
         refId: fields.containsKey('ref_id')
-            ? Value(fields['ref_id'] as String?)
-            : const Value.absent(),
+            ? Optional.present(fields['ref_id'] as String?)
+            : const Optional.absent(),
         title: hasTitle ? fields['title'] as String : null,
         content: hasContent ? fields['content'] as String : null,
         style: fields.containsKey('color')
@@ -995,7 +985,8 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
     }
 
     try {
-      await _contentService.canvasService.updateNodeContent(
+      await _canvasCommands.updateNodeContent(
+        _canvasRef(entry.id),
         nodeId: nodeId,
         content: replaced.value ?? newText,
       );
@@ -1035,7 +1026,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
           : _canvasNodeNotFound(canvas.name, nodeId, 'remove');
     }
     try {
-      await _contentService.canvasService.softDeleteNode(nodeId);
+      await _canvasCommands.softDeleteNode(_canvasRef(canvas.id), nodeId);
     } on CanvasServiceException catch (e) {
       return _canvasError(
         path: path,
@@ -1062,7 +1053,7 @@ mixin _AiToolManagerCanvasMixin on _AiToolManagerBase {
           : _canvasEdgeNotFound(canvas.name, edgeId, 'remove');
     }
     try {
-      await _contentService.canvasService.softDeleteEdge(edgeId);
+      await _canvasCommands.softDeleteEdge(_canvasRef(canvas.id), edgeId);
     } on CanvasServiceException catch (e) {
       return _canvasError(
         path: path,

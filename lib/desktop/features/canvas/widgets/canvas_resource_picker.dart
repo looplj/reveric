@@ -59,9 +59,7 @@ class _ResourceItem {
 /// 设计参考 `designs/desktop/canvas/panels.jsx` 的 `CvResourcePopover`。
 Future<void> showCanvasResourcePicker({
   required BuildContext context,
-  required String novelId,
-  required String databasePath,
-  required String canvasId,
+  required CanvasRef target,
   required Offset viewportCenter,
   CanvasEditSession? editSession,
 }) {
@@ -74,9 +72,7 @@ Future<void> showCanvasResourcePicker({
         vertical: RevericSpacing.xl,
       ),
       child: _CanvasResourcePicker(
-        novelId: novelId,
-        databasePath: databasePath,
-        canvasId: canvasId,
+        target: target,
         viewportCenter: viewportCenter,
         editSession: editSession,
       ),
@@ -86,16 +82,12 @@ Future<void> showCanvasResourcePicker({
 
 class _CanvasResourcePicker extends HookConsumerWidget {
   const _CanvasResourcePicker({
-    required this.novelId,
-    required this.databasePath,
-    required this.canvasId,
+    required this.target,
     required this.viewportCenter,
     this.editSession,
   });
 
-  final String novelId;
-  final String databasePath;
-  final String canvasId;
+  final CanvasRef target;
   final Offset viewportCenter;
   final CanvasEditSession? editSession;
 
@@ -110,12 +102,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     // 拿到最新数据并维持 provider 订阅。
     final allResources = _gatherResources(context, ref);
     // 已在画布上的 (refType, refId) 集合,用于禁用重复引用。
-    final contentAsync = ref.watch(
-      canvasContentStreamProvider((
-        canvasId: canvasId,
-        databasePath: databasePath,
-      )),
-    );
+    final contentAsync = ref.watch(canvasContentStreamProvider(target));
     final usedKeys = useMemoized(() {
       final content = contentAsync.asData?.value;
       if (content == null) return const <String>{};
@@ -147,10 +134,10 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }, [allResources, search.query]);
 
     Future<void> handlePick(_ResourceItem item) async {
-      final service = ref.read(canvasServiceProvider(databasePath));
+      final commands = ref.read(canvasCommandsProvider(target.work).future);
       Future<void> save() async {
-        await service.addNode(
-          canvasId: canvasId,
+        await (await commands).addNode(
+          target,
           type: canvasNodeTypeReference,
           refType: item.refType,
           refId: item.id,
@@ -268,41 +255,35 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     }
 
     final characters =
-        ref
-            .watch(characterProfilesProvider(localWorkRef(novelId)))
-            .asData
-            ?.value ??
+        ref.watch(characterProfilesProvider(target.work)).asData?.value ??
         const <CharacterProfile>[];
     for (final c in characters) {
       add(entityTypeCharacter, c.id, c.name);
     }
 
     final chapters =
-        ref.watch(chapterTreeProvider(localWorkRef(novelId))).asData?.value ??
+        ref.watch(chapterTreeProvider(target.work)).asData?.value ??
         const <Chapter>[];
     for (final c in chapters) {
       add(entityTypeChapter, c.id, c.title ?? '');
     }
 
     final foreshadowings =
-        ref
-            .watch(foreshadowingsProvider(localWorkRef(novelId)))
-            .asData
-            ?.value ??
+        ref.watch(foreshadowingsProvider(target.work)).asData?.value ??
         const <Foreshadowing>[];
     for (final f in foreshadowings) {
       add(entityTypeForeshadowing, f.id, f.title);
     }
 
     final outlines =
-        ref.watch(outlinesProvider(localWorkRef(novelId))).asData?.value ??
+        ref.watch(outlinesProvider(target.work)).asData?.value ??
         const <OutlineDraft>[];
     for (final o in outlines) {
       add(canvasNodeRefTypeOutline, o.documentId, o.title);
     }
 
     final locations =
-        ref.watch(locationsProvider(localWorkRef(novelId))).asData?.value ??
+        ref.watch(locationsProvider(target.work)).asData?.value ??
         const <Location>[];
     for (final l in locations) {
       add(entityTypeLocation, l.id, l.name);
@@ -317,7 +298,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
     ]) {
       final list =
           ref
-              .watch(itemsProvider((work: localWorkRef(novelId), type: type)))
+              .watch(itemsProvider((work: target.work, type: type)))
               .asData
               ?.value ??
           const <Item>[];
@@ -330,7 +311,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
         ref
             .watch(
               documentsProvider((
-                work: localWorkRef(novelId),
+                work: target.work,
                 type: documentTypeMaterial,
               )),
             )
@@ -341,9 +322,7 @@ class _CanvasResourcePicker extends HookConsumerWidget {
       add(canvasNodeRefTypeDocument, d.id, d.title);
     }
 
-    final scenes = ref
-        .watch(canvasSceneReferencesProvider(localWorkRef(novelId)))
-        .value;
+    final scenes = ref.watch(canvasSceneReferencesProvider(target.work)).value;
     if (scenes != null) {
       final ordered = scenes.values.toList()
         ..sort((a, b) {

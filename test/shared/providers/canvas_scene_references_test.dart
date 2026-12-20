@@ -28,7 +28,6 @@ import 'package:reveric/shared/services/canvas_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 
 void main() {
-  const path = 'memory:canvas-scenes';
   late NovelContentDatabase db;
   late ProviderContainer container;
   late ScreenplayService screenplay;
@@ -47,7 +46,6 @@ void main() {
     canvasId = await canvas.createCanvas(name: 'Story');
     container = ProviderContainer(
       overrides: [
-        novelContentDatabaseProvider(path).overrideWithValue(db),
         resolvedWorkContentProvider(
           localWorkRef('work'),
         ).overrideWith((ref) async => NovelContentService(db, novelId: 'work')),
@@ -87,7 +85,6 @@ void main() {
     final provider = canvasInvalidNodeIdsProvider((
       work: localWorkRef('work'),
       canvasId: canvasId,
-      databasePath: path,
     ));
     final done = Completer<Set<String>>();
     final subscription = container.listen(provider, (_, value) {
@@ -140,7 +137,6 @@ void main() {
         canvasInvalidNodeIdsProvider((
           work: localWorkRef('work'),
           canvasId: canvasId,
-          databasePath: path,
         )),
         (_, _) {},
       );
@@ -205,7 +201,6 @@ void main() {
         canvasInvalidNodeIdsProvider((
           work: localWorkRef('work'),
           canvasId: canvasId,
-          databasePath: path,
         )),
         (_, _) {},
       );

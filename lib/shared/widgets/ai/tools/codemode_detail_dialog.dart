@@ -273,8 +273,9 @@ Future<void> _replay(
         appSettingsProvider.future,
       )).aiSettings.providers,
 
-      canvasActivityReporter: (activity) =>
-          container.read(canvasAiActivityProvider.notifier).report(activity),
+      canvasActivityReporter: (work, activity) => container
+          .read(canvasAiActivityProvider(work).notifier)
+          .report(activity),
     );
     if (messenger == null ||
         messageContext == null ||

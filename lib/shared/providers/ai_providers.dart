@@ -2294,8 +2294,8 @@ AiClient? aiService(Ref ref, String? sessionId) {
     createLocationCallback: contentService == null || workingOverlay == null
         ? null
         : bindLocationCreation(contentService, workingOverlay),
-    canvasActivityReporter: (activity) =>
-        ref.read(canvasAiActivityProvider.notifier).report(activity),
+    canvasActivityReporter: (work, activity) =>
+        ref.read(canvasAiActivityProvider(work).notifier).report(activity),
   );
   ref.onDispose(service.dispose);
   return service;
@@ -2398,8 +2398,8 @@ Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
     createLocationCallback: contentService == null || workingOverlay == null
         ? null
         : bindLocationCreation(contentService, workingOverlay),
-    canvasActivityReporter: (activity) =>
-        ref.read(canvasAiActivityProvider.notifier).report(activity),
+    canvasActivityReporter: (work, activity) =>
+        ref.read(canvasAiActivityProvider(work).notifier).report(activity),
   );
   ref.onDispose(service.dispose);
   await service.initialize();

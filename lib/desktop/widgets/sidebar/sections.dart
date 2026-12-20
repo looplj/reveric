@@ -151,14 +151,13 @@ extension _LeftSidebarSections on _LeftSidebarState {
           },
         );
       case NovelWorkspaceSection.canvas:
-        if (!ideationCanvasEnabled || widget.databasePath == null) {
+        if (!ideationCanvasEnabled) {
           return const SizedBox.shrink();
         }
+        final work = localWorkRef(widget.currentNovelId);
         return CanvasListPanel(
-          databasePath: widget.databasePath!,
-          novelId: widget.currentNovelId,
-          novelName: widget.novelTitle,
-          novelDescription: widget.novelDescription,
+          key: ValueKey(work),
+          work: work,
           selectedCanvasId:
               widget.selection.section == NovelWorkspaceSection.canvas
               ? widget.selection.itemId

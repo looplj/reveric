@@ -738,14 +738,17 @@ class NovelEditorPage extends HookConsumerWidget {
 
     // AI 新建或要求打开画布 → 把它切进主内容区。用户刚让 AI 画图，不该还要
     // 自己去列表里找；画布是工作区的一个 section，不再单开路由页。
-    ref.listen(canvasAiActivityProvider, (previous, next) {
+    ref.listen(canvasAiActivityProvider(localWorkRef(novelId)), (
+      previous,
+      next,
+    ) {
       if (next == null || next.seq == previous?.seq) {
         return;
       }
       final opensCanvas =
           next.kind == CanvasAiActivityKind.create_canvas ||
           next.kind == CanvasAiActivityKind.open_canvas;
-      if (!opensCanvas || databasePath == null) {
+      if (!opensCanvas) {
         return;
       }
       // 已经停在这张画布上就别再打断（AI 连续调用 open 是常见的）。

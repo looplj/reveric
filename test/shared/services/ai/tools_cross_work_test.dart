@@ -18,6 +18,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/optional.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -143,6 +144,7 @@ void main() {
     late AiToolManager manager;
     late String currentChapterId;
     late String targetChapterId;
+    late List<CanvasRef> canvasActivities;
 
     setUp(() async {
       currentDatabase = NovelContentDatabase.forTest(NativeDatabase.memory());
@@ -178,6 +180,7 @@ void main() {
       );
       await targetService.writeCurrentStateSnapshot(content: '源作品累积状态');
       access = _FakeCrossWorkAccess(targetService);
+      canvasActivities = [];
       final overlay = WorkingOverlayService(
         currentDatabase,
         currentService,
@@ -188,6 +191,9 @@ void main() {
         currentService,
         workingOverlayService: overlay,
         crossWorkAccess: access,
+        canvasActivityReporter: (work, activity) {
+          canvasActivities.add((work: work, canvasId: activity.canvasId));
+        },
       )..registerAllTools();
     });
 
@@ -636,6 +642,34 @@ void main() {
         }
       },
     );
+
+    if (ideationCanvasEnabled) {
+      test('同 ID、同名画布的读取和活动都归属实际目标作品', () async {
+        final id = await currentService.canvasService.createCanvas(
+          name: '主线',
+          description: '当前',
+        );
+        final otherId = await targetService.canvasService.createCanvas(
+          name: '主线',
+          description: '目标',
+        );
+        expect(otherId, id);
+        for (final (path, description) in [
+          ('/works/work_target/canvas/主线', '目标'),
+          ('canvas/主线', '当前'),
+        ]) {
+          final result = await manager.executeTool(
+            name: 'Read',
+            input: {'path': path},
+          );
+          expect(result['description'], description, reason: '$result');
+        }
+        expect(canvasActivities, [
+          (work: localWorkRef('work_target'), canvasId: id),
+          (work: localWorkRef('work_current'), canvasId: id),
+        ]);
+      });
+    }
 
     test(
       'cross-work recovery hints keep the target collection and outline',

@@ -128,6 +128,8 @@ import '../screenplay/staging.dart' show VideoStagingBinding;
 import '../director/batch_commands.dart' show directorCommandFields;
 import 'package:uuid/uuid.dart';
 import '../storyboard/edit_orchestrator.dart';
+import '../canvas_commands.dart';
+import '../canvas_queries.dart';
 import '../canvas_service.dart';
 import '../../models/agent_rule.dart';
 import '../../models/outline.dart';
@@ -3582,7 +3584,7 @@ typedef AiRunNotifyCallback =
 /// 画布活动上报。返回 Future 时表示画布页正在演这一步,写工具会等它完成再返回
 /// (背压);单次等待上限与取消放行由 [AiToolManager] 负责。
 typedef AiCanvasActivityReporter =
-    FutureOr<void> Function(CanvasAiActivity activity);
+    FutureOr<void> Function(WorkRef work, CanvasAiActivity activity);
 
 abstract class _AiToolManagerBase {
   NovelContentService? get _primaryContentService;
@@ -3631,6 +3633,12 @@ abstract class _AiToolManagerBase {
         _contentService.forNovel(_work.workId),
         workingOverlayService,
       );
+
+  CanvasRef _canvasRef(String id) => (work: _work, canvasId: id);
+  CanvasQueries get _canvasQueries =>
+      LocalCanvasQueries(_contentService.forNovel(_work.workId));
+  CanvasCommands get _canvasCommands =>
+      LocalCanvasCommands(_contentService.forNovel(_work.workId));
 
   RelationRef _relationRef(String id) => (work: _work, relationId: id);
   RelationQueries get _relationQueries =>

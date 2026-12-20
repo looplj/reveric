@@ -32,7 +32,7 @@ class CanvasExportOrchestrator {
       final result = await database.transaction(() async {
         final time = (exportedAt ?? DateTime.now()).toUtc();
         final canvas = await database.canvasDao.getCanvasById(canvasId);
-        if (canvas == null || canvas.kind == canvasKindProduction) {
+        if (canvas == null || canvas.kind != canvasKindUser) {
           throw const CanvasExportException('canvas_not_found');
         }
         final nodes = await database.canvasDao.getNodesByCanvas(canvasId);

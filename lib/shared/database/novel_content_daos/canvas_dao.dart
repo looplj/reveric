@@ -284,14 +284,18 @@ class CanvasDao extends DatabaseAccessor<NovelContentDatabase>
   }
 
   /// 批量刷新引用型节点缓存标题(资源改名后调用)。
-  /// 只更新未软删的引用节点。
+  /// 指定画布时只刷新该画布，资源重命名时可刷新所有未软删的引用节点。
   Future<int> updateReferenceTitles({
+    String? canvasId,
     required String refType,
     required String refId,
     required String title,
   }) {
     return (update(canvasNodes)..where(
           (t) =>
+              (canvasId == null
+                  ? const Constant(true)
+                  : t.canvasId.equals(canvasId)) &
               t.refType.equals(refType) &
               t.refId.equals(refId) &
               t.deletedAt.equals(notDeletedSentinel),

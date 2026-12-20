@@ -208,6 +208,7 @@ class NovelContentService {
 
   late final CanvasService canvasService = CanvasService(
     _database,
+    workId: novelId,
     idBuilder: _buildEntityId,
   );
 

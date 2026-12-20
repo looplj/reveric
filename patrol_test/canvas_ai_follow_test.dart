@@ -9,8 +9,6 @@
 //   .agents/rules/testing.md
 //   .agents/rules/state-management.md
 
-import 'dart:io';
-
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +25,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/canvas_layout.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/canvas_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
@@ -69,23 +68,15 @@ void main() {
     // ignore: invalid_use_of_visible_for_testing_member
     final appDb = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(appDb.close);
-    final tempDir = await Directory.systemTemp.createTemp(
-      'reveric_canvas_e2e_',
-    );
-    addTearDown(() async {
-      if (await tempDir.exists()) {
-        await tempDir.delete(recursive: true);
-      }
-    });
-    final databasePath = '${tempDir.path}/content.sqlite';
-
-    final contentService = NovelContentService(db);
+    final work = localWorkRef('canvas-follow');
+    final contentService = NovelContentService(db, novelId: work.workId);
     final canvasService = contentService.canvasService;
     final overlay = WorkingOverlayService(
       db,
       contentService,
       novelWriteService: buildNovelWriteService(appDb),
       readNovel: appDb.novelDao.get,
+      novelId: work.workId,
     );
 
     final canvasId = await canvasService.createCanvas(name: _canvasName);
@@ -103,7 +94,9 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         // UI 与工具层必须看同一个库，否则 AI 写入不会回流到画布。
-        novelContentDatabaseProvider(databasePath).overrideWithValue(db),
+        resolvedWorkContentProvider(
+          work,
+        ).overrideWith((ref) async => contentService),
         appBackgroundActiveProvider.overrideWithValue(false),
       ],
     );
@@ -113,9 +106,11 @@ void main() {
     final toolManager = AiToolManager(
       contentService,
       workingOverlayService: overlay,
-      canvasActivityReporter: (activity) =>
-          container.read(canvasAiActivityProvider.notifier).report(activity),
+      canvasActivityReporter: (targetWork, activity) => container
+          .read(canvasAiActivityProvider(targetWork).notifier)
+          .report(activity),
     )..registerAllTools();
+    addTearDown(toolManager.dispose);
 
     // ---- UI ----
     final detailLayer = CanvasDetailLayer();
@@ -133,8 +128,7 @@ void main() {
     await $.pumpWidget(
       _CanvasHarness(
         container: container,
-        canvasId: canvasId,
-        databasePath: databasePath,
+        target: (work: work, canvasId: canvasId),
         controller: controller,
         detailLayer: detailLayer,
         focusLayer: focusLayer,
@@ -289,16 +283,14 @@ bool _isInside(Rect board, Rect? target) {
 class _CanvasHarness extends StatelessWidget {
   const _CanvasHarness({
     required this.container,
-    required this.canvasId,
-    required this.databasePath,
+    required this.target,
     required this.controller,
     required this.detailLayer,
     required this.focusLayer,
   });
 
   final ProviderContainer container;
-  final String canvasId;
-  final String databasePath;
+  final CanvasRef target;
   final CanvasFlowController controller;
   final CanvasDetailLayer detailLayer;
   final CanvasAiFocusLayer focusLayer;
@@ -323,8 +315,7 @@ class _CanvasHarness extends StatelessWidget {
               data: RevericThemeData.reveric,
               child: Scaffold(
                 body: CanvasBoard(
-                  canvasId: canvasId,
-                  databasePath: databasePath,
+                  target: target,
                   controller: controller,
                   detailLayer: detailLayer,
                   focusLayer: focusLayer,

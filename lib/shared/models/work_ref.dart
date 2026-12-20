@@ -25,6 +25,7 @@ typedef SceneRef = ({WorkRef work, String sceneId});
 
 typedef MapRef = ({WorkRef work, String mapId});
 typedef LocationRef = ({WorkRef work, String locationId});
+typedef CanvasRef = ({WorkRef work, String canvasId});
 typedef RelationRef = ({WorkRef work, String relationId});
 
 typedef ChapterRef = ({WorkRef work, String chapterId});

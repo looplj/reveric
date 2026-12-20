@@ -18,6 +18,7 @@ import 'package:reveric/desktop/features/canvas/widgets/canvas_board.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_detail_layer.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_ai_focus_layer.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_flow_adapter.dart';
+import 'package:reveric/desktop/features/canvas/widgets/canvas_list_panel.dart';
 import 'package:reveric/desktop/features/canvas/widgets/canvas_region.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -25,6 +26,7 @@ import 'package:reveric/shared/models/canvas_layout.dart';
 import 'package:reveric/shared/providers/canvas_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/canvas_service.dart';
+import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:reveric/third/flow/vyuh_node_flow.dart' as flow;
@@ -36,6 +38,62 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
+  });
+
+  testWidgets('画布描述去掉首尾空白且只保存实际变更的字段', (tester) async {
+    final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
+    final content = NovelContentService(db, novelId: 'work');
+    final work = localWorkRef('work');
+    final id = (await tester.runAsync(
+      () => content.canvasService.createCanvas(name: '主线', description: '原描述'),
+    ))!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          resolvedWorkContentProvider(
+            work,
+          ).overrideWith((ref) async => content),
+        ],
+        child: _wrap(
+          CanvasListPanel(work: work, onOpenCanvas: (_) => fail('保存不应切换画布')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('主线'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '  更新描述  ');
+    await content.canvasService.renameCanvas(canvasId: id, name: '外部重命名');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    final saved = await content.canvasService.getCanvasById(id);
+    expect(saved?.name, '外部重命名');
+    expect(saved?.description, '更新描述');
+    expect(find.byType(TextField), findsNothing);
+
+    // 只添加空白不应把并发更新的描述覆盖回弹窗打开时的内容。
+    await tester.tap(find.text('外部重命名'), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重命名'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '新名称');
+    await tester.enterText(find.byType(TextField).last, ' 更新描述 ');
+    await content.canvasService.updateCanvasDescription(
+      canvasId: id,
+      description: '外部更新',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    final renamed = await content.canvasService.getCanvasById(id);
+    expect(renamed?.name, '新名称');
+    expect(renamed?.description, '外部更新');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets(
@@ -79,19 +137,19 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            novelContentDatabaseProvider('viewport_test').overrideWithValue(db),
+            resolvedWorkContentProvider(localWorkRef('work')).overrideWith(
+              (ref) async => NovelContentService(db, novelId: 'work'),
+            ),
             appBackgroundActiveProvider.overrideWithValue(false),
 
             canvasContentStreamProvider((
+              work: localWorkRef('work'),
               canvasId: canvasId,
-              databasePath: 'viewport_test',
             )).overrideWith((ref) => display.stream),
           ],
           child: _wrap(
             CanvasRegion(
-              workId: 'work',
-              canvasId: canvasId,
-              databasePath: 'viewport_test',
+              target: (work: localWorkRef('work'), canvasId: canvasId),
             ),
           ),
         ),
@@ -178,6 +236,18 @@ void main() {
       final focusLayer = CanvasAiFocusLayer();
       await tester.runAsync(() async {
         for (final id in ['first', 'second']) {
+          await db.canvasDao.upsertCanvas(
+            CanvasEntry(
+              id: id,
+              name: id,
+              description: '',
+              kind: canvasKindUser,
+              sortOrder: 0,
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+              deletedAt: notDeletedSentinel,
+            ),
+          );
           await db.canvasDao.upsertNode(
             _stickyNode().copyWith(id: 'node_$id', canvasId: id),
           );
@@ -186,11 +256,14 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            novelContentDatabaseProvider('test_path').overrideWithValue(db),
+            resolvedWorkContentProvider(localWorkRef('work')).overrideWith(
+              (ref) async => NovelContentService(db, novelId: 'work'),
+            ),
+            appBackgroundActiveProvider.overrideWithValue(false),
             for (final id in ['first', 'second'])
               canvasContentStreamProvider((
+                work: localWorkRef('work'),
                 canvasId: id,
-                databasePath: 'test_path',
               )).overrideWith(
                 (ref) => Stream.value((
                   nodes: [_stickyNode().copyWith(id: 'node_$id', canvasId: id)],
@@ -202,9 +275,10 @@ void main() {
             ValueListenableBuilder<int>(
               valueListenable: active,
               builder: (context, index, _) => CanvasBoard(
-                work: localWorkRef('work'),
-                canvasId: index == 0 ? 'first' : 'second',
-                databasePath: 'test_path',
+                target: (
+                  work: localWorkRef('work'),
+                  canvasId: index == 0 ? 'first' : 'second',
+                ),
                 controller: controllers[index],
                 detailLayer: detailLayer,
                 focusLayer: focusLayer,
@@ -261,13 +335,15 @@ void main() {
     },
   );
 
-  testWidgets('工具条按钮可点击且节点右侧端口可开始手动连线', (tester) async {
+  testWidgets('命令加载完成后定位便签，工具条和节点端口可交互', (tester) async {
     var addRefCalled = 0;
     var addStickyCalled = 0;
     var autoLayoutCalled = 0;
 
     final db = NovelContentDatabase.forTest(NativeDatabase.memory());
     addTearDown(db.close);
+    final ready = Completer<NovelContentService>();
+    final sticky = _stickyNode().copyWith(x: 12000);
     final controller = CanvasFlowController();
     final detailLayer = CanvasDetailLayer();
     final focusLayer = CanvasAiFocusLayer();
@@ -276,20 +352,20 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          novelContentDatabaseProvider('test_path').overrideWithValue(db),
+          resolvedWorkContentProvider(
+            localWorkRef('work'),
+          ).overrideWith((ref) => ready.future),
+          appBackgroundActiveProvider.overrideWithValue(false),
           canvasContentStreamProvider((
+            work: localWorkRef('work'),
             canvasId: 'test_canvas',
-            databasePath: 'test_path',
           )).overrideWith(
-            (ref) => Stream.value((
-              nodes: [_stickyNode()],
-              edges: const <CanvasEdge>[],
-            )),
+            (ref) =>
+                Stream.value((nodes: [sticky], edges: const <CanvasEdge>[])),
           ),
           canvasInvalidNodeIdsProvider((
             work: localWorkRef('work'),
             canvasId: 'test_canvas',
-            databasePath: 'test_path',
           )).overrideWith((ref) => const <String>{}),
         ],
         child: _wrap(
@@ -297,9 +373,7 @@ void main() {
             width: 1000,
             height: 800,
             child: CanvasBoard(
-              work: localWorkRef('work'),
-              canvasId: 'test_canvas',
-              databasePath: 'test_path',
+              target: (work: localWorkRef('work'), canvasId: 'test_canvas'),
               controller: controller,
               detailLayer: detailLayer,
               focusLayer: focusLayer,
@@ -311,7 +385,22 @@ void main() {
         ),
       ),
     );
+    // 内容先到，作品命令仍在加载，直接挂载的画布只显示加载态。
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(CanvasBoard), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(controller.isEditorInitialized, isFalse);
+    expect(detailLayer.callbacks, isNull);
+    expect(tester.takeException(), isNull);
+    ready.complete(NovelContentService(db, novelId: 'work'));
     await tester.pumpAndSettle();
+
+    expect(
+      controller.viewportExtent.rect.contains(canvasNodeCenter(sticky)),
+      isTrue,
+      reason: '命令就绪后，首次显示应把远处的便签带入视野',
+    );
 
     // 找到三个按钮并点击
     final addRefFinder = find.byTooltip('引用');

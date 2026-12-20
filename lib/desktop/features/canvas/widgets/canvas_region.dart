@@ -23,6 +23,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/models/work_ref.dart';
+import '../../../../shared/components/reveric_placeholder.dart';
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
@@ -66,20 +67,16 @@ flow.LodPlugin _canvasLodPlugin() {
 class CanvasRegion extends HookConsumerWidget {
   const CanvasRegion({
     super.key,
-    required this.canvasId,
-    required this.databasePath,
-    required this.workId,
-    this.exportSource,
+    required this.target,
+    this.exportContentKind,
     this.novelName,
     this.showToolbar = false,
     this.onClose,
     this.toolbarLeadingKey,
   }) : assert(!showToolbar || onClose != null);
 
-  final String canvasId;
-  final String databasePath;
-  final String workId;
-  final ({String id, String contentKind})? exportSource;
+  final CanvasRef target;
+  final String? exportContentKind;
   final String? novelName;
 
   /// 是否显示画布自己的页面级顶栏。
@@ -96,17 +93,19 @@ class CanvasRegion extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canvasId = target.canvasId;
     // flow controller（区域级单例），工具栏/画布板共享。
     // detailLayer 在 board 的同级前景层渲染，不能注册为 flow 内部 plugin：
     // 否则编辑器根 Listener 会把其输入点击当作空画布点击而清选中态。
-    final editSession = useMemoized(CanvasEditSession.new, [
-      canvasId,
-      databasePath,
-    ]);
+    final editSession = useMemoized(CanvasEditSession.new, [target]);
     useListenable(editSession);
     useEffect(() => editSession.dispose, [editSession]);
-    final canvasService = ref.watch(canvasServiceProvider(databasePath));
+    final commandsAsync = ref.watch(canvasCommandsProvider(target.work));
+    final commands = commandsAsync.value;
     useEffect(() {
+      if (commands == null) {
+        return null;
+      }
       Future<CanvasLayoutSaveResult> boundary(
         Future<CanvasLayoutSaveResult> Function() action,
       ) {
@@ -119,9 +118,9 @@ class CanvasRegion extends HookConsumerWidget {
         });
       }
 
-      canvasService.registerLayoutBoundary(canvasId, boundary);
-      return () => canvasService.unregisterLayoutBoundary(canvasId, boundary);
-    }, [canvasService, canvasId, editSession]);
+      commands.registerLayoutBoundary(target, boundary);
+      return () => commands.unregisterLayoutBoundary(target, boundary);
+    }, [commands, target, editSession]);
     final detailLayer = useMemoized(CanvasDetailLayer.new, const []);
     final focusLayer = useMemoized(CanvasAiFocusLayer.new, const []);
     final controller = useMemoized(
@@ -148,32 +147,24 @@ class CanvasRegion extends HookConsumerWidget {
     }, [controller]);
 
     final canvasName = showToolbar
-        ? ref
-                  .watch(
-                    canvasEntryProvider((
-                      canvasId: canvasId,
-                      databasePath: databasePath,
-                    )),
-                  )
-                  .asData
-                  ?.value
-                  ?.name ??
-              ''
+        ? ref.watch(canvasEntryProvider(target)).asData?.value?.name ?? ''
         : '';
 
     // 失效引用节点：供顶栏计数 + 画布板灰态。
     final invalidIds =
-        ref
-            .watch(
-              canvasInvalidNodeIdsProvider((
-                work: localWorkRef(workId),
-                canvasId: canvasId,
-                databasePath: databasePath,
-              )),
-            )
-            .asData
-            ?.value ??
+        ref.watch(canvasInvalidNodeIdsProvider(target)).asData?.value ??
         const <String>{};
+
+    if (commands == null) {
+      if (commandsAsync.hasError) {
+        return Center(
+          child: RevericPlaceholder.error(
+            title: context.t(LocaleKeys.commonLoadFailed),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
 
     /// 保存画布：节点/边/便签内容已实时写入 DB，这里刷新引用标题缓存并提示用户。
     Future<void> handleSave() async {
@@ -182,9 +173,7 @@ class CanvasRegion extends HookConsumerWidget {
         if (!context.mounted) {
           return;
         }
-        await ref
-            .read(canvasServiceProvider(databasePath))
-            .refreshReferenceTitlesForCanvas(canvasId);
+        await commands.refreshReferenceTitlesForCanvas(target);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(context.t(LocaleKeys.commonSaved))),
@@ -208,11 +197,10 @@ class CanvasRegion extends HookConsumerWidget {
     Future<void> handleAddSticky() async {
       final center = controller.getViewportCenter();
       try {
-        final service = ref.read(canvasServiceProvider(databasePath));
         await editSession.write(
           'add-sticky',
-          () => service.addNode(
-            canvasId: canvasId,
+          () => commands.addNode(
+            target,
             type: canvasNodeTypeSticky,
             content: '',
             x: center.dx,
@@ -236,13 +224,16 @@ class CanvasRegion extends HookConsumerWidget {
         if (editSession.isComposing) {
           throw const CanvasEditSessionException('input_composing');
         }
-        final result = await canvasService.applyLayout(canvasId, mode);
+        final result = await commands.applyLayout(target, mode);
         if (!context.mounted) {
           return;
         }
         // 保存完成不代表 board 的订阅已送达新坐标。按提交后的内容定位，
         // 不从可能仍持有旧图的 controller 计算范围；后续重载会保留这个视口。
-        final content = await canvasService.watchCanvasContent(canvasId).first;
+        final queries = await ref.read(
+          canvasQueriesProvider(target.work).future,
+        );
+        final content = await queries.watchCanvasContent(target).first;
         if (!context.mounted || controller.canvasKey.currentContext == null) {
           return;
         }
@@ -294,9 +285,11 @@ class CanvasRegion extends HookConsumerWidget {
 
     // 清理失效：循环软删所有失效引用节点(stream 自动刷新)。
     Future<void> handleCleanDead() async {
-      final service = ref.read(canvasServiceProvider(databasePath));
       for (final id in invalidIds) {
-        await editSession.write('delete:$id', () => service.softDeleteNode(id));
+        await editSession.write(
+          'delete:$id',
+          () => commands.softDeleteNode(target, id),
+        );
       }
     }
 
@@ -305,9 +298,7 @@ class CanvasRegion extends HookConsumerWidget {
       final center = controller.getViewportCenter();
       await showCanvasResourcePicker(
         context: context,
-        novelId: workId,
-        databasePath: databasePath,
-        canvasId: canvasId,
+        target: target,
         viewportCenter: center.offset,
         editSession: editSession,
       );
@@ -318,9 +309,7 @@ class CanvasRegion extends HookConsumerWidget {
       try {
         await ref
             .read(
-              screenplayWorkspaceStateControllerProvider(
-                localWorkRef(workId),
-              ).notifier,
+              screenplayWorkspaceStateControllerProvider(target.work).notifier,
             )
             .openSceneScript(sceneId);
         if (!context.mounted) {
@@ -361,20 +350,13 @@ class CanvasRegion extends HookConsumerWidget {
           ),
         Expanded(
           child: CanvasBoard(
-            work: localWorkRef(workId),
-            canvasId: canvasId,
-            databasePath: databasePath,
+            target: target,
             controller: controller,
             onOpenScene: handleOpenScene,
-            exportControl: exportSource == null
+            exportControl: exportContentKind == null
                 ? null
                 : CanvasExportButton(
-                    source: (
-                      canvasId: canvasId,
-                      databasePath: databasePath,
-                      workId: exportSource!.id,
-                      contentKind: exportSource!.contentKind,
-                    ),
+                    source: (target: target, contentKind: exportContentKind!),
                     session: editSession,
                     onBlocked: null,
                   ),

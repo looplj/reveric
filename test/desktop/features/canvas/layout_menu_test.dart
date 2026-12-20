@@ -19,6 +19,7 @@ import 'package:reveric/shared/widgets/canvas/floating_cluster.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/canvas_layout.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/canvas_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -142,8 +143,8 @@ Widget _wrap(
 ) => ProviderScope(
   overrides: [
     canvasContentStreamProvider((
+      work: localWorkRef('work'),
       canvasId: 'canvas',
-      databasePath: 'memory:menu',
     )).overrideWith((ref) => Stream.value((nodes: nodes, edges: edges))),
   ],
   child: EasyLocalization(
@@ -162,8 +163,7 @@ Widget _wrap(
             RevericTheme(data: RevericThemeData.reveric, child: child!),
         home: Scaffold(
           body: CanvasLayoutMenu(
-            canvasId: 'canvas',
-            databasePath: 'memory:menu',
+            target: (work: localWorkRef('work'), canvasId: 'canvas'),
             session: session,
             onSelected: onSelected,
           ),

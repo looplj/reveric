@@ -59,7 +59,8 @@ void main() {
     toolManager = AiToolManager(
       contentService,
       workingOverlayService: overlay,
-      canvasActivityReporter: (activity) {
+      canvasActivityReporter: (work, activity) {
+        expect(work.workId, 'current');
         reportedActivities.add(activity);
         return pacer?.call(activity);
       },
@@ -2725,7 +2726,8 @@ void main() {
 }
 
 class _LayoutContentService extends NovelContentService {
-  _LayoutContentService(super.database, this.subject);
+  _LayoutContentService(super.database, this.subject)
+    : super(novelId: 'current');
   final CanvasService subject;
   @override
   CanvasService get canvasService => subject;

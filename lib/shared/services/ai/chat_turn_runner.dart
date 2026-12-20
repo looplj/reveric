@@ -1166,8 +1166,9 @@ class ChatTurnRunner {
           ? (callId, suggestions) =>
                 _suggestNextAction(sessionId, callId, suggestions)
           : null,
-      canvasActivityReporter: (activity) =>
-          container.read(canvasAiActivityProvider.notifier).report(activity),
+      canvasActivityReporter: (work, activity) => container
+          .read(canvasAiActivityProvider(work).notifier)
+          .report(activity),
     );
     await service.initialize();
     final toolManager = service.toolManager;
@@ -1402,8 +1403,9 @@ class ChatTurnRunner {
           container.read(imageEditCallbackProvider(novel.id)) == null
           ? null
           : container.runImageEdit(novel.id),
-      canvasActivityReporter: (activity) =>
-          container.read(canvasAiActivityProvider.notifier).report(activity),
+      canvasActivityReporter: (work, activity) => container
+          .read(canvasAiActivityProvider(work).notifier)
+          .report(activity),
       subAgentListProvider: () => availableSubAgents,
     );
 

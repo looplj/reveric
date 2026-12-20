@@ -23,7 +23,6 @@ import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/canvas_export.dart';
 import '../../../shared/models/canvas_scene_reference.dart';
 import '../../../shared/providers/canvas_providers.dart';
-import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/services/canvas_export/orchestrator.dart';
 import '../../../shared/services/canvas_export/save.dart';
 import '../../../shared/theme/theme.dart';
@@ -32,12 +31,7 @@ import 'export_preview.dart';
 import '../../../shared/widgets/canvas/floating_cluster.dart';
 
 final _log = AppLogger.forModule('CanvasExportButton');
-typedef CanvasExportSource = ({
-  String canvasId,
-  String databasePath,
-  String workId,
-  String contentKind,
-});
+typedef CanvasExportSource = ({CanvasRef target, String contentKind});
 
 class CanvasExportButton extends HookConsumerWidget {
   const CanvasExportButton({
@@ -54,35 +48,20 @@ class CanvasExportButton extends HookConsumerWidget {
   final VoidCallback? onBlocked;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final target = source.target;
     final busy = useState(false);
     useListenable(session);
     final nodes = ref
-        .watch(
-          canvasContentStreamProvider((
-            canvasId: source.canvasId,
-            databasePath: source.databasePath,
-          )),
-        )
+        .watch(canvasContentStreamProvider(target))
         .asData
         ?.value
         .nodes;
     // 预览卡片的灰态与场次标题取画布正在用的同一份值。
     final invalidNodeIds =
-        ref
-            .watch(
-              canvasInvalidNodeIdsProvider((
-                work: localWorkRef(source.workId),
-                canvasId: source.canvasId,
-                databasePath: source.databasePath,
-              )),
-            )
-            .asData
-            ?.value ??
+        ref.watch(canvasInvalidNodeIdsProvider(target)).asData?.value ??
         const <String>{};
     final scenes =
-        ref
-            .watch(canvasSceneReferencesProvider(localWorkRef(source.workId)))
-            .value ??
+        ref.watch(canvasSceneReferencesProvider(target.work)).value ??
         const <String, CanvasSceneReference>{};
     Future<void> export() async {
       if (onBlocked != null) {
@@ -96,14 +75,13 @@ class CanvasExportButton extends HookConsumerWidget {
         final snapshot = await session.runExclusive(() async {
           FocusManager.instance.primaryFocus?.unfocus();
           final lease = container.listen(
-            novelContentDatabaseProvider(source.databasePath),
+            canvasQueriesProvider(target.work).future,
             (_, _) {},
           );
           try {
-            return await orchestrator.snapshot(
-              database: lease.read(),
-              canvasId: source.canvasId,
-              workId: source.workId,
+            final queries = await lease.read();
+            return await queries.exportSnapshot(
+              target,
               contentKind: source.contentKind,
             );
           } finally {

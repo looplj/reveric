@@ -36,7 +36,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
-  const path = 'memory:canvas-scene-widget';
   late NovelContentDatabase db;
   late ProviderContainer container;
   late CanvasService canvas;
@@ -69,10 +68,6 @@ void main() {
         resolvedWorkContentProvider(
           localWorkRef('work'),
         ).overrideWith((ref) async => NovelContentService(db, novelId: 'work')),
-        novelContentDatabaseProvider(path).overrideWithValue(db),
-        novelContentServiceProvider(
-          path,
-        ).overrideWithValue(NovelContentService(db)),
       ],
     );
     container.listen(
@@ -233,8 +228,8 @@ void main() {
         // 在真实 async zone 启动并等待 DB stream，避免把 FakeAsync 队列中的
         // 首次发射放到 runAsync 里等待（真实 zone 不会推进 FakeAsync）。
         final content = canvasContentStreamProvider((
+          work: localWorkRef('work'),
           canvasId: canvasId,
-          databasePath: path,
         ));
         container.listen(content, (_, _) {});
         await container.read(content.future);
@@ -245,9 +240,7 @@ void main() {
             builder: (context) => TextButton(
               onPressed: () => showCanvasResourcePicker(
                 context: context,
-                novelId: 'work',
-                databasePath: path,
-                canvasId: canvasId,
+                target: (work: localWorkRef('work'), canvasId: canvasId),
                 viewportCenter: const Offset(56, 44),
               ),
               child: const Text('Pick'),
@@ -273,13 +266,14 @@ void main() {
       expect(find.text('Elsewhere'), findsNothing);
       expect(find.text('Scene 2'), findsNWidgets(2)); // 搜索输入与资源标题。
       await tester.tap(find.text('Scene 2').last);
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        await db.canvasDao
-            .watchNodesByCanvas(canvasId)
-            .firstWhere((nodes) => nodes.length == 2)
-            .timeout(const Duration(seconds: 5));
-      });
+      // 点击后的命令解析与事务提交跨 FakeAsync 和真实 DB 队列。
+      // 弹窗在提交后关闭，两边都要推进，不能在 runAsync 里单等 DB 流。
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (find.byType(Dialog).evaluate().isNotEmpty &&
+          DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      }
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsNothing);
       final nodes = await tester.runAsync(

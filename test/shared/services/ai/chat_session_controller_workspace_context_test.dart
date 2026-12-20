@@ -62,6 +62,7 @@ void main() {
     String? itemId,
     String? title,
     String novelId = 'test_work',
+    bool includeDatabasePath = true,
     String sessionId = 'sess_current_view',
     String contentKind = contentKindNovel,
     AiSessionContext? promptContext,
@@ -71,7 +72,7 @@ void main() {
       scope: ChatScope(
         activeSessionId: sessionId,
         novel: buildTestNovel(id: novelId, contentKind: contentKind),
-        databasePath: dbPath,
+        databasePath: includeDatabasePath ? dbPath : null,
         workspaceSection: section,
         workspaceItemId: itemId,
         workspaceTitle: title,
@@ -150,13 +151,14 @@ void main() {
   });
 
   group('resolveCurrentWorkspaceContextForTest', () {
-    test('canvas 存在时把 id 解析成 name 寻址路径', () async {
+    test('没有页面数据库路径时仍按作品把画布 ID 解析成名称路径', () async {
       final canvasId = await contentService.canvasService.createCanvas(
         name: '时空之图',
       );
 
       final view = await buildController(
         section: NovelWorkspaceSection.canvas,
+        includeDatabasePath: false,
         itemId: canvasId,
       ).resolveCurrentWorkspaceContextForTest();
 

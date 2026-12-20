@@ -30,6 +30,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../shared/models/work_ref.dart';
+import '../../../../shared/components/reveric_placeholder.dart';
 import '../../../../shared/database/novel_content_database.dart';
 import '../../../../shared/localization/app_localization.dart';
 import '../../../../shared/localization/locale_keys.dart';
@@ -66,9 +67,7 @@ import '../../../../shared/widgets/canvas/zoom_control.dart';
 class CanvasBoard extends HookConsumerWidget {
   const CanvasBoard({
     super.key,
-    required this.canvasId,
-    required this.work,
-    required this.databasePath,
+    required this.target,
     required this.controller,
     required this.detailLayer,
     required this.focusLayer,
@@ -85,9 +84,7 @@ class CanvasBoard extends HookConsumerWidget {
     this.onEditBlocked,
   });
 
-  final String canvasId;
-  final WorkRef work;
-  final String databasePath;
+  final CanvasRef target;
   final CanvasFlowController controller;
 
   /// 原地编辑浮层 plugin(随 controller 一同创建并注册)。
@@ -125,11 +122,13 @@ class CanvasBoard extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canvasId = target.canvasId;
+    final work = target.work;
     final colors = RevericTheme.colorsOf(context);
     final appBackgroundActive = ref.watch(appBackgroundActiveProvider);
     final isSyncingFromProps = useRef(false);
     final didLoadInitial = useRef(false);
-    final loadedCanvasId = useRef<String?>(null);
+    final loadedTarget = useRef<CanvasRef?>(null);
     final lastContent =
         useRef<({List<CanvasNode> nodes, List<CanvasEdge> edges})?>(null);
     final lastInvalidNodeIds = useRef<Set<String>>(const <String>{});
@@ -162,7 +161,7 @@ class CanvasBoard extends HookConsumerWidget {
     /// 镜头、内容揭示节奏、焦点环、状态条文案全部归它；board 只负责把
     /// 「新内容挂上了」和「用户动手了」这两件事告诉它。
     final aiDirector = useMemoized(() => CanvasAiDirector(canvasId: canvasId), [
-      canvasId,
+      target,
       controller,
     ]);
     useEffect(() => aiDirector.dispose, [aiDirector]);
@@ -185,17 +184,11 @@ class CanvasBoard extends HookConsumerWidget {
     aiDirector.onNodeWillReveal = openEntryWindow;
 
     // 监听 DB 内容 stream，外部写入同步到 flow controller。
-    final contentAsync = ref.watch(
-      canvasContentStreamProvider((
-        canvasId: canvasId,
-        databasePath: databasePath,
-      )),
-    );
+    final contentAsync = ref.watch(canvasContentStreamProvider(target));
+    final commandsAsync = ref.watch(canvasCommandsProvider(work));
+    final commands = commandsAsync.value;
     final layout = ref.watch(
-      canvasEntryProvider((
-        canvasId: canvasId,
-        databasePath: databasePath,
-      )).select((entry) => entry.value?.layout),
+      canvasEntryProvider(target).select((entry) => entry.value?.layout),
     );
 
     /// 新边生长:挂上动效并暂时藏起箭头,长完装回。
@@ -318,7 +311,8 @@ class CanvasBoard extends HookConsumerWidget {
         if (editSession?.hasInteractions ?? false) {
           return null;
         }
-        if (content == null) {
+        // 首次载图要等编辑器一起挂载，否则帧末 fitToView 拿不到视口尺寸。
+        if (content == null || commands == null) {
           return null;
         }
         // 跳过同引用的重复发射(仅初次加载或 canvas 切换时实际 load)。
@@ -331,7 +325,7 @@ class CanvasBoard extends HookConsumerWidget {
         final layoutChanged = lastLayout.value != layout;
         final shouldLoad =
             !didLoadInitial.value ||
-            loadedCanvasId.value != canvasId ||
+            loadedTarget.value != target ||
             !sameCanvasContentSignature(lastContent.value, content) ||
             invalidChanged ||
             colorsChanged ||
@@ -351,7 +345,7 @@ class CanvasBoard extends HookConsumerWidget {
         // 类型)、首载、切画布、失效集或主题变化时仍走整图重载。
         final previous = previousContent;
         if (didLoadInitial.value &&
-            loadedCanvasId.value == canvasId &&
+            loadedTarget.value == target &&
             !invalidChanged &&
             !colorsChanged &&
             !layoutChanged &&
@@ -366,7 +360,7 @@ class CanvasBoard extends HookConsumerWidget {
         // 对象，必须先让它作废，否则 revealAll 会对着不存在的 id 空转。
         aiDirector.onGraphReloaded();
         final shouldPreserveViewport =
-            didLoadInitial.value && loadedCanvasId.value == canvasId;
+            didLoadInitial.value && loadedTarget.value == target;
         final viewport = shouldPreserveViewport
             ? controller.exportGraph().viewport
             : const flow.GraphViewport();
@@ -393,7 +387,7 @@ class CanvasBoard extends HookConsumerWidget {
           }
         }
         edgeHighlight.sync(controller);
-        loadedCanvasId.value = canvasId;
+        loadedTarget.value = target;
         didLoadInitial.value = true;
 
         // 在下一帧解除标志位，避免 loadGraph 触发的 flow 事件被误当作用户操作回写。
@@ -407,7 +401,8 @@ class CanvasBoard extends HookConsumerWidget {
       },
       [
         contentAsync,
-        canvasId,
+        commands != null,
+        target,
         controller,
         invalidNodeIds,
         colors,
@@ -422,27 +417,13 @@ class CanvasBoard extends HookConsumerWidget {
     // canvas 工具写库成功后经 canvasAiActivityProvider 广播的活动事件补上这两点。
     // 导演以节拍器身份直连 notifier:每条事件都送到(不经 watch 合帧),工具还会
     // 等这一步演完再返回。镜头、揭示节奏全部归 [CanvasAiDirector]。
-    final activityNotifier = ref.read(canvasAiActivityProvider.notifier);
+    final activityNotifier = ref.watch(canvasAiActivityProvider(work).notifier);
 
     useEffect(() {
       final CanvasAiPacer pacer = aiDirector.onActivity;
       activityNotifier.attachPacer(canvasId, pacer);
       return () => activityNotifier.detachPacer(canvasId, pacer);
     }, [activityNotifier, aiDirector, canvasId]);
-
-    useEffect(() {
-      return () {
-        // 下次打开画布不该看到上一次残留的状态条。
-        // cleanup 在 unmount 时同步执行,仍处于 build 阶段,直接写 provider 会
-        // 触发 _debugCanModifyProviders 断言 —— 推迟到帧后(与
-        // ActiveCanvasScope 的 clearIfActive 同款)。
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          try {
-            activityNotifier.clear();
-          } catch (_) {}
-        });
-      };
-    }, const <Object?>[]);
 
     // 焦点高亮:与 detailLayer 同款,build 期同步字段,由 plugin 在 overlays 层渲染。
     // 环随节点逐个揭示点亮,直接订阅导演 —— 走 board rebuild 会让整块画布跟着重建。
@@ -460,10 +441,11 @@ class CanvasBoard extends HookConsumerWidget {
       edgeHighlight.sync(controller);
     }
 
-    final service = ref.read(canvasServiceProvider(databasePath));
-
-    final events = useMemoized(
-      () => flow.NodeFlowEvents<CanvasFlowNodeData, String>(
+    flow.NodeFlowEvents<CanvasFlowNodeData, String>? buildEvents() {
+      if (commands == null) {
+        return null;
+      }
+      return flow.NodeFlowEvents<CanvasFlowNodeData, String>(
         node: flow.NodeEvents<CanvasFlowNodeData>(
           onDragCancel: (node) => editSession?.endInteraction(node.id),
           onResizeCancel: (node) => editSession?.endInteraction(node.id),
@@ -472,7 +454,8 @@ class CanvasBoard extends HookConsumerWidget {
               return;
             }
             final position = node.position.value;
-            service.updateNodePosition(
+            commands.updateNodePosition(
+              target,
               nodeId: node.id,
               x: position.dx,
               y: position.dy,
@@ -483,10 +466,10 @@ class CanvasBoard extends HookConsumerWidget {
             if (editSession case final session?) {
               session.writeInBackground(
                 'delete:${node.id}',
-                () => service.softDeleteNode(node.id),
+                () => commands.softDeleteNode(target, node.id),
               );
             } else {
-              unawaited(service.softDeleteNode(node.id));
+              unawaited(commands.softDeleteNode(target, node.id));
             }
           },
         ),
@@ -524,10 +507,10 @@ class CanvasBoard extends HookConsumerWidget {
             if (editSession case final session?) {
               session.writeInBackground(
                 'delete:${connection.id}',
-                () => service.softDeleteEdge(connection.id),
+                () => commands.softDeleteEdge(target, connection.id),
               );
             } else {
-              unawaited(service.softDeleteEdge(connection.id));
+              unawaited(commands.softDeleteEdge(target, connection.id));
             }
           },
           onBeforeComplete: (context) {
@@ -542,9 +525,28 @@ class CanvasBoard extends HookConsumerWidget {
           },
         ),
         onSelectionChange: handleSelection,
-      ),
-      [controller, service, canvasId, editable, editSession],
-    );
+      );
+    }
+
+    final events = useMemoized(buildEvents, [
+      controller,
+      commands,
+      target,
+      editable,
+      editSession,
+    ]);
+
+    if ((contentAsync.hasError && !contentAsync.hasValue) ||
+        (commandsAsync.hasError && commands == null)) {
+      return Center(
+        child: RevericPlaceholder.error(
+          title: context.t(LocaleKeys.commonLoadFailed),
+        ),
+      );
+    }
+    if (commands == null || !contentAsync.hasValue) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
     // 画布写入失败时给出可理解的提示；技术细节留在 service 的 [DB] 日志里。
     void showWriteError(Object error) {
@@ -582,11 +584,13 @@ class CanvasBoard extends HookConsumerWidget {
 
     if (editSession case final session?) {
       session.onWriteError = showWriteError;
-      session.saveGeometry = (id, position, size) => service.updateNodeGeometry(
-        nodeId: id,
-        position: position,
-        size: size,
-      );
+      session.saveGeometry = (id, position, size) =>
+          commands.updateNodeGeometry(
+            target,
+            nodeId: id,
+            position: position,
+            size: size,
+          );
     }
 
     // 只读态下把所有编辑回调换成升级引导 —— 查看（选择/详情展开）保持可用。
@@ -596,24 +600,36 @@ class CanvasBoard extends HookConsumerWidget {
       editSession: editSession,
       onSelectNode: (nodeId) => controller.selectNode(nodeId),
       onDeleteNode: (nodeId) => editable
-          ? background('delete:$nodeId', () => service.softDeleteNode(nodeId))
+          ? background(
+              'delete:$nodeId',
+              () => commands.softDeleteNode(target, nodeId),
+            )
           : blocked(),
       onStickyTitleChanged: (nodeId, title) => editable
           ? write(
               'title:$nodeId',
-              () => service.updateNodeTitle(nodeId: nodeId, title: title),
+              () => commands.updateNodeTitle(
+                target,
+                nodeId: nodeId,
+                title: title,
+              ),
             )
           : Future.sync(blocked),
       onStickyContentChanged: (nodeId, content) => editable
           ? write(
               'content:$nodeId',
-              () => service.updateNodeContent(nodeId: nodeId, content: content),
+              () => commands.updateNodeContent(
+                target,
+                nodeId: nodeId,
+                content: content,
+              ),
             )
           : Future.sync(blocked),
       onNodeColorChanged: (node, color) => editable
           ? background(
               'style:${node.id}',
-              () => service.updateNodeStyle(
+              () => commands.updateNodeStyle(
+                target,
                 nodeId: node.id,
                 style: canvasStyleWithColor(node.style, color),
               ),
@@ -622,17 +638,20 @@ class CanvasBoard extends HookConsumerWidget {
       onEdgeTypeChanged: (edgeId, type) => editable
           ? background(
               'type:$edgeId',
-              () => service.updateEdge(edgeId: edgeId, type: type),
+              () => commands.updateEdge(target, edgeId: edgeId, type: type),
             )
           : blocked(),
       onEdgeLabelChanged: (edgeId, label) => editable
           ? write(
               'label:$edgeId',
-              () => service.updateEdge(edgeId: edgeId, label: label),
+              () => commands.updateEdge(target, edgeId: edgeId, label: label),
             )
           : Future.sync(blocked),
       onDeleteEdge: (edgeId) => editable
-          ? background('delete:$edgeId', () => service.softDeleteEdge(edgeId))
+          ? background(
+              'delete:$edgeId',
+              () => commands.softDeleteEdge(target, edgeId),
+            )
           : blocked(),
       onClearSelection: () => controller.clearSelection(),
       onPickPendingEdgeType: (type) {
@@ -641,8 +660,8 @@ class CanvasBoard extends HookConsumerWidget {
         if (pending == null) return;
         background(
           'add-edge:${pending.sourceNodeId}:${pending.targetNodeId}',
-          () => service.addEdge(
-            canvasId: canvasId,
+          () => commands.addEdge(
+            target,
             sourceNodeId: pending.sourceNodeId,
             targetNodeId: pending.targetNodeId,
             type: type,
@@ -748,8 +767,7 @@ class CanvasBoard extends HookConsumerWidget {
               onAddSticky: onAddSticky,
               layoutControl: editSession != null && onLayout != null
                   ? CanvasLayoutMenu(
-                      canvasId: canvasId,
-                      databasePath: databasePath,
+                      target: target,
                       session: editSession!,
                       onSelected: onLayout!,
                     )

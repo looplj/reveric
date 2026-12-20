@@ -21,6 +21,7 @@ import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/canvas_layout.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/canvas_providers.dart';
 import '../../../shared/theme/theme.dart';
 import 'edit_session.dart';
@@ -29,20 +30,17 @@ import '../../../shared/widgets/canvas/floating_cluster.dart';
 class CanvasLayoutMenu extends ConsumerWidget {
   const CanvasLayoutMenu({
     super.key,
-    required this.canvasId,
-    required this.databasePath,
+    required this.target,
     required this.session,
     required this.onSelected,
   });
-  final String canvasId;
-  final String databasePath;
+  final CanvasRef target;
   final CanvasEditSession session;
   final Future<void> Function(String mode) onSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final key = (canvasId: canvasId, databasePath: databasePath);
-    final content = ref.watch(canvasContentStreamProvider(key)).value;
+    final content = ref.watch(canvasContentStreamProvider(target)).value;
     final ids =
         content?.nodes.map((node) => node.id).toSet() ?? const <String>{};
     final edges = content?.edges ?? const [];
