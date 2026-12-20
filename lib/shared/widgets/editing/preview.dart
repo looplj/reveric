@@ -338,12 +338,18 @@ class EditingPreview extends HookConsumerWidget {
                                             height: RevericSpacing.md,
                                           ),
                                         ],
-                                        Text(
-                                          context.t(LocaleKeys.editingDragHint),
-                                          textAlign: TextAlign.center,
-                                          style: typo.uiSmall.copyWith(
-                                            color: viewportFg.withValues(
-                                              alpha: .68,
+                                        Flexible(
+                                          child: Text(
+                                            context.t(
+                                              LocaleKeys.editingDragHint,
+                                            ),
+                                            textAlign: TextAlign.center,
+                                            maxLines: touch ? 2 : null,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: typo.uiSmall.copyWith(
+                                              color: viewportFg.withValues(
+                                                alpha: .68,
+                                              ),
                                             ),
                                           ),
                                         ),
