@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/production/grid_split.dart
 //   lib/shared/services/production/grid_orchestrator.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,7 +90,10 @@ void main() {
           final board = await canvas.ensureCanvas(episode);
           final source = await canvas.addMedia(board.id, asset.id);
           library.fail = fail;
-          final history = CanvasHistory(canvas.shots, board.id);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: board.id,
+          ));
           addTearDown(history.dispose);
           final operation = GridOrchestrator().split(
             history: history,

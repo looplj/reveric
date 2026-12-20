@@ -14,6 +14,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/desktop-window-frame.md
 //   .agents/rules/file-access.md
+import '../../../shared/models/work_ref.dart';
 import '../editing/platform.dart';
 import 'dart:async';
 import 'package:file_selector/file_selector.dart';
@@ -88,7 +89,7 @@ class CanvasWorkPage extends HookConsumerWidget {
         settings: GlobalKey(),
       ),
     );
-    final chatProvider = productionChatProvider(novel.id);
+    final chatProvider = productionChatProvider(localWorkRef(novel.id));
     final chat = ref.watch(chatProvider);
     final chatState = ref.read(chatProvider.notifier);
     final chatStarted = useRef(false);

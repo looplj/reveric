@@ -271,7 +271,7 @@ class _ScreenplaySceneListRowState extends State<ScreenplaySceneListRow> {
                           ref
                               .read(
                                 productionViewProvider(
-                                  widget.novel.id,
+                                  localWorkRef(widget.novel.id),
                                 ).notifier,
                               )
                               .set(ProductionViewMode.segments);

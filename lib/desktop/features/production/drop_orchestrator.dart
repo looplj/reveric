@@ -4,6 +4,7 @@
 //   lib/desktop/features/production/region.dart
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/production/library_service.dart
+import '../../../shared/providers/production_canvas.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
@@ -97,7 +98,7 @@ class ProductionDropOrchestrator extends ProductionCanvasMediaImport {
       canvasId,
       position,
       history,
-      () => service.addText(canvasId, content: text),
+      () => service.commandsFor(canvasId).addText(content: text),
     );
   }
 
@@ -122,11 +123,12 @@ class ProductionDropOrchestrator extends ProductionCanvasMediaImport {
         canvasId,
         position,
         history,
-        () => service.addText(
-          canvasId,
-          title: p.basenameWithoutExtension(file.path),
-          content: text,
-        ),
+        () => service
+            .commandsFor(canvasId)
+            .addText(
+              title: p.basenameWithoutExtension(file.path),
+              content: text,
+            ),
       );
       return;
     }
@@ -139,7 +141,7 @@ class ProductionDropOrchestrator extends ProductionCanvasMediaImport {
       canvasId,
       position,
       history,
-      () => service.addMedia(canvasId, asset.id),
+      () => service.commandsFor(canvasId).addMedia(asset.id),
     );
   }
 
@@ -218,11 +220,9 @@ class ProductionDropOrchestrator extends ProductionCanvasMediaImport {
     service.shots,
     'drop',
     const [],
-    () => service.db.transaction(() async {
+    () => service.write(canvasId, () async {
       final node = await create();
-      await service.moveNodes(canvasId, {
-        node.id: (x: position.dx, y: position.dy),
-      });
+      await service.commandsFor(canvasId).applyLayout({node.id: position});
       return node;
     }),
   );

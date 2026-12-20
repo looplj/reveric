@@ -332,7 +332,9 @@ extension _LeftSidebarRail on _LeftSidebarState {
             selectionSection == NovelWorkspaceSection.storyboard &&
             _isProductionSegments(mode) ==
                 _isProductionSegments(
-                  ref.watch(productionViewProvider(widget.currentNovelId)),
+                  ref.watch(
+                    productionViewProvider(localWorkRef(widget.currentNovelId)),
+                  ),
                 ),
       _RailCoverStudioTarget() => widget.isCoverStudioActive,
       _RailAiChatsTarget() =>
@@ -351,7 +353,9 @@ extension _LeftSidebarRail on _LeftSidebarState {
       case _RailCompendiumTarget():
         _activateContentSection(_lastCompendiumSection);
       case _RailProductionTarget(:final mode):
-        final view = productionViewProvider(widget.currentNovelId);
+        final view = productionViewProvider(
+          localWorkRef(widget.currentNovelId),
+        );
         // 已在列表排布时点「画布」保持列表，不退回画布。
         if (_isProductionSegments(mode) !=
             _isProductionSegments(ref.read(view))) {

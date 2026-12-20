@@ -13,8 +13,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../database/app_database.dart' show Novel;
 import '../../models/work_ref.dart';
-import '../../providers/storyboard.dart';
-import '../../providers/production_media.dart';
+import '../../providers/production_canvas.dart';
+import '../../services/production/canvas_queries.dart';
 import 'support.dart';
 import 'text_inputs.dart';
 import 'edit_session.dart';
@@ -38,14 +38,10 @@ class ProductionHistoryRegion extends HookConsumerWidget {
   final Widget child;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shots = ref.watch(storyboardServiceProvider(localWorkRef(novel.id)));
-    final library = ref.watch(mediaLibraryServiceProvider);
-    final service = useMemoized(
-      () => shots.hasValue
-          ? ProductionCanvasService(shots.requireValue, library, novel.id)
-          : null,
-      [shots.value, library, novel.id],
-    );
+    final work = localWorkRef(novel.id);
+    final serviceState = ref.watch(productionCanvasServiceProvider(work));
+    final queries = ref.watch(productionCanvasQueriesProvider(work));
+    final service = serviceState.value;
     final session = useMemoized(ProductionEditSession.new, [
       service,
       episodeId,
@@ -56,19 +52,21 @@ class ProductionHistoryRegion extends HookConsumerWidget {
     );
     final history = useMemoized(
       () => service != null && loaded.hasData
-          ? CanvasHistory(service.shots, loaded.data!.id)
+          ? CanvasHistory(service.shots, service.canvasRef(loaded.data!.id))
           : null,
       [service, episodeId, loaded.data?.id],
     );
     useEffect(() => history?.dispose, [history]);
-    if (shots.hasError || loaded.hasError) {
+    if (serviceState.hasError || queries.hasError || loaded.hasError) {
       return Center(child: Text(context.t(LocaleKeys.productionFailed)));
     }
-    if (service == null || !loaded.hasData) {
+    if (service == null || !queries.hasValue || !loaded.hasData) {
       return const ScreenplayLoading();
     }
     return ProductionHistoryScope(
+      key: ValueKey((work, episodeId, loaded.data!.id)),
       service: service,
+      queries: queries.requireValue,
       canvas: loaded.data!,
       history: history!,
       session: session,
@@ -82,14 +80,22 @@ class ProductionHistoryRegion extends HookConsumerWidget {
 }
 
 class ProductionHistoryScope extends InheritedWidget {
-  const ProductionHistoryScope({
+  ProductionHistoryScope({
     super.key,
+    ProductionCanvasQueries? queries,
     required this.service,
     required this.canvas,
     required this.history,
     this.session,
     required super.child,
-  });
+  }) : queries = queries ?? service.canvasQueries {
+    if (service.canvasRef(canvas.id) != history.target ||
+        !identical(service.shots, history.shots)) {
+      throw StateError('production_canvas.history_mismatch');
+    }
+  }
+
+  final ProductionCanvasQueries queries;
   final ProductionCanvasService service;
   final CanvasEntry canvas;
   final CanvasHistory history;
@@ -97,8 +103,25 @@ class ProductionHistoryScope extends InheritedWidget {
   static ProductionHistoryScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ProductionHistoryScope>();
   static ProductionHistoryScope of(BuildContext context) => maybeOf(context)!;
+
+  /// 只读画廊没有编辑会话，使用传入沙箱服务的查询。
+  static ProductionCanvasQueries queriesFor(
+    BuildContext context,
+    ProductionCanvasService service,
+  ) {
+    final scope = maybeOf(context);
+    if (scope == null) {
+      return service.canvasQueries;
+    }
+    if (!identical(scope.service, service)) {
+      throw StateError('production_canvas.work_mismatch');
+    }
+    return scope.queries;
+  }
+
   @override
   bool updateShouldNotify(ProductionHistoryScope oldWidget) =>
+      queries != oldWidget.queries ||
       history != oldWidget.history ||
       service != oldWidget.service ||
       session != oldWidget.session;

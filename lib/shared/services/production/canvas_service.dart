@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/service-naming.md
 //   .agents/rules/error-handling.md
+import '../../models/optional.dart';
 import 'dart:io';
 import 'package:uuid/uuid.dart';
 import '../../models/editing/document.dart';
@@ -89,6 +90,14 @@ bool canAdoptProductionTask(GenerationTask task) =>
 typedef ProductionNodePlacement = ({
   ({double x, double y}) at,
   Map<String, ({double x, double y})> moves,
+});
+
+/// 画布、有效节点、引用的片段及其连线来自同一次事务。
+typedef ProductionCanvasSnapshot = ({
+  CanvasEntry canvas,
+  List<CanvasNode> nodes,
+  List<ProductionConnection> edges,
+  Map<String, ProductionClipRow> clips,
 });
 
 /// 制作输入边是 inputs 的投影；导演台输出边仍来自 canvas_edges。
@@ -550,10 +559,23 @@ class ProductionCanvasService {
     required String title,
     required String content,
     CanvasHistory? history,
+  }) => editText(
+    nodeId,
+    title: Optional.present(title),
+    content: Optional.present(content),
+    history: history,
+  );
+
+  /// 只写编辑器真正改动的字段，避免正文提交覆盖另一入口刚改过的标题。
+  Future<void> editText(
+    String nodeId, {
+    Optional<String> title = const Optional.absent(),
+    Optional<String> content = const Optional.absent(),
+    CanvasHistory? history,
   }) => withCanvasHistory(
     history,
     shots,
-    'updateText',
+    'editText',
     [nodeId],
     () => write(nodeId, () async {
       final node = await requireNode(nodeId);
@@ -562,7 +584,14 @@ class ProductionCanvasService {
       }
       await db.canvasDao.updateActiveNodeFields(
         nodeId,
-        CanvasNodesCompanion(title: Value(title), content: Value(content)),
+        CanvasNodesCompanion(
+          title: title is Present<String>
+              ? Value(title.value)
+              : const Value.absent(),
+          content: content is Present<String>
+              ? Value(content.value)
+              : const Value.absent(),
+        ),
       );
     }),
   );
@@ -590,6 +619,7 @@ class ProductionCanvasService {
     String nodeId,
     String title, {
     CanvasHistory? history,
+    String? expectedCanvasId,
   }) async {
     final target = await requireNode(nodeId);
     final own =
@@ -598,14 +628,18 @@ class ProductionCanvasService {
         target.editingId == null;
     return withCanvasHistory(own ? history : null, shots, 'renameNode', [
       nodeId,
-    ], () => _renameNode(nodeId, title));
+    ], () => _renameNode(nodeId, title, expectedCanvasId ?? target.canvasId));
   }
 
   Future<void> _renameNode(
     String nodeId,
     String title,
+    String canvasId,
   ) => write(nodeId, () async {
     final node = await requireNode(nodeId);
+    if (node.canvasId != canvasId) {
+      throw const StoryboardException('invalid_reference');
+    }
     final now = DateTime.now();
     if (node.clipId case final clipId?) {
       final clip = await shots.getShot(clipId);
@@ -1704,51 +1738,102 @@ class ProductionCanvasService {
 
   Future<List<ProductionInput>> draftInputs(String nodeId) => inputs(nodeId);
 
-  Future<({List<CanvasNode> nodes, List<ProductionConnection> edges})> content(
+  Future<ProductionCanvasSnapshot> content(String canvasId) =>
+      readContent(db, canvasId);
+
+  static Future<ProductionCanvasSnapshot> readContent(
+    NovelContentDatabase db,
     String canvasId,
-  ) => readContent(db, canvasId);
+  ) => db.transaction(() async {
+    final canvas = await db.canvasDao.getCanvasById(canvasId);
+    if (canvas == null || canvas.kind != canvasKindProduction) {
+      throw const StoryboardException('source_missing');
+    }
+    final storedNodes = await db.canvasDao.getNodesByCanvas(canvasId);
+    // 剪辑工程可以在画布外独立更名；只投影标题，避免加载时间线正文。
+    final editingIds = storedNodes
+        .map((node) => node.editingId)
+        .nonNulls
+        .toSet();
+    final editing = db.videoEditings;
+    final titles = <String, String>{};
+    if (editingIds.isNotEmpty) {
+      final rows =
+          await (db.selectOnly(editing)
+                ..addColumns([editing.id, editing.title])
+                ..where(
+                  editing.id.isIn(editingIds) &
+                      editing.deletedAt.equals(notDeletedSentinel),
+                ))
+              .get();
+      for (final row in rows) {
+        titles[row.read(editing.id)!] = row.read(editing.title)!;
+      }
+    }
+    final nodes = [
+      for (final node in storedNodes)
+        if (titles[node.editingId] case final title?)
+          node.copyWith(title: title)
+        else
+          node,
+    ];
+    final ids = nodes.map((node) => node.id).toSet();
+    final clips =
+        await (db.select(db.productionClips)..where(
+              (t) =>
+                  t.id.isIn(nodes.map((n) => n.clipId).nonNulls) &
+                  t.deletedAt.equals(notDeletedSentinel),
+            ))
+            .get();
+    final byId = {for (final clip in clips) clip.id: clip};
+    final stored = await db.canvasDao.getEdgesByCanvas(canvasId);
+    return (
+      canvas: canvas,
+      nodes: List<CanvasNode>.unmodifiable(nodes),
+      clips: Map<String, ProductionClipRow>.unmodifiable(byId),
+      edges: List<ProductionConnection>.unmodifiable([
+        for (final edge in stored)
+          if (ids.contains(edge.sourceNodeId) &&
+              ids.contains(edge.targetNodeId))
+            ProductionConnection.stored(edge),
+        for (final node in nodes)
+          for (final input in byId[node.clipId]?.inputs ?? <ProductionInput>[])
+            if (ids.contains(input.sourceNodeId))
+              ProductionConnection(
+                // 不同片段可以有同名输入，连线身份要带上目标节点。
+                id: '${node.id}:${input.id}',
+                sourceNodeId: input.sourceNodeId!,
+                targetNodeId: node.id,
+                type: canvasEdgeTypeInput,
+                role: input.roleName,
+                inputId: input.id,
+                middleFrameIndex: input.middleFrameIndex(
+                  byId[node.clipId]!.inputs,
+                ),
+              ),
+      ]),
+    );
+  });
 
-  static Future<({List<CanvasNode> nodes, List<ProductionConnection> edges})>
-  readContent(NovelContentDatabase db, String canvasId) =>
-      db.transaction(() async {
-        final nodes = await db.canvasDao.getNodesByCanvas(canvasId);
-        final clips = await (db.select(
-          db.productionClips,
-        )..where((t) => t.id.isIn(nodes.map((n) => n.clipId).nonNulls))).get();
-        final byId = {for (final clip in clips) clip.id: clip};
-        final stored = await db.canvasDao.getEdgesByCanvas(canvasId);
-        return (
-          nodes: nodes,
-          edges: [
-            for (final edge in stored) ProductionConnection.stored(edge),
-            for (final node in nodes)
-              for (final input
-                  in byId[node.clipId]?.inputs ?? <ProductionInput>[])
-                if (input.sourceNodeId != null)
-                  ProductionConnection(
-                    // 不同片段可以有同名输入，连线身份要带上目标节点。
-                    id: '${node.id}:${input.id}',
-                    sourceNodeId: input.sourceNodeId!,
-                    targetNodeId: node.id,
-                    type: canvasEdgeTypeInput,
-                    role: input.roleName,
-                    inputId: input.id,
-                    middleFrameIndex: input.middleFrameIndex(
-                      byId[node.clipId]!.inputs,
-                    ),
-                  ),
-          ],
-        );
-      });
+  Stream<ProductionCanvasSnapshot> watchContent(String canvasId) =>
+      watchSnapshot(db, canvasId);
 
-  Stream<({List<CanvasNode> nodes, List<ProductionConnection> edges})>
-  watchContent(String canvasId) => db
+  static Stream<ProductionCanvasSnapshot> watchSnapshot(
+    NovelContentDatabase db,
+    String canvasId,
+  ) => db
       .customSelect(
         'SELECT 1',
-        readsFrom: {db.canvasNodes, db.canvasEdges, db.productionClips},
+        readsFrom: {
+          db.canvases,
+          db.canvasNodes,
+          db.canvasEdges,
+          db.productionClips,
+          db.videoEditings,
+        },
       )
       .watch()
-      .asyncMap((_) => content(canvasId));
+      .asyncMap((_) => readContent(db, canvasId));
 
   Future<ProductionMediaFile> requireFile(String path, {String? type}) =>
       ProductionMediaFile.read(library, path, type: type);

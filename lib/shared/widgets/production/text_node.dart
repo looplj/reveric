@@ -14,6 +14,8 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/text-input-ime.md
+import '../../models/optional.dart';
+import '../../providers/production_canvas.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -249,12 +251,17 @@ class _Editor extends HookWidget {
       }
       busy.value = true;
       try {
-        await service.updateText(
-          initial.id,
-          title: name,
-          content: content.text,
-          history: scope?.history,
-        );
+        await service
+            .commandsFor(initial.canvasId, history: scope?.history)
+            .editText(
+              initial.id,
+              title: name == initial.title
+                  ? const Optional.absent()
+                  : Optional.present(name),
+              content: content.text == initial.content
+                  ? const Optional.absent()
+                  : Optional.present(content.text),
+            );
         if (context.mounted) {
           close.value();
         }

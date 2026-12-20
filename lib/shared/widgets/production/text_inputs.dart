@@ -7,11 +7,11 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/performance.md
 import 'package:collection/collection.dart';
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import '../../providers/production_canvas.dart';
+import 'history_region.dart';
 import '../../logger/app_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import '../../database/novel_content_database.dart';
 import '../../services/production/canvas_service.dart';
 
 final _log = AppLogger.forModule('ProductionText');
@@ -28,26 +28,14 @@ class ProductionTextInputs extends HookWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
+    final queries = ProductionHistoryScope.queriesFor(context, service);
     final snapshot = useStream(
-      useMemoized(
-        () =>
-            (service.db.select(service.db.canvasNodes)..where(
-                  (t) =>
-                      t.canvasId.equals(canvasId) &
-                      t.type.equals(canvasNodeTypeText) &
-                      t.deletedAt.equals(notDeletedSentinel),
-                ))
-                .watch()
-                .map(
-                  (nodes) => {
-                    for (final node in nodes)
-                      if (node.type == canvasNodeTypeText)
-                        node.id: node.content,
-                  },
-                )
-                .distinct(const DeepCollectionEquality().equals),
-        [service, canvasId],
-      ),
+      useMemoized(() => queries.watchTexts(service.canvasRef(canvasId)), [
+        queries,
+        service,
+        canvasId,
+      ]),
+      preserveState: false,
     );
     useEffect(() {
       if (snapshot.hasError) {

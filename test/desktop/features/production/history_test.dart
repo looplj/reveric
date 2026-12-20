@@ -94,7 +94,10 @@ void main() {
       );
       final canvas = await service.ensureCanvas(episode);
       final row = await service.addImage(canvas.id);
-      final history = CanvasHistory(shots, canvas.id);
+      final history = CanvasHistory(shots, (
+        work: localWorkRef(service.novelId),
+        canvasId: canvas.id,
+      ));
       final controller = TextEditingController();
       var preparations = 0;
       try {

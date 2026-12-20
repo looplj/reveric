@@ -27,9 +27,8 @@ import '../../../shared/models/novel.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/production_media.dart';
-import '../../../shared/providers/storyboard.dart';
+import '../../../shared/providers/production_canvas.dart';
 import '../../../shared/services/production/canvas_package.dart';
-import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../pages/workspace_editor_page.dart';
 import 'canvas_package_file.dart';
@@ -158,11 +157,9 @@ Future<void> exportCanvasFromShelf(BuildContext context, Novel novel) async {
     barrierDismissible: false,
     builder: (_) => _CanvasExportProgressDialog(
       run: (report) async {
-        final library = container.read(mediaLibraryServiceProvider);
-        final shots = await container.read(
-          storyboardServiceProvider(localWorkRef(novel.id)).future,
+        final service = await container.read(
+          productionCanvasServiceProvider(localWorkRef(novel.id)).future,
         );
-        final service = ProductionCanvasService(shots, library, novel.id);
         final canvas = await service.ensureCanvas('');
         final file = await const ProductionCanvasPackageOrchestrator()
             .exportToFile(

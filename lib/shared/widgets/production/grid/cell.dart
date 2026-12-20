@@ -7,13 +7,12 @@
 //   .agents/rules/hooks.md
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:material_ui/material_ui.dart';
-import '../history_region.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:mobx/mobx.dart' show reaction, runInAction;
 import '../../../theme/canvas_colors.dart';
 import '../../../theme/theme.dart';
-import '../../../services/production/group_service.dart';
+import '../../../services/production/canvas_commands.dart';
 import '../../../models/production/group_layout.dart';
 import '../../../../third/flow/vyuh_node_flow.dart' as flow;
 import '../support.dart';
@@ -24,19 +23,18 @@ class ProductionStoryboardCell extends HookWidget {
     super.key,
     required this.group,
     required this.controller,
-    required this.service,
+    required this.commands,
     required this.memberId,
     required this.child,
   });
   final ProductionFlowGroup group;
   final flow.NodeFlowController<String, String> controller;
-  final ProductionGroupService service;
+  final ProductionCanvasCommands commands;
   final String memberId;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final history = ProductionHistoryScope.maybeOf(context)?.history;
     final colors = RevericTheme.colorsOf(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final saving = useState(false);
@@ -173,12 +171,7 @@ class ProductionStoryboardCell extends HookWidget {
           saving.value = true;
           productionRun(context, () async {
             try {
-              await service.swapSlot(
-                group.id,
-                memberId,
-                slot,
-                history: history,
-              );
+              await commands.swapSlot(group.id, memberId, slot);
             } catch (_) {
               if (identical(group.layout, layout)) {
                 place(slots);

@@ -430,9 +430,11 @@ extension _StagingsCommands on _AiToolManagerBase {
         'Staging export requires an active work session.',
       );
     }
-    final canvas = (await build()).canvas;
+    final host = await build();
+    final canvas = host.canvas;
     final db = _contentService.database;
-    if (!identical(canvas.db, db)) {
+    final work = _work;
+    if (!identical(canvas.db, db) || canvas.novelId != work.workId) {
       throw const ToolOperationException(
         'permission_denied',
         'Staging export must target the current work.',
@@ -444,15 +446,7 @@ extension _StagingsCommands on _AiToolManagerBase {
         nodeId = _productionCommandText(options, 'node_id');
       } else {
         final id = _stagingId(options);
-        final matches =
-            await (db.select(db.canvasNodes)..where(
-                  (t) =>
-                      t.type.equals(canvasNodeTypeStaging) &
-                      t.refType.equals(canvasNodeRefTypeStaging) &
-                      t.refId.equals(id) &
-                      t.deletedAt.equals(notDeletedSentinel),
-                ))
-                .get();
+        final matches = await host.canvasQueries.stagingNodes(work, id);
         if (matches.length != 1) {
           throw ToolOperationException(
             'failed_precondition',

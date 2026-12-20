@@ -3,6 +3,7 @@
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/production/canvas_history.dart
 //   lib/shared/services/editing/service.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -50,7 +51,10 @@ void main() {
       'work',
     );
     canvasId = (await canvas.ensureCanvas('')).id;
-    history = CanvasHistory(canvas.shots, canvasId);
+    history = CanvasHistory(canvas.shots, (
+      work: localWorkRef(canvas.novelId),
+      canvasId: canvasId,
+    ));
     projects = EditingService(db, canvas.library, novelId: canvas.novelId);
   });
   tearDown(() async {

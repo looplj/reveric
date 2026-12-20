@@ -1,6 +1,7 @@
 // 职责: 验证拖入文本和媒体的落点、持久化、错误边界与撤销重做。
 // 关联文件:
 //   lib/desktop/features/production/drop_orchestrator.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -45,7 +46,10 @@ void main() {
       'work',
     );
     canvas = (await service.ensureCanvas(initial.episodeId)).id;
-    history = CanvasHistory(shots, canvas);
+    history = CanvasHistory(shots, (
+      work: localWorkRef(service.novelId),
+      canvasId: canvas,
+    ));
   });
   tearDown(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

@@ -18,6 +18,7 @@
 //   assets/translations/zh-CN/editor.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import '../../models/work_ref.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -51,7 +52,7 @@ typedef ScreenplayDirectorRecognize =
 class ScreenplayDirectorWorkspace extends HookWidget {
   const ScreenplayDirectorWorkspace({
     super.key,
-    required this.databasePath,
+    required this.work,
     required this.binding,
     required this.onClose,
     this.registerFlush,
@@ -73,11 +74,11 @@ class ScreenplayDirectorWorkspace extends HookWidget {
     this.actorCatalog,
     this.recognize,
     this.presentPanel,
-  }) : databasePath = null,
+  }) : work = null,
        binding = null,
        canvas = null;
 
-  final String? databasePath;
+  final WorkRef? work;
   final VideoStagingBinding? binding;
   final ScreenplayDirectorCanvas? canvas;
   final DirectorWorkspaceHost? host;
@@ -97,9 +98,7 @@ class ScreenplayDirectorWorkspace extends HookWidget {
     final activeBinding = binding;
     final activeSession = session ?? activeBinding!.session;
     final readOnly = activeHost?.readOnly ?? activeSession.readOnly;
-    final subpagePath = activeHost != null
-        ? activeHost.subpageDatabasePath
-        : databasePath;
+    final subpageWork = activeHost != null ? activeHost.subpageWork : work;
     final stagingId = activeHost?.stagingId ?? activeBinding!.stagingId;
     final enableExitGuard = activeHost?.enableExitGuard ?? !readOnly;
     final lifecycleKey = (activeHost ?? activeBinding)!;
@@ -292,10 +291,10 @@ class ScreenplayDirectorWorkspace extends HookWidget {
       footer: DirectorErrorStatus(session: activeSession),
     );
 
-    final body = subpagePath == null
+    final body = subpageWork == null
         ? workspace
         : _DirectorSubpageReporter(
-            databasePath: subpagePath,
+            work: subpageWork,
             label:
                 '${tr(context, 'title')} · ${activeSession.history.document.title}',
             stagingId: stagingId,
@@ -318,20 +317,20 @@ class ScreenplayDirectorWorkspace extends HookWidget {
 
 class _DirectorSubpageReporter extends HookConsumerWidget {
   const _DirectorSubpageReporter({
-    required this.databasePath,
+    required this.work,
     required this.label,
     required this.stagingId,
     required this.child,
   });
 
-  final String databasePath;
+  final WorkRef work;
   final String label;
   final String stagingId;
   final Widget child;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    useProductionSubpage(ref, databasePath, label, stagingId: stagingId);
+    useProductionSubpage(ref, work, label, stagingId: stagingId);
     return child;
   }
 }

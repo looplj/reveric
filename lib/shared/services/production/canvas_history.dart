@@ -4,6 +4,7 @@
 //   lib/shared/services/production/group_service.dart
 //   lib/shared/services/storyboard/service.dart
 //   lib/shared/database/novel_content_daos/canvas_dao.dart
+import '../../models/work_ref.dart';
 import 'dart:async';
 
 import 'package:collection/collection.dart';
@@ -58,16 +59,22 @@ Future<T> withCanvasHistory<T>(
   if (history == null) {
     return action();
   }
-  if (!identical(history.shots.database, shots.database)) {
-    throw ArgumentError('Canvas history belongs to a different database');
+  if (!identical(history.shots, shots)) {
+    throw ArgumentError('Canvas history belongs to another production session');
   }
   return history.record(label, nodeIds: nodeIds, action: action);
 }
 
 class CanvasHistory extends ChangeNotifier {
-  CanvasHistory(this.shots, this.canvasId);
+  CanvasHistory(this.shots, this.target) {
+    if (target.work.source != localSource) {
+      throw StateError('workspace.read_only');
+    }
+  }
+
   final StoryboardService shots;
-  final String canvasId;
+  final CanvasRef target;
+  String get canvasId => target.canvasId;
   NovelContentDatabase get _db => shots.database;
   static const limit = 100;
   final _undo = <_CanvasHistoryStep>[];
@@ -169,12 +176,15 @@ class CanvasHistory extends ChangeNotifier {
           return _capture(step.roots, include: current);
         },
       );
+      if (_disposed) {
+        return;
+      }
       step.expected = restored;
       source.removeLast();
       destination.add(step);
     } on CanvasHistoryConflict {
-      source.removeLast();
       if (!_disposed) {
+        source.removeLast();
         notifyListeners();
       }
       rethrow;
@@ -185,6 +195,10 @@ class CanvasHistory extends ChangeNotifier {
   });
 
   Future<_Snapshot> _capture(Set<String> roots, {_Snapshot? include}) async {
+    final canvas = await _db.canvasDao.getCanvasById(canvasId);
+    if (canvas?.kind != canvasKindProduction) {
+      throw const CanvasHistoryConflict();
+    }
     final nodeIds = {...roots, ...?include?.nodes.keys};
     // 只有节点自身的 clip 扩展共享节点；下游快照 clip 不能反向纳入节点。
     final clipIds = <String>{};
@@ -249,6 +263,9 @@ class CanvasHistory extends ChangeNotifier {
                       t.id.isIn(include?.edges.keys ?? const <String>[])),
             ))
             .get();
+    if (edges.any((edge) => edge.canvasId != canvasId)) {
+      throw const CanvasHistoryConflict();
+    }
     final editingIds = {
       ...?include?.editings.keys,
       for (final node in nodes.values)

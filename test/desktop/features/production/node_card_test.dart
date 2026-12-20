@@ -4,6 +4,7 @@
 //   lib/shared/widgets/production/input_preview.dart
 //   lib/shared/widgets/production/image_node.dart
 //   lib/shared/services/production/canvas_service.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/desktop/features/production/platform.dart';
 import 'package:reveric/shared/widgets/production/platform_adapter.dart';
 import 'dart:io';
@@ -340,7 +341,10 @@ void main() {
         title: 'Note',
         content: 'Original text',
       );
-      final history = CanvasHistory(service.shots, canvas.id);
+      final history = CanvasHistory(service.shots, (
+        work: localWorkRef(service.novelId),
+        canvasId: canvas.id,
+      ));
       final session = ProductionEditSession();
       // 画布把标题输入放在节点之外的浮层里；这里直接摆在卡片上方。
       final title = ProductionNodeTitle();

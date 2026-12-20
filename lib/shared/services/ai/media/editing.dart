@@ -6,11 +6,13 @@
 //   lib/shared/services/ai/tool_operations.dart
 import 'dart:async';
 import 'dart:io';
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:path/path.dart' as p;
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../logger/app_logger.dart';
-import '../../../database/novel_content_database.dart';
+import '../../../database/novel_content_database.dart'
+    show ProductionCanvasNodeRef;
+import '../../../models/work_ref.dart';
 import '../../../models/editing/document.dart';
 import '../../../models/tool_permission.dart';
 import '../../../models/production/media.dart';
@@ -302,16 +304,13 @@ class EditingToolHost {
         final nextTitle = options.containsKey('title')
             ? text(options, 'title')
             : (baseTitle.isEmpty ? 'Editing Copy' : '$baseTitle Copy');
-        final sourceNode =
-            await (canvas.db.select(canvas.db.canvasNodes)..where(
-                  (t) =>
-                      t.canvasId.equals(canvasId!) &
-                      t.type.equals(canvasNodeTypeEditing) &
-                      t.refType.equals(canvasNodeRefTypeEditing) &
-                      t.refId.equals(id) &
-                      t.deletedAt.equals(notDeletedSentinel),
-                ))
-                .getSingle();
+        final sourceNode = await production.canvasQueries.editingNode(
+          localWorkRef(canvas.novelId),
+          id,
+        );
+        if (sourceNode == null || sourceNode.canvasId != canvasId) {
+          throw const StoryboardException('source_missing');
+        }
         final episodeId = await canvas.episodeForCanvas(sourceNode.canvasId);
         final node = await canvas.addEditing(
           sourceNode.canvasId,

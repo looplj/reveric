@@ -9,6 +9,8 @@
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import '../../../models/optional.dart';
+import '../../../providers/production_canvas.dart';
 import '../../../providers/storyboard.dart';
 import '../platform_adapter.dart';
 import '../../../providers/production_media.dart';
@@ -43,7 +45,11 @@ Future<Map<String, Rect>> productionGroupMemberRects(
   String groupId,
 ) async {
   final rects = <String, Rect>{};
-  for (final member in await service.groups.members(groupId)) {
+  final group = await service.requireNode(groupId);
+  for (final member in await service.canvasQueries.members(
+    service.canvasRef(group.canvasId),
+    groupId,
+  )) {
     double? aspect;
     if (member.clipId case final id?) {
       aspect = productionAspect(
@@ -77,18 +83,22 @@ class ProductionGroupBar extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final history = ProductionHistoryScope.maybeOf(context)?.history;
+    final commands = service.commandsFor(node.canvasId, history: history);
+    final queries = ProductionHistoryScope.queriesFor(context, service);
+    final target = commands.target;
     final busy = useState(false);
     final layout = ProductionGroupLayout.fromStyle(node.style);
     final members = useStream(
       useMemoized(
-        () => service
-            .watchContent(node.canvasId)
+        () => queries
+            .watchSnapshot(target)
             .map(
               (content) =>
                   content.nodes.where((n) => n.parentId == node.id).toList(),
             ),
-        [service, node.id, node.canvasId],
+        [queries, node.id, target],
       ),
+      preserveState: false,
     ).data;
     final imageMembers =
         useFuture(
@@ -140,13 +150,12 @@ class ProductionGroupBar extends HookWidget {
     Future<void> convert() async {
       final rects = await productionGroupMemberRects(service, node.id);
       if (layout is StoryboardGroupLayout) {
-        await service.groups.toFree(
+        await commands.toFree(
           node.id,
           rects.map((id, rect) => MapEntry(id, rect.size)),
-          history: history,
         );
       } else {
-        await service.groups.toStoryboard(node.id, rects, history: history);
+        await commands.toStoryboard(node.id, rects);
       }
     }
 
@@ -172,10 +181,9 @@ class ProductionGroupBar extends HookWidget {
                         RevericSelectItem(value: ratio, label: ratio),
                     ],
                     onChanged: (ratio) => run(
-                      () => service.groups.setStoryboardLayout(
+                      () => commands.editStoryboardLayout(
                         node.id,
-                        layout.copyWith(ratio: ratio),
-                        history: history,
+                        ratio: Optional.present(ratio),
                       ),
                     ),
                   ),
@@ -185,10 +193,9 @@ class ProductionGroupBar extends HookWidget {
                   minimum: (members?.length ?? 0).clamp(2, 25),
                   enabled: !busy.value && members != null,
                   onSelected: (spec) => run(
-                    () => service.groups.setStoryboardLayout(
+                    () => commands.editStoryboardLayout(
                       node.id,
-                      layout.copyWith(rows: spec.rows, cols: spec.cols),
-                      history: history,
+                      size: Optional.present(spec),
                     ),
                   ),
                 ),
@@ -198,10 +205,9 @@ class ProductionGroupBar extends HookWidget {
                   onChanged: busy.value
                       ? null
                       : (numbered) => run(
-                          () => service.groups.setStoryboardLayout(
+                          () => commands.editStoryboardLayout(
                             node.id,
-                            layout.copyWith(numbered: numbered),
-                            history: history,
+                            numbered: Optional.present(numbered),
                           ),
                         ),
                 ),
@@ -226,10 +232,7 @@ class ProductionGroupBar extends HookWidget {
                             variant: ConfirmDialogVariant.error,
                           );
                           if (confirmed) {
-                            await service.groups.clear(
-                              node.id,
-                              history: history,
-                            );
+                            await commands.clearGroup(node.id);
                           }
                         }),
                 ),
@@ -245,11 +248,7 @@ class ProductionGroupBar extends HookWidget {
                           builder: (_) => _Rename(title: node.title),
                         );
                         if (title != null) {
-                          await service.groups.rename(
-                            node.id,
-                            title,
-                            history: history,
-                          );
+                          await commands.renameGroup(node.id, title);
                         }
                       }),
               ),
@@ -280,12 +279,11 @@ class ProductionGroupBar extends HookWidget {
                           service,
                           node.id,
                         );
-                        await service.groups.ungroup(
+                        await commands.ungroup(
                           node.id,
                           sizes: rects.map(
                             (id, rect) => MapEntry(id, rect.size),
                           ),
-                          history: history,
                         );
                       }),
               ),
@@ -345,7 +343,8 @@ class ProductionGroupBar extends HookWidget {
                                 label: context.t(LocaleKeys.commonDelete),
                                 icon: RevericIcons.delete,
                                 onTap: () => run(() async {
-                                  final count = (await service.groups.members(
+                                  final count = (await queries.members(
+                                    target,
                                     node.id,
                                   )).length;
                                   if (!context.mounted) {
@@ -364,10 +363,7 @@ class ProductionGroupBar extends HookWidget {
                                     variant: ConfirmDialogVariant.error,
                                   );
                                   if (confirmed) {
-                                    await service.removeNode(
-                                      node.id,
-                                      history: history,
-                                    );
+                                    await commands.removeNodes({node.id});
                                   }
                                 }),
                               ),

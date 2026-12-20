@@ -19,6 +19,7 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/performance.md
 
+import '../../providers/production_canvas.dart';
 import '../../models/provider_model.dart';
 import '../../hooks/use_ai_providers.dart';
 import 'dart:math' as math;
@@ -223,6 +224,9 @@ class ProductionBoard extends HookConsumerWidget {
     final platform = ProductionPlatformAdapter.maybeOf(context);
     final touch = platform?.touch == true;
     final history = ProductionHistoryScope.maybeOf(context)?.history;
+    final target = service.canvasRef(canvasId);
+    final queries = ProductionHistoryScope.queriesFor(context, service);
+    final commands = service.commandsFor(canvasId, history: history);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -242,9 +246,10 @@ class ProductionBoard extends HookConsumerWidget {
       [colors, typo, appBackgroundActive, fontFamily],
     );
     final content = useStream(
-      useMemoized(() => service.watchContent(canvasId), [service, canvasId]),
+      useMemoized(() => queries.watchSnapshot(target), [queries, target]),
+      preserveState: false,
     );
-    final bands = useMemoized(_BandLayer.new, const []);
+    final bands = useMemoized(_BandLayer.new, [service, target]);
     final controller = useMemoized(
       () => _BoardController(
         config: flow.NodeFlowConfig(
@@ -319,27 +324,15 @@ class ProductionBoard extends HookConsumerWidget {
     }
     // 拖线时同步判断落点：视频节点的生成方式随库更新，素材类型不会变、查一次即可。
     // 片段比例同一条 stream 带出，卡片尺寸跟着画面比例走。
-    final clipIds = nodes.map((n) => n.clipId).nonNulls.toList()..sort();
-    final clipInfo = useStream(
-      useMemoized(
-        () =>
-            (service.db.select(
-              service.db.productionClips,
-            )..where((t) => t.id.isIn(clipIds))).watch().map(
-              (rows) => {
-                for (final r in rows)
-                  r.id: (
-                    mode: VideoMode.values.byName(r.referenceMode),
-                    aspect: productionAspect(r.ratio),
-                    modelId: r.modelId,
-                    providerId: r.providerId,
-                    adoptedAssetId: r.adoptedAssetId,
-                  ),
-              },
-            ),
-        [service, clipIds.join('|')],
-      ),
-    ).data;
+    final clipInfo = content.data?.clips.map(
+      (id, row) => MapEntry(id, (
+        mode: VideoMode.values.byName(row.referenceMode),
+        aspect: productionAspect(row.ratio),
+        modelId: row.modelId,
+        providerId: row.providerId,
+        adoptedAssetId: row.adoptedAssetId,
+      )),
+    );
     final modes = clipInfo;
     final providers = useAiProviders(service.library.database).data;
     final providersById = {
@@ -430,11 +423,11 @@ class ProductionBoard extends HookConsumerWidget {
         if (!anchoredScenes.contains(id)) id,
     ].join('|');
     useEffect(() {
-      if (content.hasData && missingScenes.isNotEmpty) {
-        productionRun(context, () => service.ensureSceneNodes(canvasId));
+      if (!readOnly && content.hasData && missingScenes.isNotEmpty) {
+        productionRun(context, commands.ensureSceneNodes);
       }
       return null;
-    }, [content.hasData, missingScenes]);
+    }, [content.hasData, missingScenes, readOnly, target, service]);
     // nodeBuilder / 事件回调里按 id 取最新快照，不随 stream 重建回调。
     final latest = useRef(byId)..value = byId;
     // 选中、拖动开始和 z 序变化都会让 flow 对每个节点重跑 nodeBuilder；
@@ -1065,34 +1058,18 @@ class ProductionBoard extends HookConsumerWidget {
         }
       }
       try {
-        await recordProductionChange(
-          context,
-          {
-            ...positions.keys,
+        await commands.applyLayout(
+          positions,
+          groupFrames: {
             for (final group
                 in controller.nodes.values.whereType<ProductionFlowGroup>())
               if (group.layout is FreeGroupLayout &&
                   (positions.containsKey(group.id) ||
                       group.nodeIds.any(positions.containsKey)))
-                group.id,
+                group.id: group.constrain(
+                  group.position.value & group.size.value,
+                ),
           },
-          () => service.write(canvasId, () async {
-            await service.moveNodes(canvasId, {
-              for (final entry in positions.entries)
-                entry.key: (x: entry.value.dx, y: entry.value.dy),
-            });
-            for (final group
-                in controller.nodes.values.whereType<ProductionFlowGroup>()) {
-              if (group.layout is FreeGroupLayout &&
-                  (positions.containsKey(group.id) ||
-                      group.nodeIds.any(positions.containsKey))) {
-                await service.groups.resizeFree(
-                  group.id,
-                  group.constrain(group.position.value & group.size.value),
-                );
-              }
-            }
-          }),
         );
       } catch (_) {
         for (final id in positions.keys) {
@@ -1177,18 +1154,12 @@ class ProductionBoard extends HookConsumerWidget {
                                 confirmLabel: context.t(LocaleKeys.commonAdd),
                               );
                               if (asset != null) {
-                                await service.fillStoryboardSlot(
-                                  row.id,
-                                  slot,
-                                  asset.id,
-                                  history: history,
-                                );
+                                await commands.fillSlot(row.id, slot, asset.id);
                               }
                             }),
-                            onResize: (frame) => service.groups.resizeFree(
-                              row.id,
-                              frame,
-                              history: history,
+                            onResize: (frame) => commands.applyLayout(
+                              const {},
+                              groupFrames: {row.id: frame},
                             ),
                           ),
                         );
@@ -1257,7 +1228,7 @@ class ProductionBoard extends HookConsumerWidget {
                               ? ProductionStoryboardCell(
                                   group: parent,
                                   controller: controller,
-                                  service: service.groups,
+                                  commands: commands,
                                   memberId: row.id,
                                   child: card,
                                 )
@@ -1326,11 +1297,8 @@ class ProductionBoard extends HookConsumerWidget {
                                       title: textTitle,
                                       nodeId: selected!,
                                       load: () => service.nodeTitle(selected!),
-                                      commit: (text) => service.renameNode(
-                                        selected!,
-                                        text,
-                                        history: history,
-                                      ),
+                                      commit: (text) =>
+                                          commands.renameNode(selected!, text),
                                     ),
                           },
                     bar:
@@ -1374,7 +1342,8 @@ class ProductionBoard extends HookConsumerWidget {
                     bottom: RevericSpacing.x4l,
                     child: Center(
                       child: ProductionSelectionActions(
-                        service: service,
+                        queries: queries,
+                        commands: commands,
                         controller: controller,
                         beforeDelete: beforeRemoveSelection,
                         onDeleted: onClear,

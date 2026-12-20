@@ -4,6 +4,7 @@
 //   lib/shared/providers/production_view.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -16,7 +17,12 @@ class _Page extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    useProductionSubpage(ref, 'work', page.label, stagingId: page.stagingId);
+    useProductionSubpage(
+      ref,
+      localWorkRef('work'),
+      page.label,
+      stagingId: page.stagingId,
+    );
     return const SizedBox.shrink();
   }
 }
@@ -26,7 +32,7 @@ void main() {
     tester,
   ) async {
     final container = ProviderContainer.test();
-    final provider = productionSubpageProvider('work');
+    final provider = productionSubpageProvider(localWorkRef('work'));
     final subscription = container.listen(provider, (_, _) {});
     addTearDown(subscription.close);
     Future<void> show(ProductionSubpageContext? page) async {

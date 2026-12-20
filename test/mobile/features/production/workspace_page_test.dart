@@ -4,6 +4,7 @@
 //   lib/shared/widgets/ai/chat/floating.dart
 //   lib/shared/widgets/production/region.dart
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -287,7 +288,7 @@ void main() {
         final stage = (await db.select(db.videoStagings).getSingle());
         final directorLabel = ProviderScope.containerOf(
           tester.element(chat),
-        ).read(productionSubpageProvider(path))!;
+        ).read(productionSubpageProvider(localWorkRef(id)))!;
         expect(directorLabel.stagingId, stage.id);
         expect(
           find.descendant(of: chat, matching: find.text(directorLabel.label)),
@@ -806,7 +807,9 @@ void main() {
         director.history.addObject('actor.male.v1', 'Before scan');
         final stageId = (await db.select(db.videoStagings).getSingle()).id;
         expect(
-          container.read(productionSubpageProvider(path))?.stagingId,
+          container
+              .read(productionSubpageProvider(localWorkRef(id)))
+              ?.stagingId,
           stageId,
         );
         await tester.tap(submit);

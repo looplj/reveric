@@ -22,9 +22,10 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import 'history_region.dart';
+import '../../providers/production_canvas.dart';
 import 'dart:io';
 import 'dart:math' as math;
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
@@ -176,15 +177,16 @@ class ProductionNodeCard extends HookWidget {
       ),
       preserveState: false,
     ).data;
+    final target = service.canvasRef(node.canvasId);
+    final queries = ProductionHistoryScope.queriesFor(context, service);
     final staging = useStream(
       useMemoized(
         () => node.stagingId == null
             ? const Stream<VideoStagingRow?>.empty()
-            : (service.db.select(service.db.videoStagings)
-                    ..where((t) => t.id.equals(node.stagingId!)))
-                  .watchSingleOrNull(),
-        [service, node.stagingId],
+            : queries.watchStaging(target, node.stagingId!),
+        [queries, target, node.stagingId],
       ),
+      preserveState: false,
     ).data;
     final media = useProductionAsset(service, node.mediaAssetId)?.type;
     final titleEditing = useListenableSelector(
@@ -195,14 +197,10 @@ class ProductionNodeCard extends HookWidget {
       useMemoized(
         () => node.editingId == null
             ? const Stream<VideoEditingRow?>.empty()
-            : (service.db.select(service.db.videoEditings)..where(
-                    (t) =>
-                        t.id.equals(node.editingId!) &
-                        t.deletedAt.equals(notDeletedSentinel),
-                  ))
-                  .watchSingleOrNull(),
-        [service, node.editingId],
+            : queries.watchEditing(target, node.editingId!),
+        [queries, target, node.editingId],
       ),
+      preserveState: false,
     );
     final ports = productionNodePorts(node, derived: fromDirector || derived);
     final radius = BorderRadius.circular(

@@ -10,13 +10,13 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import 'package:material_ui/material_ui.dart';
-import 'history_region.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import '../../components/reveric_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../services/production/canvas_service.dart';
+import '../../services/production/canvas_commands.dart';
+import '../../services/production/canvas_queries.dart';
 import '../../database/novel_content_database.dart';
 import '../../theme/theme.dart';
 import '../confirm_dialog.dart';
@@ -27,18 +27,19 @@ import 'support.dart';
 class ProductionSelectionActions extends HookWidget {
   const ProductionSelectionActions({
     super.key,
-    required this.service,
+    required this.queries,
+    required this.commands,
     required this.controller,
     required this.onDeleted,
     this.beforeDelete,
   });
-  final ProductionCanvasService service;
+  final ProductionCanvasQueries queries;
+  final ProductionCanvasCommands commands;
   final flow.NodeFlowController<String, String> controller;
   final VoidCallback onDeleted;
   final Future<bool> Function()? beforeDelete;
   @override
   Widget build(BuildContext context) {
-    final history = ProductionHistoryScope.maybeOf(context)?.history;
     final busy = useState(false);
     Future<void> removeSelection() async {
       final selected = controller.selectedNodeIds.toSet();
@@ -52,13 +53,16 @@ class ProductionSelectionActions extends HookWidget {
             return;
           }
           final roots = [
-            for (final id in selected) await service.requireNode(id),
+            for (final id in selected) await queries.node(commands.target, id),
           ];
           final expanded = {...selected};
           for (final node in roots) {
-            if (node.type == canvasNodeTypeGroup) {
+            if (node != null && node.type == canvasNodeTypeGroup) {
               expanded.addAll(
-                (await service.groups.members(node.id)).map((n) => n.id),
+                (await queries.members(
+                  commands.target,
+                  node.id,
+                )).map((n) => n.id),
               );
             }
           }
@@ -76,11 +80,7 @@ class ProductionSelectionActions extends HookWidget {
             variant: ConfirmDialogVariant.error,
           );
           if (confirmed) {
-            await service.removeNodes(
-              roots.first.canvasId,
-              selected,
-              history: history,
-            );
+            await commands.removeNodes(selected);
             if (context.mounted) {
               onDeleted();
             }

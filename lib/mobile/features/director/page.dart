@@ -26,12 +26,10 @@ class MobileDirectorPage extends HookWidget {
   const MobileDirectorPage({
     super.key,
     required this.canvas,
-    required this.path,
     required this.stagingId,
   });
 
   final ScreenplayDirectorCanvas canvas;
-  final String path;
   final String stagingId;
 
   @override
@@ -40,13 +38,12 @@ class MobileDirectorPage extends HookWidget {
     final host = useMemoized(
       () => ScreenplayDirectorWorkspaceHost(
         database: service.db,
-        databasePath: path,
         novelId: service.novelId,
         stagingId: stagingId,
         canvas: canvas,
         exportPresentation: const MobileDirectorExport(),
       ),
-      [service, path, stagingId, canvas.nodeId],
+      [service, stagingId, canvas.nodeId],
     );
     useEffect(
       () =>

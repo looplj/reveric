@@ -12,6 +12,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import '../../providers/production_canvas.dart';
 import '../../hooks/use_ai_providers.dart';
 import 'dart:io';
 
@@ -53,23 +54,19 @@ Set<String>? useDownstreamVideoProviders(
   CanvasNode node,
 ) => useStream(
   useMemoized(
-    () => service.watchContent(node.canvasId).asyncMap((content) async {
-      final byId = {for (final row in content.nodes) row.id: row};
-      final clipIds = {
-        for (final edge in content.edges)
-          if (edge.type == canvasEdgeTypeInput && edge.sourceNodeId == node.id)
-            if (byId[edge.targetNodeId] case final target?
-                when target.type == canvasNodeTypeVideo)
-              ?target.clipId,
-      };
-      if (clipIds.isEmpty) {
-        return <String>{};
-      }
-      final clips = await (service.db.select(
-        service.db.productionClips,
-      )..where((t) => t.id.isIn(clipIds))).get();
-      return {for (final clip in clips) ?clip.providerId};
-    }),
+    () => service.canvasQueries
+        .watchSnapshot(service.canvasRef(node.canvasId))
+        .map((content) {
+          final byId = {for (final row in content.nodes) row.id: row};
+          return <String>{
+            for (final edge in content.edges)
+              if (edge.type == canvasEdgeTypeInput &&
+                  edge.sourceNodeId == node.id)
+                if (byId[edge.targetNodeId] case final target?
+                    when target.type == canvasNodeTypeVideo)
+                  ?content.clips[target.clipId]?.providerId,
+          };
+        }),
     [service, node.id, node.canvasId],
   ),
 ).data;

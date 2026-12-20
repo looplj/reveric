@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 
+import '../models/work_ref.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'production_chat.g.dart';
@@ -17,7 +18,7 @@ typedef ProductionChatState = ({bool canvas, bool open});
 @riverpod
 class ProductionChat extends _$ProductionChat {
   @override
-  ProductionChatState build(String novelId) => (canvas: false, open: false);
+  ProductionChatState build(WorkRef work) => (canvas: false, open: false);
 
   /// 每次进出画布都从悬浮球开始，右栏的展开状态不受影响。
   void setCanvas(bool canvas) {

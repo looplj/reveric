@@ -129,7 +129,6 @@ class _WorkDirectorHost extends HookConsumerWidget {
     final host = useMemoized(
       () => ScreenplayDirectorWorkspaceHost(
         database: database,
-        databasePath: databasePath,
         novelId: novelId,
         stagingId: stagingId,
         canvas: canvas,

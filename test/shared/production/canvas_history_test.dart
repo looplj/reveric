@@ -3,6 +3,7 @@
 //   lib/shared/services/production/canvas_history.dart
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/production/group_service.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 import 'dart:ui';
 
@@ -71,7 +72,10 @@ void main() {
       'work',
     );
     canvas = (await service.ensureCanvas(initial.episodeId)).id;
-    history = CanvasHistory(shots, canvas);
+    history = CanvasHistory(shots, (
+      work: localWorkRef(service.novelId),
+      canvasId: canvas,
+    ));
   });
   tearDown(() async {
     history.dispose();

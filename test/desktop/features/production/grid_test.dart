@@ -5,6 +5,7 @@
 //   lib/desktop/features/production/region.dart
 //   lib/shared/services/ai/video/task_service.dart
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -145,7 +146,7 @@ void main() {
       );
       try {
         container
-            .read(productionViewProvider(novelId).notifier)
+            .read(productionViewProvider(localWorkRef(novelId)).notifier)
             .set(ProductionViewMode.canvas);
         await tester.pumpWidget(
           UncontrolledProviderScope(

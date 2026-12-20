@@ -7,6 +7,7 @@
 // 遵循的 Rules:
 //   .agents/rules/service-naming.md
 //   .agents/rules/data-deletion.md
+import '../../models/optional.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -276,15 +277,36 @@ class ProductionGroupService {
     String groupId,
     StoryboardGroupLayout next, {
     CanvasHistory? history,
+  }) => editStoryboardLayout(
+    groupId,
+    size: Optional.present((rows: next.rows, cols: next.cols)),
+    ratio: Optional.present(next.ratio),
+    numbered: Optional.present(next.numbered),
+    history: history,
+  );
+
+  Future<void> editStoryboardLayout(
+    String groupId, {
+    Optional<({int rows, int cols})> size = const Optional.absent(),
+    Optional<String> ratio = const Optional.absent(),
+    Optional<bool> numbered = const Optional.absent(),
+    CanvasHistory? history,
   }) => withCanvasHistory(
     history,
     shots,
-    'setStoryboardLayout',
+    'editStoryboardLayout',
     [groupId],
     () => write(groupId, () async {
-      next.validate();
       final group = await requireGroup(groupId);
       final current = _storyboard(group);
+      final grid = size.orElse((rows: current.rows, cols: current.cols));
+      final next = StoryboardGroupLayout(
+        rows: grid.rows,
+        cols: grid.cols,
+        ratio: ratio.orElse(current.ratio),
+        numbered: numbered.orElse(current.numbered),
+      );
+      next.validate();
       final list = await members(groupId);
       if (next.capacity < list.length) {
         throw const StoryboardException('invalid_config');

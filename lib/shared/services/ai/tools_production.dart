@@ -226,23 +226,25 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
   }) async {
     final db = _contentService.database;
     final shots = StoryboardService(db, contentKind: _targetContentKind);
+    final work = _work;
+    final content = _contentService.forNovel(work.workId);
+    final queries = LocalProductionCanvasQueries(work, shots);
+    final graph = LocalProductionGraphCommands(content, shots);
     final canvasWork = _targetContentKind == contentKindCanvas;
     final episodeId = canvasWork ? '' : parsed.locator('episode_id')!;
+    final episode = (work: work, episodeId: episodeId);
     final base = canvasWork
         ? 'production/canvas'
         : 'episodes/$episodeId/production/canvas';
     final segment = parsed.resourceSegment;
     final tool = operation.tool;
-    Future<Map<String, dynamic>> nodeData(CanvasNode node) async {
-      final editing = node.editingId == null
-          ? null
-          : await db.editingDao.get(node.editingId!);
+    Map<String, dynamic> nodeData(CanvasNode node) {
       return {
         'id': node.id,
         'type': node.type,
         'ref_type': node.refType,
         'ref_id': node.refId,
-        'title': editing?.title ?? node.title,
+        'title': node.title,
         if (node.type == canvasNodeTypeText) 'content': node.content,
         'x': node.x,
         'y': node.y,
@@ -256,11 +258,6 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
         'path': '$base/nodes/${node.id}',
       };
     }
-
-    // Mutation results leave out text the caller just wrote.
-    Future<Map<String, dynamic>> nodeSummary(String id) async =>
-        (await nodeData((await db.canvasDao.getNodeById(id))!))
-          ..remove('content');
 
     Map<String, dynamic> edgeData(ProductionConnection edge) => {
       'id': edge.id,
@@ -282,24 +279,10 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
         };
         return parsed.hasField ? {'value': data[parsed.field]} : data;
       }
-      Future<CanvasEntry?> readCanvas() async {
-        if (canvasWork) {
-          return shots.ensureCanvas('');
-        }
-        final episode = (await _screenplayQueries.getEpisode(
-          _episodeRef(episodeId),
-        ))!;
-        final canvas = episode.canvasId == null
-            ? null
-            : await db.canvasDao.getCanvasById(episode.canvasId!);
-        if (canvas != null && canvas.kind != canvasKindProduction) {
-          throw const StoryboardException('invalid_reference');
-        }
-        return canvas;
-      }
-
       if (tool == _ResourceTool.read) {
-        final canvas = await readCanvas();
+        final canvas = canvasWork
+            ? await graph.ensureCanvas(episode)
+            : await queries.forEpisode(episode);
         if (canvas == null) {
           return _resourceError(
             parsed.displayPath,
@@ -307,23 +290,24 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
             'Production canvas has not been created. Use Create on this canvas path.',
           );
         }
-        final nodes = await db.canvasDao.getNodesByCanvas(canvas.id);
-        final edges = (await ProductionCanvasService.readContent(
-          db,
-          canvas.id,
-        )).edges;
+        final snapshot = await queries.snapshot((
+          work: work,
+          canvasId: canvas.id,
+        ));
+        final nodes = snapshot.nodes;
+        final edges = snapshot.edges;
         if (segment == 'canvas') {
           final data = {
             'id': canvas.id,
             'path': base,
             if (!canvasWork) 'episode_id': episodeId,
-            'nodes': await Future.wait(nodes.map(nodeData)),
+            'nodes': nodes.map(nodeData).toList(),
             'edges': edges.map(edgeData).toList(),
           };
           return parsed.hasField ? {'value': data[parsed.field]} : data;
         }
         final values = segment == 'nodes'
-            ? await Future.wait(nodes.map(nodeData))
+            ? nodes.map(nodeData).toList()
             : edges.map(edgeData).toList();
         if (parsed.isResourceListing) {
           return {'type': 'listing', 'entries': values};
@@ -364,7 +348,8 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           );
         }
         final host = await build();
-        if (!identical(host.canvas.db, db)) {
+        if (!identical(host.canvas.db, db) ||
+            host.canvas.novelId != work.workId) {
           throw const ToolPermissionException(
             'permission_denied',
             'Cross-work media writes are unavailable.',
@@ -400,26 +385,32 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
         );
       }
       return await shots.write('AI_PRODUCTION', episodeId, () async {
-        final canvas = await shots.ensureCanvas(episodeId);
-        Future<CanvasNode> requireNode(String id) async {
-          final node = await db.canvasDao.getNodeById(id);
-          if (node == null || node.canvasId != canvas.id) {
-            throw const StoryboardException('source_missing');
+        final canvas = await graph.ensureCanvas(episode);
+        final target = (work: work, canvasId: canvas.id);
+        Future<CanvasNode> requireNode(String id) async =>
+            await queries.node(target, id) ??
+            (throw const StoryboardException('source_missing'));
+
+        // Mutation results leave out text the caller just wrote.
+        Future<Map<String, dynamic>> nodeSummary(String id) async =>
+            nodeData(await requireNode(id))..remove('content');
+
+        Optional<double> coordinate(Object? value) {
+          if (value == null) {
+            return const Optional.absent();
           }
-          return node;
-        }
-
-        final groups = ProductionGroupService(shots);
-        // 分组规则统一在 group_service：删除分组连带成员，分组移动带动成员，分镜组成员不能单独移动。
-        Future<void> removeNode(CanvasNode node) => groups.remove(node);
-
-        Future<void> position(CanvasNode node, Map values) async {
-          final x = values['x'] ?? node.x, y = values['y'] ?? node.y;
-          if (x is! num || y is! num || !x.isFinite || !y.isFinite) {
+          if (value is! num || !value.isFinite) {
             throw const StoryboardException('invalid_config');
           }
-          await groups.move(node, x.toDouble(), y.toDouble());
+          return Optional.present(value.toDouble());
         }
+
+        Future<void> position(String id, Map values) => graph.updateNode(
+          target,
+          id,
+          x: coordinate(values['x']),
+          y: coordinate(values['y']),
+        );
 
         if (segment == 'canvas') {
           final positions = fields['positions'] as List? ?? const [];
@@ -430,15 +421,15 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
                 !ids.add(item['id'] as String)) {
               throw const StoryboardException('invalid_config');
             }
-            await position(await requireNode(item['id'] as String), item);
+            await position(item['id'] as String, item);
           }
           final types = (fields['remove_types'] as List? ?? const [])
               .cast<String>()
               .toSet();
           if (types.isNotEmpty) {
-            for (final node in await db.canvasDao.getNodesByCanvas(canvas.id)) {
+            for (final node in (await queries.snapshot(target)).nodes) {
               if (types.contains(node.type)) {
-                await removeNode(node);
+                await graph.removeNode(target, node.id);
               }
             }
           }
@@ -460,90 +451,62 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           CanvasNode node;
           if ({'video', 'image', 'audio'}.contains(type)) {
             if (refId == null) {
-              final clip = await StoryboardEditOrchestrator().create(
-                service: shots,
-                overlay: workingOverlayService,
-                episodeId: episodeId,
-                values: {
-                  'kind': type,
-                  'title': fields['title'] ?? '',
-                  if (type == 'video') 'duration_ms': 6000,
-                },
-                origin: ShotEditOrigin.agent(
-                  sessionId: _resolvedScreenplaySessionId(),
-                  tool: 'Create',
-                  turnId: _currentToolExecutionContext?.sourceTurnId,
-                ),
-              );
+              final clip =
+                  await LocalStoryboardCommands(
+                    content,
+                    shots,
+                    workingOverlayService,
+                  ).create(
+                    work,
+                    episode: episode,
+                    kind: type as String,
+                    changes: ClipChanges(
+                      title: Optional.present(fields['title'] as String? ?? ''),
+                      durationMs: type == 'video'
+                          ? const Optional.present(
+                              ProductionCanvasService.defaultDurationMs,
+                            )
+                          : const Optional.absent(),
+                    ),
+                    origin: ShotEditOrigin.agent(
+                      sessionId: _resolvedScreenplaySessionId(),
+                      tool: 'Create',
+                      turnId: _currentToolExecutionContext?.sourceTurnId,
+                    ),
+                  );
               refId = clip.id;
             }
-            final clip = await shots.getShot(refId);
-            if (clip == null ||
-                clip.kind != type ||
-                clip.episodeId != episodeId) {
-              throw const StoryboardException('invalid_reference');
-            }
-            node = await shots.ensureClipNode(refId);
+            node = await graph.attachClip(episode, refId, type as String);
           } else if (type == canvasNodeTypeMedia) {
-            node = await media!.canvas.addMedia(canvas.id, media.assetId);
+            node = await LocalProductionCanvasCommands(
+              media!.canvas,
+              target,
+            ).addMedia(media.assetId);
           } else if (type == canvasNodeTypeText ||
               type == canvasNodeTypeEditing) {
             if (refId != null || fields['ref_type'] != null) {
               throw const StoryboardException('invalid_reference');
             }
-            final service = await _productionStyleService();
+            final commands = LocalProductionCanvasCommands(
+              await _productionStyleService(),
+              target,
+            );
             node = type == canvasNodeTypeText
-                ? await service.addText(
-                    canvas.id,
+                ? await commands.addText(
                     title: fields['title'] as String? ?? '',
                     content: fields['content'] as String? ?? '',
                   )
-                : await service.addEditing(
-                    canvas.id,
-                    title: fields['title'] as String? ?? '',
-                  );
+                : await commands.addEditing(fields['title'] as String? ?? '');
           } else if (type == canvasNodeTypeStaging) {
             final stagings = _contentService.stagingEditService;
             final staging = refId == null
                 ? await stagings.create(fields['title'] as String? ?? 'Staging')
                 : await stagings.require(refId);
-            refId = staging.id;
-            final existingNodes = await db.canvasDao.getNodesByCanvas(
-              canvas.id,
-            );
-            var x = 0.0;
-            for (final existing in existingNodes) {
-              final right = existing.x + (existing.width ?? 300) + 120;
-              if (right > x) {
-                x = right;
-              }
-            }
-            final id = await insertWithShortEntityId(
-              type: ShortEntityIdType.canvasNode,
-              tableName: 'canvas_nodes',
-              idExists: db.canvasDao.nodeIdExists,
-              insert: (id) => db
-                  .into(db.canvasNodes)
-                  .insert(
-                    CanvasNodesCompanion.insert(
-                      id: id,
-                      canvasId: canvas.id,
-                      type: const Value(canvasNodeTypeStaging),
-                      refType: const Value(canvasNodeRefTypeStaging),
-                      refId: Value(refId),
-                      title: Value(staging.title),
-                      x: Value(x),
-                      y: const Value(80),
-                      width: const Value(300),
-                      height: const Value(220),
-                    ),
-                  ),
-            );
-            node = (await db.canvasDao.getNodeById(id))!;
+            node = await graph.attachStaging(target, staging.id);
           } else {
             throw const StoryboardException('invalid_config');
           }
-          await position(node, fields);
+          await position(node.id, fields);
           return {'ok': true, 'created': true, ...await nodeSummary(node.id)};
         }
         final node = await requireNode(parsed.locator('node_id')!);
@@ -562,11 +525,10 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
             return AiToolManager._replaceTextErrorResult(replaced);
           }
           if (replaced.changed) {
-            await (await _productionStyleService()).updateText(
-              node.id,
-              title: node.title,
-              content: replaced.value!,
-            );
+            await LocalProductionCanvasCommands(
+              await _productionStyleService(),
+              target,
+            ).editText(node.id, content: Optional.present(replaced.value!));
           }
           return {
             'ok': true,
@@ -577,7 +539,7 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           };
         }
         if (tool == _ResourceTool.remove) {
-          await removeNode(node);
+          await graph.removeNode(target, node.id);
           return {
             'ok': true,
             'removed': true,
@@ -588,35 +550,21 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           if (node.type != canvasNodeTypeText) {
             throw const StoryboardException('invalid_config');
           }
-          await (await _productionStyleService()).updateText(
+          await LocalProductionCanvasCommands(
+            await _productionStyleService(),
+            target,
+          ).editText(
             node.id,
-            content: fields['content'] as String,
-            title: fields['title'] as String? ?? node.title,
+            content: Optional.present(fields['content'] as String),
           );
         }
-        if (fields.containsKey('title')) {
-          // Video content is owned by /clips; canvas writes only change its layout.
-          if (node.clipId != null) {
-            throw const StoryboardException('invalid_config');
-          }
-          if (node.editingId != null) {
-            final project = await db.editingDao.get(node.editingId!);
-            if (project == null) {
-              throw const StoryboardException('source_missing');
-            }
-            await db.editingDao.save(
-              project.id,
-              expectedRevision: project.revision,
-              document: project.document,
-              title: fields['title'] as String,
-            );
-          }
-          await db.canvasDao.updateActiveNodeFields(
-            node.id,
-            CanvasNodesCompanion(title: Value(fields['title'] as String)),
-          );
-        }
-        await position(node, fields);
+        await graph.updateNode(
+          target,
+          node.id,
+          x: coordinate(fields['x']),
+          y: coordinate(fields['y']),
+          title: Optional.ofNullable(fields['title'] as String?),
+        );
         return {'ok': true, 'updated': true, ...await nodeSummary(node.id)};
       });
     } on ToolOperationException catch (error) {

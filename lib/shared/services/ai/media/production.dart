@@ -7,6 +7,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
+import '../../storyboard/queries.dart';
+import '../../production/canvas_queries.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:easy_localization/easy_localization.dart';
@@ -142,27 +144,35 @@ class ProductionToolHost {
       LocalWorkAssets(database, localWorkRef(workId));
   LocalAssetCommands get assetCommands => LocalAssetCommands(canvas.library);
 
+  ProductionCanvasQueries get canvasQueries =>
+      LocalProductionCanvasQueries(localWorkRef(canvas.novelId), canvas.shots);
+
   Future<CanvasNode> nodeForClip(String id) async {
-    final clip = await canvas.shots.getShot(id);
+    final work = localWorkRef(canvas.novelId);
+    final clipRef = (work: work, clipId: id);
+    final clip = await LocalStoryboardQueries(
+      work,
+      canvas.shots,
+    ).getClip(clipRef);
     if (clip == null) {
       throw const ToolOperationException(
         'not_found',
         'The production clip does not exist.',
       );
     }
-    await canvas.shots.requireEpisode(clip.episodeId);
-    final canvasId = clip.episodeId.isEmpty
-        ? (await canvas.ensureCanvas('')).id
-        : (await canvas.db.screenplayDao.getEpisode(clip.episodeId))!.canvasId;
-    if (canvasId == null) {
+    final entry = clip.episodeId.isEmpty
+        ? await canvas.ensureCanvas('')
+        : await canvasQueries.forEpisode((
+            work: work,
+            episodeId: clip.episodeId,
+          ));
+    if (entry == null) {
       throw const ToolOperationException(
         'failed_precondition',
         'The production canvas has not been created.',
       );
     }
-    final node = (await canvas.db.canvasDao.getNodesByCanvas(
-      canvasId,
-    )).where((n) => n.clipId == id).firstOrNull;
+    final node = await canvasQueries.clipNode(clipRef);
     if (node == null) {
       throw const ToolOperationException(
         'not_found',
@@ -920,7 +930,7 @@ class ProductionToolHost {
     final nodeIds = _parsePreviewNodeIds(options['node_ids']);
     final bounds = _parsePreviewBounds(options['bounds']);
 
-    final isCanvasWork = canvas.shots.contentKind == contentKindCanvas;
+    final isCanvasWork = await canvas.shots.isCanvasWork;
     final String canvasId;
     if (isCanvasWork) {
       if (options.containsKey('episode_id')) {
@@ -936,28 +946,28 @@ class ProductionToolHost {
         throw const FormatException('episode_id must be a non-empty string.');
       }
       final episodeId = rawEpisodeId.trim();
+      final CanvasEntry? entry;
       try {
-        await canvas.shots.requireEpisode(episodeId);
+        entry = await canvasQueries.forEpisode((
+          work: localWorkRef(canvas.novelId),
+          episodeId: episodeId,
+        ));
       } on StoryboardException catch (error) {
+        if (error.code == 'invalid_reference') {
+          throw const ToolOperationException(
+            'failed_precondition',
+            'Target canvas is not a production canvas.',
+          );
+        }
         throw ToolOperationException(
           error.code == 'not_found' ? 'not_found' : 'failed_precondition',
           'Episode not found or invalid (${error.reason}).',
         );
       }
-      final episode = await canvas.db.screenplayDao.getEpisode(episodeId);
-      final entry = episode?.canvasId == null
-          ? null
-          : await canvas.db.canvasDao.getCanvasById(episode!.canvasId!);
       if (entry == null) {
         throw const ToolOperationException(
           'not_found',
           'Production canvas has not been created for this episode.',
-        );
-      }
-      if (entry.kind != canvasKindProduction) {
-        throw const ToolOperationException(
-          'failed_precondition',
-          'Target canvas is not a production canvas.',
         );
       }
       canvasId = entry.id;

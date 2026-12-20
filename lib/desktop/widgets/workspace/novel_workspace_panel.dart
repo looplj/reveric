@@ -326,7 +326,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
     final showStatusBar = switch (selection.section) {
       NovelWorkspaceSection.maps || NovelWorkspaceSection.canvas => false,
       NovelWorkspaceSection.storyboard =>
-        ref.watch(productionViewProvider(novel.id)) ==
+        ref.watch(productionViewProvider(localWorkRef(novel.id))) ==
             ProductionViewMode.segments,
       _ => true,
     };
@@ -373,7 +373,7 @@ class NovelWorkspacePanel extends ConsumerWidget {
         ? context.t(LocaleKeys.workspaceSidebarCompendium)
         : selection.section == NovelWorkspaceSection.storyboard
         ? context.t(
-            ref.watch(productionViewProvider(novel.id)) ==
+            ref.watch(productionViewProvider(localWorkRef(novel.id))) ==
                     ProductionViewMode.segments
                 ? LocaleKeys.storyboardBoard
                 : LocaleKeys.productionCanvas,
@@ -386,11 +386,8 @@ class NovelWorkspacePanel extends ConsumerWidget {
         ? ref.watch(novelProvider(localWorkRef(novel.sourceNovelId!))).value
         : null;
     // 制片里打开剪辑或导演台时，面包屑在「分镜」/「画布」后多一级子页面名称。
-    final databasePath = novel.contentDatabasePath;
-    final subpage =
-        selection.section == NovelWorkspaceSection.storyboard &&
-            databasePath != null
-        ? ref.watch(productionSubpageProvider(databasePath))
+    final subpage = selection.section == NovelWorkspaceSection.storyboard
+        ? ref.watch(productionSubpageProvider(localWorkRef(novel.id)))
         : null;
 
     final selectedItemLabel = selection.itemId != null

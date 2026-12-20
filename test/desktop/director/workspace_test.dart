@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/director/workspace.dart
 //   test/desktop/director/harness.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/models/director/properties.dart';
 import 'dart:async';
 import 'package:reveric/shared/models/director/document.dart';
@@ -95,7 +96,7 @@ void main() {
                     },
                     child: ProviderScope(
                       child: ScreenplayDirectorWorkspace(
-                        databasePath: 'staging.db',
+                        work: localWorkRef('stage-work'),
                         binding: binding,
                         onClose: () => Navigator.of(context).pop(),
                         viewportBuilder: (_, _) => const SizedBox.expand(),
@@ -117,7 +118,7 @@ void main() {
     expect(
       ProviderScope.containerOf(
         tester.element(find.byType(ScreenplayDirectorWorkspace)),
-      ).read(productionSubpageProvider('staging.db'))?.stagingId,
+      ).read(productionSubpageProvider(localWorkRef('stage-work')))?.stagingId,
       'staging',
     );
     return session;

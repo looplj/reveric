@@ -8,6 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 
+import '../models/work_ref.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'production_view.g.dart';
@@ -22,7 +23,7 @@ enum ProductionViewMode { segments, canvas, grid }
 @Riverpod(keepAlive: true)
 class ProductionView extends _$ProductionView {
   @override
-  ProductionViewMode build(String novelId) => ProductionViewMode.segments;
+  ProductionViewMode build(WorkRef work) => ProductionViewMode.segments;
 
   void set(ProductionViewMode mode) {
     if (state == mode) {
@@ -36,11 +37,11 @@ typedef ProductionSubpageContext = ({String label, String? stagingId});
 
 /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
 ///
-/// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+/// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
 @riverpod
 class ProductionSubpage extends _$ProductionSubpage {
   @override
-  ProductionSubpageContext? build(String databasePath) => null;
+  ProductionSubpageContext? build(WorkRef work) => null;
 
   void set(ProductionSubpageContext? page) {
     // 子页面卸载时延后写入，外壳可能已经先释放了这个 provider。

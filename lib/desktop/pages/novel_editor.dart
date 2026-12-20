@@ -422,7 +422,9 @@ class NovelEditorPage extends HookConsumerWidget {
     final sidebarCollapsed = useState(false);
     final aiPanelCollapsed = useState(openChatOnEntry);
     // 制片画布及剪辑、导演台使用聊天浮窗，右栏状态原样保留。
-    final productionChat = ref.watch(productionChatProvider(novelId));
+    final productionChat = ref.watch(
+      productionChatProvider(localWorkRef(novelId)),
+    );
     final chatPanelKey = useMemoized(GlobalKey.new);
     final contentDatabasePath = useState<String?>(null);
     final initializedNovelId = useState<String?>(null);
@@ -4319,7 +4321,9 @@ class NovelEditorPage extends HookConsumerWidget {
                     contentSelection.value
                         is _EditorWorkspaceContentSelection &&
                     (productionChat.canvas ||
-                        ref.watch(productionSubpageProvider(databasePath)) !=
+                        ref.watch(
+                              productionSubpageProvider(localWorkRef(novelId)),
+                            ) !=
                             null);
                 final mainHeaderTrailingInset = isChatFloating
                     ? DesktopWindowFrame.trailingInset
@@ -4394,7 +4398,7 @@ class NovelEditorPage extends HookConsumerWidget {
                 );
 
                 final productionChatNotifier = ref.read(
-                  productionChatProvider(novelId).notifier,
+                  productionChatProvider(localWorkRef(novelId)).notifier,
                 );
                 Widget buildChatPanel({
                   required bool floating,

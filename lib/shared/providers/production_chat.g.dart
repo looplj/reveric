@@ -19,7 +19,7 @@ final class ProductionChatProvider
   /// 由编辑页 watch 保活；制片页只在视图切换和卸载时写入。
   ProductionChatProvider._({
     required ProductionChatFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'productionChatProvider',
@@ -61,7 +61,7 @@ final class ProductionChatProvider
   }
 }
 
-String _$productionChatHash() => r'4862dfd43875dde468ef49c857d5be021357b46b';
+String _$productionChatHash() => r'77cb14a6834f401b631a1e0aa15587dee87c5df1';
 
 /// 由编辑页 watch 保活；制片页只在视图切换和卸载时写入。
 
@@ -72,7 +72,7 @@ final class ProductionChatFamily extends $Family
           ProductionChatState,
           ProductionChatState,
           ProductionChatState,
-          String
+          WorkRef
         > {
   ProductionChatFamily._()
     : super(
@@ -85,8 +85,8 @@ final class ProductionChatFamily extends $Family
 
   /// 由编辑页 watch 保活；制片页只在视图切换和卸载时写入。
 
-  ProductionChatProvider call(String novelId) =>
-      ProductionChatProvider._(argument: novelId, from: this);
+  ProductionChatProvider call(WorkRef work) =>
+      ProductionChatProvider._(argument: work, from: this);
 
   @override
   String toString() => r'productionChatProvider';
@@ -95,10 +95,10 @@ final class ProductionChatFamily extends $Family
 /// 由编辑页 watch 保活；制片页只在视图切换和卸载时写入。
 
 abstract class _$ProductionChat extends $Notifier<ProductionChatState> {
-  late final _$args = ref.$arg as String;
-  String get novelId => _$args;
+  late final _$args = ref.$arg as WorkRef;
+  WorkRef get work => _$args;
 
-  ProductionChatState build(String novelId);
+  ProductionChatState build(WorkRef work);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {

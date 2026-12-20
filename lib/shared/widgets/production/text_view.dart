@@ -14,6 +14,9 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/hooks.md
 //   .agents/rules/text-input-ime.md
+import '../../services/production/canvas_queries.dart';
+import '../../models/optional.dart';
+import '../../providers/production_canvas.dart';
 import 'platform_adapter.dart';
 import 'dart:math' as math;
 
@@ -46,7 +49,10 @@ Future<void> showProductionTextView(
   if (!context.mounted) {
     return;
   }
-  final fresh = await service.requireNode(node.id);
+  final fresh = await service.canvasQueries.requireNode(
+    service.canvasRef(node.canvasId),
+    node.id,
+  );
   if (!context.mounted) {
     return;
   }
@@ -94,12 +100,9 @@ class _TextEditorDialog extends HookWidget {
       }
       busy.value = true;
       try {
-        await service.updateText(
-          node.id,
-          title: node.title,
-          content: next,
-          history: history,
-        );
+        await service
+            .commandsFor(node.canvasId, history: history)
+            .editText(node.id, content: Optional.present(next));
         baseline.value = next;
         return true;
       } catch (error, stack) {

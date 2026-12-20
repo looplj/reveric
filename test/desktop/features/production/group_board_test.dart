@@ -23,6 +23,7 @@ import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
@@ -99,7 +100,10 @@ void main() {
           sourceNodeId: first.id,
         );
         final canvas = (await db.canvasDao.getCanvasById(first.canvasId))!;
-        final history = CanvasHistory(shots, first.canvasId);
+        final history = CanvasHistory(shots, (
+          work: localWorkRef(service.novelId),
+          canvasId: first.canvasId,
+        ));
         var deletePreparations = 0;
         (String, bool)? creation;
         (String, String)? connection;

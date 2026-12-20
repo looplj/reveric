@@ -13,10 +13,11 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import '../../providers/production_canvas.dart';
 import 'platform_adapter.dart';
 import 'dart:async';
 import 'package:collection/collection.dart';
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import '../../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -193,15 +194,10 @@ Future<bool> _changedSinceDraft(
   ProductionCanvasService service,
   GenerationTask task,
 ) async {
-  final db = service.db;
-  final node =
-      await (db.select(db.canvasNodes)..where(
-            (t) =>
-                t.refType.equals(canvasNodeRefTypeProductionClip) &
-                t.refId.equals(task.sourceId) &
-                t.deletedAt.equals(notDeletedSentinel),
-          ))
-          .getSingleOrNull();
+  final node = await service.canvasQueries.clipNode((
+    work: localWorkRef(service.novelId),
+    clipId: task.sourceId,
+  ));
   if (node == null) {
     return false;
   }

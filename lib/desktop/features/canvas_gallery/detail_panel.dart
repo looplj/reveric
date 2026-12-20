@@ -22,6 +22,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/widget-decomposition.md
 
+import '../../../shared/providers/production_canvas.dart';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -35,8 +36,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/audio/settings.dart';
 import '../../../shared/models/video/request.dart';
-import '../../../shared/providers/ai_providers.dart'
-    show AiChatSessionState;
+import '../../../shared/providers/ai_providers.dart' show AiChatSessionState;
 import '../../../shared/services/production/canvas_package.dart';
 import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
@@ -47,9 +47,11 @@ import '../../../shared/widgets/app_background.dart';
 import '../../widgets/ai/chat/header.dart';
 import '../../widgets/ai/chat/session_switcher.dart';
 import '../../../shared/widgets/canvas/glass.dart';
-import '../../../shared/widgets/editing/canvas_shell.dart' show CanvasEditingScope;
+import '../../../shared/widgets/editing/canvas_shell.dart'
+    show CanvasEditingScope;
 import '../../../shared/widgets/production/composer_toolbar.dart';
-import '../../../shared/widgets/production/editing_node.dart' show previewProductionEditing;
+import '../../../shared/widgets/production/editing_node.dart'
+    show previewProductionEditing;
 import '../../../shared/widgets/production/input_preview.dart';
 import '../../../shared/widgets/production/popover.dart';
 import '../../../shared/widgets/production/prompt_controller.dart';
@@ -549,7 +551,10 @@ class GalleryReadOnlyComposer extends HookWidget {
         return;
       }
       if (input.isPrompt) {
-        final textNode = await service.db.canvasDao.getNodeById(input.refId);
+        final textNode = await service.canvasQueries.node(
+          service.canvasRef(node.canvasId),
+          input.refId,
+        );
         if (textNode != null && context.mounted) {
           onPreviewText(textNode);
         }

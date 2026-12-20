@@ -4,6 +4,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:io';
 import 'package:drift/drift.dart' show Value;
@@ -125,7 +126,10 @@ void main() {
         )..where((t) => t.id.equals(video.id))).write(
           const ProductionClipsCompanion(adoptedAssetId: Value('adopted')),
         );
-        final history = CanvasHistory(service.shots, canvas.id);
+        final history = CanvasHistory(service.shots, (
+          work: localWorkRef(service.novelId),
+          canvasId: canvas.id,
+        ));
         late Future<void> Function(String) open;
         Future<void> Function()? flush;
         try {

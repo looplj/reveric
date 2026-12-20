@@ -105,7 +105,7 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
     final recognitionModel = episodeId.isEmpty
         ? null
         : ref.watch(aiSettingsProvider.select(_recognitionModel));
-    final chat = productionChatProvider(novel.id);
+    final chat = productionChatProvider(localWorkRef(novel.id));
     final chatState = ref.read(chat.notifier);
     final chatOpen = ref.watch(chat.select((state) => state.open));
     final chatStarted = useRef(false);
@@ -206,7 +206,9 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
     }) async {
       final history = ProductionHistoryScope.of(directorContext);
       final service = history.service;
-      final stagingId = ref.read(productionSubpageProvider(path!))?.stagingId;
+      final stagingId = ref
+          .read(productionSubpageProvider(localWorkRef(novel.id)))
+          ?.stagingId;
       if (stagingId == null) throw StateError('No active director stage');
       final choice = await showSceneRecognitionDialog(
         directorContext,

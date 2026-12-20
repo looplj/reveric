@@ -12,6 +12,8 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
+import 'history_region.dart';
+import '../../providers/production_canvas.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -138,32 +140,19 @@ class ProductionNodeGrid extends HookConsumerWidget {
       }
     }
 
-    final nodes = useStream(
-      useMemoized(() => service.db.canvasDao.watchNodesByCanvas(canvasId), [
-        service,
-        canvasId,
-      ]),
-    );
-    final clips = useStream(
-      useMemoized(() => service.db.select(service.db.productionClips).watch(), [
-        service,
-      ]),
-    );
-    final edges = useStream(
-      useMemoized(
-        () => service.watchContent(canvasId).map((content) => content.edges),
-        [service, canvasId],
-      ),
+    final target = service.canvasRef(canvasId);
+    final queries = ProductionHistoryScope.queriesFor(context, service);
+    final content = useStream(
+      useMemoized(() => queries.watchSnapshot(target), [queries, target]),
+      preserveState: false,
     );
     final filter = useState('character');
-    final byId = {
-      for (final clip in clips.data ?? <ProductionClipRow>[]) clip.id: clip,
-    };
+    final byId = content.data?.clips ?? const <String, ProductionClipRow>{};
     final clipTasks = useMemoized(() => service.clipTasks, [service]);
     // 场次节点只给画布定位场次，不作为列表条目。
     final sorted = sortProductionGrid(
       [
-        for (final n in nodes.data ?? <CanvasNode>[])
+        for (final n in content.data?.nodes ?? const <CanvasNode>[])
           if (n.type != canvasNodeTypeScene) n,
       ],
       byId,
@@ -211,7 +200,7 @@ class ProductionNodeGrid extends HookConsumerWidget {
           ),
         ),
         Expanded(
-          child: nodes.hasError || clips.hasError
+          child: content.hasError
               ? Center(child: Text(context.t(LocaleKeys.productionFailed)))
               : GridView.builder(
                   padding: const EdgeInsets.all(RevericSpacing.lg),
@@ -225,9 +214,10 @@ class ProductionNodeGrid extends HookConsumerWidget {
                   itemBuilder: (context, index) {
                     final node = visible[index];
                     final clip = byId[node.clipId];
-                    final uses = (edges.data ?? <ProductionConnection>[])
-                        .where((e) => e.sourceNodeId == node.id)
-                        .length;
+                    final uses =
+                        (content.data?.edges ?? const <ProductionConnection>[])
+                            .where((e) => e.sourceNodeId == node.id)
+                            .length;
                     final title = clip?.title ?? node.title;
                     return Material(
                       key: ValueKey('production-grid-${node.id}'),

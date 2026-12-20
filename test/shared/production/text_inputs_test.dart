@@ -4,6 +4,7 @@
 //   lib/shared/services/production/generate_orchestrator.dart
 //   lib/shared/services/production/image_generate_orchestrator.dart
 //   lib/shared/services/production/audio_generate_orchestrator.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -84,7 +85,10 @@ void main() {
       test(
         'text is stored as node content and one edit reverses as one step',
         () async {
-          final history = CanvasHistory(canvas.shots, canvasId);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: canvasId,
+          ));
           addTearDown(history.dispose);
           final text = await canvas.addText(
             canvasId,
@@ -148,7 +152,10 @@ void main() {
               providerId: const Value('untouched-provider'),
             ),
           );
-          final history = CanvasHistory(canvas.shots, canvasId);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: canvasId,
+          ));
           addTearDown(history.dispose);
           await canvas.removeNode(a.id, history: history);
           final removed = await canvas.shots.getShot(target.clipId!);
@@ -211,7 +218,10 @@ void main() {
                 ),
               ),
             );
-            final history = CanvasHistory(canvas.shots, canvasId);
+            final history = CanvasHistory(canvas.shots, (
+              work: localWorkRef(canvas.novelId),
+              canvasId: canvasId,
+            ));
             addTearDown(history.dispose);
             await canvas.removeNode(text.id, history: history);
             if (restore == 'redo') {
@@ -253,7 +263,10 @@ void main() {
           await (db.update(db.productionClips)
                 ..where((t) => t.id.equals(target.clipId!)))
               .write(const ProductionClipsCompanion(prompt: Value(prompt)));
-          final history = CanvasHistory(canvas.shots, canvasId);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: canvasId,
+          ));
           addTearDown(history.dispose);
           await canvas.removeNode(text.id, history: history);
           expect((await canvas.shots.getShot(target.clipId!))!.prompt, prompt);
@@ -304,7 +317,10 @@ void main() {
           await (db.update(db.productionClips)
                 ..where((t) => t.id.equals(target.clipId!)))
               .write(ProductionClipsCompanion(prompt: Value(prompt)));
-          final history = CanvasHistory(canvas.shots, canvasId);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: canvasId,
+          ));
           addTearDown(history.dispose);
           await expectLater(
             db.runWithInterceptor(
@@ -350,7 +366,10 @@ void main() {
           await (db.update(db.productionClips)
                 ..where((t) => t.id.equals(target.clipId!)))
               .write(ProductionClipsCompanion(prompt: Value(prompt)));
-          final history = CanvasHistory(canvas.shots, canvasId);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: canvasId,
+          ));
           addTearDown(history.dispose);
           await canvas.removeNodes(canvasId, {
             group.id,
@@ -386,7 +405,10 @@ void main() {
           await (db.update(db.productionClips)
                 ..where((t) => t.id.equals(target.clipId!)))
               .write(ProductionClipsCompanion(prompt: Value(prompt)));
-          final history = CanvasHistory(canvas.shots, canvasId);
+          final history = CanvasHistory(canvas.shots, (
+            work: localWorkRef(canvas.novelId),
+            canvasId: canvasId,
+          ));
           addTearDown(history.dispose);
           await expectLater(
             history.record(
@@ -611,7 +633,10 @@ void main() {
         }
         // 节点自身的标题记一步撤销。
         final note = await canvas.addText(canvasId, title: 'Note');
-        final history = CanvasHistory(canvas.shots, canvasId);
+        final history = CanvasHistory(canvas.shots, (
+          work: localWorkRef(canvas.novelId),
+          canvasId: canvasId,
+        ));
         await canvas.renameNode(note.id, 'Brief', history: history);
         expect(await canvas.nodeTitle(note.id), 'Brief');
         await history.undo();

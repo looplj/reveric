@@ -2042,7 +2042,7 @@ class ChatSessionController {
             promptContext.contentKind == contentKindCanvas) &&
         databasePath != null) {
       final stagingId = container
-          .read(productionSubpageProvider(databasePath))
+          .read(productionSubpageProvider(localWorkRef(scope.novel.id)))
           ?.stagingId;
       if (stagingId != null) {
         final staging = await container

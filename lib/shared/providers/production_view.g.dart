@@ -28,7 +28,7 @@ final class ProductionViewProvider
   /// 制片页把状态写回实际视图。保活以便离开制片分区后再回来仍停在上次的视图。
   ProductionViewProvider._({
     required ProductionViewFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'productionViewProvider',
@@ -70,7 +70,7 @@ final class ProductionViewProvider
   }
 }
 
-String _$productionViewHash() => r'5a3f86e6db77430798d6cc9db684b4153c7e149e';
+String _$productionViewHash() => r'b90585c5db55ac38ff858c186a6453ed5e4ebaaa';
 
 /// 制片页当前视图，由左栏入口和制片页共同驱动。
 ///
@@ -84,7 +84,7 @@ final class ProductionViewFamily extends $Family
           ProductionViewMode,
           ProductionViewMode,
           ProductionViewMode,
-          String
+          WorkRef
         > {
   ProductionViewFamily._()
     : super(
@@ -100,8 +100,8 @@ final class ProductionViewFamily extends $Family
   /// 左栏写入目标视图，制片页监听后带着焦点切换；切换被拒（编辑未保存等）时
   /// 制片页把状态写回实际视图。保活以便离开制片分区后再回来仍停在上次的视图。
 
-  ProductionViewProvider call(String novelId) =>
-      ProductionViewProvider._(argument: novelId, from: this);
+  ProductionViewProvider call(WorkRef work) =>
+      ProductionViewProvider._(argument: work, from: this);
 
   @override
   String toString() => r'productionViewProvider';
@@ -113,10 +113,10 @@ final class ProductionViewFamily extends $Family
 /// 制片页把状态写回实际视图。保活以便离开制片分区后再回来仍停在上次的视图。
 
 abstract class _$ProductionView extends $Notifier<ProductionViewMode> {
-  late final _$args = ref.$arg as String;
-  String get novelId => _$args;
+  late final _$args = ref.$arg as WorkRef;
+  WorkRef get work => _$args;
 
-  ProductionViewMode build(String novelId);
+  ProductionViewMode build(WorkRef work);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -135,22 +135,22 @@ abstract class _$ProductionView extends $Notifier<ProductionViewMode> {
 
 /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
 ///
-/// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+/// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
 
 @ProviderFor(ProductionSubpage)
 final productionSubpageProvider = ProductionSubpageFamily._();
 
 /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
 ///
-/// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+/// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
 final class ProductionSubpageProvider
     extends $NotifierProvider<ProductionSubpage, ProductionSubpageContext?> {
   /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
   ///
-  /// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+  /// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
   ProductionSubpageProvider._({
     required ProductionSubpageFamily super.from,
-    required String super.argument,
+    required WorkRef super.argument,
   }) : super(
          retry: null,
          name: r'productionSubpageProvider',
@@ -192,11 +192,11 @@ final class ProductionSubpageProvider
   }
 }
 
-String _$productionSubpageHash() => r'86f594fd7f444a97df9a4ab31361618cc363f981';
+String _$productionSubpageHash() => r'64b7412201cf84925271c76cceed6b9d629b61a6';
 
 /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
 ///
-/// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+/// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
 
 final class ProductionSubpageFamily extends $Family
     with
@@ -205,7 +205,7 @@ final class ProductionSubpageFamily extends $Family
           ProductionSubpageContext?,
           ProductionSubpageContext?,
           ProductionSubpageContext?,
-          String
+          WorkRef
         > {
   ProductionSubpageFamily._()
     : super(
@@ -218,10 +218,10 @@ final class ProductionSubpageFamily extends $Family
 
   /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
   ///
-  /// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+  /// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
 
-  ProductionSubpageProvider call(String databasePath) =>
-      ProductionSubpageProvider._(argument: databasePath, from: this);
+  ProductionSubpageProvider call(WorkRef work) =>
+      ProductionSubpageProvider._(argument: work, from: this);
 
   @override
   String toString() => r'productionSubpageProvider';
@@ -229,14 +229,14 @@ final class ProductionSubpageFamily extends $Family
 
 /// 制片页里打开的剪辑或导演台；名称用于面包屑，调度 ID 用于 AI 上下文。
 ///
-/// 按作品内容库路径区分：剪辑和导演台只持有路径。工作区外壳在制片分区时 watch 保活。
+/// 按来源和作品区分，避免相同内容库路径串用子页面。工作区外壳在制片分区时 watch 保活。
 
 abstract class _$ProductionSubpage
     extends $Notifier<ProductionSubpageContext?> {
-  late final _$args = ref.$arg as String;
-  String get databasePath => _$args;
+  late final _$args = ref.$arg as WorkRef;
+  WorkRef get work => _$args;
 
-  ProductionSubpageContext? build(String databasePath);
+  ProductionSubpageContext? build(WorkRef work);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {

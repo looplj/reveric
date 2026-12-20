@@ -9,17 +9,12 @@
 //   .agents/rules/error-handling.md
 //   .agents/rules/file-access.md
 
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import '../../models/work_ref.dart';
+import '../../providers/production_canvas.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 
-import '../../database/novel_content_database.dart'
-    show
-        NovelContentDatabase,
-        canvasKindProduction,
-        canvasNodeRefTypeStaging,
-        canvasNodeTypeStaging,
-        notDeletedSentinel;
+import '../../database/novel_content_database.dart' show NovelContentDatabase;
 import '../../models/director/actor_catalog.dart';
 import '../../models/director/document.dart';
 import '../../services/director/actor_models.dart';
@@ -41,8 +36,8 @@ abstract interface class DirectorWorkspaceHost {
   bool get readOnly;
   String get stagingId;
 
-  /// 上报工作区面包屑的内容库路径；画廊等独立页面返回 null。
-  String? get subpageDatabasePath;
+  /// 上报工作区面包屑的作品身份；画廊等独立页面返回 null。
+  WorkRef? get subpageWork;
 
   /// 是否注册桌面端托盘退出守卫；画廊只读模式返回 false。
   bool get enableExitGuard;
@@ -64,7 +59,6 @@ abstract interface class DirectorWorkspaceHost {
 class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   ScreenplayDirectorWorkspaceHost({
     required this.database,
-    required this.databasePath,
     required this.novelId,
     required this.stagingId,
     this.canvas,
@@ -72,7 +66,6 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   }) : binding = VideoStagingBinding(database.screenplayDao, stagingId);
 
   final NovelContentDatabase database;
-  final String databasePath;
   final String novelId;
   final ScreenplayDirectorCanvas? canvas;
   final DirectorExportPresentation? exportPresentation;
@@ -88,7 +81,7 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   final String stagingId;
 
   @override
-  String? get subpageDatabasePath => databasePath;
+  WorkRef get subpageWork => localWorkRef(novelId);
 
   @override
   bool get enableExitGuard => true;
@@ -173,7 +166,7 @@ class GalleryDirectorWorkspaceHost implements DirectorWorkspaceHost {
   final String stagingId;
 
   @override
-  String? get subpageDatabasePath => null;
+  WorkRef? get subpageWork => null;
 
   @override
   bool get enableExitGuard => false;
@@ -187,22 +180,10 @@ class GalleryDirectorWorkspaceHost implements DirectorWorkspaceHost {
       await Scene.initializeStaticResources();
       await ActorModels.load();
     }
-    final node =
-        await (canvas.db.select(canvas.db.canvasNodes)..where(
-              (t) =>
-                  t.type.equals(canvasNodeTypeStaging) &
-                  t.refType.equals(canvasNodeRefTypeStaging) &
-                  t.refId.equals(stagingId) &
-                  t.deletedAt.equals(notDeletedSentinel),
-            ))
-            .getSingleOrNull();
-    final row = node == null
-        ? null
-        : await canvas.db.canvasDao.getCanvasById(node.canvasId);
-    if (row == null || row.kind != canvasKindProduction) {
-      throw const DocumentError('staging', 'not_found');
-    }
-    final stored = await canvas.db.screenplayDao.getStaging(stagingId);
+    final stored = await canvas.canvasQueries.stagingForPreview(
+      localWorkRef(canvas.novelId),
+      stagingId,
+    );
     if (stored == null) {
       throw const DocumentError('staging', 'not_found');
     }

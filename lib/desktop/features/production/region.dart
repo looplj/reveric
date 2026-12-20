@@ -22,11 +22,9 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/ai_provider.dart';
 import '../../../shared/models/novel_workspace.dart';
-import '../../../shared/providers/production_media.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
-import '../../../shared/providers/storyboard.dart';
+import '../../../shared/providers/production_canvas.dart';
 import '../../../shared/services/ai/chat_attachments.dart' show NamedChatFile;
-import '../../../shared/services/production/canvas_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/editing/canvas_shell.dart';
 import '../../../shared/widgets/production/support.dart';
@@ -113,14 +111,12 @@ class ProductionRegion extends HookConsumerWidget {
           BuildContext context, {
           required Future<void> Function() reset,
         }) async {
-          final library = ref.read(mediaLibraryServiceProvider);
-          final shots = await ref.read(
-            storyboardServiceProvider(localWorkRef(novel.id)).future,
+          final service = await ref.read(
+            productionCanvasServiceProvider(localWorkRef(novel.id)).future,
           );
           if (!context.mounted) {
             return;
           }
-          final service = ProductionCanvasService(shots, library, novel.id);
           final canvas = await service.ensureCanvas(episodeId);
           if (!context.mounted) {
             return;

@@ -1736,7 +1736,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         novelContext.workspaceSection == NovelWorkspaceSection.storyboard
         ? ref.watch(
             productionSubpageProvider(
-              databasePath,
+              localWorkRef(novelId),
             ).select((page) => page?.stagingId == null ? null : page!.label),
           )
         : null;

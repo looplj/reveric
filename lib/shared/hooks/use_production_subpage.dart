@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
+import '../models/work_ref.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -13,12 +14,12 @@ import '../providers/production_view.dart';
 
 void useProductionSubpage(
   WidgetRef ref,
-  String databasePath,
+  WorkRef work,
   String label, {
   String? stagingId,
 }) {
   // watch notifier 只为保活，状态变化不会让子页面重建。
-  final subpage = ref.watch(productionSubpageProvider(databasePath).notifier);
+  final subpage = ref.watch(productionSubpageProvider(work).notifier);
   // build 期间不能改 provider，写入都延后到帧末。
   useEffect(() {
     final page = (label: label, stagingId: stagingId);

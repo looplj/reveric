@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/widgets/editing/region.dart
 //   lib/shared/providers/editing.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/desktop/features/editing/platform.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -411,7 +412,7 @@ void main() {
         expect(
           ProviderScope.containerOf(
             tester.element(find.byType(EditingRegion)),
-          ).read(productionSubpageProvider('test')),
+          ).read(productionSubpageProvider(localWorkRef('work'))),
           (label: 'Editing · Independent', stagingId: null),
         );
         // 资产在页面打开后登记或软删除，时间线名称应随共享资产流刷新。

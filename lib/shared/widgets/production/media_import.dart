@@ -3,6 +3,7 @@
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/production/canvas_history.dart
 
+import '../../providers/production_canvas.dart';
 import 'dart:io';
 import 'dart:ui';
 import 'package:path/path.dart' as p;
@@ -42,10 +43,11 @@ class ProductionCanvasMediaImport {
     const [],
     () async {
       final nodes = <CanvasNode>[];
-      final positions = <String, ({double x, double y})>{};
+      final commands = service.commandsFor(canvasId);
+      final positions = <String, Offset>{};
       Offset? right;
       for (final asset in assets) {
-        final node = await service.addMedia(canvasId, asset.id);
+        final node = await commands.addMedia(asset.id);
         nodes.add(node);
         if (center != null) {
           final size = productionNodeSize(
@@ -55,12 +57,12 @@ class ProductionCanvasMediaImport {
           );
           final position =
               right ?? center - Offset(size.width / 2, size.height / 2);
-          positions[node.id] = (x: position.dx, y: position.dy);
+          positions[node.id] = position;
           right = position + Offset(size.width + RevericSpacing.x2l, 0);
         }
       }
       if (positions.isNotEmpty) {
-        await service.moveNodes(canvasId, positions);
+        await commands.applyLayout(positions);
       }
       return nodes;
     },

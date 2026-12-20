@@ -478,11 +478,13 @@ void main() {
       await ScreenplayService(contentDb).createCanvasStructure();
       await contentDb.screenplayDao.createStaging('stage_canvas', '庭院');
       final subscription = container.listen(
-        productionSubpageProvider(dbPath),
+        productionSubpageProvider(localWorkRef('test_work')),
         (_, _) {},
       );
       addTearDown(subscription.close);
-      final page = container.read(productionSubpageProvider(dbPath).notifier);
+      final page = container.read(
+        productionSubpageProvider(localWorkRef('test_work')).notifier,
+      );
       final client = FakeProviderClient();
       final agent = FakeAgent.create(client: client);
       container.read(aiChatRuntimeProvider(sessionId).notifier).agent = agent;
@@ -514,11 +516,13 @@ void main() {
       await contentDb.screenplayDao.createStaging('stage_a', "庭院与'门廊'");
       await contentDb.screenplayDao.createStaging('stage_b', '室内');
       final subscription = container.listen(
-        productionSubpageProvider(dbPath),
+        productionSubpageProvider(localWorkRef('test_work')),
         (_, _) {},
       );
       addTearDown(subscription.close);
-      final page = container.read(productionSubpageProvider(dbPath).notifier);
+      final page = container.read(
+        productionSubpageProvider(localWorkRef('test_work')).notifier,
+      );
       final client = FakeProviderClient();
       final agent = FakeAgent.create(client: client);
       container.read(aiChatRuntimeProvider(sessionId).notifier).agent = agent;
@@ -573,14 +577,13 @@ void main() {
     test('失效调度清除旧上下文，不回退到底层片段', () async {
       await contentDb.screenplayDao.createStaging('stage_a', '庭院');
       final subscription = container.listen(
-        productionSubpageProvider(dbPath),
+        productionSubpageProvider(localWorkRef('test_work')),
         (_, _) {},
       );
       addTearDown(subscription.close);
-      container.read(productionSubpageProvider(dbPath).notifier).set((
-        label: '庭院',
-        stagingId: 'stage_a',
-      ));
+      container
+          .read(productionSubpageProvider(localWorkRef('test_work')).notifier)
+          .set((label: '庭院', stagingId: 'stage_a'));
       final chat = controller(
         section: NovelWorkspaceSection.storyboard,
         itemId: 'underlying_clip',
@@ -601,11 +604,13 @@ void main() {
     test('其它分区和作品不会误带导演台上下文', () async {
       await contentDb.screenplayDao.createStaging('stage_a', '庭院');
       final subscription = container.listen(
-        productionSubpageProvider(dbPath),
+        productionSubpageProvider(localWorkRef('test_work')),
         (_, _) {},
       );
       addTearDown(subscription.close);
-      final page = container.read(productionSubpageProvider(dbPath).notifier);
+      final page = container.read(
+        productionSubpageProvider(localWorkRef('test_work')).notifier,
+      );
       page.set((label: '庭院', stagingId: 'stage_a'));
       await controller(
         section: NovelWorkspaceSection.overview,
@@ -616,14 +621,15 @@ void main() {
       ).debugDeliverCurrentContextReminds(sessionId);
       page.set(null);
       final other = container.listen(
-        productionSubpageProvider('another_work'),
+        productionSubpageProvider(localWorkRef('another_work')),
         (_, _) {},
       );
       addTearDown(other.close);
-      container.read(productionSubpageProvider('another_work').notifier).set((
-        label: '庭院',
-        stagingId: 'stage_a',
-      ));
+      container
+          .read(
+            productionSubpageProvider(localWorkRef('another_work')).notifier,
+          )
+          .set((label: '庭院', stagingId: 'stage_a'));
       await controller(
         section: NovelWorkspaceSection.storyboard,
       ).debugDeliverCurrentContextReminds(sessionId);

@@ -372,9 +372,9 @@ class _EditingWorkspace extends HookWidget {
         onKeyEvent: onKey,
         child: Column(
           children: [
-            if (host.subpageDatabasePath case final path?)
+            if (host.subpageWork case final target?)
               _SubpageReporter(
-                databasePath: path,
+                work: target,
                 label: '${context.t(LocaleKeys.editingTitle)} · $title',
               ),
             KeyedSubtree(
@@ -741,14 +741,14 @@ class _EditingWorkspace extends HookWidget {
 }
 
 class _SubpageReporter extends HookConsumerWidget {
-  const _SubpageReporter({required this.databasePath, required this.label});
+  const _SubpageReporter({required this.work, required this.label});
 
-  final String databasePath;
+  final WorkRef work;
   final String label;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    useProductionSubpage(ref, databasePath, label);
+    useProductionSubpage(ref, work, label);
     return const SizedBox.shrink();
   }
 }

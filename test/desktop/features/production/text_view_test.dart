@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 //   .agents/rules/code-style.md
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -86,7 +87,10 @@ void main() {
       title: 'Note',
       content: source,
     );
-    final history = CanvasHistory(service.shots, canvas.id);
+    final history = CanvasHistory(service.shots, (
+      work: localWorkRef(service.novelId),
+      canvasId: canvas.id,
+    ));
     addTearDown(history.dispose);
 
     TextEditingController editor() => tester

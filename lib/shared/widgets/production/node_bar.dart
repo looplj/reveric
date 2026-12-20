@@ -14,8 +14,9 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import 'history_region.dart';
+import '../../providers/production_canvas.dart';
 import 'platform_adapter.dart';
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'dart:io';
 import 'text_view.dart';
 import 'transcription_action.dart';
@@ -139,49 +140,34 @@ class ProductionNodeBar extends HookConsumerWidget {
     final segment = clip?.sceneId != null;
     final director = node.type == canvasNodeTypeStaging;
     // 导演台节点看出边（它的导出结果），素材节点看入边（导出它的导演台）。
-    final db = service.db;
-    final linked =
-        useStream(
-          useMemoized(
-            () =>
-                (db.select(db.canvasEdges)..where(
-                      (t) =>
-                          t.deletedAt.equals(notDeletedSentinel) &
-                          t.type.equals(canvasEdgeTypeStagingOutput) &
-                          (director
-                              ? t.sourceNodeId.equals(node.id)
-                              : t.targetNodeId.equals(node.id)),
-                    ))
-                    .watch()
-                    .asyncMap((edges) async {
-                      final nodes = <CanvasNode>[];
-                      for (final edge in edges) {
-                        final other = await db.canvasDao.getNodeById(
-                          director ? edge.targetNodeId : edge.sourceNodeId,
-                        );
-                        if (other != null) {
-                          nodes.add(other);
-                        }
-                      }
-                      return nodes
-                        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-                    }),
-            [db, node.id, director],
-          ),
-        ).data ??
-        const <CanvasNode>[];
+    final queries = ProductionHistoryScope.queriesFor(context, service);
+    final target = service.canvasRef(node.canvasId);
+    final snapshot = useStream(
+      useMemoized(() => queries.watchSnapshot(target), [queries, target]),
+      preserveState: false,
+    ).data;
+    final byId = {
+      for (final other in snapshot?.nodes ?? const <CanvasNode>[])
+        other.id: other,
+    };
+    final linked = <CanvasNode>[
+      for (final edge in snapshot?.edges ?? const <ProductionConnection>[])
+        if (edge.type == canvasEdgeTypeStagingOutput &&
+            (director ? edge.sourceNodeId : edge.targetNodeId) == node.id)
+          ?byId[director ? edge.targetNodeId : edge.sourceNodeId],
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     // 调度还没保存过就没有可导出的内容。
     final saved =
         useStream(
           useMemoized(
             () => node.stagingId == null
                 ? Stream.value(false)
-                : (db.select(db.videoStagings)
-                        ..where((t) => t.id.equals(node.stagingId!)))
-                      .watchSingleOrNull()
+                : queries
+                      .watchStaging(target, node.stagingId!)
                       .map((row) => row?.document != null),
-            [db, node.stagingId],
+            [queries, target, node.stagingId],
           ),
+          preserveState: false,
         ).data ??
         false;
     final exporting = useState<bool?>(null);
@@ -211,23 +197,11 @@ class ProductionNodeBar extends HookConsumerWidget {
       ),
     ).data;
     // 以这个节点的采用结果作为输入的下游节点。
-    final uses =
-        useStream(
-          useMemoized(
-            () => service.watchContent(node.canvasId).map((content) {
-              final byId = {for (final row in content.nodes) row.id: row};
-              return <(ProductionConnection, CanvasNode)>[
-                for (final edge in content.edges)
-                  if (edge.type == canvasEdgeTypeInput &&
-                      edge.sourceNodeId == node.id &&
-                      byId.containsKey(edge.targetNodeId))
-                    (edge, byId[edge.targetNodeId]!),
-              ];
-            }),
-            [service, node.id, node.canvasId],
-          ),
-        ).data ??
-        const <(ProductionConnection, CanvasNode)>[];
+    final uses = <(ProductionConnection, CanvasNode)>[
+      for (final edge in snapshot?.edges ?? const <ProductionConnection>[])
+        if (edge.type == canvasEdgeTypeInput && edge.sourceNodeId == node.id)
+          if (byId[edge.targetNodeId] case final target?) (edge, target),
+    ];
 
     // 独立素材节点直接引用资产，生成节点使用已采用的结果。
     final libraryAssetId =
