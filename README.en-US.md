@@ -144,17 +144,13 @@ Visit **[reveric.app/#gallery](https://reveric.app/#gallery)** to watch full fea
 
 ## End-to-End Workflow
 
-### 1. The Agent: Hand It the Whole Work
+### 1. The Agent: Your Entire Work Is Its Workspace
 
-The agent can operate every module in a work. Say what you want and it acts in the matching editor.
+No need to paste character sheets or earlier chapters into chat. Say what you need, and the agent acts directly across modules:
 
-- **Novel**: Read earlier chapters and settings, write and revise chapters, create characters, factions, and foreshadowing, maintain the relationship graph, and check continuity.
-- **Screenplay**: Adapt from the source novel, split episodes and scenes, and write dialogue and action.
-- **Canvas**: Lay out storyboard nodes from the script, write prompts, and generate character looks, reference images, and video clips.
-- **3D Director Stage**: Place cameras, plan cuts and camera moves, and sample frames to check composition.
-- **Editing Suite**: Automatic editing and asset processing: place media on the timeline; split, trim, and reorder clips; add subtitles, extract audio, replace sources, and set the aspect ratio; render previews and sample frames to check them.
-
-Save voice, point of view, and things to avoid as rules it always follows, and install or import skills to extend what it can do.
+- **On-Demand Story Context**: Automatically retrieves relevant chapters, character relationships, and worldbuilding to keep long-form works consistent.
+- **Rules & Skills**: Save voice, point of view, and constraints as persistent Rules, or install and import Skills to extend workflows.
+- **Controlled Collaboration**: Review diffs, compare versions, roll back changes, and delegate complex multi-step tasks to subagents.
 
 ![AI Chat & Agents](.github/images/chat.png)
 
@@ -162,11 +158,10 @@ Save voice, point of view, and things to avoid as rules it always follows, and i
 
 ### 2. Fiction Writing: Deep Worldbuilding & Relationship Graphs
 
-Chapters, outlines, characters, foreshadowing, reference material, worldbuilding, maps, and illustrated references share one connected workspace, all of it open to the agent. The author decides pacing, what to keep, and the final text.
+Chapters, outlines, characters, factions, foreshadowing, maps, and visual references share one connected workspace open to the agent:
 
-- **Chapter Editor**: Tree outline navigation, autosave, version snapshots, and one-click typography cleanup.
-- **Story Codex**: Characters, factions, abilities, foreshadowing, locations, and maps. The relationship graph tracks how character relationships evolve and their key milestones.
-- **AI Co-creation**: Have the agent read earlier chapters and settings before it expands, polishes, or rewrites. After a chapter, ask it to extract key facts and check continuity so nothing contradicts your canon.
+- **Writing & History**: Tree outline navigation, autosave, version snapshots, and one-click typography cleanup.
+- **Codex & Continuity**: Track evolving relationships in a graph; after each chapter, have the agent extract key facts and check continuity.
 
 ![Fiction Editor](.github/images/novel_editor.png)
 
@@ -174,10 +169,9 @@ Chapters, outlines, characters, foreshadowing, reference material, worldbuilding
 
 ### 3. Screenplay Adaptation: Professional Scriptwriting
 
-Create adapted screenplays from existing novels. The editor follows film and television script conventions, with scene headings, action, characters, parentheticals, dialogue, transitions, and subtitles:
+Adapt existing novels into industry-standard screenplays with scene headings, action, characters, parentheticals, dialogue, transitions, and subtitles:
 
-- **Standard Formatting**: Move fluidly between scene headings, action, characters, dialogue, and transitions without breaking your flow.
-- **Source Side by Side**: Read the source novel on the left and write the script on the right; the agent reads the source across works to pull scenes, dialogue, and action.
+- **Side-by-Side Source**: Read the source novel on the left and write the script on the right; the agent reads across works to pull scenes, dialogue, and action.
 
 ![Screenplay Editor](.github/images/screenplay.png)
 
@@ -185,11 +179,9 @@ Create adapted screenplays from existing novels. The editor follows film and tel
 
 ### 4. Production · Infinite Canvas: Visual Storyboards & Multimodal Assets
 
-The hub for turning a script into audiovisual language. Character looks, scene beats, storyboard segments, and generated images, audio, and video are laid out as nodes on an infinite canvas:
+Character looks, scene beats, storyboard segments, and generated images, audio, and video connect as nodes on an infinite canvas:
 
-- **Node Flow**: Upstream and downstream shot references and image prompts are visible at a glance.
-- **Agent Generation**: Have the agent break the script into storyboards, write prompts, and batch-generate reference images and video clips.
-- **Multimodal Management**: Keep reference images, character looks, and shot batches in one place instead of scattered folders.
+- **Visual Node Flow**: Upstream/downstream shot references and prompts stay clear at a glance, keeping character looks and shot batches organized in one place.
 
 ![Infinite Canvas](.github/images/canvas.png)
 
@@ -197,12 +189,9 @@ The hub for turning a script into audiovisual language. Character looks, scene b
 
 ### 5. Production · 3D Director Stage: Spatial Blocking & Camera Rigging
 
-A built-in 3D previs engine lets you direct as if on set:
+A built-in 3D previs engine for blocking characters and props, rigging camera moves, and cutting scenes on a timeline:
 
-- **Set Dressing & Blocking**: Place characters and props in 3D to confirm eyelines and spatial composition.
-- **Camera Design**: Set close-ups, wide shots, and shot/reverse-shot angles; plan push, pull, pan, and tilt moves.
-- **Timeline Previs**: Cut through a full scene on the timeline and export composition frames or previs animations as references for video generation.
-- **Let the Agent Direct**: Have the agent place cameras, plan cuts and camera moves from the script, and sample frames to check composition.
+- **Direct Video References**: Export composition frames or previs animations for video generation, or have the agent place cameras from the script and sample frames to verify framing.
 
 ![3D Director Stage](.github/images/director.png)
 
@@ -210,12 +199,9 @@ A built-in 3D previs engine lets you direct as if on set:
 
 ### 6. Production · Editing Suite: Multi-Track Timeline & Final Export
 
-A multi-track non-linear editor built for short dramas and animated comics:
+A 6-track non-linear editor built for short dramas and animated comics (video, overlays, dialogue, SFX, BGM, and subtitles):
 
-- **6-Track Timeline**: Main video, overlays, character dialogue, ambient SFX, background music, and multilingual subtitles.
-- **Precise Editing**: Blade split, ripple delete, and snapping.
-- **One-Click Export**: Export the finished video directly, with no external software in between.
-- **Let the Agent Edit**: The agent places canvas assets on the timeline, handles splits, trims, subtitles, and audio, and renders a preview.
+- **Direct Export & Auto-Editing**: Blade split, ripple delete, snapping, and direct export—or let the agent assemble canvas assets, add subtitles, process audio, and render previews.
 
 ![Editing Suite](.github/images/editing.png)
 
@@ -223,18 +209,27 @@ A multi-track non-linear editor built for short dramas and animated comics:
 
 ## Supported Models
 
-Reveric embraces a Local-First, Bring-Your-Own-Key (BYOK) architecture. Whether crafting long-form literature or producing short dramas, creators retain complete autonomy over model selection.
+Reveric embraces a Local-First, Bring-Your-Own-Key (BYOK) architecture, supporting official providers, aggregated gateways, local models, and custom compatible endpoints:
+
+- **LLM & Reasoning**: Anthropic (Claude 5 / 4.x), OpenAI (GPT-6 / 5.x), Google Gemini (4 / 3.x), DeepSeek (V4 / V3), Qwen, GLM, Kimi, Doubao, MiniMax, MiMo, Grok, and local gateways.
+- **Image Generation**: Seedream, Alibaba Wan / Qwen Image, GPT Image, Gemini Image, MiniMax, FLUX, Midjourney, and more.
+- **Video Generation**: Seedance, HappyWan / Wan, Bach, MAGI-2, MiniMax H3 / Hailuo, Kling, Veo, Vidu, Runway, PixVerse, and more.
+- **Audio & Music**: Qwen Audio TTS, Seed Audio, IndexTTS, MOSS TTS, OpenAI TTS, MiMo Speech, MiniMax Music, and more.
+
+<details>
+<summary><strong>Expand to view the full supported model matrix</strong></summary>
 
 ### 1. LLM & Reasoning Models
 
-| Provider / Channel | Capabilities | Interface Protocol | Best Used For |
+| Provider / Channel | Key Models | Interface Protocol | Best Used For |
 | :--- | :--- | :--- | :--- |
-| **Anthropic** | Text generation, dialogue, tool calling | Official API | Long-form novel writing, nuanced prose, literary dialogue (Claude 3.5 Sonnet recommended) |
-| **OpenAI** | Text generation, multimodal, tool calling | Official API | Plot architecture, character dynamics, multi-agent coordination (GPT-4o, o1, GPT-4 Turbo) |
-| **Google Gemini** | Text generation, long context, multimodal | Official API | Panoramic novel analysis, reference storyboard parsing (Gemini 1.5 Pro / Flash) |
-| **DeepSeek** | Text generation, deep reasoning | OpenAI-compatible API | Cost-effective logical reasoning, foreshadowing design, plot twist discovery (DeepSeek-V3 / R1) |
-| **Major Chinese Providers** | Text generation, Chinese language understanding | OpenAI-compatible API | Zhipu GLM, Alibaba Qwen, Moonshot Kimi, MiniMax, etc. |
-| **Local Models / Self-Hosted Gateways** | Offline inference, aggregated model routing | OpenAI / Anthropic compatible | Ollama, LocalAI, AxonHub, OneAPI, NewAPI, etc. |
+| **Anthropic** | Claude Opus 5 / Sonnet 5 / Fable 5, Claude 4.8 / 4.7 / 4.6 | Official API | Long-form novel writing, nuanced prose, literary dialogue |
+| **OpenAI** | GPT-6 / GPT-6.3 Astra, GPT-5.6 / 5.4 | Official API | Plot architecture, character dynamics, complex agent orchestration |
+| **Google Gemini** | Gemini 4 Carbon / Hydrogen / Neon / Argon, Gemini 3.8 / 3.5 / 3.1 | Official API | Panoramic novel analysis, multimodal storyboard and audio/video understanding |
+| **DeepSeek** | DeepSeek V4.1 Flash / V4 Pro / V4 Flash / V3.2 | OpenAI-compatible API | Cost-effective logical reasoning, foreshadowing design, plot twist discovery |
+| **Major Chinese Providers** | Qwen 3.8 / 3.7, GLM-5.3 / 5.2, Kimi K3 / K2.6, Doubao Seed 2.1, MiniMax M3 / M2.7, MiMo V2.6 | OpenAI-compatible API | Chinese long-form narrative, multimodal understanding, high-concurrency production |
+| **xAI** | Grok 4.7 / 4.6 / 4.5 | OpenAI-compatible API | Creative brainstorming, plot ideation, visual reference understanding |
+| **Local Models / Self-Hosted Gateways** | Ollama, LocalAI, AxonHub, OneAPI, NewAPI, etc. | OpenAI / Anthropic compatible | Offline inference, aggregated model routing, custom endpoints |
 
 ### 2. Image Generation Models
 
@@ -263,6 +258,19 @@ Reveric integrates major video generation models into short drama production and
 | **Kuaishou Kling** | Kling v4.0, Kling v3.0 (Pro/Std/4K/Turbo), Kling O3 / O1 | 4K resolution, up to 30s (v4.0), first/middle/last frame control, image/video references, multiple aspect ratios | AtlasCloud / OpenRouter / Compatible gateways |
 | **Other Leading Video Models** | Google Veo 3.1, Vidu Q4 Preview / Q3, Agnes Video 2.5, Grok Imagine Video 1.5, Runway Gen-4.5, PixVerse V6 / C1 | 2K-4K generation, first/last frame locking, multi-image references, and diverse stylistic video generation | Agnes AI / OpenRouter / AtlasCloud / 88API / Compatible gateways |
 | **Gateways & Custom Relays** | Unified dispatch for all above models | One protocol for multiple video models with automatic failover | OpenRouter, AtlasCloud, 88API, 91Token, PureFox, AxonHub, OneAPI |
+
+### 4. Audio & Music Generation Models
+
+Supports character voiceover, voice cloning, sound effects, and background music directly for the Infinite Canvas and Editing Suite:
+
+| Model / Family | Key Models | Core Capabilities | Integration Channels |
+| :--- | :--- | :--- | :--- |
+| **Alibaba Qwen Audio** | Qwen Audio 3.1 TTS (Plus / Next), 3.0 TTS Flash | Character voiceover, instruction-controlled tone, multi-audio references | Alibaba DashScope / Compatible endpoints |
+| **ByteDance Seed Audio** | Seed Audio 1.5 / 1.0, Doubao TTS | Multi-audio and image-conditioned audio generation, character dialogue | Volcengine Ark / Compatible endpoints |
+| **IndexTTS / MOSS / MiMo / OpenAI** | IndexTTS 2.5 / 2, MOSS TTS 1.5 / 1.0, MiMo Speech, gpt-4o-mini-tts / tts-1 | Reference voice cloning, custom voice design, standard TTS synthesis | Official APIs / UCloud CompShare / OpenRouter / Compatible gateways |
+| **MiniMax Music** | Music 3.0 / 2.6 | Background music and theme scores for short dramas | MiniMax official API / Aggregated gateways |
+
+</details>
 
 ---
 
