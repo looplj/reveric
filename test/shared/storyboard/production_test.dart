@@ -404,7 +404,7 @@ void main() {
       final copied = await edits.copy(
         service: service,
         overlay: overlay,
-        shot: saved,
+        shotId: saved.id,
         sceneId: sceneId,
       );
       expect(copied.id, isNot(saved.id));
@@ -414,7 +414,8 @@ void main() {
       await edits.reorder(
         service: service,
         overlay: overlay,
-        ordered: [copied, saved],
+        sceneId: sceneId,
+        ordered: [copied.id, saved.id],
       );
       expect((await service.sceneShots(sceneId)).map((s) => s.id), [
         copied.id,
@@ -695,7 +696,7 @@ void main() {
       final copied = await edits.copy(
         service: service,
         overlay: overlay,
-        shot: (await service.getShot(image['id'] as String))!,
+        shotId: image['id'] as String,
         sceneId: sceneId,
       );
       expect(copied.kind, 'image');
@@ -951,7 +952,7 @@ void main() {
       final copied = await edits.copy(
         service: service,
         overlay: overlay,
-        shot: current,
+        shotId: current.id,
         sceneId: destination,
       );
       expect(copied.id, isNot(current.id));

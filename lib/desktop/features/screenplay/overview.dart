@@ -50,7 +50,6 @@ class ScreenplayOverviewRegion extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final work = localWorkRef(novel.id);
     final scope = useState(_OverviewScope.season);
     final stateProvider = screenplayWorkspaceStateControllerProvider(work);
@@ -166,7 +165,6 @@ class ScreenplayOverviewRegion extends HookConsumerWidget {
                 // 重来，所以多季时只排当前季。
                 ScreenplayEpisodeBoard(
                   novelId: novel.id,
-                  path: path,
                   episodes:
                       episodesBySeason[currentSeason?.id] ??
                       const <ScreenplayEpisodeRow>[],

@@ -55,7 +55,10 @@ class MobileProductionStoryboard extends HookConsumerWidget {
       screenplayScenesProvider(localWorkRef(novel.id), episodeId),
     );
     final shots = ref.watch(
-      storyboardShotsProvider(novel.contentDatabasePath!, episodeId),
+      storyboardShotsProvider((
+        work: localWorkRef(novel.id),
+        episodeId: episodeId,
+      )),
     );
     final controller = useScrollController(keepScrollOffset: false);
     final byId = {
@@ -96,7 +99,7 @@ class MobileProductionStoryboard extends HookConsumerWidget {
         }
       });
       return null;
-    }, [ready, focusedClipId, episodeId]);
+    }, [ready, focusedClipId, novel.id, episodeId]);
 
     if (!ready) {
       return scenes.hasError || shots.hasError

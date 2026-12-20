@@ -18,9 +18,10 @@ import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
-import '../../../shared/providers/novel_providers.dart';
+import '../../../shared/models/work_ref.dart';
+import '../../../shared/models/optional.dart';
 import '../../../shared/providers/storyboard.dart';
-import '../../../shared/services/storyboard/edit_orchestrator.dart';
+import '../../../shared/services/storyboard/commands.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/production/edit_session.dart';
 import '../../../shared/widgets/production/prompt_controller.dart';
@@ -28,32 +29,26 @@ import '../../../shared/widgets/production/prompt_field.dart';
 
 final _log = AppLogger.forModule('Storyboard');
 
-class InlineShotEditor extends HookConsumerWidget {
+class InlineShotEditor extends HookWidget {
   const InlineShotEditor({
     super.key,
-    required this.path,
-    required this.novelId,
+    required this.work,
     required this.shot,
     required this.session,
     required this.onProduce,
   });
-  final String path;
-  final String novelId;
+  final WorkRef work;
   final ProductionClipRow shot;
   final ProductionEditSession session;
   final VoidCallback onProduce;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final prompt = useMemoized(() => ProductionPromptController(shot.prompt), [
+      work,
       shot.id,
     ]);
     final baseline = useRef(shot.prompt);
-    final service = ref.watch(
-      storyboardServiceProvider(path, novelId: novelId),
-    );
-    final overlay = ref.watch(
-      workOverlayServiceProvider((path: path, novelId: novelId)),
-    );
+    final container = ProviderScope.containerOf(context, listen: false);
     useEffect(() => prompt.dispose, [prompt]);
     useEffect(() {
       if (prompt.source == baseline.value && baseline.value != shot.prompt) {
@@ -61,7 +56,7 @@ class InlineShotEditor extends HookConsumerWidget {
         baseline.value = shot.prompt;
       }
       return null;
-    }, [shot.prompt]);
+    }, [prompt, shot.prompt]);
     prompt.inputIds = shot.inputs.map((input) => input.id).toSet();
     // 提示词自动保存：停手片刻后写入；离开前（切视图、点别的片段）先把没写完的立刻写掉。
     final pending = useRef<Timer?>(null);
@@ -77,12 +72,13 @@ class InlineShotEditor extends HookConsumerWidget {
       }
       Future<bool> run() async {
         try {
-          await StoryboardEditOrchestrator().save(
-            service: service,
-            overlay: overlay,
-            shotId: shot.id,
-            values: {'prompt': source},
+          final commands = await container.read(
+            storyboardCommandsProvider(work).future,
           );
+          await commands.update((
+            work: work,
+            clipId: shot.id,
+          ), changes: ClipChanges(prompt: Optional.present(source)));
           baseline.value = source;
           return true;
         } catch (error, stack) {

@@ -3,6 +3,7 @@
 //   lib/shared/widgets/production/history_actions.dart
 //   lib/shared/widgets/production/history_region.dart
 //   lib/shared/widgets/production/canvas_controls.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -234,9 +235,8 @@ void main() {
     Widget page() => ProviderScope(
       overrides: [
         storyboardServiceProvider(
-          'history-test',
-          novelId: novel.id,
-        ).overrideWith((ref) => shots),
+          localWorkRef(novel.id),
+        ).overrideWith((ref) async => shots),
         mediaLibraryServiceProvider.overrideWithValue(library),
       ],
       child: _wrap(

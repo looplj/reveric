@@ -17,6 +17,8 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/storyboard/commands.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -38,7 +40,7 @@ void main() {
     }
   });
   testWidgets(
-    'form saves after scrolling and protects unsaved edits',
+    'saving after scrolling preserves the draft and concurrent canvas prompt edits',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1000, 900);
@@ -66,11 +68,13 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(app),
-            storyboardServiceProvider(
-              'test',
-              novelId: 'work',
-            ).overrideWithValue(service),
-            workingOverlayServiceProvider('test').overrideWithValue(overlay),
+            storyboardCommandsProvider(localWorkRef('work')).overrideWith(
+              (ref) async => LocalStoryboardCommands(
+                NovelContentService(db, novelId: 'work'),
+                service,
+                overlay,
+              ),
+            ),
           ],
           child: EasyLocalization(
             supportedLocales: const [Locale('en')],
@@ -97,8 +101,7 @@ void main() {
                           builder: (_) => RepaintBoundary(
                             key: boundary,
                             child: ShotEditForm(
-                              novelId: 'work',
-                              path: 'test',
+                              work: localWorkRef('work'),
                               sceneId: scene,
                               shot: shot,
                             ),
@@ -149,9 +152,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(TextField), findsNWidgets(5));
+      // 弹窗打开期间制作画布修改提示词，标题保存不应覆盖它。
+      await service.apply(shot.id, {
+        ...service.snapshot(shot),
+        'prompt': '画布更新',
+      });
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect((await service.getShot(shot.id))!.title, '门口的灯');
+      final updated = (await service.getShot(shot.id))!;
+      expect(updated.title, '门口的灯');
+      expect(updated.prompt, '画布更新');
       expect(find.text('Open'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

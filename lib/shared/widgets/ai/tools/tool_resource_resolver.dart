@@ -34,7 +34,7 @@ import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/outline.dart';
 import 'package:reveric/shared/providers/screenplay_providers.dart';
-import 'package:reveric/shared/services/storyboard/service.dart';
+import 'package:reveric/shared/providers/storyboard.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 
@@ -308,14 +308,10 @@ final toolResolvedResourceProvider =
         );
       }
 
-      late final service = ref.watch(
-        novelContentServiceProvider(params.databasePath),
-      );
-
       if (parsed.collection == 'clips' && idOrName != null) {
-        final shot = await StoryboardService(
-          service.database,
-        ).getShot(idOrName);
+        final work = localWorkRef(params.novelId);
+        final queries = await ref.watch(storyboardQueriesProvider(work).future);
+        final shot = await queries.getClip((work: work, clipId: idOrName));
         if (shot != null) {
           return AiToolResolvedResource(
             collection: 'clips',

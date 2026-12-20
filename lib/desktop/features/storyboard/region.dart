@@ -27,12 +27,12 @@ import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/models/screenplay.dart';
 import '../../../shared/providers/maps_providers.dart';
-import '../../../shared/providers/novel_providers.dart';
+import '../../../shared/models/optional.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/providers/storyboard.dart';
 import '../../../shared/providers/workspace_navigation_provider.dart';
-import '../../../shared/services/storyboard/edit_orchestrator.dart';
+import '../../../shared/services/storyboard/commands.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/labels.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
@@ -64,21 +64,31 @@ class StoryboardRegion extends HookConsumerWidget {
   final ProductionTaskActions? taskActions;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
+    final work = localWorkRef(novel.id);
+    final container = ProviderScope.containerOf(context, listen: false);
+    Future<StoryboardCommands> commands() =>
+        container.read(storyboardCommandsProvider(work).future);
+    ProductionClipRef clipRef(String id) => (work: work, clipId: id);
+    SceneRef sceneRef(String id) => (work: work, sceneId: id);
+    Future<void> reorderShots(
+      String sceneId,
+      List<ProductionClipRow> rows,
+    ) async {
+      await (await commands()).reorder(sceneRef(sceneId), [
+        for (final row in rows) clipRef(row.id),
+      ]);
+    }
+
     final workspace = ref.watch(
       screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
     );
     final busy = useState(false);
     final episodeId = workspace.episodeId;
-    final service = ref.watch(
-      storyboardServiceProvider(path, novelId: novel.id),
-    );
-    final overlay = ref.watch(
-      workOverlayServiceProvider((path: path, novelId: novel.id)),
-    );
     final shotsState = episodeId == null
         ? null
-        : ref.watch(storyboardShotsProvider(path, episodeId));
+        : ref.watch(
+            storyboardShotsProvider((work: work, episodeId: episodeId)),
+          );
     final scenesState = episodeId == null
         ? null
         : ref.watch(
@@ -89,9 +99,12 @@ class StoryboardRegion extends HookConsumerWidget {
 
     final sceneKeys = useMemoized(
       () => {for (final scene in scenes) scene.id: GlobalKey()},
-      [scenes.map((s) => s.id).join('|')],
+      [work, scenes.map((s) => s.id).join('|')],
     );
-    final clipKeys = useMemoized(() => <String, GlobalKey>{}, [episodeId]);
+    final clipKeys = useMemoized(() => <String, GlobalKey>{}, [
+      work,
+      episodeId,
+    ]);
     void reveal(BuildContext? target, double alignment) {
       if (target != null && target.mounted) {
         Scrollable.ensureVisible(target, alignment: alignment);
@@ -159,7 +172,6 @@ class StoryboardRegion extends HookConsumerWidget {
     }
 
     Future<void> edit(String sceneId, [ProductionClipRow? shot]) async {
-      final work = localWorkRef(novel.id);
       final production = episodeId == null
           ? null
           : await (await ref.read(
@@ -170,8 +182,7 @@ class StoryboardRegion extends HookConsumerWidget {
           context: context,
           barrierDismissible: false,
           builder: (_) => ShotEditForm(
-            novelId: novel.id,
-            path: path,
+            work: work,
             sceneId: sceneId,
             shot: shot,
             production: production,
@@ -199,8 +210,6 @@ class StoryboardRegion extends HookConsumerWidget {
     }
 
     Future<void> transfer(ProductionClipRow shot, bool copy) async {
-      final work = localWorkRef(novel.id);
-      final container = ProviderScope.containerOf(context, listen: false);
       final queries = await container.read(
         screenplayQueriesProvider(work).future,
       );
@@ -251,23 +260,14 @@ class StoryboardRegion extends HookConsumerWidget {
       if (destination == null) {
         return;
       }
+      final command = await commands();
       if (copy) {
-        await StoryboardEditOrchestrator().copy(
-          service: service,
-          overlay: overlay,
-          shot: shot,
-          sceneId: destination,
-        );
+        await command.copy(clipRef(shot.id), sceneRef(destination));
       } else {
-        final siblings = await service.sceneShots(destination);
-        await StoryboardEditOrchestrator().save(
-          service: service,
-          overlay: overlay,
-          shotId: shot.id,
-          values: {
-            'scene_id': destination,
-            'sort_order': siblings.isEmpty ? 0 : siblings.last.sortOrder! + 1,
-          },
+        await command.update(
+          clipRef(shot.id),
+          scene: Optional.present(sceneRef(destination)),
+          changes: const ClipChanges(),
         );
       }
     }
@@ -282,11 +282,7 @@ class StoryboardRegion extends HookConsumerWidget {
         final target = [...siblings];
         target.removeAt(index);
         target.insert(next, shot);
-        await StoryboardEditOrchestrator().reorder(
-          service: service,
-          overlay: overlay,
-          ordered: target,
-        );
+        await reorderShots(shot.sceneId!, target);
       });
       showRevericContextMenu(
         context: context,
@@ -299,11 +295,9 @@ class StoryboardRegion extends HookConsumerWidget {
           RevericMenuItem(
             label: context.t(LocaleKeys.commonCopy),
             onTap: () => run(() async {
-              await StoryboardEditOrchestrator().copy(
-                service: service,
-                overlay: overlay,
-                shot: shot,
-                sceneId: shot.sceneId!,
+              await (await commands()).copy(
+                clipRef(shot.id),
+                sceneRef(shot.sceneId!),
               );
             }),
           ),
@@ -347,7 +341,7 @@ class StoryboardRegion extends HookConsumerWidget {
                 variant: ConfirmDialogVariant.error,
               );
               if (confirmed && context.mounted) {
-                await service.softDelete(shot.id);
+                await (await commands()).delete(clipRef(shot.id));
               }
             }),
           ),
@@ -380,7 +374,7 @@ class StoryboardRegion extends HookConsumerWidget {
       groups.putIfAbsent(shot.sceneId!, () => []).add(shot);
     }
     final sceneMap = {for (final scene in scenes) scene.id: scene};
-    final database = ref.watch(appDatabaseProvider);
+    final tasks = ref.watch(storyboardTasksProvider(work));
     final locationNames = {
       for (final location
           in ref.watch(locationsProvider(localWorkRef(novel.id))).value ??
@@ -433,11 +427,7 @@ class StoryboardRegion extends HookConsumerWidget {
                           ordered.indexWhere((s) => s.id == d.data),
                         );
                         ordered.insert(i, moved);
-                        await StoryboardEditOrchestrator().reorder(
-                          service: service,
-                          overlay: overlay,
-                          ordered: ordered,
-                        );
+                        await reorderShots(group.key, ordered);
                       }),
                       builder: (_, candidates, _) => KeyedSubtree(
                         key: clipKeys.putIfAbsent(
@@ -462,9 +452,7 @@ class StoryboardRegion extends HookConsumerWidget {
                               clipId: group.value[i].id,
                             ),
                             ProductionTaskStatus(
-                              shots: service,
-                              database: database,
-                              novelId: novel.id,
+                              access: tasks,
                               clipId: group.value[i].id,
                               actions: taskActions,
                             ),
@@ -472,9 +460,8 @@ class StoryboardRegion extends HookConsumerWidget {
                           prompt: editSession == null
                               ? null
                               : InlineShotEditor(
-                                  key: ValueKey(group.value[i].id),
-                                  novelId: novel.id,
-                                  path: path,
+                                  key: ValueKey(clipRef(group.value[i].id)),
+                                  work: work,
                                   shot: group.value[i],
                                   session: editSession!,
                                   onProduce: () =>

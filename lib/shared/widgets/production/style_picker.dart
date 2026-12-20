@@ -23,6 +23,7 @@ import '../../database/app_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/production/style.dart';
+import '../../providers/storyboard.dart';
 import '../../services/production/canvas_service.dart';
 import '../../theme/theme.dart';
 import 'popover.dart';
@@ -77,7 +78,7 @@ class ProductionStylePicker extends HookWidget {
     ));
     final styles = useStream(
       useMemoized(
-        () => service.library.database.productionStyleDao.watchStyles(),
+        () => service.styleQueries.watchStyles(service.clipWork.source),
         [service],
       ),
     );

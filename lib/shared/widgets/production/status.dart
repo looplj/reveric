@@ -27,7 +27,6 @@ class ProductionStatusItems extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final episodeId = ref
         .watch(
           screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
@@ -37,7 +36,14 @@ class ProductionStatusItems extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final clips =
-        ref.watch(storyboardShotsProvider(path, episodeId)).value ??
+        ref
+            .watch(
+              storyboardShotsProvider((
+                work: localWorkRef(novel.id),
+                episodeId: episodeId,
+              )),
+            )
+            .value ??
         const <ProductionClipRow>[];
     final scenes =
         ref

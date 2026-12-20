@@ -362,8 +362,7 @@ class _MobileScreenplayContent extends StatelessWidget {
       ),
       ScreenplayWorkspaceSection.video => switch (workspace.episodeId) {
         final episodeId? => MobileEpisodeProductionEntry(
-          databasePath: novel.contentDatabasePath!,
-          episodeId: episodeId,
+          episode: (work: localWorkRef(novel.id), episodeId: episodeId),
           onOpen: onOpenProduction,
         ),
         null when !workspace.isHydrated => const Center(

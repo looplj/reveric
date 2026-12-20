@@ -93,6 +93,9 @@ class StoryboardService {
       database.select(database.productionClips)
         ..where((t) => t.deletedAt.equals(notDeletedSentinel));
 
+  Stream<ProductionClipRow?> watchClip(String id) =>
+      (_shots()..where((t) => t.id.equals(id))).watchSingleOrNull();
+
   Future<ProductionClipRow?> getShot(String id) =>
       (_shots()..where((t) => t.id.equals(id))).getSingleOrNull();
 

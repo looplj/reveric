@@ -113,6 +113,8 @@ import '../screenplay_scene_commands.dart';
 import '../story_progress_queries.dart';
 import '../story_progress_commands.dart';
 import '../storyboard/service.dart';
+import '../storyboard/commands.dart';
+import '../storyboard/queries.dart';
 import '../../models/director/document.dart'
     show DocumentError, DirectorDocument;
 import '../../models/director/schema.dart' as director;

@@ -46,7 +46,6 @@ class MobileScreenplayOverview extends ConsumerWidget {
   final String screenplayId;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath!;
     final work = localWorkRef(novel.id);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
@@ -163,7 +162,6 @@ class MobileScreenplayOverview extends ConsumerWidget {
                 padding: const EdgeInsets.only(bottom: RevericSpacing.md),
                 child: MobileScreenplayEpisodeCard(
                   work: work,
-                  path: path,
                   episode: episode,
                   isCurrent: episode.id == current?.id,
                   onTap: () => open(episode),

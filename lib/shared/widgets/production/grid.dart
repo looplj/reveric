@@ -17,6 +17,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_filter_chip.dart';
 import '../../database/novel_content_database.dart';
+import '../../providers/storyboard.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_audio.dart';
@@ -158,6 +159,7 @@ class ProductionNodeGrid extends HookConsumerWidget {
     final byId = {
       for (final clip in clips.data ?? <ProductionClipRow>[]) clip.id: clip,
     };
+    final clipTasks = useMemoized(() => service.clipTasks, [service]);
     // 场次节点只给画布定位场次，不作为列表条目。
     final sorted = sortProductionGrid(
       [
@@ -289,9 +291,7 @@ class ProductionNodeGrid extends HookConsumerWidget {
                                   if (clip != null)
                                     Expanded(
                                       child: ProductionTaskStatus(
-                                        shots: service.shots,
-                                        database: service.library.database,
-                                        novelId: service.novelId,
+                                        access: clipTasks,
                                         clipId: clip.id,
                                         actions: taskActions,
                                         compact: true,

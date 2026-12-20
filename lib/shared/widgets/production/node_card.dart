@@ -32,6 +32,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../database/app_database.dart' show AssetRow;
 import '../../database/novel_content_database.dart';
+import '../../providers/storyboard.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
@@ -170,14 +171,10 @@ class ProductionNodeCard extends HookWidget {
       useMemoized(
         () => node.clipId == null
             ? const Stream<ProductionClipRow?>.empty()
-            : (service.db.select(service.db.productionClips)..where(
-                    (t) =>
-                        t.id.equals(node.clipId!) &
-                        t.deletedAt.equals(notDeletedSentinel),
-                  ))
-                  .watchSingleOrNull(),
+            : service.clipQueries.watchClip(service.clipRef(node.clipId!)),
         [service, node.clipId],
       ),
+      preserveState: false,
     ).data;
     final staging = useStream(
       useMemoized(
@@ -640,7 +637,7 @@ class _VideoBody extends StatelessWidget {
 }
 
 /// 生成节点的卡片内容：画面铺满，任务反馈叠在画面上（生成中盖住画面，其余在左下角）。
-class ProductionNodeFrame extends StatelessWidget {
+class ProductionNodeFrame extends HookWidget {
   const ProductionNodeFrame({
     super.key,
     required this.service,
@@ -654,15 +651,14 @@ class ProductionNodeFrame extends StatelessWidget {
   final ProductionTaskActions? taskActions;
   @override
   Widget build(BuildContext context) {
+    final clipTasks = useMemoized(() => service.clipTasks, [service]);
     return Stack(
       fit: StackFit.expand,
       children: [
         frame,
         Positioned.fill(
           child: ProductionTaskStatus(
-            shots: service.shots,
-            database: service.library.database,
-            novelId: service.novelId,
+            access: clipTasks,
             clipId: node.clipId!,
             actions: taskActions,
             compact: true,

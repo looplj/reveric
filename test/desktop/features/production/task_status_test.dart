@@ -31,6 +31,8 @@ import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/storyboard.dart';
 
 Widget wrap(Widget child, {Locale locale = const Locale('en')}) =>
     EasyLocalization(
@@ -119,9 +121,11 @@ void main() {
             children: [
               for (final floating in [false, true])
                 ProductionTaskStatus(
-                  shots: shots,
-                  database: appDb,
-                  novelId: 'work',
+                  access: ClipTaskAccess.local(
+                    localWorkRef('work'),
+                    shots,
+                    appDb,
+                  ),
                   clipId: clip.id,
                   floating: floating,
                 ),
@@ -262,9 +266,11 @@ void main() {
             children: [
               for (final floating in [false, true])
                 ProductionTaskStatus(
-                  shots: shots,
-                  database: appDb,
-                  novelId: 'work',
+                  access: ClipTaskAccess.local(
+                    localWorkRef('work'),
+                    shots,
+                    appDb,
+                  ),
                   clipId: clip.id,
                   floating: floating,
                 ),
@@ -406,9 +412,11 @@ void main() {
             children: [
               for (final compact in [false, true])
                 ProductionTaskStatus(
-                  shots: service,
-                  database: appDb,
-                  novelId: 'work',
+                  access: ClipTaskAccess.local(
+                    localWorkRef('work'),
+                    service,
+                    appDb,
+                  ),
                   clipId: clip.id,
                   compact: compact,
                 ),
@@ -540,13 +548,7 @@ void main() {
       'Could not save result',
       'Save again',
     ),
-    (
-      'video',
-      'saving',
-      'download_failed',
-      'Download failed',
-      'Download again',
-    ),
+    ('video', 'saving', 'download_failed', 'Download failed', 'Download again'),
   ]) {
     testWidgets('$kind $status offers "$action"', (tester) async {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
@@ -652,9 +654,7 @@ void main() {
       await tester.pumpWidget(
         wrap(
           ProductionTaskStatus(
-            shots: service,
-            database: appDb,
-            novelId: 'work',
+            access: ClipTaskAccess.local(localWorkRef('work'), service, appDb),
             clipId: clip.id,
             compact: true,
             actions: ProductionTaskActions(

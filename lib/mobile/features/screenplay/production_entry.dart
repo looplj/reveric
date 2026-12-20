@@ -17,24 +17,23 @@ import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_surfaces.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/storyboard.dart';
 import '../../../shared/theme/theme.dart';
 
 class MobileEpisodeProductionEntry extends ConsumerWidget {
   const MobileEpisodeProductionEntry({
     super.key,
-    required this.databasePath,
-    required this.episodeId,
+    required this.episode,
     required this.onOpen,
   });
 
-  final String databasePath;
-  final String episodeId;
+  final EpisodeRef episode;
   final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final clips = ref.watch(storyboardShotsProvider(databasePath, episodeId));
+    final clips = ref.watch(storyboardShotsProvider(episode));
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 

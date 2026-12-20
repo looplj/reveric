@@ -137,9 +137,13 @@ class StoryboardEditOrchestrator {
   Future<ProductionClipRow> copy({
     required StoryboardService service,
     required WorkingOverlayService overlay,
-    required ProductionClipRow shot,
+    required String shotId,
     required String sceneId,
-  }) => service.write('COPY', shot.id, () async {
+  }) => service.write('COPY', shotId, () async {
+    final shot = await service.getShot(shotId);
+    if (shot == null) {
+      throw const StoryboardException('source_missing');
+    }
     final values = service.snapshot(shot)
       ..remove('episode_id')
       ..remove('scene_id')
@@ -189,11 +193,7 @@ class StoryboardEditOrchestrator {
     required String shotId,
     required Map<String, dynamic> values,
     ShotEditOrigin origin = const ShotEditOrigin.manual(),
-  }) => service.write('MOVE_OR_SAVE', shotId, () async {
-    final current = await service.getShot(shotId);
-    if (current == null) {
-      throw const StoryboardException('source_missing');
-    }
+  }) {
     if (!values.containsKey('sort_order') && !values.containsKey('scene_id')) {
       return save(
         service: service,
@@ -203,73 +203,79 @@ class StoryboardEditOrchestrator {
         origin: origin,
       );
     }
-    final destination = values.containsKey('scene_id')
-        ? values['scene_id'] as String?
-        : current.sceneId;
-    if (destination == null) {
-      if (values['sort_order'] != null) {
-        throw const StoryboardException('invalid_config');
+    return service.write('MOVE_OR_SAVE', shotId, () async {
+      final current = await service.getShot(shotId);
+      if (current == null) {
+        throw const StoryboardException('source_missing');
       }
-      return save(
-        service: service,
-        overlay: overlay,
-        shotId: shotId,
-        values: {...values, 'scene_id': null, 'sort_order': null},
-        origin: origin,
-      );
-    }
-    if (values.containsKey('sort_order') && values['sort_order'] == null) {
-      throw const StoryboardException('invalid_config');
-    }
-    final siblings = (await service.sceneShots(
-      destination,
-    )).where((shot) => shot.id != shotId).toList();
-    final index = values['sort_order'] as int? ?? siblings.length;
-    if (index < 0 || index > siblings.length) {
-      throw const StoryboardException('invalid_config');
-    }
-    final saved = await save(
-      service: service,
-      overlay: overlay,
-      shotId: shotId,
-      values: {...values, 'sort_order': index},
-      origin: origin,
-    );
-    siblings.insert(index, saved);
-    for (var i = 0; i < siblings.length; i++) {
-      final sibling = siblings[i];
-      if (sibling.id != saved.id && sibling.sortOrder != i) {
-        await save(
+      final destination = values.containsKey('scene_id')
+          ? values['scene_id'] as String?
+          : current.sceneId;
+      if (destination == null) {
+        if (values['sort_order'] != null) {
+          throw const StoryboardException('invalid_config');
+        }
+        return save(
           service: service,
           overlay: overlay,
-          shotId: sibling.id,
-          values: {'sort_order': i},
+          shotId: shotId,
+          values: {...values, 'scene_id': null, 'sort_order': null},
           origin: origin,
         );
       }
-    }
-    return saved;
-  });
+      if (values.containsKey('sort_order') && values['sort_order'] == null) {
+        throw const StoryboardException('invalid_config');
+      }
+      final siblings = (await service.sceneShots(
+        destination,
+      )).where((shot) => shot.id != shotId).toList();
+      final index = values['sort_order'] as int? ?? siblings.length;
+      if (index < 0 || index > siblings.length) {
+        throw const StoryboardException('invalid_config');
+      }
+      final saved = await save(
+        service: service,
+        overlay: overlay,
+        shotId: shotId,
+        values: {...values, 'sort_order': index},
+        origin: origin,
+      );
+      siblings.insert(index, saved);
+      for (var i = 0; i < siblings.length; i++) {
+        final sibling = siblings[i];
+        if (sibling.id != saved.id && sibling.sortOrder != i) {
+          await save(
+            service: service,
+            overlay: overlay,
+            shotId: sibling.id,
+            values: {'sort_order': i},
+            origin: origin,
+          );
+        }
+      }
+      return saved;
+    });
+  }
 
   Future<void> reorder({
     required StoryboardService service,
     required WorkingOverlayService overlay,
-    required List<ProductionClipRow> ordered,
-  }) => service.write('REORDER', ordered.firstOrNull?.sceneId ?? '', () async {
-    if (ordered.isEmpty) {
-      return;
-    }
-    final current = await service.sceneShots(ordered.first.sceneId!);
+    required String sceneId,
+    required List<String> ordered,
+  }) => service.write('REORDER', sceneId, () async {
+    await service.requireScene(sceneId);
+    final current = await service.sceneShots(sceneId);
+    final ids = ordered.toSet();
     if (current.length != ordered.length ||
-        ordered.map((s) => s.id).toSet().length != current.length ||
-        !current.every((s) => ordered.any((o) => o.id == s.id))) {
+        ids.length != current.length ||
+        !current.every((s) => ids.contains(s.id))) {
       throw const StoryboardException('invalid_config');
     }
     for (var i = 0; i < ordered.length; i++) {
       await save(
         service: service,
         overlay: overlay,
-        shotId: ordered[i].id,
+        shotId: ordered[i],
         values: {'sort_order': i},
       );
     }

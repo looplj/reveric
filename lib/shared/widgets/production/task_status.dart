@@ -13,29 +13,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../components/reveric_icon_button.dart';
-import '../../database/app_database.dart' as app;
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../services/storyboard/service.dart';
+import '../../providers/storyboard.dart';
 import '../../theme/canvas_colors.dart';
 import '../../theme/theme.dart';
 import 'elapsed_time.dart';
 import 'support.dart';
-
-typedef _TaskFeedback = ({
-  String id,
-  String status,
-  String? errorCode,
-  String? error,
-  bool resultReady,
-  DateTime createdAt,
-  bool hasRemoteTask,
-  bool hasLocalFile,
-  bool pendingAudioPrediction,
-  bool adoptedDraft,
-  bool completingDraft,
-});
 
 /// 任务状态的文案 key。上传、提交、生成、保存结果对用户都是同一件事，统一显示「生成中」。
 /// 传入完整 key（包含 `.`）时原样返回，供特定暂停态直接指定文案。
@@ -64,17 +49,13 @@ class ProductionTaskActions {
 class ProductionTaskStatus extends HookWidget {
   const ProductionTaskStatus({
     super.key,
-    required this.shots,
-    required this.database,
-    required this.novelId,
+    required this.access,
     required this.clipId,
     this.actions,
     this.compact = false,
     this.floating = false,
   });
-  final StoryboardService shots;
-  final app.AppDatabase database;
-  final String novelId;
+  final ClipTaskAccess access;
   final String clipId;
 
   /// 为 null 时失败提醒只能关闭，不给解决动作。
@@ -89,63 +70,19 @@ class ProductionTaskStatus extends HookWidget {
   Widget build(BuildContext context) {
     final clipState = useStream(
       useMemoized(
-        () => (shots.database.select(
-          shots.database.productionClips,
-        )..where((t) => t.id.equals(clipId))).watchSingleOrNull(),
-        [shots.database, clipId],
+        () => access.queries.watchClip((work: access.work, clipId: clipId)),
+        [access.work, access.queries, clipId],
       ),
       preserveState: false,
     );
     final clip = clipState.data;
-    final tasks = useStream<_TaskFeedback?>(
-      useMemoized(
-        () {
-          if (clip == null) {
-            return const Stream<_TaskFeedback?>.empty();
-          }
-          return database.generationTaskDao
-              .watchSource(
-                novelId: novelId,
-                sourceType: 'production_clip',
-                sourceId: clipId,
-              )
-              .map((rows) {
-                final task = rows.firstOrNull;
-                return task == null
-                    ? null
-                    : (
-                        id: task.id,
-                        status: task.status.name,
-                        errorCode: task.errorCode,
-                        error: task.errorMessage,
-                        resultReady: task.resultAssetId != null,
-                        createdAt: task.createdAt,
-                        hasRemoteTask: task.providerTaskId != null,
-                        hasLocalFile: task.path != null,
-                        pendingAudioPrediction:
-                            task.kind == app.GenerationKind.audio &&
-                            task.providerTaskId != null &&
-                            task.outputUrl == null &&
-                            task.outputHash == null,
-                        adoptedDraft: rows.any(
-                          (row) =>
-                              row.draft &&
-                              row.resultAssetId != null &&
-                              row.resultAssetId == clip.adoptedAssetId,
-                        ),
-                        completingDraft: task.draftTaskId != null,
-                      );
-              });
-        },
-        [
-          shots.database,
-          database,
-          novelId,
-          clipId,
-          clip?.kind,
-          clip?.adoptedAssetId,
-        ],
-      ),
+    final tasks = useStream<ClipTaskFeedback?>(
+      useMemoized(() {
+        if (clip == null) {
+          return const Stream<ClipTaskFeedback?>.empty();
+        }
+        return access.watchTasks(clipId, clip.adoptedAssetId);
+      }, [access, clipId, clip?.kind, clip?.adoptedAssetId]),
       preserveState: false,
     );
     final busy = useState(false);
@@ -376,10 +313,8 @@ class ProductionTaskStatus extends HookWidget {
               onPressed: busy.value
                   ? null
                   : () => act(
-                      () => productionRun(
-                        context,
-                        () => shots.setErrorDismissed(clipId, true),
-                      ),
+                      () =>
+                          productionRun(context, () => access.dismiss(clipId)),
                     ),
             ),
         ],

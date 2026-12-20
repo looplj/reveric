@@ -14,6 +14,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import '../../providers/storyboard.dart';
 import 'package:reveric/shared/models/generation/task.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -101,7 +102,10 @@ class ProductionHistory extends HookConsumerWidget {
 
     Future<void> retry(GenerationTask task) async {
       if (tasks.data?.firstOrNull?.id == task.id) {
-        await service.shots.setErrorDismissed(node.clipId!, false);
+        await service.setClipErrorDismissed(
+          service.clipRef(node.clipId!),
+          false,
+        );
       }
       final taskService = await ref.read(videoTaskServiceProvider.future);
       if (task.path != null && task.errorCode == 'asset_registration_failed') {
@@ -280,8 +284,8 @@ class ProductionHistory extends HookConsumerWidget {
                                 return;
                               }
                               if (tasks.data?.firstOrNull?.id == task.id) {
-                                await service.shots.setErrorDismissed(
-                                  node.clipId!,
+                                await service.setClipErrorDismissed(
+                                  service.clipRef(node.clipId!),
                                   false,
                                 );
                               }
@@ -314,13 +318,12 @@ class ProductionHistory extends HookConsumerWidget {
 String? useProductionAdopted(ProductionCanvasService service, String clipId) =>
     useStream(
       useMemoized(
-        () =>
-            (service.db.select(service.db.productionClips)
-                  ..where((t) => t.id.equals(clipId)))
-                .watchSingleOrNull()
-                .map((row) => row?.adoptedAssetId),
+        () => service.clipQueries
+            .watchClip(service.clipRef(clipId))
+            .map((row) => row?.adoptedAssetId),
         [service, clipId],
       ),
+      preserveState: false,
     ).data;
 
 /// 当天只显示时分，跨天带上月日。

@@ -39,6 +39,7 @@ import '../../../shared/models/novel.dart';
 import '../../../shared/providers/canvas_gallery_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/production_media.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/storyboard.dart';
 import '../../../shared/services/ai/session_persistence.dart';
 import '../../../shared/services/canvas_gallery/orchestrator.dart';
@@ -69,13 +70,19 @@ Future<void> publishCanvasFromShelf(BuildContext context, Novel novel) async {
   final title = novel.title.trim().isEmpty
       ? context.t(LocaleKeys.libraryDefaultCanvasTitle)
       : novel.title.trim();
+  final shots = await container.read(
+    storyboardServiceProvider(localWorkRef(novel.id)).future,
+  );
+  if (!context.mounted) {
+    return;
+  }
   final published = await showRevericDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _PublishDialog(
       title: title,
       canvas: ProductionCanvasService(
-        container.read(storyboardServiceProvider(path, novelId: novel.id)),
+        shots,
         container.read(mediaLibraryServiceProvider),
         novel.id,
       ),

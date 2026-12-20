@@ -15,6 +15,7 @@
 //   .agents/rules/form.md
 //   .agents/rules/text-input-ime.md
 //   .agents/rules/design-system.md
+import '../../providers/storyboard.dart';
 import '../../hooks/use_ai_providers.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
@@ -76,7 +77,9 @@ class ProductionAudioComposer extends HookWidget {
     final loaded = useFuture(
       useMemoized(
         () async => (
-          clip: (await service.shots.getShot(node.clipId!))!,
+          clip: (await service.clipQueries.getClip(
+            service.clipRef(node.clipId!),
+          ))!,
           inputs: await service.draftInputs(node.id),
         ),
         [service, node.id],
@@ -260,7 +263,9 @@ class _AudioForm extends HookConsumerWidget {
           overlay: overlay,
         );
         saved.value = version;
-        external.sync((await service.shots.getShot(node.clipId!))!);
+        external.sync(
+          (await service.clipQueries.getClip(service.clipRef(node.clipId!)))!,
+        );
         if (context.mounted) {
           error.value = null;
         }

@@ -133,7 +133,7 @@
 //      f) FilePicker — 封面/头像文件选择
 // =============================================================================
 import '../../shared/models/character_patch.dart';
-import '../../shared/services/storyboard/service.dart';
+import '../../shared/providers/storyboard.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'dart:async';
 import 'dart:io';
@@ -547,11 +547,13 @@ class NovelEditorPage extends HookConsumerWidget {
           } else {
             var episodeId = id;
             if (section == NovelWorkspaceSection.storyboard) {
-              final path = contentDatabasePath.value!;
-              final shot = await StoryboardService(
-                ref.read(novelContentDatabaseProvider(path)),
-              ).getShot(id);
-              if (shot == null || !context.mounted) return;
+              final queries = await ref.read(
+                storyboardQueriesProvider(work).future,
+              );
+              final shot = await queries.getClip((work: work, clipId: id));
+              if (shot == null || !context.mounted) {
+                return;
+              }
               episodeId = shot.episodeId;
             }
             await ref.read(screenplay.notifier).openEpisodeOutline(episodeId);

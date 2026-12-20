@@ -30,14 +30,12 @@ class MobileScreenplayEpisodeCard extends ConsumerWidget {
   const MobileScreenplayEpisodeCard({
     super.key,
     required this.work,
-    required this.path,
     required this.episode,
     required this.onTap,
     this.isCurrent = false,
     this.onDelete,
   });
   final WorkRef work;
-  final String path;
   final ScreenplayEpisodeRow episode;
   final VoidCallback onTap;
   final bool isCurrent;
@@ -48,7 +46,9 @@ class MobileScreenplayEpisodeCard extends ConsumerWidget {
         ref.watch(screenplayScenesProvider(work, episode.id)).value ??
         const <ScreenplaySceneSummary>[];
     final clips =
-        ref.watch(storyboardShotsProvider(path, episode.id)).value ??
+        ref
+            .watch(storyboardShotsProvider((work: work, episodeId: episode.id)))
+            .value ??
         const <ProductionClipRow>[];
     final finals = scenes
         .where((scene) => scene.stage == screenplayStageFinal)

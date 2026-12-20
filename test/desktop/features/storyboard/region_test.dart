@@ -19,7 +19,6 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
-import 'package:reveric/shared/providers/storyboard.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -127,10 +126,6 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(app),
             novelContentDatabaseProvider('test').overrideWithValue(db),
-            storyboardServiceProvider(
-              'test',
-              novelId: novel.id,
-            ).overrideWithValue(service),
             workingOverlayServiceProvider('test').overrideWithValue(overlay),
           ],
           child: EasyLocalization(

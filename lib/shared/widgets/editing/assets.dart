@@ -53,7 +53,6 @@ class EditingAssets extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final novelId = host.novelId!;
-    final path = host.databasePath!;
     final episodeId = host.episodeId;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
@@ -62,7 +61,15 @@ class EditingAssets extends HookConsumerWidget {
     final adoptedById = {for (final asset in assets) asset.id: asset};
     final shots = episodeId == null
         ? const <ProductionClipRow>[]
-        : ref.watch(storyboardShotsProvider(path, episodeId)).value ?? const [];
+        : ref
+                  .watch(
+                    storyboardShotsProvider((
+                      work: localWorkRef(novelId),
+                      episodeId: episodeId,
+                    )),
+                  )
+                  .value ??
+              const [];
     final scenes = episodeId == null
         ? const <ScreenplaySceneSummary>[]
         : ref

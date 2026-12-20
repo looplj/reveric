@@ -29,6 +29,7 @@ typedef SeasonRef = ({WorkRef work, String seasonId});
 typedef EpisodeRef = ({WorkRef work, String episodeId});
 typedef BeatRef = ({WorkRef work, String beatId});
 typedef SceneRef = ({WorkRef work, String sceneId});
+typedef ProductionClipRef = ({WorkRef work, String clipId});
 
 typedef MapRef = ({WorkRef work, String mapId});
 typedef LocationRef = ({WorkRef work, String locationId});

@@ -17,6 +17,7 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/storyboard.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
@@ -247,22 +248,20 @@ void main() {
       );
       addTearDown(container.dispose);
       final subscription = container.listen(
-        storyboardServiceProvider(db.filePath, novelId: canvas.novelId),
+        storyboardServiceProvider(localWorkRef(canvas.novelId)).future,
         (_, _) {},
       );
       addTearDown(subscription.close);
-      await subscription.read().requireEpisode('');
-      final clip = await subscription.read().createImage('');
+      final shots = await subscription.read();
+      await shots.requireEpisode('');
+      final clip = await shots.createImage('');
       expect(clip.episodeId, '');
       await expectLater(
         StoryboardService(db).requireEpisode(''),
         throwsA(isA<StoryboardException>()),
       );
       await main.novelDao.softDelete('work');
-      await expectLater(
-        subscription.read().requireEpisode(''),
-        throwsStateError,
-      );
+      await expectLater(shots.requireEpisode(''), throwsStateError);
     },
   );
 

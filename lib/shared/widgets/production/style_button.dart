@@ -10,6 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
+import '../../providers/storyboard.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../database/app_database.dart';
@@ -73,19 +74,22 @@ _StyleState _useStyle(
   String? clipId,
 ) {
   final screenplay = useStream(
-    useMemoized(() => service.shots.watchSettings(), [service]),
+    useMemoized(() => service.clipQueries.watchSettings(service.clipWork), [
+      service,
+    ]),
   );
   final clip = useStream(
     useMemoized(
-      () => (service.db.select(
-        service.db.productionClips,
-      )..where((t) => t.id.equals(clipId ?? ''))).watchSingleOrNull(),
+      () => clipId == null
+          ? null
+          : service.clipQueries.watchClip(service.clipRef(clipId)),
       [service, clipId],
     ),
+    preserveState: false,
   );
   final styles = useStream(
     useMemoized(
-      () => service.library.database.productionStyleDao.watchStyles(),
+      () => service.styleQueries.watchStyles(service.clipWork.source),
       [service],
     ),
   );
@@ -99,11 +103,9 @@ _StyleState _useStyle(
     busy.value = true;
     try {
       if (clipId == null) {
-        await service.setScreenplayStyle(
-          next is NoProductionStyle ? null : next.stored,
-        );
+        await service.styleCommands.setDefault(service.clipWork, next);
       } else {
-        await service.setClipStyle(clipId, next);
+        await service.styleCommands.setClip(service.clipRef(clipId), next);
       }
     } finally {
       if (context.mounted) {
@@ -141,7 +143,7 @@ String? useProductionStyleNote(
     useMemoized(
       () => styleId == null
           ? Future.value()
-          : service.library.database.productionStyleDao.getStyle(styleId),
+          : service.styleQueries.getStyle(service.clipWork.source, styleId),
       [service, styleId],
     ),
   );

@@ -1,7 +1,7 @@
 // 职责: 编辑分镜或剧本输出默认值，保留未保存输入并统一提交。
 // 关联文件:
 //   lib/shared/providers/storyboard.dart
-//   lib/shared/services/storyboard/edit_orchestrator.dart
+//   lib/shared/services/storyboard/commands.dart
 //   lib/shared/form/form.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
@@ -11,7 +11,6 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/form.md
-import '../../hooks/use_ai_providers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -21,15 +20,13 @@ import '../../providers/screenplay_providers.dart';
 import '../../models/optional.dart';
 import '../../models/work_ref.dart';
 import '../../database/novel_content_database.dart';
-import '../../models/ai_provider.dart';
 import '../../models/production/settings.dart';
 import '../../models/production/view_presets.dart';
 import '../../form/form.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../providers/novel_providers.dart';
 import '../../providers/storyboard.dart';
-import '../../services/storyboard/edit_orchestrator.dart';
+import '../../services/storyboard/commands.dart';
 import '../../services/storyboard/service.dart';
 import '../../theme/theme.dart';
 import 'storyboard_support.dart';
@@ -55,28 +52,19 @@ enum ShotField<T> implements FieldSchema {
 class ShotEditForm extends HookConsumerWidget {
   const ShotEditForm({
     super.key,
-    required this.path,
-    required this.novelId,
+    required this.work,
     required this.sceneId,
     this.shot,
     this.production,
   });
-  final String path;
-  final String novelId;
+  final WorkRef work;
   final String sceneId;
   final ProductionClipRow? shot;
   final ScreenplayRow? production;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final service = ref.watch(
-      storyboardServiceProvider(path, novelId: novelId),
-    );
-    final overlay = ref.watch(
-      workOverlayServiceProvider((path: path, novelId: novelId)),
-    );
-    final appDb = ref.watch(appDatabaseProvider);
-    final providers = useAiProviders(appDb);
+    final providers = ref.watch(storyboardModelOptionsProvider(work.source));
     final saving = useState(false);
     final error = useState<String?>(null);
     final form = useForm<ShotField>(
@@ -92,7 +80,7 @@ class ShotEditForm extends HookConsumerWidget {
         ShotField.resolution:
             shot?.resolution ?? production?.resolution ?? '720p',
       },
-      keys: [shot?.id, production?.id, sceneId],
+      keys: [work, shot?.id, production?.id, sceneId],
     );
     final image = shot?.kind == 'image';
     final settings = production != null && sceneId.isEmpty;
@@ -107,12 +95,7 @@ class ShotEditForm extends HookConsumerWidget {
       error.value = null;
       try {
         String text(ShotField field) => form.getValue<String>(field) ?? '';
-        final values = <String, dynamic>{
-          'ratio': text(ShotField.ratio),
-          'resolution': text(ShotField.resolution),
-        };
         if (settings) {
-          final work = localWorkRef(novelId);
           final commands = await ref.read(
             screenplayCommandsProvider(work).future,
           );
@@ -135,32 +118,48 @@ class ShotEditForm extends HookConsumerWidget {
             throw const StoryboardException('invalid_config');
           }
           final model = form.getValue<(String, String)>(ShotField.model)!;
-          values.addAll({
-            'title': text(ShotField.title),
-            'prompt': text(ShotField.prompt),
-            if (!image) 'reference_mode': text(ShotField.mode),
-            'provider_id': model.$1.isEmpty ? null : model.$1,
-            'model_id': model.$2.isEmpty ? null : model.$2,
-            if (!image)
-              'duration_ms': duration == null
-                  ? null
-                  : (duration * 1000).round(),
-            'resolution': text(ShotField.resolution),
-          });
+          Optional<T> changed<T>(T value, T? original) =>
+              shot == null || value != original
+              ? Optional.present(value)
+              : const Optional.absent();
+          final modelChanged =
+              shot == null ||
+              model != (shot!.providerId ?? '', shot!.modelId ?? '');
+          final changes = ClipChanges(
+            title: changed(text(ShotField.title), shot?.title),
+            prompt: changed(text(ShotField.prompt), shot?.prompt),
+            referenceMode: image
+                ? const Optional.absent()
+                : changed(text(ShotField.mode), shot?.referenceMode),
+            providerId: modelChanged
+                ? Optional.present(model.$1.isEmpty ? null : model.$1)
+                : const Optional.absent(),
+            modelId: modelChanged
+                ? Optional.present(model.$2.isEmpty ? null : model.$2)
+                : const Optional.absent(),
+            durationMs: image
+                ? const Optional.absent()
+                : changed<int?>(
+                    duration == null ? null : (duration * 1000).round(),
+                    shot?.durationMs,
+                  ),
+            ratio: changed(text(ShotField.ratio), shot?.ratio),
+            resolution: changed(text(ShotField.resolution), shot?.resolution),
+          );
+          final commands = await ref.read(
+            storyboardCommandsProvider(work).future,
+          );
           if (shot == null) {
-            await StoryboardEditOrchestrator().create(
-              service: service,
-              overlay: overlay,
-              sceneId: sceneId,
-              values: values,
+            await commands.create(
+              work,
+              scene: (work: work, sceneId: sceneId),
+              changes: changes,
             );
           } else {
-            await StoryboardEditOrchestrator().save(
-              service: service,
-              overlay: overlay,
-              shotId: shot!.id,
-              values: values,
-            );
+            await commands.update((
+              work: work,
+              clipId: shot!.id,
+            ), changes: changes);
           }
         }
         return true;
@@ -284,7 +283,7 @@ class ShotEditForm extends HookConsumerWidget {
                           RevericSelect<(String, String)>(
                             value: value,
                             label: context.t(LocaleKeys.storyboardModel),
-                            enabled: providers.hasData && !saving.value,
+                            enabled: providers.hasValue && !saving.value,
                             items: [
                               RevericSelectItem(
                                 value: ('', ''),
@@ -293,7 +292,7 @@ class ShotEditForm extends HookConsumerWidget {
                                 ),
                               ),
                               if (shot?.providerId != null &&
-                                  !(providers.data ?? []).any(
+                                  !(providers.value ?? []).any(
                                     (p) =>
                                         p.id == shot!.providerId &&
                                         (image
@@ -305,7 +304,7 @@ class ShotEditForm extends HookConsumerWidget {
                                   value: (shot!.providerId!, shot!.modelId!),
                                   label: shot!.modelId!,
                                 ),
-                              for (final provider in providers.data ?? [])
+                              for (final provider in providers.value ?? [])
                                 for (final model
                                     in (image
                                         ? provider.availableImageModels

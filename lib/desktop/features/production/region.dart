@@ -113,11 +113,14 @@ class ProductionRegion extends HookConsumerWidget {
           BuildContext context, {
           required Future<void> Function() reset,
         }) async {
-          final service = ProductionCanvasService(
-            ref.read(storyboardServiceProvider(path, novelId: novel.id)),
-            ref.read(mediaLibraryServiceProvider),
-            novel.id,
+          final library = ref.read(mediaLibraryServiceProvider);
+          final shots = await ref.read(
+            storyboardServiceProvider(localWorkRef(novel.id)).future,
           );
+          if (!context.mounted) {
+            return;
+          }
+          final service = ProductionCanvasService(shots, library, novel.id);
           final canvas = await service.ensureCanvas(episodeId);
           if (!context.mounted) {
             return;

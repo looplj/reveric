@@ -149,29 +149,20 @@ Future<void> _runCanvasImport(
 
 Future<void> exportCanvasFromShelf(BuildContext context, Novel novel) async {
   final messenger = ScaffoldMessenger.of(context);
-  final databasePath = novel.contentDatabasePath;
-  if (databasePath == null || databasePath.isEmpty) {
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(context.t(LocaleKeys.productionExportCanvasFailed)),
-      ),
-    );
-    return;
-  }
   final title = novel.title.trim().isEmpty
       ? context.t(LocaleKeys.libraryDefaultCanvasTitle)
       : novel.title.trim();
   final container = ProviderScope.containerOf(context);
-  final service = ProductionCanvasService(
-    container.read(storyboardServiceProvider(databasePath, novelId: novel.id)),
-    container.read(mediaLibraryServiceProvider),
-    novel.id,
-  );
   final result = await showRevericDialog<_CanvasExportOutcome>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _CanvasExportProgressDialog(
       run: (report) async {
+        final library = container.read(mediaLibraryServiceProvider);
+        final shots = await container.read(
+          storyboardServiceProvider(localWorkRef(novel.id)).future,
+        );
+        final service = ProductionCanvasService(shots, library, novel.id);
         final canvas = await service.ensureCanvas('');
         final file = await const ProductionCanvasPackageOrchestrator()
             .exportToFile(

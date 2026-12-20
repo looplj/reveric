@@ -313,13 +313,11 @@ class ScreenplayEpisodeBoard extends StatelessWidget {
   const ScreenplayEpisodeBoard({
     super.key,
     required this.novelId,
-    required this.path,
     required this.episodes,
     required this.currentEpisodeId,
   });
 
   final String novelId;
-  final String path;
   final List<ScreenplayEpisodeRow> episodes;
   final String? currentEpisodeId;
 
@@ -367,7 +365,6 @@ class ScreenplayEpisodeBoard extends StatelessWidget {
           for (final episode in episodes)
             _EpisodeBoardRow(
               novelId: novelId,
-              path: path,
               episode: episode,
               isCurrent: episode.id == currentEpisodeId,
             ),
@@ -380,13 +377,11 @@ class ScreenplayEpisodeBoard extends StatelessWidget {
 class _EpisodeBoardRow extends ConsumerWidget {
   const _EpisodeBoardRow({
     required this.novelId,
-    required this.path,
     required this.episode,
     required this.isCurrent,
   });
 
   final String novelId;
-  final String path;
   final ScreenplayEpisodeRow episode;
   final bool isCurrent;
 
@@ -400,7 +395,14 @@ class _EpisodeBoardRow extends ConsumerWidget {
             .value ??
         const <ScreenplaySceneSummary>[];
     final clips =
-        ref.watch(storyboardShotsProvider(path, episode.id)).value ??
+        ref
+            .watch(
+              storyboardShotsProvider((
+                work: localWorkRef(novelId),
+                episodeId: episode.id,
+              )),
+            )
+            .value ??
         const <ProductionClipRow>[];
     final finals = scenes
         .where((scene) => scene.stage == screenplayStageFinal)

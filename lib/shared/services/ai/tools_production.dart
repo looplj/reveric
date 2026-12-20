@@ -37,14 +37,10 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
     ({String oldText, String newText, bool replaceAll})? edit,
   ) async {
     try {
-      final service = StoryboardService(
-        _contentService.database,
-        contentKind: _targetContentKind,
-      );
       final settingsPath = _targetContentKind == contentKindCanvas
           ? 'production/settings'
           : 'screenplay';
-      return await service.write('UPDATE_SETTINGS', settingsPath, () async {
+      return await _withWorkingChangeTransaction(() async {
         final root = await _screenplayQueries.getRoot(_work);
         if (root == null) {
           return _notFound(parsed, 'screenplay');
@@ -98,7 +94,10 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
           settings['resolution'] as String? ?? root.resolution,
         );
         if (next != null && (fields.containsKey('style_id') || editsStyle)) {
-          await (await _productionStyleService()).requireStyle(next);
+          final styles = LocalStoryboardStyleQueries(
+            await _productionStyleService(),
+          );
+          await styles.requireStyle(_work, next);
         }
         if (next != root.styleId) {
           final change = await workingOverlayService.stageTextChange(

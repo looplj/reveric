@@ -16,6 +16,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import '../../providers/storyboard.dart';
 import '../../services/production/result_service.dart';
 import '../../models/provider_model.dart';
 import '../../models/ai_provider.dart';
@@ -166,7 +167,7 @@ class ProductionComposer extends HookConsumerWidget {
       useMemoized(() async {
         final shot = node.clipId == null
             ? null
-            : await service.shots.getShot(node.clipId!);
+            : await service.clipQueries.getClip(service.clipRef(node.clipId!));
         return (
           clip: shot!,
           title: shot.title,
@@ -364,7 +365,9 @@ class _ComposerForm extends HookConsumerWidget {
           overlay: overlay,
         );
         saved.value = signed;
-        external.sync((await service.shots.getShot(node.clipId!))!);
+        external.sync(
+          (await service.clipQueries.getClip(service.clipRef(node.clipId!)))!,
+        );
         if (context.mounted) {
           error.value = null;
         }

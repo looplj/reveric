@@ -779,6 +779,7 @@ void main() {
       content,
       workingOverlayService: overlay,
       contentKind: 'screenplay',
+      workId: service.novelId,
       sessionId: 'test',
     )..registerAllTools();
     addTearDown(tools.dispose);
@@ -825,6 +826,7 @@ void main() {
         content,
         workingOverlayService: overlay,
         contentKind: 'screenplay',
+        workId: service.novelId,
         sessionId: 'test',
       )..registerAllTools();
       addTearDown(tools.dispose);

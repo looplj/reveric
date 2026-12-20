@@ -41,7 +41,8 @@ import '../../providers/production_chat.dart';
 import '../../providers/production_view.dart';
 import '../../providers/video_tasks.dart';
 import '../../providers/workspace_navigation_provider.dart';
-import '../../services/storyboard/edit_orchestrator.dart';
+import '../../services/storyboard/commands.dart';
+import '../../models/optional.dart';
 import '../../providers/storyboard.dart';
 import '../../providers/novel_providers.dart';
 import '../../models/video/request.dart';
@@ -179,7 +180,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     final textAsk = ProductionTextAsk.of(context);
     final canvasWork = novel.contentKind == contentKindCanvas;
     final path = novel.contentDatabasePath!;
-    final shots = ref.watch(storyboardServiceProvider(path, novelId: novel.id));
+    final work = localWorkRef(novel.id);
     final scope = ProductionHistoryScope.of(context);
     final service = scope.service;
     final history = scope.history;
@@ -223,7 +224,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
             screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
           );
     final clips =
-        ref.watch(storyboardShotsProvider(path, episodeId)).value ??
+        ref
+            .watch(storyboardShotsProvider((work: work, episodeId: episodeId)))
+            .value ??
         <ProductionClipRow>[];
     // 画布上要平移到的节点（第二栏点场次），不选中、不打开编辑浮层。
     final revealed = useState<String?>(null);
@@ -238,20 +241,12 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     final imageJobs = ref.watch(imageTaskServiceProvider);
     final session = scope.session!;
     final camera = useMemoized(ProductionBoardCamera.new);
-    final clipSnapshot = useStream(
-      useMemoized(
-        () => selected.value?.clipId == null
-            ? const Stream<ProductionClipRow?>.empty()
-            : (service.db.select(service.db.productionClips)
-                    ..where((t) => t.id.equals(selected.value!.clipId!)))
-                  .watchSingleOrNull(),
-        [service, selected.value?.clipId],
-      ),
-    );
-    // useStream 换流后保留上一份数据；只认属于当前选中节点的片段，免得工具条沿用上一个片段。
-    final selectedClip = clipSnapshot.data?.id == selected.value?.clipId
-        ? clipSnapshot.data
-        : null;
+    final activeClipId = selected.value?.clipId;
+    final selectedClip = activeClipId == null
+        ? null
+        : ref
+              .watch(productionClipProvider((work: work, clipId: activeClipId)))
+              .value;
     final busy = useState(false);
     final importProgress = useValueNotifier<double?>(null);
     final registration = useRef(registerFlush)..value = registerFlush;
@@ -366,8 +361,10 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
           if (!await session.close()) {
             return;
           }
-          final clip = await shots.getShot(selectedClipId!);
-          if (!context.mounted || clip == null) {
+          final clip = await service.clipQueries.getClip(
+            service.clipRef(selectedClipId!),
+          );
+          if (!context.mounted || clip == null || clip.episodeId != episodeId) {
             return;
           }
           focusedClip.value = clip.id;
@@ -377,7 +374,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         });
       });
       return null;
-    }, [selectedClipId]);
+    }, [service, episodeId, selectedClipId]);
 
     // 画布视图下在第二栏点场次：平移到这一场的第一个片段节点。
     final lastScene = useRef(workspace?.sceneId);
@@ -437,7 +434,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         return;
       }
       if (next == ProductionViewMode.canvas && focusedClip.value != null) {
-        final clip = await shots.getShot(focusedClip.value!);
+        final clip = await service.clipQueries.getClip(
+          service.clipRef(focusedClip.value!),
+        );
         if (clip != null && context.mounted) {
           await select(await service.ensureShotNode(clip.id));
           return;
@@ -449,7 +448,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       if (next == ProductionViewMode.segments) {
         final clip = selected.value?.clipId == null
             ? null
-            : await shots.getShot(selected.value!.clipId!);
+            : await service.clipQueries.getClip(
+                service.clipRef(selected.value!.clipId!),
+              );
         if (!context.mounted) {
           return;
         }
@@ -580,7 +581,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       if (center != null) {
         final clip = node.clipId == null
             ? null
-            : await service.shots.getShot(node.clipId!);
+            : await service.clipQueries.getClip(service.clipRef(node.clipId!));
         final size = productionNodeSize(
           node,
           aspect: productionAspect(clip?.ratio),
@@ -739,17 +740,20 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       if (!await session.close() || !context.mounted) {
         return;
       }
-      final overlay = ref.read(
-        workOverlayServiceProvider((path: path, novelId: novel.id)),
-      );
+      final commands = await ref.read(storyboardCommandsProvider(work).future);
+      if (!context.mounted) {
+        return;
+      }
       final node = await recordProductionChange(context, const [], () async {
-        final clip = await StoryboardEditOrchestrator().create(
-          service: shots,
-          overlay: overlay,
-          sceneId: sceneId,
-          values: const {
-            'duration_ms': ProductionCanvasService.defaultDurationMs,
-          },
+        final clip = await commands.create(
+          work,
+          scene: (work: work, sceneId: sceneId),
+          episode: (work: work, episodeId: episodeId),
+          changes: const ClipChanges(
+            durationMs: Optional.present(
+              ProductionCanvasService.defaultDurationMs,
+            ),
+          ),
         );
         return service.ensureShotNode(clip.id);
       });
@@ -849,14 +853,13 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         return;
       }
       if (source.type == canvasNodeTypeText) {
-        final clip = (await shots.getShot(target.clipId!))!;
         final inputs = await service.draftInputs(target.id);
         if (!inputs.any(
           (input) => input.isPrompt && input.refId == source.id,
         )) {
           await service.saveDraft(
             nodeId: target.id,
-            values: shots.snapshot(clip),
+            values: const {},
             inputs: [...inputs, ProductionInput.text(source.id)],
             overlay: ref.read(
               workOverlayServiceProvider((path: path, novelId: novel.id)),
@@ -887,7 +890,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       }
       final shot = target.clipId == null
           ? null
-          : await shots.getShot(target.clipId!);
+          : await service.clipQueries.getClip(service.clipRef(target.clipId!));
       final request = shotVideoRequest(shot!);
       final audioProvider =
           target.type == canvasNodeTypeAudio && shot.providerId != null
@@ -1138,10 +1141,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                 useMemoized(
                   () => target.clipId == null
                       ? const Stream<ProductionClipRow?>.empty()
-                      : (service.db.select(service.db.productionClips)..where(
-                              (table) => table.id.equals(target.clipId!),
-                            ))
-                            .watchSingleOrNull(),
+                      : service.clipQueries.watchClip(
+                          service.clipRef(target.clipId!),
+                        ),
                 ),
                 initialData: initialClip,
               ).data;
@@ -1324,11 +1326,13 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                               return;
                             }
                             final target = await service.requireNode(targetId);
-                            final clip = (await shots.getShot(target.clipId!))!;
+                            final clip = (await service.clipQueries.getClip(
+                              service.clipRef(target.clipId!),
+                            ))!;
                             await service.saveDraft(
                               history: history,
                               nodeId: targetId,
-                              values: shots.snapshot(clip),
+                              values: const {},
                               inputs: clip.inputs
                                   .where((input) => input.id != inputId)
                                   .toList(),

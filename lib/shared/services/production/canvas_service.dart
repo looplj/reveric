@@ -1992,60 +1992,60 @@ class ProductionCanvasService {
     () => write(nodeId, () async {
       final workOverlay = overlay.forNovel(novelId);
       final node = await requireNode(nodeId);
-      final beforeInputs = node.clipId != null
-          ? await shots.inputSnapshot(node.clipId!)
-          : null;
-      if (!origin.isAgent && node.clipId != null) {
-        await StoryboardEditOrchestrator().takeOver(workOverlay, node.clipId!);
+      final clip = node.clipId == null
+          ? null
+          : await shots.getShot(node.clipId!);
+      if (clip == null) {
+        throw const StoryboardException('source_missing');
+      }
+      final beforeInputs = clip.inputs.map((input) => input.toJson()).toList();
+      if (!origin.isAgent) {
+        await StoryboardEditOrchestrator().takeOver(workOverlay, clip.id);
       }
       await validateInputs(
         node: node,
-        values: values,
+        values: {...shots.snapshot(clip), ...values},
         inputs: inputs,
         origin: origin,
       );
       await shots.restoreInputs(
-        node.clipId!,
+        clip.id,
         inputs.map((input) => input.toJson()).toList(),
       );
-      if (node.clipId != null) {
-        String? inputChangeId;
-        if (beforeInputs != null) {
-          final afterInputs = await shots.inputSnapshot(node.clipId!);
-          if (jsonEncode(beforeInputs) != jsonEncode(afterInputs)) {
-            final inputChange = await workOverlay.stageTextChange(
-              resourcePath: 'clips/${node.clipId}/inputs',
-              resourceType: 'production_clips',
-              resourceId: node.clipId!,
-              field: 'inputs',
-              oldText: jsonEncode(beforeInputs),
-              newText: jsonEncode(afterInputs),
-              source: origin.source,
-              sourceSessionId: origin.sessionId,
-              sourceTurnId: origin.turnId,
-              toolName: origin.tool,
-              summary: 'Production inputs',
-            );
-            inputChangeId = inputChange.id;
-          }
-        }
-        await StoryboardEditOrchestrator().save(
-          service: shots,
-          overlay: workOverlay,
-          shotId: node.clipId!,
-          origin: origin,
-          values: {
-            ...values,
-            if (node.type != canvasNodeTypeVideo) 'duration_ms': null,
-          },
+      String? inputChangeId;
+      final afterInputs = await shots.inputSnapshot(clip.id);
+      if (jsonEncode(beforeInputs) != jsonEncode(afterInputs)) {
+        final inputChange = await workOverlay.stageTextChange(
+          resourcePath: 'clips/${clip.id}/inputs',
+          resourceType: 'production_clips',
+          resourceId: clip.id,
+          field: 'inputs',
+          oldText: jsonEncode(beforeInputs),
+          newText: jsonEncode(afterInputs),
+          source: origin.source,
+          sourceSessionId: origin.sessionId,
+          sourceTurnId: origin.turnId,
+          toolName: origin.tool,
+          summary: 'Production inputs',
         );
-        if (!origin.isAgent && inputChangeId != null) {
-          await workOverlay.commitManualSave(
-            manualChangeIds: [inputChangeId],
-            resourceScopes: ['clips/${node.clipId}'],
-            manualMessage: 'history.commit_message.manual_storyboard_save',
-          );
-        }
+        inputChangeId = inputChange.id;
+      }
+      await StoryboardEditOrchestrator().moveOrSave(
+        service: shots,
+        overlay: workOverlay,
+        shotId: clip.id,
+        origin: origin,
+        values: {
+          ...values,
+          if (node.type != canvasNodeTypeVideo) 'duration_ms': null,
+        },
+      );
+      if (!origin.isAgent && inputChangeId != null) {
+        await workOverlay.commitManualSave(
+          manualChangeIds: [inputChangeId],
+          resourceScopes: ['clips/${clip.id}'],
+          manualMessage: 'history.commit_message.manual_storyboard_save',
+        );
       }
     }),
   );

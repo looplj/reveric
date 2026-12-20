@@ -13,6 +13,7 @@
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
+import '../../providers/storyboard.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -610,7 +611,9 @@ class ProductionReadOnlySpecChip extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final root = useStream(
-      useMemoized(() => service.shots.watchSettings(), [service]),
+      useMemoized(() => service.clipQueries.watchSettings(service.clipWork), [
+        service,
+      ]),
     ).data;
     if (root == null) {
       return const SizedBox.shrink();

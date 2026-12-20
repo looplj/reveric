@@ -46,14 +46,12 @@ void main() {
       season.id,
     )).single;
     final work = localWorkRef('novel_1');
-    const path = 'memory:mobile_episode_card';
     addTearDown(database.close);
 
     await tester.pumpWidget(
       _wrap(
         ProviderScope(
           overrides: [
-            novelContentDatabaseProvider(path).overrideWithValue(database),
             resolvedWorkContentProvider(work).overrideWith(
               (ref) async =>
                   NovelContentService(database, novelId: work.workId),
@@ -62,7 +60,6 @@ void main() {
           child: Scaffold(
             body: MobileScreenplayEpisodeCard(
               work: work,
-              path: path,
               episode: episode,
               onTap: () {},
               onDelete: () {},

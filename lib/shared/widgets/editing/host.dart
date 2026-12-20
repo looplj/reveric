@@ -8,6 +8,7 @@
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 
+import '../../providers/storyboard.dart';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show BooleanExpressionOperators;
@@ -272,10 +273,12 @@ class GalleryEditingHost extends EditingWorkspaceHost {
   Stream<List<AssetRow>> watchSources() => canvas.workAssets.watchAll();
 
   @override
-  Stream<EditingSpec?> watchSpec() => canvas.shots.watchSettings().map(
-    (row) =>
-        row == null ? null : (ratio: row.ratio, resolution: row.resolution),
-  );
+  Stream<EditingSpec?> watchSpec() => canvas.clipQueries
+      .watchSettings(canvas.clipWork)
+      .map(
+        (row) =>
+            row == null ? null : (ratio: row.ratio, resolution: row.resolution),
+      );
 
   @override
   Future<void> dispose() async {

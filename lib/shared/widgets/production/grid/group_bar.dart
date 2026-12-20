@@ -9,6 +9,7 @@
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import '../../../providers/storyboard.dart';
 import '../platform_adapter.dart';
 import '../../../providers/production_media.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,7 +46,9 @@ Future<Map<String, Rect>> productionGroupMemberRects(
   for (final member in await service.groups.members(groupId)) {
     double? aspect;
     if (member.clipId case final id?) {
-      aspect = productionAspect((await service.shots.getShot(id))?.ratio);
+      aspect = productionAspect(
+        (await service.clipQueries.getClip(service.clipRef(id)))?.ratio,
+      );
     } else if (member.mediaAssetId case final id?) {
       final asset = await service.requireAsset(id, type: 'image');
       aspect = productionMediaAspect(asset.content);

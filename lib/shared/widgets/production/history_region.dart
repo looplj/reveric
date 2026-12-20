@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../database/app_database.dart' show Novel;
+import '../../models/work_ref.dart';
 import '../../providers/storyboard.dart';
 import '../../providers/production_media.dart';
 import 'support.dart';
@@ -37,32 +38,33 @@ class ProductionHistoryRegion extends HookConsumerWidget {
   final Widget child;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final shots = ref.watch(
-      storyboardServiceProvider(novel.contentDatabasePath!, novelId: novel.id),
-    );
+    final shots = ref.watch(storyboardServiceProvider(localWorkRef(novel.id)));
     final library = ref.watch(mediaLibraryServiceProvider);
     final service = useMemoized(
-      () => ProductionCanvasService(shots, library, novel.id),
-      [shots, library, novel.id],
+      () => shots.hasValue
+          ? ProductionCanvasService(shots.requireValue, library, novel.id)
+          : null,
+      [shots.value, library, novel.id],
     );
     final session = useMemoized(ProductionEditSession.new, [
       service,
       episodeId,
     ]);
     final loaded = useFuture(
-      useMemoized(() => service.ensureCanvas(episodeId), [service, episodeId]),
+      useMemoized(() => service?.ensureCanvas(episodeId), [service, episodeId]),
       preserveState: false,
     );
     final history = useMemoized(
-      () =>
-          loaded.hasData ? CanvasHistory(service.shots, loaded.data!.id) : null,
+      () => service != null && loaded.hasData
+          ? CanvasHistory(service.shots, loaded.data!.id)
+          : null,
       [service, episodeId, loaded.data?.id],
     );
     useEffect(() => history?.dispose, [history]);
-    if (loaded.hasError) {
+    if (shots.hasError || loaded.hasError) {
       return Center(child: Text(context.t(LocaleKeys.productionFailed)));
     }
-    if (!loaded.hasData) {
+    if (service == null || !loaded.hasData) {
       return const ScreenplayLoading();
     }
     return ProductionHistoryScope(
