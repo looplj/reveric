@@ -34,8 +34,12 @@ import 'package:reveric/shared/models/novel_cover_input.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
+import 'package:reveric/shared/providers/device_id_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/services/anonymous_outbox_service.dart';
+import 'package:reveric/shared/services/device_id_service.dart';
 import 'package:reveric/shared/services/home_attachment_picker.dart';
 import 'package:reveric/shared/services/home_quick_create.dart';
 import 'package:reveric/shared/services/novel_commands.dart';
@@ -241,7 +245,10 @@ void main() {
         HomeCreationMode.image,
         label: 'Image',
       );
-      expect(imageGroup.extensions, containsAll(['png', 'jpg', 'jpeg', 'webp']));
+      expect(
+        imageGroup.extensions,
+        containsAll(['png', 'jpg', 'jpeg', 'webp']),
+      );
       expect(imageGroup.extensions, isNot(contains('txt')));
       expect(imageGroup.extensions, isNot(contains('mp4')));
 
@@ -269,20 +276,22 @@ void main() {
       Novel? openedWork;
       String? openedLibrary;
       var modelConfigClicks = 0;
+      final outbox = _HomeClickOutbox();
 
       final recent = [
         _work(id: 'n1', title: 'Starlight Chronicle', kind: contentKindNovel),
-        _work(
-          id: 's1',
-          title: 'Midnight Twist',
-          kind: contentKindScreenplay,
-        ),
+        _work(id: 's1', title: 'Midnight Twist', kind: contentKindScreenplay),
         _work(id: 'c1', title: 'Neon Rain Cut', kind: contentKindCanvas),
       ];
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            anonymousReportingConsentProvider.overrideWith(
+              _EnabledReportingConsent.new,
+            ),
+            deviceIdServiceProvider.overrideWith((_) => _TestDeviceIdService()),
+            anonymousOutboxServiceProvider.overrideWithValue(outbox),
             availableAiModelsProvider.overrideWithValue(const []),
             defaultAiModelOptionIdProvider(
               AiModelKind.chat,
@@ -300,53 +309,49 @@ void main() {
           child: _wrap(
             HomeStartPanel(
               novelsAsync: AsyncData(recent),
-              onStartCreate: (
-                mode,
-                idea,
-                attachments, {
-                model,
-                reasoningEffort,
-              }) async {
-                submittedMode = mode;
-                submittedIdea = idea;
-                submittedAttachments = attachments;
-                return true;
-              },
+              onStartCreate:
+                  (mode, idea, attachments, {model, reasoningEffort}) async {
+                    submittedMode = mode;
+                    submittedIdea = idea;
+                    submittedAttachments = attachments;
+                    return true;
+                  },
               onOpenNovel: (work) => openedWork = work,
               onOpenLibrary: (kind) => openedLibrary = kind,
               onOpenModelSettings: () => modelConfigClicks++,
-              pickAttachments: ({
-                required mode,
-                required existing,
-                required pickerLabel,
-              }) async {
-                return switch (mode) {
-                  HomeCreationMode.image => HomeAttachmentPickResult(
-                    accepted: [
-                      HomeStartAttachment(
-                        file: XFile.fromData(
-                          Uint8List.fromList([1, 2]),
-                          name: 'poster.png',
-                        ),
-                        name: 'poster.png',
-                        kind: HomeUploadKind.image,
+              pickAttachments:
+                  ({
+                    required mode,
+                    required existing,
+                    required pickerLabel,
+                  }) async {
+                    return switch (mode) {
+                      HomeCreationMode.image => HomeAttachmentPickResult(
+                        accepted: [
+                          HomeStartAttachment(
+                            file: XFile.fromData(
+                              Uint8List.fromList([1, 2]),
+                              name: 'poster.png',
+                            ),
+                            name: 'poster.png',
+                            kind: HomeUploadKind.image,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  _ => HomeAttachmentPickResult(
-                    accepted: [
-                      HomeStartAttachment(
-                        file: XFile.fromData(
-                          Uint8List.fromList(utf8.encode('draft')),
-                          name: 'story.txt',
-                        ),
-                        name: 'story.txt',
-                        kind: HomeUploadKind.text,
+                      _ => HomeAttachmentPickResult(
+                        accepted: [
+                          HomeStartAttachment(
+                            file: XFile.fromData(
+                              Uint8List.fromList(utf8.encode('draft')),
+                              name: 'story.txt',
+                            ),
+                            name: 'story.txt',
+                            kind: HomeUploadKind.text,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                };
-              },
+                    };
+                  },
             ),
           ),
         ),
@@ -361,12 +366,17 @@ void main() {
             .data,
         'Not configured: chat model',
       );
-      expect(find.byKey(const ValueKey('home_go_model_config')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('home_go_model_config')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('home_go_model_config')));
+      await tester.pump();
       expect(modelConfigClicks, 1);
       expect(find.text('Distill Novel'), findsOneWidget);
       await tester.tap(find.text('Distill Novel'));
       await tester.pumpAndSettle();
+      expect(outbox.eventTypes, isEmpty);
       expect(
         tester
             .widget<TextField>(find.byKey(const ValueKey('home_start_input')))
@@ -392,6 +402,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('home_start_upload')));
       await tester.pumpAndSettle();
       expect(find.text('poster.png'), findsOneWidget);
+      expect(outbox.eventTypes, isEmpty);
 
       // 切到视频：兼容图片保留；允许不输文字直接提交附件。
       await tester.tap(find.byKey(const ValueKey('home_mode_video')));
@@ -399,6 +410,7 @@ void main() {
       expect(find.text('poster.png'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('home_start_submit')));
       await tester.pumpAndSettle();
+      expect(outbox.eventTypes, contains('home_start_submit_video'));
       expect(submittedMode, HomeCreationMode.video);
       expect(submittedIdea, isEmpty);
       expect(submittedAttachments.map((a) => a.name), ['poster.png']);
@@ -429,17 +441,28 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('home_start_submit')));
       await tester.pumpAndSettle();
+      expect(outbox.eventTypes, [
+        'home_start_submit_video',
+        'home_start_submit_short_drama',
+      ]);
       expect(submittedMode, HomeCreationMode.short_drama);
       expect(submittedIdea, isNotEmpty);
 
       // 最近作品点击与库快捷跳转。
       await tester.tap(find.text('Midnight Twist'));
+      await tester.pump();
       expect(openedWork?.id, 's1');
       await tester.tap(find.text('Canvas (1)'));
+      await tester.pump();
       expect(openedLibrary, contentKindCanvas);
+      expect(outbox.eventTypes, [
+        'home_start_submit_video',
+        'home_start_submit_short_drama',
+      ]);
 
       expect(tester.takeException(), isNull);
     },
+    timeout: const Timeout(Duration(minutes: 1)),
   );
 
   testWidgets(
@@ -455,10 +478,16 @@ void main() {
       final recent = [
         _work(id: 'n1', title: 'Mobile Novel', kind: contentKindNovel),
       ];
+      final outbox = _HomeClickOutbox();
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            anonymousReportingConsentProvider.overrideWith(
+              _EnabledReportingConsent.new,
+            ),
+            deviceIdServiceProvider.overrideWith((_) => _TestDeviceIdService()),
+            anonymousOutboxServiceProvider.overrideWithValue(outbox),
             appDatabaseProvider.overrideWithValue(db),
             availableAiModelsProvider.overrideWithValue([
               _modelOption(AiModelKind.chat),
@@ -493,6 +522,7 @@ void main() {
       // 切到图像模式：聊天与图像模型都已配，不提示缺视频模型。
       await tester.tap(find.byKey(const ValueKey('home_mode_image')));
       await tester.pumpAndSettle();
+      expect(outbox.eventTypes, isEmpty);
       expect(find.byKey(const ValueKey('home_go_model_config')), findsNothing);
       expect(find.text('Wuxia character'), findsOneWidget);
 
@@ -517,6 +547,7 @@ void main() {
       expect(find.text('Neon rain chase'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
+    timeout: const Timeout(Duration(minutes: 1)),
   );
 }
 
@@ -551,11 +582,7 @@ Widget _wrap(Widget child) {
   );
 }
 
-Novel _work({
-  required String id,
-  required String title,
-  required String kind,
-}) {
+Novel _work({required String id, required String title, required String kind}) {
   final now = DateTime(2026, 12, 16, 12);
   return Novel(
     id: id,
@@ -573,6 +600,28 @@ Novel _work({
     updatedAt: now,
     deletedAt: notDeletedSentinel,
   );
+}
+
+class _EnabledReportingConsent extends AnonymousReportingConsent {
+  @override
+  Future<bool> build() async => true;
+}
+
+class _HomeClickOutbox extends Fake implements AnonymousOutboxService {
+  final eventTypes = <String>[];
+
+  @override
+  bool get canEnqueue => true;
+
+  @override
+  Future<void> enqueue(AnonymousOutboxEventInput input) async {
+    eventTypes.add(input.payload['event_type'] as String);
+  }
+}
+
+class _TestDeviceIdService extends DeviceIdService {
+  @override
+  Future<String> getOrCreate() async => 'anonymous-test-device';
 }
 
 final class _FakeNovelCommands implements NovelCommands {

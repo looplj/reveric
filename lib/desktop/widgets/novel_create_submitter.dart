@@ -5,6 +5,7 @@
 //   lib/desktop/pages/workspace_editor_page.dart
 //   lib/desktop/widgets/workspace/novel_overview.dart
 //   lib/shared/services/novel_write.dart
+//   lib/shared/widgets/home/home_activity.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -24,6 +25,7 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/novel_write.dart'
     show NovelTitleConflictException;
+import '../../shared/widgets/home/home_activity.dart';
 import '../pages/workspace_editor_page.dart';
 import 'novel_form_dialog.dart';
 
@@ -52,6 +54,7 @@ NovelFormSubmitter createWorkSubmitter(
     final actions = ref.read(novelCommandsProvider(localSource));
     final messenger = ScaffoldMessenger.of(feedbackContext);
     final navigator = Navigator.of(context);
+    queueWorkCreate(context, contentKind);
 
     try {
       final novelId = await actions.createNovel(

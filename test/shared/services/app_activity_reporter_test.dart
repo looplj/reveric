@@ -1,4 +1,4 @@
-// 职责: 验证应用启动和供应商链接点击的匿名活动载荷。
+// 职责: 验证应用启动、供应商链接点击、首页开始创作和作品库新建的匿名活动载荷。
 // 关联文件:
 //   lib/shared/services/app_activity_reporter.dart
 //   lib/shared/services/anonymous_outbox_service.dart
@@ -119,6 +119,76 @@ void main() {
       }
     },
   );
+
+  test('home start submit queues activity events without idea text', () async {
+    SharedPreferences.setMockInitialValues({});
+    final database = AppDatabase.forTest(NativeDatabase.memory());
+    final outbox = AnonymousOutboxService(
+      database: database,
+      httpClient: _UnusedClient(),
+      getBaseUrl: () => 'https://anonymous.example',
+      getEnabled: () => true,
+      autoFlush: false,
+    );
+    addTearDown(() async {
+      outbox.dispose();
+      await database.close();
+    });
+
+    final occurredAt = DateTime.utc(2026, 12, 20, 9);
+    await reportActivityEvent(
+      deviceIdService: _TestDeviceIdService(),
+      outbox: outbox,
+      eventType: homeStartSubmitEventType('novel'),
+      occurredAt: occurredAt,
+    );
+
+    final row = await database
+        .select(database.anonymousOutboxEvents)
+        .getSingle();
+    expect(row.channel, 'activity');
+    expect(row.endpoint, 'activity');
+    final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+    expect(payload['event_type'], 'home_start_submit_novel');
+    expect(payload, isNot(contains('provider_type')));
+    expect(payload, isNot(contains('idea')));
+    expect(payload['device_id'], _TestDeviceIdService.id);
+    expect(payload['occurred_at'], occurredAt.toIso8601String());
+  });
+
+  test('work create queues activity events without work metadata', () async {
+    SharedPreferences.setMockInitialValues({});
+    final database = AppDatabase.forTest(NativeDatabase.memory());
+    final outbox = AnonymousOutboxService(
+      database: database,
+      httpClient: _UnusedClient(),
+      getBaseUrl: () => 'https://anonymous.example',
+      getEnabled: () => true,
+      autoFlush: false,
+    );
+    addTearDown(() async {
+      outbox.dispose();
+      await database.close();
+    });
+
+    final occurredAt = DateTime.utc(2026, 12, 20, 10);
+    await reportActivityEvent(
+      deviceIdService: _TestDeviceIdService(),
+      outbox: outbox,
+      eventType: workCreateEventType('screenplay'),
+      occurredAt: occurredAt,
+    );
+
+    final row = await database
+        .select(database.anonymousOutboxEvents)
+        .getSingle();
+    final payload = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+    expect(payload['event_type'], 'work_create_screenplay');
+    expect(payload, isNot(contains('provider_type')));
+    expect(payload, isNot(contains('title')));
+    expect(payload, isNot(contains('content_kind')));
+    expect(payload['device_id'], _TestDeviceIdService.id);
+  });
 }
 
 class _TestDeviceIdService extends DeviceIdService {

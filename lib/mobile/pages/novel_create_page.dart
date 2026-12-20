@@ -1,6 +1,7 @@
 // 职责: 移动端新建/编辑作品页 — 新建时可切换小说/剧本且不改变布局，标题/作者名/简介/类型/分类/标签/封面表单，提交后进入新作品编辑器或返回。
 // 关联文件:
 //   lib/shared/services/novel_write.dart
+//   lib/shared/widgets/home/home_activity.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/models/content_kind.dart
 //   lib/shared/models/novel_form_fields.dart
@@ -47,6 +48,7 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/services/novel_write.dart'
     show NovelTitleConflictException;
+import '../../shared/widgets/home/home_activity.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/novel/category_field.dart';
 import '../../shared/utils/storage_paths.dart';
@@ -303,6 +305,10 @@ class MobileNovelCreatePage extends HookConsumerWidget {
           );
           Navigator.of(context).pop();
         } else {
+          if (!context.mounted) {
+            return;
+          }
+          queueWorkCreate(context, contentKind);
           final id = await novelCommands.createNovel(
             title: title,
             authorName: authorName,

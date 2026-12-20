@@ -9,6 +9,7 @@
 //   lib/shared/providers/novel_agent_skill_providers.dart
 //   lib/shared/database/app_database.dart
 //   lib/shared/services/novel_import.dart
+//   lib/shared/widgets/home/home_activity.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
@@ -73,6 +74,7 @@ import '../../shared/widgets/guide/tour.dart';
 import '../../shared/widgets/guide/trigger.dart';
 import '../../shared/widgets/settings/leave_guard.dart';
 import '../../shared/widgets/unsaved_changes_dialog.dart';
+import '../../shared/widgets/home/home_activity.dart';
 import '../../shared/services/demo_novel.dart';
 import '../widgets/agent_management/plugins_page.dart';
 import '../widgets/agent_management/ai_assistant_page.dart';
@@ -502,6 +504,7 @@ class NovelHomePage extends HookConsumerWidget {
     }
 
     Future<void> createCanvas() async {
+      queueWorkCreate(context, contentKindCanvas);
       try {
         final id = await ref
             .read(novelCommandsProvider(localSource))

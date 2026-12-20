@@ -4,6 +4,7 @@
 //   lib/shared/services/home_quick_create.dart
 //   lib/shared/services/home_attachment_picker.dart
 //   lib/shared/services/novel_import.dart
+//   lib/shared/widgets/home/home_activity.dart
 //   lib/shared/components/reveric_button.dart
 //   lib/shared/components/reveric_send_button.dart
 //   lib/shared/components/reveric_surfaces.dart
@@ -42,6 +43,7 @@ import '../../services/home_quick_create.dart';
 import '../../services/novel_import.dart' show novelDistillationKickoffPrompt;
 import '../../theme/theme.dart';
 import '../../utils/text_input_composing.dart';
+import 'home_activity.dart';
 
 typedef HomeStartSubmitCallback =
     Future<bool> Function(
@@ -144,8 +146,9 @@ class HomeStartComposer extends HookConsumerWidget {
       HomeCreationMode.video => context.t(LocaleKeys.homeUploadMedia),
     };
     final uploadTooltip = switch (mode) {
-      HomeCreationMode.novel || HomeCreationMode.short_drama =>
-        context.t(LocaleKeys.homeUploadTooltipText),
+      HomeCreationMode.novel || HomeCreationMode.short_drama => context.t(
+        LocaleKeys.homeUploadTooltipText,
+      ),
       HomeCreationMode.image => context.t(LocaleKeys.homeUploadTooltipImage),
       HomeCreationMode.video => context.t(LocaleKeys.homeUploadTooltipVideo),
     };
@@ -172,7 +175,9 @@ class HomeStartComposer extends HookConsumerWidget {
         }
         final warningKey = result.warningMessageKey;
         if (warningKey != null) {
-          messenger?.showSnackBar(SnackBar(content: Text(context.t(warningKey))));
+          messenger?.showSnackBar(
+            SnackBar(content: Text(context.t(warningKey))),
+          );
         }
       } finally {
         if (context.mounted) {
@@ -198,6 +203,7 @@ class HomeStartComposer extends HookConsumerWidget {
       if ((idea.isEmpty && pendingFiles.isEmpty) || isSubmitting.value) {
         return;
       }
+      queueHomeStartSubmit(context, mode);
       isSubmitting.value = true;
       try {
         final selectedModel = models.runnable();
@@ -790,10 +796,7 @@ class _MobileComposerButton extends StatelessWidget {
                 ? SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: fg,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: fg),
                   )
                 : RevericIcon(icon, size: 20, color: fg),
           ),

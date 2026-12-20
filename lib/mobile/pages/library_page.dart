@@ -7,6 +7,7 @@
 //   lib/mobile/features/screenplay/library_meta.dart
 //   lib/mobile/widgets/novel_cover.dart
 //   lib/mobile/pages/novel_create_page.dart
+//   lib/shared/widgets/home/home_activity.dart
 //   lib/mobile/pages/library_drafts_page.dart
 //   lib/mobile/pages/novel_import_page.dart
 //   lib/mobile/features/reading/reading_page.dart
@@ -40,6 +41,7 @@ import '../../shared/services/screenplay_import.dart';
 import '../../shared/widgets/screenplay/import_dialog.dart';
 import '../../shared/models/content_status.dart';
 import '../../shared/models/content_kind.dart';
+import '../../shared/widgets/home/home_activity.dart';
 import '../features/library/filters.dart';
 import '../features/library/resume.dart';
 import '../features/library/shelf_options_sheet.dart';
@@ -149,6 +151,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       final actions = ref.read(novelCommandsProvider(localSource));
       final queries = ref.read(novelQueriesProvider(localSource));
       isCreatingCanvas.value = true;
+      queueWorkCreate(context, contentKindCanvas);
       try {
         final id = await actions.createCanvas(
           defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
