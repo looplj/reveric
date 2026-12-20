@@ -415,7 +415,8 @@ class UpdateAvailableCard extends HookWidget {
       );
     }
 
-    if (downloadState.state == UpdateDownloadState.applying) {
+    final verifying = downloadState.state == UpdateDownloadState.verifying;
+    if (verifying || downloadState.state == UpdateDownloadState.applying) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -429,7 +430,11 @@ class UpdateAvailableCard extends HookWidget {
           ),
           const SizedBox(width: RevericSpacing.sm),
           Text(
-            context.t(LocaleKeys.settingsAboutApplyingUpdate),
+            context.t(
+              verifying
+                  ? LocaleKeys.settingsAboutVerifyingUpdate
+                  : LocaleKeys.settingsAboutApplyingUpdate,
+            ),
             style: typo.uiSmall.copyWith(color: colors.textMuted),
           ),
         ],

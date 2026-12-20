@@ -166,7 +166,7 @@ final class LatestReleaseProvider
   LatestRelease create() => LatestRelease();
 }
 
-String _$latestReleaseHash() => r'a96cc2d5c22d4dd7ae71bc372456473df78bec2c';
+String _$latestReleaseHash() => r'0cb119ad13ab568408ce9d2da9481db2da000d82';
 
 /// 跨页面保留一份轻量检查结果，供关于页、更新入口与提醒共同消费。
 
@@ -242,7 +242,7 @@ final updateReminderPreviewProvider = UpdateReminderPreviewProvider._();
 
 /// 调试页向全局轻提示发送验证请求，不修改真实版本或提醒历史。
 final class UpdateReminderPreviewProvider
-    extends $NotifierProvider<UpdateReminderPreview, int> {
+    extends $NotifierProvider<UpdateReminderPreview, ({int id, bool ready})> {
   /// 调试页向全局轻提示发送验证请求，不修改真实版本或提醒历史。
   UpdateReminderPreviewProvider._()
     : super(
@@ -263,30 +263,32 @@ final class UpdateReminderPreviewProvider
   UpdateReminderPreview create() => UpdateReminderPreview();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(int value) {
+  Override overrideWithValue(({int id, bool ready}) value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<int>(value),
+      providerOverride: $SyncValueProvider<({int id, bool ready})>(value),
     );
   }
 }
 
 String _$updateReminderPreviewHash() =>
-    r'3f4f5445266bc28caad33dbeb5e9ceda718566d5';
+    r'0443aa6701aba5a92bb798505348860237e9cc25';
 
 /// 调试页向全局轻提示发送验证请求，不修改真实版本或提醒历史。
 
-abstract class _$UpdateReminderPreview extends $Notifier<int> {
-  int build();
+abstract class _$UpdateReminderPreview
+    extends $Notifier<({int id, bool ready})> {
+  ({int id, bool ready}) build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<int, int>;
+    final ref =
+        this.ref as $Ref<({int id, bool ready}), ({int id, bool ready})>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<int, int>,
-              int,
+              AnyNotifier<({int id, bool ready}), ({int id, bool ready})>,
+              ({int id, bool ready}),
               Object?,
               Object?
             >;

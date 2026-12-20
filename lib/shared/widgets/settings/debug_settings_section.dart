@@ -165,12 +165,26 @@ class DebugSettingsSection extends HookConsumerWidget {
             description: context.t(
               LocaleKeys.settingsDebugTriggerUpdateReminderDescription,
             ),
-            action: _DebugActionButton(
-              label: context.t(LocaleKeys.settingsDebugTriggerUpdateReminder),
-              onPressed: () =>
-                  ref.read(updateReminderPreviewProvider.notifier).show(),
-              colors: colors,
-              typo: typo,
+            action: Flexible(
+              child: Wrap(
+                spacing: RevericSpacing.sm,
+                runSpacing: RevericSpacing.sm,
+                children: [
+                  RevericButton.secondary(
+                    size: RevericButtonSize.compact,
+                    label: context.t(LocaleKeys.settingsDebugPreviewReleased),
+                    onPressed: () =>
+                        ref.read(updateReminderPreviewProvider.notifier).show(),
+                  ),
+                  RevericButton.secondary(
+                    size: RevericButtonSize.compact,
+                    label: context.t(LocaleKeys.settingsDebugPreviewReady),
+                    onPressed: () => ref
+                        .read(updateReminderPreviewProvider.notifier)
+                        .show(ready: true),
+                  ),
+                ],
+              ),
             ),
             colors: colors,
             typo: typo,

@@ -73,7 +73,7 @@ class UpdateInfo {
 }
 
 /// 更新状态
-enum UpdateDownloadState { idle, downloading, downloaded, applying }
+enum UpdateDownloadState { idle, downloading, downloaded, applying, verifying }
 
 /// 下载进度
 class UpdateProgress {
@@ -84,6 +84,8 @@ class UpdateProgress {
   const UpdateProgress({required this.state, this.progress, this.error});
 
   const UpdateProgress.idle() : this(state: UpdateDownloadState.idle);
+
+  const UpdateProgress.verifying() : this(state: UpdateDownloadState.verifying);
 
   const UpdateProgress.downloading(double progress)
     : this(state: UpdateDownloadState.downloading, progress: progress);

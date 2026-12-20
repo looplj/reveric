@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -37,6 +38,13 @@ class _Source implements UpdateSource {
   }
 }
 
+class _CheckService extends UpdateService {
+  _CheckService({required super.source});
+
+  @override
+  Future<bool> downloadUpdate(UpdateInfo info) async => false;
+}
+
 class _Settings extends AppSettingsNotifier {
   @override
   Future<AppSettings> build() async => AppSettings(
@@ -57,7 +65,9 @@ void main() {
   ProviderContainer create(_Source source, {AppDatabase? database}) =>
       ProviderContainer.test(
         overrides: [
-          updateSourceProvider.overrideWithValue(source),
+          updateServiceProvider.overrideWithValue(
+            _CheckService(source: source),
+          ),
           if (database != null) appDatabaseProvider.overrideWithValue(database),
         ],
       );
@@ -125,7 +135,7 @@ void main() {
         final extension = Platform.isAndroid ? 'apk' : 'zip';
         expect(
           await File(
-            '${directory.path}/reveric_update_9.0.$index.$extension',
+            '${directory.path}/reveric_update.$extension',
           ).readAsString(),
           'package $index',
         );
@@ -161,6 +171,78 @@ void main() {
     expect(container.read(latestReleaseProvider).value, isA<UpdateUpToDate>());
   });
 
+  test('hourly polling retries failures and stops on disposal', () {
+    fakeAsync((time) {
+      final source = _Source()..response = () async => const UpdateUpToDate();
+      final container = ProviderContainer(
+        overrides: [
+          updateServiceProvider.overrideWithValue(
+            _CheckService(source: source),
+          ),
+        ],
+      );
+      container.read(latestReleaseProvider);
+      time.flushMicrotasks();
+      expect(source.calls, 1);
+      source.response = () async => const UpdateCheckFailed('offline');
+      time.elapse(const Duration(minutes: 59, seconds: 59));
+      expect(source.calls, 1);
+      time.elapse(const Duration(seconds: 1));
+      expect(source.calls, 2);
+      expect(
+        container.read(latestReleaseProvider).value,
+        isA<UpdateUpToDate>(),
+      );
+
+      source.response = () async => const UpdateAvailable(
+        UpdateInfo(
+          version: '9.1.0',
+          downloadUrl: 'https://example.com/app.zip',
+        ),
+      );
+      time.elapse(const Duration(hours: 1));
+      expect(source.calls, 3);
+      expect(container.read(availableUpdateProvider)?.version, '9.1.0');
+      container.dispose();
+      time.elapse(const Duration(hours: 2));
+      expect(source.calls, 3);
+    });
+  });
+
+  test('manual and foreground checks share a poll and reset the timer', () {
+    fakeAsync((time) {
+      final source = _Source();
+      final container = ProviderContainer(
+        overrides: [
+          updateServiceProvider.overrideWithValue(
+            _CheckService(source: source),
+          ),
+        ],
+      );
+      final notifier = container.read(latestReleaseProvider.notifier);
+      time.elapse(const Duration(minutes: 30));
+      unawaited(notifier.refresh(force: true));
+      time.elapse(const Duration(minutes: 30));
+      expect(source.calls, 2);
+
+      final pending = Completer<UpdateCheckResult>();
+      source.response = () => pending.future;
+      time.elapse(const Duration(minutes: 30));
+      expect(source.calls, 3);
+      unawaited(notifier.refresh());
+      unawaited(notifier.refresh(force: true));
+      time.elapse(const Duration(hours: 1));
+      expect(source.calls, 3);
+      pending.complete(const UpdateUpToDate());
+      time.flushMicrotasks();
+      expect(
+        container.read(latestReleaseProvider).value,
+        isA<UpdateUpToDate>(),
+      );
+      container.dispose();
+    });
+  });
+
   test(
     'foreground checks are throttled, manual checks bypass interval',
     () async {
@@ -170,7 +252,7 @@ void main() {
       final notifier = container.read(latestReleaseProvider.notifier);
       await notifier.refresh();
       expect(source.calls, 1);
-      await notifier.refresh(now: DateTime.now().add(const Duration(hours: 7)));
+      await notifier.refresh(now: DateTime.now().add(const Duration(hours: 1)));
       expect(source.calls, 2);
       await notifier.refresh(force: true);
       expect(source.calls, 3);
@@ -187,7 +269,7 @@ void main() {
       source.response = () => pending.future;
       final notifier = container.read(latestReleaseProvider.notifier);
       final refresh = notifier.refresh(
-        now: DateTime.now().add(const Duration(hours: 7)),
+        now: DateTime.now().add(const Duration(hours: 1)),
       );
       expect(container.read(latestReleaseProvider).value, same(initial));
       expect(container.read(latestReleaseProvider).isLoading, false);
@@ -251,7 +333,7 @@ void main() {
       source.response = () => pending.future;
       final notifier = container.read(latestReleaseProvider.notifier);
       final background = notifier.refresh(
-        now: DateTime.now().add(const Duration(hours: 7)),
+        now: DateTime.now().add(const Duration(hours: 1)),
       );
       final manual = notifier.refresh(force: true);
       pending.complete(const UpdateCheckFailed('offline'));

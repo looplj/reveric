@@ -5432,8 +5432,11 @@ abstract final class LocaleKeys {
       'settings.debug_trigger_update_reminder';
   static const settingsDebugTriggerUpdateReminderDescription =
       'settings.debug_trigger_update_reminder_description';
+  static const settingsDebugPreviewReleased = 'settings.debug_preview_released';
+  static const settingsDebugPreviewReady = 'settings.debug_preview_ready';
   static const settingsUpdateReleased = 'settings.update_released';
   static const settingsUpdateView = 'settings.update_view';
+  static const settingsUpdateRestartNow = 'settings.update_restart_now';
   static const settingsUpdateEntry = 'settings.update_entry';
   static const settingsAboutUpdateAvailable = 'settings.about_update_available';
   static const settingsAboutUpdateNewBadge = 'settings.about_update_new_badge';
@@ -5455,6 +5458,7 @@ abstract final class LocaleKeys {
   static const settingsAboutDownloadUpdate = 'settings.about_download_update';
   static const settingsAboutDownloadingProgress =
       'settings.about_downloading_progress';
+  static const settingsAboutVerifyingUpdate = 'settings.about_verifying_update';
   static const settingsAboutApplyingUpdate = 'settings.about_applying_update';
   static const settingsAboutInstallUpdate = 'settings.about_install_update';
   static const settingsAboutRestartToUpdate =

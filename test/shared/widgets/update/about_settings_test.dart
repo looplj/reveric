@@ -54,6 +54,10 @@ class _PendingUpdateService extends UpdateService {
   }
 
   @override
+  Future<bool> downloadUpdate(UpdateInfo info) async =>
+      _progress.state == UpdateDownloadState.downloaded;
+
+  @override
   Future<bool> applyUpdate() async {
     events.add('applying');
     _progress = const UpdateProgress.applying();
@@ -81,8 +85,11 @@ Widget _wrap(
   Widget? child,
 }) => ProviderScope(
   overrides: [
-    updateSourceProvider.overrideWithValue(source),
-    if (service != null) updateServiceProvider.overrideWithValue(service),
+    updateServiceProvider.overrideWithValue(
+      service ??
+          (_PendingUpdateService(source: source)
+            .._progress = const UpdateProgress.idle()),
+    ),
   ],
   child: EasyLocalization(
     supportedLocales: const [Locale('en'), Locale('zh', 'CN')],
@@ -350,6 +357,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Feature visible while downloading'), findsOneWidget);
 
+    service.callback!(const UpdateProgress.verifying());
+    await tester.pump();
+    expect(find.text('Verifying update...'), findsOneWidget);
+    expect(find.text('Downloading...'), findsNothing);
+    expect(find.text('Restart to Update'), findsNothing);
+    service.callback!(const UpdateProgress.downloaded());
+    await tester.pumpAndSettle();
+    expect(find.text('Restart to Update'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

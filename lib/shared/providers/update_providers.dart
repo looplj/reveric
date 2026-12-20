@@ -11,6 +11,7 @@
 //   .agents/rules/state-management.md
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:http/io_client.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -71,21 +72,45 @@ Future<void> updateServiceInit(Ref ref) async {
 /// 跨页面保留一份轻量检查结果，供关于页、更新入口与提醒共同消费。
 @Riverpod(keepAlive: true)
 class LatestRelease extends _$LatestRelease {
-  static const checkInterval = Duration(hours: 6);
+  static const checkInterval = Duration(hours: 1);
   static const notifiedVersionPrefix = 'update.notified_version.';
-  DateTime? _lastCheckedAt;
+  Timer? _pollTimer;
+  DateTime? _nextCheckAt;
   Future<UpdateCheckResult>? _request;
   final _notifiedThisSession = <String>{};
 
   @override
-  Future<UpdateCheckResult?> build() => _check();
+  Future<UpdateCheckResult?> build() {
+    ref.onDispose(() => _pollTimer?.cancel());
+    return _check();
+  }
 
   Future<UpdateCheckResult> _check() {
-    return _request ??= _fetch().whenComplete(() => _request = null);
+    return _request ??= _fetch().whenComplete(() {
+      _request = null;
+      if (ref.mounted) {
+        _scheduleNextCheck();
+      }
+    });
+  }
+
+  // 每次检查结束后重新计时，手动检查也会推迟下一轮自动检查。
+  void _scheduleNextCheck() {
+    _nextCheckAt = DateTime.now().add(checkInterval);
+    _pollTimer = Timer(checkInterval, () {
+      _nextCheckAt = null;
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      // 隐藏或暂停期间到期，交给回到前台时的 refresh 补查。
+      if (lifecycle == AppLifecycleState.hidden ||
+          lifecycle == AppLifecycleState.paused) {
+        return;
+      }
+      unawaited(refresh());
+    });
   }
 
   Future<UpdateCheckResult> _fetch() async {
-    _lastCheckedAt = DateTime.now();
+    _pollTimer?.cancel();
     try {
       await ref.read(updateServiceInitProvider.future);
       return await ref.read(updateServiceProvider).checkForUpdate();
@@ -101,10 +126,10 @@ class LatestRelease extends _$LatestRelease {
       await _request;
       return;
     }
-    final checkedAt = _lastCheckedAt;
+    final nextCheckAt = _nextCheckAt;
     if (!force &&
-        checkedAt != null &&
-        (now ?? DateTime.now()).difference(checkedAt) < checkInterval) {
+        nextCheckAt != null &&
+        (now ?? DateTime.now()).isBefore(nextCheckAt)) {
       return;
     }
     final previous = state.value;
@@ -167,9 +192,11 @@ UpdateInfo? availableUpdate(Ref ref) {
 @riverpod
 class UpdateReminderPreview extends _$UpdateReminderPreview {
   @override
-  int build() => 0;
+  ({int id, bool ready}) build() => (id: 0, ready: false);
 
-  void show() => state++;
+  void show({bool ready = false}) {
+    state = (id: state.id + 1, ready: ready);
+  }
 }
 
 /// 更新下载状态

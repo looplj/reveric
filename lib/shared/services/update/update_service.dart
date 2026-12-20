@@ -1,4 +1,4 @@
-// 职责: 自动升级核心服务 — 下载、应用更新、重启
+// 职责: 自动升级核心服务 — 下载与复用安装包、应用更新、重启
 // 关联文件:
 //   lib/shared/services/update/models.dart
 //   lib/shared/services/update/update_source.dart
@@ -10,13 +10,17 @@
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../logger/app_logger.dart';
 import '../../logger/startup_failure_reporter.dart';
@@ -97,14 +101,28 @@ class UpdateService {
     }
   }
 
-  /// 检查更新
+  /// 检查结果立即返回，首次发现新版本时在后台准备安装包。
   Future<UpdateCheckResult> checkForUpdate() async {
     if (_currentVersion == null) {
       return const UpdateCheckFailed(LocaleKeys.settingsAboutCheckFailed);
     }
     final result = await source.checkForUpdate(_currentVersion!);
+    if (_progress.state == UpdateDownloadState.applying) {
+      return UpdateAvailable(_pendingUpdate!);
+    }
+    if (result is UpdateUpToDate && _pendingUpdate != null) {
+      await cleanup();
+    }
     if (result is UpdateAvailable) {
-      _pendingUpdate = result.info;
+      final previous = _pendingUpdate;
+      final info = result.info;
+      _pendingUpdate = info;
+      // 同一安装包只自动尝试一次，刷新不打断下载，也尊重用户取消。
+      if (previous?.version != info.version ||
+          previous?.downloadUrl != info.downloadUrl ||
+          previous?.fileSize != info.fileSize) {
+        unawaited(downloadUpdate(info));
+      }
       _log.info(
         'checkForUpdate: update available version=${result.info.version} url=${result.info.downloadUrl}',
       );
@@ -114,6 +132,16 @@ class UpdateService {
 
   /// 下载更新。主地址下载失败时，使用同一文件的备用地址再试一次。
   Future<bool> downloadUpdate(UpdateInfo info) async {
+    if (_progress.state == UpdateDownloadState.applying) {
+      return false;
+    }
+    _cancelToken?.cancel();
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
+    _pendingUpdate = info;
+    _downloadedPath = null;
+    _setProgress(const UpdateProgress.verifying());
+
     final urls = <String>[info.downloadUrl];
     final fallback = info.fallbackDownloadUrl;
     if (fallback != null &&
@@ -125,8 +153,12 @@ class UpdateService {
       final outcome = await _downloadOnce(
         info,
         urls[index],
+        cancelToken,
         reportFailure: index == urls.length - 1,
       );
+      if (cancelToken.isCancelled) {
+        return false;
+      }
       if (outcome != _DownloadOutcome.failed) {
         return outcome == _DownloadOutcome.downloaded;
       }
@@ -141,62 +173,80 @@ class UpdateService {
 
   Future<_DownloadOutcome> _downloadOnce(
     UpdateInfo info,
-    String url, {
+    String url,
+    CancelToken cancelToken, {
     required bool reportFailure,
   }) async {
     Dio? client;
+    File? partial;
     try {
-      _cancelToken?.cancel();
-      final cancelToken = CancelToken();
-      _cancelToken = cancelToken;
-
-      _setProgress(const UpdateProgress.downloading(0));
-      _pendingUpdate = info;
-
-      final tempDir = await getTemporaryDirectory();
-      var ext = p.extension(Uri.parse(url).path);
-      if (Platform.isAndroid) {
-        ext = '.apk';
+      final cache = await getApplicationCacheDirectory();
+      final ext = Platform.isAndroid
+          ? '.apk'
+          : p.extension(Uri.parse(info.downloadUrl).path);
+      // 每个平台只保留一份已完成的安装包，镜像与主地址共用同一份缓存。
+      final package = File(p.join(cache.path, 'reveric_update$ext'));
+      if (url == info.downloadUrl && await _matchesPackage(package, info)) {
+        if (cancelToken.isCancelled) {
+          return _DownloadOutcome.cancelled;
+        }
+        _downloadedPath = package.path;
+        _setProgress(const UpdateProgress.downloaded());
+        _log.info('Reused cached update version=${info.version}');
+        return _DownloadOutcome.downloaded;
       }
-      final destPath = p.join(
-        tempDir.path,
-        'reveric_update_${info.version}$ext',
-      );
-      await _deletePartialDownload(destPath);
-
-      _log.info(
-        'downloadUpdate start url=$url destPath=$destPath version=${info.version}',
-      );
+      if (cancelToken.isCancelled) {
+        return _DownloadOutcome.cancelled;
+      }
+      _setProgress(const UpdateProgress.downloading(0));
+      partial = File('${package.path}.${const Uuid().v4()}.part');
+      _log.info('Downloading update version=${info.version}');
 
       // 每次下载独占客户端，读取最新代理配置并在结束时释放连接。
       client = await createClient();
       await client.download(
         url,
-        destPath,
+        partial.path,
         options: Options(
           responseType: ResponseType.stream,
           receiveTimeout: const Duration(seconds: 60),
         ),
         onReceiveProgress: (received, total) {
-          if (total > 0) {
+          if (!cancelToken.isCancelled && total > 0) {
             _setProgress(UpdateProgress.downloading(received / total));
           }
         },
         cancelToken: cancelToken,
       );
 
-      _log.info(
-        'downloadUpdate success destPath=$destPath exists=${File(destPath).existsSync()}',
-      );
+      final length = await partial.length();
+      if (cancelToken.isCancelled) {
+        return _DownloadOutcome.cancelled;
+      }
+      if (length == 0 || (info.fileSize != null && length != info.fileSize)) {
+        throw FormatException(
+          'Unexpected package size: expected=${info.fileSize} received=$length',
+        );
+      }
 
-      _downloadedPath = destPath;
+      _setProgress(const UpdateProgress.verifying());
+      final stamp = await _packageStamp(partial.path, info);
+      if (cancelToken.isCancelled) {
+        return _DownloadOutcome.cancelled;
+      }
+      await partial.rename(package.path);
+      partial = null;
+      await File('${package.path}.sha256').writeAsBytes(stamp, flush: true);
+      if (cancelToken.isCancelled) {
+        return _DownloadOutcome.cancelled;
+      }
+      _downloadedPath = package.path;
       _setProgress(const UpdateProgress.downloaded());
-      _log.info('Update downloaded path=$destPath version=${info.version}');
+      _log.info('Update downloaded version=${info.version}');
       return _DownloadOutcome.downloaded;
     } on DioException catch (e) {
-      if (e.type == DioExceptionType.cancel) {
+      if (cancelToken.isCancelled || e.type == DioExceptionType.cancel) {
         _log.info('Download cancelled');
-        _cleanupDownload();
         return _DownloadOutcome.cancelled;
       }
       _log.warning(
@@ -210,8 +260,11 @@ class UpdateService {
         );
       }
       return _DownloadOutcome.failed;
-    } catch (e) {
-      _log.warning('Download failed (generic) error=$e url=$url');
+    } catch (e, stack) {
+      if (cancelToken.isCancelled) {
+        return _DownloadOutcome.cancelled;
+      }
+      _log.error('Download failed url=$url', error: e, stackTrace: stack);
       if (reportFailure) {
         _setProgress(
           const UpdateProgress.error(
@@ -222,18 +275,55 @@ class UpdateService {
       return _DownloadOutcome.failed;
     } finally {
       client?.close(force: true);
+      if (partial != null) {
+        await _removePackage(partial.path);
+      }
     }
   }
 
-  Future<void> _deletePartialDownload(String path) async {
-    final file = File(path);
-    if (!file.existsSync()) {
-      return;
+  // 大文件在独立 isolate 内流式计算摘要。完成标记绑定清单与文件内容，
+  // 不将可能含授权参数的下载地址明文写入缓存。
+  static Future<List<int>> _packageStamp(String path, UpdateInfo info) {
+    final identity = jsonEncode([
+      info.version,
+      info.downloadUrl,
+      info.fileSize,
+    ]);
+    return Isolate.run(() async {
+      final digest = await sha256.bind(File(path).openRead()).first;
+      return sha256.convert([...utf8.encode(identity), ...digest.bytes]).bytes;
+    });
+  }
+
+  static Future<bool> _matchesPackage(File package, UpdateInfo info) async {
+    final marker = File('${package.path}.sha256');
+    if (!await package.exists() || !await marker.exists()) {
+      return false;
     }
+    final length = await package.length();
+    if (length == 0 ||
+        (info.fileSize != null && length != info.fileSize) ||
+        await marker.length() != 32) {
+      return false;
+    }
+    return listEquals(
+      await marker.readAsBytes(),
+      await _packageStamp(package.path, info),
+    );
+  }
+
+  Future<void> _removePackage(String path) async {
+    final file = File(path);
     try {
-      await file.delete();
-    } catch (e) {
-      _log.warning('Failed to remove partial update error=$e path=$path');
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (error, stack) {
+      _log.error(
+        'Failed to remove update package',
+        error: error,
+        stackTrace: stack,
+      );
     }
   }
 
@@ -241,23 +331,14 @@ class UpdateService {
   void cancelDownload() {
     _cancelToken?.cancel();
     _cancelToken = null;
-    _cleanupDownload();
-  }
-
-  void _cleanupDownload() {
-    if (_downloadedPath != null) {
-      try {
-        File(_downloadedPath!).delete();
-      } catch (_) {}
-      _downloadedPath = null;
-    }
-    _pendingUpdate = null;
     _setProgress(const UpdateProgress.idle());
   }
 
   /// 应用更新
   Future<bool> applyUpdate() async {
-    if (_pendingUpdate == null || _downloadedPath == null) {
+    if (_progress.state != UpdateDownloadState.downloaded ||
+        _pendingUpdate == null ||
+        _downloadedPath == null) {
       return false;
     }
 
@@ -265,7 +346,8 @@ class UpdateService {
 
     try {
       final file = File(_downloadedPath!);
-      if (!await file.exists()) {
+      if (!await _matchesPackage(file, _pendingUpdate!)) {
+        _log.warning('Update package missing or changed before installation');
         _setProgress(
           const UpdateProgress.error(
             LocaleKeys.settingsAboutUpdateDownloadedFileMissing,
@@ -722,6 +804,13 @@ exec "\$executable"
   Future<void> cleanup() async {
     _cancelToken?.cancel();
     _cancelToken = null;
-    _cleanupDownload();
+    final path = _downloadedPath;
+    _downloadedPath = null;
+    _pendingUpdate = null;
+    _setProgress(const UpdateProgress.idle());
+    if (path != null) {
+      await _removePackage(path);
+      await _removePackage('$path.sha256');
+    }
   }
 }

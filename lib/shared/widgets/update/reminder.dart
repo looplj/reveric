@@ -17,9 +17,11 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../app_config.dart' show appVersion;
+import '../../components/reveric_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/update_providers.dart';
+import '../../services/update.dart';
 import '../../theme/theme.dart';
 
 class UpdateReminder extends HookConsumerWidget {
@@ -35,10 +37,17 @@ class UpdateReminder extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final info = ref.watch(availableUpdateProvider);
+    final download = ref.watch(updateDownloadProvider.select((p) => p.state));
+    // 每个版本只提醒一次，下载期间不提前消耗提醒机会。
+    final busy =
+        download == UpdateDownloadState.verifying ||
+        download == UpdateDownloadState.downloading ||
+        download == UpdateDownloadState.applying;
     final previewRequest = ref.watch(updateReminderPreviewProvider);
     final handledPreview = useRef(previewRequest);
     final lifecycle = useAppLifecycleState();
     final visibleVersion = useState<String?>(null);
+    final previewReady = useRef<bool?>(null);
     final foreground =
         lifecycle == null || lifecycle == AppLifecycleState.resumed;
 
@@ -59,7 +68,7 @@ class UpdateReminder extends HookConsumerWidget {
         final preview = previewRequest != handledPreview.value;
         handledPreview.value = previewRequest;
         final version = info?.version ?? (preview ? appVersion : null);
-        if (!foreground || version == null) {
+        if (!foreground || version == null || (busy && !preview)) {
           return;
         }
         final notifier = ref.read(latestReleaseProvider.notifier);
@@ -67,6 +76,7 @@ class UpdateReminder extends HookConsumerWidget {
         if (!active || !context.mounted || !notify) {
           return;
         }
+        previewReady.value = preview ? previewRequest.ready : null;
         visibleVersion.value = version;
         if (!preview) {
           unawaited(notifier.markNotified(version));
@@ -88,12 +98,34 @@ class UpdateReminder extends HookConsumerWidget {
         active = false;
         timer?.cancel();
       };
-    }, [info?.version, foreground, previewRequest]);
+    }, [info?.version, foreground, previewRequest, busy]);
 
     final version = visibleVersion.value;
     if (version == null || !foreground) {
       return const SizedBox.shrink();
     }
+    final ready =
+        previewReady.value ??
+        (info?.version == version &&
+            download == UpdateDownloadState.downloaded);
+    Future<void> install() async {
+      if (visibleVersion.value != version) {
+        return;
+      }
+      visibleVersion.value = null;
+      if (previewReady.value != null) {
+        return;
+      }
+      final service = ref.read(updateServiceProvider);
+      if (service.pendingUpdate?.version != version) {
+        return;
+      }
+      await ref.read(updateDownloadProvider.notifier).applyUpdateAndRestart();
+      if (context.mounted && service.progress.error != null) {
+        onViewUpdate();
+      }
+    }
+
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final locale = Localizations.localeOf(context);
@@ -105,6 +137,36 @@ class UpdateReminder extends HookConsumerWidget {
     final closeSize = mobile
         ? RevericSizes.buttonHeight
         : RevericSizes.iconButtonSize;
+    final narrow =
+        MediaQuery.sizeOf(context).width <
+        RevericSizes.toastMaxWidth + 2 * RevericSpacing.x2l;
+    final stackActions = ready && (mobile || narrow);
+    final actions = Wrap(
+      spacing: RevericSpacing.xxs,
+      runSpacing: RevericSpacing.xxs,
+      children: [
+        RevericButton.text(
+          size: RevericButtonSize.compact,
+          label: context.t(LocaleKeys.settingsUpdateView),
+          onPressed: () {
+            visibleVersion.value = null;
+            if (previewReady.value == null) {
+              onViewUpdate();
+            }
+          },
+        ),
+        if (ready)
+          RevericButton.primary(
+            size: RevericButtonSize.compact,
+            label: context.t(
+              mobile
+                  ? LocaleKeys.settingsAboutInstallUpdate
+                  : LocaleKeys.settingsUpdateRestartNow,
+            ),
+            onPressed: install,
+          ),
+      ],
+    );
     return Positioned.fill(
       child: SafeArea(
         child: Padding(
@@ -139,18 +201,8 @@ class UpdateReminder extends HookConsumerWidget {
                   decoration: BoxDecoration(
                     color: colors.surface,
                     borderRadius: BorderRadius.circular(RevericRadius.card),
-                    border: Border.all(
-                      color: colors.isDark
-                          ? colors.border
-                          : colors.borderSubtle,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.textPrimary.withValues(alpha: 0.14),
-                        blurRadius: 32,
-                        offset: const Offset(0, 10),
-                      ),
-                    ],
+                    border: Border.all(color: revericCardBorder(colors)),
+                    boxShadow: revericCardShadows(colors),
                   ),
                   child: Material(
                     color: Colors.transparent,
@@ -165,7 +217,7 @@ class UpdateReminder extends HookConsumerWidget {
                         liveRegion: true,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: hasHighlight
+                          crossAxisAlignment: stackActions
                               ? CrossAxisAlignment.start
                               : CrossAxisAlignment.center,
                           children: [
@@ -198,10 +250,12 @@ class UpdateReminder extends HookConsumerWidget {
                                 children: [
                                   Text(
                                     context.t(
-                                      LocaleKeys.settingsUpdateReleased,
+                                      ready
+                                          ? LocaleKeys.settingsAboutUpdateReady
+                                          : LocaleKeys.settingsUpdateReleased,
                                       namedArgs: {'version': version},
                                     ),
-                                    maxLines: hasHighlight ? 1 : 2,
+                                    maxLines: hasHighlight && !ready ? 1 : 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: typo.uiSemibold.copyWith(
                                       color: colors.textPrimary,
@@ -218,28 +272,17 @@ class UpdateReminder extends HookConsumerWidget {
                                       ),
                                     ),
                                   ],
+                                  if (stackActions) ...[
+                                    const SizedBox(height: RevericSpacing.sm),
+                                    actions,
+                                  ],
                                 ],
                               ),
                             ),
-                            const SizedBox(width: RevericSpacing.sm),
-                            TextButton(
-                              onPressed: () {
-                                visibleVersion.value = null;
-                                onViewUpdate();
-                              },
-                              style: TextButton.styleFrom(
-                                foregroundColor: colors.accentAmber,
-                                textStyle: typo.uiSmallSemibold,
-                                minimumSize: Size(0, closeSize),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: RevericSizes.buttonPaddingHSm,
-                                ),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              child: Text(
-                                context.t(LocaleKeys.settingsUpdateView),
-                              ),
-                            ),
+                            if (!stackActions) ...[
+                              const SizedBox(width: RevericSpacing.sm),
+                              actions,
+                            ],
                             // 提示位于 Navigator 外层，不依赖路由的 Tooltip Overlay。
                             Semantics(
                               label: context.t(LocaleKeys.commonClose),
