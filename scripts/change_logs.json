@@ -1,4 +1,80 @@
 {
+  "0.14.0": {
+    "summary": {
+      "zh": "桌面端宽屏剪辑台换用三栏布局，应用会在后台检查并下载更新，导演台可添加临时角色",
+      "en": "A three-pane wide-screen desktop editor, background update downloads, and temporary actors in 3D Director"
+    },
+    "added": [
+      {
+        "zh": "在「3D 导演台」的「角色」面板点「＋」可直接添加临时角色，设置名称并选择「男性角色」或「女性角色」；临时角色仅随当前布景保存，添加后可在「对象」中管理。",
+        "en": "In 3D Director, click + in the Actors panel to add a temporary actor, enter a name, and choose Male actor or Female actor. Temporary actors are saved only with the current scene and can be managed in Objects."
+      },
+      {
+        "zh": "AI 和桌面端本地 MCP 服务可通过「图片」「音频」「视频」命令检查素材或文件，支持分析视频画面变化、生成自适应概览、连续查看帧和提取指定时间点画面，也可检查音频电平、查看波形或试听原声；查看画面和试听需要模型支持相应输入。",
+        "en": "AI and the desktop local MCP server can inspect assets or files with the Images, Audio, and Videos commands, including video change analysis, adaptive overviews, consecutive frame viewing, frame extraction at exact timestamps, audio level checks, waveforms, and audio listening; viewing and listening require a model that supports those inputs."
+      },
+      {
+        "zh": "千问 Token Plan 新增 Wan 3.0 和 HappyWan 视频模型。",
+        "en": "Qwen Token Plan adds Wan 3.0 and HappyWan video models."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "桌面端宽屏剪辑台改为可收起的「素材」、预览和「属性」三栏布局，素材栏按「视频」「图片」「音频」分页，时间线新增跟随播放头的浮动时间码，并用不同颜色区分轨道类型。",
+        "en": "On wide desktop screens, Editing now uses a collapsible three-pane layout with Media, preview, and Properties. The media bin has Video, Images, and Audio tabs, and the timeline adds a floating playhead timecode with color-coded track roles."
+      },
+      {
+        "zh": "应用每小时检查一次更新，发现新版本后会在后台下载并校验安装包，重启后也会复用已下载的安装包。安装包就绪时，提醒中可直接「立刻重启」或「安装更新」。",
+        "en": "The app checks for updates hourly, downloads and verifies new packages in the background, and reuses a downloaded package after restarting. When a package is ready, the reminder offers Restart now or Install Update."
+      },
+      {
+        "zh": "在支持通用接口的供应商上，可选用未内置的视频、音频和转写模型；OpenRouter 拉取的音视频模型不再被目录过滤，New API 视频、插件和工作流仍需匹配已知模型映射。自定义视频模型可将「生成音频」设为「默认」「音频已开启」或「音频已关闭」，切换模型时会保留该选择。",
+        "en": "Providers with compatible APIs can use video, audio, and transcription models that aren't built in, and OpenRouter audio and video models are no longer filtered out; New API video, plugin, and workflow models still need a known mapping. Custom video models can set Generate audio to Default, Audio on, or Audio off, and the choice is kept when switching models."
+      },
+      {
+        "zh": "AI 可将本地图片、视频或音频经读取授权加入画布；采用素材失败时会区分素材不存在、属于其他作品、类型不符或文件缺失并给出处理提示。生成结果不明时会先说明原任务状态，避免重复提交造成重复计费。",
+        "en": "AI can add local images, videos, or audio to the canvas after requesting read access. When adopting media fails, it now identifies whether the asset is missing, belongs to another work, has the wrong type, or its file is missing, and explains how to recover. When a generation result is uncertain, it explains the task status first to avoid duplicate submissions and charges."
+      },
+      {
+        "zh": "Run 和本地 MCP 的媒体检查已统一为「图片」「音频」「视频」命令，原先分散在素材、文件和媒体处理中的音视频检查操作已合并；角色、物品和地图命令改用复数名称。",
+        "en": "Media inspection in Run and the local MCP server is now unified under the Images, Audio, and Videos commands, replacing media actions previously spread across Assets, Files, and Media processing; the Characters, Items, and Maps commands now use plural names."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 Windows 上导出封面、地图、素材、技能包、导演台或制片成片时，保存对话框可能无法确认保存的问题。",
+        "en": "Fixed an issue on Windows where save dialogs could fail to confirm exports for covers, maps, assets, skill packages, or director and production outputs."
+      },
+      {
+        "zh": "修复打开、关闭或切换视频预览时可能卡住或失败的问题。",
+        "en": "Fixed video previews sometimes stalling or failing when opening, closing, or switching."
+      },
+      {
+        "zh": "修复 Windows 上视频播放可能加载外部 FFmpeg 或因安装路径含非 ASCII 字符而失败的问题；播放崩溃诊断会记录播放阶段，并在导出或上传诊断时正确收集崩溃转储。",
+        "en": "Fixed Windows playback sometimes using an external FFmpeg or failing under non-ASCII install paths. Playback crash diagnostics now record the playback phase and collect crash dumps correctly when exporting or uploading diagnostics."
+      },
+      {
+        "zh": "修复制片提示词包含 emoji 或生僻字时，插入素材标签、移动光标或输入法组字可能出现异常的问题。",
+        "en": "Fixed production prompts with emoji or rare characters breaking inline reference insertion, cursor movement, or IME composition."
+      },
+      {
+        "zh": "修复多个作品共用内容库时，变更审阅、提交历史和回滚可能混入或影响其他作品的改动；回滚对话现在只影响当前会话的改动。",
+        "en": "Fixed change review, commit history, and rollback mixing in or affecting changes from other works when they share a content library, and conversation rollback now only affects the current session's changes."
+      },
+      {
+        "zh": "修复不同作品中 ID 或名称相同的画布可能互相影响编辑、导出和 AI 活动提示的问题。",
+        "en": "Fixed canvases with the same ID or name in different works affecting each other's edits, exports, and AI activity indicators."
+      },
+      {
+        "zh": "修复在画布列表中重命名画布时修改的说明未保存的问题。",
+        "en": "Fixed canvas description edits not being saved when renaming a canvas from the canvas list."
+      },
+      {
+        "zh": "修复不在内置目录中的自定义音频模型无法生成或保存结果，以及空音色设置未回退到协议默认值的问题。",
+        "en": "Fixed custom audio models not in the built-in catalog failing to generate or save results, and blank voice settings not falling back to the protocol default."
+      }
+    ]
+  },
   "0.13.0": {
     "summary": {
       "zh": "3D 导演台可以套用场景模板、布置道具，并预演走位和运镜",
