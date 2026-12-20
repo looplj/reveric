@@ -21,7 +21,7 @@ import 'package:reveric/desktop/features/asset/asset_library_view.dart';
 import 'package:reveric/shared/components/reveric_filter_chip.dart';
 import 'package:reveric/shared/components/reveric_search_field.dart';
 import 'package:reveric/shared/database/app_database.dart'
-    show AppDatabase, AssetRow, AssetsCompanion;
+    show AppDatabase, AssetsCompanion;
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
@@ -317,7 +317,7 @@ void main() {
           AssetLibraryView(
             fixedNovelId: 'canvas_1',
             compact: true,
-            onAddToCanvas: (AssetRow asset) async {
+            onAddToCanvas: (asset) async {
               placed.add(asset.id);
             },
           ),

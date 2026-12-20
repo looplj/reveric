@@ -30,6 +30,8 @@ import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/video/request.dart' show VideoInputRole;
+import '../../models/optional.dart';
+import '../../models/work_ref.dart';
 import '../../providers/production_media.dart';
 import '../../providers/video_tasks.dart';
 import '../../services/production/canvas_service.dart';
@@ -292,12 +294,13 @@ class ProductionNodeBar extends HookConsumerWidget {
         if (libraryAsset != null && !libraryAsset.isProtectedBuiltin)
           assetLibraryMenuItem(
             context,
-            asset: libraryAsset,
+            inLibrary: libraryAsset.inLibrary,
             onToggle: () => productionRun(
               context,
-              () => service.library.database.assetDao.setInLibrary(
-                libraryAsset.id,
-                !libraryAsset.inLibrary,
+              () => service.assetCommands.update(
+                localAssetRef(libraryAsset.id),
+                ownerId: libraryAsset.novelId,
+                inLibrary: Optional.present(!libraryAsset.inLibrary),
               ),
             ),
           ),

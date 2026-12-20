@@ -21,7 +21,6 @@ import '../../components/reveric_button.dart';
 import 'panel.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_placeholder.dart';
-import '../../database/app_database.dart' show AssetRow;
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../services/production/canvas_service.dart';
@@ -76,10 +75,10 @@ class ProductionVoicesDialog extends HookWidget {
       }
     }
 
-    Future<void> add(Future<AssetRow?> Function() pick) => run(() async {
-      final asset = await pick();
-      if (asset != null) {
-        await service.addCharacterVoice(characterId, asset.id);
+    Future<void> add(Future<String?> Function() pick) => run(() async {
+      final id = await pick();
+      if (id != null) {
+        await service.addCharacterVoice(characterId, id);
       }
     });
 
@@ -183,7 +182,10 @@ class ProductionVoicesDialog extends HookWidget {
           icon: RevericIcons.music_notes,
           onPressed: busy.value || !character.hasData
               ? null
-              : () => add(() => pickProductionBuiltinVoice(context, service)),
+              : () => add(
+                  () async =>
+                      (await pickProductionBuiltinVoice(context, service))?.id,
+                ),
         ),
         RevericButton.secondary(
           label: context.t(LocaleKeys.commonImport),
@@ -191,11 +193,11 @@ class ProductionVoicesDialog extends HookWidget {
           onPressed: !character.hasData
               ? null
               : () => add(
-                  () => pickProductionAsset(
+                  () async => (await pickProductionAsset(
                     context,
                     service,
                     types: const {'audio'},
-                  ),
+                  ))?.id,
                 ),
         ),
         RevericButton.text(

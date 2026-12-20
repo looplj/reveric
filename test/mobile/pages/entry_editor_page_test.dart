@@ -138,8 +138,8 @@ void main() {
                   ),
                 ),
                 mediaAssetFileProvider(
-                  'photo',
-                ).overrideWith((ref) => Stream.value(null)),
+                  localAssetRef('photo'),
+                ).overrideWithValue(null),
               ],
             ),
           );

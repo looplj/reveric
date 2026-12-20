@@ -15,6 +15,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/file-access.md
 import '../../models/work_ref.dart';
+import '../../models/production/library_asset.dart';
 import '../../models/provider_model.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
@@ -33,6 +34,7 @@ import '../../logger/app_logger.dart';
 import '../../models/novel_workspace.dart';
 import '../../models/screenplay.dart';
 import '../../providers/maps_providers.dart';
+import '../../providers/production_media.dart';
 import '../../providers/production_images.dart';
 import '../../providers/production_audio.dart';
 import '../../providers/production_chat.dart';
@@ -103,7 +105,7 @@ typedef ProductionAssetDrawerBuilder =
     Widget Function(
       String novelId, {
       required VoidCallback onClose,
-      required Future<void> Function(AssetRow asset) onAddToCanvas,
+      required Future<void> Function(LibraryAsset asset) onAddToCanvas,
     });
 
 class ProductionCanvasRegion extends StatelessWidget {
@@ -538,21 +540,15 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     final openingResults =
         selected.value != null &&
         resultsRequest.value?.nodeId == selected.value!.id;
-    final selectedAsset = useStream(
-      useMemoized(
-        () => service.library.database.assetDao
-            .watchAssets(novelId: novel.id)
-            .map(
-              (rows) => rows
-                  .where((a) => a.id == selected.value?.mediaAssetId)
-                  .firstOrNull,
-            ),
-        [service, selected.value?.mediaAssetId],
-      ),
-    ).data;
+    final selectedAssetId = selected.value?.mediaAssetId;
+    final selectedAsset = selectedAssetId == null
+        ? null
+        : ref.watch(libraryAssetProvider(localAssetRef(selectedAssetId))).value;
     final previewTarget = selected.value?.isGenerationNode == true
         ? selectedClip?.adoptedAssetId
-        : selectedAsset?.id;
+        : selectedAsset?.visibleIn(localWorkRef(novel.id)) == true
+        ? selectedAsset?.id
+        : null;
 
     Future<void> source(String sceneId) async {
       if (sceneActions.openSource case final open?) {
@@ -618,7 +614,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     }
 
     // 从侧抽屉资产库直接把选中的媒体放到画布。
-    Future<void> addAssetToCanvas(AssetRow asset) async {
+    Future<void> addAssetToCanvas(LibraryAsset asset) async {
       if (!await session.close() || !context.mounted) {
         return;
       }

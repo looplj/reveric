@@ -64,6 +64,24 @@ void main() {
     expect(second.path, first.path);
   });
 
+  test(
+    'a new asset version invalidates a thumbnail at the same file stat',
+    () async {
+      const path = 'file_workspaces/work/videos/versioned.mp4';
+      final video = await writeVideo(path);
+      Future<File> thumbnail(String version) => cache.getOrCreate(
+        relativePath: path,
+        resolvedPath: video.path,
+        version: version,
+      );
+
+      final first = await thumbnail('original');
+      expect((await thumbnail('original')).path, first.path);
+      expect((await thumbnail('replaced')).path, isNot(first.path));
+      expect(media.calls, 2);
+    },
+  );
+
   test('MediaLibraryService.videoThumbnail resolves relative paths cleanly', () async {
     final db = AppDatabase.forTest(NativeDatabase.memory());
     try {

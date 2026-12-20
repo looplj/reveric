@@ -25,6 +25,7 @@ class ShareAssetOrchestrator {
     required MediaLibraryService library,
     required String assetId,
     required String sourceNovelId,
+    bool addToLibrary = false,
   }) async {
     final database = library.database;
     final dao = database.assetDao;
@@ -33,7 +34,7 @@ class ShareAssetOrchestrator {
       return await database.transaction(() async {
         final asset = await dao.getAsset(assetId);
         if (asset == null ||
-            !asset.inLibrary ||
+            (!asset.inLibrary && !addToLibrary) ||
             !{'image', 'video', 'audio'}.contains(asset.type) ||
             (asset.novelId != null && asset.novelId != sourceNovelId) ||
             asset.path == null) {
@@ -46,8 +47,11 @@ class ShareAssetOrchestrator {
         if (stat.type != FileSystemEntityType.file || stat.size == 0) {
           throw const MediaException(MediaFailure.invalid_media);
         }
+        if (!asset.inLibrary) {
+          await dao.setInLibrary(asset.id, true);
+        }
         if (asset.novelId == null) {
-          return asset;
+          return asset.inLibrary ? asset : (await dao.getAsset(assetId))!;
         }
         final relative = library.relativePath(sourcePath);
         final inSharedDirectory = p.posix.isWithin(

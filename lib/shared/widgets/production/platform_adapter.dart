@@ -15,6 +15,7 @@ import '../../components/reveric_context_menu.dart';
 import '../../components/reveric_dialog.dart';
 import '../../database/app_database.dart' show AssetRow;
 import '../../hooks/use_ai_mode_model_selection.dart';
+import '../../models/work_ref.dart';
 import '../../services/production/library_service.dart';
 import '../../services/production/canvas_service.dart';
 import '../../../third/flow/vyuh_node_flow.dart' as flow;
@@ -75,6 +76,14 @@ abstract class ProductionPlatformAdapter {
 
   Widget modelSelector(AiModeModelSelection models);
 
+  Future<void> previewAsset(
+    BuildContext context, {
+    required AssetRef asset,
+    required WorkRef work,
+    AddVideoFrameToChat? onAddFrameToChat,
+  });
+
+  /// 仅用于尚未登记为资产的媒体（例如剪辑渲染的临时文件）。
   Future<void> previewMedia(
     BuildContext context, {
     required String path,

@@ -1,6 +1,6 @@
 // 职责: 预览单个媒体资产，支持复制图片和当前视频帧，并管理播放生命周期。
 // 关联文件:
-//   lib/desktop/features/asset/media_region.dart
+//   lib/shared/providers/asset_resources.dart
 //   lib/shared/widgets/production/playback_controls.dart
 //   lib/shared/providers/production_media.dart
 //   lib/shared/utils/image_clipboard.dart
@@ -36,15 +36,17 @@ import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_placeholder.dart';
-import '../../../shared/database/app_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
+import '../../../shared/models/work_ref.dart';
+import '../../../shared/providers/asset_resources.dart';
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/services/ai/chat_attachments.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/image_clipboard.dart';
+import '../../../shared/widgets/production/asset_thumbnail.dart';
 import '../../../shared/widgets/production/playback_controls.dart';
 
 export '../../../shared/widgets/production/platform_adapter.dart'
@@ -55,29 +57,71 @@ const _seekStep = Duration(seconds: 5);
 
 enum _PreviewAction { copyImage, copyFrame, attachFrame }
 
-class MediaPreviewDialog extends HookConsumerWidget {
-  MediaPreviewDialog({
+class AssetPreviewDialog extends ConsumerWidget {
+  const AssetPreviewDialog({
     super.key,
-    required AssetRow asset,
-    required this.pathResolver,
+    required this.asset,
+    this.work,
+    this.autoplayVideo = false,
+    this.onAddFrameToChat,
+  });
+
+  final AssetRef asset;
+  final WorkRef? work;
+  final bool autoplayVideo;
+  final AddVideoFrameToChat? onAddFrameToChat;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preview = ref.watch(assetPreviewProvider((asset: asset, work: work)));
+    return preview.when(
+      data: (value) => MediaPreviewDialog.asset(
+        key: ObjectKey(value.media.handle),
+        preview: value,
+        autoplay: autoplayVideo && value.asset.type == 'video',
+        onAddFrameToChat: onAddFrameToChat,
+      ),
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (_, _) => Dialog(
+        child: RevericPlaceholder.error(
+          title: context.t(LocaleKeys.mediaPreviewFailed),
+          action: RevericButton.secondary(
+            label: context.t(LocaleKeys.commonClose),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class MediaPreviewDialog extends HookConsumerWidget {
+  MediaPreviewDialog.asset({
+    super.key,
+    required AssetPreview preview,
+    required this.autoplay,
     this.clipboard,
     this.onAddFrameToChat,
-  }) : path = asset.path!,
-       type = asset.type,
-       name = asset.name,
-       autoplay = false,
+  }) : media = preview.media,
+       path = preview.media.file.path,
+       type = preview.asset.type,
+       name = preview.asset.name,
+       _pathResolver = null,
        temporary = false;
+
   const MediaPreviewDialog.file({
     super.key,
     required this.path,
     required this.type,
     required this.name,
-    required this.pathResolver,
+    required MediaPathResolver this._pathResolver,
     this.autoplay = false,
     this.temporary = false,
     this.clipboard,
     this.onAddFrameToChat,
-  });
+  }) : media = null;
+
+  final AssetFile? media;
   final String path;
   final String type;
   final String name;
@@ -91,38 +135,43 @@ class MediaPreviewDialog extends HookConsumerWidget {
   final bool temporary;
 
   /// 必选路径解析器，避免隐式耦合全局素材库，便于画廊沙箱与测试隔离。
-  final MediaPathResolver pathResolver;
+  final MediaPathResolver? _pathResolver;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playback = ref.watch(playbackServiceProvider);
-    final owner = useMemoized(() => Object().hashCode.toString(), const []);
+    final owner = useMemoized(() => UniqueKey().toString(), [
+      playback,
+      path,
+      media?.handle,
+    ]);
     final ready = useState(false);
     final failed = useState(false);
     final frameAction = useState<_PreviewAction?>(null);
     final activeOwner = useValueListenable(playback.active);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    String resolveFilePath() =>
-        temporary ? path : pathResolver.resolvePath(path);
+    final file = useMemoized(
+      () =>
+          media?.file ??
+          File(temporary ? path : _pathResolver!.resolvePath(path)),
+      [media, path, temporary, _pathResolver],
+    );
     useEffect(() {
       var active = true;
+      final releaseFile = media?.handle.retain();
       if (type != 'image') {
         Future<void>(() async {
           if (!active) {
             return;
           }
           try {
-            await playback.open(
-              owner: owner,
-              path: resolveFilePath(),
-              play: autoplay,
-            );
+            await playback.open(owner: owner, path: file.path, play: autoplay);
             if (active) {
               ready.value = true;
             }
           } catch (error, stack) {
             _log.error(
-              'open failed path=$path',
+              'preview open failed type=$type',
               error: error,
               stackTrace: stack,
             );
@@ -134,9 +183,11 @@ class MediaPreviewDialog extends HookConsumerWidget {
       }
       return () {
         active = false;
-        unawaited(playback.release(owner));
+        unawaited(
+          playback.release(owner).whenComplete(() => releaseFile?.call()),
+        );
       };
-    }, [path, playback, pathResolver, owner, autoplay, temporary]);
+    }, [type, file, media, playback, owner, autoplay]);
     final player = ready.value && activeOwner == owner ? playback.player : null;
     useOnAppLifecycleStateChange((previous, current) {
       if (current != AppLifecycleState.resumed && player != null) {
@@ -146,8 +197,12 @@ class MediaPreviewDialog extends HookConsumerWidget {
     final isImage = type == 'image';
     const double? storedAspect = null;
     final imageFile = useMemoized(
-      () => isImage ? FileImage(File(resolveFilePath())) : null,
-      [path, pathResolver, temporary],
+      () => !isImage
+          ? null
+          : media == null
+          ? FileImage(file)
+          : AssetFileImage(file, media!.resource),
+      [file, media, isImage],
     );
     // Older images may lack stored dimensions; read the decoded size so the
     // stage still matches the picture instead of falling back to 16:9.
@@ -199,7 +254,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
       mediaHeight = maxWidth / aspect;
     }
     final stageWidth = math.max(mediaWidth, RevericSizes.dialogWidth);
-    final Widget media = isImage
+    final Widget stage = isImage
         ? Image(
             image: imageFile!,
             fit: BoxFit.contain,
@@ -285,11 +340,16 @@ class MediaPreviewDialog extends HookConsumerWidget {
                     capture.image.dispose();
                   }
                 } else {
-                  await copyImageToClipboard(
-                    File(resolveFilePath()),
-                    name: name,
-                    clipboard: clipboard,
-                  );
+                  final releaseFile = media?.handle.retain();
+                  try {
+                    await copyImageToClipboard(
+                      file,
+                      name: name,
+                      clipboard: clipboard,
+                    );
+                  } finally {
+                    await releaseFile?.call();
+                  }
                 }
                 if (!context.mounted) {
                   return;
@@ -470,7 +530,7 @@ class MediaPreviewDialog extends HookConsumerWidget {
                             child: SizedBox(
                               width: mediaWidth,
                               height: mediaHeight,
-                              child: media,
+                              child: stage,
                             ),
                           ),
                         ),

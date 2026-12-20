@@ -33,7 +33,9 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/builtin_voices.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/production_media.dart';
+import 'package:reveric/shared/services/production/asset_queries.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/settings_navigation.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
@@ -298,6 +300,9 @@ void main() {
             }
             final previewApp = ProviderScope(
               overrides: [
+                assetQueriesProvider(
+                  localSource,
+                ).overrideWithValue(LocalAssetQueries(assets)),
                 appBackgroundActiveProvider.overrideWithValue(false),
                 aiSettingsProvider.overrideWithValue(AiSettings.defaults()),
                 mediaLibraryServiceProvider.overrideWithValue(service.library),
@@ -381,8 +386,10 @@ void main() {
               expect(
                 tester
                     .widget<MediaPreviewDialog>(find.byType(MediaPreviewDialog))
-                    .path,
-                path,
+                    .media!
+                    .resource
+                    .asset,
+                (source: localSource, assetId: 'preview-asset'),
               );
               if (type == 'video') {
                 expect(playback.player.value.isPlaying, isTrue);

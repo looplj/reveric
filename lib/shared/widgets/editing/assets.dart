@@ -22,14 +22,15 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_more_menu_button.dart';
 import '../../models/work_ref.dart';
-import '../../database/app_database.dart' show AssetMediaSummary;
+import '../../models/optional.dart';
+import '../../models/production/library_asset.dart';
+import '../production/asset_thumbnail.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_media.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../providers/storyboard.dart';
 import '../../services/production/ffmpeg_runner.dart';
-import '../../services/production/media_file.dart';
 import '../../theme/theme.dart';
 import '../production/library_menu_item.dart';
 import 'controller.dart';
@@ -37,7 +38,6 @@ import 'host.dart';
 import '../../services/editing/service.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/screenplay.dart';
-import 'inspector.dart';
 import 'support.dart';
 
 class EditingAssets extends HookConsumerWidget {
@@ -57,7 +57,8 @@ class EditingAssets extends HookConsumerWidget {
     final episodeId = host.episodeId;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final assets = ref.watch(mediaAssetsProvider).value ?? const [];
+    final assets =
+        ref.watch(mediaAssetsProvider(localWorkRef(novelId))).value ?? const [];
     final adoptedById = {for (final asset in assets) asset.id: asset};
     final shots = episodeId == null
         ? const <ProductionClipRow>[]
@@ -96,7 +97,6 @@ class EditingAssets extends HookConsumerWidget {
       }
       return null;
     }, [replaceFor]);
-    final library = controller.session.projects.library;
     final doc = controller.doc;
     final used = <String, int>{};
     for (final c in doc.clips) {
@@ -134,17 +134,20 @@ class EditingAssets extends HookConsumerWidget {
       final canReplace =
           replaceFor != null &&
           (media.type == 'video' || media.type == 'image');
-      final asset = adoptedById[media.assetId];
-      final libraryItem = asset == null || asset.isProtectedBuiltin
+      final asset = adoptedById[media.assetId]!;
+      final libraryItem = asset.isProtectedBuiltin
           ? null
           : assetLibraryMenuItem(
               context,
-              asset: asset,
+              inLibrary: asset.inLibrary,
               onToggle: () => act(
-                () => library.database.assetDao.setInLibrary(
-                  asset.id,
-                  !asset.inLibrary,
-                ),
+                () => ref
+                    .read(assetCommandsProvider(asset.ref.source))
+                    .update(
+                      asset.ref,
+                      ownerId: asset.novelId,
+                      inLibrary: Optional.present(!asset.inLibrary),
+                    ),
               ),
             );
       final primary = canReplace
@@ -166,7 +169,7 @@ class EditingAssets extends HookConsumerWidget {
         media: media,
         tile: tile,
         touch: touch,
-        thumbPath: library.resolvePath(media.path),
+        asset: asset,
         subtitle: [
           ?subtitle,
           if (count != null)
@@ -252,12 +255,8 @@ class EditingAssets extends HookConsumerWidget {
     };
     List<EditingMedia> of(String type) => [
       for (final a in assets)
-        if (a.path != null &&
-            a.inLibrary &&
-            (a.novelId == null || a.novelId == novelId) &&
-            !adoptedIds.contains(a.id) &&
-            productionMediaFormat(a.path!)?.$1 == type)
-          EditingMedia(assetId: a.id, path: a.path!, type: type, name: a.name),
+        if (a.inLibrary && !adoptedIds.contains(a.id) && a.type == type)
+          EditingMedia(assetId: a.id, type: type, name: a.name),
     ];
     final others = of('video');
     final replacing = replaceFor == null
@@ -332,7 +331,7 @@ class EditingAssets extends HookConsumerWidget {
                 if (canvasClips.hasError)
                   Text(context.t(LocaleKeys.commonLoadFailed)),
                 for (final s in segments)
-                  if (adoptedById[s.assetId]?.path == null)
+                  if (adoptedById[s.assetId] == null)
                     _PendingItem(
                       title: s.number == null
                           ? s.title
@@ -342,7 +341,6 @@ class EditingAssets extends HookConsumerWidget {
                     item(
                       EditingMedia(
                         assetId: s.assetId!,
-                        path: adoptedById[s.assetId]!.path!,
                         type: 'video',
                         name: s.title,
                         productionClipId: s.clipId,
@@ -423,7 +421,7 @@ class EditingAssets extends HookConsumerWidget {
 class _BinItem extends HookWidget {
   const _BinItem({
     required this.media,
-    required this.thumbPath,
+    required this.asset,
     this.subtitle = '',
     this.action,
     this.tile = false,
@@ -434,7 +432,7 @@ class _BinItem extends HookWidget {
   /// 网格格子：上方 16:9 缩略图、下方名称，操作浮在缩略图右上角。
   final bool tile;
   final bool touch;
-  final String? thumbPath;
+  final LibraryAsset asset;
   final String subtitle;
   final Widget? action;
   @override
@@ -457,10 +455,9 @@ class _BinItem extends HookWidget {
             child: LayoutBuilder(
               builder: (context, constraints) => Stack(
                 children: [
-                  EditingMediaThumb(
-                    path: thumbPath,
-                    type: m.type,
+                  SizedBox.fromSize(
                     size: constraints.biggest,
+                    child: AssetLibraryThumbnail(asset: asset),
                   ),
                   if (action != null)
                     Positioned(
@@ -510,10 +507,10 @@ class _BinItem extends HookWidget {
       ),
       child: Row(
         children: [
-          EditingMediaThumb(
-            path: thumbPath,
-            type: m.type,
-            size: const Size(48, 27),
+          SizedBox(
+            width: 48,
+            height: 27,
+            child: AssetLibraryThumbnail(asset: asset),
           ),
           const SizedBox(width: RevericSpacing.sm),
           Expanded(

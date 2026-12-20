@@ -16,7 +16,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../shared/models/work_ref.dart';
-import '../../../shared/database/app_database.dart' show AssetRow, Novel;
+import '../../../shared/database/app_database.dart' show Novel;
+import '../../../shared/models/production/library_asset.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/ai_provider.dart';
@@ -241,7 +242,7 @@ class ProductionCanvasRegion extends shared.ProductionCanvasRegion {
 Widget _assetDrawer(
   String novelId, {
   required VoidCallback onClose,
-  required Future<void> Function(AssetRow asset) onAddToCanvas,
+  required Future<void> Function(LibraryAsset asset) onAddToCanvas,
 }) => AssetLibraryView(
   fixedNovelId: novelId,
   compact: true,

@@ -93,6 +93,7 @@ class VideoThumbnailCache {
     required String relativePath,
     required String resolvedPath,
     MediaCancellation? cancellation,
+    String? version,
   }) async {
     if (cancellation?.cancelled == true) {
       throw const MediaException(MediaFailure.cancelled);
@@ -100,6 +101,7 @@ class VideoThumbnailCache {
     final cached = await _lookupCache(
       relativePath: relativePath,
       resolvedPath: resolvedPath,
+      version: version,
     );
     if (cached == null) {
       throw const MediaException(MediaFailure.invalid_media);
@@ -118,18 +120,21 @@ class VideoThumbnailCache {
     return _awaitJob(cached.key, job, cancellation);
   }
 
-  Future<({String key, Directory dir, File target, bool exists})?> _lookupCache({
+  Future<({String key, Directory dir, File target, bool exists})?>
+  _lookupCache({
     required String relativePath,
     required String resolvedPath,
+    String? version,
   }) async {
     final stat = await File(resolvedPath).stat();
     if (stat.type != FileSystemEntityType.file || stat.size == 0) {
       return null;
     }
+    final namespace = version == null ? 'v1' : 'v2\n$version';
     final key = sha256
         .convert(
           utf8.encode(
-            'v1\n$relativePath\n${stat.size}\n${stat.modified.microsecondsSinceEpoch}',
+            '$namespace\n$relativePath\n${stat.size}\n${stat.modified.microsecondsSinceEpoch}',
           ),
         )
         .toString();

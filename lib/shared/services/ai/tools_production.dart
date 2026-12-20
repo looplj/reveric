@@ -4,7 +4,7 @@
 //   lib/shared/services/ai/tools_production_schema.dart
 //   lib/shared/services/storyboard/service.dart
 //   lib/shared/services/production/canvas_service.dart
-//   lib/shared/services/production/share_asset_orchestrator.dart
+//   lib/shared/services/production/asset_commands.dart
 part of 'tools.dart';
 
 extension _ProductionStyleAccess on _AiToolManagerBase {
@@ -731,7 +731,7 @@ extension _AssetCommands on _AiToolManagerBase {
     }
     if (listWorkId != null &&
         listWorkId != host.canvas.novelId &&
-        await host.database.novelDao.get(listWorkId) == null) {
+        await host.workQueries.getWork(localWorkRef(listWorkId)) == null) {
       throw ToolOperationException(
         'not_found',
         'Work not found: $listWorkId.',
@@ -766,14 +766,12 @@ extension _AssetCommands on _AiToolManagerBase {
             )
           : host.separateAudioAsset(id, context, manager, callId);
     }
-    final assets = await host.database.assetDao
-        .watchAssets(
-          novelId: listWorkId ?? host.canvas.novelId,
-          type: options['type'] as String?,
-        )
+    final assets = await host
+        .workAssets(listWorkId ?? host.canvas.novelId)
+        .watchAll(type: options['type'] as String?)
         .first;
     final certifications = <String, List<Map<String, dynamic>>>{};
-    for (final row in await host.database.providerAssetDao.watchByAssets([
+    for (final row in await host.assetQueries.watchCertifications([
       for (final asset in assets) asset.id,
     ]).first) {
       (certifications[row.assetId] ??= []).add({
@@ -835,9 +833,8 @@ extension _AssetCommands on _AiToolManagerBase {
     String id, {
     String? kind,
   }) async {
-    final asset = await host.database.assetDao.getAsset(id);
-    if (asset == null ||
-        (asset.novelId != null && asset.novelId != host.canvas.novelId)) {
+    final asset = await host.workAssets(host.canvas.novelId).get(id);
+    if (asset == null) {
       throw const ToolOperationException(
         'not_found',
         'Asset not found in this work.',
@@ -887,7 +884,7 @@ extension _AssetCommands on _AiToolManagerBase {
     ProductionToolHost host,
     String id,
   ) async {
-    final asset = await host.database.assetDao.getAsset(id);
+    final asset = await host.assetQueries.getForSharing(localAssetRef(id));
     if (asset == null ||
         (operationHost?.externalAssetAccess == true &&
             asset.novelId != null &&
@@ -896,10 +893,9 @@ extension _AssetCommands on _AiToolManagerBase {
     }
     final canvas = host.canvas;
     try {
-      final shared = await ShareAssetOrchestrator().run(
-        library: canvas.library,
-        assetId: asset.id,
-        sourceNovelId: asset.novelId ?? canvas.novelId,
+      final shared = await host.assetCommands.shareForHost(
+        localAssetRef(asset.id),
+        owner: localWorkRef(asset.novelId ?? canvas.novelId),
       );
       return {
         'ok': true,

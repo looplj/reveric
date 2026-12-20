@@ -41,6 +41,9 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
 import '../../../shared/providers/canvas_gallery_providers.dart';
 import '../../../shared/providers/production_media.dart';
+import '../../../shared/providers/asset_resources.dart';
+import '../../../shared/models/work_ref.dart';
+import '../../../shared/services/production/asset_resources.dart';
 import '../../../shared/services/canvas_gallery/orchestrator.dart';
 import '../../../shared/services/canvas_gallery/service.dart';
 import '../../../shared/services/production/canvas_package.dart';
@@ -347,7 +350,18 @@ class _GalleryCanvasWorkspace extends HookConsumerWidget {
         ],
       ),
       body: opened?.canvas != null && opened?.canvasId != null
-          ? _ReadOnlyCanvasStage(preview: opened!)
+          ? ProviderScope(
+              key: ObjectKey(opened!.canvas),
+              overrides: [
+                assetQueriesProvider(
+                  localSource,
+                ).overrideWithValue(opened.canvas!.libraryQueries),
+                assetResourcesProvider(localSource).overrideWithValue(
+                  LocalAssetResources(opened.canvas!.library),
+                ),
+              ],
+              child: _ReadOnlyCanvasStage(preview: opened),
+            )
           : failure.value == null && cached.value != false
           ? const SizedBox.shrink()
           : _GalleryOpeningStage(

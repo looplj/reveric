@@ -13,8 +13,10 @@ import 'dart:io';
 import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/widgets.dart';
 
+import '../../services/production/asset_queries.dart';
+import '../../providers/production_media.dart';
 import '../../models/work_ref.dart';
-import '../../database/app_database.dart' show AppDatabase, AssetRow;
+import '../../database/app_database.dart' show AssetRow;
 import '../../database/novel_content_database.dart'
     show
         canvasKindProduction,
@@ -136,14 +138,14 @@ class WorkEditingHost extends EditingWorkspaceHost {
     required this.projects,
     required this.renderer,
     required this.sessions,
-    required this.appDb,
+    required this.sources,
     required this.screenplay,
   });
 
   @override
   final EditingPlatform platform;
   final EditingSessions sessions;
-  final AppDatabase appDb;
+  final LocalWorkAssets sources;
   final Future<ScreenplayQueries> screenplay;
 
   @override
@@ -182,7 +184,7 @@ class WorkEditingHost extends EditingWorkspaceHost {
   }
 
   @override
-  Stream<List<AssetRow>> watchSources() => appDb.assetDao.watchAssets();
+  Stream<List<AssetRow>> watchSources() => sources.watchAll();
 
   @override
   Stream<EditingSpec?> watchSpec() async* {
@@ -267,8 +269,7 @@ class GalleryEditingHost extends EditingWorkspaceHost {
   }
 
   @override
-  Stream<List<AssetRow>> watchSources() =>
-      canvas.library.database.assetDao.watchAssets();
+  Stream<List<AssetRow>> watchSources() => canvas.workAssets.watchAll();
 
   @override
   Stream<EditingSpec?> watchSpec() => canvas.shots.watchSettings().map(

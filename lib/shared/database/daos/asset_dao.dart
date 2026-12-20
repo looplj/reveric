@@ -4,78 +4,19 @@
 //   lib/shared/database/daos/image_asset_dao.dart
 //   lib/shared/services/ai/video/task_service.dart
 
-import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 
 import '../../logger/app_logger.dart';
 import '../../models/production/asset_content.dart';
 import '../../models/production/builtin_voices.dart';
+import '../../models/production/library_asset.dart' show AssetQueryFilter;
 import '../app_database.dart';
+
+export '../../models/production/library_asset.dart' show AssetQueryFilter;
 
 part 'asset_dao.drift.dart';
 
 final _log = AppLogger.forModule('AssetDao');
-
-/// 统一媒体资产查询条件，供全局与作品级资产库共享。
-class AssetQueryFilter {
-  const AssetQueryFilter({
-    this.novelId,
-    this.includeShared = false,
-    this.sharedOnly = false,
-    this.type,
-    this.inLibraryOnly = false,
-    this.favoriteOnly = false,
-    this.searchQuery = '',
-    this.searchMatchIds = const [],
-  });
-
-  /// 非空时限定该作品资产；与 [includeShared] 配合可同时含共享资产。
-  final String? novelId;
-
-  /// 当 [novelId] 非空时是否一并包含 `novelId == null` 的共享资产。
-  final bool includeShared;
-
-  /// 仅列出 `novelId == null` 的全局共享资产。
-  final bool sharedOnly;
-
-  /// `image` / `video` / `audio`，为空时不限类型。
-  final String? type;
-
-  final bool inLibraryOnly;
-  final bool favoriteOnly;
-  final String searchQuery;
-
-  /// 在界面上按译名匹配的资产 ID，仍需满足其他筛选条件。
-  final List<String> searchMatchIds;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is AssetQueryFilter &&
-          novelId == other.novelId &&
-          includeShared == other.includeShared &&
-          sharedOnly == other.sharedOnly &&
-          type == other.type &&
-          inLibraryOnly == other.inLibraryOnly &&
-          favoriteOnly == other.favoriteOnly &&
-          searchQuery == other.searchQuery &&
-          const ListEquality<String>().equals(
-            searchMatchIds,
-            other.searchMatchIds,
-          );
-
-  @override
-  int get hashCode => Object.hash(
-    novelId,
-    includeShared,
-    sharedOnly,
-    type,
-    inLibraryOnly,
-    favoriteOnly,
-    searchQuery,
-    Object.hashAll(searchMatchIds),
-  );
-}
 
 class _AssetSearchExpression extends Expression<bool> {
   const _AssetSearchExpression(

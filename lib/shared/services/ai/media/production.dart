@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'package:easy_localization/easy_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../models/content_kind.dart';
+import '../../../models/work_ref.dart';
 import '../../../models/video/task_result.dart';
 import '../assets/certification.dart';
 import '../video/draft.dart';
@@ -35,6 +36,9 @@ import '../../../database/app_database.dart' as app;
 import '../../../database/novel_content_database.dart';
 import '../../../models/tool_permission.dart';
 import '../../production/canvas_service.dart';
+import '../../production/asset_queries.dart';
+import '../../production/asset_commands.dart';
+import '../../novel_queries.dart';
 import '../../production/image_generate_orchestrator.dart';
 import '../../production/audio_generate_orchestrator.dart';
 import '../../production/generate_orchestrator.dart';
@@ -132,6 +136,12 @@ class ProductionToolHost {
   final PanoramaService panorama;
   app.AppDatabase get database => canvas.library.database;
 
+  NovelQueries get workQueries => LocalNovelQueries(database);
+  LocalAssetQueries get assetQueries => LocalAssetQueries(database);
+  LocalWorkAssets workAssets(String workId) =>
+      LocalWorkAssets(database, localWorkRef(workId));
+  LocalAssetCommands get assetCommands => LocalAssetCommands(canvas.library);
+
   Future<CanvasNode> nodeForClip(String id) async {
     final clip = await canvas.shots.getShot(id);
     if (clip == null) {
@@ -216,7 +226,7 @@ class ProductionToolHost {
         'The file contents do not match the media type.',
       );
     }
-    final owner = await database.assetDao.findByPath(file.path);
+    final owner = await assetQueries.findFileOwner(file.path);
     if (owner?.novelId != null && owner!.novelId != canvas.novelId) {
       throw const ToolPermissionException(
         'permission_denied',

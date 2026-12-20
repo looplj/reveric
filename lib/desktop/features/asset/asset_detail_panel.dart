@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/asset/asset_library_view.dart
 //   lib/desktop/features/asset/asset_library_card.dart
-//   lib/shared/services/production/library_service.dart
+//   lib/shared/widgets/production/asset_thumbnail.dart
 //   lib/shared/database/app_database.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/assets.json
@@ -20,12 +20,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../../shared/components/reveric_badge.dart';
 import '../../../shared/components/reveric_button.dart';
 import '../../../shared/components/reveric_icon_button.dart';
-import '../../../shared/database/app_database.dart';
+import '../../../shared/models/production/library_asset.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/production/asset_content.dart';
 import '../../../shared/models/production/builtin_voices.dart';
-import '../../../shared/services/production/library_service.dart';
+import '../../../shared/widgets/production/asset_thumbnail.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/app_background.dart';
 import 'asset_library_card.dart';
@@ -33,7 +33,6 @@ import 'asset_library_card.dart';
 class AssetDetailPanel extends ConsumerWidget {
   const AssetDetailPanel({
     super.key,
-    required this.library,
     required this.asset,
     required this.sourceLabel,
     required this.busy,
@@ -48,8 +47,7 @@ class AssetDetailPanel extends ConsumerWidget {
     this.onAddToCanvas,
   });
 
-  final MediaLibraryService library;
-  final AssetRow asset;
+  final LibraryAsset asset;
   final String sourceLabel;
   final bool busy;
   final VoidCallback onClose;
@@ -154,7 +152,6 @@ class AssetDetailPanel extends ConsumerWidget {
                             ColoredBox(
                               color: colors.surfaceDim,
                               child: AssetLibraryThumbnail(
-                                library: library,
                                 asset: asset,
                                 fit: BoxFit.contain,
                               ),

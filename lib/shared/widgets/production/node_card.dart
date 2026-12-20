@@ -36,8 +36,7 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import '../../models/director/document.dart';
-export '../../models/production/group_layout.dart'
-    show productionAspect;
+export '../../models/production/group_layout.dart' show productionAspect;
 import '../../models/storyboard/prompt.dart';
 import '../../providers/production_media.dart';
 import '../../services/director/file_output.dart';
@@ -190,21 +189,7 @@ class ProductionNodeCard extends HookWidget {
         [service, node.stagingId],
       ),
     ).data;
-    final media = useStream(
-      useMemoized(
-        () => node.mediaAssetId == null
-            ? const Stream<String?>.empty()
-            : service.library.database.assetDao
-                  .watchAssets(novelId: service.novelId)
-                  .map(
-                    (assets) => assets
-                        .where((a) => a.id == node.mediaAssetId)
-                        .firstOrNull
-                        ?.type,
-                  ),
-        [service, node.mediaAssetId],
-      ),
-    ).data;
+    final media = useProductionAsset(service, node.mediaAssetId)?.type;
     final titleEditing = useListenableSelector(
       textTitle?.editing,
       () => textTitle?.editing.value == node.id,
@@ -1096,18 +1081,7 @@ class _MediaBody extends HookWidget {
   final bool readOnly;
   @override
   Widget build(BuildContext context) {
-    final result = useStream(
-      useMemoized(
-        () => service.library.database.assetDao
-            .watchAssets(novelId: service.novelId)
-            .map(
-              (assets) =>
-                  assets.where((a) => a.id == node.mediaAssetId).firstOrNull,
-            ),
-        [service, node.mediaAssetId],
-      ),
-    );
-    final asset = result.hasError ? null : result.data;
+    final asset = useProductionAsset(service, node.mediaAssetId);
     if (asset == null) {
       return Center(child: Text(context.t(LocaleKeys.productionFileMissing)));
     }

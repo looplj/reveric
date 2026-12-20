@@ -9,7 +9,6 @@
 //   assets/translations/zh-CN/screenplay.json
 import 'package:flutter/widgets.dart';
 import '../../components/reveric_context_menu.dart';
-import '../../database/app_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../theme/theme.dart';
@@ -17,14 +16,12 @@ import '../../theme/theme.dart';
 /// 只切换资产库标记；文件和已有引用不受影响。
 RevericMenuItem assetLibraryMenuItem(
   BuildContext context, {
-  required AssetRow asset,
+  required bool inLibrary,
   required VoidCallback onToggle,
 }) => RevericMenuItem(
-  icon: asset.inLibrary
-      ? RevericIcons.tray_arrow_up
-      : RevericIcons.tray_arrow_down,
+  icon: inLibrary ? RevericIcons.tray_arrow_up : RevericIcons.tray_arrow_down,
   label: context.t(
-    asset.inLibrary
+    inLibrary
         ? LocaleKeys.productionRemoveFromLibrary
         : LocaleKeys.productionAddToLibrary,
   ),

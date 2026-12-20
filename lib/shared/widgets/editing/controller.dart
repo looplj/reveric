@@ -20,7 +20,6 @@ import '../../database/app_database.dart' show AssetRow;
 class EditingMedia {
   const EditingMedia({
     required this.assetId,
-    required this.path,
     required this.type,
     required this.name,
     this.productionClipId,
@@ -28,8 +27,6 @@ class EditingMedia {
   final String assetId;
   final String? productionClipId;
 
-  /// 资产当前的相对路径，只用于缩略图。
-  final String path;
   final String type, name;
 }
 

@@ -10,6 +10,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import '../platform_adapter.dart';
+import '../../../providers/production_media.dart';
 import 'package:material_ui/material_ui.dart';
 import '../history_region.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -101,7 +102,7 @@ class ProductionGroupBar extends HookWidget {
                     member.mediaAssetId == null) {
                   return false;
                 }
-                final asset = await service.library.database.assetDao.getAsset(
+                final asset = await service.workAssets.get(
                   member.mediaAssetId!,
                 );
                 if (asset?.type != 'image') {

@@ -43,6 +43,7 @@ import '../../models/video/request.dart';
 import '../../models/audio/request.dart';
 import '../../models/audio/channels.dart';
 import '../../models/production/panorama.dart';
+import '../../providers/production_media.dart';
 import '../../providers/production_panorama.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/generate_orchestrator.dart';
@@ -347,12 +348,7 @@ class ProductionBoard extends HookConsumerWidget {
     // 素材卡片按入库宽高布局，与 Agent 落点、分组转换共用同一尺寸来源。
     final assets =
         useStream(
-          useMemoized(
-            () => service.library.database.assetDao.watchAssets(
-              novelId: service.novelId,
-            ),
-            [service],
-          ),
+          useMemoized(() => service.workAssets.watchAll(), [service]),
         ).data ??
         [];
     final assetsById = {for (final asset in assets) asset.id: asset};
@@ -840,8 +836,7 @@ class ProductionBoard extends HookConsumerWidget {
             productionRun(context, () async {
               try {
                 if (panorama != null) {
-                  final asset = await service.library.database.assetDao
-                      .getAsset(assetId);
+                  final asset = await service.workAssets.get(assetId);
                   if (asset?.path != null && context.mounted) {
                     final panoramaController = ref.read(
                       productionPanoramaProvider((

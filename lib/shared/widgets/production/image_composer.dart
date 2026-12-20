@@ -26,7 +26,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_context_menu.dart';
 import '../../components/reveric_select.dart';
 import '../../database/novel_content_database.dart';
-import '../../database/app_database.dart' show AssetRow;
+import '../../models/production/library_asset.dart';
 import '../../form/form.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -304,7 +304,7 @@ class _ImageForm extends HookConsumerWidget {
         );
       }
     });
-    Future<void> attach(AssetRow asset, {bool reference = false}) async {
+    Future<void> attach(LibraryAsset asset, {bool reference = false}) async {
       if (!context.mounted) {
         return;
       }

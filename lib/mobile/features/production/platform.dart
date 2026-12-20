@@ -12,6 +12,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -19,6 +20,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../../shared/components/landscape_scope.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/hooks/use_ai_mode_model_selection.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/services/production/library_service.dart';
 import '../../../shared/services/production/media_file.dart';
 import '../../../shared/theme/theme.dart';
@@ -95,6 +97,26 @@ class MobileProductionPlatformAdapter extends ProductionPlatformAdapter {
       onEmpty: () => openProviderSettings(context),
     ),
   );
+
+  @override
+  Future<void> previewAsset(
+    BuildContext context, {
+    required AssetRef asset,
+    required WorkRef work,
+    AddVideoFrameToChat? onAddFrameToChat,
+  }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final route = MaterialPageRoute<void>(
+      builder: (_) => UncontrolledProviderScope(
+        container: container,
+        child: LandscapeScope(
+          child: MobileAssetPreviewPage(asset: asset, work: work),
+        ),
+      ),
+    );
+    await Navigator.of(context).push(route);
+    await route.completed;
+  }
 
   @override
   Future<void> previewMedia(

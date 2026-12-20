@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/desktop/features/asset/asset_library_view.dart
 //   lib/shared/widgets/production/video_thumb.dart
-//   lib/shared/services/production/library_service.dart
+//   lib/shared/widgets/production/asset_thumbnail.dart
 //   lib/shared/database/app_database.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/assets.json
@@ -17,27 +17,20 @@
 //   .agents/rules/icons.md
 //   .agents/rules/performance.md
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/components/reveric_icon_button.dart';
-import '../../../shared/database/app_database.dart';
+import '../../../shared/models/production/library_asset.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
-import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/production/asset_content.dart';
 import '../../../shared/models/production/builtin_voices.dart';
-import '../../../shared/models/production/media.dart';
-import '../../../shared/services/production/ffmpeg_runner.dart';
-import '../../../shared/services/production/library_service.dart';
+import '../../../shared/widgets/production/asset_thumbnail.dart';
 import '../../../shared/theme/theme.dart';
-import '../../../shared/widgets/production/video_thumb.dart';
 import '../../../shared/widgets/production/library_menu_item.dart';
-
-final _log = AppLogger.forModule('AssetLibraryCard');
 
 String? formatAssetDuration(int? durationMs) {
   if (durationMs == null || durationMs <= 0) {
@@ -65,7 +58,7 @@ String? formatAssetBytes(int? bytes) {
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
-int? assetDurationMs(AssetRow asset) {
+int? assetDurationMs(LibraryAsset asset) {
   final content = asset.content;
   if (content is VideoAssetContent) {
     return content.durationMs;
@@ -84,163 +77,9 @@ String assetTypeIcon(String type) {
   };
 }
 
-class AssetLibraryThumbnail extends HookWidget {
-  const AssetLibraryThumbnail({
-    super.key,
-    required this.library,
-    required this.asset,
-    this.fit = BoxFit.cover,
-  });
-
-  final MediaLibraryService library;
-  final AssetRow asset;
-  final BoxFit fit;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
-    final stored = asset.path;
-    // 解析路径并同步检查文件只在路径变化时做一次，避免网格每次重建都逐卡读盘。
-    final resolved = useMemoized(() {
-      if (stored == null) {
-        return null;
-      }
-      try {
-        final path = library.resolvePath(stored);
-        return File(path).existsSync() ? path : null;
-      } catch (_) {
-        return null;
-      }
-    }, [library, stored]);
-
-    if (resolved == null) {
-      return ColoredBox(
-        color: colors.surfaceDim,
-        child: Center(
-          child: Tooltip(
-            message: context.t(LocaleKeys.productionFileMissing),
-            child: RevericIcon(
-              RevericIcons.broken_image_outlined,
-              size: 20,
-              color: colors.error,
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (asset.type == 'image') {
-      return ProductionCoverFileImage(
-        file: File(resolved),
-        maxZoom: 1.5,
-        fit: fit,
-        fallback: ColoredBox(
-          color: colors.surfaceDim,
-          child: Center(
-            child: RevericIcon(
-              RevericIcons.broken_image_outlined,
-              size: 20,
-              color: colors.error,
-            ),
-          ),
-        ),
-      );
-    }
-
-    if (asset.type == 'video' && stored != null) {
-      return _LibraryVideoThumb(library: library, filePath: stored, fit: fit);
-    }
-
-    return ColoredBox(
-      color: colors.surfaceDim,
-      child: Center(
-        child: RevericIcon(
-          RevericIcons.waveform,
-          size: 26,
-          color: colors.textMuted,
-        ),
-      ),
-    );
-  }
-}
-
-class _LibraryVideoThumb extends HookWidget {
-  const _LibraryVideoThumb({
-    required this.library,
-    required this.filePath,
-    required this.fit,
-  });
-
-  final MediaLibraryService library;
-  final String filePath;
-  final BoxFit fit;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
-    final active = TickerMode.valuesOf(context).enabled;
-    final token = useMemoized(MediaCancellation.new, [
-      library,
-      filePath,
-      active,
-    ]);
-    useEffect(
-      () => () {
-        unawaited(token.cancel());
-      },
-      [token],
-    );
-    final thumb = useFuture(
-      useMemoized(() async {
-        if (!active) {
-          return null;
-        }
-        try {
-          return await library.videoThumbnail(filePath, cancellation: token);
-        } on MediaException catch (error) {
-          if (error.reason != MediaFailure.cancelled) {
-            _log.warning('video thumb failed reason=${error.reason.name}');
-          }
-          return null;
-        } catch (error) {
-          _log.warning('video thumb failed error=$error');
-          return null;
-        }
-      }, [library, filePath, active, token]),
-    );
-
-    final placeholder = ColoredBox(
-      color: colors.surfaceDim,
-      child: Center(
-        child: RevericIcon(
-          RevericIcons.video_camera,
-          size: 24,
-          color: colors.textMuted,
-        ),
-      ),
-    );
-
-    final file = thumb.data;
-    final fileExists = useMemoized(() => file?.existsSync() ?? false, [file]);
-    if (file == null || !fileExists) {
-      return placeholder;
-    }
-
-    return ProductionCoverFileImage(
-      file: file,
-      maxZoom: 1.5,
-      fit: fit,
-      fallback: placeholder,
-      gaplessPlayback: true,
-      placeholderUntilDecoded: true,
-    );
-  }
-}
-
 class AssetLibraryCard extends HookWidget {
   const AssetLibraryCard({
     super.key,
-    required this.library,
     required this.asset,
     required this.sourceLabel,
     required this.selected,
@@ -256,8 +95,7 @@ class AssetLibraryCard extends HookWidget {
     this.onAddToCanvas,
   });
 
-  final MediaLibraryService library;
-  final AssetRow asset;
+  final LibraryAsset asset;
   final String sourceLabel;
   final bool selected;
 
@@ -297,7 +135,7 @@ class AssetLibraryCard extends HookWidget {
         if (onToggleLibrary != null)
           assetLibraryMenuItem(
             context,
-            asset: asset,
+            inLibrary: asset.inLibrary,
             onToggle: onToggleLibrary!,
           ),
         RevericMenuItem(
@@ -398,7 +236,7 @@ class AssetLibraryCard extends HookWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      AssetLibraryThumbnail(library: library, asset: asset),
+                      AssetLibraryThumbnail(asset: asset),
                       Positioned(
                         left: RevericSpacing.xs,
                         top: RevericSpacing.xs,

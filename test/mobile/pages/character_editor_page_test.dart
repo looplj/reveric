@@ -105,9 +105,7 @@ void main() {
             editorFontSizeProvider.overrideWithValue(16),
             editorLetterSpacingProvider.overrideWithValue(0),
             editorLineHeightProvider.overrideWithValue(1.8),
-            mediaAssetFileProvider.overrideWith(
-              (ref, assetId) => Stream.value(null),
-            ),
+            mediaAssetFileProvider.overrideWith((ref, assetId) => null),
           ],
           child: MobileCharacterEditorPage(
             novelId: 'work',

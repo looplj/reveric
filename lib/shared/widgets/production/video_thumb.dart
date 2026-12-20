@@ -17,17 +17,33 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:path/path.dart' as p;
 import '../../logger/app_logger.dart';
 import '../../models/production/media.dart';
+import '../../models/work_ref.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/ffmpeg_runner.dart';
 import '../../theme/theme.dart';
 
 final _log = AppLogger.forModule('ProductionVideoThumb');
 
+/// 同一路径可以先后承载不同版本；不同来源也可能复用同一素材 ID。
+final class AssetFileImage extends FileImage {
+  const AssetFileImage(super.file, this.resource);
+
+  final AssetResourceRef resource;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AssetFileImage && other.resource == resource && super == other;
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, resource);
+}
+
 /// 按显示尺寸解码本地图片文件；留出画布最大缩放余量，失败或首帧未就绪时显示 [fallback]。
 class ProductionCoverFileImage extends StatelessWidget {
   const ProductionCoverFileImage({
     super.key,
     required this.file,
+    this.resource,
     required this.maxZoom,
     required this.fallback,
     this.gaplessPlayback = false,
@@ -36,6 +52,7 @@ class ProductionCoverFileImage extends StatelessWidget {
   });
 
   final File file;
+  final AssetResourceRef? resource;
   final double maxZoom;
   final Widget fallback;
   final bool gaplessPlayback;
@@ -46,7 +63,9 @@ class ProductionCoverFileImage extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) {
-        final ImageProvider provider = FileImage(file);
+        final ImageProvider provider = resource == null
+            ? FileImage(file)
+            : AssetFileImage(file, resource!);
         final side =
             math.max(box.maxWidth, box.maxHeight) *
             maxZoom *

@@ -27,6 +27,7 @@ import '../../components/reveric_segmented_control.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
+import '../../providers/production_media.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/ffmpeg_runner.dart' show MediaCancellation;
 import '../../services/subjects.dart';
@@ -424,8 +425,8 @@ class _HistoryImages extends HookWidget {
   Widget build(BuildContext context) {
     final images = useStream(
       useMemoized(
-        () => service.library.database.assetDao
-            .watchAssets(novelId: service.novelId, type: 'image')
+        () => service.workAssets
+            .watchAll(type: 'image')
             .map(
               (rows) => [
                 for (final asset in rows)

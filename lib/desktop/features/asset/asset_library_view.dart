@@ -3,9 +3,7 @@
 //   lib/desktop/features/asset/asset_library_card.dart
 //   lib/desktop/features/asset/asset_detail_panel.dart
 //   lib/desktop/features/asset/media_preview.dart
-//   lib/shared/database/daos/asset_dao.dart
-//   lib/shared/services/production/library_service.dart
-//   lib/shared/services/production/share_asset_orchestrator.dart
+//   lib/shared/providers/production_media.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/assets.json
 //   assets/translations/zh-CN/assets.json
@@ -37,21 +35,17 @@ import '../../../shared/components/reveric_placeholder.dart';
 import '../../../shared/components/reveric_search_field.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
 import '../../../shared/components/reveric_select.dart';
-import '../../../shared/database/app_database.dart'
-    show AssetMediaSummary, AssetRow;
-import '../../../shared/database/daos/asset_dao.dart';
+import '../../../shared/models/production/library_asset.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/logger/app_logger.dart';
-import '../../../shared/models/asset_purpose.dart';
+import '../../../shared/models/optional.dart';
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel.dart';
 import '../../../shared/models/production/builtin_voices.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/production_media.dart';
-import '../../../shared/services/production/ffmpeg_runner.dart';
-import '../../../shared/services/production/share_asset_orchestrator.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/utils/export_save_location.dart';
 import '../../../shared/widgets/app_background.dart';
@@ -87,9 +81,10 @@ const _importExtensions = [
   'aac',
 ];
 
-class AssetLibraryView extends HookConsumerWidget {
+class AssetLibraryView extends StatelessWidget {
   const AssetLibraryView({
     super.key,
+    this.source = localSource,
     this.fixedNovelId,
     this.compact = false,
     this.showHeader = true,
@@ -100,6 +95,8 @@ class AssetLibraryView extends HookConsumerWidget {
     this.onOpenWork,
     this.onAddToCanvas,
   });
+
+  final SourceRef source;
 
   /// 非空时锁定到指定作品（剧本 Rail / 画布侧抽屉）；为空时为首页全局资产库。
   final String? fixedNovelId;
@@ -114,15 +111,19 @@ class AssetLibraryView extends HookConsumerWidget {
   final int pageSize;
   final VoidCallback? onClose;
   final ValueChanged<String>? onOpenWork;
-  final Future<void> Function(AssetRow asset)? onAddToCanvas;
+  final Future<void> Function(LibraryAsset asset)? onAddToCanvas;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) => HookConsumer(
+    key: ValueKey((source, fixedNovelId)),
+    builder: (context, ref, _) => _buildLibrary(context, ref),
+  );
+
+  Widget _buildLibrary(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final database = ref.watch(appDatabaseProvider);
-    final library = ref.watch(mediaLibraryServiceProvider);
-    final novelsAsync = ref.watch(novelsProvider(localSource));
+    final queries = ref.watch(assetQueriesProvider(source));
+    final novelsAsync = ref.watch(novelsProvider(source));
     final backgroundActive = ref.watch(appBackgroundActiveProvider);
 
     final isGlobal = fixedNovelId == null;
@@ -222,14 +223,17 @@ class AssetLibraryView extends HookConsumerWidget {
     );
 
     final assetsSnap = useStream(
-      useMemoized(
-        () => database.assetDao.watchFilteredAssets(filter, limit: limit.value),
-        [database, filter, limit.value],
-      ),
+      useMemoized(() => queries.watchPage(source, filter, limit: limit.value), [
+        queries,
+        source,
+        filter,
+        limit.value,
+      ]),
     );
     final countSnap = useStream(
-      useMemoized(() => database.assetDao.watchAssetCount(filter), [
-        database,
+      useMemoized(() => queries.watchCount(source, filter), [
+        queries,
+        source,
         filter,
       ]),
     );
@@ -240,13 +244,13 @@ class AssetLibraryView extends HookConsumerWidget {
       useMemoized(
         () => selectedId.value == null
             ? null
-            : database.assetDao.watchAsset(selectedId.value!),
-        [database, selectedId.value],
+            : queries.watchAsset((source: source, assetId: selectedId.value!)),
+        [queries, source, selectedId.value],
       ),
       preserveState: false,
     );
 
-    final items = assetsSnap.data ?? const <AssetRow>[];
+    final items = assetsSnap.data ?? const <LibraryAsset>[];
     final totalCount = countSnap.data ?? items.length;
     final hasMore = items.length < totalCount;
     final selectedAsset = selectedId.value == null
@@ -265,7 +269,7 @@ class AssetLibraryView extends HookConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
 
-    String sourceLabelFor(AssetRow asset) {
+    String sourceLabelFor(LibraryAsset asset) {
       if (asset.isProtectedBuiltin) {
         return context.t(LocaleKeys.productionBuiltinVoices);
       }
@@ -294,18 +298,25 @@ class AssetLibraryView extends HookConsumerWidget {
       }
     }
 
-    Future<void> openPreview(AssetRow asset) async {
-      if (asset.path == null) {
-        showMessage(context.t(LocaleKeys.mediaPreviewFailed));
-        return;
-      }
+    Future<void> openPreview(LibraryAsset asset) async {
+      final container = ProviderScope.containerOf(context, listen: false);
       await showDialog<void>(
         context: context,
-        builder: (_) => MediaPreviewDialog(asset: asset, pathResolver: library),
+        builder: (_) => UncontrolledProviderScope(
+          container: container,
+          child: AssetPreviewDialog(
+            asset: asset.ref,
+            work: fixedNovelId == null
+                ? null
+                : (source: source, workId: fixedNovelId!),
+          ),
+        ),
       );
     }
 
     Future<void> importMedia() async {
+      final commands = ref.read(assetCommandsProvider(source));
+      final targetNovelId = filter.novelId;
       final file = await openFile(
         acceptedTypeGroups: [
           XTypeGroup(
@@ -320,27 +331,14 @@ class AssetLibraryView extends HookConsumerWidget {
       importing.value = true;
       await runBusy(() async {
         try {
-          final String? targetNovelId;
-          if (isGlobal) {
-            targetNovelId =
-                globalScope.value == _globalScopeAll ||
-                    globalScope.value == _globalScopeShared
+          final imported = await commands.importMedia(
+            source,
+            work: targetNovelId == null
                 ? null
-                : globalScope.value;
-          } else {
-            targetNovelId = workScope.value == _WorkScopeMode.shared
-                ? null
-                : fixedNovelId;
-          }
-          final imported = await library.importFile(
-            File(file.path),
+                : (source: source, workId: targetNovelId),
+            file: File(file.path),
             name: file.name,
-            novelId: targetNovelId,
-            purpose: targetNovelId == null
-                ? AssetPurpose.library_general
-                : AssetPurpose.production_upload,
             addToLibrary: true,
-            cancellation: MediaCancellation(),
           );
           if (!context.mounted) {
             return;
@@ -369,9 +367,15 @@ class AssetLibraryView extends HookConsumerWidget {
     }
 
     // 单字段开关是即时写入，不占用全局 busy，避免导入按钮转圈、其他操作被吞。
-    Future<void> toggleLibrary(AssetRow asset) async {
+    Future<void> toggleLibrary(LibraryAsset asset) async {
       try {
-        await database.assetDao.setInLibrary(asset.id, !asset.inLibrary);
+        await ref
+            .read(assetCommandsProvider(source))
+            .update(
+              asset.ref,
+              ownerId: asset.novelId,
+              inLibrary: Optional.present(!asset.inLibrary),
+            );
       } catch (error, stack) {
         _log.error(
           'toggle inLibrary failed id=${asset.id}',
@@ -385,9 +389,15 @@ class AssetLibraryView extends HookConsumerWidget {
     }
 
     // 单字段开关是即时写入，不占用全局 busy，避免导入按钮转圈、其他操作被吞。
-    Future<void> toggleFavorite(AssetRow asset) async {
+    Future<void> toggleFavorite(LibraryAsset asset) async {
       try {
-        await database.assetDao.setFavorite(asset.id, !asset.favorite);
+        await ref
+            .read(assetCommandsProvider(source))
+            .update(
+              asset.ref,
+              ownerId: asset.novelId,
+              favorite: Optional.present(!asset.favorite),
+            );
       } catch (error, stack) {
         _log.error(
           'toggle favorite failed id=${asset.id}',
@@ -400,21 +410,20 @@ class AssetLibraryView extends HookConsumerWidget {
       }
     }
 
-    Future<void> shareGlobally(AssetRow asset) async {
+    Future<void> shareGlobally(LibraryAsset asset) async {
       final sourceNovelId = asset.novelId;
       if (sourceNovelId == null) {
         return;
       }
       await runBusy(() async {
         try {
-          if (!asset.inLibrary) {
-            await database.assetDao.setInLibrary(asset.id, true);
-          }
-          await ShareAssetOrchestrator().run(
-            library: library,
-            assetId: asset.id,
-            sourceNovelId: sourceNovelId,
-          );
+          await ref
+              .read(assetCommandsProvider(source))
+              .share(
+                asset.ref,
+                owner: (source: source, workId: sourceNovelId),
+                addToLibrary: true,
+              );
           if (context.mounted) {
             showMessage(context.t(LocaleKeys.assetLibraryShareGlobalDone));
           }
@@ -431,14 +440,16 @@ class AssetLibraryView extends HookConsumerWidget {
       });
     }
 
-    Future<void> exportAsset(AssetRow asset) async {
+    Future<void> exportAsset(LibraryAsset asset) async {
       final location = await getExportSaveLocation(suggestedName: asset.name);
       if (location == null || !context.mounted) {
         return;
       }
       await runBusy(() async {
         try {
-          await library.exportFile(asset, location.path);
+          await ref
+              .read(assetCommandsProvider(source))
+              .exportMedia(asset.ref, destination: location.path);
           if (context.mounted) {
             showMessage(context.t(LocaleKeys.assetLibraryExportSuccess));
           }
@@ -455,7 +466,7 @@ class AssetLibraryView extends HookConsumerWidget {
       });
     }
 
-    Future<void> deleteAsset(AssetRow asset) async {
+    Future<void> deleteAsset(LibraryAsset asset) async {
       final confirmed = await showConfirmDialog(
         context,
         title: context.t(LocaleKeys.commonDelete),
@@ -468,7 +479,9 @@ class AssetLibraryView extends HookConsumerWidget {
       }
       await runBusy(() async {
         try {
-          await library.delete(asset.id);
+          await ref
+              .read(assetCommandsProvider(source))
+              .delete(asset.ref, ownerId: asset.novelId);
           if (context.mounted && selectedId.value == asset.id) {
             selectedId.value = null;
           }
@@ -488,27 +501,19 @@ class AssetLibraryView extends HookConsumerWidget {
       });
     }
 
-    Future<void> placeOnCanvas(AssetRow asset) async {
+    Future<void> placeOnCanvas(LibraryAsset asset) async {
       final callback = onAddToCanvas;
       if (callback == null) {
         return;
       }
       await runBusy(() async {
         try {
-          var ready = asset;
+          // 抽屉仅允许当前作品和共享素材。跨作品选取在选择器中显式确认。
           if (fixedNovelId != null &&
-              asset.novelId != null &&
-              asset.novelId != fixedNovelId) {
-            if (!asset.inLibrary) {
-              await database.assetDao.setInLibrary(asset.id, true);
-            }
-            ready = await ShareAssetOrchestrator().run(
-              library: library,
-              assetId: asset.id,
-              sourceNovelId: asset.novelId!,
-            );
+              !asset.visibleIn((source: source, workId: fixedNovelId!))) {
+            throw StateError('asset.work_mismatch');
           }
-          await callback(ready);
+          await callback(asset);
         } catch (error, stack) {
           _log.error(
             'add asset to canvas failed id=${asset.id}',
@@ -832,7 +837,6 @@ class AssetLibraryView extends HookConsumerWidget {
                       workById.containsKey(asset.novelId);
                   return AssetLibraryCard(
                     key: ValueKey('asset_library_card_${asset.id}'),
-                    library: library,
                     asset: asset,
                     sourceLabel: sourceLabelFor(asset),
                     selected: selectedId.value == asset.id,
@@ -911,7 +915,6 @@ class AssetLibraryView extends HookConsumerWidget {
               Expanded(child: buildGridBody()),
               if (!compact && selectedAsset != null)
                 AssetDetailPanel(
-                  library: library,
                   asset: selectedAsset,
                   sourceLabel: sourceLabelFor(selectedAsset),
                   busy: busy.value,

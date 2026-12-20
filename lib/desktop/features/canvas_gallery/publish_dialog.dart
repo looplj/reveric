@@ -877,7 +877,7 @@ Future<void> _replacePackageCover(
   ProductionCanvasPackageFile package,
   String assetId,
 ) async {
-  final asset = await canvas.library.database.assetDao.getAsset(assetId);
+  final asset = await canvas.workAssets.get(assetId);
   final stored = asset?.path;
   if (asset?.type != 'image' || stored == null) {
     throw ProductionCanvasPackageException(

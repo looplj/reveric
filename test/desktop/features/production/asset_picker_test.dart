@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/models/production/library_asset.dart';
+import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:path/path.dart' as p;
@@ -76,11 +78,13 @@ void main() {
       MediaLibraryService(app, MediaService(FfmpegRunner()), root),
       'current',
     );
-    late Completer<AssetRow> initialAttempt;
-    final placements = <AssetRow>[];
+    late Completer<LibraryAsset> initialAttempt;
+    final placements = <LibraryAsset>[];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(app),
+          mediaLibraryServiceProvider.overrideWithValue(service.library),
           novelQueriesProvider(
             localSource,
           ).overrideWithValue(LocalNovelQueries(app)),
@@ -134,7 +138,7 @@ void main() {
 
     await selectForeignAsset();
     final shared = (await tester.runAsync(() async {
-      initialAttempt = Completer<AssetRow>.sync();
+      initialAttempt = Completer<LibraryAsset>.sync();
       await tester.tap(find.text('Share and add'));
       return initialAttempt.future.timeout(const Duration(seconds: 5));
     }))!;
@@ -144,7 +148,10 @@ void main() {
     expect(find.textContaining('The asset was shared but'), findsOneWidget);
     await tester.tap(find.text('Add to canvas'));
     await tester.pumpAndSettle();
-    expect(placements, [shared, shared]);
+    expect(placements.map((item) => item.resource), [
+      shared.resource,
+      shared.resource,
+    ]);
     expect(find.text('Shared assets'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

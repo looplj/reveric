@@ -28,6 +28,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_select.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/app_database.dart' show AssetMediaSummary, AssetRow;
+import '../../models/production/library_asset.dart';
 import '../../form/form.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -485,7 +486,7 @@ class _ComposerForm extends HookConsumerWidget {
             })
             .toList();
 
-    Future<void> attach(AssetRow asset, {bool reference = false}) async {
+    Future<void> attach(LibraryAsset asset, {bool reference = false}) async {
       final matching = currentRoles()
           .where((r) => r.kind.name == asset.type)
           .toList();

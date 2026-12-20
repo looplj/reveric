@@ -3,7 +3,14 @@
 //   lib/shared/services/production/playback_service.dart
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/shared/widgets/editing/preview.dart
+//   lib/shared/providers/asset_resources.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/screenplay.json
+//   assets/translations/zh-CN/screenplay.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
+//   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 //   .agents/rules/error-handling.md
 
@@ -20,23 +27,77 @@ import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/providers/asset_resources.dart';
 import '../../shared/providers/production_media.dart';
 import '../../shared/theme/theme.dart';
+import '../../shared/widgets/production/asset_thumbnail.dart';
 import '../services/share_production_media.dart';
 
 final _log = AppLogger.forModule('MobileProductionPreview');
 
 typedef MobileMediaSource = ({String path, String type, Duration startAt});
 
+class MobileAssetPreviewPage extends ConsumerWidget {
+  const MobileAssetPreviewPage({
+    super.key,
+    required this.asset,
+    required this.work,
+  });
+
+  final AssetRef asset;
+  final WorkRef work;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preview = ref.watch(assetPreviewProvider((asset: asset, work: work)));
+    return preview.when(
+      data: (value) {
+        final asset = value.asset;
+        return MobileProductionMediaPage(
+          key: ObjectKey(value.media.handle),
+          media: value.media,
+          source: (
+            path: value.media.file.path,
+            type: asset.type,
+            startAt: Duration.zero,
+          ),
+          shareFile: asset.mimeType == null
+              ? null
+              : (name: asset.name, mimeType: asset.mimeType!),
+          autoplay: asset.type == 'video',
+        );
+      },
+      loading: () =>
+          const Scaffold(body: Center(child: CircularProgressIndicator())),
+      error: (_, _) => Scaffold(
+        backgroundColor: RevericTheme.colorsOf(context).canvas,
+        body: Center(
+          child: RevericPlaceholder.error(
+            title: context.t(LocaleKeys.productionMediaUnavailable),
+            action: RevericIconButton(
+              icon: RevericIcons.arrow_back,
+              tooltip: context.t(LocaleKeys.commonBack),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class MobileProductionMediaPage extends StatelessWidget {
   const MobileProductionMediaPage({
     super.key,
     required this.source,
+    this.media,
     this.shareFile,
     this.autoplay = true,
   });
 
   final MobileMediaSource source;
+  final AssetFile? media;
   final ({String name, String mimeType})? shareFile;
   final bool autoplay;
 
@@ -59,6 +120,7 @@ class MobileProductionMediaPage extends StatelessWidget {
                   icon: RevericIcons.share_outlined,
                   tooltip: context.t(LocaleKeys.commonShare),
                   onPressed: () async {
+                    final releaseFile = media?.handle.retain();
                     try {
                       await shareMobileProductionMedia(
                         source.path,
@@ -80,6 +142,8 @@ class MobileProductionMediaPage extends StatelessWidget {
                           ),
                         );
                       }
+                    } finally {
+                      await releaseFile?.call();
                     }
                   },
                 ),
@@ -89,8 +153,10 @@ class MobileProductionMediaPage extends StatelessWidget {
             child: source.type == 'image'
                 ? InteractiveViewer(
                     child: Center(
-                      child: Image.file(
-                        File(source.path),
+                      child: Image(
+                        image: media == null
+                            ? FileImage(File(source.path))
+                            : AssetFileImage(media!.file, media!.resource),
                         errorBuilder: (context, _, _) =>
                             RevericPlaceholder.error(
                               title: context.t(
@@ -100,7 +166,11 @@ class MobileProductionMediaPage extends StatelessWidget {
                       ),
                     ),
                   )
-                : MobileProductionPlayer(source: source, autoplay: autoplay),
+                : MobileProductionPlayer(
+                    source: source,
+                    media: media,
+                    autoplay: autoplay,
+                  ),
           ),
         ],
       ),
@@ -112,22 +182,31 @@ class MobileProductionPlayer extends HookConsumerWidget {
   const MobileProductionPlayer({
     super.key,
     required this.source,
+    this.media,
     this.autoplay = true,
   });
 
   final MobileMediaSource source;
+  final AssetFile? media;
   final bool autoplay;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playback = ref.watch(playbackServiceProvider);
-    final owner = useMemoized(() => UniqueKey().toString(), [source]);
+    final owner = useMemoized(() => UniqueKey().toString(), [
+      source,
+      media,
+      autoplay,
+      playback,
+    ]);
     final active = useValueListenable(playback.active);
     final opening = useFuture(
       useMemoized(() async {
         try {
           await playback.open(owner: owner, path: source.path);
-          if (!context.mounted || playback.active.value != owner) return;
+          if (!context.mounted || playback.active.value != owner) {
+            return;
+          }
           final player = playback.player;
           if (source.startAt > Duration.zero &&
               source.startAt < player.value.duration) {
@@ -147,8 +226,11 @@ class MobileProductionPlayer extends HookConsumerWidget {
       }, [playback, owner]),
     );
     useEffect(() {
+      final releaseFile = media?.handle.retain();
       Future<void> pause() async {
-        if (playback.active.value != owner) return;
+        if (playback.active.value != owner) {
+          return;
+        }
         try {
           await playback.player.pause();
         } catch (error, stack) {
@@ -162,9 +244,11 @@ class MobileProductionPlayer extends HookConsumerWidget {
       );
       return () {
         lifecycle.dispose();
-        unawaited(playback.release(owner));
+        unawaited(
+          playback.release(owner).whenComplete(() => releaseFile?.call()),
+        );
       };
-    }, [playback, owner]);
+    }, [playback, owner, media]);
     if (opening.hasError) {
       return Center(
         child: RevericPlaceholder.error(
@@ -175,7 +259,9 @@ class MobileProductionPlayer extends HookConsumerWidget {
     if (opening.connectionState != ConnectionState.done) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (active != owner) return const SizedBox.shrink();
+    if (active != owner) {
+      return const SizedBox.shrink();
+    }
     return _PlayerControls(
       key: ObjectKey(playback.player),
       player: playback.player,

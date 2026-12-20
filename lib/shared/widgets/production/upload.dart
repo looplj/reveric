@@ -12,15 +12,16 @@
 //   .agents/rules/file-access.md
 import 'dart:io' show Platform;
 import 'package:path/path.dart' as p;
-import 'package:reveric/shared/models/asset_purpose.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../models/work_ref.dart';
+import '../../models/production/library_asset.dart';
+import '../../providers/production_media.dart';
 import 'package:material_ui/material_ui.dart';
-import '../../database/app_database.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import '../../services/production/canvas_service.dart';
-import '../../services/production/ffmpeg_runner.dart';
 import '../../theme/theme.dart';
 import 'platform_adapter.dart';
 import 'popover.dart';
@@ -28,7 +29,7 @@ import 'support.dart';
 
 final _log = AppLogger.forModule('ProductionAssetExport');
 
-Future<AssetRow?> uploadProductionAsset(
+Future<LibraryAsset?> uploadProductionAsset(
   BuildContext context,
   ProductionCanvasService service,
   Set<String> types,
@@ -38,6 +39,11 @@ Future<AssetRow?> uploadProductionAsset(
     'video': ['mp4', 'mov'],
     'audio': ['mp3', 'wav', 'm4a'],
   };
+  final work = localWorkRef(service.novelId);
+  final commands = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(assetCommandsProvider(work.source));
   return productionPlatform(context).withPickedMedia(
     extensions: [for (final type in types) ...extensions[type] ?? []],
     use: (files) async {
@@ -45,12 +51,12 @@ Future<AssetRow?> uploadProductionAsset(
         return null;
       }
       final file = files.single;
-      final asset = await service.library.importFile(
-        file.file,
+      final asset = await commands.importMedia(
+        work.source,
+        work: work,
+        file: file.file,
         name: file.name,
-        novelId: service.novelId,
-        purpose: AssetPurpose.production_upload,
-        cancellation: MediaCancellation(),
+        addToLibrary: false,
       );
       if (!types.contains(asset.type)) {
         throw const FormatException('Unsupported upload type');
@@ -71,7 +77,7 @@ class ProductionAddInputButton extends StatelessWidget {
   });
   final ProductionCanvasService service;
   final Set<String> types;
-  final Future<void> Function(AssetRow asset) onPicked;
+  final Future<void> Function(LibraryAsset asset) onPicked;
   final bool enabled;
   @override
   Widget build(BuildContext context) {

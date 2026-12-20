@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../../database/app_database.dart';
 import '../../logger/app_logger.dart';
 import '../../models/asset_purpose.dart';
+import '../../models/optional.dart';
 import '../../models/production/media.dart';
 import '../../utils/storage_paths.dart';
 import 'ffmpeg_runner.dart';
@@ -48,10 +49,11 @@ class MediaLibraryService implements MediaPathResolver {
     );
   }
 
-  /// 抽取并缓存视频第 0 帧 PNG 缩略图，源文件大小或修改时间变更时自动失效。
+  /// 抽取并缓存视频第 0 帧 PNG 缩略图，素材版本、源文件大小或修改时间变化时失效。
   Future<File> videoThumbnail(
     String stored, {
     MediaCancellation? cancellation,
+    String? version,
   }) {
     final path = relativePath(stored);
     final resolved = resolvePath(path);
@@ -59,6 +61,7 @@ class MediaLibraryService implements MediaPathResolver {
       relativePath: path,
       resolvedPath: resolved,
       cancellation: cancellation,
+      version: version,
     );
   }
 
@@ -167,6 +170,42 @@ class MediaLibraryService implements MediaPathResolver {
     }
     return path;
   }
+
+  Future<AssetRow> _requireActive(String id) async {
+    final row = await database.assetDao.getAsset(id);
+    if (row == null) {
+      throw const MediaException(MediaFailure.invalid_media);
+    }
+    return row;
+  }
+
+  Future<void> updateLibraryFlags(
+    String id, {
+    required String? ownerId,
+    Optional<bool> inLibrary = const Optional.absent(),
+    Optional<bool> favorite = const Optional.absent(),
+  }) => database.transaction(() async {
+    if ((await _requireActive(id)).novelId != ownerId) {
+      throw const MediaException(MediaFailure.invalid_media);
+    }
+    if (inLibrary case Present(:final value)) {
+      await database.assetDao.setInLibrary(id, value);
+    }
+    if (favorite case Present(:final value)) {
+      await database.assetDao.setFavorite(id, value);
+    }
+  });
+
+  Future<void> deleteFromLibrary(String id, {required String? ownerId}) =>
+      database.transaction(() async {
+        if ((await _requireActive(id)).novelId != ownerId) {
+          throw const MediaException(MediaFailure.invalid_media);
+        }
+        await delete(id);
+      });
+
+  Future<void> exportById(String id, String destination) async =>
+      exportFile(await _requireActive(id), destination);
 
   Future<void> delete(String id) => database.assetDao.softDeleteAsset(id);
 

@@ -16,6 +16,9 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../models/novel_workspace.dart';
+import '../../models/work_ref.dart';
+import '../../models/production/library_asset.dart';
+import '../../providers/production_media.dart';
 import '../../services/ai/media/nodes.dart' show productionNodePath;
 import '../../database/app_database.dart';
 import '../../localization/app_localization.dart';
@@ -310,17 +313,17 @@ Future<void> productionRun(
   }
 }
 
-Future<AssetRow?> pickProductionAsset(
+Future<LibraryAsset?> pickProductionAsset(
   BuildContext context,
   ProductionCanvasService service, {
   Set<String> types = const {'image', 'video', 'audio'},
   String? confirmLabel,
-  Future<void> Function(AssetRow)? addToCanvas,
-}) => showProductionPanel<AssetRow>(
+  Future<void> Function(LibraryAsset)? addToCanvas,
+}) => showProductionPanel<LibraryAsset>(
   context: context,
   wide: true,
   builder: (_) => ProductionAssetPicker(
-    service: service,
+    work: localWorkRef(service.novelId),
     types: types,
     confirmLabel: confirmLabel,
     addToCanvas: addToCanvas,
@@ -335,9 +338,10 @@ AssetRow? useProductionAsset(
   useMemoized(
     () => assetId == null
         ? Stream<AssetRow?>.value(null)
-        : service.library.database.assetDao.watchAsset(assetId),
+        : service.workAssets.watch(assetId),
     [service, assetId],
   ),
+  preserveState: false,
 ).data;
 
 typedef AddProductionFrame =
@@ -398,21 +402,14 @@ Future<void> previewProductionAsset(
   String assetId, {
   String? nodeId,
 }) async {
-  final asset = await service.requireAsset(assetId);
-  final file = await service.requireFile(asset.path!, type: asset.type);
-  if (context.mounted) {
-    await productionPlatform(context).previewMedia(
+  await productionPlatform(context).previewAsset(
+    context,
+    asset: localAssetRef(assetId),
+    work: localWorkRef(service.novelId),
+    onAddFrameToChat: ProductionFrameChatScope.forNode(
       context,
-      path: file.path,
-      type: file.type,
-      name: file.name,
-      autoplay: file.type == 'video',
-      resolver: service.library,
-      onAddFrameToChat: ProductionFrameChatScope.forNode(
-        context,
-        service,
-        nodeId,
-      ),
-    );
-  }
+      service,
+      nodeId,
+    ),
+  );
 }

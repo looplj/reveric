@@ -26,6 +26,7 @@ import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../components/reveric_surfaces.dart';
 import '../../providers/screenplay_providers.dart';
+import '../../providers/production_media.dart';
 import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AssetRow;
 import '../../hooks/use_production_subpage.dart';
@@ -35,7 +36,6 @@ import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
 import '../../models/production/settings.dart';
 import '../../providers/editing.dart';
-import '../../providers/novel_providers.dart';
 import '../../services/editing/service.dart';
 import '../../theme/theme.dart';
 import 'assets.dart';
@@ -121,7 +121,7 @@ class _WorkEditingRegion extends HookConsumerWidget {
     final projects = ref.watch(editingServiceProvider(work));
     final renderer = ref.watch(editingRenderServiceProvider(work));
     final sessions = ref.watch(editingSessionsProvider);
-    final appDb = ref.watch(appDatabaseProvider);
+    final sources = ref.watch(workAssetFilesProvider(localWorkRef(novelId)));
     final screenplay = ref.watch(
       screenplayQueriesProvider(localWorkRef(novelId)).future,
     );
@@ -134,7 +134,7 @@ class _WorkEditingRegion extends HookConsumerWidget {
         projects: projects,
         renderer: renderer,
         sessions: sessions,
-        appDb: appDb,
+        sources: sources,
         screenplay: screenplay,
       ),
       [
@@ -144,7 +144,7 @@ class _WorkEditingRegion extends HookConsumerWidget {
         projects,
         renderer,
         sessions,
-        appDb,
+        sources,
         screenplay,
         platform,
       ],
