@@ -7,6 +7,7 @@
 #include "crash_handler.h"
 #include "resource.h"
 #include "utils.h"
+#include "window_diagnostics.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
@@ -47,11 +48,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   window.SetQuitOnClose(true);
 
+  window_diagnostics::Start(window.GetHandle());
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {
+    window_diagnostics::BeginDispatch(msg);
     ::TranslateMessage(&msg);
     ::DispatchMessage(&msg);
+    window_diagnostics::EndDispatch();
   }
+  window_diagnostics::Stop();
 
   // 能走到这里即为正常退出（窗口关闭驱动消息循环结束）：删除会话哨兵。
   // 崩溃 / 强杀不会执行到这里，marker 残留供下次启动识别异常终止。
