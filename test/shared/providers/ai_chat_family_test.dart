@@ -9,7 +9,7 @@ import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/agent/fake_agent.dart';
-import 'package:reveric/shared/models/ai_message_block.dart';
+import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -304,6 +304,61 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      'addUserMessage inserts before an empty active streaming placeholder only',
+      () {
+        final container = _chatTestContainer();
+        addTearDown(container.dispose);
+
+        final notifier = container.read(
+          aiChatSessionProvider('session_insert_before_streaming').notifier,
+        );
+        notifier.addUserMessage('hello', id: 'user_1');
+        notifier.startStreamingMessage();
+        final placeholderId = container
+            .read(aiChatSessionProvider('session_insert_before_streaming'))
+            .messages
+            .last
+            .id;
+
+        notifier.addUserMessage(
+          '<system-remind type="plugin_context">ctx</system-remind>',
+          id: 'plugin_ctx_1',
+          type: AiMessageType.system_remind,
+          insertBeforeActiveStreaming: true,
+        );
+
+        final afterEmptyInsert = container
+            .read(aiChatSessionProvider('session_insert_before_streaming'))
+            .messages;
+        expect(afterEmptyInsert.map((m) => m.id).toList(), [
+          'user_1',
+          'plugin_ctx_1',
+          placeholderId,
+        ]);
+        expect(afterEmptyInsert.last.isStreaming, isTrue);
+
+        // 一旦占位已有内容，即使传入 insertBeforeActiveStreaming 也不能插到它前面。
+        notifier.appendTextDelta('partial');
+        notifier.addUserMessage(
+          '<system-remind type="incomplete_continue">continue</system-remind>',
+          id: 'continue_1',
+          type: AiMessageType.system_remind,
+          insertBeforeActiveStreaming: true,
+        );
+
+        final afterNonEmptyInsert = container
+            .read(aiChatSessionProvider('session_insert_before_streaming'))
+            .messages;
+        expect(afterNonEmptyInsert.map((m) => m.id).toList(), [
+          'user_1',
+          'plugin_ctx_1',
+          placeholderId,
+          'continue_1',
+        ]);
+      },
+    );
 
     test(
       'new session materialization is single-flight and retryable',

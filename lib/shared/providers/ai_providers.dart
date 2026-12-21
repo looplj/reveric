@@ -1180,13 +1180,18 @@ class AiChatSession extends _$AiChatSession {
     return 'msg_${DateTime.now().microsecondsSinceEpoch}_$_messageSequence';
   }
 
-  /// 添加用户消息
+  /// 添加用户消息。
+  ///
+  /// 当 [insertBeforeActiveStreaming] 为 true 且存在尚未产出内容的活跃流式
+  /// assistant 占位时，将消息插在该占位之前，保证与模型上下文和落库顺序一致，
+  /// 同时保留占位气泡以持续展示等待态。
   AiMessage addUserMessage(
     String content, {
     String? id,
     AiMessageType type = AiMessageType.text,
     Map<String, dynamic>? metadata,
     List<AiMessageBlock> blocks = const [],
+    bool insertBeforeActiveStreaming = false,
   }) {
     final message = AiMessage.user(
       id: id ?? _nextMessageId(),
@@ -1199,6 +1204,18 @@ class AiChatSession extends _$AiChatSession {
     // state 写入，避免 UnmountedRefException。
     if (!ref.mounted) {
       return message;
+    }
+    if (insertBeforeActiveStreaming) {
+      final streamingIndex = _activeStreamingAssistantIndex(state.messages);
+      if (streamingIndex >= 0) {
+        final streaming = state.messages[streamingIndex];
+        if (streaming.content.isEmpty && streaming.blocks.isEmpty) {
+          final nextMessages = List<AiMessage>.from(state.messages)
+            ..insert(streamingIndex, message);
+          state = state.copyWith(messages: nextMessages);
+          return message;
+        }
+      }
     }
     state = state.copyWith(messages: [...state.messages, message]);
     return message;

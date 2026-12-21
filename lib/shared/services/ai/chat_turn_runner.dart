@@ -2453,20 +2453,14 @@ class ChatTurnRunner {
               final isCompletionReminder = completionMessageIds.contains(
                 message.id,
               );
-              final isPluginContext = message.content.trim().startsWith(
-                '<system-remind type="plugin_context"',
-              );
-              // 完成通知与插件快照在请求前送达；先移除空占位，让落库顺序与模型上下文一致。
-              // 已有正文或工具的上一轮必须保留其完整记录。
-              if ((isCompletionReminder || isPluginContext) &&
+              // 请求前送达的提醒（如插件快照、后台任务完成通知）插在空流式占位之前：
+              // 既保证落库与模型上下文顺序一致，又不删掉用于承接等待态的空占位。
+              // 已有正文或工具的上一轮必须保留其完整记录，提醒追加在其后。
+              final hasEmptyStreamingPlaceholder =
                   uiAssistantStreaming &&
                   !currentMessageHasVisibleText &&
                   !currentMessageHasVisibleBlock &&
-                  !currentMessageHasToolCall) {
-                sessionNotifier.endStreamingMessage();
-                sessionNotifier.removeLastAssistantMessageIfInvisible();
-                uiAssistantStreaming = false;
-              }
+                  !currentMessageHasToolCall;
               final alreadyPersisted = container
                   .read(aiChatSessionProvider(sessionId))
                   .messages
@@ -2476,6 +2470,7 @@ class ChatTurnRunner {
                   message.content,
                   id: message.id,
                   type: AiMessageType.system_remind,
+                  insertBeforeActiveStreaming: hasEmptyStreamingPlaceholder,
                 );
                 // 已知的低概率 crash-consistency 窗口：截断续写的 continuation
                 // remind 会早于 AgentMessageEnd 到达；此时对应的 partial assistant
