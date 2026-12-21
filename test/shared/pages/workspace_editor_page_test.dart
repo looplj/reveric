@@ -22,6 +22,7 @@ import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
+import 'package:reveric/mobile/widgets/mobile_ai_session_app_bar.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -102,6 +103,14 @@ void main() {
     );
     final work = (await app.novelDao.get('target'))!;
     await ScreenplayService(db).createCanvasStructure();
+    const preferred = 'preferred-chat';
+    await app.aiChatSessionDao.upsert(
+      id: preferred,
+      novelId: work.id,
+      title: 'Current plan',
+      mode: 'chat',
+    );
+    await db.novelStateDao.setActiveChatSessionId(preferred);
     final library = MediaLibraryService(
       app,
       MediaService(FfmpegRunner()),
@@ -121,24 +130,38 @@ void main() {
       content: '<user-remind work-id="source"/>',
       initialText: '根据原作写第一集',
     );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(app),
-          anonymousOutboxServiceProvider.overrideWithValue(outbox),
-          appSettingsDatabaseProvider.overrideWithValue(app),
-          novelContentDatabaseProvider(path).overrideWithValue(db),
-          mediaLibraryServiceProvider.overrideWithValue(library),
-        ],
-        child: _wrap(
-          MobileWorkspaceEditorPage(novel: work, initialChatHandoff: handoff),
+    Widget entry(PendingChatHandoff? draft) => ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(app),
+        anonymousOutboxServiceProvider.overrideWithValue(outbox),
+        appSettingsDatabaseProvider.overrideWithValue(app),
+        novelContentDatabaseProvider(path).overrideWithValue(db),
+        mediaLibraryServiceProvider.overrideWithValue(library),
+      ],
+      child: _wrap(
+        MobileWorkspaceEditorPage(
+          key: ValueKey(draft),
+          novel: work,
+          initialChatHandoff: draft,
         ),
       ),
     );
+    await tester.pumpWidget(entry(null));
     await tester.pumpAndSettle();
+    final shell = find.byType(MobileAiSessionScaffold);
+    expect(
+      tester.widget<MobileAiSessionScaffold>(shell).currentSessionId,
+      preferred,
+    );
+    await tester.pumpWidget(entry(handoff));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MobileAiSessionScaffold>(shell).currentSessionId,
+      startsWith('__new__'),
+    );
 
-    final chat = tester.widget<MobileNovelChatPanel>(
-      find.byType(MobileNovelChatPanel),
+    final chat = tester.widget<MobileNovelChatPage>(
+      find.byType(MobileNovelChatPage),
     );
     expect(chat.novelId, work.id);
     expect(chat.databasePath, work.contentDatabasePath);
@@ -150,6 +173,22 @@ void main() {
       find.byType(ChatAttachmentInput),
     );
     expect(input.controller.text, handoff.initialText);
+    await tester.tap(find.byTooltip('Session History'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Current plan'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MobileAiSessionScaffold>(shell).currentSessionId,
+      preferred,
+    );
+    expect(find.byTooltip('Open canvas'), findsOneWidget);
+    await tester.tap(find.byTooltip('New Session'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MobileAiSessionScaffold>(shell).currentSessionId,
+      startsWith('__new__'),
+    );
+    expect(find.byTooltip('Open canvas'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

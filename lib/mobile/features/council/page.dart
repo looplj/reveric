@@ -33,6 +33,7 @@ import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/agent_council_models.dart';
 import '../../../shared/models/ai_provider.dart';
 import '../../../shared/models/ai_session_mode.dart';
+import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/agent_council_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
@@ -250,6 +251,7 @@ class MobileCouncilPage extends HookConsumerWidget {
       novelDescription: novelDescription,
       chapterTitle: chapterTitle,
       workspaceContent: workspaceContent,
+      contentKind: novel.contentKind,
     );
 
     return MobileAiSessionScaffold(
@@ -262,6 +264,9 @@ class MobileCouncilPage extends HookConsumerWidget {
       newSessionTooltip: context.t(LocaleKeys.councilNewDiscussion),
       onHistory: openHistory,
       onNew: startNewDiscussion,
+      onOpenCanvas: novel.contentKind == contentKindCanvas
+          ? () => openMobileAiModeCanvas(context, novel)
+          : null,
       body: !isConfigured
           ? _buildConfigHint(context)
           : session == null

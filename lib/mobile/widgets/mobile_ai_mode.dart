@@ -12,9 +12,12 @@
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/database/app_database.dart' show Novel;
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/ai_session_mode.dart';
@@ -24,6 +27,7 @@ import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../features/council/page.dart';
 import '../features/monologue/page.dart';
+import '../features/production/canvas_page.dart';
 import '../pages/novel_chat_page.dart';
 import '../features/roleplay/page.dart';
 import '../features/theater/page.dart';
@@ -64,6 +68,13 @@ class MobileAiNovelContext {
   final String? currentEpisodeId;
   final bool hasMultipleSeasons;
   final NovelWorkspaceSection? workspaceSection;
+
+  /// 独立画布的普通聊天和从横屏工作台发起的任务都使用制作画布工具。
+  NovelWorkspaceSection? get chatWorkspaceSection =>
+      workspaceSection ??
+      (contentKind == contentKindCanvas
+          ? NovelWorkspaceSection.storyboard
+          : null);
 }
 
 class MobileAiModeEntry {
@@ -113,6 +124,21 @@ String mobileAiModeLabel(BuildContext context, AiSessionMode mode) {
     orElse: () => mobileAiModes.first,
   );
   return context.t(entry.labelKey);
+}
+
+/// 从非对话 AI 模式页打开独立画布作品的横屏制片画布。
+void openMobileAiModeCanvas(BuildContext context, Novel novel) {
+  if (ModalRoute.isCurrentOf(context) != true) {
+    return;
+  }
+  FocusManager.instance.primaryFocus?.unfocus();
+  unawaited(
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MobileProductionCanvasPage(novel: novel),
+      ),
+    ),
+  );
 }
 
 /// 解析切到 [targetMode] 时应打开的会话 id。

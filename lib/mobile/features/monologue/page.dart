@@ -26,7 +26,9 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/ai_provider.dart';
 import '../../../shared/models/ai_session_mode.dart';
+import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/monologue_models.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/monologue_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
@@ -207,6 +209,7 @@ class MobileMonologuePage extends HookConsumerWidget {
       );
     }
 
+    final novel = ref.watch(novelProvider(localWorkRef(novelId))).value;
     final monologueSubtitle = session?.character.name.trim();
     final novelContext = MobileAiNovelContext(
       novelId: novelId,
@@ -215,6 +218,7 @@ class MobileMonologuePage extends HookConsumerWidget {
       novelDescription: novelDescription,
       chapterTitle: chapterTitle,
       workspaceContent: workspaceContent,
+      contentKind: novel?.contentKind ?? contentKindNovel,
     );
 
     return MobileAiSessionScaffold(
@@ -229,6 +233,9 @@ class MobileMonologuePage extends HookConsumerWidget {
       newSessionTooltip: context.t(LocaleKeys.monologueNew),
       onHistory: openHistory,
       onNew: startNewSession,
+      onOpenCanvas: novel != null && novel.contentKind == contentKindCanvas
+          ? () => openMobileAiModeCanvas(context, novel)
+          : null,
       body: !isConfigured
           ? _buildConfigHint(context)
           : session == null

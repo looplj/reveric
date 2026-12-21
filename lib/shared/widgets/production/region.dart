@@ -209,29 +209,31 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       canvasWork || touch ? ProductionViewMode.canvas : ref.read(viewProvider),
     );
     final chatProvider = productionChatProvider(work);
-    final chatState = ref.read(chatProvider.notifier);
-    final chatOpen = ref.watch(chatProvider.select((s) => s.open));
+    final chatState = touch ? null : ref.read(chatProvider.notifier);
+    final chatOpen = !touch && ref.watch(chatProvider.select((s) => s.open));
     // 视图和聊天外壳在同一次事件里一起切：编辑页同帧把面板从右栏挪进画布浮窗，
     // 面板实例（草稿、滚动位置）得以保留。
     void setView(ProductionViewMode next) {
       view.value = next;
-      // 移动工作台始终保留浮窗，桌面分镜把聊天放回右栏。
-      chatState.setCanvas(touch || next != ProductionViewMode.segments);
+      chatState?.setCanvas(next != ProductionViewMode.segments);
       viewState.set(next);
     }
 
     useEffect(() {
-      // 从左栏「画布」进入时聊天外壳也要跟着进浮窗。
+      if (chatState == null) {
+        return null;
+      }
+      // 桌面从左栏「画布」进入时聊天外壳也要跟着进浮窗。
       final initial = view.value;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        chatState.setCanvas(touch || initial != ProductionViewMode.segments);
+        chatState.setCanvas(initial != ProductionViewMode.segments);
       });
       return () {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           chatState.setCanvas(false);
         });
       };
-    }, [chatState, touch]);
+    }, [chatState]);
     final workspace = canvasWork
         ? null
         : ref.watch(

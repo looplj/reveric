@@ -1,4 +1,4 @@
-// 职责: 验证移动制片三块工作区共用横屏生命周期、聊天和可保存的侧边编辑面板。
+// 职责: 验证移动制片三块工作区共用横屏生命周期，支持引用回传和独立全屏任务对话。
 // 关联文件:
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/shared/widgets/ai/chat/floating.dart
@@ -63,7 +63,7 @@ void main() {
   setUp(() => rootBundle.clear());
 
   for (final size in [const Size(800, 380), const Size(640, 320)]) {
-    testWidgets('workspace keeps the chat and saves side edits at $size', (
+    testWidgets('full-screen workspace saves side edits at $size', (
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
@@ -78,6 +78,16 @@ void main() {
       const systemUi = MethodChannel('reveric/system_ui');
       const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
       final statusBarRequests = <bool>[];
+      final orientations = <List<Object?>>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          orientations.add(List<Object?>.of(call.arguments as List));
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
       final root = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('landscape-workspace-'),
       ))!;
@@ -147,10 +157,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final finished = Navigator.of(libraryContext).push<void>(
+        final attached = <AiContextReference>[];
+        Future<void> openWorkspace() => Navigator.of(libraryContext).push<void>(
           MaterialPageRoute(
             builder: (_) => MobileProductionWorkspacePage.canvas(
               novel: novel,
+              onAttachReference: attached.add,
               directorViewportBuilder: (_, _) => const ColoredBox(
                 key: ValueKey('test-director-viewport'),
                 color: Colors.black,
@@ -158,6 +170,7 @@ void main() {
             ),
           ),
         );
+        var finished = openWorkspace();
         await tester.pumpAndSettle();
 
         expect(find.text('Storyboard'), findsNothing);
@@ -228,26 +241,27 @@ void main() {
           'Saved in the workspace',
         );
 
-        final chat = find.byType(FloatingAiChat);
-        final openChat = find.byTooltip('Open AI panel');
-        await tester.tap(openChat);
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.descendant(
-            of: find.byKey(const ValueKey('floating-chat-panel')),
-            matching: find.byType(TextField),
-          ),
-          'Keep this draft throughout',
-        );
-        final sessionId = tester.widget<FloatingAiChat>(chat).sessionId;
-        expect(sessionId, startsWith('__new__'));
-        final panel = tester.widget<MobileNovelChatPanel>(
-          find.byType(MobileNovelChatPanel),
-        );
-        expect(panel.workspaceSection, NovelWorkspaceSection.storyboard);
-        expect(panel.currentEpisodeId, isNull);
-        await tester.tap(find.byTooltip('Minimize to bubble').last);
-        await tester.pumpAndSettle();
+        final chat = find.byType(FloatingAiChat, skipOffstage: false);
+        expect(chat, findsNothing);
+        expect(find.byTooltip('Open AI panel'), findsNothing);
+        if (size.width == 800) {
+          await tester.tap(find.byTooltip('Add to chat'));
+          await tester.pumpAndSettle();
+          await finished;
+          expect(attached.single.itemId, text.id);
+          expect(attached.single.path, '/production/canvas/nodes/${text.id}');
+          expect(find.text('Test library'), findsOneWidget);
+          expect(
+            find.byType(MobileProductionWorkspacePage, skipOffstage: false),
+            findsNothing,
+          );
+          expect(statusBarRequests, [true, false]);
+          expect(orientations.last, isEmpty);
+          attached.clear();
+          statusBarRequests.clear();
+          finished = openWorkspace();
+          await tester.pumpAndSettle();
+        }
 
         Future<void> add(String label) async {
           await tester.tap(find.byTooltip('Add node'));
@@ -282,35 +296,19 @@ void main() {
           findsNothing,
         );
         expect(board, findsNothing);
-        await tester.tap(openChat);
-        await tester.pumpAndSettle();
-        expect(tester.widget<FloatingAiChat>(chat).sessionId, sessionId);
+        expect(chat, findsNothing);
         final stage = (await db.select(db.videoStagings).getSingle());
         final directorLabel = ProviderScope.containerOf(
-          tester.element(chat),
+          tester.element(viewport),
         ).read(productionSubpageProvider(localWorkRef(id)))!;
         expect(directorLabel.stagingId, stage.id);
-        expect(
-          find.descendant(of: chat, matching: find.text(directorLabel.label)),
-          findsOneWidget,
-        );
-        expect(find.text('Keep this draft throughout'), findsOneWidget);
-        await tester.tap(find.byTooltip('Minimize to bubble').last);
-        await tester.pumpAndSettle();
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(board, findsOneWidget);
 
         await add('Editing');
         expect(find.byType(EditingRegion), findsOneWidget);
-        await tester.tap(openChat);
-        await tester.pumpAndSettle();
-        expect(tester.widget<FloatingAiChat>(chat).sessionId, sessionId);
-        expect(find.text('Keep this draft throughout'), findsOneWidget);
-        expect(
-          find.descendant(of: chat, matching: find.text(novel.title)),
-          findsOneWidget,
-        );
+        expect(chat, findsNothing);
         expect(statusBarRequests, [true]);
 
         await tester.binding.handlePopRoute();
@@ -320,8 +318,10 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await finished;
+        expect(attached, isEmpty);
         expect(find.text('Test library'), findsOneWidget);
         expect(statusBarRequests, [true, false]);
+        expect(orientations.last, isEmpty);
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -569,14 +569,13 @@ void main() {
               }),
             ],
             child: directorTestApp(
-              MobileProductionWorkspacePage.episode(
-                novel: novel,
-                seasonId: episode.seasonId,
-                episodeId: episode.episodeId,
-                directorViewportBuilder: (session, _) {
-                  director = session;
-                  return const SizedBox.expand(key: ValueKey('scan-viewport'));
-                },
+              MobileNovelChatPage(
+                novelId: id,
+                databasePath: path,
+                workspaceSection: NovelWorkspaceSection.storyboard,
+                currentSeasonId: episode.seasonId,
+                currentEpisodeId: episode.episodeId,
+                existingSessionId: originalId,
               ),
             ),
           ),
@@ -601,27 +600,15 @@ void main() {
         }
 
         final sheet = find.byKey(const ValueKey('mobile-side-sheet'));
-        final overlay = find.byType(FloatingAiChat);
-        final floatingPanel = find.byKey(const ValueKey('floating-chat-panel'));
-        final attachmentInput = find.descendant(
-          of: floatingPanel,
-          matching: find.byType(ChatAttachmentInput),
-        );
+        final overlay = find.byType(FloatingAiChat, skipOffstage: false);
+        final attachmentInput = find.byType(ChatAttachmentInput);
         final input = find.descendant(
           of: attachmentInput,
           matching: find.byType(TextField),
         );
-        final openChat = find.byTooltip('Open AI panel');
-        final minimize = find.byTooltip('Minimize to bubble');
-        await tester.tap(openChat);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Session History'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(originalTitle));
-        await tester.pumpAndSettle();
-        expect(tester.widget<FloatingAiChat>(overlay).sessionId, originalId);
-
-        final container = ProviderScope.containerOf(tester.element(overlay));
+        final container = ProviderScope.containerOf(
+          tester.element(attachmentInput),
+        );
         final originalRuntime = container.read(
           aiChatRuntimeProvider(originalId).notifier,
         );
@@ -635,8 +622,35 @@ void main() {
         );
         final originalQueue = originalRuntime.queuedMessage!;
         expect(originalQueue.sessionId, originalId);
-        await tester.tap(minimize.last);
+        await tester.enterText(input, draftText);
+        final originalComposer =
+            tester.widget<ChatAttachmentInput>(attachmentInput).controller
+                as ChatComposerController;
+        originalComposer.insertFiles([
+          NamedChatFile.data(Uint8List.fromList([65]), name: 'draft-notes.txt'),
+        ]);
+        final originalValue = originalComposer.value;
+        expect(
+          originalComposer.snapshot().attachments.values.single.name,
+          'draft-notes.txt',
+        );
         await tester.pumpAndSettle();
+
+        Navigator.of(tester.element(attachmentInput)).push<void>(
+          MaterialPageRoute(
+            builder: (_) => MobileProductionWorkspacePage.episode(
+              novel: novel,
+              seasonId: episode.seasonId,
+              episodeId: episode.episodeId,
+              directorViewportBuilder: (session, _) {
+                director = session;
+                return const SizedBox.expand(key: ValueKey('scan-viewport'));
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(overlay, findsNothing);
 
         final board = find.byType(flow.NodeFlowEditor<String, String>);
         final graph = tester
@@ -656,26 +670,22 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Add to chat'));
         await tester.pumpAndSettle();
-        final reference = find.descendant(
-          of: floatingPanel,
-          matching: find.text(referenceTitle),
+        final referencePage = tester.widget<MobileNovelChatPage>(
+          find.byType(MobileNovelChatPage),
         );
-        expect(reference, findsOneWidget);
-        await tester.enterText(input, draftText);
-        final originalComposer =
-            tester.widget<ChatAttachmentInput>(attachmentInput).controller
-                as ChatComposerController;
-        originalComposer.insertFiles([
-          NamedChatFile.data(Uint8List.fromList([65]), name: 'draft-notes.txt'),
-        ]);
-        final originalValue = originalComposer.value;
+        expect(referencePage.currentEpisodeId, episode.episodeId);
+        expect(referencePage.handoff!.autoSend, isFalse);
+        final reference = referencePage.handoff!.references.single;
+        expect(reference.label, referenceTitle);
+        expect(reference.itemId, note.id);
         expect(
-          originalComposer.snapshot().attachments.values.single.name,
-          'draft-notes.txt',
+          reference.path,
+          '/episodes/${episode.episodeId}/production/canvas/nodes/${note.id}',
         );
+        expect(find.text(referenceTitle), findsOneWidget);
+        await tester.tap(find.byTooltip('Close'));
         await tester.pumpAndSettle();
-        await tester.tap(minimize.last);
-        await tester.pumpAndSettle();
+        expect(board, findsOneWidget);
 
         await tester.tap(
           find.byKey(const ValueKey('production-open-composer')),
@@ -815,7 +825,7 @@ void main() {
         await tester.tap(submit);
         final chat = find.byWidgetPredicate(
           (widget) =>
-              widget is MobileNovelChatPanel &&
+              widget is MobileNovelChatPage &&
               widget.handoff?.files.isNotEmpty == true,
         );
         await waitFor(chat);
@@ -871,14 +881,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(chat, findsNothing);
         expect(find.byKey(const ValueKey('scan-viewport')), findsOneWidget);
-        expect(overlay, findsOneWidget);
-        expect(floatingPanel, findsNothing);
+        expect(overlay, findsNothing);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(board, findsOneWidget);
-        await tester.tap(openChat);
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(tester.widget<FloatingAiChat>(overlay).sessionId, originalId);
+        expect(find.byType(MobileNovelChatPage), findsOneWidget);
         expect(
           tester.widget<ChatAttachmentInput>(attachmentInput).controller,
           same(originalComposer),
@@ -889,7 +898,7 @@ void main() {
           originalComposer.snapshot().attachments.values.single.name,
           'draft-notes.txt',
         );
-        expect(reference, findsOneWidget);
+        expect(find.text(referenceTitle), findsNothing);
         expect(originalRuntime.queuedMessage, same(originalQueue));
         expect(find.textContaining(queuedText), findsOneWidget);
         expect(

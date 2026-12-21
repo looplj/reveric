@@ -32,8 +32,10 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/ai_provider.dart';
 import '../../../shared/models/ai_session_mode.dart';
+import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/queued_chat_message.dart';
 import '../../../shared/models/theater_models.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/hooks/use_theater_run.dart';
@@ -232,6 +234,7 @@ class MobileTheaterPage extends HookConsumerWidget {
       );
     }
 
+    final novel = ref.watch(novelProvider(localWorkRef(novelId))).value;
     final participantsSubtitle = session?.participants
         .map((p) => p.name)
         .join('、');
@@ -242,6 +245,7 @@ class MobileTheaterPage extends HookConsumerWidget {
       novelDescription: novelDescription,
       chapterTitle: chapterTitle,
       workspaceContent: workspaceContent,
+      contentKind: novel?.contentKind ?? contentKindNovel,
     );
 
     return MobileAiSessionScaffold(
@@ -257,6 +261,9 @@ class MobileTheaterPage extends HookConsumerWidget {
       newSessionTooltip: context.t(LocaleKeys.theaterNew),
       onHistory: openHistory,
       onNew: startNewScene,
+      onOpenCanvas: novel != null && novel.contentKind == contentKindCanvas
+          ? () => openMobileAiModeCanvas(context, novel)
+          : null,
       body: !isConfigured
           ? _buildConfigHint(context)
           : session == null

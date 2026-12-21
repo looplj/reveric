@@ -10,6 +10,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/mobile/widgets/mobile_ai_mode_switch_strip.dart';
 import 'package:reveric/mobile/widgets/mobile_ai_session_app_bar.dart';
 import 'package:reveric/mobile/widgets/mobile_ai_mode.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
@@ -104,5 +105,61 @@ void main() {
     expect(history, 1);
     expect(created, 1);
     expect(permissions, 1);
+  });
+
+  testWidgets('canvas action sits in top bar and keeps mode strip full width', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 667);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var openedCanvas = 0;
+    const title = '这是一个很长的画布标题，用来检查三操作按钮布局';
+    await tester.pumpWidget(
+      _wrap(
+        MobileAiSessionScaffold(
+          title: title,
+          currentMode: AiSessionMode.chat,
+          novelContext: const MobileAiNovelContext(
+            novelId: 'canvas-1',
+            novelName: title,
+            databasePath: '',
+          ),
+          historyTooltip: 'History',
+          newSessionTooltip: 'New',
+          onHistory: () {},
+          onNew: () {},
+          onOpenCanvas: () => openedCanvas++,
+          onModeSelected: (_) {},
+          body: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final actions = find.byType(RevericIconButton);
+    expect(actions, findsNWidgets(4));
+    for (final element in actions.evaluate()) {
+      final size = tester.getSize(find.byWidget(element.widget));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
+
+    final canvasButton = find.byTooltip('Open canvas');
+    expect(canvasButton, findsOneWidget);
+    final titleRect = tester.getRect(find.text(title));
+    final canvasRect = tester.getRect(canvasButton);
+    final historyRect = tester.getRect(find.byTooltip('History'));
+    final stripRect = tester.getRect(find.byType(MobileAiModeSwitchStrip));
+
+    expect(titleRect.width, greaterThan(50));
+    expect(titleRect.right, lessThanOrEqualTo(canvasRect.left));
+    expect(canvasRect.right, lessThanOrEqualTo(historyRect.left));
+    expect(canvasRect.bottom, lessThanOrEqualTo(stripRect.top));
+    expect(stripRect.width, 320);
+
+    await tester.tap(canvasButton);
+    expect(openedCanvas, 1);
   });
 }

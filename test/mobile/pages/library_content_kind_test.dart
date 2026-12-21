@@ -15,6 +15,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:drift/native.dart';
+import 'package:http/http.dart' as http;
+import 'package:reveric/shared/providers/anonymous_reporting_providers.dart';
+import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
     show NovelContentDatabase;
 import 'package:reveric/shared/models/work_ref.dart';
@@ -30,6 +33,14 @@ import 'package:reveric/shared/widgets/novel_export_form.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/pages/library_page.dart';
+import 'package:reveric/mobile/pages/novel_chat_page.dart';
+import 'package:reveric/mobile/widgets/mobile_ai_session_app_bar.dart';
+import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/services/ai/chat_attachments.dart';
+import 'package:reveric/shared/services/ai/prompt_template.dart';
+import 'package:reveric/shared/widgets/ai/chat/attachment_input.dart';
+import 'package:reveric/shared/widgets/ai/chat/composer_controller.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/mobile/pages/novel_create_page.dart';
 import 'package:reveric/mobile/widgets/section_chips.dart';
@@ -63,6 +74,7 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
+    await PromptTemplateService.loadAll();
     if (Platform.environment['LIBRARY_SCREENSHOT_DIR'] != null) {
       for (final family in [
         'Roboto',
@@ -90,7 +102,7 @@ void main() {
   testWidgets('mobile canvas route saves a text node in the shared canvas', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 380);
+    tester.view.physicalSize = const Size(320, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final app = AppDatabase.forTest(NativeDatabase.memory());
@@ -121,15 +133,52 @@ void main() {
     );
     await app.into(app.novels).insert(work.toCompanion(true));
     await ScreenplayService(db).createCanvasStructure();
+    final client = http.Client();
+    final outbox = AnonymousOutboxService(
+      database: app,
+      httpClient: client,
+      getBaseUrl: () => null,
+      getEnabled: () => false,
+    );
+    addTearDown(client.close);
+    addTearDown(outbox.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(app),
+          appSettingsDatabaseProvider.overrideWithValue(app),
+          anonymousOutboxServiceProvider.overrideWithValue(outbox),
           novelContentDatabaseProvider(path).overrideWithValue(db),
         ],
         child: _wrap(MobileWorkspaceEditorPage(novel: work)),
       ),
     );
+    await tester.pumpAndSettle();
+    final chat = find.byType(MobileNovelChatPage);
+    expect(chat, findsOneWidget);
+    expect(find.byType(MobileProductionCanvasPage), findsNothing);
+    final scaffold = tester.widget<MobileAiSessionScaffold>(
+      find.byType(MobileAiSessionScaffold),
+    );
+    expect(
+      scaffold.novelContext.chatWorkspaceSection,
+      NovelWorkspaceSection.storyboard,
+    );
+    expect(scaffold.currentSessionId, startsWith('__new__'));
+    final input = find.byType(ChatAttachmentInput);
+    final composer =
+        tester.widget<ChatAttachmentInput>(input).controller
+            as ChatComposerController;
+    composer.text =
+        'Draft before opening the board\nSecond\nThird\nFourth\nFifth';
+    composer.insertFiles([
+      NamedChatFile.data(Uint8List.fromList([65]), name: 'scene.txt'),
+    ]);
+    final before = composer.value;
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Open canvas'), findsOneWidget);
+    await tester.tap(find.byTooltip('Open canvas'));
+    tester.view.physicalSize = const Size(800, 380);
     await tester.pumpAndSettle();
     expect(find.byType(MobileProductionCanvasPage), findsOneWidget);
     await tester.tap(find.byTooltip('Add node'));
@@ -159,6 +208,50 @@ void main() {
     final node = await db.select(db.canvasNodes).getSingle();
     expect(node.content, 'Start with a wide view.');
     expect(find.byType(flow.NodeFlowEditor<String, String>), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Add to chat'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(320, 800);
+    await tester.pumpAndSettle();
+    expect(chat, findsOneWidget);
+    expect(find.byType(MobileProductionCanvasPage), findsNothing);
+    expect(
+      tester
+          .widget<MobileAiSessionScaffold>(find.byType(MobileAiSessionScaffold))
+          .currentSessionId,
+      scaffold.currentSessionId,
+    );
+    expect(
+      tester.widget<ChatAttachmentInput>(input).controller,
+      same(composer),
+    );
+    expect(composer.value, before);
+    expect(composer.snapshot().attachments.values.single.name, 'scene.txt');
+    expect(find.byTooltip(node.title), findsOneWidget);
+    await tester.tap(find.byTooltip('Open canvas'));
+    tester.view.physicalSize = const Size(640, 320);
+    await tester.pumpAndSettle();
+    final board = find.byType(flow.NodeFlowEditor<String, String>);
+    final graph = tester
+        .widget<flow.NodeFlowEditor<String, String>>(board)
+        .controller;
+    final note = graph.getNode(node.id)!;
+    await tester.tapAt(
+      tester.getTopLeft(board) +
+          graph.viewport
+              .toScreen(
+                flow.GraphPosition(note.position.value + const Offset(14, 14)),
+              )
+              .offset,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add to chat'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(node.title), findsOneWidget);
+    expect(composer.value, before);
+    await tester.tap(find.byTooltip('Open canvas'));
+    tester.view.physicalSize = const Size(800, 380);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Add node'));
     await tester.pumpAndSettle();
@@ -340,7 +433,8 @@ void main() {
       of: find.byType(MobileTabBar),
       matching: find.text(label),
     );
-    Finder subTab(String kind) => find.byKey(ValueKey('mobile_works_tab_$kind'));
+    Finder subTab(String kind) =>
+        find.byKey(ValueKey('mobile_works_tab_$kind'));
 
     // 移动端默认落在创作首页，底部 4 个 Tab 中点「Works」切入作品页（默认落在小说子 Tab）。
     expect(tab('Home'), findsOneWidget);
@@ -360,7 +454,9 @@ void main() {
     expect(find.byTooltip('New canvas'), findsOneWidget);
     await tester.tap(_inGrid('Canvas example'));
     await tester.pumpAndSettle();
-    expect(find.byType(MobileProductionCanvasPage), findsOneWidget);
+    // 这个测试作品未分配内容库，不得开启无法发送的会话。
+    expect(find.text('Could not open this workspace.'), findsOneWidget);
+    expect(find.byType(MobileNovelChatPage), findsNothing);
     expect(find.byType(MobileTabBar), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();

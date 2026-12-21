@@ -5,7 +5,9 @@
 //   lib/shared/models/content_kind.dart
 //   lib/shared/database/app_database.dart
 //   lib/mobile/pages/novel_chat_page.dart
-//   lib/mobile/features/production/canvas_page.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/library.json
+//   assets/translations/zh-CN/library.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 
@@ -18,7 +20,9 @@ import '../../shared/models/queued_chat_message.dart';
 import '../features/screenplay/editor_page.dart';
 import 'novel_editor_page.dart';
 import 'novel_chat_page.dart';
-import '../features/production/canvas_page.dart';
+import '../../shared/components/reveric_placeholder.dart';
+import '../../shared/localization/app_localization.dart';
+import '../../shared/localization/locale_keys.dart';
 
 class MobileWorkspaceEditorPage extends HookWidget {
   const MobileWorkspaceEditorPage({
@@ -80,10 +84,22 @@ class MobileWorkspaceEditorPage extends HookWidget {
     }, [novel.id, path, shouldOpenChat, kickoffPrompt, initialChatHandoff]);
 
     if (isCanvas) {
-      return MobileProductionCanvasPage(
-        novel: novel,
-        openChatOnEntry: openChatOnEntry,
-        initialChatHandoff:
+      if (path == null || path.isEmpty) {
+        return Scaffold(
+          appBar: AppBar(title: Text(novel.title)),
+          body: Center(
+            child: RevericPlaceholder.error(
+              title: context.t(LocaleKeys.libraryWorkspaceLoadFailed),
+            ),
+          ),
+        );
+      }
+      return MobileNovelChatPage(
+        novelId: novel.id,
+        databasePath: path,
+        restorePreferred:
+            !openChatOnEntry && initialChatHandoff == null && !hasKickoff,
+        handoff:
             initialChatHandoff ??
             (hasKickoff
                 ? PendingChatHandoff(

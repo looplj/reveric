@@ -163,11 +163,11 @@ class MobileResumeCard extends ConsumerWidget {
                       RevericButton.primary(
                         label: context.t(
                           isCanvas
-                              ? LocaleKeys.homeResumeOpenCanvas
+                              ? LocaleKeys.homeSectionChat
                               : LocaleKeys.homeFeaturedContinueWriting,
                         ),
                         icon: isCanvas
-                            ? RevericIcons.flow_arrow
+                            ? RevericIcons.chat_rounded
                             : RevericIcons.pencil_simple,
                         size: RevericButtonSize.compact,
                         onPressed: open,

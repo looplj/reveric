@@ -1,4 +1,4 @@
-// 职责: 移动端作品内 AI 页统一 AppBar — 头像（点击打开助手权限）、标题/副标题、历史/新建、模式切换条与底部分隔线。
+// 职责: 移动端作品内 AI 页统一 AppBar — 头像（点击打开助手权限）、标题/副标题、画布/历史/新建、模式切换条与底部分隔线。
 // 关联文件:
 //   lib/mobile/widgets/mobile_ai_mode.dart
 //   lib/mobile/widgets/mobile_ai_mode_switch_strip.dart
@@ -7,6 +7,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
+//   assets/translations/en/home.json
+//   assets/translations/zh-CN/home.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
@@ -40,15 +42,23 @@ AppBar buildMobileAiSessionAppBar(
   bool showNew = true,
   ValueChanged<AiSessionMode>? onModeSelected,
   VoidCallback? onPermissions,
+  VoidCallback? onOpenCanvas,
 }) {
   final colors = RevericTheme.colorsOf(context);
   final typo = RevericTheme.typographyOf(context);
 
+  final modes = MobileAiModeSwitchStrip(
+    currentMode: currentMode,
+    novelContext: novelContext,
+    currentSessionId: currentSessionId,
+    onModeSelected: onModeSelected,
+  );
   return AppBar(
     backgroundColor: colors.canvas,
     elevation: 0,
     scrolledUnderElevation: 0,
     surfaceTintColor: Colors.transparent,
+    leadingWidth: RevericSizes.touchTargetSize,
     leading: RevericIconButton(
       icon: RevericIcons.chevron_left,
       tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -88,8 +98,14 @@ AppBar buildMobileAiSessionAppBar(
         ),
       ],
     ),
-    actionsPadding: const EdgeInsets.only(right: RevericSpacing.lg),
+    actionsPadding: const EdgeInsets.only(right: RevericSpacing.sm),
     actions: [
+      if (onOpenCanvas != null)
+        RevericIconButton(
+          tooltip: context.t(LocaleKeys.homeResumeOpenCanvas),
+          icon: RevericIcons.flow_arrow,
+          onPressed: onOpenCanvas,
+        ),
       if (showHistory && onHistory != null)
         RevericIconButton(
           tooltip: historyTooltip ?? context.t(LocaleKeys.aiChatHistory),
@@ -109,12 +125,7 @@ AppBar buildMobileAiSessionAppBar(
       preferredSize: const Size.fromHeight(kMobileAiSessionAppBarBottomHeight),
       child: Column(
         children: [
-          MobileAiModeSwitchStrip(
-            currentMode: currentMode,
-            novelContext: novelContext,
-            currentSessionId: currentSessionId,
-            onModeSelected: onModeSelected,
-          ),
+          modes,
           Divider(height: 1, thickness: 1, color: colors.borderSubtle),
         ],
       ),
@@ -149,6 +160,7 @@ class MobileAiSessionScaffold extends StatelessWidget {
     this.showNew = true,
     this.onModeSelected,
     this.onPermissions,
+    this.onOpenCanvas,
   });
 
   final String title;
@@ -169,6 +181,7 @@ class MobileAiSessionScaffold extends StatelessWidget {
 
   /// 点击头像打开「助手权限」；为空时头像不可点击。
   final VoidCallback? onPermissions;
+  final VoidCallback? onOpenCanvas;
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +205,7 @@ class MobileAiSessionScaffold extends StatelessWidget {
         showNew: showNew,
         onModeSelected: onModeSelected,
         onPermissions: onPermissions,
+        onOpenCanvas: onOpenCanvas,
       ),
       body: body,
     );
