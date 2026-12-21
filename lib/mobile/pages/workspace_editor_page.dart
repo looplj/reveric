@@ -45,10 +45,10 @@ class MobileWorkspaceEditorPage extends HookWidget {
     final path = novel.contentDatabasePath;
     final kickoffPrompt = initialChatKickoffPrompt?.trim();
     final hasKickoff = kickoffPrompt != null && kickoffPrompt.isNotEmpty;
+    // 小说聊天由 MobileNovelEditorPage 打开，这里只处理剧本入口。
     final shouldOpenChat =
-        !isCanvas &&
-        (initialChatHandoff != null ||
-            (isScreenplay && (openChatOnEntry || hasKickoff)));
+        isScreenplay &&
+        (initialChatHandoff != null || openChatOnEntry || hasKickoff);
     useEffect(() {
       if (!shouldOpenChat || path == null || path.isEmpty) {
         return null;
@@ -99,9 +99,9 @@ class MobileWorkspaceEditorPage extends HookWidget {
     }
     return MobileNovelEditorPage(
       novel: novel,
-
       initialChatKickoffPrompt: initialChatKickoffPrompt,
       initialChatKickoffTitle: initialChatKickoffTitle,
+      initialChatHandoff: initialChatHandoff,
       openChatOnEntry: openChatOnEntry,
     );
   }

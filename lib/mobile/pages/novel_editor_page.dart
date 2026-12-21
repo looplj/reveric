@@ -163,12 +163,14 @@ class MobileNovelEditorPage extends HookConsumerWidget {
     required this.novel,
     this.initialChatKickoffPrompt,
     this.initialChatKickoffTitle,
+    this.initialChatHandoff,
     this.openChatOnEntry = false,
   });
 
   final Novel novel;
   final String? initialChatKickoffPrompt;
   final String? initialChatKickoffTitle;
+  final PendingChatHandoff? initialChatHandoff;
 
   /// 新建小说进入时打开全屏聊天，等待用户输入，不自动发送消息。
   final bool openChatOnEntry;
@@ -212,7 +214,8 @@ class MobileNovelEditorPage extends HookConsumerWidget {
     final kickoffLabel =
         initialChatKickoffTitle ?? context.t(LocaleKeys.libraryQuickStart);
     useEffect(() {
-      if (path == null || (!openChatOnEntry && !hasKickoff)) {
+      if (path == null ||
+          (initialChatHandoff == null && !openChatOnEntry && !hasKickoff)) {
         return null;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -224,20 +227,22 @@ class MobileNovelEditorPage extends HookConsumerWidget {
             builder: (_) => MobileNovelChatPage(
               novelId: novel.id,
               databasePath: path,
-              handoff: hasKickoff
-                  ? PendingChatHandoff(
-                      label: kickoffLabel,
-                      content: kickoffPrompt,
-                      initialText: kickoffPrompt,
-                      autoSend: true,
-                    )
-                  : null,
+              handoff:
+                  initialChatHandoff ??
+                  (hasKickoff
+                      ? PendingChatHandoff(
+                          label: kickoffLabel,
+                          content: kickoffPrompt,
+                          initialText: kickoffPrompt,
+                          autoSend: true,
+                        )
+                      : null),
             ),
           ),
         );
       });
       return null;
-    }, [path, kickoffPrompt, openChatOnEntry]);
+    }, [path, kickoffPrompt, openChatOnEntry, initialChatHandoff]);
 
     if (path == null) {
       return Scaffold(
