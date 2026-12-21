@@ -1615,6 +1615,36 @@ return {stolen:true, reply};
       );
     },
   );
+  test('codemode hints only for enabled tools called as globals', () async {
+    var calls = 0;
+    Future<CodemodeRuntimeResult> run(String code) => FjsRuntime().run(
+      code: code,
+      tools: const [
+        ToolDef(
+          name: 'Read',
+          description: 'Read',
+          inputSchema: {'type': 'object'},
+        ),
+      ],
+      executeTool: (name, input) async {
+        calls++;
+        return {'ok': true, 'path': input['path']};
+      },
+    );
+    final bare = await run('return await Read({path:"chapters"});');
+    expect(bare.errorCode, 'codemode_script_error');
+    expect(
+      bare.toJson()['hint'],
+      contains('await tools.Read('),
+      reason: '${bare.toJson()}',
+    );
+    final disabled = await run('return await Write({});');
+    expect(disabled.toJson(), isNot(contains('hint')));
+    expect(calls, 0);
+    final corrected = await run('return await tools.Read({path:"chapters"});');
+    expect(corrected.returnValue, {'ok': true, 'path': 'chapters'});
+    expect(calls, 1);
+  });
   test(
     'codemode and plugins share initialization without sharing execution',
     () async {

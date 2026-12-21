@@ -6,12 +6,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show CouldNotRollBackException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:reveric/shared/logger/startup_failure_reporter.dart';
 import 'package:reveric/shared/services/anonymous_reporting_consent_service.dart';
 import 'package:reveric/shared/services/crash_reporting/crash_sentinel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 void main() {
   test('sends one request per error fingerprint during a burst', () async {
@@ -280,6 +282,63 @@ void main() {
         contains('phase=app_database_migration'),
       );
       expect(event['exception_message'], contains('app_database.dart:100:12'));
+    },
+  );
+
+  test(
+    'reports the original SQLite failure and stack before rollback errors',
+    () async {
+      final client = _RecordingClient();
+      final reporter = StartupFailureReporter(
+        httpClient: client,
+        getDeviceId: () async => 'test',
+        getBaseUrl: () => 'https://anonymous.example',
+        getEnabled: () async => true,
+      );
+      const phase = 'app_initialization_default_builtin_voices_v1';
+      for (final longCause in [false, true]) {
+        final cause = SqliteException(
+          extendedResultCode: 13,
+          message: 'database or disk is full${longCause ? 'x' * 600 : ''}',
+          causingStatement: 'COMMIT',
+        );
+        await reporter.report(
+          phase: phase,
+          error: CouldNotRollBackException(
+            cause,
+            StackTrace.fromString(
+              '#0 commit (package:reveric/shared/services/production/builtin_voice_orchestrator.dart:115:14)',
+            ),
+            SqliteException(
+              extendedResultCode: 1,
+              message: 'cannot rollback - no transaction is active',
+              causingStatement: 'ROLLBACK TRANSACTION ${'x' * 600}',
+            ),
+          ),
+          stackTrace: StackTrace.fromString(
+            '#0 rollback (package:drift/connection_user.dart:763:7)',
+          ),
+        );
+        final event =
+            jsonDecode(client.requests.last.body)['events'].single as Map;
+        final message = event['exception_message'] as String;
+        expect(event['error_code'], phase);
+        expect(event['exception_type'], 'CouldNotRollBackException');
+        expect(message.length, lessThanOrEqualTo(500));
+        expect(
+          message,
+          startsWith(
+            'phase=$phase error=SqliteException(13): database or disk is full',
+          ),
+        );
+        expect(message, contains('builtin_voice_orchestrator.dart:115:14'));
+        if (!longCause) {
+          expect(
+            message,
+            contains('rollback=SqliteException(1): cannot rollback'),
+          );
+        }
+      }
     },
   );
 

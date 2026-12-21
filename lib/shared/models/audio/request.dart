@@ -154,14 +154,29 @@ class AudioCapabilities {
     for (final kind in kinds) {
       counts.update(kind, (n) => n + 1, ifAbsent: () => 1);
     }
-    if (!model.allowsMixedReferences && counts.length > 1) {
-      throw const AudioException('audio_reference_mixed');
+    final capabilities = model;
+    if (!capabilities.allowsMixedReferences && counts.length > 1) {
+      throw AudioException(
+        'audio_reference_mixed',
+        detail:
+            'This audio model cannot mix ${counts.keys.join(' and ')} '
+            'references. Keep only one reference type in inputs.',
+      );
     }
-    if (counts.entries.any((e) {
-      final limit = model.references[e.key];
-      return limit == null || !limit.allowsCount(e.value);
-    })) {
-      throw const AudioException('audio_reference_count');
+    final references = capabilities.references;
+    for (final entry in counts.entries) {
+      final limit = references[entry.key];
+      if (limit == null || !limit.allowsCount(entry.value)) {
+        throw AudioException(
+          'audio_reference_count',
+          detail: limit == null
+              ? 'This audio model does not support ${entry.key} references. '
+                    'Remove them from inputs or choose a compatible model.'
+              : 'Too many ${entry.key} references in inputs. '
+                    'This audio model accepts at most ${limit.maxCount}, '
+                    'received ${entry.value}.',
+        );
+      }
     }
   }
 

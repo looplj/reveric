@@ -588,7 +588,10 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
 }
 
 const _assetsHelp =
-    'assets list: optional type and search (name substring). '
+    'assets list: optional type, search (name substring), offset (zero-based, '
+    'default 0) and limit (default $_defaultReadListLimit, maximum $_maxReadListLimit). '
+    'Returns entries, total, limit and has_more. If has_more, pass next_offset '
+    'as offset with the same filters. '
     'assets read: id required. Returns id, name, type, file_path, specifications and certifications. '
     'assets resolve-path: asset_id required. Returns absolute_path for an existing local asset file. '
     'assets share: id required. Makes an asset in a work\'s asset library '
@@ -643,7 +646,7 @@ extension _AssetCommands on _AiToolManagerBase {
       );
     }
     _productionCommandKeys(options, switch (action) {
-      'list' => {'type', 'search', 'work_id'},
+      'list' => {'type', 'search', 'work_id', 'offset', 'limit'},
       'resolve-path' => {'asset_id'},
       'certify' => {'id', 'provider_id'},
       'transcribe' => {'id', 'provider_id', 'model_id'},
@@ -713,10 +716,63 @@ extension _AssetCommands on _AiToolManagerBase {
             )
           : host.separateAudioAsset(id, context, manager, callId);
     }
-    final assets = await host
-        .workAssets(listWorkId ?? host.canvas.novelId)
-        .watchAll(type: options['type'] as String?)
-        .first;
+    final workAssets = host.workAssets(listWorkId ?? host.canvas.novelId);
+    if (action == 'list') {
+      final offset = int.tryParse('${options['offset'] ?? 0}');
+      final requestedLimit = int.tryParse(
+        '${options['limit'] ?? _defaultReadListLimit}',
+      );
+      if (offset == null || offset < 0) {
+        throw const FormatException('offset must be an integer >= 0.');
+      }
+      if (requestedLimit == null || requestedLimit < 1) {
+        throw const FormatException('limit must be an integer >= 1.');
+      }
+      final limit = requestedLimit.clamp(1, _maxReadListLimit);
+      final page = await workAssets.page(
+        type: options['type'] as String?,
+        search: options['search'] as String?,
+        offset: offset,
+        limit: limit,
+      );
+      final end = offset + page.rows.length;
+      return {
+        'ok': true,
+        'entries': await _assetEntries(host, page.rows),
+        'total': page.total,
+        'limit': limit,
+        if (requestedLimit != limit) 'requested_limit': requestedLimit,
+        'has_more': end < page.total,
+        if (end < page.total) 'next_offset': end,
+      };
+    }
+    final asset = await workAssets.get(id!);
+    if (asset == null) {
+      throw const ToolOperationException(
+        'not_found',
+        'Asset not found in this work.',
+      );
+    }
+    if (action == 'certify') {
+      return _certifyAsset(
+        host,
+        asset,
+        _productionCommandText(options, 'provider_id'),
+      );
+    }
+    return {
+      'ok': true,
+      ...(await _assetEntries(host, [asset])).single,
+    };
+  }
+
+  Future<List<Map<String, dynamic>>> _assetEntries(
+    ProductionToolHost host,
+    List<AssetRow> assets,
+  ) async {
+    if (assets.isEmpty) {
+      return const [];
+    }
     final certifications = <String, List<Map<String, dynamic>>>{};
     for (final row in await host.assetQueries.watchCertifications([
       for (final asset in assets) asset.id,
@@ -727,52 +783,32 @@ extension _AssetCommands on _AiToolManagerBase {
         if (row.errorCode != null) 'error_code': row.errorCode,
       });
     }
-    final search = (options['search'] as String?)?.toLowerCase();
     final files = SessionFiles(
       root: host.canvas.library.root.path,
       novelId: host.canvas.novelId,
     );
-    final entries = <Map<String, dynamic>>[
+    return [
       for (final asset in assets)
-        if ((id == null || asset.id == id) &&
-            (search == null || asset.name.toLowerCase().contains(search)))
-          {
-            'id': asset.id,
-            'name': asset.name,
-            'type': asset.type,
-            'source': asset.source,
-            'shared': asset.novelId == null,
-            'in_library': asset.inLibrary,
-            'file_path': commandFileResult({
-              'file_path': asset.path,
-            }, files)['file_path'],
-            'specifications': {
-              'mime_type': asset.mimeType,
-              'width': asset.width,
-              'height': asset.height,
-              'duration_ms': asset.durationMs,
-              'bytes': asset.bytes,
-            },
-            'certifications': certifications[asset.id] ?? const [],
+        {
+          'id': asset.id,
+          'name': asset.name,
+          'type': asset.type,
+          'source': asset.source,
+          'shared': asset.novelId == null,
+          'in_library': asset.inLibrary,
+          'file_path': commandFileResult({
+            'file_path': asset.path,
+          }, files)['file_path'],
+          'specifications': {
+            'mime_type': asset.mimeType,
+            'width': asset.width,
+            'height': asset.height,
+            'duration_ms': asset.durationMs,
+            'bytes': asset.bytes,
           },
+          'certifications': certifications[asset.id] ?? const [],
+        },
     ];
-    if (action == 'list') {
-      return {'ok': true, 'entries': entries};
-    }
-    if (entries.isEmpty) {
-      throw const ToolOperationException(
-        'not_found',
-        'Asset not found in this work.',
-      );
-    }
-    if (action == 'read') {
-      return {'ok': true, ...entries.single};
-    }
-    return _certifyAsset(
-      host,
-      assets.singleWhere((asset) => asset.id == id),
-      _productionCommandText(options, 'provider_id'),
-    );
   }
 
   Future<({AssetRow asset, File file})> _resolveMediaAsset(

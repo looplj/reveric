@@ -20,6 +20,7 @@ abstract interface class AssetQueries {
     required int limit,
   });
   Stream<int> watchCount(SourceRef source, AssetQueryFilter filter);
+  Stream<Map<String, Set<String>>> watchLibraryWorkTypes(SourceRef source);
   Stream<LibraryAsset?> watchAsset(AssetRef asset);
   Stream<LibraryAsset?> watchLatestImage(WorkRef work);
   Stream<List<LibraryAsset>> watchAvailable(
@@ -107,6 +108,12 @@ final class LocalAssetQueries implements AssetQueries {
   }
 
   @override
+  Stream<Map<String, Set<String>>> watchLibraryWorkTypes(SourceRef target) {
+    _check(target);
+    return _database.assetDao.watchLibraryWorkTypes();
+  }
+
+  @override
   Stream<LibraryAsset?> watchAsset(AssetRef asset) {
     _check(asset.source);
     return _database.assetDao.watchAsset(asset.assetId).map(_item);
@@ -155,6 +162,19 @@ final class LocalWorkAssets {
 
   Stream<List<AssetRow>> watchAll({String? type}) =>
       _database.assetDao.watchAssets(novelId: _id, type: type);
+
+  Future<({List<AssetRow> rows, int total})> page({
+    String? type,
+    String? search,
+    required int offset,
+    required int limit,
+  }) => _database.assetDao.queryWorkPage(
+    novelId: _id,
+    type: type,
+    search: search,
+    offset: offset,
+    limit: limit,
+  );
 
   Stream<AssetRow?> watch(String id) {
     final workId = _id;

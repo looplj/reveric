@@ -411,10 +411,11 @@ class ImageOutputContext {
             debugMessage: '$error',
           );
         }
+        // 本地输出已随首次回执确认。只有 URL 变成本地文件才需要更新回执。
+        await onCandidate?.call(index, file);
       } else {
         file = output as ProviderFileOutput;
       }
-      await onCandidate?.call(index, file);
       final metadata = _metadata[file.handle];
       images.add(
         AiImageGenerationResult(

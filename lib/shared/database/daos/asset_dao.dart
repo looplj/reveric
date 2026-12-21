@@ -5,6 +5,7 @@
 //   lib/shared/services/ai/video/task_service.dart
 
 import 'package:drift/drift.dart';
+import 'package:drift/extensions/native.dart' show DriftNativeStringExtensions;
 
 import '../../logger/app_logger.dart';
 import '../../models/production/asset_content.dart';
@@ -64,6 +65,9 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
     if (filter.type != null) {
       predicate = predicate & t.type.equals(filter.type!);
     }
+    if (filter.allowedTypes case final types?) {
+      predicate = predicate & t.type.isIn(types);
+    }
     if (filter.inLibraryOnly) {
       predicate = predicate & t.inLibrary.equals(true);
     }
@@ -88,6 +92,24 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
       predicate = predicate & matches;
     }
     return predicate;
+  }
+
+  /// 选择器的来源树只需要作品和类型，不能从当前页推断其他作品是否有素材。
+  Stream<Map<String, Set<String>>> watchLibraryWorkTypes() {
+    final query = selectOnly(assets, distinct: true)
+      ..addColumns([assets.novelId, assets.type])
+      ..where(
+        _filterPredicate(assets, const AssetQueryFilter(inLibraryOnly: true)) &
+            assets.novelId.isNotNull(),
+      );
+    return query.watch().map((rows) {
+      final result = <String, Set<String>>{};
+      for (final row in rows) {
+        final workId = row.read(assets.novelId)!;
+        (result[workId] ??= <String>{}).add(row.read(assets.type)!);
+      }
+      return result;
+    });
   }
 
   /// 按条件实时监听分页资产列表（SQL 层过滤与 limit，避免全表拉取）。
@@ -131,28 +153,71 @@ class AssetDao extends DatabaseAccessor<AppDatabase> with _$AssetDaoMixin {
     return query.get();
   }
 
+  Expression<bool> _availableAssets({
+    String? novelId,
+    String? type,
+    bool inLibrary = false,
+  }) {
+    Expression<bool> filter = assets.deletedAt.equals(notDeletedSentinel);
+    if (novelId != null) {
+      filter =
+          filter & (assets.novelId.equals(novelId) | assets.novelId.isNull());
+    }
+    if (type != null) {
+      filter = filter & assets.type.equals(type);
+    }
+    if (inLibrary) {
+      filter = filter & assets.inLibrary.equals(true);
+    }
+    return filter;
+  }
+
+  SimpleSelectStatement<$AssetsTable, AssetRow> _orderedAssets(
+    Expression<bool> filter,
+  ) => select(assets)
+    ..where((_) => filter)
+    ..orderBy([
+      (t) => OrderingTerm.desc(t.createdAt),
+      (t) => OrderingTerm.desc(t.id),
+    ]);
+
   /// [inLibrary] 为 true 时只列用户收进素材库的资产。
   Stream<List<AssetRow>> watchAssets({
     String? novelId,
     String? type,
     bool inLibrary = false,
+  }) => _orderedAssets(
+    _availableAssets(novelId: novelId, type: type, inLibrary: inLibrary),
+  ).watch();
+
+  /// 作品素材与共享素材按名称做字面子串匹配，包含尚未收入素材库的记录。
+  Future<({List<AssetRow> rows, int total})> queryWorkPage({
+    required String novelId,
+    String? type,
+    String? search,
+    required int offset,
+    required int limit,
   }) {
-    final query = select(assets)
-      ..where((t) => t.deletedAt.equals(notDeletedSentinel))
-      ..orderBy([
-        (t) => OrderingTerm.desc(t.createdAt),
-        (t) => OrderingTerm.desc(t.id),
-      ]);
-    if (novelId != null) {
-      query.where((t) => t.novelId.equals(novelId) | t.novelId.isNull());
+    var filter = _availableAssets(novelId: novelId, type: type);
+    if (search != null && search.isNotEmpty) {
+      filter = filter & assets.name.containsCase(search);
     }
-    if (type != null) {
-      query.where((t) => t.type.equals(type));
-    }
-    if (inLibrary) {
-      query.where((t) => t.inLibrary.equals(true));
-    }
-    return query.watch();
+    return transaction(() async {
+      final count = assets.id.count();
+      final result =
+          await (selectOnly(assets)
+                ..addColumns([count])
+                ..where(filter))
+              .getSingle();
+      final total = result.read(count)!;
+      if (offset >= total) {
+        return (rows: const <AssetRow>[], total: total);
+      }
+      final rows = await (_orderedAssets(
+        filter,
+      )..limit(limit, offset: offset)).get();
+      return (rows: rows, total: total);
+    });
   }
 
   /// 作品自己最近入库的一张图片；画布没设封面时拿它当预览。不含跨作品共享资产。

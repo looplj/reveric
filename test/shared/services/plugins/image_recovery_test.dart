@@ -279,6 +279,19 @@ void main() {
         a,
       );
       expect(await database.select(database.assets).get(), hasLength(2));
+      // 重启前后分别下载的两张图都已登记，不应遗留任一批次的暂存记录。
+      expect(
+        await Directory(RevericPaths.fileWorkspaceRoot)
+            .list(followLinks: false)
+            .where(
+              (entry) =>
+                  entry is File &&
+                  (entry.path.endsWith('.json') ||
+                      entry.path.endsWith('.part')),
+            )
+            .toList(),
+        isEmpty,
+      );
       await jobs.retrySaveOutput('task');
       expect(await database.select(database.assets).get(), hasLength(2));
       await create('legacy', legacy, url: '$origin/legacy');

@@ -52,6 +52,7 @@ class AssetQueryFilter {
     this.includeShared = false,
     this.sharedOnly = false,
     this.type,
+    this.allowedTypes,
     this.inLibraryOnly = false,
     this.favoriteOnly = false,
     this.searchQuery = '',
@@ -70,6 +71,9 @@ class AssetQueryFilter {
   /// `image` / `video` / `audio`，为空时不限类型。
   final String? type;
 
+  /// 选择器允许的类型范围，切换到「全部」时仍然生效。
+  final Set<String>? allowedTypes;
+
   final bool inLibraryOnly;
   final bool favoriteOnly;
   final String searchQuery;
@@ -85,6 +89,10 @@ class AssetQueryFilter {
           includeShared == other.includeShared &&
           sharedOnly == other.sharedOnly &&
           type == other.type &&
+          const SetEquality<String>().equals(
+            allowedTypes,
+            other.allowedTypes,
+          ) &&
           inLibraryOnly == other.inLibraryOnly &&
           favoriteOnly == other.favoriteOnly &&
           searchQuery == other.searchQuery &&
@@ -99,6 +107,7 @@ class AssetQueryFilter {
     includeShared,
     sharedOnly,
     type,
+    const SetEquality<String>().hash(allowedTypes),
     inLibraryOnly,
     favoriteOnly,
     searchQuery,

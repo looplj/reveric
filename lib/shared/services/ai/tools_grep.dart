@@ -134,11 +134,12 @@ mixin _AiToolManagerGrepMixin on _AiToolManagerResourceSearchSupportMixin {
       };
     }
 
-    final root = _parseStringArgument(
+    final path = _parseStringArgument(
       input['path'],
       defaultValue: '/',
       trim: true,
     );
+    final root = path == '.' || path == './' ? '/' : path;
     final glob = _parseStringArgument(input['glob'], trim: true);
     _CompiledResourceGlob? compiledGlob;
     if (glob.isNotEmpty) {

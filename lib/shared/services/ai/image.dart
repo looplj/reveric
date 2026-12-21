@@ -377,9 +377,13 @@ class AiImageGenerationResult {
   });
 
   /// 只清理图片客户端在 media 根目录创建的未登记 .part 结果。
-  Future<void> disposeTemporary() async {
+  /// 制片任务持有的暂存文件由任务服务在入库后核对归属和摘要，再统一清理。
+  Future<void> disposeTemporary({bool keepStaged = false}) async {
     for (final image in additionalImages) {
-      await image.disposeTemporary();
+      await image.disposeTemporary(keepStaged: keepStaged);
+    }
+    if (keepStaged && outputHandle != null) {
+      return;
     }
     final path = localFilePath;
     if (path == null) {

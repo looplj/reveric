@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show CouldNotRollBackException;
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
@@ -79,7 +80,7 @@ class UnhandledErrorReporter {
 
 /// 直连上报启动期间的关键失败。
 ///
-/// 该 reporter 不依赖 Drift、Riverpod 或 Outbox，因此数据库升级失败时仍可用。
+/// 上报无需打开数据库，也不依赖 Riverpod 或 Outbox，因此数据库升级失败时仍可用。
 class StartupFailureReporter {
   StartupFailureReporter({
     http.Client? httpClient,
@@ -256,6 +257,18 @@ class StartupFailureReporter {
     required Object error,
     required StackTrace stackTrace,
   }) {
+    if (error is CouldNotRollBackException) {
+      // Drift 默认先输出回滚错误。先给原始异常和调用栈分配预算，剩余空间再放回滚错误。
+      final original = _diagnosticMessage(
+        phase: phase,
+        error: error.cause,
+        stackTrace: error.originalStackTrace,
+      );
+      final message = '$original\nrollback=${error.exception}';
+      return message.length <= _maxMessageLength
+          ? message
+          : message.substring(0, _maxMessageLength);
+    }
     final stackTop = _sanitizeStackTop(stackTrace);
     final raw =
         'phase=$phase error=$error'

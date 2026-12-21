@@ -80,6 +80,8 @@ class ImageTaskService {
   final _pending = <Future<Object?>>{};
   final _saving = <String, Future<void>>{};
   final _retrying = <String, Future<void>>{};
+  // 回执可能分批到达。保存失败后保留句柄，供同一任务再次登记时校验。
+  final _stagingHandles = <String, Set<String>>{};
   Future<void>? _recovery;
   bool _disposed = false;
 
@@ -113,18 +115,22 @@ class ImageTaskService {
     final rows = await database.generationTaskDao.recoverable(
       kind: GenerationKind.image,
     );
+    late final staging = scanImageStaging({for (final row in rows) row.id});
     for (var row in rows) {
       if (_disposed) {
         return;
       }
       try {
+        final records = (await staging).remove(row.id) ?? const {};
         final staged = await readImageStaging(
+          records: records,
           taskId: row.id,
           providerId: row.providerId,
           providerType: row.providerType,
           existing: row.imageOutputs?.items,
         );
         if (staged.outputs != null) {
+          _stagingHandles[row.id] = records.keys.toSet();
           await _reportGenerationSucceeded(row);
           await _stageReceipt(row.id, staged.outputs!);
           row = await requireRun(row.id);
@@ -508,6 +514,9 @@ class ImageTaskService {
       throw const StoryboardException('invalid_result');
     }
     await _reportGenerationSucceeded(task);
+    for (final output in result.outputs.whereType<ProviderFileOutput>()) {
+      (_stagingHandles[id] ??= {}).add(output.handle);
+    }
     final receipt = <ImageTaskOutput>[];
     for (final (index, output) in result.outputs.indexed) {
       final existing = previous == null ? null : previous[index];
@@ -656,6 +665,11 @@ class ImageTaskService {
     final persisted = await requireRun(id);
     if (persisted.status.isTerminal) {
       return;
+    }
+    for (final image in result.images) {
+      if (image.outputHandle case final handle?) {
+        (_stagingHandles[id] ??= {}).add(handle);
+      }
     }
     if (persisted.imageOutputs?.items.every(
           (item) => item.path != null || item.assetId != null,
@@ -834,7 +848,7 @@ class ImageTaskService {
       try {
         await recordResult(task.id, result);
       } finally {
-        await result.disposeTemporary();
+        await result.disposeTemporary(keepStaged: true);
       }
       return;
     }
@@ -931,7 +945,7 @@ class ImageTaskService {
       try {
         await recordResult(task.id, result);
       } finally {
-        await result.disposeTemporary();
+        await result.disposeTemporary(keepStaged: true);
       }
     } finally {
       _recovering.remove(task.id);
@@ -1072,6 +1086,10 @@ class ImageTaskService {
   });
 
   Future<void> _cleanupRegistered(String id) async {
+    final handles = _stagingHandles.remove(id);
+    if (handles == null || handles.isEmpty) {
+      return;
+    }
     try {
       final task = await requireRun(id);
       if (task.status != GenerationTaskStatus.completed) {
@@ -1090,6 +1108,7 @@ class ImageTaskService {
         }
       }
       await cleanupRegisteredImageStaging(
+        handles: handles,
         taskId: id,
         providerId: task.providerId,
         providerType: task.providerType,

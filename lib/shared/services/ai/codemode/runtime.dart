@@ -46,6 +46,7 @@ class CodemodeRuntimeResult {
     this.errorCode,
     this.toolError,
     this.jsErrorMessage,
+    this.hint,
     this.diagnostics = const {},
   });
 
@@ -60,6 +61,7 @@ class CodemodeRuntimeResult {
 
   /// 脱敏后提供给模型纠错，并通过 metadata 保留匿名上报所需的诊断。
   final String? jsErrorMessage;
+  final String? hint;
   final Map<String, dynamic> diagnostics;
   bool get ok => errorCode == null;
 
@@ -80,6 +82,7 @@ class CodemodeRuntimeResult {
       if (errorCode != null) ...{
         'error_code': errorCode,
         'error': codemodeErrorMessage(errorCode!),
+        'hint': ?hint,
         if (toolError != null) 'tool_error': toolError,
         if (errorCode == 'user_cancelled') 'cancelled': true,
       },
@@ -618,6 +621,17 @@ class FjsRuntime {
       }
       _settled.complete();
     }
+    String? hint;
+    if (_failure == 'codemode_script_error' && jsErrorMessage != null) {
+      final name = RegExp(
+        r'^ReferenceError: ([A-Za-z]+) is not defined$',
+      ).firstMatch(jsErrorMessage)?.group(1);
+      if (name != null && allowed.contains(name)) {
+        hint =
+            'Call await tools.$name(args) instead of $name(args). '
+            'Check completed_operations before retrying writes.';
+      }
+    }
     return CodemodeRuntimeResult(
       output: List.unmodifiable(output),
       callCount: calls,
@@ -628,6 +642,7 @@ class FjsRuntime {
       errorCode: _failure,
       toolError: toolError,
       jsErrorMessage: jsErrorMessage,
+      hint: hint,
       diagnostics: {
         ...diagnostics,
         'elapsed_ms': watch.elapsedMilliseconds,

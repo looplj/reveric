@@ -2584,6 +2584,194 @@ void main() {
     },
   );
   test(
+    'polling and downloads refill independently while slow tasks are active',
+    () async {
+      var time = DateTime(2026, 12, 20);
+      const limit = Duration(seconds: 5);
+      final queryGates = List.generate(8, (_) => Completer<void>());
+      final downloadGates = List.generate(8, (_) => Completer<void>());
+      final sixQueries = Completer<void>();
+      final seventhQuery = Completer<void>();
+      final fourDownloads = Completer<void>();
+      final fifthDownload = Completer<void>();
+      var activeQueries = 0;
+      var activeDownloads = 0;
+      var peakQueries = 0;
+      var peakDownloads = 0;
+      var downloads = 0;
+      final service = make(
+        now: () => time,
+        respond: (r) async {
+          if (r.method == 'POST') {
+            return http.Response('{"id":"remote-$posts"}', 200);
+          }
+          final index = queries - 1;
+          if (index >= queryGates.length) {
+            return http.Response('{"status":"running"}', 200);
+          }
+          activeQueries++;
+          if (activeQueries > peakQueries) {
+            peakQueries = activeQueries;
+          }
+          if (queries == 6) {
+            sixQueries.complete();
+          }
+          if (queries == 7) {
+            seventhQuery.complete();
+          }
+          await queryGates[index].future;
+          activeQueries--;
+          return http.Response(
+            '{"status":"succeeded","content":{"video_url":"https://results.test/$index.mp4"}}',
+            200,
+          );
+        },
+        download: (_) async {
+          final index = downloads++;
+          activeDownloads++;
+          if (activeDownloads > peakDownloads) {
+            peakDownloads = activeDownloads;
+          }
+          if (downloads == 4) {
+            fourDownloads.complete();
+          }
+          if (downloads == 5) {
+            fifthDownload.complete();
+          }
+          await downloadGates[index].future;
+          activeDownloads--;
+          return http.Response.bytes([1, 2, 3, 4], 200);
+        },
+      );
+      Future<String> submit(int index) async {
+        final id = await service.create(
+          novelId: 'work',
+          sourceType: 'production_clip',
+          sourceId: 'clip-$index',
+          providerId: provider.id,
+          request: request,
+        );
+        await service.submit(id);
+        return id;
+      }
+
+      final ids = [for (var i = 0; i < 8; i++) await submit(i)];
+      time = time.add(const Duration(seconds: 11));
+      final first = service.refreshDue();
+      try {
+        await sixQueries.future.timeout(limit);
+        queryGates[1].complete();
+        await seventhQuery.future.timeout(limit);
+        expect(activeQueries, 6);
+        for (final gate in queryGates) {
+          if (!gate.isCompleted) {
+            gate.complete();
+          }
+        }
+        await fourDownloads.future.timeout(limit);
+        final lateId = await submit(8);
+        time = time.add(const Duration(seconds: 11));
+        await service.refreshDue().timeout(limit);
+        expect(queries, 9);
+        expect(
+          (await service.getTask(lateId))!.nextPollAt!.isAfter(time),
+          isTrue,
+        );
+        expect(downloads, 4);
+        downloadGates[1].complete();
+        await fifthDownload.future.timeout(limit);
+        expect(activeDownloads, 4);
+        expect(downloadGates.first.isCompleted, isFalse);
+      } finally {
+        for (final gate in [...queryGates, ...downloadGates]) {
+          if (!gate.isCompleted) {
+            gate.complete();
+          }
+        }
+        await first.timeout(limit);
+      }
+      expect(peakQueries, 6);
+      expect(peakDownloads, 4);
+      expect(downloads, ids.length);
+      for (final id in ids) {
+        expect(
+          (await service.getTask(id))!.status,
+          GenerationTaskStatus.completed,
+        );
+      }
+    },
+  );
+
+  test(
+    'manual downloads wait for shared capacity and leave the queue when offline',
+    () async {
+      final release = Completer<void>();
+      final full = Completer<void>();
+      var downloads = 0;
+      final service = make(
+        download: (_) async {
+          if (++downloads == 4) {
+            full.complete();
+          }
+          await release.future;
+          return http.Response.bytes([1, 2, 3, 4], 200);
+        },
+      );
+      for (var i = 0; i < 5; i++) {
+        final id = await service.create(
+          id: 'download-$i',
+          novelId: 'work',
+          sourceType: 'production_clip',
+          sourceId: 'clip-$i',
+          providerId: provider.id,
+          request: request,
+        );
+        await service.submit(id);
+      }
+      const limit = Duration(seconds: 5);
+      final active = Future.wait([
+        for (var i = 0; i < 4; i++) service.refresh('download-$i'),
+      ]);
+      const id = 'download-4';
+      try {
+        await full.future.timeout(limit);
+        await db.generationTaskDao.transition(
+          id,
+          {GenerationTaskStatus.running},
+          const GenerationTasksCompanion(
+            status: Value(GenerationTaskStatus.action_required),
+          ),
+        );
+        final queued = service.retryDownload(id);
+        await service
+            .watchTask(id)
+            .firstWhere((t) => t?.outputUrl != null)
+            .timeout(limit);
+        await service.refresh(id).timeout(limit);
+        expect(queries, 5);
+        service.setOnline(false);
+        await queued.timeout(limit);
+        expect(downloads, 4);
+        expect(
+          (await service.getTask(id))!.status,
+          GenerationTaskStatus.saving,
+        );
+      } finally {
+        release.complete();
+        await active.timeout(limit);
+      }
+      service.setOnline(true);
+      await service.refreshDue().timeout(limit);
+      expect(
+        (await service.getTask(id))!.status,
+        GenerationTaskStatus.completed,
+      );
+      expect(downloads, 5);
+      expect(posts, 5);
+    },
+  );
+
+  test(
     'interrupted download leaves saving; explicit retry never submits',
     () async {
       final events = <MediaGenerationEvent>[];

@@ -101,6 +101,37 @@ void main() {
       expect(entries.single['proof'], '雪夜里两人共饮。');
     });
 
+    test('dot paths search the current work root and respect glob', () async {
+      final id = await contentService.createChapter(
+        siblingOrder: 1,
+        title: '第一章',
+      );
+      await contentService.updateChapterContent(
+        chapterId: id,
+        title: '第一章',
+        outline: '关键词',
+        content: '关键词',
+      );
+      Future<Map<String, dynamic>> search(String path) =>
+          toolManager.executeTool(
+            name: 'Grep',
+            input: {
+              'pattern': '关键词',
+              'path': path,
+              'glob': 'chapters/*/content',
+            },
+          );
+      final root = await search('/');
+      expect(root['text'], contains('chapters/$id/content'));
+      expect(root['text'], isNot(contains('/outline')));
+      for (final alias in ['.', './']) {
+        final result = await search(alias);
+        expect(result['ok'], isTrue, reason: '$result');
+        expect(result['text'], root['text']);
+      }
+      expect((await search('..'))['ok'], isFalse);
+    });
+
     test('finds matches in resource text fields', () async {
       final chapterId = await contentService.createChapter(
         siblingOrder: 1,

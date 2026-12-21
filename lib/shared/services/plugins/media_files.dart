@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:collection/collection.dart';
 import 'package:image/image.dart' as img;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:mime/mime.dart';
@@ -86,6 +87,10 @@ class PluginMediaFiles {
     final record = File('${directory.path}/$handle.json');
     final value =
         jsonDecode(await record.readAsString()) as Map<String, dynamic>;
+    if (value['confirmed'] == true &&
+        const DeepCollectionEquality().equals(value['receipt'], receipt)) {
+      return;
+    }
     value['confirmed'] = true;
     value['confirmedAt'] = DateTime.now().microsecondsSinceEpoch;
     value['receipt'] = receipt;

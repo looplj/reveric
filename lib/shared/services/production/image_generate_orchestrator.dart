@@ -236,7 +236,7 @@ class ProductionImageGenerateOrchestrator {
           await jobs.saveOutput(id);
         }
       } finally {
-        await result.disposeTemporary();
+        await result.disposeTemporary(keepStaged: !cancelled);
       }
     } catch (error, stack) {
       onFailure?.call(error, stack);

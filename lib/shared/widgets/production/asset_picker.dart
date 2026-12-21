@@ -39,6 +39,7 @@ import '../../logger/app_logger.dart';
 import '../../theme/theme.dart';
 import 'library_menu_item.dart';
 import 'asset_thumbnail.dart';
+import 'asset_picker_grid.dart';
 import 'support.dart' show productionRun;
 
 final _log = AppLogger.forModule('Production');
@@ -73,7 +74,6 @@ class ProductionAssetPicker extends HookConsumerWidget {
 
   static const double _width = 860;
   static const double _gridHeight = 440;
-  static const double _cardHeight = 164;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,64 +88,54 @@ class ProductionAssetPicker extends HookConsumerWidget {
     final sharedForPlacement = useState<String?>(null);
     final failure = useState<String?>(null);
     final queries = ref.watch(assetQueriesProvider(work.source));
-    final assets = useStream(
+    final workTypes = useStream(
       useMemoized(
-        () => queries.watchAvailable(
-          work.source,
-          work: showSources ? null : work,
-          inLibraryOnly: true,
-        ),
-        [queries, work, showSources],
+        () => showSources ? queries.watchLibraryWorkTypes(work.source) : null,
+        [queries, work.source, showSources],
       ),
       preserveState: false,
     );
     final works = showSources
         ? ref.watch(novelsProvider(work.source))
         : const AsyncData(<Novel>[]);
-    final rows = [
-      for (final item in assets.data ?? const <LibraryAsset>[])
-        if (types.contains(item.type)) item,
-    ];
-    final visible = rows
-        .where(
-          (asset) =>
-              (!showSources || asset.novelId == source.value) &&
-              (tab.value == null || asset.type == tab.value),
-        )
-        .toList();
-    final owners = showSources
-        ? {
-            for (final asset in rows)
-              if (tab.value == null || asset.type == tab.value) asset.novelId,
-          }
-        : const <String?>{};
+    bool hasAssets(String id, String? type) {
+      final available = workTypes.data?[id];
+      return available != null &&
+          (type == null
+              ? available.any(types.contains)
+              : available.contains(type));
+    }
+
     final otherWorks = [
       for (final other in works.value ?? const <Novel>[])
-        if (other.id != work.workId && owners.contains(other.id)) other,
+        if (other.id != work.workId && hasAssets(other.id, tab.value)) other,
     ];
-    final loadFailed = assets.hasError || works.hasError;
+    final loadFailed = workTypes.hasError || works.hasError;
     useEffect(() {
       if (loadFailed) {
         _log.error(
           'asset picker failed to load sources',
-          error: assets.error ?? works.error,
-          stackTrace: assets.hasError ? assets.stackTrace : works.stackTrace,
+          error: workTypes.error ?? works.error,
+          stackTrace: workTypes.hasError
+              ? workTypes.stackTrace
+              : works.stackTrace,
         );
       }
       return null;
-    }, [assets.error, works.error]);
+    }, [workTypes.error, works.error]);
     final extensions = [for (final type in types) ...?_mediaExtensions[type]];
     final selection = picked.value;
-    // 就地导入的素材未必已收进库；列表内的选择则要跟随外部移出和归属变化。
-    final selected = selection == null || !selection.inLibrary
-        ? selection
-        : rows
-              .where(
-                (item) =>
-                    item.ref == selection.ref &&
-                    item.novelId == selection.novelId,
-              )
-              .firstOrNull;
+    // 翻页和切换筛选不应丢失选中项。就地导入的素材未必已收进库。
+    final current = selection != null && selection.inLibrary
+        ? ref.watch(libraryAssetProvider(selection.ref)).value
+        : selection;
+    final selected =
+        current != null &&
+            current.novelId == selection?.novelId &&
+            current.inLibrary == selection?.inLibrary &&
+            types.contains(current.type)
+        ? current
+        : null;
     final busy = importing.value || adding.value;
 
     bool needsSharing(LibraryAsset asset) =>
@@ -173,11 +163,7 @@ class ProductionAssetPicker extends HookConsumerWidget {
         final activeSource = source.value;
         if (activeSource != null &&
             activeSource != work.workId &&
-            !rows.any(
-              (asset) =>
-                  asset.novelId == activeSource &&
-                  (type == null || asset.type == type),
-            )) {
+            !hasAssets(activeSource, type)) {
           source.value = work.workId;
         }
       }
@@ -287,34 +273,24 @@ class ProductionAssetPicker extends HookConsumerWidget {
     }
 
     final touch = ProductionPlatformAdapter.maybeOf(context)?.touch == true;
+    final filter = AssetQueryFilter(
+      novelId: showSources ? source.value : work.workId,
+      sharedOnly: showSources && source.value == null,
+      includeShared: !showSources,
+      inLibraryOnly: true,
+      type: tab.value,
+      allowedTypes: types,
+    );
     final grid = loadFailed
         ? Center(child: Text(context.t(LocaleKeys.productionAssetLoadFailed)))
-        : !assets.hasData || (showSources && !works.hasValue)
+        : showSources && (!works.hasValue || !workTypes.hasData)
         ? const Center(child: CircularProgressIndicator())
-        : visible.isEmpty
-        ? Center(
-            child: Text(
-              context.t(LocaleKeys.mediaEmpty),
-              style: typo.ui.copyWith(color: colors.textMuted),
-            ),
-          )
-        : GridView.builder(
-            gridDelegate: showSources || touch
-                ? const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 160,
-                    mainAxisExtent: _cardHeight,
-                    mainAxisSpacing: RevericSpacing.md,
-                    crossAxisSpacing: RevericSpacing.md,
-                  )
-                : const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 5,
-                    mainAxisExtent: _cardHeight,
-                    mainAxisSpacing: RevericSpacing.md,
-                    crossAxisSpacing: RevericSpacing.md,
-                  ),
-            itemCount: visible.length,
-            itemBuilder: (context, index) {
-              final asset = visible[index];
+        : AssetPickerGrid(
+            key: ValueKey((work.source, filter)),
+            source: work.source,
+            filter: filter,
+            adaptiveColumns: showSources || touch,
+            itemBuilder: (asset) {
               final isSelected = selected?.id == asset.id;
               final foreign = needsSharing(asset);
               return _Card(

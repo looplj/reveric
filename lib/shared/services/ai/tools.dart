@@ -67,6 +67,7 @@ import '../../models/canvas_ai_activity.dart';
 import '../../models/canvas_layout.dart';
 import '../../models/content_status.dart';
 import '../../models/content_kind.dart';
+import '../../models/audio/exception.dart' show AudioException;
 import '../../models/work_ref.dart';
 import '../../models/foreshadowing_edit.dart';
 import '../outline_queries.dart';

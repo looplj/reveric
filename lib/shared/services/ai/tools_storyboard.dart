@@ -384,6 +384,26 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
       );
     } on ToolOperationException catch (error) {
       return {'ok': false, 'error_code': error.code, 'error': error.message};
+    } on AudioException catch (e) {
+      final field = switch (e.code) {
+        'audio_reference_count' || 'audio_reference_mixed' => 'inputs',
+        'invalid_config' => 'model_id',
+        _ => null,
+      };
+      if (field == null) {
+        rethrow;
+      }
+      return _resourceValidationResult(
+        parsed,
+        operation.tool,
+        [_ResourceInputIssue(e.code, field: field)],
+        error: _resourceError(
+          parsed.displayPath,
+          ToolErrorCode.invalid_argument,
+          e.detail ??
+              'Choose an audio model supported by the selected provider.',
+        ),
+      );
     } on AssetAdoptionException catch (e) {
       const field = 'adopted_asset_id';
       final error = _resourceError(

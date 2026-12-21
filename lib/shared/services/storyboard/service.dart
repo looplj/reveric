@@ -652,7 +652,27 @@ class StoryboardService {
     final characterId = values['character_id'] as String?;
     final locationId = values['location_id'] as String?;
     final itemId = values['item_id'] as String?;
-    final subjectCount = [characterId, locationId, itemId].nonNulls.length;
+    final subjects = [
+      if (characterId != null) 'character_id',
+      if (locationId != null) 'location_id',
+      if (itemId != null) 'item_id',
+    ];
+    if (kind != 'image' && subjects.isNotEmpty) {
+      throw StoryboardException.field(
+        'invalid_config',
+        subjects.first,
+        'Only image clips can bind a subject. Remove ${subjects.join(', ')} '
+            'from this $kind clip. Use inputs for reference media.',
+      );
+    }
+    if (subjects.length > 1) {
+      throw StoryboardException.field(
+        'invalid_config',
+        subjects.first,
+        'An image clip can bind only one subject. Keep at most one of '
+            '${subjects.join(', ')}.',
+      );
+    }
     if (episodeId.isEmpty &&
         (sceneId != null ||
             order != null ||
@@ -663,12 +683,10 @@ class StoryboardService {
     if (episodeId.isEmpty && restoring) {
       await requireEpisode(episodeId);
     }
-    if ((previous != null &&
-            (previous.characterId != characterId ||
-                previous.locationId != locationId ||
-                previous.itemId != itemId)) ||
-        subjectCount > 1 ||
-        (kind != 'image' && subjectCount != 0)) {
+    if (previous != null &&
+        (previous.characterId != characterId ||
+            previous.locationId != locationId ||
+            previous.itemId != itemId)) {
       throw const StoryboardException('invalid_config');
     }
     if (characterId != null &&

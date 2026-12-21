@@ -338,7 +338,9 @@ void main() {
         'output_formats': ['mp4'],
       });
       expect(entries[1]['capabilities']['supports_draft'], false);
-      expect(entries[2]['capabilities'], isNull);
+      expect(entries[2]['capabilities_known'], false);
+      expect(entries[2]['capabilities']['supports_draft'], false);
+      expect(entries[2]['capabilities']['draft'], isNull);
       final result = await finish(await generate({'draft': true}));
       expect(bodies.single['draft'], true);
       expect(bodies.single['resolution'], '480p');

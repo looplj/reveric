@@ -424,6 +424,27 @@ void main() {
     },
   );
 
+  test(
+    'video clips reject image bindings with an actionable field error',
+    () async {
+      for (final field in ['location_id', 'item_id', 'character_id']) {
+        final result = await tools.executeTool(
+          name: 'Create',
+          input: {
+            'path': 'clips',
+            'fields': {'scene_id': sceneId, 'kind': 'video', field: 'subject'},
+          },
+        );
+        expect(result['error_code'], 'invalid_argument', reason: '$result');
+        expect(result['validation_errors'], [
+          {'field': field, 'code': 'invalid_config'},
+        ], reason: '$result');
+        expect(result['error'], allOf(contains(field), contains('inputs')));
+      }
+      expect(await service.sceneShots(sceneId), isEmpty);
+    },
+  );
+
   test('clip tools use screenplay defaults without public revision', () async {
     await service.saveSettings({'ratio': '16:9', 'resolution': '720p'});
     final created = await tools.executeTool(

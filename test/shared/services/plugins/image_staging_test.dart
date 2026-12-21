@@ -9,6 +9,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:path/path.dart' as p;
 import 'package:reveric/shared/database/app_database.dart' as db;
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/generation/task.dart';
@@ -95,6 +96,138 @@ void main() {
         );
     await root.delete(recursive: true);
   });
+  test(
+    'local results confirm once and changed candidate receipts propagate',
+    () async {
+      final files = store('candidates');
+      final context = ImageOutputContext(provider, files: files);
+      final first = await context.bytes(png);
+      final record = File(p.join(files.directory.path, '${first.handle}.json'));
+      final initial = ProviderSucceeded([first]);
+      await context.confirm(initial);
+      await record.setLastModified(DateTime.utc(2020));
+      final stamp = await record.lastModified();
+      await context.confirm(ProviderSucceeded([first]));
+      await context.materialize(
+        initial,
+        onCandidate: (_, _) async {
+          fail('Existing local files must not dispatch a second receipt');
+        },
+      );
+      expect(await record.lastModified(), stamp);
+
+      final second = await context.bytes(png);
+      final updated = ProviderSucceeded([first, second]);
+      await context.confirm(updated);
+      for (final output in [first, second]) {
+        final file = File(
+          p.join(files.directory.path, '${output.handle}.json'),
+        );
+        final data = jsonDecode(await file.readAsString()) as Map;
+        expect(data['receipt'], [first.toJson(), second.toJson()]);
+      }
+    },
+  );
+
+  test(
+    'concurrent saves do not enumerate or open each other’s records',
+    () async {
+      await jobs.recover();
+      final pending = <String, ProviderFileOutput>{};
+      for (final id in ['first', 'second']) {
+        await task(id);
+        final files = store(id);
+        final context = ImageOutputContext(provider, files: files);
+        final output = await context.bytes(png);
+        pending[id] = output;
+        final receipt = ProviderSucceeded([output]);
+        await context.confirm(receipt);
+        await jobs.recordRemoteOutputs(id, receipt, context);
+        await jobs.recordResult(id, await context.materialize(receipt));
+      }
+      await Future.wait(
+        pending.entries.map((entry) async {
+          final io = _StagingIO();
+          await IOOverrides.runWithIOOverrides(
+            () => jobs.saveOutput(entry.key),
+            io,
+          );
+          expect(io.scans, 0);
+          expect(io.records, {'${entry.value.handle}.json'});
+          expect(
+            (await jobs.requireRun(entry.key)).status,
+            GenerationTaskStatus.completed,
+          );
+          expect(
+            await store(entry.key).directory
+                .list()
+                .where((file) => file.path.contains(entry.value.handle))
+                .toList(),
+            isEmpty,
+          );
+        }),
+      );
+    },
+  );
+
+  test(
+    'registration leaves staging untouched when ownership changes before cleanup',
+    () async {
+      await task('first');
+      final files = store('first');
+      final context = ImageOutputContext(provider, files: files);
+      final output = await context.bytes(png);
+      final receipt = ProviderSucceeded([output]);
+      await context.confirm(receipt);
+      await jobs.recordRemoteOutputs('first', receipt, context);
+      final result = await context.materialize(receipt);
+      await jobs.recordResult('first', result);
+      final record = File(
+        p.join(files.directory.path, '${output.handle}.json'),
+      );
+      final metadata = jsonDecode(await record.readAsString()) as Map;
+      metadata['taskId'] = 'other';
+      await record.writeAsString(jsonEncode(metadata));
+      await jobs.saveOutput('first');
+      await result.disposeTemporary(keepStaged: true);
+      expect(
+        (await jobs.requireRun('first')).status,
+        GenerationTaskStatus.completed,
+      );
+      expect(await record.exists(), isTrue);
+      expect(await files.output(output.handle).readAsBytes(), png);
+    },
+  );
+
+  test(
+    'startup scans once and isolates invalid records to their owner',
+    () async {
+      final io = _StagingIO();
+      for (final id in ['first', 'invalid', 'last']) {
+        await task(id);
+        final files = store(id);
+        final context = ImageOutputContext(provider, files: files);
+        final output = await context.bytes(png);
+        await context.confirm(ProviderSucceeded([output]));
+        if (id == 'invalid') {
+          await files.output(output.handle).writeAsBytes([1]);
+        }
+      }
+      await IOOverrides.runWithIOOverrides(jobs.recover, io);
+      expect(io.scans, 1);
+      expect(
+        (await jobs.requireRun('invalid')).errorCode,
+        'invalid_staged_output',
+      );
+      for (final id in ['first', 'last']) {
+        expect(
+          (await jobs.requireRun(id)).status,
+          GenerationTaskStatus.completed,
+        );
+      }
+    },
+  );
+
   test(
     'ownership before bytes and complete unconfirmed bytes both require reconciliation',
     () async {
@@ -207,4 +340,55 @@ void main() {
       },
     );
   }
+}
+
+final class _StagingIO extends IOOverrides {
+  int scans = 0;
+  final records = <String>{};
+
+  @override
+  Directory createDirectory(String path) {
+    final real = super.createDirectory(path);
+    if (p.equals(path, RevericPaths.fileWorkspaceRoot)) {
+      return _StagingDirectory(real, () => scans++);
+    }
+    return real;
+  }
+
+  @override
+  File createFile(String path) {
+    if (p.equals(p.dirname(path), RevericPaths.fileWorkspaceRoot) &&
+        path.endsWith('.json')) {
+      records.add(p.basename(path));
+    }
+    return super.createFile(path);
+  }
+}
+
+class _StagingDirectory implements Directory {
+  _StagingDirectory(this.real, this.onScan);
+  final Directory real;
+  final void Function() onScan;
+
+  @override
+  String get path => real.path;
+
+  @override
+  Future<bool> exists() => real.exists();
+
+  @override
+  Future<Directory> create({bool recursive = false}) =>
+      real.create(recursive: recursive);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) {
+    onScan();
+    return real.list(recursive: recursive, followLinks: followLinks);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

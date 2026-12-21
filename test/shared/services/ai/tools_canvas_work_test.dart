@@ -424,6 +424,95 @@ void main() {
   );
 
   test(
+    'assets list pages filtered names and keeps shared certifications',
+    () async {
+      Future<void> insert(String id, String? owner, String name) =>
+          app.assetDao.insertAsset(
+            AssetsCompanion.insert(
+              id: id,
+              type: 'image',
+              purpose: 'production',
+              name: Value(name),
+              novelId: Value(owner),
+              path: Value('file_workspaces/${owner ?? 'shared'}/$id.png'),
+              content: const Value(ImageAssetContent(mimeType: 'image/png')),
+              createdAt: Value(DateTime(2026)),
+            ),
+          );
+      await insert('a', null, 'Été_100% shared');
+      await insert('b', 'work', 'Été_100% local');
+      await insert('c', 'work', 'ÉtéX1000');
+      await insert('d', 'other', 'Été_100% private');
+      await app.providerAssetDao.start('a', 'provider');
+      const filters = {'limit': 1, 'type': 'image', 'search': 'été_100%'};
+      final first = await run('assets', 'list', filters);
+      expect(first['total'], 2, reason: '$first');
+      expect(first['limit'], 1);
+      expect(first['has_more'], true);
+      expect(first['next_offset'], 1);
+      expect((first['entries'] as List).single['id'], 'b');
+      final last = await run('assets', 'list', {
+        ...filters,
+        'offset': first['next_offset'],
+      });
+      expect(last['has_more'], false);
+      expect(last, isNot(contains('next_offset')));
+      final shared = (last['entries'] as List).single;
+      expect(shared['id'], 'a');
+      expect(shared['shared'], true);
+      expect(shared['certifications'], [
+        {'provider_id': 'provider', 'status': 'processing'},
+      ]);
+      final empty = await run('assets', 'list', {...filters, 'offset': 8});
+      expect(empty['total'], 2);
+      expect(empty['entries'], isEmpty);
+      expect(empty['has_more'], false);
+      expect((await run('assets', 'list', {'type': 'video'}))['total'], 0);
+      expect(
+        (await run('assets', 'read', {'id': 'd'}))['error_code'],
+        'not_found',
+      );
+    },
+  );
+
+  test('assets list uses Read page sizes and validates pagination', () async {
+    for (var i = 0; i < 51; i++) {
+      await app.assetDao.insertAsset(
+        AssetsCompanion.insert(
+          id: 'image$i',
+          type: 'image',
+          purpose: 'production',
+          novelId: const Value('work'),
+          path: Value('file_workspaces/work/image$i.png'),
+          content: const Value(ImageAssetContent(mimeType: 'image/png')),
+          createdAt: Value(DateTime(2026).add(Duration(seconds: i))),
+        ),
+      );
+    }
+    final first = await run('assets', 'list', {});
+    expect(first['total'], 51);
+    expect(first['entries'], hasLength(50));
+    expect(first['limit'], 50);
+    expect(first['next_offset'], 50);
+    final last = await run('assets', 'list', {'offset': '50', 'limit': '201'});
+    expect(last['limit'], 200);
+    expect(last['requested_limit'], 201);
+    expect((last['entries'] as List).single['id'], 'image0');
+    expect((await run('assets', 'read', {'id': 'image0'}))['id'], 'image0');
+    for (final options in [
+      {'limit': 0},
+      {'offset': -1},
+      {'limit': 1.5},
+      {'offset': 'invalid'},
+    ]) {
+      expect(
+        (await run('assets', 'list', options))['error_code'],
+        'invalid_argument',
+      );
+    }
+  });
+
+  test(
     'assets list selects a work and sharing uses the asset ID alone',
     () async {
       await app.novelDao.create(
@@ -929,6 +1018,66 @@ void main() {
       expect(fieldWrite['validation_errors'], [
         {'field': 'adopted_asset_id', 'code': 'asset_id_expected'},
       ]);
+    },
+  );
+
+  test(
+    'audio reference limits return inputs errors without saving edits',
+    () async {
+      await app
+          .into(app.aiProviders)
+          .insert(
+            AiProvidersCompanion.insert(
+              id: 'audio',
+              name: 'Audio',
+              type: 'doubao_audio',
+              enabled: const Value(true),
+              apiKey: const Value('test'),
+              audioModels: const Value(['seed-audio-1.0']),
+            ),
+          );
+      final clip = await call('Create', 'production/clips', {
+        'kind': 'audio',
+        'title': 'Original',
+        'provider_id': 'audio',
+        'model_id': 'seed-audio-1.0',
+      });
+      expect(clip['ok'], true, reason: '$clip');
+      final node = await call('Create', 'production/canvas/nodes', {
+        'type': 'audio',
+        'ref_id': clip['id'],
+      });
+      expect(node['ok'], true, reason: '$node');
+      final path = 'production/clips/${clip['id']}';
+      for (final (kinds, code, detail) in [
+        (
+          ['audio', 'audio', 'audio', 'audio'],
+          'audio_reference_count',
+          'at most 3',
+        ),
+        (['audio', 'image'], 'audio_reference_mixed', 'cannot mix'),
+      ]) {
+        final result = await call('Write', path, {
+          'title': 'Invalid',
+          'inputs': [
+            for (final (index, kind) in kinds.indexed)
+              {
+                'id': 'ref$index',
+                'ref_type': 'asset',
+                'ref_id': 'asset$index',
+                'role': 'reference_$kind',
+              },
+          ],
+        });
+        expect(result['error_code'], 'invalid_argument', reason: '$result');
+        expect(result['validation_errors'], [
+          {'field': 'inputs', 'code': code},
+        ], reason: '$result');
+        expect(result['error'], contains(detail));
+        final current = await call('Read', path);
+        expect(current['title'], 'Original');
+        expect(current['inputs'], isEmpty);
+      }
     },
   );
 

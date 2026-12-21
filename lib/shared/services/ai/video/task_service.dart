@@ -12,6 +12,7 @@
 //   assets/translations/zh-CN/screenplay.json
 
 import 'dart:async';
+import 'dart:collection';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -79,6 +80,41 @@ class VideoSourceInput {
   final String mimeType;
 }
 
+/// 名额按到达顺序直接交给下一个等待者，避免新请求插队。
+class _VideoSlots {
+  _VideoSlots(this._available);
+
+  int _available;
+  final _waiting = Queue<Completer<bool>>();
+
+  Future<T?> run<T>(Future<T> Function() action) async {
+    if (_available > 0) {
+      _available--;
+    } else {
+      final waiter = Completer<bool>();
+      _waiting.addLast(waiter);
+      if (!await waiter.future) {
+        return null;
+      }
+    }
+    try {
+      return await action();
+    } finally {
+      if (_waiting.isEmpty) {
+        _available++;
+      } else {
+        _waiting.removeFirst().complete(true);
+      }
+    }
+  }
+
+  void cancelPending() {
+    while (_waiting.isNotEmpty) {
+      _waiting.removeFirst().complete(false);
+    }
+  }
+}
+
 class VideoTaskService {
   VideoTaskService({
     required this.database,
@@ -121,7 +157,10 @@ class VideoTaskService {
   final http.Client Function(AiProvider) downloadTransport;
   final DateTime Function() now;
   final Random random;
+  // 同一任务从排队到入库始终独占。查询不被慢下载占住，下载名额覆盖写盘、校验与探测。
   final _busy = <String>{};
+  final _queries = _VideoSlots(6);
+  final _downloads = _VideoSlots(4);
   final _failures = <String, int>{};
   final _clients = <http.Client>{};
   final _calls = <String, AgentCancellationController>{};
@@ -133,7 +172,7 @@ class VideoTaskService {
   Timer? _timer;
   bool _started = false;
   bool _disposed = false;
-  bool _draining = false;
+  bool _dispatching = false;
   bool _online = true;
   bool _foreground = true;
   static const _consentKey = 'video.reference_upload_acknowledged';
@@ -823,6 +862,10 @@ class VideoTaskService {
 
   void setOnline(bool online) {
     _online = online;
+    if (!online) {
+      _queries.cancelPending();
+      _downloads.cancelPending();
+    }
     _schedule(immediate: true);
   }
 
@@ -834,65 +877,126 @@ class VideoTaskService {
   Future<void> refreshDue() => _refreshDue(const {});
 
   Future<void> _refreshDue(Set<String> skipped) async {
-    if (_disposed || _draining) {
+    if (_disposed || _dispatching) {
       return;
     }
-    _draining = true;
+    _dispatching = true;
+    final pending = <Future<void>>[];
     try {
       await recoverSources?.call();
-      if (!_online) {
+      if (_disposed || !_online) {
         return;
       }
       final due =
           (await database.generationTaskDao.recoverable(
-                kind: GenerationKind.video,
-              ))
-              .where(
-                (t) =>
-                    ({
-                          GenerationTaskStatus.running,
-                          GenerationTaskStatus.saving,
-                          GenerationTaskStatus.submitting,
-                        }.contains(t.status) ||
-                        (t.status ==
-                                GenerationTaskStatus.reconciliation_required &&
-                            t.errorCode == 'invalid_response' &&
-                            t.cancelRequestedAt == null)) &&
-                    !skipped.contains(t.id) &&
-                    t.providerTaskId != null &&
-                    (t.nextPollAt == null || !t.nextPollAt!.isAfter(now())),
-              )
-              .toList();
-      for (var offset = 0; offset < due.length; offset += 2) {
+            kind: GenerationKind.video,
+          )).where(
+            (t) =>
+                ({
+                      GenerationTaskStatus.running,
+                      GenerationTaskStatus.saving,
+                      GenerationTaskStatus.submitting,
+                    }.contains(t.status) ||
+                    (t.status == GenerationTaskStatus.reconciliation_required &&
+                        t.errorCode == 'invalid_response' &&
+                        t.cancelRequestedAt == null)) &&
+                !_busy.contains(t.id) &&
+                !skipped.contains(t.id) &&
+                t.providerTaskId != null &&
+                (t.nextPollAt == null || !t.nextPollAt!.isAfter(now())),
+          );
+      for (final task in due) {
         if (_disposed || !_online) {
           break;
         }
-        await Future.wait(
-          due.skip(offset).take(2).map((task) async {
-            try {
-              await refresh(task.id);
-            } catch (error, stack) {
-              _logFailure(task.id, 'scheduled refresh', error, stack);
-            }
-          }),
-        );
-        await recoverSources?.call();
+        pending.add(_refreshScheduled(task.id));
       }
     } finally {
-      _draining = false;
+      // 本轮只独占到期任务的查询与分派。已有下载在等待时，新到期的任务仍要轮询。
+      _dispatching = false;
       _schedule();
+    }
+    if (pending.isNotEmpty) {
+      await Future.wait(pending);
+      if (!_disposed) {
+        await recoverSources?.call();
+      }
+    }
+  }
+
+  Future<void> _refreshScheduled(String id) async {
+    try {
+      await refresh(id);
+    } catch (error, stack) {
+      _logFailure(id, 'scheduled refresh', error, stack);
     }
   }
 
   Future<void> refresh(String id) async {
-    if (_disposed || !_online || _busy.length >= 2 || !_busy.add(id)) {
+    if (_disposed || !_online || !_busy.add(id)) {
       return;
+    }
+    var downloading = false;
+    try {
+      final ready = await _queries.run(() => _query(id));
+      if (ready == null || _disposed || !_online) {
+        return;
+      }
+      await _downloads.run(() async {
+        if (_disposed || !_online) {
+          return;
+        }
+        // 等待期间可能已切换渠道配置或暂停，不能继续使用旧回执。
+        final task = await _task(id);
+        if (_disposed ||
+            !_online ||
+            task.status != GenerationTaskStatus.saving ||
+            task.outputUrl != ready.output.url) {
+          return;
+        }
+        downloading = true;
+        // 鉴权头只随本次查询结果在内存中使用；重试时重新查询获取。
+        await _save(
+          task,
+          Uri.parse(ready.output.url),
+          ready.provider,
+          ready.output.headers,
+        );
+      });
+    } catch (error, stack) {
+      if (!_disposed) {
+        if (downloading) {
+          final current = await _task(id);
+          if (current.status == GenerationTaskStatus.saving) {
+            await onGenerationEvent?.call(current, _downloadFailure(error));
+            await _status(
+              current,
+              GenerationTaskStatus.saving,
+              next: now().add(const Duration(seconds: 10)),
+              error: 'download_failed',
+              detail: '$error',
+            );
+          }
+        } else {
+          await _failure(id, error, submitting: false);
+        }
+      }
+      _logFailure(id, 'query/download', error, stack);
+    } finally {
+      _releaseTask(id);
+    }
+  }
+
+  Future<({AiProvider provider, ProviderUrlOutput output})?> _query(
+    String id,
+  ) async {
+    if (_disposed || !_online) {
+      return null;
     }
     final cancellation = _beginCall(id);
     http.Client? transport;
-    var downloading = false;
     try {
-      var task = await _task(id);
+      final task = await _task(id);
       if (!{
             GenerationTaskStatus.running,
             GenerationTaskStatus.saving,
@@ -900,12 +1004,15 @@ class VideoTaskService {
             GenerationTaskStatus.reconciliation_required,
           }.contains(task.status) ||
           task.providerTaskId == null) {
-        return;
+        return null;
       }
       if (await _recoverExisting(task)) {
-        return;
+        return null;
       }
       final provider = await _provider(task);
+      if (_disposed || !_online || cancellation.isCancellationRequested) {
+        return null;
+      }
       transport = providerTransport(provider);
       _clients.add(transport);
       cancellation.onCancel(transport.close);
@@ -929,11 +1036,11 @@ class VideoTaskService {
         ProviderQueryInput(task.providerTaskId!, state: queryState),
       );
       if (_disposed) {
-        return;
+        return null;
       }
       final current = await _task(id);
       if (current.status != task.status) {
-        return;
+        return null;
       }
       _failures.remove(id);
       switch (result) {
@@ -970,12 +1077,9 @@ class VideoTaskService {
               outputUrl: Value(output.url),
             ),
           )) {
-            return;
+            return null;
           }
-          task = await _task(id);
-          downloading = true;
-          // 鉴权头只随本次查询结果在内存中使用；重试时重新查询获取。
-          await _save(task, Uri.parse(output.url), provider, output.headers);
+          return (provider: provider, output: output);
         case ProviderFailed():
           await onGenerationEvent?.call(task, MediaGenerationEvent.failed);
           await _status(
@@ -1014,31 +1118,13 @@ class VideoTaskService {
                 : MediaGenerationEvent.query_interrupted,
           );
       }
-    } catch (error, stack) {
-      if (!_disposed) {
-        if (downloading) {
-          final current = await _task(id);
-          if (current.status == GenerationTaskStatus.saving) {
-            await onGenerationEvent?.call(current, _downloadFailure(error));
-            await _status(
-              current,
-              GenerationTaskStatus.saving,
-              next: now().add(const Duration(seconds: 10)),
-              error: 'download_failed',
-              detail: '$error',
-            );
-          }
-        } else {
-          await _failure(id, error, submitting: false);
-        }
-      }
-      _logFailure(id, 'query/download', error, stack);
+      return null;
     } finally {
       if (transport != null) {
         _clients.remove(transport);
         transport.close();
       }
-      _releaseTask(id);
+      _endCall(id);
     }
   }
 
@@ -1121,6 +1207,7 @@ class VideoTaskService {
           throw const VideoException(VideoErrorCode.invalid_response);
         }
         var bytes = 0;
+        var buffered = 0;
         await for (final chunk in response.stream.timeout(
           _downloadIdleTimeout,
         )) {
@@ -1130,19 +1217,26 @@ class VideoTaskService {
             throw const VideoException(VideoErrorCode.invalid_response);
           }
           sink.add(chunk);
+          // 并发下载时定期等待磁盘跟上，避免慢盘积压整段视频。
+          buffered += chunk.length;
+          if (buffered >= 1024 * 1024) {
+            await sink.flush();
+            buffered = 0;
+          }
         }
         await sink.flush();
         await sink.close();
         if (bytes == 0 || (declared != null && bytes != declared)) {
           throw const VideoException(VideoErrorCode.invalid_response);
         }
-        if ((await _task(task.id)).status != GenerationTaskStatus.saving) {
-          return;
-        }
-
-        await partial.rename(target.path);
-        await _completeExisting(task);
       })().timeout(const Duration(minutes: 10));
+      // timeout 不会取消原 Future。仅在下载正常结束后提交文件，探测和登记期间仍独占任务。
+      if (_disposed ||
+          (await _task(task.id)).status != GenerationTaskStatus.saving) {
+        return;
+      }
+      await partial.rename(target.path);
+      await _completeExisting(task);
     } finally {
       await sink.close();
       _clients.remove(client);
@@ -1392,9 +1486,13 @@ class VideoTaskService {
     return controller.token;
   }
 
-  void _releaseTask(String id) {
+  void _endCall(String id) {
     _calls.remove(id);
     unawaited(_cancelSubscriptions.remove(id)?.cancel());
+  }
+
+  void _releaseTask(String id) {
+    _endCall(id);
     _busy.remove(id);
     if (_busy.isEmpty) {
       _idle?.complete();
@@ -1783,7 +1881,7 @@ class VideoTaskService {
     if (!_started ||
         _disposed ||
         (!_online && recoverSources == null) ||
-        _draining) {
+        _dispatching) {
       return;
     }
     _timer = Timer(
@@ -1795,6 +1893,8 @@ class VideoTaskService {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _queries.cancelPending();
+    _downloads.cancelPending();
     for (final call in _calls.values) {
       call.cancel();
     }

@@ -19,29 +19,34 @@ class ImageStagingSnapshot {
   final bool hasUnconfirmed;
 }
 
-Future<Map<String, Map<String, dynamic>>> _records(
-  String taskId,
-  String providerId,
-  String providerType,
+typedef ImageStagingRecords = Map<String, Map<String, dynamic>>;
+
+final _handlePattern = RegExp(r'^[a-f0-9-]{36}$');
+
+/// 暂存记录以随机句柄命名。只在启动恢复时枚举一次，按任务分组。
+Future<Map<String, ImageStagingRecords>> scanImageStaging(
+  Set<String> taskIds,
 ) async {
-  final directory = Directory(
-    p.join(RevericPaths.fileWorkspaceParent, 'file_workspaces'),
-  );
-  if (!await directory.exists()) {
+  final directory = Directory(RevericPaths.fileWorkspaceRoot);
+  if (taskIds.isEmpty || !await directory.exists()) {
     return {};
   }
-  final values = <String, Map<String, dynamic>>{};
-  final identity = providerType.startsWith('plugin:')
-      ? providerType.substring(7)
-      : providerType;
+  final groups = <String, ImageStagingRecords>{};
   await for (final entity in directory.list(followLinks: false)) {
-    if (entity is! File ||
-        !RegExp(r'^[a-f0-9-]{36}\.json$').hasMatch(p.basename(entity.path))) {
+    if (entity is! File || p.extension(entity.path) != '.json') {
+      continue;
+    }
+    final handle = p.basenameWithoutExtension(entity.path);
+    if (!_handlePattern.hasMatch(handle)) {
       continue;
     }
     final Object? decoded;
     try {
       decoded = jsonDecode(await entity.readAsString());
+    } on PathNotFoundException {
+      // 其他图片调用可能在枚举后清理了自己的临时输出。
+      _log.warning('Staging record disappeared during startup scan');
+      continue;
     } on FormatException catch (error, stack) {
       _log.error(
         'Incomplete staging ownership record name=${p.basename(entity.path)}',
@@ -50,29 +55,44 @@ Future<Map<String, Map<String, dynamic>>> _records(
       );
       continue;
     }
-    if (decoded is! Map<String, dynamic> || decoded['taskId'] != taskId) {
-      continue;
+    if (decoded is Map<String, dynamic>) {
+      final id = decoded['taskId'];
+      if (id is String && taskIds.contains(id)) {
+        (groups[id] ??= {})[handle] = decoded;
+      }
     }
-    if (decoded['providerId'] != providerId ||
+  }
+  return groups;
+}
+
+void _validateRecords(
+  ImageStagingRecords records,
+  String taskId,
+  String providerId,
+  String providerType,
+) {
+  final identity = providerType.startsWith('plugin:')
+      ? providerType.substring(7)
+      : providerType;
+  final root = p.normalize(p.absolute(RevericPaths.fileWorkspaceRoot));
+  for (final entry in records.entries) {
+    final decoded = entry.value;
+    if (decoded['taskId'] != taskId ||
+        decoded['providerId'] != providerId ||
         decoded['pluginId'] != identity) {
       throw const FormatException('Staging owner does not match task');
     }
-    final handle = decoded['handle'];
+    final handle = entry.key;
     final path = decoded['path'];
-    if (handle is! String ||
-        p.basename(entity.path) != '$handle.json' ||
+    if (!_handlePattern.hasMatch(handle) ||
+        decoded['handle'] != handle ||
         path is! String ||
-        !p.equals(
-          p.dirname(p.normalize(p.absolute(path))),
-          p.normalize(directory.absolute.path),
-        ) ||
+        !p.equals(p.dirname(p.normalize(p.absolute(path))), root) ||
         !p.basename(path).startsWith('reveric_image_result_$handle.') ||
         !path.endsWith('.part')) {
       throw const FormatException('Invalid staging path');
     }
-    values[handle] = decoded;
   }
-  return values;
 }
 
 Future<void> _verify(
@@ -97,12 +117,13 @@ Future<void> _verify(
 }
 
 Future<ImageStagingSnapshot> readImageStaging({
+  required ImageStagingRecords records,
   required String taskId,
   required String providerId,
   required String providerType,
   List<ImageTaskOutput>? existing,
 }) async {
-  final records = await _records(taskId, providerId, providerType);
+  _validateRecords(records, taskId, providerId, providerType);
   final confirmed =
       records.values
           .where(
@@ -160,9 +181,27 @@ Future<void> cleanupRegisteredImageStaging({
   required String taskId,
   required String providerId,
   required String providerType,
+  required Set<String> handles,
   required Set<String> registeredHashes,
 }) async {
-  final records = await _records(taskId, providerId, providerType);
+  // 入库后按句柄重新核对当前文件，不能用启动时的快照直接删除。
+  final records = <String, Map<String, dynamic>>{};
+  for (final handle in handles) {
+    if (!_handlePattern.hasMatch(handle)) {
+      throw const FormatException('Invalid staging handle');
+    }
+    final file = File(p.join(RevericPaths.fileWorkspaceRoot, '$handle.json'));
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      continue;
+    }
+    if (type != FileSystemEntityType.file) {
+      throw const FormatException('Invalid staging record file');
+    }
+    records[handle] =
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+  }
+  _validateRecords(records, taskId, providerId, providerType);
   final accepted = <String>{};
   for (final record in records.values.where(
     (record) => record['confirmed'] == true && record['receipt'] is List,
