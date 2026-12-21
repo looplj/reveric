@@ -17,7 +17,7 @@ import 'component.dart';
 final _log = AppLogger.forModule('A2ui');
 
 /// 对外 UI 协议 `reveric-ui-v1` 对应的 A2UI 版本。
-const String a2uiProtocolVersion = 'v1.0';
+const String a2uiProtocolVersion = '1.0';
 
 /// 一条按路径的数据更新，语义同 A2UI `updateDataModel`；`value` 为 null 表示删除该路径。
 @immutable
@@ -370,7 +370,8 @@ class A2uiSurfaceSession {
     required Set<String> allowed,
   }) {
     final version = envelope['version'];
-    if (version != a2uiProtocolVersion) {
+    // 已分发的 reveric-ui-v1 插件声明 v1.0，SDK 的 wire version 使用 1.0。
+    if (version != a2uiProtocolVersion && version != 'v1.0') {
       throw A2uiSessionException(
         'UNSUPPORTED_VERSION',
         'Message version must be "$a2uiProtocolVersion", got "$version".',
@@ -399,7 +400,7 @@ class A2uiSurfaceSession {
       rewritten.putIfAbsent('catalogId', () => _catalog.id);
     }
     _countComponents(rewritten['components']);
-    return {'version': version, type: rewritten};
+    return {'version': a2uiProtocolVersion, type: rewritten};
   }
 
   void _countComponents(Object? components) {

@@ -1,4 +1,4 @@
-// 职责: 渲染一个 A2UI 界面 — 解析组件树、决定根节点滚动方式，加载失败时只显示局部错误。
+// 职责: 渲染一个 A2UI 界面 — 交给官方渲染器，决定根节点滚动方式，加载失败时只显示局部错误。
 // 关联文件:
 //   lib/shared/widgets/a2ui/session.dart
 //   lib/shared/widgets/a2ui/node_view.dart
@@ -12,6 +12,7 @@
 //   .agents/rules/design-system.md
 
 import 'package:a2ui_core/a2ui_core.dart';
+import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
@@ -22,7 +23,6 @@ import '../../theme/theme.dart';
 import 'component.dart';
 import 'node_view.dart';
 import 'session.dart';
-import 'signal_hook.dart';
 
 /// 向组件 builder 提供所属会话（写回出错上报、action 进行中状态）。
 class A2uiSurfaceScope extends InheritedWidget {
@@ -64,47 +64,49 @@ class A2uiSurfaceView extends HookWidget {
   Widget build(BuildContext context) {
     final error = useValueListenable(session.error);
     final surface = session.surface;
-    final resolver = useMemoized(
-      () => surface == null ? null : NodeResolver<A2uiComponent>(surface),
-      [surface],
-    );
-    useEffect(() => resolver?.dispose, [resolver]);
-
     if (error != null) {
       return _SurfaceError(error: error, showDetails: showErrorDetails);
     }
-    if (resolver == null) {
+    if (surface == null) {
       return const SizedBox.shrink();
     }
     return A2uiSurfaceScope(
       session: session,
-      child: KeyedSubtree(
+      child: _SurfaceRoot(
         key: ObjectKey(surface),
-        child: _SurfaceRoot(resolver: resolver, padding: padding),
+        surface: surface,
+        padding: padding,
       ),
     );
   }
 }
 
 class _SurfaceRoot extends HookWidget {
-  const _SurfaceRoot({required this.resolver, required this.padding});
+  const _SurfaceRoot({super.key, required this.surface, required this.padding});
 
-  final NodeResolver<A2uiComponent> resolver;
+  final SurfaceModel<A2uiComponent> surface;
   final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
-    final root = useSignal(resolver.rootNode);
-    if (root == null) {
-      return const A2uiPendingIndicator();
-    }
+    // SDK 管理节点订阅。宿主仅在根组件切换为列表或从列表切出时调整滚动容器。
+    final components = surface.componentsModel;
+    final isList = useState(components.get(surface.rootId)?.type == 'List');
+    useEffect(() {
+      final subscription = components.onCreated.subscribe((component) {
+        if (component.id == surface.rootId) {
+          isList.value = component.type == 'List';
+        }
+      });
+      return subscription.unsubscribe;
+    }, [surface]);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final content = A2uiNodeView(root);
-        if (!constraints.hasBoundedHeight) {
-          return Padding(padding: padding, child: content);
-        }
-        if (root.type == 'List') {
+        final content = A2uiSurface(
+          surface: surface,
+          fallbacks: a2uiNodeFallbacks,
+        );
+        if (!constraints.hasBoundedHeight || isList.value) {
           return Padding(padding: padding, child: content);
         }
         return SingleChildScrollView(padding: padding, child: content);

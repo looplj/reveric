@@ -9,14 +9,30 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "112.0.0"
+  a2ui_agent:
+    dependency: "direct main"
+    description:
+      name: a2ui_agent
+      sha256: "8e0e685d6e054d5446e7d9f785b0a1970e5d5673e93cd28d46d52c392d9fa1c8"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.7.0"
   a2ui_core:
     dependency: "direct main"
     description:
       name: a2ui_core
-      sha256: "1067c6964267a381b666154b10c734528dd8ada369a7de3da4aee587af762e38"
+      sha256: "1c9a39716dedc8e964f6e5e792894e28166985737fe93621499953f8a40467bc"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.4.0"
+    version: "0.11.0"
+  a2ui_flutter:
+    dependency: "direct main"
+    description:
+      name: a2ui_flutter
+      sha256: f1cd1fb27eb677603a26e3a47cf4599b146247d94c220acc086cbdd835e31124
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.7.0"
   adb:
     dependency: transitive
     description:
@@ -56,6 +72,14 @@ packages:
       relative: true
     source: path
     version: "6.0.0"
+  antlr4:
+    dependency: transitive
+    description:
+      name: antlr4
+      sha256: "752b4a6e4ad97953652a2b2bbf5377f46c94b579d3372b50080c7e5858234a05"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "4.13.2"
   app_links:
     dependency: "direct main"
     description:

@@ -11,6 +11,7 @@
 
 import 'dart:async';
 
+import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +25,6 @@ import 'package:reveric/shared/components/reveric_switch.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/theme/theme.dart';
-import 'package:reveric/shared/widgets/a2ui/node_view.dart';
 import 'package:reveric/shared/widgets/a2ui/preview/samples.dart';
 import 'package:reveric/shared/widgets/a2ui/session.dart';
 import 'package:reveric/shared/widgets/a2ui/surface_view.dart';
@@ -126,7 +126,7 @@ void main() {
           await tester.pumpWidget(_wrap(A2uiSurfaceView(session: session)));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: sample.id);
-          expect(find.byType(A2uiNodeView), findsWidgets, reason: sample.id);
+          expect(find.byType(A2uiSurface), findsOneWidget, reason: sample.id);
           await tester.pumpWidget(const SizedBox.shrink());
           session.dispose();
         }
@@ -135,6 +135,13 @@ void main() {
       }
     });
   }
+
+  testWidgets('legacy accessibility labels still identify icon buttons', (
+    tester,
+  ) async {
+    await _pump(tester, galleryA2uiSample);
+    expect(find.byTooltip('更多'), findsOneWidget);
+  });
 
   testWidgets('typing writes the bound data and refreshes bound text', (
     tester,

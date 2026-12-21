@@ -1,7 +1,6 @@
 // 职责: 订阅 a2ui_core 的 signal，在其变化时只重建当前 Widget。
 // 关联文件:
-//   lib/shared/widgets/a2ui/node_view.dart
-//   lib/shared/widgets/a2ui/surface_view.dart
+//   lib/shared/widgets/a2ui/components/button.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 

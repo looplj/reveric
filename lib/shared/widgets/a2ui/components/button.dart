@@ -29,7 +29,7 @@ Widget buildButton(
   A2uiProps props,
   A2uiChildBuilder buildChild,
 ) {
-  final accessibility = props.value('accessibility');
+  final accessibility = props.value('@accessibility');
   return _A2uiButton(
     componentId: node.componentId,
     labelNode: props.child('child'),
