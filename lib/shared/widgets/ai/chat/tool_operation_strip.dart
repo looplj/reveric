@@ -130,23 +130,24 @@ class ToolOperationStrip extends HookConsumerWidget {
           );
     }
 
-    final rows = [
-      for (final run in shown)
-        _RunRow(
-          key: ValueKey(run.runId),
-          run: run,
-          onLocate: switch (pending[run.runId]) {
-            final hostCallId? =>
-              () => ref
-                  .read(toolApprovalLocatorProvider)
-                  .locate(run.runId, hostCallId: hostCallId),
-            null => null,
-          },
-          onCancel: run.terminal || run.status == ToolOperationStatus.cancelling
-              ? null
-              : () => cancel(run),
-        ),
-    ];
+    Widget buildRow(BuildContext context, int index) {
+      final run = shown[index];
+      return _RunRow(
+        key: ValueKey(run.runId),
+        run: run,
+        onLocate: switch (pending[run.runId]) {
+          final hostCallId? =>
+            () => ref
+                .read(toolApprovalLocatorProvider)
+                .locate(run.runId, hostCallId: hostCallId),
+          null => null,
+        },
+        onCancel: run.terminal || run.status == ToolOperationStatus.cancelling
+            ? null
+            : () => cancel(run),
+      );
+    }
+
     return RevericElevatedCard(
       fallback: colors.surface,
       margin: EdgeInsets.fromLTRB(
@@ -237,11 +238,13 @@ class ToolOperationStrip extends HookConsumerWidget {
               constraints: BoxConstraints(
                 maxHeight: controlSize * _maxVisibleRows,
               ),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: rows,
-                ),
+              child: ListView.builder(
+                primary: false,
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                scrollCacheExtent: ScrollCacheExtent.pixels(controlSize),
+                itemCount: shown.length,
+                itemBuilder: buildRow,
               ),
             ),
         ],

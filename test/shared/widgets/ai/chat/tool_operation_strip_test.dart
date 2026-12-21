@@ -16,13 +16,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
+import 'package:reveric/shared/agent/tool_approval.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/chat/tool_operation_strip.dart';
+import 'package:reveric/shared/widgets/ai/tool_approval_card.dart';
+import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
@@ -33,12 +37,111 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
 
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets(
+      '291 approvals build a bounded set of rows and reveal the last host on $platform',
+      (tester) async {
+        final runs = List.generate(
+          291,
+          (i) => ToolOperationRecord(
+            runId: 'run$i',
+            ownerSessionId: 'owner',
+            sourceSessionId: 'owner',
+            sourceTurnId: 'turn',
+            callId: 'nested$i',
+            displayCallId: 'host',
+            workId: 'work',
+            kind: 'video',
+            capability: 'generation.video',
+            targetPath: '/clip/$i',
+            background: true,
+            createdAt: DateTime.utc(2026),
+            status: ToolOperationStatus.waiting_approval,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [
+            appBackgroundActiveProvider.overrideWithValue(false),
+            aiChatRuntimeProvider('owner').overrideWithValue(
+              AiChatRuntimeState(operations: ToolOperationState(runs: runs)),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final broker = container
+            .listen(aiToolApprovalControllerProvider, (_, _) {})
+            .read();
+        for (final run in runs) {
+          unawaited(
+            broker.request(
+              AiToolApprovalRequest(
+                ownerSessionId: 'owner',
+                approvalId: run.runId,
+                callId: run.callId,
+                displayCallId: run.displayCallId,
+                toolName: 'Run',
+                action: 'generation.video',
+                permissionContext: const ToolPermissionContext(workId: 'work'),
+                targetPath: run.targetPath,
+                arguments: const {},
+                saveRule: (_, _) async => fail('locating must not approve'),
+              ),
+            ),
+          );
+        }
+        (String, String)? revealed;
+        final locator = container.read(toolApprovalLocatorProvider);
+        locator.addRevealer((id, host) async {
+          revealed = (id, host);
+        });
+        await tester.pumpWidget(
+          _wrap(
+            container,
+            const ToolOperationStrip(sessionId: 'owner'),
+            platform: platform,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final summary = find.textContaining(
+          '291 need approval',
+          findRichText: true,
+        );
+        expect(summary, findsOneWidget);
+        final rows = find.text('Needs approval', skipOffstage: false);
+        expect(rows.evaluate().length, inInclusiveRange(4, 12));
+        final last = find.byKey(const ValueKey('run290'), skipOffstage: false);
+        expect(last, findsNothing);
+        await tester.tap(summary);
+        await tester.pumpAndSettle();
+        expect(rows, findsNothing);
+        await tester.tap(summary);
+        await tester.pumpAndSettle();
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(rows.evaluate().length, inInclusiveRange(4, 12));
+        await tester.tap(last);
+        await tester.pump();
+        expect(revealed, ('run290', 'host'));
+        expect(broker.pending.length, 291);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+      timeout: const Timeout(Duration(seconds: 30)),
+    );
+  }
+
   testWidgets(
     'lists live runs, cancels one and keeps a short receipt',
     (tester) async {
       final db = AppDatabase.forTest(NativeDatabase.memory());
       final container = ProviderContainer(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          appBackgroundActiveProvider.overrideWithValue(false),
+        ],
       );
       // 运行条只关心已开始的运行；全局放行，避免停在审批上。
       await db
@@ -122,7 +225,11 @@ void main() {
   );
 }
 
-Widget _wrap(ProviderContainer container, Widget child) {
+Widget _wrap(
+  ProviderContainer container,
+  Widget child, {
+  TargetPlatform platform = TargetPlatform.macOS,
+}) {
   final theme = RevericThemeData.reveric;
   return UncontrolledProviderScope(
     container: container,
@@ -137,7 +244,7 @@ Widget _wrap(ProviderContainer container, Widget child) {
           localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,
-          theme: theme.toThemeData().copyWith(platform: TargetPlatform.macOS),
+          theme: theme.toThemeData().copyWith(platform: platform),
           home: RevericTheme(
             data: theme,
             child: Scaffold(body: Column(children: [child])),
