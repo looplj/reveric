@@ -1,4 +1,56 @@
 {
+  "0.14.1": {
+    "summary": {
+      "zh": "新增 ModelGo 供应商与 Seedance 视频编辑和延长，并优化聊天流畅度与图片任务稳定性",
+      "en": "Added the ModelGo provider and Seedance video editing and extension, alongside smoother chat streaming and more reliable image tasks"
+    },
+    "added": [
+      {
+        "zh": "新增内置供应商 ModelGo，用一个 API Key 即可调用对话、图像、视频和语音模型，并支持拉取模型目录。",
+        "en": "Added ModelGo as a built-in provider for chat, image, video, and speech models with one API key, including catalog discovery."
+      },
+      {
+        "zh": "支持的 Seedance 2.5 与 2.6（含 Flash）渠道现已开放「AI 视频编辑」和「延长视频」，并在提交前校验 4 到 30 秒的源视频时长；Seedance 2.0 继续通过全参考提示词完成编辑与续拍。",
+        "en": "Supported Seedance 2.5 and 2.6 channels (including Flash) now support AI Video Editing and Extend Video, validating source video lengths between 4 and 30 seconds before submission. Seedance 2.0 continues to edit and extend through prompt-based reference generation."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "优化桌面端与移动端长对话的流式回复体验，流式输出仅更新当前活跃消息，工具调用记录改为按需渲染，减轻对话界面卡顿。",
+        "en": "Improved streaming performance in long desktop and mobile chats by limiting updates to the active message row and rendering tool operation rows on demand."
+      },
+      {
+        "zh": "媒体素材选择器与 AI 素材列表查询改为按作品和类型分页加载，素材较多时打开与筛选更顺畅；视频任务轮询与文件下载解耦，慢速下载不再拖慢其他任务的进度更新。",
+        "en": "The asset picker and AI asset list queries now paginate with work and type filtering for smoother browsing in large libraries. Video task polling now runs separately from downloads so slow transfers do not block other tasks."
+      },
+      {
+        "zh": "制片技能现支持按模型系列引导提示词写法，并在角色缺少音色时优先用音频模型生成参考音频，无可用音频模型时再确认配置模型或改用系统内置音色。",
+        "en": "Production skills now route prompt guidance by model family and prioritize generating a reference audio clip for characters without a voice, asking whether to configure an audio model or use a built-in voice when none is available."
+      },
+      {
+        "zh": "Windows 端会记录窗口响应状态，手动上传诊断时自动附带该记录，便于排查界面无响应问题。",
+        "en": "On Windows, window responsiveness is now recorded and included in manual diagnostic uploads to help investigate UI hangs."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复生图暂存文件在登记入库前可能被清理误删的问题，并优先报告原始失败原因而非回滚异常。",
+        "en": "Fixed staged image files being prematurely removed before registration, and ensured the original failure is reported ahead of rollback errors."
+      },
+      {
+        "zh": "修复发送消息后若先收到系统提醒，对话等待与思考占位气泡消失、直到首条流式内容到达前界面空白的问题。",
+        "en": "Fixed the waiting and thinking placeholder disappearing when a pre-request system reminder arrives, which left the chat blank until the first stream event."
+      },
+      {
+        "zh": "修复 Android 端从「首页」选好模型创建新小说时，重复打开两个对话页的问题。",
+        "en": "Fixed an issue on Android where starting a novel from Home with a selected model pushed two chat pages."
+      },
+      {
+        "zh": "修复剪辑台在较矮的横屏窗口中，空预览提示可能溢出或被裁切的问题。",
+        "en": "Fixed the empty preview hint overflowing or clipping in short landscape Editing layouts."
+      }
+    ]
+  },
   "0.14.0": {
     "summary": {
       "zh": "桌面端宽屏剪辑台换用三栏布局，应用会在后台检查并下载更新，导演台可添加临时角色",
