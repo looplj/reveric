@@ -41,6 +41,53 @@ const approvedOpenRouterModels = {
 };
 
 void main() {
+  test('Seedance task modes are channel specific and survive snapshots', () {
+    for (final (type, id, supported) in [
+      ('volcengine', 'doubao-seedance-2-5-260628', true),
+      ('volcengine', 'doubao-seedance-2-5-flash-261115', true),
+      ('volcengine', 'doubao-seedance-2-6-261215', true),
+      ('volcengine', 'doubao-seedance-2-6-flash-261215', true),
+      ('volcengine', 'doubao-seedance-2-0-260128', false),
+      ('volcengine', 'doubao-seedance-2-0-mini-260615', false),
+      ('api88', 'doubao-seedance-2-0-fast-260128', false),
+      ('api88', 'doubao-seedance-2.5-flash', true),
+      ('ooki', 'doubao-seedance-2.5-flash', true),
+      ('atlascloud', 'bytedance/seedance-2.5-flash', true),
+      ('atlascloud', 'bytedance/seedance-2.6', true),
+      ('atlascloud', 'bytedance/seedance-2.6-flash', true),
+      ('openrouter', 'bytedance/seedance-2.5', false),
+      ('modelgo', 'doubao-seedance-2.5', true),
+      ('modelgo', 'doubao-seedance-2.5-flash', true),
+      ('modelgo', 'doubao-seedance-2.6', true),
+      ('modelgo', 'doubao-seedance-2.6-flash', true),
+      ('modelgo', 'doubao-seedance-2.0', false),
+      ('modelgo', 'doubao-seedance-2-6-261215', true),
+    ]) {
+      final provider = aiProviderBuiltinById(
+        'openai',
+      )!.copyWith(type: type, videoModels: [id]);
+      final resource = providerModelResource(provider, 'video', id);
+      final caps = resource['capabilities'] as Map;
+      final snapshot = VideoModelCapabilities.fromJson(
+        lookupVideoChannelModel(type, id)!.capabilities.toJson(),
+      );
+      expect(caps['modes'], contains('reference'));
+      for (final mode in [VideoMode.video_edit, VideoMode.video_extend]) {
+        expect(
+          (caps['modes'] as List).contains(mode.name),
+          supported,
+          reason: '$type $id',
+        );
+        expect(snapshot.modes.contains(mode), supported);
+      }
+      expect(snapshot.minEditSourceDurationMs, supported ? 4000 : null);
+      expect(
+        caps['min_edit_source_duration_ms'],
+        snapshot.minEditSourceDurationMs,
+      );
+    }
+  });
+
   test('capability snapshots round trip every built-in channel', () {
     for (final channels in videoChannelModels.values) {
       for (final channel in channels.values) {

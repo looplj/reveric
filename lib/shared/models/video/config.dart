@@ -168,6 +168,7 @@ class VideoModelCapabilities {
     this._supportsLastFrameOnly,
     this._supportsExtensionReferences,
     this._editUsesReferenceVideoLimits,
+    this.minEditSourceDurationMs,
     this._maxInputOutputDurationMs,
     this._modes,
     this._draft,
@@ -210,6 +211,9 @@ class VideoModelCapabilities {
   final bool? _editUsesReferenceVideoLimits;
   bool get editUsesReferenceVideoLimits =>
       _editUsesReferenceVideoLimits ?? false;
+
+  /// 编辑源片可以比普通参考视频要求更长的最短时长。
+  final int? minEditSourceDurationMs;
   final ConfigValue<int>? _maxInputOutputDurationMs;
   int? get maxInputOutputDurationMs => _maxInputOutputDurationMs?.value;
   final ConfigValue<VideoDraftCapabilities>? _draft;
@@ -250,6 +254,8 @@ class VideoModelCapabilities {
     editUsesReferenceVideoLimits:
         overrides._editUsesReferenceVideoLimits ??
         _editUsesReferenceVideoLimits,
+    minEditSourceDurationMs:
+        overrides.minEditSourceDurationMs ?? minEditSourceDurationMs,
     maxInputOutputDurationMs:
         overrides._maxInputOutputDurationMs ?? _maxInputOutputDurationMs,
     modes: overrides._modes ?? _modes,
@@ -277,6 +283,7 @@ class VideoModelCapabilities {
     'supportsLastFrameOnly': supportsLastFrameOnly,
     if (supportsExtensionReferences) 'supportsExtensionReferences': true,
     if (editUsesReferenceVideoLimits) 'editUsesReferenceVideoLimits': true,
+    'minEditSourceDurationMs': ?minEditSourceDurationMs,
     'maxInputOutputDurationMs': maxInputOutputDurationMs,
     'draft': draft?.toJson(),
     'modes': modes.map((value) => value.name).toList(),
@@ -307,6 +314,7 @@ class VideoModelCapabilities {
     supportsLastFrameOnly: json['supportsLastFrameOnly'] as bool?,
     supportsExtensionReferences: json['supportsExtensionReferences'] as bool?,
     editUsesReferenceVideoLimits: json['editUsesReferenceVideoLimits'] as bool?,
+    minEditSourceDurationMs: json['minEditSourceDurationMs'] as int?,
     maxInputOutputDurationMs: ConfigValue(
       json['maxInputOutputDurationMs'] as int?,
     ),

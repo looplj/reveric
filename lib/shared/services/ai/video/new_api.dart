@@ -116,7 +116,9 @@ class NewApiVideoClient extends VideoClient {
     final supportsReferenceTaskType =
         channel.protocolOptions.supportsReferenceTaskType;
     final edit =
-        supportsReferenceTaskType && request.mode == VideoMode.video_edit;
+        request.mode == VideoMode.video_edit &&
+        (supportsReferenceTaskType ||
+            channel.protocolOptions.supportsOmniReferenceTaskType);
     if (request.prompt.trim().isEmpty ||
         (!edit && request.durationSeconds <= 0)) {
       throw const VideoException(
@@ -179,18 +181,21 @@ class NewApiVideoClient extends VideoClient {
           field: 'prompt_extend',
         );
       }
+      final task = seedanceTask(
+        request,
+        supportsOmniReferenceTaskType:
+            channel.protocolOptions.supportsOmniReferenceTaskType,
+      );
       return {
         'model': request.modelId,
         'prompt': request.prompt,
-        'seconds': request.durationSeconds.toString(),
+        'seconds': task.duration.toString(),
         'metadata': {
           'content': videoContent(request, references),
           'resolution': request.resolution,
-          'ratio': request.ratio,
+          'ratio': task.ratio,
           if (request.audio != null) 'generate_audio': request.audio,
-          if (request.mode == VideoMode.reference &&
-              channel.protocolOptions.supportsOmniReferenceTaskType)
-            'omni_reference_task_type': 'reference',
+          'omni_reference_task_type': ?task.type,
         },
       };
     }

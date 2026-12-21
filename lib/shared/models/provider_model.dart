@@ -51,11 +51,7 @@ ImageModelSpec? resolveImageModel(AiProvider provider, String? modelId) {
             rawDefaults: model.requestDefaults,
           );
   }
-  final channel = lookupImageChannelModel(
-    provider.type,
-    modelId,
-    providerId: provider.id,
-  );
+  final channel = lookupProviderImageChannel(provider, modelId);
   return channel == null
       ? null
       : (

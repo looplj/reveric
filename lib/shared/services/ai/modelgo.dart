@@ -1,4 +1,4 @@
-// 职责: 用 ModelGo 公开目录补全密钥可用型号的协议，缓存聊天、图片和视频请求路由。
+// 职责: 用 ModelGo 公开目录补全密钥可用型号的协议，按供应商实例缓存完整模型目录。
 // 关联文件:
 //   lib/shared/models/modelgo.dart
 //   lib/shared/services/ai/media_catalog_cache.dart
@@ -10,43 +10,23 @@ import 'package:http/http.dart' as http;
 
 import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
-import '../../models/gateway_chat_protocol.dart';
 import '../../models/modelgo.dart';
 import 'media_catalog_cache.dart';
 
 final _log = AppLogger.forModule('ModelGoModels');
 const _catalog = 'https://modelgo-web-api.modelgo.ai/api/v1/catalog/models';
-const _chatRoutes = 'modelgo_chat_routes';
-const _videoRoutes = 'modelgo_video_routes';
-const _geminiImages = 'modelgo_gemini_images';
+const _modelGoCatalog = 'modelgo_models';
 
-Future<void> restoreModelGoChatRoutes(
+Future<void> restoreModelGoCatalogs(
   Iterable<AiProvider> providers,
   MediaCatalogCache cache,
 ) async {
   for (final provider in providers.where((p) => p.type == 'modelgo')) {
-    await cache.read(provider, _chatRoutes, (rows) {
-      registerModelGoChatRoutes(provider, {
+    await cache.read(provider, _modelGoCatalog, (rows) {
+      registerModelGoCatalog(provider, {
         for (final row in rows.cast<Map>())
-          row['id'] as String: GatewayChatProtocol.values.byName(
-            row['protocol'] as String,
-          ),
+          row['id'] as String: ModelGoModel.fromJson(row['id'] as String, row),
       }, restoring: true);
-    });
-  }
-}
-
-Future<void> restoreModelGoImageRoutes(
-  Iterable<AiProvider> providers,
-  MediaCatalogCache cache,
-) async {
-  for (final provider in providers.where((p) => p.type == 'modelgo')) {
-    await cache.read(provider, _geminiImages, (ids) {
-      registerModelGoGeminiImages(
-        provider,
-        ids.cast<String>().toSet(),
-        restoring: true,
-      );
     });
   }
 }
@@ -120,51 +100,16 @@ Future<List<String>> modelGoModelIds(
   if (missing.isNotEmpty) {
     declared.addAll(await _publicModels(client, missing));
   }
-  final models = declared.values
-      .where((model) => model.supports(kind))
-      .toList();
-  if (kind == AiModelKind.chat) {
-    final routes = {for (final model in models) model.id: model.chatProtocol!};
-    registerModelGoChatRoutes(provider, routes);
-    await cache?.write(provider, _chatRoutes, [
-      for (final entry in routes.entries)
-        {'id': entry.key, 'protocol': entry.value.name},
-    ]);
+  // 只保存密钥返回的型号，按用途筛选仅影响本次展示。
+  for (final id in missing) {
+    declared.putIfAbsent(id, () => ModelGoModel(id, const {}, null));
   }
-  if (kind == AiModelKind.image) {
-    final ids = {
-      for (final model in models)
-        if (model.geminiImage) model.id,
-    };
-    registerModelGoGeminiImages(provider, ids);
-    await cache?.write(provider, _geminiImages, ids.toList());
-  }
-  if (kind == AiModelKind.video) {
-    await cache?.write(provider, _videoRoutes, [
-      for (final model in models)
-        {'id': model.id, 'protocol': model.videoProtocol!.name},
-    ]);
-  }
-  return models.map((model) => model.id).toList();
-}
-
-Future<ModelGoVideoProtocol?> modelGoVideoProtocol(
-  AiProvider provider,
-  String id,
-  http.Client client,
-  MediaCatalogCache cache,
-) async {
-  final saved = await cache.read(provider, _videoRoutes, (rows) {
-    for (final row in rows.cast<Map>()) {
-      if (row['id'] == id) {
-        return ModelGoVideoProtocol.values.byName(row['protocol'] as String);
-      }
-    }
-    return null;
-  });
-  if (saved != null) {
-    return saved;
-  }
-  final models = await _publicModels(client, {id});
-  return models[id]?.videoProtocol;
+  registerModelGoCatalog(provider, declared);
+  await cache?.write(provider, _modelGoCatalog, [
+    for (final model in declared.values) model.toJson(),
+  ]);
+  return [
+    for (final model in declared.values)
+      if (model.supports(kind)) model.id,
+  ];
 }

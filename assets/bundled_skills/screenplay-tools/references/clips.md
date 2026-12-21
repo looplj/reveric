@@ -29,6 +29,17 @@
 
 `Run assets list` 查询当前作品可用的素材（含全局共享素材；传 `type="audio"` 可列出已初始化的内置音色，标志为 `source="bundled"` 且 `shared=true`，可直接取 `id` 写入角色 `voices` 或作为参考音频绑定），options 可按 `type`、`search` 筛选；`Run assets read` 传 `id` 读取真实 ID、文件路径与规格。完整参数通过 `Run help assets` 查询。查看内容时将素材 `id` 传给 `asset_id`，用 `Run images view` 看图、`Run videos visualize` 查看视频概览、`Run audios listen` 听原声。区间参数和精查方式见「媒体处理与剪辑」的媒体检查附件。素材引用使用返回的 `id`，文件处理直接使用返回的 `file_path`，不要根据 ID 拼接文件名。外部文件先读取到会话副本，或按制作画布附件导入素材节点。
 
+### 角色音色参考音频
+
+角色缺少音色时，优先用音频模型生成一段参考音频并登记到角色 `voices`：
+
+1. 用 `Run providers list` 和 `Run providers models`（`kind=audio`、`view=full`）核对可用音频模型（`available=true`）：排除纯音乐模型以及 `requires_instructions=true`、`requires_audio_reference=true` 或 `requires_voice=true` 且 `defaults.voice` 为空的模型（当前工具无单独的 `voice`/`instructions` 写入字段）。优先选能通过提示词描述声线的音频生成模型（`speech=false` 且 `requires_voice=false`）；若仅剩 `defaults.voice` 非空的语音合成模型，生成固定使用该默认音色，提示词只写试音台词（多角色需区分声线时可改由用户补充模型、在界面选择音色或改用内置音色）。没有可用模型时，先与用户确认是增加或配置模型，还是改用系统已有音色。
+2. 按上文方式创建独立音频片段（`kind="audio"`），写入 `provider_id`、`model_id` 与提示词。
+3. 调用 `Run production generate-audio` 等待完成并回读片段，确认采用的 `adopted_asset_id`；用 `Run audios listen` 试听验收，不合格则调整提示词或模型重试。
+4. 读取角色后用 `Write /characters/{id}` 保留原有 `voices` 条目并追加 `{"asset_id":"<adopted_asset_id>","name":"<可读名称>"}`；角色图片输入的 `voice_asset_id` 即可选用该音色。
+
+改用系统已有音色时，用 `Run assets list`（`type="audio"`）取内置音色的 `id`，按相同结构写入角色 `voices`，不再额外生成或导入。
+
 `inputs` 是完整有序数组。修改前先读齐旧数组，只改获准调整的输入，保留其他项的 ID、顺序和用途。输入结构以片段的 schema 为准：`ref_type=asset` 指向素材 ID，`ref_type=node` 指向当前制作画布的来源节点 ID，不能用片段 ID 代替节点 ID。节点输入取来源当前采用的文件，来源换结果会影响后续生成。
 
 ### 优先连接已有画布节点
@@ -39,10 +50,13 @@
 
 没有对应的可用画布节点，或用户明确要固定某张历史图片、不跟随节点换图时，才使用 `ref_type=asset`。不为制造连线重复创建已有图片节点，也不把节点引用声称为固定图片。只读取、解释或修改提示词文字时，不自动把已有资产引用转成节点引用。
 
-已有输入沿用 `id`，新增输入分配新的唯一身份；`ref_id` 必须来自实际读取。两个 `reference_mode` 的选用时机与提交边界如下：
+已有输入沿用 `id`，新增输入分配新的唯一身份；`ref_id` 必须来自实际读取。视频的 `reference_mode` 按任务和渠道能力选择：
 
-- **全参考模式（`reference`，模型支持时优先选用）**：可同时发送 `reference_image`、`reference_video`、`reference_audio` 和角色音色，无媒体输入时按纯文本模式提交，且可按模型枚举自选 `ratio`。需要锁定起始、结束或中间画面时，直接把对应图片设为 `first_frame` / `last_frame` / `middle_frame` role（无需切到 `first_last_frame`，也不必拆掉音色或其他参考）——应用提交时会自动将帧角色转为参考图，并把 `first_frame` 起始指令置于提示词最前、将 `middle_frame`/`last_frame` 指令附于提示词末尾。**该方式属于软首帧约束**：绑入首帧后必须实看像素，确保 Shot 1 起始构图与景别同该帧兼容，不靠首帧硬扭大跨度换景别或换画风。
+- **全参考模式（`reference`，参考新拍时优先选用）**：可同时发送 `reference_image`、`reference_video`、`reference_audio` 和角色音色，无媒体输入时按纯文本模式提交，且可按模型枚举自选 `ratio`。需要锁定起始、结束或中间画面时，直接把对应图片设为 `first_frame` / `last_frame` / `middle_frame` role（无需切到 `first_last_frame`，也不必拆掉音色或其他参考）——应用提交时会自动将帧角色转为参考图，并把 `first_frame` 起始指令置于提示词最前、将 `middle_frame`/`last_frame` 指令附于提示词末尾。**该方式属于软首帧约束**：绑入首帧后必须实看像素，确保 Shot 1 起始构图与景别同该帧兼容，不靠首帧硬扭大跨度换景别或换画风。
 - **首尾帧模式（`first_last_frame`）**：仅当当前模型只支持原生首帧／首尾帧，或定稿关键帧已锁定全部视觉元素且**不需要**普通参考图、参考视频、参考音频与角色音色时选用。走模型原生帧约束（无 `last_frame`/`middle_frame` 时自动按 `first_frame` 提交），只发送 `first_frame`、`middle_frame`、`last_frame`（以模型 `reference_roles` 中支持的帧角色为准）；其余普通参考保留但不发送，绑定角色音色会报 `voice_mode` 错误；若模型 `frames_require_adaptive_ratio=true`，`ratio` 须设为 `adaptive`。
+- **AI 视频编辑（`video_edit`）／延长视频（`video_extend`）**：仅当查询的 `capabilities.modes` 包含对应值时使用。新建派生视频片段或复用已有派生草稿，绑定恰好一个 `reference_video` 指向源片，保留原节点。编辑可按模型能力加参考图和音频；延长仅在 `supports_extension_references=true` 时可加。两种模式都不传帧角色。
+  - 编辑时长和画幅跟随源片，`duration_ms` 仍是计划毫秒数，不写 -1。Seedance 专用编辑模式按 `min_edit_source_duration_ms` 和 `references.video.max_duration_ms` 核对源片。
+  - 延长设 `ratio=adaptive`，按模型可选时长填写 `duration_ms`（如 8 秒写 8000），从编辑切换过来时也要核对该字段，提示词写明方向和新增内容。仅靠提示词编辑或续拍的 Seedance 2.0 系列使用全参考并绑定源视频。
 
 切换模式后核对实际发送的输入，不静默丢弃用户期待保留的参考，不建立循环依赖。需要从现有视频获取正式帧、派生图片或切分宫格素材时，读取 [制作画布](production-canvas.md)；取得派生素材后仍须按本附件绑定 inputs。Write 片段的 `inputs` 更新输入关系；连线是这些关系的展示，不向只读 edges 集合写入。
 
@@ -85,7 +99,7 @@
 
 生成前按实际画面依赖排定提交顺序：需继承前段实拍出点帧（直连作同机位首帧，或经图片生成／派生转为下段新机位关键帧）的片段串行推进，读取 `inputs` 只用于核对就绪状态、不凭未绑首帧倒推可并发；已完成各自定稿首帧关键帧且不依赖前段实拍结果的片段（含独立机位硬切与跨场片段），输入齐全后可并行提交。
 
-串行承接时：先提交前段并验收采用结果，再按需截出清晰出点帧直连或先转生下段目标机位关键帧，将最终首帧写入下一段的 `first_frame`（支持全参考时保持 `reference_mode: reference` 保留音色与其他参考），实看首帧并同步对齐起始提示词后再提交下一段。已有可用采用结果时可直接取帧。
+用出点帧串行承接时：先提交前段并验收采用结果，再按需截出清晰出点帧直连或先转生下段目标机位关键帧，将最终首帧写入下一段的 `first_frame`（支持全参考时保持 `reference_mode: reference` 保留音色与其他参考），实看首帧并同步对齐起始提示词后再提交下一段。已有可用采用结果时可直接取帧。
 
 用户要求生成时，先保存本次片段配置与输入的变更。若当前流程或已启用的审查机制要求生成前审查（且用户未要求跳过），须在保存后先完成该片段的开工前审查并等待放行结论，有硬伤先修订复审，通过后再调用与 `kind` 对应的 `Run production generate-image`、`generate-video` 或 `generate-audio`；严禁对同一片段把开工前审查与生成并行提交，也不得先提交生成再事后补审。options 必填 `clip_id`。视频生成还支持下述草稿参数；图片和音频不接收这些参数。例如：
 

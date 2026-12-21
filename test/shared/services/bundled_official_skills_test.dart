@@ -283,7 +283,7 @@ void main() {
 
   test('production keeps its name and neutral tool-skill routing', () async {
     final skill = await loader.get(bundle, '剧本制片');
-    expect(skill.version, 12);
+    expect(skill.version, 13);
     expect(skill.name, '剧本制片');
     expect(skill.prompt, contains('画布作品工具'));
     expect(skill.whenToUse, contains('适用于剧本和画布作品'));

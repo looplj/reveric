@@ -50,10 +50,9 @@ class ImageModelChoices {
     if (provider.isPluginProvider) {
       return [if (defaults.quality != null) defaults.quality!];
     }
-    final options = lookupImageChannelModel(
-      provider.type,
+    final options = lookupProviderImageChannel(
+      provider,
       model,
-      providerId: provider.id,
     )?.protocolOptions;
     if (options is AtlasCloudImageOptions && options.qualityLevels.isNotEmpty) {
       return options.qualityLevels.toList();

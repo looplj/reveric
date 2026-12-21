@@ -323,7 +323,12 @@ const _productionClipFields = {
   'reference_mode': _ResourceField(
     value: _ValueSchema(
       _ValueType.string,
-      enumValues: ['reference', 'first_last_frame'],
+      enumValues: [
+        'reference',
+        'first_last_frame',
+        'video_edit',
+        'video_extend',
+      ],
     ),
     read: _FieldRead(listing: true, path: true),
     create: _FieldInputUse(),

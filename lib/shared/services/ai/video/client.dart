@@ -557,6 +557,31 @@ VideoTaskResult videoResult(String status, Object? url, {bool wan = false}) {
   return VideoTaskResult(status: parsed, videoUrl: result);
 }
 
+/// 帧和纯文本请求不属于全模态子任务。编辑时只在协议层使用自动时长。
+({String? type, String ratio, int duration}) seedanceTask(
+  VideoRequest request, {
+  required bool supportsOmniReferenceTaskType,
+}) {
+  final type = switch (request.mode) {
+    VideoMode.reference when supportsOmniReferenceTaskType => 'reference',
+    VideoMode.video_edit when supportsOmniReferenceTaskType => 'edit',
+    VideoMode.video_extend when supportsOmniReferenceTaskType => 'extend',
+    VideoMode.video_edit ||
+    VideoMode.video_extend => throw const VideoException(
+      VideoErrorCode.invalid_request,
+      field: 'references',
+    ),
+    _ => null,
+  };
+  return (
+    type: type,
+    ratio: request.mode.usesSourceVideo ? 'adaptive' : request.ratio,
+    duration: request.mode == VideoMode.video_edit
+        ? -1
+        : request.durationSeconds,
+  );
+}
+
 List<Map<String, dynamic>> videoContent(
   VideoRequest request,
   List<VideoReference> references,

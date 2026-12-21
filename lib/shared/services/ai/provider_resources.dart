@@ -166,7 +166,8 @@ Map<String, dynamic>? _video(AiProvider provider, String model) {
                     caps.frameRoles.contains(VideoInputRole.first_frame) &&
                         caps.frameRoles.contains(VideoInputRole.last_frame),
                   VideoMode.reference => kinds.isNotEmpty,
-                  VideoMode.video_edit || VideoMode.video_extend => false,
+                  VideoMode.video_edit || VideoMode.video_extend =>
+                    kinds.contains(VideoMediaKind.video),
                 },
           )
           .map((mode) => mode.name)
@@ -176,6 +177,10 @@ Map<String, dynamic>? _video(AiProvider provider, String model) {
       'durations': channel.durations.toList(),
       if (channel.maxDurationByResolution.isNotEmpty)
         'max_duration_by_resolution': channel.maxDurationByResolution,
+      if (caps.modes.contains(VideoMode.video_edit))
+        'min_edit_source_duration_ms': ?caps.minEditSourceDurationMs,
+      if (caps.modes.contains(VideoMode.video_extend))
+        'supports_extension_references': caps.supportsExtensionReferences,
       'supports_draft': channel.capabilities.draft != null,
       if (channel.capabilities.draft != null)
         'draft': {

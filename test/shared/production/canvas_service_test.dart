@@ -1978,12 +1978,16 @@ void main() {
   });
 
   for (final (type, model, resolution) in [
+    ('volcengine', 'doubao-seedance-2-6-flash-261215', '1080p'),
+    ('api88', 'doubao-seedance-2.5-flash', '480p'),
+    ('modelgo', 'doubao-seedance-2.6', '1080p'),
+    ('atlascloud', 'bytedance/seedance-2.6', '1080p'),
     ('qwen', 'happywan-prime', '1080P'),
     ('api88', 'happywan', '1080P'),
     ('atlascloud', 'alibaba/happywan', '1080p'),
   ]) {
     test(
-      '$type video extension keeps its source and settings through preview',
+      '$type $model video extension keeps its source and settings through preview',
       () async {
         service = ProductionCanvasService(
           service.shots,
@@ -2024,7 +2028,7 @@ void main() {
         final inputs = await service.draftInputs(extended.id);
         expect(inputs.single.sourceNodeId, source.id);
         expect(inputs.single.role, VideoInputRole.reference_video);
-        final reference = type == 'atlascloud'
+        final reference = model == 'alibaba/happywan'
             ? ProductionInput.asset('image', VideoInputRole.reference_image)
             : null;
         if (reference != null) {
@@ -2664,6 +2668,75 @@ void main() {
                 .map((row) => row.data)
                 .toList(),
     };
+
+    test(
+      'Agent edits and extends a bound Seedance source through preview',
+      () async {
+        service = ProductionCanvasService(
+          service.shots,
+          MediaLibraryService(appDb, _VideoMedia(), root),
+          'work',
+        );
+        const model = 'doubao-seedance-2-5-flash-261115';
+        await appDb.aiProviderDao.upsert(
+          aiProviderBuiltinById('openai')!.copyWith(
+            id: 'ark-test',
+            type: 'volcengine',
+            enabled: true,
+            apiKey: 'test-key',
+            videoModels: [model],
+          ),
+        );
+        await asset('take', type: 'video');
+        final canvas = await service.ensureCanvas(episode);
+        final source = await service.addMedia(canvas.id, 'take');
+        const tag = '<ref input_id="take" label="原片" />';
+        final created = await create({
+          'episode_id': episode,
+          'kind': 'video',
+          'provider_id': 'ark-test',
+          'model_id': model,
+          'resolution': '720p',
+          'reference_mode': 'video_edit',
+          'prompt': '修改$tag中的路牌',
+          'inputs': [
+            {
+              'id': 'take',
+              'ref_type': 'node',
+              'ref_id': source.id,
+              'role': 'reference_video',
+            },
+          ],
+        });
+        expect(created['created'], isTrue, reason: '$created');
+        final id = created['id'] as String;
+        final node = await service.shots.ensureClipNode(id);
+        final operation = ProductionGenerateOrchestrator();
+        final edit = await operation.preview(service, node.id);
+        expect(edit.request.mode, VideoMode.video_edit);
+        expect(edit.request.prompt, '修改视频1中的路牌');
+        expect(edit.inputs.single.assetId, 'take');
+        final write = await tools.executeTool(
+          name: 'Write',
+          input: {
+            'path': 'clips/$id',
+            'fields': {
+              'reference_mode': 'video_extend',
+              'ratio': 'adaptive',
+              'duration_ms': 8000,
+              'prompt': '向后延长$tag，汽车驶离。',
+            },
+          },
+        );
+        expect(write['updated'], isTrue, reason: '$write');
+        final extend = await operation.preview(service, node.id);
+        expect(extend.request.mode, VideoMode.video_extend);
+        expect(extend.request.durationSeconds, 8);
+        expect(extend.request.prompt, '向后延长视频1，汽车驶离。');
+        expect(extend.inputs.single.assetId, 'take');
+        expect(await appDb.select(appDb.generationTasks).get(), isEmpty);
+      },
+    );
 
     test(
       'Agent writes identify invalid clip fields and input sources',

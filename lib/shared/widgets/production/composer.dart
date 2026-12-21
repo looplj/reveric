@@ -627,7 +627,11 @@ class _ComposerForm extends HookConsumerWidget {
       mode,
       supportsExtensionReferences: supportsExtensionReferences,
     );
-    final editSources = fixedEditWindow
+    final checkEditSource =
+        fixedEditWindow ||
+        (videoEdit &&
+            modelConfig?.capabilities.minEditSourceDurationMs != null);
+    final editSources = checkEditSource
         ? inputs.value
               .where(
                 (input) =>
@@ -645,7 +649,7 @@ class _ComposerForm extends HookConsumerWidget {
             : const Stream<AssetRow?>.empty(),
         [
           service,
-          fixedEditWindow,
+          checkEditSource,
           editSources.map((input) => input.sourceIdentity).join('|'),
         ],
       ),
@@ -776,10 +780,14 @@ class _ComposerForm extends HookConsumerWidget {
         return context.t(LocaleKeys.productionGenerateReferenceMissing);
       }
       final sourceDuration = editAsset.data?.durationMs;
-      if (fixedEditWindow &&
-          sourceDuration != null &&
-          !videoEditSourceDurationAllowed(sourceDuration)) {
-        return context.t(LocaleKeys.productionVideoEditDuration);
+      if (checkEditSource && sourceDuration != null && modelConfig != null) {
+        final error = videoEditSourceDurationError(
+          modelConfig.capabilities,
+          sourceDuration,
+        );
+        if (error != null) {
+          return context.t(error);
+        }
       }
       try {
         VideoCapabilities.forProvider(provider).validateParameters(

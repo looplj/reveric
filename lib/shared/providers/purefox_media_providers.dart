@@ -30,9 +30,8 @@ final mediaModelCatalogsProvider = FutureProvider<void>((ref) async {
     ref.read(appSettingsDatabaseProvider).cacheRecordDao,
   );
   final providers = settings.aiSettings.providers;
-  await restoreModelGoChatRoutes(providers, cache);
+  await restoreModelGoCatalogs(providers, cache);
   await restoreOpenRouterMediaModels(providers, cache);
-  await restoreModelGoImageRoutes(providers, cache);
   if (!ref.mounted) {
     return;
   }

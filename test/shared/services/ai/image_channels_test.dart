@@ -182,7 +182,7 @@ void main() {
     )!.copyWith(apiKey: 'test-key');
     final db = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(db.close);
-    addTearDown(() => clearModelGoGeminiImages(provider.id));
+    addTearDown(() => clearModelGoCatalog(provider.id));
     final cache = MediaCatalogCache(db.cacheRecordDao);
     const id = 'unlisted-vision';
     await http.runWithClient(
@@ -195,8 +195,8 @@ void main() {
           ),
           [id],
         );
-        clearModelGoGeminiImages(provider.id);
-        await restoreModelGoImageRoutes([provider], cache);
+        clearModelGoCatalog(provider.id);
+        await restoreModelGoCatalogs([provider], cache);
         expect(
           usesModelGoGeminiImage(provider.copyWith(id: 'another'), id),
           isFalse,

@@ -6,18 +6,18 @@
 
 先区分新图生成、局部编辑已有图、从参考派生新构图与多图合成。有参考图不等于编辑（人物图+场景图制作新首帧属参考生成；修改既有首帧的袖口属编辑）。只有参考/编辑能力与实际输入满足条件时才执行。
 
-通过「系统管理」模型查询附件定位当前图片节点的真实 `provider_id`、`model_id` 与能力（不能套用视频 `catalog_model_id`）。优先依据返回的规范 `model_id` 匹配下方系列；仅凭接口协议或展示名含 `image` 不推定系列，未知时使用通用配方：
+按「系统管理」查询图片模型，用返回的 `id` 对照图片节点的 `model_id`，确认系列后只读对应附件。仅凭接口协议或名称中的 `image` 无法确定系列。
 
-| 图像模型 | 读取 |
+| 模型系列 | 提示词附件 |
 |---|---|
-| GPT Image | [GPT Image 写法](gpt-image-prompts.md) |
-| Nano Banana / Gemini 图像 | [Nano Banana 写法](nano-banana-prompts.md) |
-| Midjourney | [Midjourney 写法](midjourney-prompts.md) |
-| Seedream | [Seedream 写法](seedream-prompts.md) |
-| Qwen Image / 千问图像 | [Qwen Image 写法](qwen-image-prompts.md) |
-| 其他模型或尚未确定模型 | 现有图片配方 |
+| GPT Image | [画幅、版式与局部编辑](gpt-image-prompts.md) |
+| Nano Banana / Gemini 图像 | [画面关系与多参考编辑](nano-banana-prompts.md) |
+| Midjourney | [画面短句与返修](midjourney-prompts.md) |
+| Seedream | [空间布局与多图组合](seedream-prompts.md) |
+| Qwen Image / 千问图像 | [画面与文字分层](qwen-image-prompts.md) |
+| 未确定系列或无对应附件 | 沿用当前图片配方 |
 
-只加载目标模型对应的那 1 份附件。参考上限、编辑模式、画幅、尺寸和质量档位全部按渠道查询结果配置。
+参考上限、编辑模式、画幅、尺寸和质量档位以当前渠道的查询结果为准。
 
 ## 同一画面适配与共同要求
 

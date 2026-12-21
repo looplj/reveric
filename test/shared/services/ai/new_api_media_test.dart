@@ -619,7 +619,7 @@ void main() {
         expect(body['model'], model);
         expect(body['metadata']['generate_audio'], true);
         expect(body['metadata']['content'][1]['role'], 'reference_image');
-        expect(body['metadata'], isNot(contains('omni_reference_task_type')));
+        expect(body['metadata']['omni_reference_task_type'], 'reference');
         return _json({'id': 'task_flash', 'status': 'queued'});
       });
       addTearDown(transport.close);

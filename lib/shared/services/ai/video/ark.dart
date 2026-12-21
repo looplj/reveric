@@ -84,21 +84,24 @@ class ArkVideoClient extends VideoClient {
   Map<String, dynamic> encode(
     VideoRequest request,
     List<VideoReference> references,
-  ) => {
-    'model': request.modelId,
-    'content': videoContent(request, references),
-    'resolution': request.resolution,
-    'duration': request.durationSeconds,
-    'ratio': request.ratio,
-    'generate_audio': ?request.audio,
-    if (request.mode == VideoMode.reference &&
-        (lookupVideoChannelModel(
-              providerType,
-              request.modelId,
-            )?.protocolOptions.supportsOmniReferenceTaskType ??
-            false))
-      'omni_reference_task_type': 'reference',
-  };
+  ) {
+    final channel = lookupVideoChannelModel(providerType, request.modelId);
+    final task = seedanceTask(
+      request,
+      supportsOmniReferenceTaskType:
+          channel?.protocolOptions.supportsOmniReferenceTaskType ?? false,
+    );
+    return {
+      'model': request.modelId,
+      'content': videoContent(request, references),
+      'resolution': request.resolution,
+      'duration': task.duration,
+      'ratio': task.ratio,
+      'generate_audio': ?request.audio,
+      'omni_reference_task_type': ?task.type,
+    };
+  }
+
   @override
   String submissionId(Map<String, dynamic> json) => json['id'] as String;
   @override

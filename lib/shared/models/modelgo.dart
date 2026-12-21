@@ -9,92 +9,79 @@ import 'gateway_chat_protocol.dart';
 
 // https://modelgo-web-api.modelgo.ai/api/v1/catalog/public-protocols
 enum ModelGoVideoProtocol {
-  modelgo_videos,
+  // 优先使用通用任务接口，只有未提供它的型号才选其他协议。
   content_generation,
+  modelgo_videos,
   openai_video,
   dashscope_video_synthesis,
 }
 
-// 只保留每个实例最近一次获取的 Gemini 图片路由，换密钥后不可沿用。
-final _geminiImageRoutes = <String, ({String connection, Set<String> ids})>{};
+// 每个供应商实例只保留一份目录，各类请求从同一份协议声明选择路由。
+final _catalogs =
+    <String, ({String connection, Map<String, ModelGoModel> models})>{};
 
-void registerModelGoGeminiImages(
+void registerModelGoCatalog(
   AiProvider provider,
-  Set<String> ids, {
+  Map<String, ModelGoModel> models, {
   bool restoring = false,
 }) {
   final connection = MediaCatalogCache.configurationFor(provider);
-  if (restoring && _geminiImageRoutes[provider.id]?.connection == connection) {
+  if (restoring && _catalogs[provider.id]?.connection == connection) {
     return;
   }
-  _geminiImageRoutes[provider.id] = (connection: connection, ids: ids);
+  _catalogs[provider.id] = (
+    connection: connection,
+    models: Map.unmodifiable(models),
+  );
 }
 
-void clearModelGoGeminiImages(String providerId) {
-  _geminiImageRoutes.remove(providerId);
+void clearModelGoCatalog(String providerId) {
+  _catalogs.remove(providerId);
 }
 
-bool _isModelGoGeminiImageFallback(String modelId) =>
-    modelId.trim().toLowerCase().split('/').last.startsWith('gemini-');
-
-bool usesModelGoGeminiImage(AiProvider provider, String modelId) {
-  if (provider.type != 'modelgo') {
-    return false;
+Map<String, ModelGoModel>? modelGoCatalog(AiProvider provider) {
+  final entry = _catalogs[provider.id];
+  if (entry == null ||
+      entry.connection != MediaCatalogCache.configurationFor(provider)) {
+    return null;
   }
-  final trimmed = modelId.trim();
-  final entry = _geminiImageRoutes[provider.id];
-  if (entry != null &&
-      entry.connection == MediaCatalogCache.configurationFor(provider)) {
-    return entry.ids.contains(trimmed);
-  }
-  // 手填型号或换密钥尚未刷新目录时，Gemini 图片型号默认走 Gemini generateContent 网关。
-  return _isModelGoGeminiImageFallback(trimmed);
+  return entry.models;
 }
 
-bool isModelGoGeminiImageForChannel(String? providerId, String? modelId) {
-  if (modelId == null) {
-    return false;
-  }
-  final trimmed = modelId.trim();
-  final entry = providerId == null ? null : _geminiImageRoutes[providerId];
-  if (entry != null) {
-    return entry.ids.contains(trimmed);
-  }
-  return _isModelGoGeminiImageFallback(trimmed);
-}
+bool usesModelGoGeminiImage(AiProvider provider, String modelId) =>
+    provider.type == 'modelgo' &&
+    _geminiImage(modelGoCatalog(provider), modelId);
 
-// 只保留每个实例最近一次获取的聊天路由，换密钥后不可沿用。
-final _chatRoutes =
-    <String, ({String connection, Map<String, GatewayChatProtocol> routes})>{};
+bool isModelGoGeminiImageForChannel(String? providerId, String? modelId) =>
+    modelId != null && _geminiImage(_catalogs[providerId]?.models, modelId);
 
-void registerModelGoChatRoutes(
-  AiProvider provider,
-  Map<String, GatewayChatProtocol> routes, {
-  bool restoring = false,
-}) {
-  final connection = MediaCatalogCache.configurationFor(provider);
-  if (restoring && _chatRoutes[provider.id]?.connection == connection) {
-    return;
+bool _geminiImage(Map<String, ModelGoModel>? models, String id) {
+  final name = id.trim();
+  if (models == null) {
+    return name.toLowerCase().split('/').last.startsWith('gemini-');
   }
-  _chatRoutes[provider.id] = (connection: connection, routes: routes);
+  final model = models[name];
+  return model != null &&
+      model.geminiImage &&
+      model.supports(AiModelKind.image);
 }
 
 GatewayChatProtocol modelGoChatProtocol(AiProvider provider, String model) {
-  final entry = _chatRoutes[provider.id];
-  if (entry != null &&
-      entry.connection == MediaCatalogCache.configurationFor(provider)) {
-    final protocol = entry.routes[model];
-    if (protocol != null) {
-      return protocol;
-    }
+  final entry = modelGoCatalog(provider)?[model.trim()];
+  if (entry != null && entry.supports(AiModelKind.chat)) {
+    return entry.chatProtocol!;
   }
-  // 手填型号及尚未刷新目录的旧配置使用网关文本接口。Gemini 原生接口需目录明确声明。
+  // 未获取目录的手填型号使用通用文本接口，Gemini 原生接口需目录明确声明。
   return GatewayChatProtocol.select(model, const {
     GatewayChatProtocol.openai,
     GatewayChatProtocol.anthropic,
     GatewayChatProtocol.responses,
   })!;
 }
+
+ModelGoVideoProtocol modelGoVideoProtocol(AiProvider provider, String id) =>
+    modelGoCatalog(provider)?[id.trim()]?.videoProtocol ??
+    ModelGoVideoProtocol.content_generation;
 
 class ModelGoModel {
   const ModelGoModel(this.id, this.protocols, this.outputs);
@@ -108,6 +95,12 @@ class ModelGoModel {
 
   final String id;
   final Set<String> protocols;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'protocols': protocols.toList(),
+    'output_modalities': ?outputs?.toList(),
+  };
 
   GatewayChatProtocol? get chatProtocol => GatewayChatProtocol.select(id, {
     if (protocols.contains('anthropic_messages')) GatewayChatProtocol.anthropic,

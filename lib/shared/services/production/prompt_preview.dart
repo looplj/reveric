@@ -65,11 +65,7 @@ Future<String> previewImagePrompt(
   if (provider == null || provider.isPluginProvider) {
     return prompt;
   }
-  final channel = lookupImageChannelModel(
-    provider.type,
-    draft.modelId,
-    providerId: provider.id,
-  );
+  final channel = lookupProviderImageChannel(provider, draft.modelId);
   if (channel?.protocolOptions case MidjourneyImageOptions(:final protocol)) {
     // MJ 部分渠道把比例写入提示词，另一些渠道把旗标移入独立字段。
     final body = midjourneyBody(

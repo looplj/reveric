@@ -795,6 +795,8 @@ abstract final class LocaleKeys {
       'production.video_edit_source_spec';
   static const productionVideoEditFollowSource =
       'production.video_edit_follow_source';
+  static const productionVideoEditSeedanceDuration =
+      'production.video_edit_seedance_duration';
   static const productionVideoEditDuration = 'production.video_edit_duration';
   static const productionVideoEditOneVideo = 'production.video_edit_one_video';
   static const providerDescriptionBach = 'provider.description_bach';

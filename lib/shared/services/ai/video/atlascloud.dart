@@ -87,22 +87,27 @@ class AtlasCloudVideoClient extends VideoClient {
     if (options is AtlasCloudVideoOptions) {
       return _encodeRoute(options, request, references);
     }
+    final task = seedanceTask(
+      request,
+      supportsOmniReferenceTaskType:
+          options?.supportsOmniReferenceTaskType ?? false,
+    );
     final suffix = switch (request.mode) {
       VideoMode.text => 'text-to-video',
       VideoMode.first_frame || VideoMode.first_last_frame => 'image-to-video',
-      VideoMode.reference => 'reference-to-video',
+      VideoMode.reference ||
       VideoMode.video_edit ||
-      VideoMode.video_extend => throw const VideoException(
-        VideoErrorCode.invalid_request,
-        field: 'references',
-      ),
+      VideoMode.video_extend => 'reference-to-video',
     };
     return {
       'model': '${request.modelId}/$suffix',
       'prompt': request.prompt,
-      'duration': request.durationSeconds,
+      'duration': task.duration,
       'resolution': request.resolution,
-      'ratio': request.ratio,
+      if (options?.usesAtlasAspectRatio == true)
+        'aspect_ratio': task.ratio == 'adaptive' ? 'auto' : task.ratio
+      else
+        'ratio': task.ratio,
       'generate_audio': ?request.audio,
       for (final ref in references)
         if (ref.role == VideoInputRole.first_frame)
@@ -119,9 +124,7 @@ class AtlasCloudVideoClient extends VideoClient {
             for (final ref in references.where((ref) => ref.role == role))
               ref.url,
           ],
-      if (request.mode == VideoMode.reference &&
-          (channel?.protocolOptions.supportsOmniReferenceTaskType ?? false))
-        'omni_reference_task_type': 'reference',
+      'omni_reference_task_type': ?task.type,
     };
   }
 

@@ -16,10 +16,12 @@ class VideoProtocolOptions {
   const VideoProtocolOptions({
     this.supportsOmniReferenceTaskType = false,
     this.supportsReferenceTaskType = false,
+    this.usesAtlasAspectRatio = false,
   });
 
   final bool supportsOmniReferenceTaskType;
   final bool supportsReferenceTaskType;
+  final bool usesAtlasAspectRatio;
 }
 
 /// AtlasCloud 的不同生成端点使用不同字段，不能统一套用 Seedance 请求。
@@ -233,33 +235,47 @@ class VideoChannelModel {
       capabilities.supportsAdaptiveTextRatio && ratios.contains('adaptive');
 }
 
+// 只给能显式提交全模态子任务的渠道开放，避免同型号的其他协议继承。
+VideoChannelModel _seedanceOmniChannel({
+  required String catalogId,
+  bool usesAtlasAspectRatio = false,
+  VideoModelCapabilities capabilities = const VideoModelCapabilities(),
+}) => VideoChannelModel(
+  catalogId: catalogId,
+  capabilities: const VideoModelCapabilities(
+    modes: [
+      ...VideoMode.generationModes,
+      VideoMode.video_edit,
+      VideoMode.video_extend,
+    ],
+    supportsExtensionReferences: true,
+    editUsesReferenceVideoLimits: true,
+    minEditSourceDurationMs: 4000,
+  ).merge(capabilities),
+  protocolOptions: VideoProtocolOptions(
+    supportsOmniReferenceTaskType: true,
+    usesAtlasAspectRatio: usesAtlasAspectRatio,
+  ),
+);
+
 final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
   VideoProtocol.new_api_video: {
-    'doubao-seedance-2-5-260628': VideoChannelModel(
+    'doubao-seedance-2-5-260628': _seedanceOmniChannel(
       capabilities: VideoModelCapabilities(framesRequireAdaptiveRatio: true),
       catalogId: 'doubao-seedance-2-5-260628',
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
-    'seedance-2.5官方版': VideoChannelModel(
+    'seedance-2.5官方版': _seedanceOmniChannel(
       capabilities: VideoModelCapabilities(framesRequireAdaptiveRatio: true),
       catalogId: 'doubao-seedance-2-5-260628',
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
-    'doubao-seedance-2-6-261215': VideoChannelModel(
+    'doubao-seedance-2-5-flash-261115': _seedanceOmniChannel(
+      catalogId: 'doubao-seedance-2-5-flash-261115',
+    ),
+    'doubao-seedance-2-6-261215': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-6-261215',
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
-    'doubao-seedance-2-6-flash-261215': VideoChannelModel(
+    'doubao-seedance-2-6-flash-261215': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-6-flash-261215',
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
     'doubao-seedance-2-0-260128': VideoChannelModel(
       catalogId: 'doubao-seedance-2-0-260128',
@@ -341,12 +357,9 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         maxReferences: 1,
       ),
     ),
-    'doubao-seedance-2-5': VideoChannelModel(
+    'doubao-seedance-2-5': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-5-260628',
       capabilities: VideoModelCapabilities(framesRequireAdaptiveRatio: true),
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
     'doubao-seedance-2-0': VideoChannelModel(
       catalogId: 'doubao-seedance-2-0-260128',
@@ -432,7 +445,22 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         ),
       ),
     ),
-    'bytedance/seedance-2.5': VideoChannelModel(
+    // https://www.atlascloud.ai/models/bytedance/seedance-2.6/reference-to-video
+    'bytedance/seedance-2.6': _seedanceOmniChannel(
+      usesAtlasAspectRatio: true,
+      catalogId: 'doubao-seedance-2-6-261215',
+      capabilities: const VideoModelCapabilities(supportsCertifiedAssets: true),
+    ),
+    'bytedance/seedance-2.6-flash': _seedanceOmniChannel(
+      usesAtlasAspectRatio: true,
+      catalogId: 'doubao-seedance-2-6-flash-261215',
+      capabilities: const VideoModelCapabilities(supportsCertifiedAssets: true),
+    ),
+    'bytedance/seedance-2.5-flash': _seedanceOmniChannel(
+      catalogId: 'doubao-seedance-2-5-flash-261115',
+      capabilities: const VideoModelCapabilities(supportsCertifiedAssets: true),
+    ),
+    'bytedance/seedance-2.5': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-5-260628',
       capabilities: VideoModelCapabilities(
         draft: ConfigValue(
@@ -452,9 +480,6 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
             maxPixels: ConfigValue(8295044),
           ),
         },
-      ),
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
       ),
     ),
     'bytedance/seedance-2.0': VideoChannelModel(
@@ -2416,7 +2441,7 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
     ),
   },
   VideoProtocol.ark_video: {
-    'doubao-seedance-2-5-260628': VideoChannelModel(
+    'doubao-seedance-2-5-260628': _seedanceOmniChannel(
       capabilities: VideoModelCapabilities(
         draft: ConfigValue(
           VideoDraftCapabilities(
@@ -2429,30 +2454,18 @@ final videoChannelModels = <VideoProtocol, Map<String, VideoChannelModel>>{
         supportsCertifiedAssets: true,
       ),
       catalogId: 'doubao-seedance-2-5-260628',
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
-    'doubao-seedance-2-5-flash-261115': VideoChannelModel(
+    'doubao-seedance-2-5-flash-261115': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-5-flash-261115',
       capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
-    'doubao-seedance-2-6-261215': VideoChannelModel(
+    'doubao-seedance-2-6-261215': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-6-261215',
       capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
-    'doubao-seedance-2-6-flash-261215': VideoChannelModel(
+    'doubao-seedance-2-6-flash-261215': _seedanceOmniChannel(
       catalogId: 'doubao-seedance-2-6-flash-261215',
       capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
-      protocolOptions: VideoProtocolOptions(
-        supportsOmniReferenceTaskType: true,
-      ),
     ),
     'doubao-seedance-2-0-260128': VideoChannelModel(
       capabilities: VideoModelCapabilities(supportsCertifiedAssets: true),
@@ -2804,6 +2817,13 @@ final _providerVideoModels = <String, Map<String, VideoChannelModel>>{
   },
   'api88': {
     ...videoChannelModels[VideoProtocol.new_api_video]!,
+    // https://88api.ai/zh/docs/api/video/seedance-multi-resolution/
+    'doubao-seedance-2-5-flash-261115': _seedanceOmniChannel(
+      catalogId: 'doubao-seedance-2-5-flash-261115',
+      capabilities: const VideoModelCapabilities(
+        supportsAudioOnlyReference: false,
+      ),
+    ),
     // https://88api.ai/en/docs/api/video/magi-video/
     'magi-2': const VideoChannelModel(
       catalogId: 'magi-2',
@@ -3055,7 +3075,6 @@ VideoChannelModel? lookupVideoChannelModel(
   String? providerId,
 }) {
   if (providerType == 'modelgo') {
-    // 只复用已知的参数限制与协议选项；型号发现与请求路由均取自网关协议。
     final id = recognizeVideoModel(modelId);
     if (id == null) {
       return null;
@@ -3067,11 +3086,15 @@ VideoChannelModel? lookupVideoChannelModel(
     final ark = videoChannelModels[VideoProtocol.ark_video]![id];
     if (ark != null) {
       // ModelGo 不走火山方舟素材认证接口，不继承 supportsCertifiedAssets。
+      final capabilities = VideoModelCapabilities(
+        framesRequireAdaptiveRatio: ark.capabilities.framesRequireAdaptiveRatio,
+      );
+      if (ark.protocolOptions.supportsOmniReferenceTaskType) {
+        return _seedanceOmniChannel(catalogId: id, capabilities: capabilities);
+      }
       return VideoChannelModel(
         catalogId: id,
-        capabilities: ark.capabilities.framesRequireAdaptiveRatio
-            ? const VideoModelCapabilities(framesRequireAdaptiveRatio: true)
-            : const VideoModelCapabilities(),
+        capabilities: capabilities,
         protocolOptions: ark.protocolOptions,
       );
     }

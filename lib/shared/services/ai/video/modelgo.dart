@@ -3,31 +3,28 @@
 //   lib/shared/services/ai/video/task_service.dart
 //   lib/shared/services/ai/video/ark.dart
 //   lib/shared/services/ai/video/wan.dart
-//   lib/shared/services/ai/modelgo.dart
 //   lib/shared/models/modelgo.dart
 import 'package:http/http.dart' as http;
 
 import '../../../models/ai_provider.dart';
 import '../../../models/modelgo.dart';
+import '../../../models/video/channels.dart';
 import '../../../models/video/request.dart';
 import '../../../models/video/task_result.dart';
-import '../media_catalog_cache.dart';
-import '../modelgo.dart';
 import 'ark.dart';
 import 'client.dart';
 import 'wan.dart';
 
-Future<VideoClient> modelGoVideoClient(
+VideoClient modelGoVideoClient(
   AiProvider provider,
   String modelId,
-  http.Client transport,
-  MediaCatalogCache cache, {
+  http.Client transport, {
   String? pollingUrl,
-}) async {
+}) {
   final endpoint = Uri.parse(provider.effectiveBaseUrl);
   // 已提交任务不再查目录。queryNative 仍按固定网关和任务 ID 校验完整地址。
   final protocol = pollingUrl == null
-      ? await modelGoVideoProtocol(provider, modelId, transport, cache)
+      ? modelGoVideoProtocol(provider, modelId)
       : switch (Uri.parse(pollingUrl).pathSegments) {
           ['v1', 'content_generation', 'tasks', _] =>
             ModelGoVideoProtocol.content_generation,
@@ -75,6 +72,27 @@ class ModelGoContentClient extends ArkVideoClient {
 
   @override
   String get createPath => 'content_generation/tasks';
+
+  @override
+  Map<String, dynamic> encode(
+    VideoRequest request,
+    List<VideoReference> references,
+  ) {
+    final channel = lookupVideoChannelModel(providerType, request.modelId);
+    if (channel?.protocolOptions.supportsReferenceTaskType == true) {
+      final edit = request.mode == VideoMode.video_edit;
+      return {
+        'model': request.modelId,
+        'content': videoContent(request, references),
+        'resolution': request.resolution,
+        'duration': edit ? -1 : request.durationSeconds,
+        'ratio': request.mode.usesSourceVideo ? 'adaptive' : request.ratio,
+        'generate_audio': ?request.audio,
+        'reference_task_type': wanReferenceTaskType(request.mode),
+      };
+    }
+    return super.encode(request, references);
+  }
 
   @override
   String submissionId(Map<String, dynamic> json) =>

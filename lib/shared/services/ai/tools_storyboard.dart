@@ -427,7 +427,7 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
         ),
         ('invalid_config', 'reference_mode') => (
           'reference_mode',
-          'Use reference or first_last_frame for reference_mode.',
+          'Use reference or first_last_frame. Video clips also accept video_edit and video_extend when supported by the model.',
         ),
         ('invalid_config', 'duplicate') => (
           'inputs',

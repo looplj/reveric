@@ -1023,9 +1023,9 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
 // ModelGo 的 Seedream 和 Qwen 参考图走 generations 的 JSON image 字段。
 // https://modelgo.ai/docs/models/images/seedream
 // https://modelgo.ai/docs/models/images/qwen-image
-ImageChannelModel? _modelGoImage(String? providerId, String? modelId) {
+ImageChannelModel? _modelGoImage(String? modelId, {required bool gemini}) {
   final catalogId = recognizeImageModel(modelId);
-  if (isModelGoGeminiImageForChannel(providerId, modelId)) {
+  if (gemini) {
     return _geminiChannels[modelId] ?? _geminiChannels[catalogId];
   }
   if (catalogId == null) {
@@ -1049,6 +1049,24 @@ ImageChannelModel? _modelGoImage(String? providerId, String? modelId) {
   return openai[modelId] ?? openai[catalogId];
 }
 
+/// 实例查表时校验 ModelGo 连接指纹，避免换密钥后沿用上一份图片协议。
+ImageChannelModel? lookupProviderImageChannel(
+  AiProvider provider,
+  String modelId,
+) {
+  if (provider.type == 'modelgo') {
+    return _modelGoImage(
+      modelId.trim(),
+      gemini: usesModelGoGeminiImage(provider, modelId),
+    );
+  }
+  return lookupImageChannelModel(
+    provider.type,
+    modelId,
+    providerId: provider.id,
+  );
+}
+
 /// 按 provider 类型查找渠道型号：先精确匹配渠道 ID；可接中转站的渠道再从 ID
 /// 中识别目录型号。找不到时返回 null，是否允许使用由业务层决定。
 ImageChannelModel? lookupImageChannelModel(
@@ -1057,7 +1075,10 @@ ImageChannelModel? lookupImageChannelModel(
   String? providerId,
 }) {
   if (providerType == 'modelgo') {
-    return _modelGoImage(providerId, modelId?.trim());
+    return _modelGoImage(
+      modelId?.trim(),
+      gemini: isModelGoGeminiImageForChannel(providerId, modelId),
+    );
   }
   final config = aiProviderTypeConfigFor(providerType);
   final models = imageChannelModels[config?.imageProtocol];

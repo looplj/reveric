@@ -32,7 +32,10 @@ void main() {
       expect(
         models,
         containsAll([
+          'bytedance/seedance-2.6',
+          'bytedance/seedance-2.6-flash',
           'bytedance/seedance-2.5',
+          'bytedance/seedance-2.5-flash',
           'bytedance/seedance-2.0',
           'bytedance/seedance-2.0-fast',
           'bytedance/seedance-2.0-mini',

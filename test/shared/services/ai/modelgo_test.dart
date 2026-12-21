@@ -44,6 +44,7 @@ void main() {
     'modelgo',
   )!.copyWith(apiKey: 'test-key', baseUrl: 'https://ignored.invalid');
   const base = 'https://api.modelgo.ai/v1';
+  tearDown(() => clearModelGoCatalog(provider.id));
 
   test('the preset offers all four categories and a console link', () async {
     expect(providerTypePickerTypes().first, 'modelgo');
@@ -66,7 +67,7 @@ void main() {
     'Gemini image models route via gateway before discovery and isolate key rotation',
     () {
       final isolated = provider.copyWith(id: 'img-fallback');
-      addTearDown(() => clearModelGoGeminiImages(isolated.id));
+      addTearDown(() => clearModelGoCatalog(isolated.id));
 
       expect(
         usesModelGoGeminiImage(isolated, 'gemini-3.1-flash-image'),
@@ -100,7 +101,13 @@ void main() {
         'high',
       ]);
 
-      registerModelGoGeminiImages(isolated, {'unlisted-vision'});
+      registerModelGoCatalog(isolated, const {
+        'unlisted-vision': ModelGoModel(
+          'unlisted-vision',
+          {'gemini_generate_content_managed'},
+          {'image'},
+        ),
+      });
       expect(usesModelGoGeminiImage(isolated, 'unlisted-vision'), isTrue);
       expect(
         usesModelGoGeminiImage(isolated, 'gemini-3.1-flash-image'),
@@ -110,6 +117,13 @@ void main() {
       final rotated = isolated.copyWith(apiKey: 'other-key');
       expect(usesModelGoGeminiImage(rotated, 'unlisted-vision'), isFalse);
       expect(usesModelGoGeminiImage(rotated, 'gemini-3.1-flash-image'), isTrue);
+      expect(
+        lookupProviderImageChannel(
+          rotated,
+          'gemini-3.1-flash-image',
+        )?.catalogId,
+        'gemini-3.1-flash-image',
+      );
     },
   );
 
@@ -138,6 +152,198 @@ void main() {
       expect(seedance.capabilities.framesRequireAdaptiveRatio, isTrue);
       expect(seedance.capabilities.supportsCertifiedAssets, isFalse);
       expect(seedance.protocolOptions.supportsOmniReferenceTaskType, isTrue);
+    },
+  );
+
+  test(
+    'video submission defaults to content generation and preserves old polling URLs',
+    () async {
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final cache = MediaCatalogCache(db.cacheRecordDao);
+      final client = MockClient(
+        (_) async => throw StateError('unexpected catalog request'),
+      );
+      addTearDown(client.close);
+      const id = 'doubao-seedance-next';
+      for (final model in [id, 'unlisted-video']) {
+        final api = modelGoVideoClient(provider, model, client);
+        expect(api.createPath, 'content_generation/tasks');
+      }
+      await modelGoModelIds(
+        provider,
+        [
+          {
+            'id': id,
+            'protocols': [
+              'openai_video',
+              'modelgo_videos',
+              'content_generation',
+            ],
+          },
+          {
+            'id': 'wan3.0-video',
+            'protocols': ['dashscope_video_synthesis'],
+          },
+        ],
+        AiModelKind.video,
+        client,
+        cache,
+      );
+      final api = modelGoVideoClient(provider, id, client);
+      expect(api.createPath, 'content_generation/tasks');
+      final wan = modelGoVideoClient(provider, 'wan3.0-video', client);
+      expect(
+        wan.createPath,
+        'api/v1/services/aigc/video-generation/video-synthesis',
+      );
+      final recovered = modelGoVideoClient(
+        provider,
+        id,
+        client,
+        pollingUrl: '$base/videos/old',
+      );
+      expect(recovered.queryPath('old'), 'videos/old');
+    },
+  );
+
+  for (final model in ['happywan', 'happywan-prime']) {
+    test(
+      '$model encodes reference, edit, and extend tasks on content generation',
+      () {
+        final client = MockClient(
+          (_) async => throw StateError('unexpected POST'),
+        );
+        addTearDown(client.close);
+        final api = modelGoVideoClient(provider, model, client);
+        const source = VideoReference(
+          role: VideoInputRole.reference_video,
+          url: 'https://cdn.example/source.mp4',
+          mimeType: 'video/mp4',
+          fileSize: 1024,
+          mediaInfo: VideoMediaInfo(
+            width: 1280,
+            height: 720,
+            durationMs: 6000,
+            frameRate: 24,
+          ),
+        );
+        for (final (mode, taskType) in [
+          (VideoMode.reference, 'reference'),
+          (VideoMode.video_edit, 'edit'),
+          (VideoMode.video_extend, 'extend'),
+        ]) {
+          final body = api.encodeSubmission(
+            VideoRequest(
+              modelId: model,
+              prompt: 'Continue the shot',
+              mode: mode,
+              resolution: '720P',
+              ratio: mode == VideoMode.video_extend ? 'adaptive' : '16:9',
+              durationSeconds: 8,
+              audio: true,
+            ),
+            const [source],
+          );
+          expect(body['model'], model);
+          expect(body['reference_task_type'], taskType);
+          expect(body, isNot(contains('omni_reference_task_type')));
+          expect(body['duration'], mode == VideoMode.video_edit ? -1 : 8);
+          expect(body['ratio'], mode.usesSourceVideo ? 'adaptive' : '16:9');
+          expect(body['content'][1]['role'], 'reference_video');
+        }
+      },
+    );
+  }
+
+  test(
+    'one fetch restores every ModelGo category and replaces the entire catalog',
+    () async {
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final cache = MediaCatalogCache(db.cacheRecordDao);
+      final client = MockClient(
+        (_) async => throw StateError('unexpected discovery'),
+      );
+      addTearDown(client.close);
+      const models = [
+        {
+          'id': 'writer',
+          'protocols': ['openai_responses'],
+          'output_modalities': ['text'],
+        },
+        {
+          'id': 'artist',
+          'protocols': ['gemini_generate_content_managed'],
+          'output_modalities': ['image', 'text'],
+        },
+        {
+          'id': 'movie',
+          'protocols': ['dashscope_video_synthesis'],
+          'output_modalities': ['video'],
+        },
+        {
+          'id': 'voice',
+          'protocols': ['openai_speech', 'minimax_t2a'],
+          'output_modalities': ['audio'],
+        },
+      ];
+      expect(
+        await modelGoModelIds(
+          provider,
+          models,
+          AiModelKind.audio,
+          client,
+          cache,
+        ),
+        ['voice'],
+      );
+      final stored = await db.select(db.cacheRecords).getSingle();
+      final payload = jsonDecode(stored.value) as Map;
+      expect(payload['models'], models);
+      expect(stored.value, isNot(contains('test-key')));
+      void verify() {
+        expect(
+          provider.gatewayChatProtocol('writer'),
+          GatewayChatProtocol.responses,
+        );
+        expect(usesModelGoGeminiImage(provider, 'artist'), true);
+        expect(
+          modelGoVideoProtocol(provider, 'movie'),
+          ModelGoVideoProtocol.dashscope_video_synthesis,
+        );
+        expect(
+          modelGoCatalog(provider)!['voice']!.supports(AiModelKind.audio),
+          true,
+        );
+      }
+
+      verify();
+      clearModelGoCatalog(provider.id);
+      final rotated = provider.copyWith(apiKey: 'new-key');
+      await restoreModelGoCatalogs([rotated], cache);
+      expect(modelGoCatalog(rotated), isNull);
+      await restoreModelGoCatalogs([provider], cache);
+      verify();
+      expect(modelGoCatalog(rotated), isNull);
+      expect(modelGoCatalog(provider.copyWith(id: 'other')), isNull);
+      await modelGoModelIds(
+        provider,
+        [models.first],
+        AiModelKind.chat,
+        client,
+        cache,
+      );
+      expect(modelGoCatalog(provider)!.keys, ['writer']);
+      expect(usesModelGoGeminiImage(provider, 'artist'), false);
+      expect(
+        modelGoVideoProtocol(provider, 'movie'),
+        ModelGoVideoProtocol.content_generation,
+      );
+      clearModelGoCatalog(provider.id);
+      await restoreModelGoCatalogs([provider], cache);
+      expect(modelGoCatalog(provider)!.keys, ['writer']);
+      expect((await db.select(db.cacheRecords).get()).length, 1);
     },
   );
 
@@ -374,9 +580,9 @@ void main() {
         rotated.gatewayChatProtocol('alias-b'),
         GatewayChatProtocol.openai,
       );
-      registerModelGoChatRoutes(rotated, const {});
+      registerModelGoCatalog(rotated, const {});
       expect(config.gatewayChatProtocol('alias-b'), GatewayChatProtocol.openai);
-      await restoreModelGoChatRoutes([config], cache);
+      await restoreModelGoCatalogs([config], cache);
       expect(
         config.gatewayChatProtocol('alias-b'),
         GatewayChatProtocol.responses,
@@ -676,12 +882,7 @@ void main() {
         }, 200);
       });
       addTearDown(transport.close);
-      final client = await modelGoVideoClient(
-        provider,
-        model,
-        transport,
-        cache,
-      );
+      final client = modelGoVideoClient(provider, model, transport);
       final task = await client.submitNative(
         VideoRequest(
           modelId: model,
@@ -692,11 +893,10 @@ void main() {
         ),
         [],
       );
-      final recovered = await modelGoVideoClient(
+      final recovered = modelGoVideoClient(
         provider,
         model,
         transport,
-        cache,
         pollingUrl: task.pollingUrl.toString(),
       );
       final result = await recovered.queryNative(task);

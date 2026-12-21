@@ -52,7 +52,8 @@ VideoRequest request(
             )?.resolutions.first ??
             '720p')
       : protocol == VideoProtocol.ark_video ||
-            protocol == VideoProtocol.new_api_video
+            protocol == VideoProtocol.new_api_video ||
+            protocol == VideoProtocol.modelgo_video
       ? '720p'
       : protocol == VideoProtocol.minimax_video_v2
       ? '768P'
@@ -278,6 +279,160 @@ Map<String, dynamic> result(
 };
 
 void main() {
+  for (final (protocol, model) in [
+    for (final id in [
+      'doubao-seedance-2-5-260628',
+      'doubao-seedance-2-5-flash-261115',
+      'doubao-seedance-2-6-261215',
+      'doubao-seedance-2-6-flash-261215',
+    ])
+      (VideoProtocol.ark_video, id),
+    (VideoProtocol.new_api_video, 'seedance-2.5官方版'),
+    for (final version in ['2.5', '2.5-flash', '2.6', '2.6-flash']) ...[
+      (VideoProtocol.new_api_video, 'doubao-seedance-$version'),
+      (VideoProtocol.atlascloud_video, 'bytedance/seedance-$version'),
+      (VideoProtocol.modelgo_video, 'doubao-seedance-$version'),
+    ],
+  ]) {
+    test(
+      '$protocol $model maps editing and extension without changing reference generation',
+      () {
+        final transport = MockClient(
+          (_) async => throw StateError('unexpected POST'),
+        );
+        addTearDown(transport.close);
+        final api = client(protocol, transport);
+        final source = reference(
+          VideoInputRole.reference_video,
+          duration: 4000,
+        );
+        for (final (mode, type) in [
+          (VideoMode.reference, 'reference'),
+          (VideoMode.video_edit, 'edit'),
+          (VideoMode.video_extend, 'extend'),
+        ]) {
+          final input = VideoRequest(
+            modelId: model,
+            mode: mode,
+            prompt: 'A bird flying',
+            ratio: mode == VideoMode.video_extend ? 'adaptive' : '16:9',
+            resolution: '720p',
+            durationSeconds: 8,
+            audio: true,
+          );
+          final body = api.encodeSubmission(input, [
+            source,
+            reference(VideoInputRole.reference_image),
+            reference(VideoInputRole.reference_audio),
+          ]);
+          final data = body['metadata'] as Map? ?? body;
+          expect(data['omni_reference_task_type'], type);
+          if (protocol == VideoProtocol.atlascloud_video &&
+              model.startsWith('bytedance/seedance-2.6')) {
+            expect(
+              data['aspect_ratio'],
+              mode.usesSourceVideo ? 'auto' : '16:9',
+            );
+            expect(data, isNot(contains('ratio')));
+          } else {
+            expect(data['ratio'], mode.usesSourceVideo ? 'adaptive' : '16:9');
+            expect(data, isNot(contains('aspect_ratio')));
+          }
+          expect(
+            body['duration'] ?? int.parse(body['seconds'] as String),
+            mode == VideoMode.video_edit ? -1 : 8,
+          );
+          if (protocol == VideoProtocol.atlascloud_video) {
+            expect(body['model'], '$model/reference-to-video');
+            expect(body['reference_videos'], [source.url]);
+          } else {
+            expect(body['model'], model);
+            expect(data['content'][1]['role'], 'reference_video');
+          }
+        }
+        final edit = request(protocol, model, mode: VideoMode.video_edit);
+        for (final ms in [3999, 30001]) {
+          expect(
+            () => api.encodeSubmission(edit, [
+              reference(VideoInputRole.reference_video, duration: ms),
+            ]),
+            throwsA(
+              isA<VideoException>().having(
+                (e) => e.field,
+                'field',
+                'input_duration',
+              ),
+            ),
+          );
+        }
+        api.encodeSubmission(edit, [
+          reference(VideoInputRole.reference_video, duration: 30000),
+        ]);
+        for (final refs in [
+          <VideoReference>[],
+          [source, source],
+        ]) {
+          expect(
+            () => api.encodeSubmission(edit, refs),
+            throwsA(
+              isA<VideoException>().having(
+                (e) => e.field,
+                'field',
+                'references',
+              ),
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  for (final version in ['2.5-flash', '2.6', '2.6-flash']) {
+    test(
+      'AtlasCloud Seedance $version keeps frame and text requests outside omni mode',
+      () {
+        const protocol = VideoProtocol.atlascloud_video;
+        final transport = MockClient(
+          (_) async => throw StateError('unexpected POST'),
+        );
+        addTearDown(transport.close);
+        final api = client(protocol, transport);
+        final model = 'bytedance/seedance-$version';
+        for (final mode in [
+          VideoMode.text,
+          VideoMode.first_frame,
+          VideoMode.first_last_frame,
+        ]) {
+          final body = api.encodeSubmission(
+            request(protocol, model, mode: mode),
+            [
+              if (mode != VideoMode.text) reference(VideoInputRole.first_frame),
+              if (mode == VideoMode.first_last_frame)
+                reference(VideoInputRole.last_frame),
+            ],
+          );
+          expect(
+            body['model'],
+            mode == VideoMode.text
+                ? '$model/text-to-video'
+                : '$model/image-to-video',
+          );
+          expect(body, isNot(contains('omni_reference_task_type')));
+          final v26 = version.startsWith('2.6');
+          expect(
+            body[v26 ? 'aspect_ratio' : 'ratio'],
+            mode == VideoMode.text
+                ? '16:9'
+                : v26
+                ? 'auto'
+                : 'adaptive',
+          );
+          expect(body, isNot(contains(v26 ? 'ratio' : 'aspect_ratio')));
+        }
+      },
+    );
+  }
+
   test(
     'unified native video boundary preserves state and returns one URL',
     () async {

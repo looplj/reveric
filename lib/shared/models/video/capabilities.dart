@@ -27,6 +27,24 @@ bool videoEditSourceDurationAllowed(int durationMs) =>
     durationMs >= videoEditSourceMinDurationMs - videoEditDurationSlackMs &&
     durationMs <= videoEditSourceMaxDurationMs + videoEditDurationSlackMs;
 
+/// 共享画布预检与上传前校验。按参考规格编辑时，单独检查更严格的源片门槛。
+String? videoEditSourceDurationError(
+  VideoModelCapabilities model,
+  int durationMs,
+) {
+  final minimum = model.minEditSourceDurationMs;
+  if (minimum != null) {
+    final maximum = model.references[VideoMediaKind.video]?.maxDurationMs;
+    if (durationMs < minimum || (maximum != null && durationMs > maximum)) {
+      return LocaleKeys.productionVideoEditSeedanceDuration;
+    }
+  } else if (!model.editUsesReferenceVideoLimits &&
+      !videoEditSourceDurationAllowed(durationMs)) {
+    return LocaleKeys.productionVideoEditDuration;
+  }
+  return null;
+}
+
 /// 按渠道声明或任务快照校验视频参数和参考素材。
 class VideoCapabilities {
   const VideoCapabilities(this.providerType, {this.providerId})
@@ -328,15 +346,17 @@ class VideoCapabilities {
       }
       if (kind != VideoMediaKind.image) {
         final duration = info.durationMs ?? 0;
-        if (fixedEditWindow && kind == VideoMediaKind.video) {
-          if (!videoEditSourceDurationAllowed(duration)) {
-            throw const VideoException(
+        if (request.mode == VideoMode.video_edit &&
+            kind == VideoMediaKind.video) {
+          if (videoEditSourceDurationError(model, duration) case final key?) {
+            throw VideoException(
               VideoErrorCode.invalid_request,
               field: 'input_duration',
-              messageKey: LocaleKeys.productionVideoEditDuration,
+              messageKey: key,
             );
           }
-        } else {
+        }
+        if (!fixedEditWindow || kind != VideoMediaKind.video) {
           _check(
             _within(duration, limits.minDurationMs, limits.maxDurationMs),
             'input_duration',

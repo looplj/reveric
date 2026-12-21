@@ -29,19 +29,18 @@
 
 ## 按模型选择格式
 
-同一型号在不同渠道的 `model_id` 写法不同，按运行时渠道模型列表查询返回的 `catalog_model_id` 路由专属格式：
+按模型查询结果中的 `catalog_model_id` 识别系列，只读对应附件。具体版本的适用范围和写法见附件。
 
-| catalog_model_id | 格式附件 |
+| 模型系列 | 提示词附件 |
 |---|---|
-| `doubao-seedance-2-0-260128`、`doubao-seedance-2-0-fast-260128`、`doubao-seedance-2-0-mini-260615`、`seedance-2.0-fast` | [Seedance 提示词](seedance-prompts.md) 的 2.0 写法 |
-| `doubao-seedance-2-5-260628` | [Seedance 提示词](seedance-prompts.md) 的 2.5 写法 |
-| `MiniMax-H3`、`minimax-h3-fast`、`minimax-h3-max-turbo`、`hailuo-3-max` | [MiniMax H3 提示词](minimax-h3-prompts.md) |
-| `kling-v3.0-pro`、`kling-v3.0-std`、`kling-video-o1`、`kwaivgi-kling-v3.0-4k`、`kwaivgi-kling-v3.0-turbo` | [Kling 提示词](kling-prompts.md) |
-| `veo-3.1`、`veo-3.1-fast`、`veo-3.1-lite` | [Veo 提示词](veo-prompts.md) |
-| `wan3.0-video`、`wan3.0-video-prime`、`wan-2.7`、`wan-2.6` | [通义万相提示词](wan-prompts.md) |
+| Seedance | [镜头顺序、时间控制与源片编辑](seedance-prompts.md) |
+| MiniMax H3 | [按输入模式组织字段](minimax-h3-prompts.md) |
+| Kling / 可灵 | [关键帧、素材参考与镜头编排](kling-prompts.md) |
+| Veo | [英文镜头描述与声音](veo-prompts.md) |
+| Wan | [分镜时间与音画描述](wan-prompts.md) |
+| 未确定系列或版本超出附件范围 | 使用下方通用镜头格式 |
 
-- 专属格式仅取代下文**通用 Shot 结构、时间写法与提示词语言**（台词原话永远不翻译）；内容完整性与连续性要求不变。
-- `catalog_model_id` 为空、不在表中（如 `kwaivgi-kling-v4.0`、`kwaivgi-kling-video-o3-4k`、`alibaba-wan-2.5`、`hailuo-2.3` 等）或模型未定时，使用下方通用格式；换模型后按新格式整段重排，不局部打补丁。
+- 编辑或延长源片时直接写改动或衔接指令，跳过新拍模板。新拍时按对应格式组织镜头、时间和提示词语言；换模型时整段重排，保留原文台词、动作和连续性。
 - **引用语法唯一真源**：所有需要提及输入素材的位置，统一使用完整双属性标签 `<ref input_id="…" label="…" />`（两个属性均为非空值；应用提交时会按渠道替换为对应图片位号），严禁省略 `input_id` / `label` 属性的 `<ref>` 简写、也不要写成 `@图片1` 或 `<Picture 1>`。
 
 ## 通用镜头格式

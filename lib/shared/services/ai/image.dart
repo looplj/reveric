@@ -446,10 +446,9 @@ class AiImageGenerationService {
     if (usesModelGoGeminiImage(_config, model ?? _model)) {
       return GeminiImageClient(_config, useGateway: true);
     }
-    final options = lookupImageChannelModel(
-      _config.type,
+    final options = lookupProviderImageChannel(
+      _config,
       model ?? _model,
-      providerId: _config.id,
     )?.protocolOptions;
     if (options is MidjourneyImageOptions) {
       return MidjourneyImageClient(
