@@ -12,6 +12,7 @@ import '../../localization/locale_keys.dart';
 import '../ai_provider.dart'
     show AiProvider, AiProviderX, ModelIdSource, aiProviderTypeConfigFor;
 import '../provider_model.dart';
+import '../modelgo.dart';
 import '../openrouter_media.dart';
 import 'catalog.dart';
 export 'catalog.dart';
@@ -1019,6 +1020,35 @@ const _listedImageChannels = <ImageProtocol, Map<String, ImageChannelModel>>{
   },
 };
 
+// ModelGo 的 Seedream 和 Qwen 参考图走 generations 的 JSON image 字段。
+// https://modelgo.ai/docs/models/images/seedream
+// https://modelgo.ai/docs/models/images/qwen-image
+ImageChannelModel? _modelGoImage(String? providerId, String? modelId) {
+  final catalogId = recognizeImageModel(modelId);
+  if (isModelGoGeminiImageForChannel(providerId, modelId)) {
+    return _geminiChannels[modelId] ?? _geminiChannels[catalogId];
+  }
+  if (catalogId == null) {
+    return null;
+  }
+  if (catalogId.startsWith('seedream-')) {
+    return ImageChannelModel(
+      catalogId: catalogId,
+      protocolOptions: const ArkImageOptions(),
+      requestDefaults: const ImageRequestDefaults(
+        promptOptimization: ConfigValue(null),
+        outputFormat: ConfigValue(null),
+      ),
+    );
+  }
+  final qwen = imageChannelModels[ImageProtocol.qwen_image]![catalogId];
+  if (qwen?.protocolOptions case QwenImageOptions(usesImagesApi: true)) {
+    return qwen;
+  }
+  final openai = imageChannelModels[ImageProtocol.openai_images]!;
+  return openai[modelId] ?? openai[catalogId];
+}
+
 /// 按 provider 类型查找渠道型号：先精确匹配渠道 ID；可接中转站的渠道再从 ID
 /// 中识别目录型号。找不到时返回 null，是否允许使用由业务层决定。
 ImageChannelModel? lookupImageChannelModel(
@@ -1026,6 +1056,9 @@ ImageChannelModel? lookupImageChannelModel(
   String? modelId, {
   String? providerId,
 }) {
+  if (providerType == 'modelgo') {
+    return _modelGoImage(providerId, modelId?.trim());
+  }
   final config = aiProviderTypeConfigFor(providerType);
   final models = imageChannelModels[config?.imageProtocol];
   if (config == null || models == null) {
@@ -1111,13 +1144,20 @@ String? imageComplexityLabelKey(String level) => switch (level) {
   _ => null,
 };
 
-List<String> imageModelsForProvider(String providerType) =>
-    imageChannelModels[aiProviderTypeConfigFor(providerType)?.imageProtocol]
-        ?.entries
-        .where((entry) => entry.value.includedInPresets)
-        .map((entry) => entry.key)
-        .toList(growable: false) ??
-    const [];
+List<String> imageModelsForProvider(String providerType) {
+  // 自定义配置也只保留用户从密钥目录选择的型号。
+  if (providerType == 'modelgo') {
+    return const [];
+  }
+  return imageChannelModels[aiProviderTypeConfigFor(
+            providerType,
+          )?.imageProtocol]
+          ?.entries
+          .where((entry) => entry.value.includedInPresets)
+          .map((entry) => entry.key)
+          .toList(growable: false) ??
+      const [];
+}
 
 // OpenAI Images 与 Codex 按像素尺寸编码；渠道为自动尺寸目录补充像素规格。
 final _pixelSizeChannels = {

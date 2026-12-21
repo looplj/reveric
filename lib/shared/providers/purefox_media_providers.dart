@@ -1,4 +1,4 @@
-// 职责: 启动时根据已保存的供应商配置恢复媒体模型目录。
+// 职责: 启动时根据已保存的供应商配置恢复模型目录与协议。
 // 关联文件:
 //   lib/shared/services/ai/purefox_media.dart
 //   lib/shared/providers/settings_providers.dart
@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/openrouter_media.dart';
 import '../services/ai/media_catalog_cache.dart';
+import '../services/ai/modelgo.dart';
 import '../services/ai/purefox_media.dart';
 import 'settings_providers.dart';
 
@@ -29,7 +30,9 @@ final mediaModelCatalogsProvider = FutureProvider<void>((ref) async {
     ref.read(appSettingsDatabaseProvider).cacheRecordDao,
   );
   final providers = settings.aiSettings.providers;
+  await restoreModelGoChatRoutes(providers, cache);
   await restoreOpenRouterMediaModels(providers, cache);
+  await restoreModelGoImageRoutes(providers, cache);
   if (!ref.mounted) {
     return;
   }

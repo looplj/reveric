@@ -23,7 +23,7 @@ class MediaCatalogCache {
 
   String _key(AiProvider provider, String catalog) => '${provider.id}:$catalog';
 
-  String _configuration(AiProvider provider) => sha256
+  static String configurationFor(AiProvider provider) => sha256
       .convert(
         utf8.encode(
           jsonEncode([
@@ -48,7 +48,7 @@ class MediaCatalogCache {
       }
       final entry = jsonDecode(value) as Map<String, dynamic>;
       if (entry['version'] != 1 ||
-          entry['configuration'] != _configuration(provider)) {
+          entry['configuration'] != configurationFor(provider)) {
         return null;
       }
       return decode(entry['models'] as List<dynamic>);
@@ -75,7 +75,7 @@ class MediaCatalogCache {
         key,
         jsonEncode({
           'version': 1,
-          'configuration': _configuration(provider),
+          'configuration': configurationFor(provider),
           'models': models,
         }),
       );

@@ -4,6 +4,7 @@
 //   lib/shared/models/production/image_request.dart
 //   lib/shared/models/image/channels.dart
 import '../ai_provider.dart';
+import '../modelgo.dart';
 import '../provider_model.dart';
 import '../production/image_request.dart';
 import 'channels.dart';
@@ -56,6 +57,11 @@ class ImageModelChoices {
     )?.protocolOptions;
     if (options is AtlasCloudImageOptions && options.qualityLevels.isNotEmpty) {
       return options.qualityLevels.toList();
+    }
+    if (usesModelGoGeminiImage(provider, model) ||
+        options is ArkImageOptions ||
+        options is QwenImageOptions) {
+      return [if (defaults.quality != null) defaults.quality!];
     }
     if ({
       ImageProtocol.openai_images,

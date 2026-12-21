@@ -1,8 +1,8 @@
 <div align="center">
 
-# Reveric | 幻界
+# Reveric (幻界) | AI Short Drama, Comic Video & Novel Desktop Studio
 
-### An AI-native desktop studio that understands your entire work, from the first chapter to the final cut
+### Local-first, agent-native studio from novel and screenplay to infinite canvas storyboarding, 3D previs, and multi-track editing
 
 <p align="center">
   <a href="https://qm.qq.com/q/Ap8pfOWHDO"><img src="https://img.shields.io/badge/QQ%20Group-924148054-12B7F5?style=for-the-badge&logo=qq&logoColor=white&labelColor=0E7FC9" alt="Join our QQ group" height="40"></a>
@@ -33,19 +33,41 @@ Thanks to the teams below for supporting Reveric.
 
 <table width="100%">
   <tr>
-    <td width="33.3%" align="center" valign="top">
+    <td width="50%" align="center" valign="top">
+      <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/images/modelgo-logo-white.svg"/>
+          <source media="(prefers-color-scheme: light)" srcset=".github/images/modelgo-logo.svg"/>
+          <img src=".github/images/modelgo-logo.svg" alt="ModelGo" height="60"/>
+        </picture>
+        <br/>
+        <strong>ModelGo · AI Model Aggregation Platform</strong>
+      </a>
+      <p align="left">All-in-one AI model platform using one API key for <strong>Claude, GPT, Gemini, and DeepSeek</strong> plus the latest image, speech, and video models. Backed by 24/7 support, per-request billing, visual dashboards, and budget &amp; spending-cap controls.</p>
+      <p align="left">🎁 <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">Sign up via our exclusive link</a> for <strong>66% off Seedance</strong>, <strong>50% off GPT / Claude / Gemini / DeepSeek</strong>, and <strong>up to $25 first top-up bonus</strong>.</p>
+      <p align="left">
+        Website: <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">modelgo.ai</a><br/>
+        Docs: <a href="https://modelgo.ai/zh/docs/quickstart/overview/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">ModelGo Docs</a>
+      </p>
+    </td>
+    <td width="50%" align="center" valign="top">
       <a href="https://88api.net/sign-up?aff=5q8X">
         <img src=".github/images/88api-banner.png" alt="88API Token Aggregation Platform" height="60"/>
         <br/>
         <strong>88API Token Aggregation Platform</strong>
       </a>
-      <p align="left">Run by a Hong Kong company, 88API provides access to text, image, speech, and video models through one API. It offers high-quality <strong>DeepSeek compute</strong>, major international payment methods, invoicing, and enterprise-grade reliability.</p>
-      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">Sign up through our referral link</a> to receive exclusive bonus credits.</p>
+      <p align="left">Run by a Hong Kong company, 88API unifies text, image, speech, and video models under one API for writing, dubbing, image, and video workflows. Offers high-quality <strong>DeepSeek compute</strong>, international payments, invoicing, and enterprise reliability.</p>
+      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">Sign up through our referral link</a> for exclusive bonus credits, <strong>50% off official DeepSeek V4.1 Flash</strong>, and low-rate <strong>Nano Banana 2 / Seedance 2.0</strong>.</p>
       <p align="left">
         Website: <a href="https://88api.net/">88api.net</a><br/>
         Docs: <a href="https://88api.net/en/docs/api/">88API API Reference</a>
       </p>
     </td>
+  </tr>
+</table>
+
+<table width="100%">
+  <tr>
     <td width="33.3%" align="center" valign="top">
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
         <img src=".github/images/metaso-banner.png" alt="METASO" height="60"/>
@@ -65,11 +87,24 @@ Thanks to the teams below for supporting Reveric.
         <br/>
         <strong>UCloud CompShare · MiniMax H3</strong>
       </a>
-      <p align="left">CompShare offers MiniMax H3 video generation, with <strong>768P starting at CNY 0.08/s</strong>. Use text prompts, first and last frames, or multimodal references to generate clips up to 30 seconds and upscale them to 4K. The service supports API access, high concurrency for businesses, and self-service invoicing.</p>
+      <p align="left">CompShare offers MiniMax H3 video generation with <strong>768P from CNY 0.08/s</strong>. Generate clips up to 30s and upscale to 4K via text, first/last frames, or multimodal references, with API access, enterprise concurrency, and self-service invoicing.</p>
       <p align="left">🎁 <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">Sign up through the Reveric referral link</a> to receive free credits.</p>
       <p align="left">
         Website: <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">compshare.cn</a><br/>
         Docs: <a href="https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api">H3 Video API Documentation</a>
+      </p>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <a href="https://91token.com/keys">
+        <img src=".github/images/token91-logo.png" alt="91Token" height="60"/>
+        <br/>
+        <strong>91Token · Multimodal Model API</strong>
+      </a>
+      <p align="left">An all-in-one AI model aggregation and API platform bringing together leading global models including <strong>OpenAI, Claude, and Gemini</strong>, with image and video creation for developers, enterprises, and teams.</p>
+      <p align="left">🎁 <a href="https://91token.com/keys">Sign up on 91Token</a> to claim <strong>$5 in free trial credits</strong>.</p>
+      <p align="left">
+        Website: <a href="https://91token.com/">91token.com</a><br/>
+        Keys: <a href="https://91token.com/keys">Get API Key</a>
       </p>
     </td>
   </tr>

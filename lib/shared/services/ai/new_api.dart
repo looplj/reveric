@@ -1,27 +1,24 @@
-// 职责: 获取 New API 模型目录，并按模型名路由聊天协议、装配各类生成客户端。
+// 职责: 获取 New API 模型目录，并装配各类生成客户端。
 // 关联文件:
 //   lib/shared/models/new_api.dart
-//   lib/shared/services/ai/provider_initializer.dart
+//   lib/shared/services/ai/gateway_chat.dart
 //   lib/shared/services/ai/image/new_api.dart
 //   lib/shared/services/ai/audio/gemini.dart
 //   lib/shared/services/ai/video/new_api.dart
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../agent/client.dart';
-import '../../agent/client/openai_client.dart';
-import '../../agent/client/openai_responses_client.dart';
-import '../../agent/client/anthropic_client.dart';
-import '../../agent/client/gemini_client.dart';
 import '../../agent/client/trace_headers_http_client.dart';
 import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/new_api.dart';
-import '../../models/models_catalog.dart';
+import '../../models/gateway_chat_protocol.dart';
 import '../../models/audio/channels.dart';
 import '../../models/audio/catalog.dart';
 import '../../models/image/channels.dart';
 import '../../models/video/channels.dart';
 import '../../models/video/catalog.dart';
+import 'gateway_chat.dart';
 import 'media_diagnostics.dart';
 import 'image/new_api.dart';
 import 'audio/client.dart';
@@ -156,46 +153,15 @@ class NewApiClient {
     http.Client Function()? streamClientFactory,
     TraceHeadersProvider? traceHeadersProvider,
     String? cacheKeyUserId,
-  }) async {
-    final root = config.effectiveBaseUrl.replaceFirst(RegExp(r'/v1$'), '');
-    return switch (NewApiChatProtocol.forModel(model)) {
-      NewApiChatProtocol.responses => OpenAIResponsesClient(
-        apiKey: config.effectiveApiKey,
-        baseUrl: config.effectiveBaseUrl,
-        model: model,
-        httpClient: httpClient,
-        streamHttpClientFactory: streamClientFactory,
-        traceHeadersProvider: traceHeadersProvider,
-      ),
-      NewApiChatProtocol.anthropic => AnthropicClient(
-        apiKey: config.effectiveApiKey,
-        baseUrl: root,
-        model: model,
-        httpClient: httpClient,
-        streamHttpClientFactory: streamClientFactory,
-        traceHeadersProvider: traceHeadersProvider,
-        cacheKeyUserId: cacheKeyUserId,
-      ),
-      NewApiChatProtocol.gemini => GeminiClient(
-        apiKey: config.effectiveApiKey,
-        baseUrl: root,
-        model: model,
-        httpClient: httpClient,
-        authAsHeader: true,
-        streamHttpClientFactory: streamClientFactory,
-        traceHeadersProvider: traceHeadersProvider,
-      ),
-      NewApiChatProtocol.openai => OpenAiClient(
-        apiKey: config.effectiveApiKey,
-        baseUrl: config.effectiveBaseUrl,
-        model: model,
-        httpClient: httpClient,
-        streamClientFactory: streamClientFactory,
-        traceHeadersProvider: traceHeadersProvider,
-        useThinkingField: useThinkingField(model),
-      ),
-    };
-  }
+  }) async => createGatewayChatClient(
+    config,
+    protocol: GatewayChatProtocol.forModel(model),
+    model: model,
+    httpClient: httpClient,
+    streamClientFactory: streamClientFactory,
+    traceHeadersProvider: traceHeadersProvider,
+    cacheKeyUserId: cacheKeyUserId,
+  );
 
   NewApiImageClient image() => NewApiImageClient(config);
   AudioClient audio(http.Client transport, String model) {

@@ -15,6 +15,53 @@ void main() {
   setUp(() => database = AppDatabase.forTest(NativeDatabase.memory()));
   tearDown(() => database.close());
 
+  test('ModelGo is created by default and appears before 88API', () async {
+    final tasks = defaultAppInitializationTasks()
+        .where(
+          (task) =>
+              task.id.startsWith('default_') &&
+              task.id.endsWith('_provider_v1'),
+        )
+        .toList();
+    await ensureAppInitializationTasks(database: database, tasks: tasks);
+    final providers = await database.aiProviderDao.getAll();
+    final ordered = AiSettings.mergeWithRequiredProviders(providers);
+    expect(ordered.map((provider) => provider.id).take(2), [
+      'modelgo',
+      'api88',
+    ]);
+  });
+
+  test('ModelGo upgrade keeps user settings and soft deletions', () async {
+    final task = defaultAppInitializationTasks().singleWhere(
+      (task) => task.id == 'default_modelgo_provider_v1',
+    );
+    await ensureAppInitializationTasks(database: database, tasks: [task]);
+    final dao = database.aiProviderDao;
+    final provider = (await dao.getById('modelgo'))!;
+    expect(provider.builtin, isTrue);
+    expect(provider.enabled, isFalse);
+    expect(provider.apiKey, isEmpty);
+    expect(provider.effectiveBaseUrl, 'https://api.modelgo.ai/v1');
+    await dao.upsert(
+      provider.copyWith(
+        enabled: true,
+        apiKey: 'user-key',
+        videoModels: ['doubao-seedance-2.5'],
+      ),
+    );
+    await seedDefaultModelGoProvider(database);
+    final saved = (await dao.getById('modelgo'))!;
+    expect(saved.apiKey, 'user-key');
+    expect(saved.availableVideoModels, ['doubao-seedance-2.5']);
+    expect(saved.enabled, isTrue);
+    await dao.softDelete(provider.id);
+    await seedDefaultModelGoProvider(database);
+    await ensureAppInitializationTasks(database: database, tasks: [task]);
+    expect(await dao.getById('modelgo'), isNull);
+    expect(await dao.getAllIncludingDeleted(), hasLength(1));
+  });
+
   test(
     'CompShare is seeded on upgrade and preserves edits and deletion',
     () async {
@@ -182,7 +229,7 @@ void main() {
     },
   );
 
-  test('91Token seed preserves edits and deletion and follows Bach', () async {
+  test('91Token seed preserves edits and deletion and precedes Bach', () async {
     final tasks = defaultAppInitializationTasks()
         .where((task) => task.id == 'default_token91_provider_v1')
         .toList();
@@ -215,8 +262,8 @@ void main() {
       'api88',
       'metaso',
       'compshare',
-      'bach',
       'token91',
+      'bach',
       'apikey',
       'deepseek',
     ]);
@@ -322,8 +369,8 @@ void main() {
       expect(ordered.map((p) => p.id), [
         'api88',
         'metaso',
-        'bach',
         'token91',
+        'bach',
         'apikey',
         'noonoo',
         'custom',

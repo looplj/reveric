@@ -270,7 +270,9 @@ Map<String, dynamic>? _audio(AiProvider provider, String model) {
         AudioProtocol.atlascloud_audio => [
           channel.requestDefaults.responseFormat!,
         ],
-        AudioProtocol.moss_audio || AudioProtocol.mimo_tts => ['mp3', 'wav'],
+        AudioProtocol.openai_speech ||
+        AudioProtocol.moss_audio ||
+        AudioProtocol.mimo_tts => ['mp3', 'wav'],
         AudioProtocol.minimax_music => ['mp3'],
         AudioProtocol.openrouter_speech => ['pcm', 'mp3'],
         AudioProtocol.new_api_speech =>

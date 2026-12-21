@@ -20,6 +20,7 @@ import 'package:reveric/shared/models/video/channels.dart';
 import 'package:reveric/shared/models/video/request.dart';
 import 'package:reveric/shared/models/video/task_result.dart';
 import 'package:reveric/shared/services/ai/video/ark.dart';
+import 'package:reveric/shared/services/ai/video/modelgo.dart';
 import 'package:reveric/shared/services/ai/video/new_api.dart';
 import 'package:reveric/shared/services/ai/video/atlascloud.dart';
 import 'package:reveric/shared/services/ai/video/bach.dart';
@@ -137,6 +138,12 @@ VideoClient client(VideoProtocol protocol, http.Client transport) =>
         endpoint: Uri.parse('https://example.com/proxy/v1'),
         apiKey: 'secret',
       ),
+      VideoProtocol.modelgo_video => ModelGoContentClient(
+        httpClient: transport,
+        providerType: videoProviderType(protocol),
+        endpoint: Uri.parse('https://api.modelgo.ai/v1'),
+        apiKey: 'secret',
+      ),
       VideoProtocol.ark_video => ArkVideoClient(
         httpClient: transport,
         providerType: videoProviderType(protocol),
@@ -183,7 +190,7 @@ Map<String, dynamic> receipt(VideoProtocol protocol) => switch (protocol) {
     'task_id': 'billing-task',
     'video_id': 'task-1',
   },
-  VideoProtocol.ark_video => {'id': 'task-1'},
+  VideoProtocol.modelgo_video || VideoProtocol.ark_video => {'id': 'task-1'},
   VideoProtocol.minimax_video_v2 => {'task_id': 'task-1'},
   VideoProtocol.wan_video => {
     'output': {'task_id': 'task-1', 'task_status': 'PENDING'},
@@ -243,7 +250,7 @@ Map<String, dynamic> result(
     'internal_status': 'pending',
     if (withUrl) 'url': 'https://result.example/movie.mp4',
   },
-  VideoProtocol.ark_video => {
+  VideoProtocol.modelgo_video || VideoProtocol.ark_video => {
     'id': 'task-1',
     'status': status,
     'content': {if (withUrl) 'video_url': 'https://result.example/movie.mp4'},
@@ -887,6 +894,9 @@ void main() {
         protocol != VideoProtocol.purefox_media &&
         protocol != VideoProtocol.comfyui,
   )) {
+    final fixtureModel = protocol == VideoProtocol.modelgo_video
+        ? 'unlisted-model'
+        : videoModelsForProvider(videoProviderType(protocol)).first;
     test(
       '$protocol preserves output review failure on a successful poll',
       () async {
@@ -904,7 +914,7 @@ void main() {
           protocol,
           MockClient((_) async => http.Response(jsonEncode(payload), 200)),
         );
-        final model = videoModelsForProvider(videoProviderType(protocol)).first;
+        final model = fixtureModel;
         final received = await api.queryNative(
           VideoSubmission(
             taskId: 'task-1',
@@ -960,13 +970,7 @@ void main() {
             ),
           );
           await expectLater(
-            api.submitNative(
-              request(
-                protocol,
-                videoModelsForProvider(videoProviderType(protocol)).first,
-              ),
-              [],
-            ),
+            api.submitNative(request(protocol, fixtureModel), []),
             throwsA(
               isA<VideoException>().having(
                 (e) => e.messageKey,
@@ -999,13 +1003,7 @@ void main() {
           ),
         );
         await expectLater(
-          api.submitNative(
-            request(
-              protocol,
-              videoModelsForProvider(videoProviderType(protocol)).first,
-            ),
-            [],
-          ),
+          api.submitNative(request(protocol, fixtureModel), []),
           throwsA(
             isA<VideoException>()
                 .having((e) => e.code, 'code', VideoErrorCode.rejected)
@@ -1065,13 +1063,7 @@ void main() {
             }),
           );
           await expectLater(
-            api.submitNative(
-              request(
-                protocol,
-                videoModelsForProvider(videoProviderType(protocol)).first,
-              ),
-              [],
-            ),
+            api.submitNative(request(protocol, fixtureModel), []),
             throwsA(
               isA<VideoException>()
                   .having((e) => e.code, 'code', VideoErrorCode.unavailable)
@@ -1318,7 +1310,7 @@ void main() {
         );
       });
     }
-    final model = videoModelsForProvider(videoProviderType(protocol)).first;
+    final model = fixtureModel;
     test(
       '$protocol maps all task states and rejects success without URL',
       () async {
@@ -1441,9 +1433,7 @@ void main() {
           api.queryNative(
             VideoSubmission(
               taskId: 'task-1',
-              modelId: videoModelsForProvider(
-                videoProviderType(protocol),
-              ).first,
+              modelId: fixtureModel,
               pollingUrl: Uri.parse('https://foreign.example/tasks/task-1'),
             ),
           ),

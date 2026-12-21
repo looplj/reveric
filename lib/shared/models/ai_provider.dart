@@ -24,7 +24,8 @@ import '../localization/locale_keys.dart';
 import '../services/ai/codex/credentials.dart';
 import '../services/proxy_client.dart';
 import 'models_catalog.dart';
-import 'new_api.dart';
+import 'gateway_chat_protocol.dart';
+import 'modelgo.dart';
 import 'plugin/text.dart';
 import 'plugin/provider_registry.dart';
 import 'transcription/catalog.dart';
@@ -47,6 +48,7 @@ enum AiProviderType {
   infistar,
   ooki,
   token91,
+  modelgo,
   openrouter,
   xai,
   anthropic,
@@ -147,6 +149,15 @@ class AiProviderTypeConfig {
 const Set<AiModelKind> _chatOnlyKinds = {AiModelKind.chat};
 
 final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
+  'modelgo': AiProviderTypeConfig(
+    displayName: 'ModelGo',
+    modelIdSource: ModelIdSource.registered,
+    textModelKinds: _chatOnlyKinds,
+    imageProtocol: ImageProtocol.openai_images,
+    videoProtocol: VideoProtocol.modelgo_video,
+    audioProtocol: AudioProtocol.openai_speech,
+    fixedBaseUrl: true,
+  ),
   'comfyui': AiProviderTypeConfig(
     displayName: 'ComfyUI',
     modelIdSource: ModelIdSource.registered,
@@ -227,6 +238,13 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     modelIdSource: ModelIdSource.open,
     fixedBaseUrl: true,
     usesNewApi: true,
+  ),
+  'bach': AiProviderTypeConfig(
+    displayName: 'Bach',
+    modelIdSource: ModelIdSource.registered,
+    videoProtocol: VideoProtocol.bach_video,
+    uploadProtocol: UploadProtocol.bach_media,
+    fixedBaseUrl: true,
   ),
   'noonoo': AiProviderTypeConfig(
     displayName: 'noonoo.ai',
@@ -347,13 +365,6 @@ final Map<String, AiProviderTypeConfig> aiProviderTypeConfigs = {
     uploadProtocol: UploadProtocol.compshare_image_assets,
     fixedBaseUrl: true,
   ),
-  'bach': AiProviderTypeConfig(
-    displayName: 'Bach',
-    modelIdSource: ModelIdSource.registered,
-    videoProtocol: VideoProtocol.bach_video,
-    uploadProtocol: UploadProtocol.bach_media,
-    fixedBaseUrl: true,
-  ),
   'minimax': AiProviderTypeConfig(
     displayName: 'MiniMax',
     modelIdSource: ModelIdSource.open,
@@ -424,6 +435,7 @@ String aiProviderFixedBaseUrl(AiProviderType type) => switch (type) {
   AiProviderType.sand_ai => 'https://api.sand.ai/compatible/ark/api/v3',
   AiProviderType.agnes => agnesDefaultBaseUrl,
   AiProviderType.codex => 'https://chatgpt.com/backend-api/codex',
+  AiProviderType.modelgo => 'https://api.modelgo.ai/v1',
   AiProviderType.openrouter => 'https://openrouter.ai/api/v1',
   AiProviderType.volcengine => 'https://ark.cn-beijing.volces.com/api/v3',
   AiProviderType.doubao_audio => 'https://openspeech.bytedance.com/api/v3',
@@ -501,6 +513,28 @@ String qwenBaseUrl(String value) {
 final List<AiProvider> aiProviderBuiltinDefaults = [
   AiProvider(
     asrModels: const [],
+    id: 'modelgo',
+    name: 'ModelGo',
+    builtin: true,
+    type: 'modelgo',
+    enabled: false,
+    apiKey: '',
+    baseUrl: aiProviderFixedBaseUrl(AiProviderType.modelgo),
+    models: const [],
+    imageModels: const [],
+    audioModels: const [],
+    videoModels: const [],
+    embeddingModels: const [],
+    temperature: 0.7,
+    maxTurns: 512,
+    proxyUrl: '',
+    proxyUsername: '',
+    proxyPassword: '',
+    updatedAt: _builtinEpoch,
+    deletedAt: notDeletedSentinel,
+  ),
+  AiProvider(
+    asrModels: const [],
     id: 'api88',
     name: '88API',
     builtin: true,
@@ -573,6 +607,28 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
   ),
   AiProvider(
     asrModels: const [],
+    id: 'token91',
+    name: '91Token',
+    builtin: true,
+    type: 'token91',
+    enabled: false,
+    apiKey: '',
+    baseUrl: aiProviderFixedBaseUrl(AiProviderType.token91),
+    models: const [],
+    imageModels: const [],
+    audioModels: const [],
+    videoModels: const [],
+    embeddingModels: const [],
+    temperature: 0.7,
+    maxTurns: 512,
+    proxyUrl: '',
+    proxyUsername: '',
+    proxyPassword: '',
+    updatedAt: _builtinEpoch,
+    deletedAt: notDeletedSentinel,
+  ),
+  AiProvider(
+    asrModels: const [],
     id: 'bach',
     name: 'Bach',
     builtin: true,
@@ -588,28 +644,6 @@ final List<AiProvider> aiProviderBuiltinDefaults = [
       'Bach-1.0-Pro-Ads',
       'Bach-1.0-Pro-Film',
     ],
-    embeddingModels: const [],
-    temperature: 0.7,
-    maxTurns: 512,
-    proxyUrl: '',
-    proxyUsername: '',
-    proxyPassword: '',
-    updatedAt: _builtinEpoch,
-    deletedAt: notDeletedSentinel,
-  ),
-  AiProvider(
-    asrModels: const [],
-    id: 'token91',
-    name: '91Token',
-    builtin: true,
-    type: 'token91',
-    enabled: false,
-    apiKey: '',
-    baseUrl: aiProviderFixedBaseUrl(AiProviderType.token91),
-    models: const [],
-    imageModels: const [],
-    audioModels: const [],
-    videoModels: const [],
     embeddingModels: const [],
     temperature: 0.7,
     maxTurns: 512,
@@ -957,6 +991,16 @@ extension AiProviderX on AiProvider {
   /// 空 config 使用默认：不发送温度。
   AiProviderConfig get providerConfig => config ?? const AiProviderConfig();
 
+  GatewayChatProtocol? gatewayChatProtocol(String model) {
+    if (typeConfig.usesNewApi) {
+      return GatewayChatProtocol.forModel(model);
+    }
+    if (type == AiProviderType.modelgo.name) {
+      return modelGoChatProtocol(this, model);
+    }
+    return null;
+  }
+
   bool get isTypeSupported => aiProviderTypeConfigs.containsKey(type);
 
   AiProviderType get typeEnum =>
@@ -1180,18 +1224,17 @@ bool supportsNativeAudioInput(AiProvider config, String model) {
   if (!config.isTypeSupported) {
     return false;
   }
-  final protocol = config.typeConfig.usesNewApi
-      ? switch (NewApiChatProtocol.forModel(model)) {
-          NewApiChatProtocol.gemini => NativeAudioProtocol.gemini,
-          NewApiChatProtocol.responses => NativeAudioProtocol.responses,
-          _ => null,
-        }
-      : switch (config.typeEnum) {
-          AiProviderType.gemini => NativeAudioProtocol.gemini,
-          AiProviderType.openai ||
-          AiProviderType.codex => NativeAudioProtocol.responses,
-          _ => null,
-        };
+  final protocol = switch (config.gatewayChatProtocol(model)) {
+    GatewayChatProtocol.gemini => NativeAudioProtocol.gemini,
+    GatewayChatProtocol.responses => NativeAudioProtocol.responses,
+    GatewayChatProtocol.anthropic || GatewayChatProtocol.openai => null,
+    null => switch (config.typeEnum) {
+      AiProviderType.gemini => NativeAudioProtocol.gemini,
+      AiProviderType.openai ||
+      AiProviderType.codex => NativeAudioProtocol.responses,
+      _ => null,
+    },
+  };
   return protocol != null && lookupCatalogAudioInput(model, protocol: protocol);
 }
 

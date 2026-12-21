@@ -6,6 +6,7 @@
 enum VideoProtocol {
   comfyui,
   ark_video,
+  modelgo_video,
   minimax_video_v2,
   wan_video,
   agnes_video,

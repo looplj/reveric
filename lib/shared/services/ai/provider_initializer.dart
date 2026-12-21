@@ -26,7 +26,7 @@ import '../../agent/client/anthropic_client.dart';
 import '../../agent/client/gemini_client.dart';
 import '../../agent/client/trace_headers_http_client.dart'
     show TraceHeadersProvider;
-import 'new_api.dart';
+import 'gateway_chat.dart';
 import '../debug/debug_ai_provider.dart';
 import '../debug/debug_provider_client.dart';
 
@@ -56,6 +56,10 @@ class AiProviderInitializer {
 
   bool get isInitialized => _client != null;
 
+  bool get _logChatResponses =>
+      _config.type == AiProviderType.mimo.name ||
+      _config.type == AiProviderType.modelgo.name;
+
   Future<ProviderClient> initialize() {
     final client = _client;
     if (client != null) {
@@ -68,7 +72,7 @@ class AiProviderInitializer {
     try {
       if (_ownsHttpClient) {
         _httpClient = _config.createProxyClient();
-        if (_config.type == AiProviderType.mimo.name) {
+        if (_logChatResponses) {
           _httpClient ??= http.Client();
         }
       }
@@ -113,17 +117,20 @@ class AiProviderInitializer {
   /// 代理的用户流式请求会绕过代理直连。
   http.Client _createStreamHttpClient() {
     final client = _config.createProxyClient() ?? http.Client();
-    return _config.type == AiProviderType.mimo.name
-        ? _MimoChatHttpClient(client)
-        : client;
+    return _logChatResponses ? _ChatResponseLoggingClient(client) : client;
   }
 
   Future<ProviderClient> _createClient() async {
-    if (_config.typeConfig.usesNewApi) {
-      return NewApiClient(_config).chat(
+    final transport = _logChatResponses
+        ? _ChatResponseLoggingClient(_httpClient!)
+        : _httpClient;
+    if (_config.gatewayChatProtocol(_chatModel) case final protocol?) {
+      return createGatewayChatClient(
+        _config,
+        protocol: protocol,
         cacheKeyUserId: _cacheKeyUserId,
         model: _chatModel,
-        httpClient: _httpClient,
+        httpClient: transport,
         streamClientFactory: _createStreamHttpClient,
         traceHeadersProvider: _traceHeadersProvider,
       );
@@ -182,9 +189,7 @@ class AiProviderInitializer {
           apiKey: _config.effectiveApiKey,
           baseUrl: _config.effectiveBaseUrl,
           model: _chatModel,
-          httpClient: _config.typeEnum == AiProviderType.mimo
-              ? _MimoChatHttpClient(_httpClient!)
-              : _httpClient,
+          httpClient: transport,
           streamClientFactory: _createStreamHttpClient,
           traceHeadersProvider: _traceHeadersProvider,
           useOpenRouter: _config.typeEnum == AiProviderType.openrouter,
@@ -228,8 +233,8 @@ class AiProviderInitializer {
   }
 }
 
-class _MimoChatHttpClient extends http.BaseClient {
-  _MimoChatHttpClient(this.inner);
+class _ChatResponseLoggingClient extends http.BaseClient {
+  _ChatResponseLoggingClient(this.inner);
 
   final http.Client inner;
 

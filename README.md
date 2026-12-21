@@ -1,8 +1,10 @@
 <div align="center">
 
-# Reveric | 幻界
+# Reveric（幻界）| AI 短剧、漫剧与小说桌面创作工作台
 
-### AI Native 桌面创作工作台，读懂整部作品，和你一起从小说写到成片
+### Agent Native 本地优先桌面工作台：从小说、剧本、无限画布分镜、3D 导演台到多轨剪辑成片
+
+<p align="center"><sub>Local-first AI short drama, comic drama &amp; novel studio · infinite canvas · 3D previs · multi-track editing</sub></p>
 
 <p align="center">
   <a href="https://qm.qq.com/q/Ap8pfOWHDO"><img src="https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-924148054-12B7F5?style=for-the-badge&logo=qq&logoColor=white&labelColor=0E7FC9" alt="加入 QQ 交流群" height="40"></a>
@@ -33,27 +35,49 @@
 
 <table width="100%">
   <tr>
-    <td width="33.3%" align="center" valign="top">
+    <td width="50%" align="center" valign="top">
+      <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/images/modelgo-logo-white.svg"/>
+          <source media="(prefers-color-scheme: light)" srcset=".github/images/modelgo-logo.svg"/>
+          <img src=".github/images/modelgo-logo.svg" alt="ModelGo" height="60"/>
+        </picture>
+        <br/>
+        <strong>ModelGo 大模型聚合平台</strong>
+      </a>
+      <p align="left">一站式 AI 模型聚合平台，一个 API Key 畅连 <strong>Claude、GPT、Gemini、DeepSeek</strong> 及图片、语音、视频最新多模态模型。提供 7×24 小时技术支持，费用逐笔可查，支持可视化看板与预算消费上限管理。</p>
+      <p align="left">🎁 <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">通过专属链接注册</a>，享 <strong>3.4 折 Seedance</strong>、<strong>GPT / Claude / Gemini / DeepSeek 5 折</strong>，<strong>首充最高赠 25 美金</strong>。</p>
+      <p align="left">
+        官网：<a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">modelgo.ai</a><br/>
+        文档：<a href="https://modelgo.ai/zh/docs/quickstart/overview/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">ModelGo 文档</a>
+      </p>
+    </td>
+    <td width="50%" align="center" valign="top">
       <a href="https://88api.net/sign-up?aff=5q8X">
         <img src=".github/images/88api-banner.png" alt="88API Token 聚合平台" height="60"/>
         <br/>
         <strong>88API Token 聚合平台</strong>
       </a>
-      <p align="left">香港企业运营的一站式多模型 API 平台，统一接入文本、图片、语音与视频模型。提供高质量 <strong>DeepSeek 算力</strong>，支持国际主流付款、开票及企业级稳定服务。</p>
-      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">通过专属链接注册</a>，领取专属赠送额度。</p>
+      <p align="left">香港企业运营的一站式多模型 API 平台，统一接入文本、图片、语音与视频模型，覆盖内容创作、配音、生图与视频生成等工作流。提供高质量 <strong>DeepSeek 算力</strong>，支持国际主流付款、开票及企业级稳定服务。</p>
+      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">通过专属链接注册</a>，领取专属赠送额度，享 <strong>DeepSeek V4.1 Flash 官方五折</strong>与 <strong>Nano Banana 2 / Seedance 2.0</strong> 优惠直连。</p>
       <p align="left">
         官网：<a href="https://88api.net/">88api.net</a><br/>
         文档：<a href="https://88api.net/zh/docs/api/">88API 接口文档</a>
       </p>
     </td>
+  </tr>
+</table>
+
+<table width="100%">
+  <tr>
     <td width="33.3%" align="center" valign="top">
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
         <img src=".github/images/metaso-banner.png" alt="秘塔科技" height="60"/>
         <br/>
         <strong>秘塔科技 · 视频生成 API</strong>
       </a>
-      <p align="left">8000 张 GPU 支撑 MiniMax H3：<strong>768P 低至 0.01 元/秒，1080P 低至 0.016 元/秒</strong>，直出 30 秒，兼容 <strong>OpenAI 协议</strong>与 <strong>ComfyUI</strong>；<strong>HappyWan</strong> 限时 <strong>5.8 折</strong>。</p>
-      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">通过 Reveric 专属链接注册</a>，即可领取赠送额度及专属优惠。</p>
+      <p align="left">8000 张 GPU 支撑 MiniMax H3：<strong>768P 低至 0.01 元/秒，1080P 低至 0.016 元/秒</strong>，直出 30 秒，兼容 <strong>OpenAI</strong> 与 <strong>ComfyUI</strong>；<strong>HappyWan</strong> 限时 <strong>5.8 折</strong>。</p>
+      <p align="left">🎁 <a href="https://metaso.cn/minimax-h3/?s=Reveric">通过 Reveric 专属链接注册</a>，领赠额及优惠。</p>
       <p align="left">
         官网：<a href="https://metaso.cn/minimax-h3/?s=Reveric">metaso.cn</a><br/>
         文档：<a href="https://metaso.cn/minimax-h3/api-docs">秘塔 API 文档</a>
@@ -70,6 +94,19 @@
       <p align="left">
         官网：<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">compshare.cn</a><br/>
         文档：<a href="https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api">H3 视频 API 文档</a>
+      </p>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <a href="https://91token.com/keys">
+        <img src=".github/images/token91-logo.png" alt="91Token" height="60"/>
+        <br/>
+        <strong>91Token · 多模态模型 API</strong>
+      </a>
+      <p align="left">一站式 AI 大模型聚合与 API 服务平台，汇集 <strong>OpenAI、Claude、Gemini</strong> 等全球主流 AI 模型，支持生图和视频创作，为个人开发者、企业及团队提供便捷的 AI 接入服务。</p>
+      <p align="left">🎁 <a href="https://91token.com/keys">前往 91Token 创建密钥</a>，<strong>免费领取 5 刀体验金</strong>。</p>
+      <p align="left">
+        官网：<a href="https://91token.com/">91token.com</a><br/>
+        密钥：<a href="https://91token.com/keys">获取 API Key</a>
       </p>
     </td>
   </tr>

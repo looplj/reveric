@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 import '../../models/ai_provider.dart';
 import '../../agent/agent_tool_dispatcher.dart';
 import '../../models/provider_model.dart';
+import '../../models/modelgo.dart';
 import '../../models/production/image_request.dart'
     show ProductionImageReference;
 import 'video/reference_storage_service.dart';
@@ -442,6 +443,9 @@ class AiImageGenerationService {
       }
       return PluginImageClient(_config, host);
     }
+    if (usesModelGoGeminiImage(_config, model ?? _model)) {
+      return GeminiImageClient(_config, useGateway: true);
+    }
     final options = lookupImageChannelModel(
       _config.type,
       model ?? _model,
@@ -464,6 +468,10 @@ class AiImageGenerationService {
       ImageProtocol.openrouter_image => OpenRouterImageClient(_config),
       ImageProtocol.atlascloud_image => AtlasCloudImageClient(_config),
       ImageProtocol.new_api_images => NewApiClient(_config).image(),
+      ImageProtocol.openai_images when options is ArkImageOptions =>
+        ArkImageClient(_config),
+      ImageProtocol.openai_images when options is QwenImageOptions =>
+        QwenImageClient(_config),
       ImageProtocol.openai_images => OpenAiImageClient(_config),
       ImageProtocol.codex_image => CodexImageGenerationClient(
         _config,

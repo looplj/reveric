@@ -87,6 +87,10 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
       run: seedDefaultCompshareProvider,
     ),
     AppInitializationTask(
+      id: 'default_modelgo_provider_v1',
+      run: seedDefaultModelGoProvider,
+    ),
+    AppInitializationTask(
       id: 'default_global_agents_v1',
       run: seedDefaultGlobalAgents,
     ),

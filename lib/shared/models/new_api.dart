@@ -1,25 +1,10 @@
-// 职责: 解析 New API 模型目录，并按模型名选择聊天协议。
+// 职责: 解析 New API 模型目录。
 // 关联文件:
 //   lib/shared/services/ai/new_api.dart
-//   lib/shared/models/ai_provider.dart
+//   lib/shared/models/gateway_chat_protocol.dart
+import 'gateway_chat_protocol.dart';
 
-enum NewApiChatProtocol {
-  responses,
-  anthropic,
-  gemini,
-  openai;
-
-  static NewApiChatProtocol forModel(String model) {
-    final name = model.toLowerCase().split('/').last;
-    return name.startsWith('claude-')
-        ? NewApiChatProtocol.anthropic
-        : name.startsWith('gemini-')
-        ? NewApiChatProtocol.gemini
-        : name.startsWith('gpt-')
-        ? NewApiChatProtocol.responses
-        : NewApiChatProtocol.openai;
-  }
-}
+typedef NewApiChatProtocol = GatewayChatProtocol;
 
 class NewApiModel {
   const NewApiModel({required this.id, required this.endpointTypes});

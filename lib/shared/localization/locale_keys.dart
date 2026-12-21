@@ -4122,6 +4122,32 @@ abstract final class LocaleKeys {
   static const providerApi88PricingNote = 'provider.api88_pricing_note';
   static const providerToken91Category = 'provider.token91_category';
   static const providerToken91Title = 'provider.token91_title';
+  static const providerModelgoCategory = 'provider.modelgo_category';
+  static const providerModelgoTitle = 'provider.modelgo_title';
+  static const providerModelgoSummary = 'provider.modelgo_summary';
+  static const providerModelgoListTagline = 'provider.modelgo_list_tagline';
+  static const providerModelgoBonusTitle = 'provider.modelgo_bonus_title';
+  static const providerModelgoBonusBadge = 'provider.modelgo_bonus_badge';
+  static const providerModelgoBonusDetail = 'provider.modelgo_bonus_detail';
+  static const providerModelgoBonusPrefix = 'provider.modelgo_bonus_prefix';
+  static const providerModelgoBonusValue = 'provider.modelgo_bonus_value';
+  static const providerModelgoChatDiscountBadge =
+      'provider.modelgo_chat_discount_badge';
+  static const providerModelgoChatDiscountDetail =
+      'provider.modelgo_chat_discount_detail';
+  static const providerModelgoChatDiscountValue =
+      'provider.modelgo_chat_discount_value';
+  static const providerModelgoSeedanceBadge = 'provider.modelgo_seedance_badge';
+  static const providerModelgoSeedanceDetail =
+      'provider.modelgo_seedance_detail';
+  static const providerModelgoSeedanceDiscountValue =
+      'provider.modelgo_seedance_discount_value';
+  static const providerModelgoDiscountUnit = 'provider.modelgo_discount_unit';
+  static const providerModelgoImageModels = 'provider.modelgo_image_models';
+  static const providerModelgoMediaModels = 'provider.modelgo_media_models';
+  static const providerModelgoLink = 'provider.modelgo_link';
+  static const providerModelgoDocsLink = 'provider.modelgo_docs_link';
+  static const providerModelgoNote = 'provider.modelgo_note';
   static const providerToken91Summary = 'provider.token91_summary';
   static const providerToken91ListTagline = 'provider.token91_list_tagline';
   static const providerToken91ChatModels = 'provider.token91_chat_models';
@@ -4223,6 +4249,7 @@ abstract final class LocaleKeys {
   static const providerDescriptionApi88 = 'provider.description_api88';
   static const providerDescriptionOoki = 'provider.description_ooki';
   static const providerDescriptionToken91 = 'provider.description_token91';
+  static const providerDescriptionModelgo = 'provider.description_modelgo';
   static const providerDescriptionOpenrouter =
       'provider.description_openrouter';
   static const providerDescriptionXai = 'provider.description_xai';

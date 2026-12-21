@@ -53,6 +53,8 @@ import 'plugin.dart';
 import 'draft.dart';
 import 'minimax.dart';
 import 'openrouter.dart';
+import 'modelgo.dart';
+import '../media_catalog_cache.dart';
 import 'purefox.dart';
 import '../new_api.dart';
 import '../trace_reporter_service.dart'
@@ -546,7 +548,7 @@ class VideoTaskService {
       _clients.add(transport);
       cancellation.onCancel(transport.close);
       try {
-        final client = _client(provider, transport, id, cancellation);
+        final client = await _client(provider, transport, task, cancellation);
         ({String remoteTaskId, Map<String, dynamic>? state})? draftOf;
         if (task.draftTaskId != null) {
           final source = await _requireDraft(task.draftTaskId!);
@@ -908,7 +910,7 @@ class VideoTaskService {
       transport = providerTransport(provider);
       _clients.add(transport);
       cancellation.onCancel(transport.close);
-      final client = _client(provider, transport, id, cancellation);
+      final client = await _client(provider, transport, task, cancellation);
       var queryState = task.providerState;
       if (!provider.isPluginProvider) {
         final stateUrl = queryState?['queryUrl'];
@@ -1616,12 +1618,13 @@ class VideoTaskService {
         !task.submittedAt!.add(retention).isAfter(now());
   }
 
-  VideoClient _client(
+  Future<VideoClient> _client(
     AiProvider provider,
     http.Client transport,
-    String taskId,
+    GenerationTask task,
     AgentCancellationToken cancellation,
-  ) {
+  ) async {
+    final taskId = task.id;
     if (provider.isPluginProvider) {
       final host = pluginHost;
       if (host == null) {
@@ -1667,6 +1670,14 @@ class VideoTaskService {
         providerType: type,
         endpoint: endpoint,
         apiKey: apiKey,
+      ),
+      VideoProtocol.modelgo_video => await modelGoVideoClient(
+        provider,
+        task.modelId,
+        transport,
+        MediaCatalogCache(database.cacheRecordDao),
+        pollingUrl:
+            task.providerState?['queryUrl'] as String? ?? task.pollingUrl,
       ),
       VideoProtocol.ark_video => ArkVideoClient(
         httpClient: transport,

@@ -89,3 +89,13 @@ Future<void> seedDefaultCompshareProvider(AppDatabase database) async {
     await database.aiProviderDao.upsert(aiProviderBuiltinById('compshare')!);
   });
 }
+
+Future<void> seedDefaultModelGoProvider(AppDatabase database) async {
+  await database.transaction(() async {
+    final existing = await database.aiProviderDao.getAllIncludingDeleted();
+    if (existing.any((provider) => provider.id == 'modelgo')) {
+      return;
+    }
+    await database.aiProviderDao.upsert(aiProviderBuiltinById('modelgo')!);
+  });
+}

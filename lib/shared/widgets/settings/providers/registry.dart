@@ -17,6 +17,7 @@ import 'apikey.dart';
 import 'compshare.dart';
 import 'infistar.dart';
 import 'metaso.dart';
+import 'modelgo.dart';
 import 'noonoo.dart';
 import 'token91.dart';
 
@@ -32,6 +33,7 @@ class ProviderShowcase {
 }
 
 const providerShowcases = <String, ProviderShowcase>{
+  'modelgo': modelgoShowcase,
   'metaso': metasoShowcase,
   'compshare': compshareShowcase,
   'api88': api88Showcase,

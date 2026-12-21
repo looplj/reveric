@@ -102,20 +102,23 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
   setUp(() => rootBundle.clear());
-  test('Bach has a bundled logo and appears under video providers', () async {
+  test('Bach has a bundled logo and follows 91Token', () async {
     final asset = providerLogoAsset('bach');
     expect(asset, isNotNull);
     expect((await rootBundle.load(asset!)).lengthInBytes, greaterThan(0));
     expect(providerChannelUrls['bach'], 'https://www.bach.art/api/keys');
-    expect(
-      providerTypePickerTypes().skipWhile((type) => type != 'metaso').take(3),
-      ['metaso', 'compshare', 'bach'],
-    );
+    final types = providerTypePickerTypes();
+    expect(types.indexOf('bach'), types.indexOf('token91') + 1);
     final ordered = AiSettings.mergeWithRequiredProviders([
       aiProviderBuiltinById('bach')!,
+      aiProviderBuiltinById('token91')!,
       aiProviderBuiltinById('metaso')!,
     ]);
-    expect(ordered.map((provider) => provider.id), ['metaso', 'bach']);
+    expect(ordered.map((provider) => provider.id), [
+      'metaso',
+      'token91',
+      'bach',
+    ]);
     expect(providerTypePickerKinds('bach'), [AiModelKind.video]);
   });
   test('Sand AI appears between AtlasCloud and Agnes in the picker', () {
@@ -146,38 +149,36 @@ void main() {
     TargetPlatform.linux,
     TargetPlatform.android,
   ]) {
-    testWidgets(
-      'MiMo presets both chat and speech on $platform',
-      (tester) async {
-        expect(providerTypePickerKinds('mimo'), [
-          AiModelKind.chat,
-          AiModelKind.audio,
-        ]);
-        late AiProvider draft;
-        await tester.pumpWidget(
-          _wrap(
-            Builder(
-              builder: (context) {
-                draft = newProviderDraft(context, 'mimo');
-                return const SizedBox.shrink();
-              },
-            ),
-            true,
-            locale: const Locale('zh', 'CN'),
+    testWidgets('MiMo presets both chat and speech on $platform', (
+      tester,
+    ) async {
+      expect(providerTypePickerKinds('mimo'), [
+        AiModelKind.chat,
+        AiModelKind.audio,
+      ]);
+      late AiProvider draft;
+      await tester.pumpWidget(
+        _wrap(
+          Builder(
+            builder: (context) {
+              draft = newProviderDraft(context, 'mimo');
+              return const SizedBox.shrink();
+            },
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(draft.name, '小米 MiMo');
-        expect(draft.effectiveBaseUrl, 'https://api.xiaomimimo.com/v1');
-        expect(draft.availableModels, mimoPresetChatModels);
-        expect(draft.availableAudioModels, audioModelsForProvider('mimo'));
-        expect(
-          draft.copyWith(apiKey: 'test-key').enableValidationMessage,
-          isNull,
-        );
-      },
-      variant: TargetPlatformVariant.only(platform),
-    );
+          true,
+          locale: const Locale('zh', 'CN'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(draft.name, '小米 MiMo');
+      expect(draft.effectiveBaseUrl, 'https://api.xiaomimimo.com/v1');
+      expect(draft.availableModels, mimoPresetChatModels);
+      expect(draft.availableAudioModels, audioModelsForProvider('mimo'));
+      expect(
+        draft.copyWith(apiKey: 'test-key').enableValidationMessage,
+        isNull,
+      );
+    }, variant: TargetPlatformVariant.only(platform));
   }
   testWidgets(
     'MiMo saves the selected cluster using the provider Base URL',
@@ -606,14 +607,15 @@ void main() {
               types.indexOf(type),
               types.indexOf(switch (type) {
                     'apikey' => 'api88',
-                    'noonoo' => 'token91',
+                    'noonoo' => 'bach',
                     _ => 'noonoo',
                   }) +
                   1,
             );
             if (type == 'infistar') {
               expect(types.indexOf('token91'), types.indexOf('apikey') + 1);
-              expect(types.indexOf('noonoo'), types.indexOf('token91') + 1);
+              expect(types.indexOf('bach'), types.indexOf('token91') + 1);
+              expect(types.indexOf('noonoo'), types.indexOf('bach') + 1);
               expect(types.indexOf('ooki'), types.indexOf('infistar') + 1);
             }
             expect(find.text('Claude · GPT · Gemini'), findsOneWidget);
@@ -713,6 +715,78 @@ void main() {
           await tester.tap(button);
           await tester.pumpAndSettle();
           expect(launched, [providerChannelUrls['token91']]);
+          expect(outbox.events, isEmpty);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+        variant: TargetPlatformVariant.only(platform),
+        timeout: const Timeout(Duration(minutes: 1)),
+      );
+
+      testWidgets(
+        'modelgo sponsor overview and links on $platform in $locale',
+        (tester) async {
+          final mobile = platform == TargetPlatform.android;
+          await tester.binding.setSurfaceSize(Size(mobile ? 360 : 900, 900));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          final launched = <String>[];
+          const channel = MethodChannel('plugins.flutter.io/url_launcher');
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (call) async {
+              if (call.method == 'launch') {
+                launched.add((call.arguments as Map)['url'] as String);
+              }
+              return true;
+            },
+          );
+          addTearDown(
+            () => tester.binding.defaultBinaryMessenger
+                .setMockMethodCallHandler(channel, null),
+          );
+          final modelgo = aiProviderBuiltinById('modelgo')!;
+          final outbox = _ClickOutbox();
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                appSettingsProvider.overrideWith(() => _Settings()),
+                anonymousOutboxServiceProvider.overrideWithValue(outbox),
+              ],
+              child: _wrap(
+                SingleChildScrollView(child: ProviderOverview(config: modelgo)),
+                locale.languageCode == 'zh',
+                locale: locale,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(modelgo.name, 'ModelGo');
+          expect(modelgo.effectiveBaseUrl, 'https://api.modelgo.ai/v1');
+          expect(
+            find.text(locale.languageCode == 'zh' ? '推广' : 'Sponsored'),
+            findsOneWidget,
+          );
+          expect(find.text('GPT · Claude · Gemini · DeepSeek'), findsOneWidget);
+          expect(find.text('\$25'), findsOneWidget);
+          expect(
+            find.text(
+              locale.languageCode == 'zh' ? '首充奖励' : 'First top-up bonus',
+            ),
+            findsOneWidget,
+          );
+          final buttons = find.byType(RevericButton);
+          expect(buttons, findsNWidgets(2));
+          await tester.ensureVisible(buttons.first);
+          await tester.tap(buttons.first);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(buttons.last);
+          await tester.tap(buttons.last);
+          await tester.pumpAndSettle();
+          expect(launched, [
+            providerChannelUrls['modelgo'],
+            'https://modelgo.ai/zh/docs/quickstart/overview/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme',
+          ]);
           expect(outbox.events, isEmpty);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

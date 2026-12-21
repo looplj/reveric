@@ -8,6 +8,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:reveric/shared/agent/agent_tool_dispatcher.dart';
 import 'package:reveric/shared/models/provider_model.dart';
+import 'package:reveric/shared/models/modelgo.dart';
+import 'package:reveric/shared/services/ai/media_catalog_cache.dart';
+import 'package:reveric/shared/services/ai/modelgo.dart';
+import 'package:reveric/shared/widgets/settings/provider_config_panel.dart';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -170,6 +174,129 @@ void main() {
         },
       );
     }
+  }
+
+  test('ModelGo restores Gemini image routing for an unfamiliar ID', () async {
+    final provider = aiProviderBuiltinById(
+      'modelgo',
+    )!.copyWith(apiKey: 'test-key');
+    final db = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
+    addTearDown(() => clearModelGoGeminiImages(provider.id));
+    final cache = MediaCatalogCache(db.cacheRecordDao);
+    const id = 'unlisted-vision';
+    await http.runWithClient(
+      () async {
+        expect(
+          await fetchProviderModels(
+            provider,
+            kind: AiModelKind.image,
+            cache: cache,
+          ),
+          [id],
+        );
+        clearModelGoGeminiImages(provider.id);
+        await restoreModelGoImageRoutes([provider], cache);
+        expect(
+          usesModelGoGeminiImage(provider.copyWith(id: 'another'), id),
+          isFalse,
+        );
+        final service = AiImageGenerationService(provider, model: id);
+        final result = await service.generateImage(
+          'cover',
+          aspectRatio: '16:9',
+          resolution: '2K',
+        );
+        expect(
+          File(result.localFilePath!).readAsBytesSync(),
+          base64Decode(_png),
+        );
+      },
+      () => MockClient((request) async {
+        expect(request.url.host, 'api.modelgo.ai');
+        expect(request.headers['Authorization'], 'Bearer test-key');
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {
+                  'id': id,
+                  'protocols': ['gemini_generate_content_managed'],
+                  'output_modalities': ['text', 'image'],
+                },
+                {
+                  'id': 'text-only',
+                  'protocols': ['gemini_generate_content_managed'],
+                  'output_modalities': ['text'],
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        expect(request.url.path, '/v1beta/models/$id:generateContent');
+        expect(jsonDecode(request.body)['generationConfig']['imageConfig'], {
+          'aspectRatio': '16:9',
+          'imageSize': '2K',
+        });
+        return http.Response(
+          jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {
+                      'inlineData': {'mimeType': 'image/png', 'data': _png},
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+  });
+
+  for (final model in ['doubao-seedream-5.0-pro', 'qwen-image-3.0']) {
+    test('ModelGo $model sends references in the generation JSON', () async {
+      final service = AiImageGenerationService(
+        _provider('modelgo'),
+        model: model,
+      );
+      await http.runWithClient(
+        () async {
+          final result = await service.editImages(
+            'combine',
+            imageData: _references,
+          );
+          expect(
+            File(result.localFilePath!).readAsBytesSync(),
+            base64Decode(_png),
+          );
+        },
+        () => _ReferenceClient((request) async {
+          expect(
+            request.url.toString(),
+            'https://api.modelgo.ai/v1/images/generations',
+          );
+          expect(request.headers['Authorization'], 'Bearer test-key');
+          final body = jsonDecode(request.body);
+          expect(body['model'], model);
+          expect(body['image'], _encodedReferences);
+          expect(body['size'], '2048x2048');
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {'b64_json': _png},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+    });
   }
 
   test(

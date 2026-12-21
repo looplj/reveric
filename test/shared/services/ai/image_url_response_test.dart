@@ -344,7 +344,7 @@ void main() {
     });
   }
 
-  for (final type in ['openai_compatible', 'agnes']) {
+  for (final type in ['openai_compatible', 'agnes', 'modelgo']) {
     test('$type requests and image downloads use the provider proxy', () async {
       final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => proxy.close(force: true));
@@ -381,11 +381,19 @@ void main() {
       );
       expect(
         Uri.parse(configured.effectiveBaseUrl).host,
-        configured.type == 'agnes' ? 'apihub.agnes-ai.com' : '127.0.0.1',
+        switch (type) {
+          'agnes' => 'apihub.agnes-ai.com',
+          'modelgo' => 'api.modelgo.ai',
+          _ => '127.0.0.1',
+        },
       );
       final service = AiImageGenerationService(
         configured,
-        model: type == 'agnes' ? 'agnes-image-2.0-flash' : 'image-advance',
+        model: switch (type) {
+          'agnes' => 'agnes-image-2.0-flash',
+          'modelgo' => 'gpt-image-2',
+          _ => 'image-advance',
+        },
       );
       final generated = await service.generateImage('cover');
       expect(File(generated.localFilePath!).readAsBytesSync(), _pngBytes);
@@ -508,6 +516,7 @@ class _FixtureHttpClient implements HttpClient {
     if (!{
       '127.0.0.1',
       'apihub.agnes-ai.com',
+      'api.modelgo.ai',
       'results.invalid',
       'reference.example',
     }.contains(url.host)) {

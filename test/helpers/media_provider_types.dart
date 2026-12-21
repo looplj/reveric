@@ -11,6 +11,7 @@ import 'package:reveric/shared/models/video/request.dart';
 String videoProviderType(VideoProtocol protocol) => switch (protocol) {
   VideoProtocol.new_api_video => 'api88',
   VideoProtocol.ark_video => 'doubao',
+  VideoProtocol.modelgo_video => 'modelgo',
   VideoProtocol.minimax_video_v2 => 'minimax',
   VideoProtocol.wan_video => 'qwen',
   VideoProtocol.agnes_video => 'agnes',
@@ -25,6 +26,7 @@ String audioProviderType(AudioProtocol protocol) => switch (protocol) {
   AudioProtocol.moss_audio => 'moss',
   AudioProtocol.mimo_tts => 'mimo',
   AudioProtocol.compshare_tts => 'compshare',
+  AudioProtocol.openai_speech => 'modelgo',
   AudioProtocol.new_api_speech => 'api88',
   AudioProtocol.seed_audio => 'doubao_audio',
   AudioProtocol.minimax_music => 'minimax',

@@ -17,6 +17,7 @@ import '../services/ai/audio/moss.dart';
 import '../services/ai/audio/mimo.dart';
 import '../services/ai/audio/compshare.dart';
 import '../services/ai/audio/minimax.dart';
+import '../services/ai/audio/new_api.dart';
 import '../services/ai/audio/openrouter.dart';
 import '../services/ai/new_api.dart';
 import '../services/ai/audio/qwen.dart';
@@ -46,6 +47,12 @@ final productionAudioInvokeProvider = Provider<ProductionAudioInvoke>(
         AudioProtocol.compshare_tts => CompShareAudioClient(
           httpClient,
           apiKey,
+          endpoint: Uri.parse(provider.effectiveBaseUrl),
+        ),
+        AudioProtocol.openai_speech => NewApiAudioClient(
+          httpClient,
+          apiKey,
+          providerType: type,
           endpoint: Uri.parse(provider.effectiveBaseUrl),
         ),
         AudioProtocol.new_api_speech => NewApiClient(

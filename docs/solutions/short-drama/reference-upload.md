@@ -200,7 +200,7 @@ ProviderAssets 状态记录与轮询 → 认证 UI
 4. 校验申请响应，原样使用 `upload_url` 与返回的 headers 流式 PUT 原始二进制。请求带准确 Content-Length 和 Content-Type，不使用 multipart、Base64 请求体或未知长度的 chunked 上传。上传地址不携带渠道 API Key。
 5. 收到 HTTP 201 后，校验完成响应的 URL、大小、MIME 和素材有效期。将成功结果写入 remoteUrl／expiresAt，并在同一次更新中设为 active，随后才允许生成请求使用该结果。
 
-[88API 上传契约](https://88api.ai/zh/docs/api/video/video-api-standard/#36-本地素材上传先申请再-put)中的申请 `url` 是预分配的读取地址，`upload_url` 是写入地址。两者不得相互推导；申请成功不代表文件上传成功。申请响应的 `expires_at` 是上传凭证期限，完成响应中的同名字段才是素材期限。文档说明素材自上传起保存 30 天，读取和引用不续期。
+[88API 上传契约](https://88api.net/zh/docs/api/video/video-api-standard/#36-本地素材上传先申请再-put)中的申请 `url` 是预分配的读取地址，`upload_url` 是写入地址。两者不得相互推导；申请成功不代表文件上传成功。申请响应的 `expires_at` 是上传凭证期限，完成响应中的同名字段才是素材期限。文档说明素材自上传起保存 30 天，读取和引用不续期。
 
 上传适配器可按官方合同，在当前调用内处理 PUT 409 或完成响应丢失：仅当内存中仍有申请 `url` 且网络可用时，匿名 HEAD 一次；返回 200、长度及 MIME 一致、素材到期头有效，才作为确认成功的结果交给统一流程入库。HEAD 不发送 API Key 或上传 token，不能仅凭 409 放行。此核对是适配器内一次请求处理，不增加数据库阶段或重启恢复机制。
 
@@ -344,7 +344,7 @@ UI 行为新增有明确隔离依赖的定向 Widget 测试，运行时按仓库
 
 ## 依据与核对范围
 
-- [88API 本地素材上传](https://88api.ai/zh/docs/api/video/video-api-standard/#36-本地素材上传先申请再-put)：凭证申请、PUT、哈希编码、201、409、HEAD 和有效期。
+- [88API 本地素材上传](https://88api.net/zh/docs/api/video/video-api-standard/#36-本地素材上传先申请再-put)：凭证申请、PUT、哈希编码、201、409、HEAD 和有效期。
 - [秘塔 H3 页面](https://metaso.cn/minimax-h3)：视频 API 示例与官方 ComfyUI 接入链接。
 - [秘塔官方接入客户端](https://github.com/meta-sota/ComfyUI-MiniMaxH3-API/blob/0d1c72b1d80a54237b40adb111ae74d7fe38f4b4/api_client.py)：`v1/files/upload`、multipart、业务响应和 `mm_file://` 引用；部署行为仍需联调。
 - [秘塔官方节点配置](https://github.com/meta-sota/ComfyUI-MiniMaxH3-API/blob/0d1c72b1d80a54237b40adb111ae74d7fe38f4b4/nodes.py)：默认渠道 Base URL。

@@ -3054,6 +3054,29 @@ VideoChannelModel? lookupVideoChannelModel(
   String? modelId, {
   String? providerId,
 }) {
+  if (providerType == 'modelgo') {
+    // 只复用已知的参数限制与协议选项；型号发现与请求路由均取自网关协议。
+    final id = recognizeVideoModel(modelId);
+    if (id == null) {
+      return null;
+    }
+    final wan = videoChannelModels[VideoProtocol.wan_video]![id];
+    if (wan != null) {
+      return wan;
+    }
+    final ark = videoChannelModels[VideoProtocol.ark_video]![id];
+    if (ark != null) {
+      // ModelGo 不走火山方舟素材认证接口，不继承 supportsCertifiedAssets。
+      return VideoChannelModel(
+        catalogId: id,
+        capabilities: ark.capabilities.framesRequireAdaptiveRatio
+            ? const VideoModelCapabilities(framesRequireAdaptiveRatio: true)
+            : const VideoModelCapabilities(),
+        protocolOptions: ark.protocolOptions,
+      );
+    }
+    return VideoChannelModel(catalogId: id);
+  }
   if (providerType == 'purefox_media') {
     return purefoxMediaVideoModels[providerId]?[modelId?.trim()];
   }

@@ -17,6 +17,7 @@ enum AudioProtocol {
   seed_audio,
   minimax_music,
   openrouter_speech,
+  openai_speech,
   new_api_speech,
   qwen_tts,
   atlascloud_audio,
@@ -94,6 +95,24 @@ final audioChannelModels = <AudioProtocol, Map<String, AudioChannelModel>>{
       'moss-voice-generator-1.0',
     ])
       id: AudioChannelModel(catalogId: id),
+  },
+  // https://modelgo.ai/docs/models/audio/speech
+  AudioProtocol.openai_speech: {
+    for (final id in ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'])
+      id: AudioChannelModel(catalogId: id),
+    for (final id in ['speech-2.8-hd', 'speech-2.8-turbo'])
+      id: AudioChannelModel(
+        catalogId: 'minimax/speech-2.8-hd',
+        capabilities: AudioModelCapabilities(
+          voices: [
+            'female-shaonv',
+            ...speechModels['minimax/speech-2.8-hd']!.voices,
+          ],
+        ),
+        requestDefaults: const AudioRequestDefaults(
+          voice: ConfigValue('female-shaonv'),
+        ),
+      ),
   },
   AudioProtocol.new_api_speech: {
     for (final id in ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'])
@@ -249,6 +268,7 @@ AudioChannelModel? audioModelOptions(
     _ => gemini ? 'wav' : 'mp3',
   };
   final voice = switch (protocol) {
+    AudioProtocol.openai_speech => 'alloy',
     AudioProtocol.new_api_speech => gemini ? 'Kore' : 'alloy',
     AudioProtocol.compshare_tts => 'auto',
     _ => null,

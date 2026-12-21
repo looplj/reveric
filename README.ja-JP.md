@@ -1,8 +1,8 @@
 <div align="center">
 
-# Reveric | 幻界
+# Reveric（幻界）| AI ショートドラマ・漫劇・小説デスクトップ制作スタジオ
 
-### 作品全体を理解する AI ネイティブのデスクトップ スタジオ。最初の章から最終カットまで
+### ローカルファースト＆エージェントネイティブ：小説・脚本・無限キャンバス絵コンテ・3D プリビズからマルチトラック編集・書き出しまで
 
 <p align="center">
   <a href="https://qm.qq.com/q/Ap8pfOWHDO"><img src="https://img.shields.io/badge/QQ%20Group-924148054-12B7F5?style=for-the-badge&logo=qq&logoColor=white&labelColor=0E7FC9" alt="QQ グループに参加" height="40"></a>
@@ -33,19 +33,41 @@ Revericを支援してくださるスポンサーの皆さまに感謝します�
 
 <table width="100%">
   <tr>
-    <td width="33.3%" align="center" valign="top">
+    <td width="50%" align="center" valign="top">
+      <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset=".github/images/modelgo-logo-white.svg"/>
+          <source media="(prefers-color-scheme: light)" srcset=".github/images/modelgo-logo.svg"/>
+          <img src=".github/images/modelgo-logo.svg" alt="ModelGo" height="60"/>
+        </picture>
+        <br/>
+        <strong>ModelGo · AI モデル統合プラットフォーム</strong>
+      </a>
+      <p align="left">1 つの API キーで <strong>Claude・GPT・Gemini・DeepSeek</strong> や最新の画像・音声・動画モデルを呼び出せるワンストップ統合基盤。24 時間 365 日の技術サポート、リクエスト単位の課金明細、可視化ダッシュボードと予算上限管理を備えています。</p>
+      <p align="left">🎁 <a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">専用リンクから登録</a>で、<strong>Seedance 66% OFF</strong>・<strong>GPT / Claude / Gemini / DeepSeek 50% OFF</strong>・<strong>初回チャージ最大 25 ドル特典</strong>。</p>
+      <p align="left">
+        公式サイト：<a href="https://modelgo.ai/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">modelgo.ai</a><br/>
+        ドキュメント：<a href="https://modelgo.ai/zh/docs/quickstart/overview/?utm_source=reveric&utm_medium=sponsorship&utm_content=readme&campaign_id=reveric&ad_group_id=readme">ModelGo ドキュメント</a>
+      </p>
+    </td>
+    <td width="50%" align="center" valign="top">
       <a href="https://88api.net/sign-up?aff=5q8X">
         <img src=".github/images/88api-banner.png" alt="88APIトークン集約プラットフォーム" height="60"/>
         <br/>
-        <strong>88APIトークン集約プラットフォーム</strong>
+        <strong>88API トークン集約プラットフォーム</strong>
       </a>
-      <p align="left">香港の企業が運営するマルチモデルAPIプラットフォームです。テキスト、画像、音声、動画のモデルを一つのAPIで利用できます。高品質な <strong>DeepSeek向け計算資源</strong>を提供し、主要な国際決済手段と請求書の発行に対応しています。企業向けにも安定したサービスを提供します。</p>
-      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">専用リンクから登録</a>すると、限定のボーナスクレジットを受け取れます。</p>
+      <p align="left">香港の企業が運営するマルチモデル API プラットフォーム。テキスト・画像・音声・動画を 1 つの API で統一利用でき、創作・配音・動画生成を幅広く支援します。高品質な <strong>DeepSeek 計算資源</strong>に加え、国際決済・請求書発行と企業向け安定稼働に対応。</p>
+      <p align="left">🎁 <a href="https://88api.net/sign-up?aff=5q8X">専用リンクから登録</a>で限定ボーナスクレジットを進呈。<strong>DeepSeek V4.1 Flash 公式 50% OFF</strong>、<strong>Nano Banana 2 / Seedance 2.0</strong> も低価格で利用可能。</p>
       <p align="left">
         公式サイト：<a href="https://88api.net/">88api.net</a><br/>
-        ドキュメント：<a href="https://88api.net/ja/docs/api/">88APIリファレンス</a>
+        ドキュメント：<a href="https://88api.net/ja/docs/api/">88API リファレンス</a>
       </p>
     </td>
+  </tr>
+</table>
+
+<table width="100%">
+  <tr>
     <td width="33.3%" align="center" valign="top">
       <a href="https://metaso.cn/minimax-h3/?s=Reveric">
         <img src=".github/images/metaso-banner.png" alt="METASO" height="60"/>
@@ -65,11 +87,24 @@ Revericを支援してくださるスポンサーの皆さまに感謝します�
         <br/>
         <strong>UCloud CompShare · MiniMax H3</strong>
       </a>
-      <p align="left">MiniMax H3 で動画を生成でき、<strong>768Pは 1 秒あたり 0.08 元から</strong>です。テキスト、開始・終了フレーム、マルチモーダル参照に対応し、最長 30 秒の動画を最大 4Kにアップスケールできます。API経由での利用、企業向けの高い同時処理能力、セルフサービスでの請求書発行に対応しています。</p>
+      <p align="left">MiniMax H3 で動画を生成でき、<strong>768P は 1 秒あたり 0.08 元から</strong>です。テキスト・開始/終了フレーム・マルチモーダル参照に対応し、最長 30 秒・最大 4K にアップスケール可能。API 利用、企業向け高同時処理、セルフサービス請求書発行に対応します。</p>
       <p align="left">🎁 <a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">Revericの専用リンクから登録</a>すると、無料クレジットを受け取れます。</p>
       <p align="left">
         公式サイト：<a href="https://www.compshare.cn/video-studio?ytag=GPU_YY_YX_git_reveric">compshare.cn</a><br/>
         ドキュメント：<a href="https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api">H3 動画APIドキュメント</a>
+      </p>
+    </td>
+    <td width="33.3%" align="center" valign="top">
+      <a href="https://91token.com/keys">
+        <img src=".github/images/token91-logo.png" alt="91Token" height="60"/>
+        <br/>
+        <strong>91Token · マルチモーダルモデル API</strong>
+      </a>
+      <p align="left"><strong>OpenAI・Claude・Gemini</strong> など世界の主要 AI モデルを統合したワンストップ API サービス基盤。画像・動画生成にも対応し、個人開発者から企業・チームまで手軽に AI を導入できます。</p>
+      <p align="left">🎁 <a href="https://91token.com/keys">91Token で API キーを作成</a>して、<strong>5 ドルの無料トライアルクレジット</strong>を受け取れます。</p>
+      <p align="left">
+        公式サイト：<a href="https://91token.com/">91token.com</a><br/>
+        キー管理：<a href="https://91token.com/keys">API キーを取得</a>
       </p>
     </td>
   </tr>

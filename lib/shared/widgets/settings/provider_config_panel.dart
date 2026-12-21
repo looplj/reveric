@@ -57,6 +57,7 @@ import '../../services/ai/media_catalog_cache.dart';
 import '../../services/ai/purefox_media.dart';
 import '../../models/network_proxy.dart';
 import '../../models/image/channels.dart';
+import '../../services/ai/modelgo.dart';
 import '../../models/openrouter_media.dart';
 import '../../models/audio/channels.dart';
 import '../../models/video/channels.dart';
@@ -1022,12 +1023,13 @@ Future<List<String>> fetchProviderModels(
       _ => '',
     });
   }
-  if (kind == AiModelKind.audio &&
-      config.typeEnum != AiProviderType.openrouter) {
+  final remoteMedia =
+      config.typeEnum == AiProviderType.openrouter ||
+      config.typeEnum == AiProviderType.modelgo;
+  if (kind == AiModelKind.audio && !remoteMedia) {
     return audioModelsForProvider(config.type);
   }
-  if (kind == AiModelKind.video &&
-      config.typeEnum != AiProviderType.openrouter) {
+  if (kind == AiModelKind.video && !remoteMedia) {
     return videoModelsForProvider(config.type);
   }
   if (config.isCodex && kind == AiModelKind.image) {
@@ -1039,11 +1041,10 @@ Future<List<String>> fetchProviderModels(
   if (config.typeEnum == AiProviderType.agnes && kind == AiModelKind.chat) {
     return {...agnesPresetChatModels, ...config.availableModels}.toList();
   }
-  // 有预设清单的渠道直接使用清单。OpenRouter 与 AtlasCloud 图片走各自的
-  // 模型列表，未登记型号仍返回，沿用制作侧已有的通用规格。
+  // 远程媒体目录按渠道查询，其余渠道优先使用预设清单。
   final imagePresets =
       kind == AiModelKind.image &&
-          config.typeEnum != AiProviderType.openrouter &&
+          !remoteMedia &&
           config.typeEnum != AiProviderType.atlascloud
       ? imageModelsForProvider(config.type)
       : const <String>[];
@@ -1146,6 +1147,13 @@ Future<List<String>> fetchProviderModels(
             )
             .where((name) => !name.contains('/tunedModels/'))
             .toList(),
+      AiProviderType.modelgo => await modelGoModelIds(
+        config,
+        body['data'] as List,
+        kind,
+        client,
+        cache,
+      ),
       AiProviderType.atlascloud when kind == AiModelKind.image =>
         _atlasCloudImageModelIds(body),
       AiProviderType.openrouter
