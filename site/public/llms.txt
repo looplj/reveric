@@ -1,10 +1,10 @@
 # 幻界 Reveric
 
-> Agent Native 的 AI 创作工作台。小说、剧本、画布、导演台、剪辑，都是智能体的工具。一句话，从原著走到成片。免费下载，完全开源，支持 macOS、Windows、Android（以及 Linux）。
+> Agent Native 的 AI 短剧、漫剧与小说桌面创作工作台。小说、剧本、无限画布分镜、3D 导演台、多轨剪辑，都是智能体的工具。一句话，从原著走到成片。免费下载，完全开源，支持 macOS、Windows、Android（以及 Linux）。
 
 ## Core Pages
 
-- [首页](https://reveric.app/): 幻界 Reveric 产品介绍、画布画廊试映、六步自动化流程、本地优先模型接入与客户端下载入口。
+- [首页](https://reveric.app/): 幻界 Reveric（AI 短剧、漫剧与小说桌面创作工作台）产品介绍、画布画廊试映、六步自动化流程、本地优先模型接入与客户端下载入口。
 - [GitHub 仓库](https://github.com/looplj/reveric): 源码、Release 更新日志与社区贡献入口。
 
 ## 核心模块与工作流

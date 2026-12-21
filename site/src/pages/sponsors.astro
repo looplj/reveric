@@ -1,0 +1,317 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SPONSORS } from '../data/sponsors';
+
+const siteUrl = (Astro.site ?? new URL('https://reveric.app')).toString().replace(/\/$/, '');
+const featuredSponsors = SPONSORS.filter((item) => item.tier === 'featured');
+const partnerSponsors = SPONSORS.filter((item) => item.tier === 'partner');
+
+const sponsorsSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: '赞助商 — 幻界 Reveric',
+  url: `${siteUrl}/sponsors`,
+  description: '感谢支持幻界 Reveric（AI 短剧、漫剧与小说桌面创作工作台）的赞助商与模型服务伙伴。',
+  mainEntity: {
+    '@type': 'ItemList',
+    itemListElement: SPONSORS.map((sponsor, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: `${sponsor.name} · ${sponsor.tagline}`,
+      url: sponsor.websiteUrl,
+      description: sponsor.description,
+    })),
+  },
+};
+---
+
+<BaseLayout
+  title="赞助商 — 幻界 Reveric"
+  description="感谢支持幻界 Reveric 的赞助商与多模态 AI 模型服务伙伴，提供专属注册额度与 API 接入优惠。"
+  canonicalPath="/sponsors"
+  structuredData={sponsorsSchema}
+>
+  <main class="sponsors-page">
+    <section class="sp-hero">
+      <p class="label mono"><b>SPONSORS</b>&nbsp;&nbsp;PARTNERS &amp; SUPPORTERS</p>
+      <h1 class="sp-title">赞助商与合作伙伴</h1>
+      <p class="lead">
+        感谢以下团队对幻界 Reveric 的支持。通过专属链接注册，即可领取新用户试用额度或创作优惠，在桌面端模型设置中一键接入。
+      </p>
+    </section>
+
+    <section class="sp-section" aria-label="核心赞助商">
+      <div class="sp-grid sp-grid--featured">
+        {featuredSponsors.map((sponsor) => (
+          <article class="sp-card sp-card--featured">
+            <a class="sp-logo-box" href={sponsor.ctaUrl} target="_blank" rel="noopener sponsored">
+              <img src={sponsor.logo} alt={sponsor.logoAlt} loading="eager" />
+            </a>
+            <div class="sp-card-body">
+              <div class="sp-head">
+                <h2 class="sp-name">{sponsor.name}</h2>
+                <p class="sp-tagline">{sponsor.tagline}</p>
+              </div>
+              <p class="sp-desc">{sponsor.description}</p>
+              <p class="sp-perk">{sponsor.perk}</p>
+              <div class="sp-actions">
+                <a class="sp-cta" href={sponsor.ctaUrl} target="_blank" rel="noopener sponsored">
+                  {sponsor.ctaLabel} ↗
+                </a>
+                <div class="sp-meta-links mono">
+                  <a href={sponsor.websiteUrl} target="_blank" rel="noopener sponsored">
+                    官网 {sponsor.websiteLabel}
+                  </a>
+                  <span aria-hidden="true">·</span>
+                  <a href={sponsor.docsUrl} target="_blank" rel="noopener sponsored">
+                    {sponsor.docsLabel}
+                  </a>
+                </div>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section class="sp-section" aria-label="模型与算力伙伴">
+      <div class="sp-grid sp-grid--partners">
+        {partnerSponsors.map((sponsor) => (
+          <article class="sp-card">
+            <a class="sp-logo-box" href={sponsor.ctaUrl} target="_blank" rel="noopener sponsored">
+              <img src={sponsor.logo} alt={sponsor.logoAlt} loading="lazy" />
+            </a>
+            <div class="sp-card-body">
+              <div class="sp-head">
+                <h2 class="sp-name">{sponsor.name}</h2>
+                <p class="sp-tagline">{sponsor.tagline}</p>
+              </div>
+              <p class="sp-desc">{sponsor.description}</p>
+              <p class="sp-perk">{sponsor.perk}</p>
+              <div class="sp-actions">
+                <a class="sp-cta" href={sponsor.ctaUrl} target="_blank" rel="noopener sponsored">
+                  {sponsor.ctaLabel} ↗
+                </a>
+                <div class="sp-meta-links mono">
+                  <a href={sponsor.websiteUrl} target="_blank" rel="noopener sponsored">
+                    官网 {sponsor.websiteLabel}
+                  </a>
+                  <span aria-hidden="true">·</span>
+                  <a href={sponsor.docsUrl} target="_blank" rel="noopener sponsored">
+                    {sponsor.docsLabel}
+                  </a>
+                </div>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <section class="sp-become">
+      <div class="sp-become-inner">
+        <p class="label mono"><b>BECOME A SPONSOR</b></p>
+        <h2 class="sp-become-title">成为幻界 Reveric 赞助商</h2>
+        <p class="lead">
+          如果你的团队提供大模型 API、视频/图像生成算力或创作者工具，欢迎与我们合作，让更多小说与短剧创作者直连你的服务。
+        </p>
+        <div class="ctas">
+          <a class="btn" href="mailto:bababaa261@gmail.com">联系合作</a>
+          <a class="watch" href="/#download">下载客户端</a>
+        </div>
+      </div>
+    </section>
+
+    <footer class="bar bar-bottom mono">
+      <span>SPONSORS · © 幻界 Reveric</span>
+      <span><a href="/">返回首页</a></span>
+    </footer>
+  </main>
+</BaseLayout>
+
+<style>
+  .sponsors-page {
+    position: relative;
+    min-height: 100svh;
+    padding: calc(var(--bar-h) + clamp(56px, 6vw, 108px)) var(--m) calc(var(--bar-h) + clamp(64px, 6vw, 108px));
+  }
+
+  .sp-hero {
+    max-width: 780px;
+  }
+
+  .sp-title {
+    margin-top: 18px;
+    font: 700 clamp(36px, 4vw, 64px) / 1.25 var(--font-display);
+    letter-spacing: .02em;
+  }
+
+  .sp-section {
+    margin-top: clamp(36px, 3.6vw, 56px);
+  }
+
+  .sp-grid {
+    display: grid;
+    gap: clamp(18px, 1.8vw, 28px);
+  }
+
+  .sp-grid--featured {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sp-grid--partners {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sp-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    overflow: hidden;
+    transition: border-color .25s, transform .35s var(--ease), background .25s;
+  }
+
+  .sp-card:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    background: var(--surface-2);
+    transform: translateY(-2px);
+  }
+
+  .sp-logo-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 112px;
+    padding: 20px 28px;
+    background: rgba(255, 255, 255, .94);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sp-logo-box img {
+    max-height: 62px;
+    max-width: 100%;
+    width: auto;
+    object-fit: contain;
+  }
+
+  .sp-card-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: clamp(20px, 2vw, 28px);
+  }
+
+  .sp-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sp-name {
+    font: 700 clamp(20px, 1.5vw, 26px) / 1.35 var(--font-display);
+    color: var(--ink);
+  }
+
+  .sp-tagline {
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: .04em;
+  }
+
+  .sp-desc {
+    font-size: 15px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+  }
+
+  .sp-perk {
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--accent-soft);
+  }
+
+  .sp-actions {
+    margin-top: auto;
+    padding-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sp-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 0 20px;
+    border-radius: 30px;
+    border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+    color: var(--accent-soft);
+    font-size: 14px;
+    font-weight: 500;
+    transition: background .2s, color .2s, border-color .2s;
+  }
+
+  .sp-cta:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--bar);
+  }
+
+  .sp-meta-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink-mute);
+  }
+
+  .sp-meta-links a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .sp-become {
+    margin-top: clamp(56px, 5vw, 96px);
+    padding: clamp(28px, 3vw, 48px);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  .sp-become-inner {
+    max-width: 720px;
+  }
+
+  .sp-become-title {
+    margin-top: 14px;
+    font: 700 clamp(24px, 2.2vw, 36px) / 1.3 var(--font-display);
+  }
+
+  @media (max-width: 1024px) {
+    .sp-grid--partners {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 720px) {
+    .sp-grid--featured,
+    .sp-grid--partners {
+      grid-template-columns: 1fr;
+    }
+
+    .sp-logo-box {
+      height: 96px;
+      padding: 16px 20px;
+    }
+  }
+</style>
