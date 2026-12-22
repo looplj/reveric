@@ -38,7 +38,6 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/entity_graph/labels.dart';
 import '../../../shared/providers/novel_providers.dart';
-import '../../../shared/services/ai/chat.dart';
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/cover_style.dart';
 import '../../../shared/models/character_profile.dart';
@@ -468,7 +467,6 @@ class CharacterProfileEditor extends HookConsumerWidget {
     required this.session,
     this.editorFontFamily = 'Georgia',
     this.editorFontSize = 16,
-    this.nameAssistantAiService,
     this.novel,
     this.databasePath,
     this.onNavigateToChapter,
@@ -478,7 +476,6 @@ class CharacterProfileEditor extends HookConsumerWidget {
   final CharacterProfileEditorSession session;
   final String editorFontFamily;
   final int editorFontSize;
-  final AiClient? nameAssistantAiService;
   final Novel? novel;
   final String? databasePath;
   final ValueChanged<String>? onNavigateToChapter;
@@ -576,7 +573,6 @@ class CharacterProfileEditor extends HookConsumerWidget {
                   child: _CharacterHeroBand(
                     session: session,
                     novel: novel,
-                    nameAssistantAiService: nameAssistantAiService,
                   ),
                 ),
               ),
@@ -2162,12 +2158,10 @@ class _CharacterHeroBand extends StatelessWidget {
   const _CharacterHeroBand({
     required this.session,
     required this.novel,
-    required this.nameAssistantAiService,
   });
 
   final CharacterProfileEditorSession session;
   final Novel? novel;
-  final AiClient? nameAssistantAiService;
 
   @override
   Widget build(BuildContext context) {
@@ -2191,7 +2185,6 @@ class _CharacterHeroBand extends StatelessWidget {
             hintText: context.t(LocaleKeys.workspaceCharacterNameHint),
             suffixIcon: NameAssistantButton(
               nameType: NameType.character,
-              aiClient: nameAssistantAiService,
               novel: novel,
               entityDescription: session.descriptionController.text.trim(),
               onNameGenerated: (name) {

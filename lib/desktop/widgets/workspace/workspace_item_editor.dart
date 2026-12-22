@@ -28,7 +28,6 @@ import '../../../shared/database/novel_content_database.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/cover_style.dart';
-import '../../../shared/services/ai/chat.dart';
 import '../../../shared/services/name_generator_service.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/media_asset_image.dart';
@@ -289,7 +288,6 @@ class WorkspaceEntryEditor extends HookWidget {
     required this.onCreateEntry,
     this.editorFontFamily = 'Georgia',
     this.editorFontSize = 16,
-    this.nameAssistantAiService,
     this.novel,
     this.nameType,
     this.photos,
@@ -325,7 +323,6 @@ class WorkspaceEntryEditor extends HookWidget {
   final VoidCallback onCreateEntry;
   final String editorFontFamily;
   final int editorFontSize;
-  final AiClient? nameAssistantAiService;
   final Novel? novel;
   final NameType? nameType;
 
@@ -403,7 +400,6 @@ class WorkspaceEntryEditor extends HookWidget {
                       suffixIcon: nameType != null
                           ? NameAssistantButton(
                               nameType: nameType!,
-                              aiClient: nameAssistantAiService,
                               novel: novel,
                               entityDescription: contentController.text.trim(),
                               onNameGenerated: (name) {

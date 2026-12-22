@@ -34,7 +34,6 @@ import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/providers/ai_providers.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/settings_providers.dart';
-import '../../../shared/services/ai/chat.dart';
 import '../../../shared/services/character_commands.dart';
 import '../../../shared/utils/text_input_composing.dart';
 import '../../../third/form/flutter_hook_form.dart';
@@ -211,7 +210,6 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
     required this.selection,
     required this.novel,
     required this.controller,
-    required this.nameAssistantAiService,
     required this.host,
   });
 
@@ -219,7 +217,6 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
   final WorkspaceSelection selection;
   final Novel novel;
   final CharacterProfileEditorRegionController controller;
-  final AiClient? nameAssistantAiService;
   final CharacterProfileEditorRegionHost host;
 
   @override
@@ -876,7 +873,6 @@ class CharacterProfileEditorRegion extends HookConsumerWidget {
       ),
       editorFontFamily: editorFontFamily,
       editorFontSize: editorFontSize,
-      nameAssistantAiService: nameAssistantAiService,
       novel: novel,
       databasePath: databasePath,
       onNavigateToChapter: host.onNavigateToChapter,

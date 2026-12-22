@@ -1,44 +1,72 @@
-// 职责: 起名助手按钮 — 嵌入 name/title 输入框的 suffixIcon，支持随机和 AI 起名
+// 职责: 起名助手按钮 — 嵌入 name/title 输入框的 suffixIcon，支持随机和 AI 起名（直接选用聊天模型）
 // 关联文件:
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
+//   lib/shared/hooks/use_ai_mode_model_selection.dart
+//   lib/desktop/widgets/ai/model/model_selector.dart
 //   lib/shared/services/name_generator_service.dart
 //   lib/shared/services/ai/chat.dart
+//   lib/shared/providers/ai_providers.dart
+//   lib/shared/providers/settings_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/name_assistant.json
 //   assets/translations/zh-CN/name_assistant.json
+//   assets/translations/en/subagent.json
+//   assets/translations/zh-CN/subagent.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+//   .agents/rules/design-system.md
+//   .agents/rules/i18n.md
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../database/app_database.dart';
-import '../services/name_generator_service.dart';
-import '../services/ai/chat.dart';
-import '../theme/theme.dart';
-import '../localization/locale_keys.dart';
-import '../localization/app_localization.dart';
-import '../components/reveric_dialog.dart';
+import '../../desktop/widgets/ai/model/model_selector.dart';
 import '../components/reveric_button.dart';
+import '../components/reveric_dialog.dart';
+import '../database/app_database.dart';
+import '../hooks/use_ai_mode_model_selection.dart';
+import '../localization/app_localization.dart';
+import '../localization/locale_keys.dart';
+import '../models/ai_provider.dart';
+import '../models/work_ref.dart';
+import '../providers/ai_providers.dart' show aiHttpClientRegistryProvider;
+import '../providers/settings_providers.dart';
+import '../services/ai/ai_service_config.dart';
+import '../services/ai/chat.dart';
+import '../services/name_generator_service.dart';
+import '../theme/theme.dart';
+
+typedef NameAssistantAiGenerator =
+    Future<List<String>> Function({
+      required NameType type,
+      required AiModelOption model,
+      required String? reasoningEffort,
+      required int count,
+      String? context,
+      Novel? novel,
+      String? entityDescription,
+    });
 
 class NameAssistantButton extends StatelessWidget {
   const NameAssistantButton({
     super.key,
     required this.nameType,
     required this.onNameGenerated,
-    this.aiClient,
     this.novelContext,
     this.novel,
     this.entityDescription,
+    @visibleForTesting this.generateAiNames,
   });
 
   final NameType nameType;
   final ValueChanged<String> onNameGenerated;
-  final AiClient? aiClient;
   final String? novelContext;
   final Novel? novel;
   final String? entityDescription;
+  final NameAssistantAiGenerator? generateAiNames;
 
   @override
   Widget build(BuildContext context) {
@@ -61,55 +89,144 @@ class NameAssistantButton extends StatelessWidget {
       context: context,
       builder: (ctx) => _NamePickerDialog(
         nameType: nameType,
-        aiClient: aiClient,
         novelContext: novelContext,
         novel: novel,
         entityDescription: entityDescription,
         onNameGenerated: onNameGenerated,
+        generateAiNames: generateAiNames,
       ),
     );
   }
 }
 
-class _NamePickerDialog extends StatefulWidget {
+class _NamePickerDialog extends HookConsumerWidget {
   const _NamePickerDialog({
     required this.nameType,
     required this.onNameGenerated,
-    this.aiClient,
     this.novelContext,
     this.novel,
     this.entityDescription,
+    this.generateAiNames,
   });
 
   final NameType nameType;
   final ValueChanged<String> onNameGenerated;
-  final AiClient? aiClient;
   final String? novelContext;
   final Novel? novel;
   final String? entityDescription;
+  final NameAssistantAiGenerator? generateAiNames;
 
   @override
-  State<_NamePickerDialog> createState() => _NamePickerDialogState();
-}
-
-class _NamePickerDialogState extends State<_NamePickerDialog> {
-  var _isGenerating = false;
-  String? _error;
-  String? _selectedName;
-  var _generatedNames = <String>[];
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
-    final typeLabel = switch (widget.nameType) {
+    final isGenerating = useState(false);
+    final error = useState<String?>(null);
+    final selectedName = useState<String?>(null);
+    final generatedNames = useState<List<String>>(const []);
+
+    final models = useAiModeModelSelection(ref);
+    final directory = ref.watch(
+      aiModelDirectoryProvider(localSource, AiModelKind.chat),
+    );
+    final displayed = models.displayed;
+    final effectiveEffort = directory.reasoningEffortFor(
+      displayed,
+      persistedEffort: models.selectedEffort,
+    );
+
+    final typeLabel = switch (nameType) {
       NameType.character => context.t(LocaleKeys.entityTypeCharacter),
       NameType.skill => context.t(LocaleKeys.entityTypeSkill),
       NameType.item => context.t(LocaleKeys.entityTypeItem),
       NameType.creature => context.t(LocaleKeys.entityTypeCreature),
       NameType.location => context.t(LocaleKeys.entityTypeLocation),
     };
+
+    void handleRandom() {
+      error.value = null;
+      final names = NameGeneratorService.randomNames(
+        nameType,
+        count: NameGeneratorService.aiNameBatchSize,
+      );
+      generatedNames.value = names;
+      selectedName.value = names.first;
+    }
+
+    Future<void> handleAI() async {
+      final option = models.runnable();
+      if (option == null) {
+        return;
+      }
+      final effort = directory.reasoningEffortFor(
+        option,
+        persistedEffort: models.selectedEffort,
+      );
+
+      isGenerating.value = true;
+      error.value = null;
+      selectedName.value = null;
+      generatedNames.value = const [];
+
+      try {
+        final List<String> names;
+        if (generateAiNames case final generator?) {
+          names = await generator(
+            type: nameType,
+            model: option,
+            reasoningEffort: effort,
+            count: NameGeneratorService.aiNameBatchSize,
+            context: novelContext,
+            novel: novel,
+            entityDescription: entityDescription,
+          );
+        } else {
+          final config = ref.read(
+            currentAiConfigProvider(
+              providerId: option.providerId,
+              model: option.model,
+            ),
+          );
+          if (config == null || !config.isValid) {
+            throw StateError('AI chat model is unavailable.');
+          }
+          final lease = ref.read(aiHttpClientRegistryProvider).acquire(config);
+          final client = AiClient.fromConfig(
+            AiServiceConfig(
+              provider: config,
+              chatModel: option.model,
+              reasoningEffort: effort,
+            ),
+            httpClient: lease.client,
+          );
+          try {
+            await client.initialize();
+            names = await NameGeneratorService.generateAINames(
+              type: nameType,
+              aiClient: client,
+              count: NameGeneratorService.aiNameBatchSize,
+              context: novelContext,
+              novel: novel,
+              entityDescription: entityDescription,
+            );
+          } finally {
+            client.dispose();
+            lease.release();
+          }
+        }
+        if (!context.mounted) return;
+        isGenerating.value = false;
+        generatedNames.value = names;
+        selectedName.value = names.isNotEmpty ? names.first : null;
+      } catch (_) {
+        if (!context.mounted) return;
+        isGenerating.value = false;
+        error.value = context.t(LocaleKeys.nameAssistantAIError);
+        generatedNames.value = const [];
+        selectedName.value = null;
+      }
+    }
 
     return RevericDialog.panel(
       title: Text(
@@ -122,48 +239,66 @@ class _NamePickerDialogState extends State<_NamePickerDialog> {
         width: 360,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_generatedNames.isNotEmpty) ...[
+            if (generatedNames.value.isNotEmpty) ...[
               _NameCandidates(
-                names: _generatedNames,
-                selectedName: _selectedName,
-                onSelected: (name) {
-                  setState(() {
-                    _selectedName = name;
-                  });
-                },
+                names: generatedNames.value,
+                selectedName: selectedName.value,
+                onSelected: (name) => selectedName.value = name,
               ),
               const SizedBox(height: RevericSpacing.lg),
             ],
-            if (_isGenerating) ...[
-              const Padding(
-                padding: EdgeInsets.all(RevericSpacing.x4l),
-                child: CircularProgressIndicator(),
+            if (isGenerating.value) ...[
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(RevericSpacing.x4l),
+                  child: CircularProgressIndicator(),
+                ),
               ),
               const SizedBox(height: RevericSpacing.md),
               Text(
                 context.t(LocaleKeys.nameAssistantGenerating),
                 style: typo.body.copyWith(color: colors.textSecondary),
+                textAlign: TextAlign.center,
               ),
             ] else ...[
               _ActionButton(
                 icon: RevericIcons.shuffle_outlined,
                 label: context.t(LocaleKeys.nameAssistantRandom),
-                onTap: _handleRandom,
+                onTap: handleRandom,
               ),
-              if (widget.aiClient != null) ...[
-                const SizedBox(height: RevericSpacing.md),
-                _ActionButton(
-                  icon: RevericIcons.auto_awesome_outlined,
-                  label: context.t(LocaleKeys.nameAssistantAI),
-                  onTap: _handleAI,
-                ),
-              ],
+              const SizedBox(height: RevericSpacing.md),
+              ModelSelector.field(
+                availableModels: models.availableModels,
+                selectedId: displayed?.id,
+                onChanged: (optionId) {
+                  if (optionId == null) return;
+                  final picked = models.availableModels
+                      .where((item) => item.id == optionId)
+                      .firstOrNull;
+                  if (picked != null) {
+                    models.select(picked);
+                  }
+                },
+                selectedEffort: effectiveEffort,
+                onSelectWithEffort: models.selectWithEffort,
+                placeholder: context.t(LocaleKeys.subagentModelNotSelected),
+                emptyMessage: context.t(LocaleKeys.subagentNoModelsAvailable),
+                dense: true,
+                showAddModel: true,
+              ),
+              const SizedBox(height: RevericSpacing.sm),
+              _ActionButton(
+                icon: RevericIcons.auto_awesome_outlined,
+                label: context.t(LocaleKeys.nameAssistantAI),
+                onTap: displayed == null ? null : handleAI,
+              ),
             ],
-            if (_error != null) ...[
+            if (error.value case final message?) ...[
               const SizedBox(height: RevericSpacing.md),
               Text(
-                _error!,
+                message,
                 style: typo.bodySmall.copyWith(color: colors.warningText),
                 textAlign: TextAlign.center,
               ),
@@ -171,69 +306,21 @@ class _NamePickerDialogState extends State<_NamePickerDialog> {
           ],
         ),
       ),
-
       width: 360 + RevericSpacing.x4l * 2,
-
       actions: [
         RevericButton.secondary(
-          label: _selectedName != null
+          label: selectedName.value != null
               ? context.t(LocaleKeys.nameAssistantUseName)
               : context.t(LocaleKeys.commonCancel),
           onPressed: () {
-            if (_selectedName != null) {
-              widget.onNameGenerated(_selectedName!);
+            if (selectedName.value case final picked?) {
+              onNameGenerated(picked);
             }
             Navigator.of(context).pop();
           },
         ),
       ],
     );
-  }
-
-  void _handleRandom() {
-    setState(() {
-      _error = null;
-      final names = NameGeneratorService.randomNames(
-        widget.nameType,
-        count: NameGeneratorService.aiNameBatchSize,
-      );
-      _generatedNames = names;
-      _selectedName = names.first;
-    });
-  }
-
-  Future<void> _handleAI() async {
-    setState(() {
-      _isGenerating = true;
-      _error = null;
-      _selectedName = null;
-      _generatedNames = [];
-    });
-
-    try {
-      final names = await NameGeneratorService.generateAINames(
-        type: widget.nameType,
-        aiClient: widget.aiClient!,
-        count: NameGeneratorService.aiNameBatchSize,
-        context: widget.novelContext,
-        novel: widget.novel,
-        entityDescription: widget.entityDescription,
-      );
-      if (!mounted) return;
-      setState(() {
-        _isGenerating = false;
-        _generatedNames = names;
-        _selectedName = names.isNotEmpty ? names.first : null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isGenerating = false;
-        _error = context.t(LocaleKeys.nameAssistantAIError);
-        _generatedNames = [];
-        _selectedName = null;
-      });
-    }
   }
 }
 
@@ -334,23 +421,30 @@ class _ActionButton extends StatelessWidget {
 
   final String icon;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final enabled = onTap != null;
+    final foreground = enabled ? colors.accent : colors.textSubtle;
     return SizedBox(
       width: double.infinity,
       child: OutlinedButton.icon(
         onPressed: onTap,
-        icon: RevericIcon(icon, size: 18, color: colors.accent),
+        icon: RevericIcon(icon, size: 18, color: foreground),
         label: Text(label),
         style: OutlinedButton.styleFrom(
           foregroundColor: colors.accent,
-          side: BorderSide(color: colors.accent.withValues(alpha: 0.4)),
+          disabledForegroundColor: colors.textSubtle,
+          side: BorderSide(
+            color: enabled
+                ? colors.accent.withValues(alpha: 0.4)
+                : colors.borderSubtle,
+          ),
           padding: const EdgeInsets.symmetric(vertical: RevericSpacing.lg),
-          textStyle: typo.ui.copyWith(color: colors.accent),
+          textStyle: typo.ui.copyWith(color: foreground),
         ),
       ),
     );

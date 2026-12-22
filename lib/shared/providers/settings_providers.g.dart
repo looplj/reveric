@@ -768,7 +768,7 @@ final class DefaultAiModelOptionIdProvider
     with $Provider<String?> {
   DefaultAiModelOptionIdProvider._({
     required DefaultAiModelOptionIdFamily super.from,
-    required AiModelKind super.argument,
+    required (AiModelKind, {SourceRef source}) super.argument,
   }) : super(
          retry: null,
          name: r'defaultAiModelOptionIdProvider',
@@ -784,7 +784,7 @@ final class DefaultAiModelOptionIdProvider
   String toString() {
     return r'defaultAiModelOptionIdProvider'
         ''
-        '($argument)';
+        '$argument';
   }
 
   @$internal
@@ -794,8 +794,8 @@ final class DefaultAiModelOptionIdProvider
 
   @override
   String? create(Ref ref) {
-    final argument = this.argument as AiModelKind;
-    return defaultAiModelOptionId(ref, argument);
+    final argument = this.argument as (AiModelKind, {SourceRef source});
+    return defaultAiModelOptionId(ref, argument.$1, source: argument.source);
   }
 
   /// {@macro riverpod.override_with_value}
@@ -819,10 +819,10 @@ final class DefaultAiModelOptionIdProvider
 }
 
 String _$defaultAiModelOptionIdHash() =>
-    r'f1a944a79f287751c90282ffa8b9cf656ceb2a2f';
+    r'75b6e386aa369bbb6d44d11a70ad9f4363b12d86';
 
 final class DefaultAiModelOptionIdFamily extends $Family
-    with $FunctionalFamilyOverride<String?, AiModelKind> {
+    with $FunctionalFamilyOverride<String?, (AiModelKind, {SourceRef source})> {
   DefaultAiModelOptionIdFamily._()
     : super(
         retry: null,
@@ -832,105 +832,16 @@ final class DefaultAiModelOptionIdFamily extends $Family
         isAutoDispose: true,
       );
 
-  DefaultAiModelOptionIdProvider call(AiModelKind kind) =>
-      DefaultAiModelOptionIdProvider._(argument: kind, from: this);
-
-  @override
-  String toString() => r'defaultAiModelOptionIdProvider';
-}
-
-@ProviderFor(resolvedAiModelOptionIdForKind)
-final resolvedAiModelOptionIdForKindProvider =
-    ResolvedAiModelOptionIdForKindFamily._();
-
-final class ResolvedAiModelOptionIdForKindProvider
-    extends $FunctionalProvider<String?, String?, String?>
-    with $Provider<String?> {
-  ResolvedAiModelOptionIdForKindProvider._({
-    required ResolvedAiModelOptionIdForKindFamily super.from,
-    required ({AiModelKind kind, String? databasePath}) super.argument,
-  }) : super(
-         retry: null,
-         name: r'resolvedAiModelOptionIdForKindProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$resolvedAiModelOptionIdForKindHash();
-
-  @override
-  String toString() {
-    return r'resolvedAiModelOptionIdForKindProvider'
-        ''
-        '$argument';
-  }
-
-  @$internal
-  @override
-  $ProviderElement<String?> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  String? create(Ref ref) {
-    final argument =
-        this.argument as ({AiModelKind kind, String? databasePath});
-    return resolvedAiModelOptionIdForKind(
-      ref,
-      kind: argument.kind,
-      databasePath: argument.databasePath,
-    );
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(String? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<String?>(value),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is ResolvedAiModelOptionIdForKindProvider &&
-        other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$resolvedAiModelOptionIdForKindHash() =>
-    r'ceae513eeac57ab2f655f728e1fbb59e5bdf0220';
-
-final class ResolvedAiModelOptionIdForKindFamily extends $Family
-    with
-        $FunctionalFamilyOverride<
-          String?,
-          ({AiModelKind kind, String? databasePath})
-        > {
-  ResolvedAiModelOptionIdForKindFamily._()
-    : super(
-        retry: null,
-        name: r'resolvedAiModelOptionIdForKindProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  ResolvedAiModelOptionIdForKindProvider call({
-    required AiModelKind kind,
-    String? databasePath,
-  }) => ResolvedAiModelOptionIdForKindProvider._(
-    argument: (kind: kind, databasePath: databasePath),
+  DefaultAiModelOptionIdProvider call(
+    AiModelKind kind, {
+    SourceRef source = localSource,
+  }) => DefaultAiModelOptionIdProvider._(
+    argument: (kind, source: source),
     from: this,
   );
 
   @override
-  String toString() => r'resolvedAiModelOptionIdForKindProvider';
+  String toString() => r'defaultAiModelOptionIdProvider';
 }
 
 @ProviderFor(currentAiConfig)
@@ -994,7 +905,7 @@ final class CurrentAiConfigProvider
   }
 }
 
-String _$currentAiConfigHash() => r'10529ebc3a71925fdc0e1cc241550ebf9a423ee8';
+String _$currentAiConfigHash() => r'6bc8ac62d43a3733ff0b5463b2ada7202aa377a4';
 
 final class CurrentAiConfigFamily extends $Family
     with
@@ -1030,7 +941,7 @@ final class ResolvedAiModelOptionForKindProvider
     with $Provider<AiModelOption?> {
   ResolvedAiModelOptionForKindProvider._({
     required ResolvedAiModelOptionForKindFamily super.from,
-    required ({AiModelKind kind, String? databasePath}) super.argument,
+    required ({AiModelKind kind, SourceRef source}) super.argument,
   }) : super(
          retry: null,
          name: r'resolvedAiModelOptionForKindProvider',
@@ -1056,12 +967,11 @@ final class ResolvedAiModelOptionForKindProvider
 
   @override
   AiModelOption? create(Ref ref) {
-    final argument =
-        this.argument as ({AiModelKind kind, String? databasePath});
+    final argument = this.argument as ({AiModelKind kind, SourceRef source});
     return resolvedAiModelOptionForKind(
       ref,
       kind: argument.kind,
-      databasePath: argument.databasePath,
+      source: argument.source,
     );
   }
 
@@ -1086,13 +996,13 @@ final class ResolvedAiModelOptionForKindProvider
 }
 
 String _$resolvedAiModelOptionForKindHash() =>
-    r'485754747ba1a4de831c414212019b6cd203e562';
+    r'9a02449907fbc144fed94d5c9cc4679e825b320b';
 
 final class ResolvedAiModelOptionForKindFamily extends $Family
     with
         $FunctionalFamilyOverride<
           AiModelOption?,
-          ({AiModelKind kind, String? databasePath})
+          ({AiModelKind kind, SourceRef source})
         > {
   ResolvedAiModelOptionForKindFamily._()
     : super(
@@ -1105,9 +1015,9 @@ final class ResolvedAiModelOptionForKindFamily extends $Family
 
   ResolvedAiModelOptionForKindProvider call({
     required AiModelKind kind,
-    String? databasePath,
+    SourceRef source = localSource,
   }) => ResolvedAiModelOptionForKindProvider._(
-    argument: (kind: kind, databasePath: databasePath),
+    argument: (kind: kind, source: source),
     from: this,
   );
 

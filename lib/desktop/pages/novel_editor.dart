@@ -167,7 +167,6 @@ import '../../shared/providers/ai_providers.dart'
     show
         AiChatCancelSource,
         aiChatRuntimeProvider,
-        aiServiceAsyncProvider,
         isImageGenerationConfiguredProvider,
         isTemporaryAiChatSessionId;
 import '../../shared/providers/cover_studio_providers.dart'
@@ -966,10 +965,6 @@ class NovelEditorPage extends HookConsumerWidget {
     );
     final activeAiSessionId = useState<String?>(null);
     final isCreatingAiChatSession = useRef(false);
-    final nameAssistantAiService = ref
-        .watch(aiServiceAsyncProvider(activeAiSessionId.value))
-        .asData
-        ?.value;
 
     void syncControllerText(
       TextEditingController controller,
@@ -4380,7 +4375,6 @@ class NovelEditorPage extends HookConsumerWidget {
                   selection: selection.value,
                   novel: novel,
                   controller: characterEditorController,
-                  nameAssistantAiService: nameAssistantAiService,
                   host: CharacterProfileEditorRegionHost(
                     onCreateCharacter: () {
                       unawaited(createWorkspaceEntry());
@@ -4674,7 +4668,6 @@ class NovelEditorPage extends HookConsumerWidget {
                   onViewPendingChanges: showPendingChangesDialog,
                   onViewHistory: showHistoryDialog,
                   databasePath: databasePath,
-                  nameAssistantAiService: nameAssistantAiService,
                   editorFontFamily: ref.watch(editorFontFamilyProvider),
                   editorFontSize: ref.watch(editorFontSizeProvider),
                   onNavigateToChapter: navigateToChapter,

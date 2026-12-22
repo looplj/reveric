@@ -116,7 +116,7 @@ final class AiChatRuntimeProvider
   }
 }
 
-String _$aiChatRuntimeHash() => r'8c2f401409df0ea48a7c2ab1af27a9a8103568d8';
+String _$aiChatRuntimeHash() => r'905a3b3fcd1599d8ffac178b83309e2582efb47d';
 
 final class AiChatRuntimeFamily extends $Family
     with
@@ -452,175 +452,6 @@ final class AiHttpClientRegistryProvider
 
 String _$aiHttpClientRegistryHash() =>
     r'6048a62d1605b782d3ab19fdb4c351a0e1ffc726';
-
-/// AI 服务 Provider
-
-@ProviderFor(aiService)
-final aiServiceProvider = AiServiceFamily._();
-
-/// AI 服务 Provider
-
-final class AiServiceProvider
-    extends $FunctionalProvider<AiClient?, AiClient?, AiClient?>
-    with $Provider<AiClient?> {
-  /// AI 服务 Provider
-  AiServiceProvider._({
-    required AiServiceFamily super.from,
-    required String? super.argument,
-  }) : super(
-         retry: null,
-         name: r'aiServiceProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$aiServiceHash();
-
-  @override
-  String toString() {
-    return r'aiServiceProvider'
-        ''
-        '($argument)';
-  }
-
-  @$internal
-  @override
-  $ProviderElement<AiClient?> $createElement($ProviderPointer pointer) =>
-      $ProviderElement(pointer);
-
-  @override
-  AiClient? create(Ref ref) {
-    final argument = this.argument as String?;
-    return aiService(ref, argument);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(AiClient? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<AiClient?>(value),
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is AiServiceProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$aiServiceHash() => r'86e9b334080bfd9d87777e8034e41b20cc392e0d';
-
-/// AI 服务 Provider
-
-final class AiServiceFamily extends $Family
-    with $FunctionalFamilyOverride<AiClient?, String?> {
-  AiServiceFamily._()
-    : super(
-        retry: null,
-        name: r'aiServiceProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  /// AI 服务 Provider
-
-  AiServiceProvider call(String? sessionId) =>
-      AiServiceProvider._(argument: sessionId, from: this);
-
-  @override
-  String toString() => r'aiServiceProvider';
-}
-
-/// AI 服务异步 Provider（用于执行 AI 操作）
-
-@ProviderFor(aiServiceAsync)
-final aiServiceAsyncProvider = AiServiceAsyncFamily._();
-
-/// AI 服务异步 Provider（用于执行 AI 操作）
-
-final class AiServiceAsyncProvider
-    extends
-        $FunctionalProvider<
-          AsyncValue<AiClient?>,
-          AiClient?,
-          FutureOr<AiClient?>
-        >
-    with $FutureModifier<AiClient?>, $FutureProvider<AiClient?> {
-  /// AI 服务异步 Provider（用于执行 AI 操作）
-  AiServiceAsyncProvider._({
-    required AiServiceAsyncFamily super.from,
-    required String? super.argument,
-  }) : super(
-         retry: null,
-         name: r'aiServiceAsyncProvider',
-         isAutoDispose: true,
-         dependencies: null,
-         $allTransitiveDependencies: null,
-       );
-
-  @override
-  String debugGetCreateSourceHash() => _$aiServiceAsyncHash();
-
-  @override
-  String toString() {
-    return r'aiServiceAsyncProvider'
-        ''
-        '($argument)';
-  }
-
-  @$internal
-  @override
-  $FutureProviderElement<AiClient?> $createElement($ProviderPointer pointer) =>
-      $FutureProviderElement(pointer);
-
-  @override
-  FutureOr<AiClient?> create(Ref ref) {
-    final argument = this.argument as String?;
-    return aiServiceAsync(ref, argument);
-  }
-
-  @override
-  bool operator ==(Object other) {
-    return other is AiServiceAsyncProvider && other.argument == argument;
-  }
-
-  @override
-  int get hashCode {
-    return argument.hashCode;
-  }
-}
-
-String _$aiServiceAsyncHash() => r'87567d93c93c6c6a294ee097d17c84b2c883f193';
-
-/// AI 服务异步 Provider（用于执行 AI 操作）
-
-final class AiServiceAsyncFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<AiClient?>, String?> {
-  AiServiceAsyncFamily._()
-    : super(
-        retry: null,
-        name: r'aiServiceAsyncProvider',
-        dependencies: null,
-        $allTransitiveDependencies: null,
-        isAutoDispose: true,
-      );
-
-  /// AI 服务异步 Provider（用于执行 AI 操作）
-
-  AiServiceAsyncProvider call(String? sessionId) =>
-      AiServiceAsyncProvider._(argument: sessionId, from: this);
-
-  @override
-  String toString() => r'aiServiceAsyncProvider';
-}
 
 @ProviderFor(coverStudioImageModelSelection)
 final coverStudioImageModelSelectionProvider =
@@ -1101,7 +932,7 @@ final class ImageMultiEditCallbackProvider
 }
 
 String _$imageMultiEditCallbackHash() =>
-    r'9b40269beacfa1da5ea6b9f7fa1daa3a19aa4b53';
+    r'18b61f9ff741f0b0ed6af2a8d8126aa16417e608';
 
 @ProviderFor(isImageGenerationConfigured)
 final isImageGenerationConfiguredProvider =
@@ -1144,4 +975,4 @@ final class IsImageGenerationConfiguredProvider
 }
 
 String _$isImageGenerationConfiguredHash() =>
-    r'9e9d5dc5e901bebe70b38b8188243de00b480695';
+    r'21cf9e75d9553c5e7c9751a04ab0210d08c2b488';

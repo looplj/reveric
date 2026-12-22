@@ -109,7 +109,6 @@ void main() {
                 selection: currentSelection,
                 novel: _novel(_databasePath),
                 controller: controller,
-                nameAssistantAiService: null,
                 host: CharacterProfileEditorRegionHost(
                   onCreateCharacter: () {},
                   onSavingChanged: (_) {},

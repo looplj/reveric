@@ -60,7 +60,6 @@ import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/providers/workspace_navigation_provider.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
 import '../../../shared/localization/app_localization.dart';
-import '../../../shared/services/ai/chat.dart';
 import '../../../shared/services/working_overlay.dart';
 import '../../../shared/services/name_generator_service.dart';
 import '../../../shared/localization/locale_keys.dart';
@@ -196,7 +195,6 @@ class NovelWorkspacePanel extends ConsumerWidget {
     this.productionChat,
     this.editorFontFamily = 'Georgia',
     this.editorFontSize = 16,
-    this.nameAssistantAiService,
     this.onNavigateToChapter,
     this.onRunShortcutAction,
     this.onAddChapterSelectionToChat,
@@ -296,7 +294,6 @@ class NovelWorkspacePanel extends ConsumerWidget {
 
   final String editorFontFamily;
   final int editorFontSize;
-  final AiClient? nameAssistantAiService;
   final ValueChanged<String>? onNavigateToChapter;
   final ValueChanged<AiShortcutActionDefinition>? onRunShortcutAction;
 
@@ -786,7 +783,6 @@ class NovelWorkspacePanel extends ConsumerWidget {
       onCreateEntry: onCreateEntry,
       editorFontFamily: editorFontFamily,
       editorFontSize: editorFontSize,
-      nameAssistantAiService: nameAssistantAiService,
       novel: novel,
       nameType: nameType,
       photos: isCompendium ? itemPhotos : null,

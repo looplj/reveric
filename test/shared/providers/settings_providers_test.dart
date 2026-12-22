@@ -78,6 +78,94 @@ void main() {
       expect(chat.clear, throwsUnsupportedError);
     });
 
+    test('chat and image defaults and effort follow the selected source', () {
+      var desktop = AiSettings(
+        providers: [
+          instance,
+          instance.copyWith(id: 'two'),
+        ],
+        defaultChatModelId: 'two::gpt-5',
+        defaultChatReasoningEffort: 'high',
+        defaultImageModelId: 'two::picture',
+      );
+      final container = ProviderContainer.test(
+        overrides: [
+          aiSettingsProvider.overrideWithValue(settings),
+          for (final kind in [AiModelKind.chat, AiModelKind.image])
+            aiModelDirectoryProvider(computer, kind).overrideWith(
+              (ref) => AiModelDirectory.fromSettings(desktop, kind),
+            ),
+        ],
+      );
+      final chatDirectory = aiModelDirectoryProvider(
+        computer,
+        AiModelKind.chat,
+      );
+      final chat = container.listen(
+        resolvedAiModelOptionForKindProvider(
+          kind: AiModelKind.chat,
+          source: computer,
+        ),
+        (_, _) {},
+      );
+      final configured = container.listen(
+        defaultAiModelOptionIdProvider(AiModelKind.chat, source: computer),
+        (_, _) {},
+      );
+      final image = container.read(
+        resolvedAiModelOptionForKindProvider(
+          kind: AiModelKind.image,
+          source: computer,
+        ),
+      );
+      expect(image?.id, 'two::picture');
+      expect(
+        container.read(defaultAiModelOptionIdProvider(AiModelKind.image)),
+        isNull,
+      );
+      expect(
+        container
+            .read(resolvedAiModelOptionForKindProvider(kind: AiModelKind.image))
+            ?.id,
+        'one::picture',
+      );
+
+      final directory = container.read(chatDirectory);
+      expect(configured.read(), 'two::gpt-5');
+      expect(chat.read()?.id, 'two::gpt-5');
+      expect(directory.reasoningEffortFor(chat.read()), 'high');
+      expect(
+        directory.reasoningEffortFor(chat.read(), persistedEffort: 'low'),
+        'low',
+      );
+      desktop = desktop.setDefaultOptionId(AiModelKind.chat, null);
+      container.invalidate(chatDirectory);
+      expect(configured.read(), isNull);
+      expect(chat.read()?.id, 'one::gpt-5');
+      expect(chat.read()?.isDefault, isFalse);
+      expect(container.read(chatDirectory).defaultChatReasoningEffort, isNull);
+    });
+
+    test('video, audio and transcription keep explicit model selection', () {
+      final container = ProviderContainer.test(
+        overrides: [aiSettingsProvider.overrideWithValue(settings)],
+      );
+      for (final kind in [
+        AiModelKind.video,
+        AiModelKind.audio,
+        AiModelKind.asr,
+      ]) {
+        expect(
+          container.read(availableAiModelOptionsByKindProvider(kind)),
+          isNotEmpty,
+        );
+        expect(
+          container.read(resolvedAiModelOptionForKindProvider(kind: kind)),
+          isNull,
+        );
+      }
+    });
+
     test('identical IDs on two sources resolve to their own models', () {
       final other = AiModelDirectory.fromSettings(
         AiSettings(providers: [instance.copyWith(name: 'Computer')]),

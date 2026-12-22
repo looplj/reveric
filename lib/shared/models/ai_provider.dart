@@ -1200,18 +1200,48 @@ typedef AiProviderSummary = ({
 /// 一个来源下单种用途的只读目录。选择器只接收展示字段，凭据留给执行端。
 final class AiModelDirectory {
   AiModelDirectory({
+    required this.kind,
     required Iterable<AiProviderSummary> providers,
     required Iterable<AiModelOption> options,
+    this.defaultOptionId,
+    this.defaultChatReasoningEffort,
   }) : providers = List.unmodifiable(providers),
        options = List.unmodifiable(options);
 
+  final AiModelKind kind;
   final List<AiProviderSummary> providers;
   final List<AiModelOption> options;
+
+  /// 用户配置的默认项。未设置时保留 null，自动选中的首项不写回设置。
+  final String? defaultOptionId;
+  final String? defaultChatReasoningEffort;
+
+  late final AiModelOption? resolvedOption = switch (kind) {
+    AiModelKind.chat || AiModelKind.image => resolveSelectableModelOption(
+      options: options,
+      preferredOptionId: defaultOptionId,
+    ),
+    AiModelKind.video || AiModelKind.audio || AiModelKind.asr => null,
+  };
+
+  String? reasoningEffortFor(
+    AiModelOption? option, {
+    String? persistedEffort,
+  }) => reasoningEffortForOption(
+    option,
+    persistedEffort ??
+        (option?.id == defaultOptionId ? defaultChatReasoningEffort : null),
+  );
 
   factory AiModelDirectory.fromSettings(
     AiSettings settings,
     AiModelKind kind,
   ) => AiModelDirectory(
+    kind: kind,
+    defaultOptionId: settings.defaultOptionIdForKind(kind),
+    defaultChatReasoningEffort: kind == AiModelKind.chat
+        ? settings.defaultChatReasoningEffort
+        : null,
     providers: [
       for (final provider in settings.providers)
         if (provider.supportsModelKind(kind))

@@ -3375,20 +3375,11 @@ List<AiModelOption> availableAiModelOptionsByKind(
 }) => ref.watch(aiModelDirectoryProvider(source, kind)).options;
 
 @riverpod
-String? defaultAiModelOptionId(Ref ref, AiModelKind kind) {
-  final settings = ref.watch(aiSettingsProvider);
-  return settings.defaultOptionIdForKind(kind);
-}
-
-@riverpod
-String? resolvedAiModelOptionIdForKind(
-  Ref ref, {
-  required AiModelKind kind,
-  String? databasePath,
-}) {
-  // databasePath 已废弃：小说级 AI 模型设置已移除，统一使用全局设置。
-  return ref.watch(aiSettingsProvider).defaultOptionIdForKind(kind);
-}
+String? defaultAiModelOptionId(
+  Ref ref,
+  AiModelKind kind, {
+  SourceRef source = localSource,
+}) => ref.watch(aiModelDirectoryProvider(source, kind)).defaultOptionId;
 
 @riverpod
 AiProvider? currentAiConfig(Ref ref, {String? providerId, String? model}) {
@@ -3399,42 +3390,24 @@ AiProvider? currentAiConfig(Ref ref, {String? providerId, String? model}) {
       model: model,
     );
   }
-  final options = ref.watch(
-    availableAiModelOptionsByKindProvider(AiModelKind.chat),
+  final option = ref.watch(
+    resolvedAiModelOptionForKindProvider(kind: AiModelKind.chat),
   );
-  if (options.isEmpty) {
+  if (option == null) {
     return null;
   }
-  final defaultId = settings.defaultOptionIdForKind(AiModelKind.chat);
-  final preferredOption = options.firstWhere(
-    (option) => option.id == defaultId,
-    orElse: () => options.first,
+  return settings.findConfigForSelection(
+    providerId: option.providerId,
+    model: option.model,
   );
-  final preferred = settings.findConfigForSelection(
-    providerId: preferredOption.providerId,
-    model: preferredOption.model,
-  );
-  return preferred;
 }
 
 @riverpod
 AiModelOption? resolvedAiModelOptionForKind(
   Ref ref, {
   required AiModelKind kind,
-  String? databasePath,
-}) {
-  final options = ref.watch(availableAiModelOptionsByKindProvider(kind));
-  if (options.isEmpty) {
-    return null;
-  }
-  final optionId = ref.watch(
-    resolvedAiModelOptionIdForKindProvider(kind: kind),
-  );
-  return resolveSelectableModelOption(
-    options: options,
-    preferredOptionId: optionId,
-  );
-}
+  SourceRef source = localSource,
+}) => ref.watch(aiModelDirectoryProvider(source, kind)).resolvedOption;
 
 @riverpod
 bool isAiConfigured(Ref ref) {

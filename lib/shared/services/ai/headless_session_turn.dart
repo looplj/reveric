@@ -497,10 +497,7 @@ Future<HeadlessRunResult> startHeadlessRun(
 
   // 3. 校验有可用聊天模型
   final modelOption = container.read(
-    resolvedAiModelOptionForKindProvider(
-      kind: AiModelKind.chat,
-      databasePath: databasePath,
-    ),
+    resolvedAiModelOptionForKindProvider(kind: AiModelKind.chat),
   );
   final config = modelOption == null
       ? null

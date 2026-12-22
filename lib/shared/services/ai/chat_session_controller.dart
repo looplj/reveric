@@ -1580,10 +1580,7 @@ class ChatSessionController {
     }
 
     final fallbackOption = container.read(
-      resolvedAiModelOptionForKindProvider(
-        kind: AiModelKind.chat,
-        databasePath: scope.databasePath,
-      ),
+      resolvedAiModelOptionForKindProvider(kind: AiModelKind.chat),
     );
     final providerId = fallbackOption?.providerId;
     final model = fallbackOption?.model;

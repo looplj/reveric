@@ -15,15 +15,13 @@ import 'tool_permissions.dart';
 import 'tool_operations.dart';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart'
-    show Provider, ProviderListenableSelect, ProviderSubscription;
+    show Provider, ProviderSubscription;
 import 'package:hooks_riverpod/misc.dart' show KeepAliveLink;
 import 'package:http/http.dart' as http;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../agent/agent.dart';
 import '../agent/client.dart';
-import '../agent/client/trace_headers_http_client.dart'
-    show buildTraceSessionHeaders;
 import '../models/ai_chat_models.dart';
 import '../models/ai_chat_session_id.dart';
 import '../models/optional.dart';
@@ -41,7 +39,6 @@ import '../services/ai/tool_result_payloads.dart';
 import '../agent/tool_approval.dart';
 import '../services/ai/tools.dart';
 import 'ai_mode_processing.dart';
-import 'canvas_providers.dart';
 import 'novel_providers.dart';
 import 'settings_providers.dart';
 import 'plugin_providers.dart';
@@ -2204,130 +2201,6 @@ class ChapterWriting extends _$ChapterWriting {
 @Riverpod(keepAlive: true)
 AiHttpClientRegistry aiHttpClientRegistry(Ref ref) => AiHttpClientRegistry();
 
-// ==================== AI Service Provider ====================
-
-/// AI 服务 Provider
-@riverpod
-AiClient? aiService(Ref ref, String? sessionId) =>
-    _createChatClient(ref, sessionId);
-
-/// AI 服务异步 Provider（用于执行 AI 操作）
-@riverpod
-Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
-  final service = _createChatClient(ref, sessionId);
-  if (service != null) {
-    await service.initialize();
-  }
-  return service;
-}
-
-AiClient? _createChatClient(Ref ref, String? sessionId) {
-  var (:providerId, model: chatModel, :reasoningEffort) = ref.watch(
-    aiChatSessionProvider(sessionId).select(
-      (session) => (
-        providerId: session.providerId,
-        model: session.model,
-        reasoningEffort: session.reasoningEffort,
-      ),
-    ),
-  );
-  if (providerId == null || chatModel == null) {
-    final option = ref.watch(
-      resolvedAiModelOptionForKindProvider(kind: AiModelKind.chat),
-    );
-    if (option == null) {
-      return null;
-    }
-    providerId = option.providerId;
-    chatModel = option.model;
-    reasoningEffort = reasoningEffortForOption(
-      option,
-      option.isDefault
-          ? ref.watch(aiSettingsProvider).defaultChatReasoningEffort
-          : null,
-    );
-  }
-  final config = ref.watch(
-    currentAiConfigProvider(providerId: providerId, model: chatModel),
-  );
-  if (config == null || !config.isValid) {
-    return null;
-  }
-  final context = ref.watch(aiSessionContextNotifierProvider);
-  final novelContentPath = context.databasePath;
-  final currentWorkId = context.workId?.trim();
-  final contentService =
-      novelContentPath == null ||
-          novelContentPath.isEmpty ||
-          currentWorkId == null
-      ? null
-      : ref.watch(
-          workContentServiceProvider((
-            path: novelContentPath,
-            novelId: currentWorkId,
-          )),
-        );
-  final workingOverlay =
-      novelContentPath == null ||
-          novelContentPath.isEmpty ||
-          currentWorkId == null
-      ? null
-      : ref.watch(
-          workOverlayServiceProvider((
-            path: novelContentPath,
-            novelId: currentWorkId,
-          )),
-        );
-  final imageCallback = currentWorkId == null || currentWorkId.isEmpty
-      ? null
-      : ref.watch(imageGenerationCallbackProvider(currentWorkId));
-  final lease = ref.read(aiHttpClientRegistryProvider).acquire(config);
-  ref.onDispose(lease.release);
-  final httpClient = lease.client;
-  // 只订阅 trace 头所需的字段：流式期间 messages 每 100ms 合帧通知一次，
-  // 若 watch 整个 session state，每次通知都会重建 AiClient / AiToolManager。
-  final sessionTrace = ref.watch(
-    aiChatSessionProvider(
-      sessionId,
-    ).select((s) => (sessionId: s.sessionId, sessionMode: s.sessionMode)),
-  );
-  final service = AiClient(
-    config,
-    chatModel: chatModel,
-    reasoningEffort: reasoningEffort,
-    novelContentService: contentService,
-    workingOverlayService: workingOverlay,
-    providerReader: () async =>
-        (await ref.read(appSettingsProvider.future)).aiSettings.providers,
-    crossWorkAccess:
-        contentService == null ||
-            novelContentPath == null ||
-            currentWorkId == null ||
-            currentWorkId.isEmpty
-        ? null
-        : CrossWorkResolver(
-            appDatabase: ref.watch(appDatabaseProvider),
-            currentContentService: contentService,
-            currentWorkId: currentWorkId,
-          ),
-    sessionContext: context,
-    imageGenerationCallback: imageCallback,
-
-    httpClient: httpClient,
-    traceHeadersProvider: () => buildTraceSessionHeaders(
-      sessionId: sessionTrace.sessionId ?? sessionId,
-      sessionMode: sessionTrace.sessionMode.value,
-    ),
-    createLocationCallback: contentService == null || workingOverlay == null
-        ? null
-        : bindLocationCreation(contentService, workingOverlay),
-    canvasActivityReporter: (work, activity) =>
-        ref.read(canvasAiActivityProvider(work).notifier).report(activity),
-  );
-  ref.onDispose(service.dispose);
-  return service;
-}
-
 final aiSessionContextNotifierProvider = aiSessionContextProvider;
 
 // ==================== Image Generation Provider ====================
@@ -2592,12 +2465,8 @@ AiImageEditCallback? imageEditCallback(Ref ref, String workId) {
 AiMultiImageEditCallback? imageMultiEditCallback(Ref ref) {
   final config = ref.watch(imageGenerationConfigProvider);
   if (config == null) return null;
-  final context = ref.watch(aiSessionContextNotifierProvider);
   final preferredOption = ref.watch(
-    resolvedAiModelOptionForKindProvider(
-      kind: AiModelKind.image,
-      databasePath: context.databasePath,
-    ),
+    resolvedAiModelOptionForKindProvider(kind: AiModelKind.image),
   );
   if (preferredOption == null) {
     return null;
@@ -2636,7 +2505,7 @@ AiMultiImageEditCallback? imageMultiEditCallback(Ref ref) {
 @riverpod
 bool isImageGenerationConfigured(Ref ref) {
   final defaultId = ref.watch(
-    resolvedAiModelOptionIdForKindProvider(kind: AiModelKind.image),
+    defaultAiModelOptionIdProvider(AiModelKind.image),
   );
   return defaultId != null;
 }

@@ -51,6 +51,7 @@ class AiClient {
     return AiClient(
       c.provider,
       chatModel: c.chatModel,
+      reasoningEffort: c.reasoningEffort,
       novelContentService: c.novelContentService,
       workingOverlayService: c.workingOverlayService,
       sessionContext: c.sessionContext,

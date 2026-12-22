@@ -23,6 +23,7 @@ enum AiInterruptReason { cancel, steering }
 class AiServiceConfig {
   final AiProvider provider;
   final String chatModel;
+  final String? reasoningEffort;
   final NovelContentService? novelContentService;
   final WorkingOverlayService? workingOverlayService;
   final AiSessionContext? sessionContext;
@@ -68,6 +69,7 @@ class AiServiceConfig {
   const AiServiceConfig({
     required this.provider,
     required this.chatModel,
+    this.reasoningEffort,
     this.novelContentService,
     this.workingOverlayService,
     this.sessionContext,
