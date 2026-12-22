@@ -57,6 +57,7 @@ import '../canvas/canvas_palette.dart';
 import '../canvas/floating_cluster.dart';
 import '../canvas/glass.dart';
 import '../canvas/zoom_control.dart';
+import 'canvas_controls.dart' show ProductionAddDock;
 import 'connection_flow.dart';
 import 'connection_style.dart';
 import '../../services/production/derived_placement.dart';
@@ -141,6 +142,7 @@ class ProductionBoard extends HookConsumerWidget {
     this.composerBottomInset = 0,
     this.tools,
     this.topInset = 0,
+    this.primaryAction,
     this.controls = const [],
     this.empty,
     this.taskActions,
@@ -204,11 +206,14 @@ class ProductionBoard extends HookConsumerWidget {
   /// 画布底部浮动控件占用的高度；节点下方的输入区不压到它们上面。
   final double composerBottomInset;
 
-  /// 左下角工具簇里夹在「适应视图」和缩放百分比之间的画布工具；右下角留给 AI 悬浮球。
+  /// 夹在「适应视图」和缩放百分比之间的画布工具，跟随工具簇排列。
   final Widget? tools;
 
   /// 画布上沿被悬浮工具条占住的高度，贴节点的浮层不进这块。
   final double topInset;
+
+  /// 画布底部居中的「＋」添加节点入口。
+  final Widget? primaryAction;
 
   /// 画布四角的其他浮动控件（已用 [Positioned] 定位）。
   final List<Widget> controls;
@@ -709,7 +714,13 @@ class ProductionBoard extends HookConsumerWidget {
         all = all == null ? band.rect : all.expandToInclude(band.rect);
       }
       if (all != null && !screen.isEmpty) {
-        _setView(controller, all.inflate(40));
+        final portrait = touch && screen.height > screen.width;
+        _setView(
+          controller,
+          all.inflate(40),
+          topInset: portrait ? topInset : 0,
+          bottomInset: portrait ? composerBottomInset : 0,
+        );
       }
     }
 
@@ -777,14 +788,27 @@ class ProductionBoard extends HookConsumerWidget {
           if (safe.contains(rect.topLeft) && safe.contains(rect.bottomRight)) {
             return;
           }
+          final compactFocus = touch && controller.screenSize.width < 600;
+          final portrait =
+              touch &&
+              controller.screenSize.height > controller.screenSize.width;
           _setView(
             controller,
-            Rect.fromLTRB(
-              rect.left - 200,
-              rect.top - 120,
-              rect.right + 200,
-              rect.bottom + 300,
-            ),
+            compactFocus
+                ? Rect.fromLTRB(
+                    rect.left - 48,
+                    rect.top - 110,
+                    rect.right + 48,
+                    rect.bottom + 80,
+                  )
+                : Rect.fromLTRB(
+                    rect.left - 200,
+                    rect.top - 120,
+                    rect.right + 200,
+                    rect.bottom + 300,
+                  ),
+            topInset: portrait ? topInset : 0,
+            bottomInset: portrait ? composerBottomInset : 0,
           );
         });
         return null;
@@ -1100,7 +1124,68 @@ class ProductionBoard extends HookConsumerWidget {
     // zoomBy 以视口中心为锚，zoomTo 会绕左上角缩放。
     void zoomTo(double target) =>
         controller.zoomBy(target - controller.viewport.zoom);
-    final board = ProductionGridWorkspace(
+    final bottomSafe = touch ? MediaQuery.paddingOf(context).bottom : 0.0;
+    final bottomMargin = bottomSafe + RevericSpacing.x2l;
+    final zoomControl = CanvasZoomControl(
+      zoom: () => controller.viewportObservable.value.zoom,
+      onZoomOut: zoomOut,
+      onZoomIn: zoomIn,
+      onFit: fitAll,
+      onZoomTo: zoomTo,
+      onOpenMenu: touch
+          ? () => showProductionMenu(
+              context: context,
+              position: Offset.zero,
+              entries: [
+                RevericMenuItem(
+                  label: context.t(LocaleKeys.canvasZoomOut),
+                  onTap: zoomOut,
+                ),
+                RevericMenuItem(
+                  label: context.t(LocaleKeys.canvasZoomIn),
+                  onTap: zoomIn,
+                ),
+                RevericMenuItem(
+                  label: context.t(LocaleKeys.canvasFitToView),
+                  onTap: fitAll,
+                ),
+                for (final target in [.5, 1.0])
+                  RevericMenuItem(
+                    label: context.t(
+                      LocaleKeys.canvasZoomTo,
+                      namedArgs: {'percent': '${(target * 100).round()}%'},
+                    ),
+                    onTap: () => zoomTo(target),
+                  ),
+              ],
+            )
+          : null,
+    );
+    Widget floatingCluster({required Axis axis, required bool scrollable}) =>
+        CanvasFloatingCluster(
+          axis: axis,
+          scrollable: scrollable,
+          children: [
+            CanvasFloatingButton(
+              icon: RevericIcons.frame_corners,
+              tooltip: context.t(LocaleKeys.canvasFitToView),
+              onTap: fitAll,
+            ),
+            if (!readOnly)
+              CanvasFloatingButton(
+                icon: RevericIcons.account_tree,
+                tooltip: context.t(LocaleKeys.productionTidyCanvas),
+                onTap: tidy,
+              ),
+            ?tools,
+            zoomControl,
+          ],
+        );
+    const railInset = RevericSpacing.lg + CanvasFloatingCluster.verticalWidth;
+    Widget boardFor(
+      bool verticalTools,
+      double? toolsRight,
+    ) => ProductionGridWorkspace(
       nodeId: selected,
       child: ProductionViewWorkspace(
         nodeId: selected,
@@ -1245,15 +1330,27 @@ class ProductionBoard extends HookConsumerWidget {
                   ),
                 ),
                 if (nodes.isEmpty && sceneNodes.isEmpty)
-                  empty ??
-                      Center(
-                        child: IgnorePointer(
-                          child: Text(
-                            context.t(LocaleKeys.productionEmpty),
-                            style: typo.ui.copyWith(color: colors.textMuted),
-                          ),
-                        ),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: verticalTools ? railInset : 0,
+                        top: topInset,
+                        bottom: composerBottomInset,
                       ),
+                      child:
+                          empty ??
+                          Center(
+                            child: IgnorePointer(
+                              child: Text(
+                                context.t(LocaleKeys.productionEmpty),
+                                style: typo.ui.copyWith(
+                                  color: colors.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                    ),
+                  ),
                 if (!readOnly)
                   Positioned.fill(
                     child: ProductionGroupOutlet(
@@ -1317,7 +1414,12 @@ class ProductionBoard extends HookConsumerWidget {
                                         maxWidth: RevericSizes
                                             .mobileWideSideSheetWidth,
                                       ),
-                                      child: bar!,
+                                      child: Padding(
+                                        padding: EdgeInsets.only(
+                                          left: verticalTools ? railInset : 0,
+                                        ),
+                                        child: bar!,
+                                      ),
                                     )
                                   : FittedBox(
                                       fit: BoxFit.scaleDown,
@@ -1339,7 +1441,9 @@ class ProductionBoard extends HookConsumerWidget {
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: RevericSpacing.x4l,
+                    bottom: primaryAction == null
+                        ? bottomMargin + RevericSpacing.sm
+                        : composerBottomInset + RevericSpacing.sm,
                     child: Center(
                       child: ProductionSelectionActions(
                         queries: queries,
@@ -1351,73 +1455,60 @@ class ProductionBoard extends HookConsumerWidget {
                     ),
                   ),
                 ...controls,
-                Positioned(
-                  left: RevericSpacing.x2l,
-                  bottom: RevericSpacing.x2l,
-                  child: CanvasFloatingCluster(
-                    axis: Axis.horizontal,
-                    children: [
-                      CanvasFloatingButton(
-                        icon: RevericIcons.frame_corners,
-                        tooltip: context.t(LocaleKeys.canvasFitToView),
-                        onTap: fitAll,
+                if (verticalTools)
+                  Positioned(
+                    left: RevericSpacing.lg,
+                    top: topInset + RevericSpacing.md,
+                    bottom: primaryAction == null
+                        ? bottomMargin
+                        : composerBottomInset,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: floatingCluster(
+                        axis: Axis.vertical,
+                        scrollable: true,
                       ),
-                      if (!readOnly)
-                        CanvasFloatingButton(
-                          icon: RevericIcons.account_tree,
-                          tooltip: context.t(LocaleKeys.productionTidyCanvas),
-                          onTap: tidy,
-                        ),
-                      ?tools,
-                      CanvasZoomControl(
-                        zoom: () => controller.viewportObservable.value.zoom,
-                        onZoomOut: zoomOut,
-                        onZoomIn: zoomIn,
-                        onFit: fitAll,
-                        onZoomTo: zoomTo,
-                        onOpenMenu: touch
-                            ? () => showProductionMenu(
-                                context: context,
-                                position: Offset.zero,
-                                entries: [
-                                  RevericMenuItem(
-                                    label: context.t(LocaleKeys.canvasZoomOut),
-                                    onTap: zoomOut,
-                                  ),
-                                  RevericMenuItem(
-                                    label: context.t(LocaleKeys.canvasZoomIn),
-                                    onTap: zoomIn,
-                                  ),
-                                  RevericMenuItem(
-                                    label: context.t(
-                                      LocaleKeys.canvasFitToView,
-                                    ),
-                                    onTap: fitAll,
-                                  ),
-                                  for (final target in [.5, 1.0])
-                                    RevericMenuItem(
-                                      label: context.t(
-                                        LocaleKeys.canvasZoomTo,
-                                        namedArgs: {
-                                          'percent':
-                                              '${(target * 100).round()}%',
-                                        },
-                                      ),
-                                      onTap: () => zoomTo(target),
-                                    ),
-                                ],
-                              )
-                            : null,
+                    ),
+                  )
+                else
+                  Positioned(
+                    left: RevericSpacing.x2l,
+                    bottom: bottomMargin,
+                    right: toolsRight,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      widthFactor: 1,
+                      child: floatingCluster(
+                        axis: Axis.horizontal,
+                        scrollable: touch,
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                if (primaryAction case final action?)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: bottomMargin,
+                    child: Center(child: action),
+                  ),
               ],
             ),
           ),
         ),
       ),
     );
+    final board = touch
+        ? LayoutBuilder(
+            builder: (_, box) => boardFor(
+              box.maxWidth < 600,
+              // 横排工具簇只占左半区，为居中的添加按钮保留半径和间距。
+              primaryAction == null
+                  ? null
+                  : (box.maxWidth + ProductionAddDock.extent) / 2 +
+                        RevericSpacing.sm,
+            ),
+          )
+        : boardFor(false, null);
     if (readOnly) {
       return board;
     }
@@ -1503,18 +1594,25 @@ flow.NodeFlowTheme _flowTheme(flow.NodeFlowTheme base, RevericColors colors) {
 }
 
 /// 把镜头对准 [focus]（画布坐标），最多放大到 100%。
-void _setView(_BoardController controller, Rect focus) {
+void _setView(
+  _BoardController controller,
+  Rect focus, {
+  double topInset = 0,
+  double bottomInset = 0,
+}) {
   final screen = controller.screenSize;
+  final usableHeight = math.max(120.0, screen.height - topInset - bottomInset);
   final zoom = math
       .min(
-        math.min(screen.width / focus.width, screen.height / focus.height),
+        math.min(screen.width / focus.width, usableHeight / focus.height),
         1.0,
       )
       .clamp(_minZoom, _maxZoom);
+  final centerY = topInset + usableHeight / 2;
   controller.setViewport(
     flow.GraphViewport(
       x: screen.width / 2 - focus.center.dx * zoom,
-      y: screen.height / 2 - focus.center.dy * zoom,
+      y: centerY - focus.center.dy * zoom,
       zoom: zoom,
     ),
   );

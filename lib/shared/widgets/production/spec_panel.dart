@@ -142,12 +142,6 @@ class ProductionSpecPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final cell =
-        (RevericSizes.productionSpecWidth -
-            _padding.horizontal -
-            2 -
-            RevericSpacing.sm * 3) /
-        4;
     Widget title(String key) => Padding(
       padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
       child: Text(
@@ -239,46 +233,60 @@ class ProductionSpecPanel extends StatelessWidget {
         if (ratios.isNotEmpty) ...[
           const SizedBox(height: RevericSpacing.lg),
           title(LocaleKeys.productionSpecRatio),
-          Wrap(
-            spacing: RevericSpacing.sm,
-            runSpacing: RevericSpacing.sm,
-            children: [
-              for (final value in ratios)
-                SizedBox(
-                  width: cell,
-                  child: option(
-                    selected: value == ratio,
-                    height: 64,
-                    onTap: () => onChanged(ratio: value),
-                    child: Stack(
-                      children: [
-                        Center(
-                          child: Builder(
-                            builder: (context) => Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ProductionRatioBox(ratio: value),
-                                const SizedBox(height: RevericSpacing.xs),
-                                Text(productionRatioLabel(context, value)),
-                              ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final available = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : RevericSizes.productionSpecWidth - _padding.horizontal - 2;
+              final columns =
+                  ((available + RevericSpacing.sm) / (76 + RevericSpacing.sm))
+                      .floor()
+                      .clamp(2, 4);
+              final cell =
+                  ((available - RevericSpacing.sm * (columns - 1)) / columns)
+                      .floorToDouble();
+              return Wrap(
+                spacing: RevericSpacing.sm,
+                runSpacing: RevericSpacing.sm,
+                children: [
+                  for (final value in ratios)
+                    SizedBox(
+                      width: cell,
+                      child: option(
+                        selected: value == ratio,
+                        height: 64,
+                        onTap: () => onChanged(ratio: value),
+                        child: Stack(
+                          children: [
+                            Center(
+                              child: Builder(
+                                builder: (context) => Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ProductionRatioBox(ratio: value),
+                                    const SizedBox(height: RevericSpacing.xs),
+                                    Text(productionRatioLabel(context, value)),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
+                            if (value == ratio)
+                              Positioned(
+                                top: RevericSpacing.xs,
+                                right: RevericSpacing.xs,
+                                child: RevericIcon(
+                                  RevericIcons.check,
+                                  size: 12,
+                                  color: colors.accent,
+                                ),
+                              ),
+                          ],
                         ),
-                        if (value == ratio)
-                          Positioned(
-                            top: RevericSpacing.xs,
-                            right: RevericSpacing.xs,
-                            child: RevericIcon(
-                              RevericIcons.check,
-                              size: 12,
-                              color: colors.accent,
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              );
+            },
           ),
         ],
         if (complexities.isNotEmpty) ...[
@@ -552,10 +560,50 @@ class _SpecChipContent extends StatelessWidget {
   }
 }
 
+/// 窄顶栏的两行规格：比例为主行，分辨率为次行。
+class _CompactSpecContent extends StatelessWidget {
+  const _CompactSpecContent({required this.ratio, required this.resolution});
+  final String ratio;
+  final String resolution;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    const figures = [FontFeature.tabularFigures()];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          ratio,
+          style: typo.uiSmallSemibold.copyWith(
+            color: colors.textPrimary,
+            height: 1.2,
+            fontFeatures: figures,
+          ),
+        ),
+        Text(
+          productionResolutionLabel(resolution),
+          style: typo.uiTiny.copyWith(
+            color: colors.textMuted,
+            height: 1.2,
+            fontFeatures: figures,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 顶栏的剧本制作设置：比例框 + 「9:16 · 720p」▾，整部剧共用，不受某个模型限制。
 class ProductionSpecChip extends ConsumerWidget {
-  const ProductionSpecChip({super.key, required this.work});
+  const ProductionSpecChip({
+    super.key,
+    required this.work,
+    this.compact = false,
+  });
   final WorkRef work;
+  final bool compact;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(screenplayRootProvider(work)).value;
@@ -575,20 +623,40 @@ class ProductionSpecChip extends ConsumerWidget {
         });
     return ProductionPopover(
       alignEnd: true,
-      trigger: (context, open, toggle) => ProductionPill(
-        open: open,
-        tooltip: context.t(LocaleKeys.productionSpecTooltip),
-        padding: const EdgeInsets.fromLTRB(
-          RevericSpacing.xs,
-          0,
-          RevericSpacing.sm,
-          0,
-        ),
-        onTap: toggle,
-        child: _SpecChipContent(
-          ratio: settings.ratio,
-          resolution: settings.resolution,
+      wide: true,
+      trigger: (context, open, toggle) => SizedBox(
+        height: compact ? RevericSizes.touchTargetSize : null,
+        child: ProductionPill(
           open: open,
+          tooltip: context.t(LocaleKeys.productionSpecTooltip),
+          radius: compact ? RevericRadius.capsule : RevericRadius.large,
+          padding: compact
+              ? const EdgeInsets.fromLTRB(
+                  RevericSpacing.md,
+                  0,
+                  RevericSpacing.lg,
+                  0,
+                )
+              : const EdgeInsets.fromLTRB(
+                  RevericSpacing.xs,
+                  0,
+                  RevericSpacing.sm,
+                  0,
+                ),
+          onTap: toggle,
+          child: compact
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: _CompactSpecContent(
+                    ratio: settings.ratio,
+                    resolution: settings.resolution,
+                  ),
+                )
+              : _SpecChipContent(
+                  ratio: settings.ratio,
+                  resolution: settings.resolution,
+                  open: open,
+                ),
         ),
       ),
       panel: (context, close) => ProductionSpecPanel(

@@ -1,4 +1,4 @@
-// 职责: 为制片画布接入移动文件选择、系统分享和横屏弹层。
+// 职责: 为制片画布接入移动文件选择、系统分享和自适应弹层。
 // 关联文件:
 //   lib/shared/widgets/production/platform_adapter.dart
 //   lib/mobile/widgets/sheet.dart
@@ -17,7 +17,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../shared/components/landscape_scope.dart';
 import '../../../shared/components/reveric_context_menu.dart';
 import '../../../shared/hooks/use_ai_mode_model_selection.dart';
 import '../../../shared/models/work_ref.dart';
@@ -109,9 +108,7 @@ class MobileProductionPlatformAdapter extends ProductionPlatformAdapter {
     final route = MaterialPageRoute<void>(
       builder: (_) => UncontrolledProviderScope(
         container: container,
-        child: LandscapeScope(
-          child: MobileAssetPreviewPage(asset: asset, work: work),
-        ),
+        child: MobileAssetPreviewPage(asset: asset, work: work),
       ),
     );
     await Navigator.of(context).push(route);
@@ -132,14 +129,12 @@ class MobileProductionPlatformAdapter extends ProductionPlatformAdapter {
     final absolute = temporary ? path : resolver.resolvePath(path);
     final format = productionMediaFormat(path);
     final route = MaterialPageRoute<void>(
-      builder: (_) => LandscapeScope(
-        child: MobileProductionMediaPage(
-          source: (path: absolute, type: type, startAt: Duration.zero),
-          autoplay: autoplay,
-          shareFile: format == null || temporary
-              ? null
-              : (name: name, mimeType: format.$2),
-        ),
+      builder: (_) => MobileProductionMediaPage(
+        source: (path: absolute, type: type, startAt: Duration.zero),
+        autoplay: autoplay,
+        shareFile: format == null || temporary
+            ? null
+            : (name: name, mimeType: format.$2),
       ),
     );
     await Navigator.of(context).push(route);
@@ -170,38 +165,41 @@ class MobileProductionPlatformAdapter extends ProductionPlatformAdapter {
     double maxWidth = 300,
     Alignment anchor = Alignment.topLeft,
     ValueChanged<Route<void>>? onRouteCreated,
-  }) => showPanel<void>(
-    context,
-    builder: (sheet) => ListView(
-      shrinkWrap: true,
-      children: [
-        for (final entry in entries)
-          switch (entry) {
-            RevericMenuDivider() => const Divider(),
-            RevericMenuItem() => ListTile(
-              leading:
-                  entry.leading ??
-                  (entry.icon == null
-                      ? null
-                      : RevericIcon(entry.icon!, color: entry.iconColor)),
-              title: Text(
-                entry.label,
-                style: TextStyle(color: entry.labelColor),
+  }) => showMobileSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: scopePanel(
+      (sheet) => ListView(
+        shrinkWrap: true,
+        children: [
+          for (final entry in entries)
+            switch (entry) {
+              RevericMenuDivider() => const Divider(),
+              RevericMenuItem() => ListTile(
+                leading:
+                    entry.leading ??
+                    (entry.icon == null
+                        ? null
+                        : RevericIcon(entry.icon!, color: entry.iconColor)),
+                title: Text(
+                  entry.label,
+                  style: TextStyle(color: entry.labelColor),
+                ),
+                subtitle: entry.description == null
+                    ? null
+                    : Text(entry.description!),
+                trailing: entry.trailing,
+                enabled: entry.enabled && entry.onTap != null,
+                onTap: !entry.enabled || entry.onTap == null
+                    ? null
+                    : () {
+                        Navigator.of(sheet).pop();
+                        entry.onTap!();
+                      },
               ),
-              subtitle: entry.description == null
-                  ? null
-                  : Text(entry.description!),
-              trailing: entry.trailing,
-              enabled: entry.enabled && entry.onTap != null,
-              onTap: !entry.enabled || entry.onTap == null
-                  ? null
-                  : () {
-                      Navigator.of(sheet).pop();
-                      entry.onTap!();
-                    },
-            ),
-          },
-      ],
+            },
+        ],
+      ),
     ),
   );
 }

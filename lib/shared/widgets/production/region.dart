@@ -31,7 +31,6 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../database/app_database.dart' show AssetRow, GenerationKind, Novel;
@@ -66,7 +65,6 @@ import '../../theme/theme.dart';
 import '../confirm_dialog.dart';
 import '../screenplay/labels.dart';
 import '../canvas/floating_cluster.dart';
-import '../canvas/glass.dart';
 import '../editing/canvas_shell.dart' show CanvasEditingScope;
 import '../screenplay/chrome.dart';
 import 'board.dart';
@@ -83,9 +81,9 @@ import 'node_card.dart' show productionAspect, productionNodeSize;
 import 'composer.dart';
 import 'edit_session.dart';
 import 'support.dart';
-import 'spec_panel.dart';
+import 'touch_toolbar.dart';
+import 'work_settings.dart';
 import 'task_status.dart';
-import 'style_button.dart';
 import 'image_composer.dart';
 import 'audio_composer.dart';
 import 'grid.dart';
@@ -127,6 +125,7 @@ class ProductionCanvasRegion extends StatelessWidget {
     this.assetDrawerBuilder,
     this.canvasDrawerTop = 0,
     this.canvasTopInset,
+    this.touchLeading,
   });
 
   final ProductionPlatformAdapter platform;
@@ -139,6 +138,7 @@ class ProductionCanvasRegion extends StatelessWidget {
   final ProductionAssetDrawerBuilder? assetDrawerBuilder;
   final double canvasDrawerTop;
   final double? canvasTopInset;
+  final Widget? touchLeading;
 
   @override
   Widget build(BuildContext context) => ProductionPlatformScope(
@@ -153,6 +153,7 @@ class ProductionCanvasRegion extends StatelessWidget {
       assetDrawerBuilder: assetDrawerBuilder,
       canvasDrawerTop: canvasDrawerTop,
       canvasTopInset: canvasTopInset,
+      touchLeading: touchLeading,
     ),
   );
 }
@@ -163,6 +164,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     required this.assetDrawerBuilder,
     required this.canvasDrawerTop,
     required this.canvasTopInset,
+    required this.touchLeading,
     required this.novel,
     required this.episodeId,
     required this.registerFlush,
@@ -173,6 +175,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
   final ProductionAssetDrawerBuilder? assetDrawerBuilder;
   final double canvasDrawerTop;
   final double? canvasTopInset;
+  final Widget? touchLeading;
   final Novel novel;
   final String episodeId;
   final ValueChanged<Future<void> Function()?> registerFlush;
@@ -1003,20 +1006,24 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         return null;
       }
       if (target.type == canvasNodeTypeText) {
-        return textAsk == null
-            ? null
+        if (textAsk == null) {
+          return null;
+        }
+        final textComposer = ProductionTextComposer(
+          key: ValueKey(target.id),
+          node: target,
+          onSend: (prompt, {model, effort}) {
+            if (sheet != null) {
+              Navigator.of(sheet).pop();
+            }
+            textAsk(prompt, model: model, effort: effort);
+          },
+        );
+        return sheet != null
+            ? textComposer
             : SizedBox(
                 width: RevericSizes.productionComposerWidth,
-                child: ProductionTextComposer(
-                  key: ValueKey(target.id),
-                  node: target,
-                  onSend: (prompt, {model, effort}) {
-                    if (sheet != null) {
-                      Navigator.of(sheet).pop();
-                    }
-                    textAsk(prompt, model: model, effort: effort);
-                  },
-                ),
+                child: textComposer,
               );
       }
       if (!target.isGenerationNode) {
@@ -1053,12 +1060,14 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
           onExternalChange: onExternalChange,
         ),
       };
-      return SizedBox(
-        width: target.type == canvasNodeTypeImage
-            ? RevericSizes.productionComposerWidth
-            : RevericSizes.productionVideoComposerWidth,
-        child: child,
-      );
+      return sheet != null
+          ? child
+          : SizedBox(
+              width: target.type == canvasNodeTypeImage
+                  ? RevericSizes.productionComposerWidth
+                  : RevericSizes.productionVideoComposerWidth,
+              child: child,
+            );
     }
 
     final composer = composerFor(
@@ -1142,22 +1151,31 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         ],
         onChanged: (next) => run(() => switchView(next)),
       ),
-      trailing: [
-        Flexible(child: ProductionScreenplayStyle(service: service)),
-        const _TopSeparator(),
-        ProductionSpecChip(work: localWorkRef(novel.id)),
-      ],
+      trailing: [Flexible(child: ProductionWorkSettings(service: service))],
     );
 
     final storyboard =
         view.value == ProductionViewMode.segments && storyboardBuilder != null;
-    // 工具条只在画布和列表里挂出；画布视图里它浮在满铺的画布上，
+    final mediaPadding = touch
+        ? MediaQuery.paddingOf(context)
+        : EdgeInsets.zero;
+    final showViewSwitch = !canvasWork && storyboardBuilder != null;
+    final showTouchToolbar = touch && (touchLeading != null || showViewSwitch);
+    final toolbarTop = mediaPadding.top + RevericSpacing.xs;
+    final topInset =
+        canvasTopInset ??
+        (showTouchToolbar
+            ? toolbarTop + RevericSizes.touchTargetSize
+            : canvasWork
+            ? 0.0
+            : ScreenplayRegionToolbar.floatingExtent);
+    // 桌面工具条只在画布和列表里挂出；画布视图里它浮在满铺的画布上，
     // 列表是滚动列表，内容从工具条下方开始，免得首行被胶囊盖住。
     return Stack(
       children: [
         Positioned.fill(
           top: touch && storyboard
-              ? canvasTopInset
+              ? topInset
               : view.value == ProductionViewMode.grid
               ? ScreenplayRegionToolbar.floatingExtent
               : 0,
@@ -1211,11 +1229,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                               ? () => run(pasteMedia)
                               : null,
                           importProgress: importProgress,
-                          topInset:
-                              canvasTopInset ??
-                              (canvasWork
-                                  ? 0
-                                  : ScreenplayRegionToolbar.floatingExtent),
+                          topInset: topInset,
                           empty: canvasWork
                               ? CanvasEmptyStart(
                                   onUpload: sceneActions.uploadScript == null
@@ -1448,7 +1462,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                               ? RevericSizes.chatPanelWidth + RevericSpacing.x2l
                               : 0,
                           composerBottomInset:
-                              ProductionAddDock.extent + RevericSpacing.x2l,
+                              mediaPadding.bottom +
+                              ProductionAddDock.extent +
+                              RevericSpacing.x2l,
                           tools: ProductionCanvasTools(
                             assetsOpen: assetDrawerOpen.value,
                             onAssets: busy.value
@@ -1471,51 +1487,37 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                                 ? null
                                 : () => run(importMedia),
                           ),
-                          controls: [
-                            Positioned(
-                              left: 0,
-                              right: 0,
-                              bottom: RevericSpacing.x2l,
-                              child: Center(
-                                child: ProductionAddDock(
-                                  canvasWork: canvasWork,
-                                  enabled: (_) => !busy.value,
-                                  onAdd: (kind) => run(() => add(kind)),
-                                  onImport: () => run(importMedia),
-                                ),
-                              ),
-                            ),
-                          ],
+                          primaryAction: ProductionAddDock(
+                            canvasWork: canvasWork,
+                            enabled: (_) => !busy.value,
+                            onAdd: (kind) => run(() => add(kind)),
+                            onImport: () => run(importMedia),
+                          ),
                         ),
                       ),
               ),
             ],
           ),
         ),
-        if (touch && !canvasWork && storyboardBuilder != null)
+        if (showTouchToolbar)
           Positioned(
-            top: RevericSpacing.xs,
+            top: toolbarTop,
+            left: RevericSpacing.md,
             right: RevericSpacing.md,
-            child: CanvasGlass(
-              child: RevericButton.text(
-                icon: storyboard
-                    ? RevericIcons.flow_arrow
-                    : RevericIcons.film_slate,
-                label: context.t(
-                  storyboard
-                      ? LocaleKeys.productionCanvas
-                      : LocaleKeys.storyboardBoard,
-                ),
-                onPressed: busy.value
-                    ? null
-                    : () => run(
-                        () => switchView(
-                          storyboard
-                              ? ProductionViewMode.canvas
-                              : ProductionViewMode.segments,
-                        ),
+            child: ProductionTouchToolbar(
+              leading: touchLeading,
+              service: service,
+              storyboard: storyboard,
+              showSwitch: showViewSwitch,
+              onSwitch: busy.value
+                  ? null
+                  : () => run(
+                      () => switchView(
+                        storyboard
+                            ? ProductionViewMode.canvas
+                            : ProductionViewMode.segments,
                       ),
-              ),
+                    ),
             ),
           ),
         if (!touch && !canvasWork && view.value != ProductionViewMode.segments)
@@ -1622,16 +1624,6 @@ class _ViewSwitch extends StatelessWidget {
   }
 }
 
-class _TopSeparator extends StatelessWidget {
-  const _TopSeparator();
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 1,
-    height: 18,
-    color: RevericTheme.colorsOf(context).borderSubtle,
-  );
-}
-
 class _ProductionComposerSheet extends HookWidget {
   const _ProductionComposerSheet({
     required this.session,
@@ -1667,6 +1659,7 @@ class _ProductionComposerSheet extends HookWidget {
         }
       },
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -1687,7 +1680,7 @@ class _ProductionComposerSheet extends HookWidget {
               ),
             ],
           ),
-          Expanded(child: SingleChildScrollView(child: child)),
+          Flexible(child: SingleChildScrollView(child: child)),
         ],
       ),
     );

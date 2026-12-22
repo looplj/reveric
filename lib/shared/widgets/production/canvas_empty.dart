@@ -29,56 +29,80 @@ class CanvasEmptyStart extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(RevericSpacing.x4l),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              context.t(LocaleKeys.productionCanvasStart),
-              style: typo.heading2.copyWith(color: colors.textPrimary),
-              textAlign: TextAlign.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 460;
+        final tiles = <Widget>[
+          if (onUpload case final upload?)
+            _StartTile(
+              key: const ValueKey('canvas-upload-script'),
+              icon: RevericIcons.file_text,
+              title: context.t(LocaleKeys.productionUploadScript),
+              hint: context.t(LocaleKeys.productionUploadScriptHint),
+              compact: compact,
+              onTap: upload,
             ),
-            const SizedBox(height: RevericSpacing.sm),
-            Text(
-              context.t(LocaleKeys.productionCanvasStartHint),
-              style: typo.ui.copyWith(color: colors.textMuted),
-              textAlign: TextAlign.center,
+          _StartTile(
+            key: const ValueKey('canvas-write-prompt'),
+            icon: RevericIcons.pencil_simple,
+            title: context.t(LocaleKeys.productionWritePrompt),
+            hint: context.t(LocaleKeys.productionWritePromptHint),
+            compact: compact,
+            onTap: onPrompt,
+          ),
+          _StartTile(
+            key: const ValueKey('canvas-import-media'),
+            icon: RevericIcons.upload,
+            title: context.t(LocaleKeys.productionImportMedia),
+            hint: context.t(LocaleKeys.productionImportMediaHint),
+            compact: compact,
+            onTap: onImport,
+          ),
+        ];
+        return Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(
+              compact ? RevericSpacing.x2l : RevericSpacing.x4l,
             ),
-            const SizedBox(height: RevericSpacing.x5l),
-            Wrap(
-              spacing: RevericSpacing.lg,
-              runSpacing: RevericSpacing.lg,
-              alignment: WrapAlignment.center,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                if (onUpload case final upload?)
-                  _StartTile(
-                    key: const ValueKey('canvas-upload-script'),
-                    icon: RevericIcons.file_text,
-                    title: context.t(LocaleKeys.productionUploadScript),
-                    hint: context.t(LocaleKeys.productionUploadScriptHint),
-                    onTap: upload,
+                Text(
+                  context.t(LocaleKeys.productionCanvasStart),
+                  style: typo.heading2.copyWith(color: colors.textPrimary),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: RevericSpacing.sm),
+                Text(
+                  context.t(LocaleKeys.productionCanvasStartHint),
+                  style: typo.ui.copyWith(color: colors.textMuted),
+                  textAlign: TextAlign.center,
+                ),
+                SizedBox(
+                  height: compact ? RevericSpacing.x3l : RevericSpacing.x5l,
+                ),
+                if (compact)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: RevericSpacing.md,
+                      children: tiles,
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: RevericSpacing.lg,
+                    runSpacing: RevericSpacing.lg,
+                    alignment: WrapAlignment.center,
+                    children: tiles,
                   ),
-                _StartTile(
-                  key: const ValueKey('canvas-write-prompt'),
-                  icon: RevericIcons.pencil_simple,
-                  title: context.t(LocaleKeys.productionWritePrompt),
-                  hint: context.t(LocaleKeys.productionWritePromptHint),
-                  onTap: onPrompt,
-                ),
-                _StartTile(
-                  key: const ValueKey('canvas-import-media'),
-                  icon: RevericIcons.upload,
-                  title: context.t(LocaleKeys.productionImportMedia),
-                  hint: context.t(LocaleKeys.productionImportMediaHint),
-                  onTap: onImport,
-                ),
               ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -91,9 +115,11 @@ class _StartTile extends StatefulWidget {
     required this.title,
     required this.hint,
     required this.onTap,
+    this.compact = false,
   });
   final String icon, title, hint;
   final VoidCallback onTap;
+  final bool compact;
   @override
   State<_StartTile> createState() => _StartTileState();
 }
@@ -105,6 +131,36 @@ class _StartTileState extends State<_StartTile> {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final radius = BorderRadius.circular(RevericRadius.canvasNode);
+    final iconBox = Container(
+      width: RevericSpacing.x6l,
+      height: RevericSpacing.x6l,
+      decoration: BoxDecoration(
+        color: canvasNodeWell(colors),
+        borderRadius: BorderRadius.circular(RevericRadius.x2l),
+      ),
+      child: Center(
+        child: RevericIcon(widget.icon, size: 20, color: colors.textSecondary),
+      ),
+    );
+    final copy = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.title,
+          style: typo.uiSemibold.copyWith(color: colors.textPrimary),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: RevericSpacing.xxs),
+        Text(
+          widget.hint,
+          style: typo.uiSmall.copyWith(color: colors.textMuted),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
     return Semantics(
       button: true,
       child: InkWell(
@@ -115,7 +171,7 @@ class _StartTileState extends State<_StartTile> {
         child: AnimatedContainer(
           duration: CanvasMotion.hover,
           curve: CanvasMotion.curve,
-          width: RevericSizes.productionStartTileWidth,
+          width: widget.compact ? null : RevericSizes.productionStartTileWidth,
           padding: const EdgeInsets.all(RevericSpacing.x2l),
           decoration: BoxDecoration(
             color: _hovered
@@ -127,40 +183,22 @@ class _StartTileState extends State<_StartTile> {
             ),
             boxShadow: canvasGlassNodeShadows(colors, hovered: _hovered),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: RevericSpacing.x6l,
-                height: RevericSpacing.x6l,
-                decoration: BoxDecoration(
-                  color: canvasNodeWell(colors),
-                  borderRadius: BorderRadius.circular(RevericRadius.x2l),
+          child: widget.compact
+              ? Row(
+                  children: [
+                    iconBox,
+                    const SizedBox(width: RevericSpacing.lg),
+                    Expanded(child: copy),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    iconBox,
+                    const SizedBox(height: RevericSpacing.x2l),
+                    copy,
+                  ],
                 ),
-                child: Center(
-                  child: RevericIcon(
-                    widget.icon,
-                    size: 20,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: RevericSpacing.x2l),
-              Text(
-                widget.title,
-                style: typo.uiSemibold.copyWith(color: colors.textPrimary),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: RevericSpacing.xxs),
-              Text(
-                widget.hint,
-                style: typo.uiSmall.copyWith(color: colors.textMuted),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
         ),
       ),
     );

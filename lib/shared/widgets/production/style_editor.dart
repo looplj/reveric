@@ -213,7 +213,11 @@ class ProductionStyleEditor extends HookConsumerWidget {
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: colors.borderSubtle)),
             ),
-            child: Row(
+            child: Wrap(
+              alignment: style == null
+                  ? WrapAlignment.end
+                  : WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (style != null)
                   RevericButton.text(
@@ -235,16 +239,20 @@ class ProductionStyleEditor extends HookConsumerWidget {
                             }
                           },
                   ),
-                const Spacer(),
-                RevericButton.text(
-                  label: context.t(LocaleKeys.commonCancel),
-                  onPressed: busy.value ? null : onClose,
-                ),
-                const SizedBox(width: RevericSpacing.sm),
-                RevericButton.primary(
-                  label: context.t(LocaleKeys.commonSave),
-                  loading: busy.value,
-                  onPressed: busy.value ? null : save,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: RevericSpacing.sm,
+                  children: [
+                    RevericButton.text(
+                      label: context.t(LocaleKeys.commonCancel),
+                      onPressed: busy.value ? null : onClose,
+                    ),
+                    RevericButton.primary(
+                      label: context.t(LocaleKeys.commonSave),
+                      loading: busy.value,
+                      onPressed: busy.value ? null : save,
+                    ),
+                  ],
                 ),
               ],
             ),

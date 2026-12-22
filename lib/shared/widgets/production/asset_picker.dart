@@ -308,24 +308,65 @@ class ProductionAssetPicker extends HookConsumerWidget {
           );
 
     final results = showSources
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 156,
-                child: _AssetSourceTree(
-                  currentWorkId: work.workId,
-                  source: source.value,
-                  works: otherWorks,
-                  onChoose: busy ? null : chooseSource,
-                ),
-              ),
-              VerticalDivider(
-                width: RevericSpacing.x2l,
-                color: colors.borderSubtle,
-              ),
-              Expanded(child: grid),
-            ],
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 480) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        spacing: RevericSpacing.xs,
+                        children: [
+                          RevericFilterChip(
+                            label: context.t(
+                              LocaleKeys.productionAssetCurrentWork,
+                            ),
+                            selected: source.value == work.workId,
+                            onTap: busy
+                                ? null
+                                : () => chooseSource(work.workId),
+                          ),
+                          RevericFilterChip(
+                            label: context.t(LocaleKeys.productionAssetShared),
+                            selected: source.value == null,
+                            onTap: busy ? null : () => chooseSource(null),
+                          ),
+                          for (final other in otherWorks)
+                            RevericFilterChip(
+                              label: other.title,
+                              selected: source.value == other.id,
+                              onTap: busy ? null : () => chooseSource(other.id),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: RevericSpacing.sm),
+                    Expanded(child: grid),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: 156,
+                    child: _AssetSourceTree(
+                      currentWorkId: work.workId,
+                      source: source.value,
+                      works: otherWorks,
+                      onChoose: busy ? null : chooseSource,
+                    ),
+                  ),
+                  VerticalDivider(
+                    width: RevericSpacing.x2l,
+                    color: colors.borderSubtle,
+                  ),
+                  Expanded(child: grid),
+                ],
+              );
+            },
           )
         : grid;
     final filters = <Widget>[
@@ -345,57 +386,69 @@ class ProductionAssetPicker extends HookConsumerWidget {
     final dialog = ProductionPanel(
       width: _width,
       title: Text(context.t(LocaleKeys.productionAssets)),
-      content: SizedBox(
-        width: _width,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (types.length > 1)
-                  Expanded(
-                    child: touch
-                        ? SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
+      content: Padding(
+        padding: touch
+            ? const EdgeInsets.fromLTRB(
+                RevericSpacing.md,
+                RevericSpacing.sm,
+                RevericSpacing.md,
+                0,
+              )
+            : EdgeInsets.zero,
+        child: SizedBox(
+          width: touch ? double.infinity : _width,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (types.length > 1) ...[
+                    Expanded(
+                      child: touch
+                          ? SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                spacing: RevericSpacing.xs,
+                                children: filters,
+                              ),
+                            )
+                          : Wrap(
                               spacing: RevericSpacing.xs,
+                              runSpacing: RevericSpacing.xs,
                               children: filters,
                             ),
-                          )
-                        : Wrap(
-                            spacing: RevericSpacing.xs,
-                            runSpacing: RevericSpacing.xs,
-                            children: filters,
-                          ),
-                  )
-                else
-                  const Spacer(),
-                if (extensions.isNotEmpty)
-                  RevericButton.secondary(
-                    label: context.t(LocaleKeys.commonImport),
-                    icon: RevericIcons.upload,
-                    loading: importing.value,
-                    onPressed: busy ? null : import,
-                  ),
-              ],
-            ),
-            const SizedBox(height: RevericSpacing.lg),
-            if (touch)
-              Expanded(child: results)
-            else
-              SizedBox(height: _gridHeight, child: results),
-            if (failure.value case final failureKey? when showSources) ...[
-              const SizedBox(height: RevericSpacing.md),
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  context.t(failureKey),
-                  style: typo.uiSmall.copyWith(color: colors.error),
-                ),
+                    ),
+                    if (extensions.isNotEmpty)
+                      const SizedBox(width: RevericSpacing.sm),
+                  ] else
+                    const Spacer(),
+                  if (extensions.isNotEmpty)
+                    RevericButton.secondary(
+                      label: context.t(LocaleKeys.commonImport),
+                      icon: RevericIcons.upload,
+                      loading: importing.value,
+                      onPressed: busy ? null : import,
+                    ),
+                ],
               ),
+              const SizedBox(height: RevericSpacing.lg),
+              if (touch)
+                Expanded(child: results)
+              else
+                SizedBox(height: _gridHeight, child: results),
+              if (failure.value case final failureKey? when showSources) ...[
+                const SizedBox(height: RevericSpacing.md),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    context.t(failureKey),
+                    style: typo.uiSmall.copyWith(color: colors.error),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [

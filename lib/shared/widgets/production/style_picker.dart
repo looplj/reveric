@@ -17,6 +17,7 @@
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import '../../components/reveric_filter_chip.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_search_field.dart';
 import '../../database/app_database.dart';
@@ -26,6 +27,7 @@ import '../../models/production/style.dart';
 import '../../providers/storyboard.dart';
 import '../../services/production/canvas_service.dart';
 import '../../theme/theme.dart';
+import 'platform_adapter.dart';
 import 'popover.dart';
 import 'style_editor.dart';
 import 'style_thumb.dart';
@@ -231,63 +233,69 @@ class ProductionStylePicker extends HookWidget {
       maxHeight: height,
       radius: RevericRadius.pill,
       padding: EdgeInsets.zero,
-      child: SizedBox(
-        height: height,
-        child: editing.value.open
-            ? ProductionStyleEditor(
-                style: editing.value.style,
-                onClose: () => editing.value = (open: false, style: null),
-                onDismiss: onClose,
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      RevericSpacing.md,
-                      RevericSpacing.md,
-                      RevericSpacing.md,
-                      RevericSpacing.xs,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: RevericSearchField(
-                            controller: search.controller,
-                            hint: context.t(LocaleKeys.productionStyleSearch),
-                            outlined: false,
-                          ),
-                        ),
-                        RevericIconButton(
-                          icon: RevericIcons.close,
-                          tooltip: context.t(LocaleKeys.commonClose),
-                          onPressed: onClose,
-                        ),
-                      ],
-                    ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxHeight = constraints.maxHeight.isFinite
+              ? math.min(height, constraints.maxHeight)
+              : height;
+          final compact = constraints.maxWidth < 460;
+          final body = styles.hasError
+              ? Center(
+                  child: Text(
+                    context.t(LocaleKeys.productionFailed),
+                    style: typo.uiSmall.copyWith(color: colors.textMuted),
                   ),
-                  Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Container(
-                          width: RevericSizes.productionStyleCategoryWidth,
-                          padding: const EdgeInsets.fromLTRB(
-                            RevericSpacing.md,
-                            RevericSpacing.xxs,
-                            RevericSpacing.md,
-                            RevericSpacing.xl,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              right: BorderSide(color: colors.borderSubtle),
+                )
+              : grid();
+          return SizedBox(
+            height: maxHeight,
+            child: editing.value.open
+                ? ProductionStyleEditor(
+                    style: editing.value.style,
+                    onClose: () => editing.value = (open: false, style: null),
+                    onDismiss: onClose,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          RevericSpacing.md,
+                          RevericSpacing.md,
+                          RevericSpacing.md,
+                          RevericSpacing.xs,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: RevericSearchField(
+                                controller: search.controller,
+                                hint: context.t(
+                                  LocaleKeys.productionStyleSearch,
+                                ),
+                                outlined: false,
+                              ),
                             ),
+                            RevericIconButton(
+                              icon: RevericIcons.close,
+                              tooltip: context.t(LocaleKeys.commonClose),
+                              onPressed: onClose,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (compact) ...[
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: RevericSpacing.md,
+                            vertical: RevericSpacing.xxs,
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                          child: Row(
+                            spacing: RevericSpacing.xs,
                             children: [
                               for (final c in _categories)
-                                _CategoryItem(
+                                RevericFilterChip(
                                   label: _categoryLabel(context, c),
                                   selected: category.value == c,
                                   onTap: () => category.value = c,
@@ -295,23 +303,49 @@ class ProductionStylePicker extends HookWidget {
                             ],
                           ),
                         ),
+                        Expanded(child: body),
+                      ] else
                         Expanded(
-                          child: styles.hasError
-                              ? Center(
-                                  child: Text(
-                                    context.t(LocaleKeys.productionFailed),
-                                    style: typo.uiSmall.copyWith(
-                                      color: colors.textMuted,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                width:
+                                    RevericSizes.productionStyleCategoryWidth,
+                                padding: const EdgeInsets.fromLTRB(
+                                  RevericSpacing.md,
+                                  RevericSpacing.xxs,
+                                  RevericSpacing.md,
+                                  RevericSpacing.xl,
+                                ),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    right: BorderSide(
+                                      color: colors.borderSubtle,
                                     ),
                                   ),
-                                )
-                              : grid(),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final c in _categories)
+                                      _CategoryItem(
+                                        label: _categoryLabel(context, c),
+                                        selected: category.value == c,
+                                        onTap: () => category.value = c,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(child: body),
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
+          );
+        },
       ),
     );
   }
@@ -366,7 +400,7 @@ class _CategoryItem extends StatelessWidget {
   }
 }
 
-/// 风格卡片：16:9 预览 + 名称。选中时深色描边 + 对勾；自定义风格悬停时显示编辑按钮。
+/// 风格卡片：16:9 预览 + 名称。选中时深色描边 + 对勾；自定义风格的编辑按钮在触屏上常显，桌面端悬停显示。
 class _StyleCard extends HookWidget {
   const _StyleCard({
     required this.selected,
@@ -440,7 +474,10 @@ class _StyleCard extends HookWidget {
                           ),
                         ),
                       ),
-                    if (onEdit != null && hover.value)
+                    if (onEdit != null &&
+                        (hover.value ||
+                            ProductionPlatformAdapter.maybeOf(context)?.touch ==
+                                true))
                       Positioned(
                         left: RevericSpacing.xxs,
                         bottom: RevericSpacing.xxs,

@@ -1,4 +1,4 @@
-// 职责: 在剧本制作标签展示当前集的片段状态，并提供进入横屏工作台的操作。
+// 职责: 在剧本制作标签展示当前集的片段状态，并提供进入制片工作台的操作。
 // 关联文件:
 //   lib/mobile/features/screenplay/editor_page.dart
 //   lib/mobile/features/production/workspace_page.dart

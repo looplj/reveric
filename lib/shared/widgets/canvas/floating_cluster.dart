@@ -19,27 +19,35 @@ class CanvasFloatingCluster extends StatelessWidget {
     super.key,
     required this.children,
     this.axis = Axis.vertical,
+    this.scrollable = false,
   });
 
   final List<Widget> children;
   final Axis axis;
+  final bool scrollable;
+
+  static const double verticalWidth = 40;
+
+  /// 簇内的分组子组件按此方向排列，与外层簇一致。
+  static Axis axisOf(BuildContext context) => _ClusterAxis.of(context);
 
   @override
   Widget build(BuildContext context) {
     final horizontal = axis == Axis.horizontal;
+    Widget content = Flex(
+      direction: axis,
+      mainAxisSize: MainAxisSize.min,
+      children: children,
+    );
+    if (scrollable) {
+      content = SingleChildScrollView(scrollDirection: axis, child: content);
+    }
     return CanvasGlass(
       radius: horizontal ? RevericRadius.capsule : RevericRadius.pill,
       padding: horizontal
           ? const EdgeInsets.all(RevericSpacing.xs)
           : const EdgeInsets.symmetric(vertical: RevericSpacing.xxs),
-      child: _ClusterAxis(
-        axis: axis,
-        child: Flex(
-          direction: axis,
-          mainAxisSize: MainAxisSize.min,
-          children: children,
-        ),
-      ),
+      child: _ClusterAxis(axis: axis, child: content),
     );
   }
 }
@@ -182,7 +190,7 @@ class _CanvasFloatingButtonState extends State<CanvasFloatingButton> {
     final enabled = widget.onTap != null;
     final line = BorderSide(color: canvasGlassBorder(colors));
     return Container(
-      width: 40,
+      width: CanvasFloatingCluster.verticalWidth,
       height: 38,
       decoration: BoxDecoration(
         border: Border(top: widget.divider ? line : BorderSide.none),
@@ -200,14 +208,15 @@ class _CanvasFloatingButtonState extends State<CanvasFloatingButton> {
           borderRadius: BorderRadius.circular(RevericRadius.x2l),
         ),
         child: Center(
-          child:
-              widget.child ??
-              AnimatedScale(
-                scale: _hovered && enabled ? 1.08 : 1,
-                duration: CanvasMotion.fast,
-                curve: CanvasMotion.curve,
-                child: RevericIcon(widget.icon, size: 17, color: fg),
-              ),
+          child: widget.child != null
+              // 竖排格子空间有限，「100%」这类文字按单行缩小，不折行。
+              ? FittedBox(fit: BoxFit.scaleDown, child: widget.child)
+              : AnimatedScale(
+                  scale: _hovered && enabled ? 1.08 : 1,
+                  duration: CanvasMotion.fast,
+                  curve: CanvasMotion.curve,
+                  child: RevericIcon(widget.icon, size: 17, color: fg),
+                ),
         ),
       ),
     );

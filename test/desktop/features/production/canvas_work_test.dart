@@ -183,12 +183,10 @@ void main() {
       await tester.pump();
       expect(progress, findsOneWidget);
       expect(tester.getTopLeft(import), importPosition);
-      for (
-        var i = 0;
-        i < 100 &&
-            (import.evaluate().isNotEmpty || progress.evaluate().isNotEmpty);
-        i++
-      ) {
+      // 导入经过真实文件 IO，等待进度条消失和节点挂载，避免按固定帧数推断完成。
+      final importing = Stopwatch()..start();
+      while ((import.evaluate().isNotEmpty || progress.evaluate().isNotEmpty) &&
+          importing.elapsed < const Duration(seconds: 5)) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
@@ -1404,6 +1402,34 @@ void main() {
             expect(style.overlaps(captionButtons), isFalse);
             expect(specs.right, lessThanOrEqualTo(captionButtons.left));
           }
+          await tester.tap(find.byType(ProductionSpecChip));
+          await tester.pumpAndSettle();
+          for (final label in ['9:16', '1080P']) {
+            await tester.tap(
+              find.descendant(
+                of: find.byType(ProductionSpecPanel),
+                matching: find.text(label),
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+          final defaults = (await db.screenplayDao.getRoot())!;
+          expect((defaults.ratio, defaults.resolution), ('9:16', '1080p'));
+          await tester.tapAt(specs.center);
+          await tester.pumpAndSettle();
+          expect(find.byType(ProductionSpecPanel), findsNothing);
+          final chip = find.byType(ProductionSpecChip);
+          for (final label in ['9:16', '1080P']) {
+            expect(
+              find.descendant(of: chip, matching: find.textContaining(label)),
+              findsOneWidget,
+            );
+          }
+          expect(tester.getRect(chip).right, lessThanOrEqualTo(specs.right));
+          expect(
+            find.byType(ProductionScreenplayStyle).hitTestable(),
+            findsOneWidget,
+          );
           await app.novelDao.create(
             id: 'taken',
             title: 'Taken',

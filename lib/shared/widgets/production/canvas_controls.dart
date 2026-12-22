@@ -1,4 +1,4 @@
-// 职责: 制作画布的浮动控件：左下工具簇里的资产库 / 导入，与底部居中的「＋」添加节点菜单。
+// 职责: 制作画布的浮动控件：工具簇里的资产库 / 导入，与底部居中的「＋」添加节点菜单。
 // 关联文件:
 //   lib/desktop/features/production/region.dart
 //   lib/shared/widgets/production/board.dart
@@ -45,7 +45,7 @@ enum ProductionAddKind {
   text,
 }
 
-/// 左下角工具簇里跟在缩放后面的一组：从资产库放素材、导入文件。
+/// 画布工具簇里的常用操作：从资产库放素材、导入文件。
 class ProductionCanvasTools extends StatelessWidget {
   const ProductionCanvasTools({
     super.key,
@@ -58,14 +58,17 @@ class ProductionCanvasTools extends StatelessWidget {
   final bool assetsOpen;
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final axis = CanvasFloatingCluster.axisOf(context);
+    return Flex(
+      direction: axis,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (ProductionHistoryScope.maybeOf(context)?.history
             case final history?)
           ListenableBuilder(
             listenable: history,
-            builder: (context, _) => Row(
+            builder: (context, _) => Flex(
+              direction: axis,
               mainAxisSize: MainAxisSize.min,
               children: [
                 CanvasFloatingButton(
@@ -140,6 +143,17 @@ class _ProductionAddDockState extends State<ProductionAddDock> {
     final colors = RevericTheme.colorsOf(context);
     final box = context.findRenderObject()! as RenderBox;
     final anchor = box.localToGlobal(Offset(box.size.width / 2, -12));
+    Widget leading(String icon) => Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(RevericRadius.xl),
+      ),
+      child: Center(
+        child: RevericIcon(icon, size: 18, color: colors.textSecondary),
+      ),
+    );
     final items = [
       (
         ProductionAddKind.video,
@@ -217,22 +231,12 @@ class _ProductionAddDockState extends State<ProductionAddDock> {
             label: context.t(label),
             description: context.t(hint),
             enabled: widget.enabled(kind),
-            leading: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(RevericRadius.xl),
-              ),
-              child: Center(
-                child: RevericIcon(icon, size: 18, color: colors.textSecondary),
-              ),
-            ),
+            leading: leading(icon),
             onTap: () => widget.onAdd(kind),
           ),
         const RevericMenuDivider(),
         RevericMenuItem(
-          icon: RevericIcons.upload,
+          leading: leading(RevericIcons.upload),
           label: context.t(LocaleKeys.commonImport),
           description: context.t(LocaleKeys.productionImportHint),
           onTap: widget.onImport,

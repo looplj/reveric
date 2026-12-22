@@ -60,13 +60,10 @@ class ProductionPopover extends HookWidget {
         await adapter!.showPanel<void>(
           context,
           wide: wide,
-          builder: (sheet) => Align(
-            alignment: Alignment.topLeft,
-            child: ValueListenableBuilder(
-              valueListenable: sheetPanel,
-              builder: (context, buildPanel, _) =>
-                  buildPanel(context, () => Navigator.of(context).pop()),
-            ),
+          builder: (sheet) => ValueListenableBuilder(
+            valueListenable: sheetPanel,
+            builder: (context, buildPanel, _) =>
+                buildPanel(context, () => Navigator.of(context).pop()),
           ),
         );
       } finally {
@@ -119,6 +116,13 @@ class ProductionPopoverPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
+    final touch = ProductionPlatformAdapter.maybeOf(context)?.touch == true;
+    if (touch) {
+      return Material(
+        type: MaterialType.transparency,
+        child: Padding(padding: padding, child: child),
+      );
+    }
     return Material(
       type: MaterialType.transparency,
       child: Container(
@@ -262,6 +266,7 @@ class ProductionPill extends StatelessWidget {
     this.filled = false,
     this.tooltip,
     this.padding = const EdgeInsets.symmetric(horizontal: RevericSpacing.sm),
+    this.radius = RevericRadius.large,
   });
   final Widget child;
   final VoidCallback? onTap;
@@ -269,10 +274,13 @@ class ProductionPill extends StatelessWidget {
   final bool filled;
   final String? tooltip;
   final EdgeInsets padding;
+
+  /// 放进画布胶囊顶栏时传 [RevericRadius.capsule]，展开态底色才和外圈同形。
+  final double radius;
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
-    final radius = BorderRadius.circular(RevericRadius.large);
+    final radius = BorderRadius.circular(this.radius);
     final pill = Material(
       type: MaterialType.transparency,
       child: Ink(

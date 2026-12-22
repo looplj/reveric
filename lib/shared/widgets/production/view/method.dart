@@ -21,6 +21,7 @@ import '../../../localization/locale_keys.dart';
 import '../../../models/production/view_presets.dart';
 import '../../../theme/theme.dart';
 import '../../screenplay/storyboard_edit_form.dart';
+import '../platform_adapter.dart';
 import '../popover.dart';
 
 String imagePresetLabel(BuildContext context, ImageGenerationMethod method) =>
@@ -103,36 +104,54 @@ class _MethodPicker extends StatelessWidget {
   Widget build(BuildContext context) => ProductionPopover(
     up: true,
     trigger: trigger,
-    panel: (context, close) => ProductionPopoverPanel(
-      width: 480,
-      padding: const EdgeInsets.all(RevericSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final column in _columns)
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (group, methods) in column) ...[
-                    _GroupTitle(group),
-                    for (final method in methods)
-                      _PresetTile(
-                        method: method,
-                        selected: _preset(form).method == method,
-                        onTap: () {
-                          close();
-                          _select(form, method);
-                        },
-                      ),
+    panel: (context, close) {
+      final touch = ProductionPlatformAdapter.maybeOf(context)?.touch == true;
+      Widget columnWidget(List<(String, List<ImageGenerationMethod>)> column) =>
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (group, methods) in column) ...[
+                _GroupTitle(group),
+                for (final method in methods)
+                  _PresetTile(
+                    method: method,
+                    selected: _preset(form).method == method,
+                    onTap: () {
+                      close();
+                      _select(form, method);
+                    },
+                  ),
+              ],
+            ],
+          );
+      final body = LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked = constraints.maxWidth < 360;
+          final grid = stacked
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final column in _columns) columnWidget(column),
                   ],
-                ],
-              ),
-            ),
-        ],
-      ),
-    ),
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final column in _columns)
+                      Expanded(child: columnWidget(column)),
+                  ],
+                );
+          return touch ? SingleChildScrollView(child: grid) : grid;
+        },
+      );
+      return ProductionPopoverPanel(
+        width: 480,
+        padding: const EdgeInsets.all(RevericSpacing.md),
+        child: body,
+      );
+    },
   );
 }
 

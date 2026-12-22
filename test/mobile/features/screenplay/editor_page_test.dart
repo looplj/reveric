@@ -179,7 +179,6 @@ void main() {
 
       Future<String> openCanvas(String episodeId) async {
         await tester.tap(enter);
-        tester.view.physicalSize = const Size(800, 380);
         await tester.pumpAndSettle();
         final workspace = tester.widget<MobileProductionWorkspacePage>(
           find.byType(MobileProductionWorkspacePage),
@@ -203,11 +202,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
       expect(enter, findsOneWidget);
       expect(canvas, findsNothing);
-      expect(statusBarRequests, [true, false]);
+      expect(statusBarRequests, isEmpty);
 
       final episodeLabel = find.descendant(
         of: find.byType(MobileWorkspaceHeader),
@@ -218,7 +215,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, 'Episode 2'));
       await tester.pumpAndSettle();
       expect(find.text('0/1 adopted'), findsOneWidget);
-      expect(statusBarRequests, [true, false]);
+      expect(statusBarRequests, isEmpty);
       final secondCanvas = await openCanvas(secondEpisodeId);
       expect(secondCanvas, isNot(firstCanvas));
 
@@ -256,8 +253,6 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
       expect(canvas, findsNothing);
       expect(find.byType(MobileScreenplayEditorPage), findsOneWidget);
       expect(find.byType(MobileScreenplayScriptPage), findsOneWidget);
@@ -269,7 +264,7 @@ void main() {
       );
       expect(state.episodeId, secondEpisodeId);
       expect(state.sceneId, sourceId);
-      expect(statusBarRequests, [true, false, true, false]);
+      expect(statusBarRequests, isEmpty);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox.shrink());

@@ -569,7 +569,14 @@ class _NodeHeader extends StatelessWidget {
             const SizedBox.shrink()
           else ...[
             if (segmentLabel != null) ...[
-              Text(segmentLabel!, maxLines: 1, style: muted),
+              Flexible(
+                child: Text(
+                  segmentLabel!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
               if (name.isNotEmpty) const SizedBox(width: RevericSpacing.xs),
             ],
             if (name.isNotEmpty)
@@ -584,7 +591,14 @@ class _NodeHeader extends StatelessWidget {
                 ),
               )
             else if (segmentLabel == null)
-              Text(context.t(type), maxLines: 1, style: muted),
+              Flexible(
+                child: Text(
+                  context.t(type),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
             ?certification,
           ],
         ],

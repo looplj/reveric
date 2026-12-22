@@ -30,8 +30,7 @@ import '../../../shared/services/novel_write.dart';
 import '../../../shared/theme/theme.dart';
 import '../../widgets/desktop_window_frame.dart';
 import '../../../shared/widgets/production/history_region.dart';
-import '../../../shared/widgets/production/spec_panel.dart';
-import '../../../shared/widgets/production/style_button.dart';
+import '../../../shared/widgets/production/work_settings.dart';
 import '../../../shared/widgets/production/support.dart';
 
 class CanvasWorkHeader extends HookConsumerWidget {
@@ -265,23 +264,7 @@ class CanvasWorkHeader extends HookConsumerWidget {
                   ),
                   child: SizedBox(
                     height: DesktopWindowFrame.titleBarHeight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: ProductionScreenplayStyle(service: service),
-                        ),
-                        Container(
-                          width: 1,
-                          height: RevericSpacing.x2l,
-                          margin: const EdgeInsets.symmetric(
-                            horizontal: RevericSpacing.sm,
-                          ),
-                          color: colors.borderSubtle,
-                        ),
-                        ProductionSpecChip(work: localWorkRef(novel.id)),
-                      ],
-                    ),
+                    child: ProductionWorkSettings(service: service),
                   ),
                 ),
               ),

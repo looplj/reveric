@@ -13,6 +13,7 @@ import '../../../components/reveric_button.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../theme/theme.dart';
+import '../platform_adapter.dart';
 import '../popover.dart';
 import 'session.dart';
 
@@ -56,86 +57,88 @@ class _Specs extends HookWidget {
     final hovered = useState<GridSpec>((rows: 2, cols: 2));
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    return ProductionPopoverPanel(
-      width: 220,
-      maxHeight: 360,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!custom.value)
-            for (final side in [2, 3, 4, 5])
-              Tooltip(
-                message: side * side < minimum
-                    ? context.t(LocaleKeys.productionGridCapacity)
-                    : '',
-                child: RevericButton.text(
-                  label: '${side * side} ($side×$side)',
-                  onPressed: side * side < minimum
-                      ? null
-                      : () => onSelected((rows: side, cols: side)),
-                ),
+    final touch = ProductionPlatformAdapter.maybeOf(context)?.touch == true;
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!custom.value)
+          for (final side in [2, 3, 4, 5])
+            Tooltip(
+              message: side * side < minimum
+                  ? context.t(LocaleKeys.productionGridCapacity)
+                  : '',
+              child: RevericButton.text(
+                label: '${side * side} ($side×$side)',
+                onPressed: side * side < minimum
+                    ? null
+                    : () => onSelected((rows: side, cols: side)),
               ),
-          RevericButton.text(
-            label: context.t(LocaleKeys.productionGridCustom),
-            onPressed: () => custom.value = !custom.value,
-          ),
-          if (custom.value) ...[
-            Text(
-              '${hovered.value.rows}×${hovered.value.cols}',
-              textAlign: TextAlign.center,
-              style: typo.ui,
             ),
-            Padding(
-              padding: const EdgeInsets.all(RevericSpacing.sm),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (var row = 1; row <= 5; row++)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var col = 1; col <= 5; col++)
-                          MouseRegion(
-                            onEnter: (_) =>
-                                hovered.value = (rows: row, cols: col),
-                            child: Tooltip(
-                              message: row * col < minimum
-                                  ? context.t(LocaleKeys.productionGridCapacity)
-                                  : '$row×$col',
-                              child: InkWell(
-                                key: ValueKey('grid-spec/$row/$col'),
-                                onTap: row * col < minimum
-                                    ? null
-                                    : () => onSelected((rows: row, cols: col)),
-                                child: Container(
-                                  width: RevericSpacing.x3l,
-                                  height: RevericSpacing.x3l,
-                                  margin: const EdgeInsets.all(
-                                    RevericSpacing.xxs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        row <= hovered.value.rows &&
-                                            col <= hovered.value.cols
-                                        ? colors.accent
-                                        : colors.surfaceDim,
-                                    border: Border.all(
-                                      color: colors.borderSubtle,
-                                    ),
+        RevericButton.text(
+          label: context.t(LocaleKeys.productionGridCustom),
+          onPressed: () => custom.value = !custom.value,
+        ),
+        if (custom.value) ...[
+          Text(
+            '${hovered.value.rows}×${hovered.value.cols}',
+            textAlign: TextAlign.center,
+            style: typo.ui,
+          ),
+          Padding(
+            padding: const EdgeInsets.all(RevericSpacing.sm),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var row = 1; row <= 5; row++)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var col = 1; col <= 5; col++)
+                        MouseRegion(
+                          onEnter: (_) =>
+                              hovered.value = (rows: row, cols: col),
+                          child: Tooltip(
+                            message: row * col < minimum
+                                ? context.t(LocaleKeys.productionGridCapacity)
+                                : '$row×$col',
+                            child: InkWell(
+                              key: ValueKey('grid-spec/$row/$col'),
+                              onTap: row * col < minimum
+                                  ? null
+                                  : () => onSelected((rows: row, cols: col)),
+                              child: Container(
+                                width: RevericSpacing.x3l,
+                                height: RevericSpacing.x3l,
+                                margin: const EdgeInsets.all(
+                                  RevericSpacing.xxs,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      row <= hovered.value.rows &&
+                                          col <= hovered.value.cols
+                                      ? colors.accent
+                                      : colors.surfaceDim,
+                                  border: Border.all(
+                                    color: colors.borderSubtle,
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                ],
-              ),
+                        ),
+                    ],
+                  ),
+              ],
             ),
-          ],
+          ),
         ],
-      ),
+      ],
+    );
+    return ProductionPopoverPanel(
+      width: 220,
+      maxHeight: 360,
+      child: touch ? SingleChildScrollView(child: body) : body,
     );
   }
 }
