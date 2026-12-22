@@ -33,6 +33,9 @@ import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/canvas_history.dart';
+import 'package:reveric/shared/services/production/grid_orchestrator.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/image_generate_orchestrator.dart';
 import 'package:reveric/shared/services/production/image_service.dart';
@@ -700,6 +703,113 @@ void main() {
       expect(done['error'], contains('invalid_reference'));
       expect(requests, isEmpty);
       expect(await db.select(db.canvasNodes).get(), hasLength(1));
+    },
+  );
+
+  test(
+    'grid rejects other works, canvases and undo sessions before importing crops',
+    () async {
+      final source = await canvas.gridQueries.source(node.id);
+      final selection = GridSelection(source, rows: 1, cols: 2);
+      for (final work in [
+        localWorkRef('other'),
+        (source: (sourceId: 'remote'), workId: 'work'),
+      ]) {
+        final target = (work: work, canvasId: node.canvasId);
+        await expectLater(
+          canvas.gridQueries.source(node.id, target: target),
+          throwsStateError,
+        );
+        final other = ProductionCanvasService(
+          canvas.shots,
+          canvas.library,
+          work.workId,
+        );
+        if (work.source == localSource) {
+          await expectLater(
+            other.gridCommands().split(selection),
+            throwsStateError,
+          );
+        }
+      }
+      final wrong = (work: source.canvas.work, canvasId: 'other');
+      await expectLater(
+        canvas.gridQueries.source(node.id, target: wrong),
+        throwsA(isA<StoryboardException>()),
+      );
+      final history = CanvasHistory(canvas.shots, wrong);
+      addTearDown(history.dispose);
+      await expectLater(
+        canvas.gridCommands(history: history).split(selection),
+        throwsStateError,
+      );
+      expect(history.undoCount, 0);
+      expect(await appDb.select(appDb.assets).get(), hasLength(1));
+      expect(await db.select(db.canvasNodes).get(), hasLength(1));
+    },
+  );
+
+  test('a stale grid selection cannot crop the replacement image', () async {
+    final selection = GridSelection(
+      await canvas.gridQueries.source(node.id),
+      rows: 1,
+      cols: 2,
+    );
+    await (appDb.update(appDb.assets)
+          ..where((row) => row.id.equals(sourceAsset)))
+        .write(const app.AssetsCompanion(sha256: Value('replacement-version')));
+    await expectLater(
+      canvas.gridCommands().split(selection),
+      throwsA(
+        isA<StoryboardException>().having(
+          (e) => e.code,
+          'code',
+          'request_conflict',
+        ),
+      ),
+    );
+    expect(await appDb.select(appDb.assets).get(), hasLength(1));
+    expect(await db.select(db.canvasNodes).get(), hasLength(1));
+  });
+
+  test(
+    'stitch rejects a member linked to an image clip in another episode',
+    () async {
+      final second = await ScreenplayService(db).createEpisode(
+        seasonId: (await db.screenplayDao.getEpisode(episode))!.seasonId,
+      );
+      final other = await canvas.addImage(
+        (await canvas.ensureCanvas(second)).id,
+      );
+      await canvas.adopt(other.id, sourceAsset);
+      final group = await canvas.createStoryboardGroup(
+        node.canvasId,
+        layout: const StoryboardGroupLayout(rows: 1, cols: 2),
+        origin: Offset.zero,
+        memberIds: [node.id],
+      );
+      await db.canvasDao.updateActiveNodeFields(
+        node.id,
+        CanvasNodesCompanion(refId: Value(other.clipId)),
+      );
+      final target = (work: localWorkRef('work'), canvasId: node.canvasId);
+      await expectLater(
+        canvas.gridQueries.source(node.id, target: target),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        canvas.gridCommands().stitch(
+          target,
+          groupId: group.id,
+          title: 'Unexpected',
+          background: 0xff000000,
+          foreground: 0xffffffff,
+          place: (_) => throw StateError('unexpected placement'),
+        ),
+        throwsA(isA<StoryboardException>()),
+      );
+      expect(await appDb.select(appDb.assets).get(), hasLength(1));
+      expect(await db.select(db.canvasEdges).get(), isEmpty);
     },
   );
 

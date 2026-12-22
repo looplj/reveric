@@ -26,6 +26,8 @@ import '../../../providers/settings_providers.dart';
 import '../../../providers/production_images.dart';
 import '../../../services/production/canvas_service.dart';
 import '../../../services/production/grid_orchestrator.dart';
+import '../../../providers/production_canvas.dart';
+import '../../../services/production/inputs.dart';
 import '../../../theme/theme.dart';
 import '../../canvas/glass.dart';
 import '../support.dart';
@@ -57,10 +59,20 @@ class ProductionSplitBar extends HookConsumerWidget {
     final model = ref.watch(
       resolvedAiModelOptionForKindProvider(kind: AiModelKind.image),
     );
-    final provider = ref
-        .watch(aiSettingsProvider)
-        .providers
-        .where((p) => p.id == model?.providerId)
+    final providers = useStream(
+      useMemoized(
+        () => model == null ? null : service.inputQueries.watchProviders(),
+        [service, model?.providerId],
+      ),
+      preserveState: false,
+    ).data;
+    final provider = providers
+        ?.where(
+          (p) =>
+              p.id == model?.providerId &&
+              p.enabled &&
+              p.imageModels.contains(model?.model),
+        )
         .firstOrNull;
     final supported = model == null || provider == null
         ? <int>{}
@@ -80,18 +92,27 @@ class ProductionSplitBar extends HookConsumerWidget {
       }
       running.value = upscale ? 'upscale' : 'split';
       try {
-        final operation = GridOrchestrator();
+        final upscaleCommands = upscale
+            ? service.gridUpscaleCommands(ref.read(imageTaskServiceProvider))
+            : null;
+        final factor = multiplier.value;
+        final selected = {...session.selected};
+        final source = await service.gridQueries.source(
+          node.id,
+          target: service.canvasRef(node.canvasId),
+        );
+        final selection = GridSelection(
+          source,
+          rows: spec.rows,
+          cols: spec.cols,
+          selected: selected,
+        );
         final CanvasNode group;
-        if (upscale) {
-          final result = await operation.upscale(
-            canvas: service,
-            jobs: ref.read(imageTaskServiceProvider),
-            sourceNodeId: node.id,
-            rows: spec.rows,
-            cols: spec.cols,
-            selected: {...session.selected},
+        if (upscaleCommands != null) {
+          final result = await upscaleCommands.upscale(
+            selection,
             model: model!,
-            multiplier: multiplier.value,
+            multiplier: factor,
             place: place,
           );
           group = result.group;
@@ -112,15 +133,9 @@ class ProductionSplitBar extends HookConsumerWidget {
             );
           }
         } else {
-          group = await operation.split(
-            canvas: service,
-            history: history,
-            sourceNodeId: node.id,
-            rows: spec.rows,
-            cols: spec.cols,
-            selected: {...session.selected},
-            place: place,
-          );
+          group = await service
+              .gridCommands(history: history)
+              .split(selection, place: place);
         }
         if (context.mounted) {
           session.close();

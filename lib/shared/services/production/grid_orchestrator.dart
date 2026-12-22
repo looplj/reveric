@@ -27,7 +27,11 @@ import 'canvas_history.dart';
 import 'ffmpeg_runner.dart';
 import 'grid_split.dart';
 import 'grid_stitch.dart';
-import 'node_source.dart';
+import '../../models/work_ref.dart';
+import 'asset_queries.dart';
+import 'asset_resources.dart';
+import 'inputs.dart';
+import 'image_generation.dart';
 import 'derived_placement.dart';
 import '../../models/production/media.dart';
 import '../../database/app_database.dart' show AssetRow;
@@ -80,58 +84,335 @@ class GridUpscaleResult {
 
 typedef _GridSeed = ({ProductionImagePreview preview, String title});
 
-class GridOrchestrator {
-  Future<CanvasNode> split({
-    required ProductionCanvasService canvas,
-    required String sourceNodeId,
-    required int rows,
-    required int cols,
+/// 不把本机路径带出查询，画布和素材版本随选格一起固定。
+typedef GridSource = ({
+  CanvasRef canvas,
+  String nodeId,
+  String? clipId,
+  String title,
+  String episodeId,
+  AssetResourceRef resource,
+});
+
+final class GridSelection {
+  GridSelection(
+    this.source, {
+    required this.rows,
+    required this.cols,
     Set<int> selected = const {},
+  }) : selected = Set.unmodifiable(selected);
+  final GridSource source;
+  final int rows, cols;
+  final Set<int> selected;
+}
+
+abstract interface class GridQueries {
+  Future<GridSource> source(String nodeId, {CanvasRef? target});
+  Future<Map<String, Rect>> memberRects(String groupId, {CanvasRef? target});
+  Future<bool> imageMembers(CanvasRef target, List<CanvasNode> members);
+}
+
+abstract interface class GridCommands {
+  Future<CanvasNode> split(
+    GridSelection selection, {
     ProductionNodePlacement Function(Size size)? place,
-    ProductionNodeSource? inputSource,
     MediaCancellation? cancellation,
     void Function(int cell, AssetRow asset)? onImported,
     void Function(CanvasNode group, Map<int, String> members)? onCreated,
-    CanvasHistory? history,
-  }) => _create(
-    canvas: canvas,
-    sourceNodeId: sourceNodeId,
-    rows: rows,
-    cols: cols,
-    selected: selected,
+  });
+  Future<CanvasNode> stitch(
+    CanvasRef target, {
+    required String groupId,
+    required String title,
+    required int background,
+    required int foreground,
+    required ProductionNodePlacement Function(Size) place,
+  });
+}
+
+abstract interface class GridUpscaleCommands {
+  Future<GridUpscaleResult> upscale(
+    GridSelection selection, {
+    required AiModelOption model,
+    required int multiplier,
+    ProductionNodePlacement Function(Size size)? place,
+    MediaCancellation? cancellation,
+    void Function(int cell, AssetRow asset)? onImported,
+    void Function(CanvasNode group, Map<int, String> members)? onCreated,
+  });
+}
+
+extension ProductionGridAccess on ProductionCanvasService {
+  GridQueries get gridQueries => LocalGridQueries(this, localWorkRef(novelId));
+  GridCommands gridCommands({CanvasHistory? history}) =>
+      LocalGridCommands(this, history: history);
+  GridUpscaleCommands gridUpscaleCommands(ImageTaskService jobs) =>
+      LocalGridUpscaleCommands(this, jobs);
+}
+
+void _checkCanvas(ProductionCanvasService canvas, CanvasRef target) {
+  if (target.work != localWorkRef(canvas.novelId)) {
+    throw StateError('production_canvas.work_mismatch');
+  }
+}
+
+/// 在内容库的同一次读取中固定节点与采用结果，再到素材库读取文件。
+Future<String> _gridAssetId(
+  ProductionCanvasService canvas,
+  CanvasNode node,
+  String episodeId,
+) async {
+  if (!isProductionGroupMemberType(node)) {
+    throw const StoryboardException('invalid_reference');
+  }
+  if (node.mediaAssetId case final id?) {
+    return id;
+  }
+  if (node.clipId case final id?) {
+    final clip = await canvas.shots.getShot(id);
+    if (clip != null &&
+        clip.episodeId == episodeId &&
+        clip.kind == canvasNodeTypeImage &&
+        clip.adoptedAssetId != null) {
+      return clip.adoptedAssetId!;
+    }
+  }
+  throw const StoryboardException('invalid_reference');
+}
+
+final class LocalGridQueries implements GridQueries {
+  LocalGridQueries(this._canvas, this._work) {
+    if (_work != localWorkRef(_canvas.novelId)) {
+      throw StateError('production_canvas.work_mismatch');
+    }
+  }
+  final ProductionCanvasService _canvas;
+  final WorkRef _work;
+
+  @override
+  Future<GridSource> source(String nodeId, {CanvasRef? target}) async {
+    if (target != null) {
+      _checkCanvas(_canvas, target);
+    }
+    final (:node, :episodeId, :assetId) = await _canvas.db.transaction(
+      () async {
+        final node = await _canvas.requireNode(nodeId);
+        if (target != null && node.canvasId != target.canvasId) {
+          throw const StoryboardException('source_missing');
+        }
+        final episodeId = await _canvas.episodeForCanvas(node.canvasId);
+        return (
+          node: node,
+          episodeId: episodeId,
+          assetId: await _gridAssetId(_canvas, node, episodeId),
+        );
+      },
+    );
+    final asset = await _canvas.requireAsset(assetId, type: 'image');
+    return (
+      canvas: (work: _work, canvasId: node.canvasId),
+      nodeId: node.id,
+      clipId: node.clipId,
+      title: node.title,
+      episodeId: episodeId,
+      resource: libraryAssetFromRow(asset, _work.source).resource,
+    );
+  }
+
+  @override
+  Future<bool> imageMembers(CanvasRef target, List<CanvasNode> members) async {
+    _checkCanvas(_canvas, target);
+    final assets = LocalWorkAssets(_canvas.library.database, _work);
+    for (final member in members) {
+      if (member.canvasId != target.canvasId ||
+          !isProductionGroupMemberType(member)) {
+        return false;
+      }
+      if (member.mediaAssetId case final id?) {
+        if ((await assets.get(id))?.type != 'image') {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  @override
+  Future<Map<String, Rect>> memberRects(
+    String groupId, {
+    CanvasRef? target,
+  }) async {
+    if (target != null) {
+      _checkCanvas(_canvas, target);
+    }
+    final group = await _canvas.requireNode(groupId);
+    if (group.type != canvasNodeTypeGroup ||
+        (target != null && group.canvasId != target.canvasId)) {
+      throw const StoryboardException('source_missing');
+    }
+    final rects = <String, Rect>{};
+    for (final member in await _canvas.groups.members(groupId)) {
+      if (member.canvasId != group.canvasId) {
+        throw const StoryboardException('invalid_reference');
+      }
+      double? aspect;
+      if (member.clipId case final id?) {
+        aspect = productionAspect((await _canvas.shots.getShot(id))?.ratio);
+      } else if (member.mediaAssetId case final id?) {
+        final asset = await _canvas.requireAsset(id, type: 'image');
+        aspect = productionMediaAspect(asset.content);
+      }
+      rects[member.id] =
+          Offset(member.x, member.y) &
+          productionNodeSize(member, aspect: aspect, mediaType: 'image');
+    }
+    return rects;
+  }
+}
+
+final class LocalGridCommands implements GridCommands {
+  LocalGridCommands(this._canvas, {this._history});
+  final ProductionCanvasService _canvas;
+  final CanvasHistory? _history;
+
+  @override
+  Future<CanvasNode> split(
+    GridSelection selection, {
+    ProductionNodePlacement Function(Size size)? place,
+    MediaCancellation? cancellation,
+    void Function(int cell, AssetRow asset)? onImported,
+    void Function(CanvasNode group, Map<int, String> members)? onCreated,
+  }) => GridOrchestrator()._create(
+    canvas: _canvas,
+    selection: selection,
     place: place,
-    inputSource: inputSource,
     cancellation: cancellation,
     onImported: onImported,
     onCreated: onCreated,
-    history: history,
+    history: _history,
   );
 
-  Future<GridUpscaleResult> upscale({
-    required ProductionCanvasService canvas,
-    required ImageTaskService jobs,
-    required String sourceNodeId,
-    required int rows,
-    required int cols,
-    required Set<int> selected,
+  @override
+  Future<CanvasNode> stitch(
+    CanvasRef target, {
+    required String groupId,
+    required String title,
+    required int background,
+    required int foreground,
+    required ProductionNodePlacement Function(Size) place,
+  }) async {
+    _checkCanvas(_canvas, target);
+    final (:layout, :ids) = await _canvas.db.transaction(() async {
+      final group = await _canvas.requireNode(groupId);
+      if (group.canvasId != target.canvasId ||
+          group.type != canvasNodeTypeGroup) {
+        throw const StoryboardException('source_missing');
+      }
+      final layout = ProductionGroupLayout.fromStyle(group.style);
+      if (layout is! StoryboardGroupLayout) {
+        throw const StoryboardException('invalid_config');
+      }
+      final episodeId = await _canvas.episodeForCanvas(target.canvasId);
+      final ids = <int, String>{};
+      for (final member in await _canvas.groups.members(groupId)) {
+        if (member.canvasId != target.canvasId ||
+            ids.containsKey(member.sortOrder)) {
+          throw const StoryboardException('invalid_reference');
+        }
+        ids[member.sortOrder] = await _gridAssetId(_canvas, member, episodeId);
+      }
+      return (layout: layout, ids: ids);
+    });
+    final inputs = <int, AssetResourceRef>{};
+    for (final entry in ids.entries) {
+      final asset = await _canvas.requireAsset(entry.value, type: 'image');
+      inputs[entry.key] = libraryAssetFromRow(
+        asset,
+        target.work.source,
+      ).resource;
+    }
+    final temporary = await Directory.systemTemp.createTemp(
+      'reveric_grid_stitch_',
+    );
+    final handles = <AssetReadHandle>[];
+    try {
+      final files = <int, String>{};
+      final resources = LocalAssetResources(_canvas.library);
+      for (final entry in inputs.entries) {
+        final handle = resources.open(entry.value, work: target.work);
+        handles.add(handle);
+        files[entry.key] = (await handle.file).path;
+      }
+      final file = File('${temporary.path}/stitch.png');
+      await stitchProductionGrid(
+        layout: layout,
+        files: files,
+        outputPath: file.path,
+        background: background,
+        foreground: foreground,
+      );
+      for (final input in inputs.values) {
+        await _requireResource(_canvas, input);
+      }
+      final asset = await _canvas.library.importFile(
+        file,
+        name: '$title.png',
+        novelId: target.work.workId,
+        purpose: AssetPurpose.production_output,
+        cancellation: MediaCancellation(),
+        source: 'grid_stitch',
+      );
+      final size = storyboardStitchSize(layout);
+      return await _canvas.addDerivedOutput(
+        groupId,
+        asset.id,
+        expectedCanvasId: target.canvasId,
+        title: title,
+        placement: place(productionCardSize(size.width / size.height)),
+      );
+    } finally {
+      try {
+        await Future.wait(handles.map((handle) => handle.release()));
+      } finally {
+        await temporary.delete(recursive: true);
+      }
+    }
+  }
+}
+
+Future<void> _requireResource(
+  ProductionCanvasService canvas,
+  AssetResourceRef resource,
+) async {
+  final row = await canvas.requireAsset(resource.asset.assetId, type: 'image');
+  if (libraryAssetFromRow(row, localSource).resource != resource) {
+    throw const StoryboardException('request_conflict');
+  }
+}
+
+final class LocalGridUpscaleCommands implements GridUpscaleCommands {
+  LocalGridUpscaleCommands(this.canvas, this.jobs);
+  final ProductionCanvasService canvas;
+  final ImageTaskService jobs;
+
+  @override
+  Future<GridUpscaleResult> upscale(
+    GridSelection selection, {
     required AiModelOption model,
     required int multiplier,
-    Future<Map<String, dynamic>> Function(
-      ProductionImagePreview preview,
-      String nodeId,
-    )?
-    generate,
     ProductionNodePlacement Function(Size size)? place,
-    ProductionNodeSource? inputSource,
     MediaCancellation? cancellation,
     void Function(int cell, AssetRow asset)? onImported,
     void Function(CanvasNode group, Map<int, String> members)? onCreated,
   }) async {
-    final provider = await canvas.library.database.aiProviderDao.getById(
-      model.providerId,
-    );
+    _checkCanvas(canvas, selection.source.canvas);
+    final commands = canvas.imageGenerationCommands(jobs);
+    final selected = selection.selected;
+    final provider = await canvas.inputQueries.provider(model.providerId);
     if (selected.isEmpty ||
         provider == null ||
+        !provider.enabled ||
+        !provider.imageModels.contains(model.model) ||
         model.kind != AiModelKind.image) {
       throw const StoryboardException('invalid_config');
     }
@@ -140,16 +421,12 @@ class GridOrchestrator {
       throw const StoryboardException('invalid_config');
     }
     final seeds = <String, _GridSeed>{};
-    final group = await _create(
+    final group = await GridOrchestrator()._create(
       canvas: canvas,
-      sourceNodeId: sourceNodeId,
-      rows: rows,
-      cols: cols,
-      selected: selected,
+      selection: selection,
       place: place,
       upscale: (capabilities: capabilities, multiplier: multiplier),
       seeds: seeds,
-      inputSource: inputSource,
       cancellation: cancellation,
       onImported: onImported,
       onCreated: onCreated,
@@ -157,7 +434,7 @@ class GridOrchestrator {
     final results = <String, Map<String, dynamic>>{};
     final failures = <String, GridUpscaleFailure>{};
     for (final entry in seeds.entries) {
-      final taskId = buildShortEntityId(ShortEntityIdType.generationTask);
+      String? failureId;
       final preview = entry.value.preview;
       var stage = GridUpscaleStage.preparation;
       String? preparedTaskId;
@@ -166,36 +443,20 @@ class GridOrchestrator {
           throw const MediaException(MediaFailure.cancelled);
         }
         stage = GridUpscaleStage.submission;
-        if (generate != null) {
-          results[entry.key] = await generate(preview, entry.key);
-          continue;
-        }
-        final prepared = Completer<void>();
-        final job = jobs.submit(
-          novelId: preview.novelId,
-          sourceType: preview.sourceType,
-          sourceId: preview.sourceId,
-          request: preview.request,
-          taskId: taskId,
+        final prepared = Completer<String>();
+        final job = commands.submit(
+          preview,
           onPrepared: (id) async {
             preparedTaskId = id;
             if (cancellation?.cancelled == true) {
-              await jobs.cancel(id);
+              await commands.cancel(preview.sourceId, id);
               throw const MediaException(MediaFailure.cancelled);
             }
-            prepared.complete();
+            prepared.complete(id);
           },
         );
         // 后台失败由本次已建行的任务处理；建行前失败交由下面的独立边界处理。
-        final observed = job.then<void>(
-          (_) {},
-          onError: (Object error, StackTrace stack) {
-            if (!prepared.isCompleted) {
-              Error.throwWithStackTrace(error, stack);
-            }
-          },
-        );
-        await Future.any([prepared.future, observed]);
+        final taskId = await Future.any([prepared.future, job]);
         results[entry.key] = {'ok': true, 'submitted': true, 'task_id': taskId};
       } catch (error, stack) {
         _log.error(
@@ -205,13 +466,16 @@ class GridOrchestrator {
         );
         var recorded = false;
         try {
-          if (generate == null && cancellation?.cancelled != true) {
+          if (cancellation?.cancelled != true) {
+            failureId =
+                preparedTaskId ??
+                buildShortEntityId(ShortEntityIdType.generationTask);
             await jobs.recordSubmissionFailure(
               preview,
               provider.type,
               error,
               stack,
-              taskId: taskId,
+              taskId: failureId,
             );
             recorded = true;
           }
@@ -234,7 +498,7 @@ class GridOrchestrator {
           message: error is StoryboardException
               ? 'StoryboardException(${error.code})'
               : error.toString(),
-          taskId: preparedTaskId ?? (recorded ? taskId : null),
+          taskId: preparedTaskId ?? (recorded ? failureId : null),
         );
       }
     }
@@ -244,67 +508,13 @@ class GridOrchestrator {
       Map.unmodifiable(results),
     );
   }
+}
 
-  Future<CanvasNode> stitch({
-    required ProductionCanvasService canvas,
-    required String groupId,
-    required String title,
-    required int background,
-    required int foreground,
-    required ProductionNodePlacement Function(Size) place,
-  }) async {
-    final group = await canvas.groups.requireGroup(groupId);
-    final layout = ProductionGroupLayout.fromStyle(group.style);
-    if (layout is! StoryboardGroupLayout) {
-      throw const StoryboardException('invalid_config');
-    }
-    final files = <int, String>{};
-    for (final member in await canvas.groups.members(groupId)) {
-      final asset = await canvas.inputAsset(
-        ProductionInput.node(member.id, VideoInputRole.reference_image),
-      );
-      files[member.sortOrder] = canvas.library.resolve(asset);
-    }
-    final temporary = await Directory.systemTemp.createTemp(
-      'reveric_grid_stitch_',
-    );
-    try {
-      final file = File('${temporary.path}/stitch.png');
-      await stitchProductionGrid(
-        layout: layout,
-        files: files,
-        outputPath: file.path,
-        background: background,
-        foreground: foreground,
-      );
-      final asset = await canvas.library.importFile(
-        file,
-        name: '$title.png',
-        novelId: canvas.novelId,
-        purpose: AssetPurpose.production_output,
-        cancellation: MediaCancellation(),
-        source: 'grid_stitch',
-      );
-      final size = storyboardStitchSize(layout);
-      return await canvas.addDerivedOutput(
-        groupId,
-        asset.id,
-        title: title,
-        placement: place(productionCardSize(size.width / size.height)),
-      );
-    } finally {
-      await temporary.delete(recursive: true);
-    }
-  }
-
+class GridOrchestrator {
   Future<CanvasNode> _create({
     required ProductionCanvasService canvas,
-    required String sourceNodeId,
-    required int rows,
-    required int cols,
-    Set<int> selected = const {},
+    required GridSelection selection,
     ProductionNodePlacement Function(Size size)? place,
-    ProductionNodeSource? inputSource,
     MediaCancellation? cancellation,
     void Function(int cell, AssetRow asset)? onImported,
     void Function(CanvasNode group, Map<int, String> members)? onCreated,
@@ -312,28 +522,41 @@ class GridOrchestrator {
     Map<String, _GridSeed>? seeds,
     CanvasHistory? history,
   }) async {
+    final GridSelection(source: input, :rows, :cols, :selected) = selection;
     final token = cancellation ?? MediaCancellation();
     if (token.cancelled) {
       throw const MediaException(MediaFailure.cancelled);
     }
-    final source = inputSource?.node ?? await canvas.requireNode(sourceNodeId);
-    final input =
-        inputSource?.asset ??
-        await canvas.inputAsset(
-          ProductionInput.node(sourceNodeId, VideoInputRole.reference_image),
-        );
+    _checkCanvas(canvas, input.canvas);
+    if (history != null &&
+        (!identical(history.shots, canvas.shots) ||
+            history.target != input.canvas)) {
+      throw StateError('production_canvas.history_mismatch');
+    }
+    final sourceNodeId = input.nodeId;
+    final current = await canvas.gridQueries.source(
+      sourceNodeId,
+      target: input.canvas,
+    );
+    if (current.clipId != input.clipId || current.resource != input.resource) {
+      throw const StoryboardException('request_conflict');
+    }
     final temporary = await Directory.systemTemp.createTemp(
       'reveric_grid_split_',
     );
+    final handle = LocalAssetResources(
+      canvas.library,
+    ).open(input.resource, work: input.canvas.work);
     try {
       final crops = await splitProductionGrid(
-        sourcePath: inputSource?.path ?? canvas.library.resolve(input),
+        sourcePath: (await handle.file).path,
         directory: temporary.path,
         rows: rows,
         cols: cols,
         selected: selected,
         cancellation: token,
       );
+      await _requireResource(canvas, input.resource);
       final assets = <String>[];
       for (final crop in crops) {
         if (token.cancelled) {
@@ -341,7 +564,7 @@ class GridOrchestrator {
         }
         final asset = await canvas.library.importFile(
           File(crop.path),
-          name: '${source.title} ${crop.row + 1}-${crop.col + 1}.png',
+          name: '${current.title} ${crop.row + 1}-${crop.col + 1}.png',
           novelId: canvas.novelId,
           purpose: AssetPurpose.production_output,
           cancellation: token,
@@ -350,6 +573,7 @@ class GridOrchestrator {
         assets.add(asset.id);
         onImported?.call(crop.index, asset);
       }
+      await _requireResource(canvas, input.resource);
       final ratio = productionNearestRatio(
         crops.first.width / crops.first.height,
       );
@@ -370,7 +594,12 @@ class GridOrchestrator {
         'splitGroup',
         placement.moves.keys,
         () => canvas.write(sourceNodeId, () async {
-          await canvas.moveNodes(source.canvasId, placement.moves);
+          final source = await canvas.requireNode(sourceNodeId);
+          if (source.canvasId != input.canvas.canvasId ||
+              source.clipId != input.clipId) {
+            throw const StoryboardException('source_missing');
+          }
+          await canvas.moveNodes(input.canvas.canvasId, placement.moves);
           final members = <String>[];
           for (final (index, asset) in assets.indexed) {
             if (token.cancelled) {
@@ -379,7 +608,7 @@ class GridOrchestrator {
             final crop = crops[index];
             final CanvasNode member;
             if (upscale == null) {
-              member = await canvas.addMedia(source.canvasId, asset);
+              member = await canvas.addMedia(input.canvas.canvasId, asset);
             } else {
               final config = upscale;
               final ratio = nearestImageRatio(
@@ -387,7 +616,7 @@ class GridOrchestrator {
                 crop.height,
                 config.capabilities.ratios,
               );
-              final input = ProductionInput.asset(
+              final reference = ProductionInput.asset(
                 asset,
                 VideoInputRole.reference_image,
               );
@@ -395,23 +624,23 @@ class GridOrchestrator {
                 method: ImageGenerationMethod.upscale,
               );
               config.capabilities.validate(
-                prompt: preset.assemble('', input.id),
+                prompt: preset.assemble('', reference.id),
                 ratio: ratio,
                 resolution: '${config.multiplier}K',
                 references: 1,
               );
-              member = await canvas.addImage(source.canvasId);
+              member = await canvas.addImage(input.canvas.canvasId);
               final clip = (await canvas.shots.getShot(member.clipId!))!;
               await canvas.shots.apply(clip.id, {
                 ...canvas.shots.snapshot(clip),
-                'title': '${source.title} ${crop.row + 1}-${crop.col + 1}',
+                'title': '${current.title} ${crop.row + 1}-${crop.col + 1}',
                 'prompt': '',
                 'provider_id': config.capabilities.provider.id,
                 'model_id': config.capabilities.model,
                 'ratio': ratio,
                 'resolution': '${config.multiplier}K',
               });
-              await canvas.shots.restoreInputs(clip.id, [input.toJson()]);
+              await canvas.shots.restoreInputs(clip.id, [reference.toJson()]);
               await canvas.db.canvasDao.updateActiveNodeFields(
                 member.id,
                 CanvasNodesCompanion(
@@ -425,25 +654,24 @@ class GridOrchestrator {
             await canvas.db.canvasDao.updateActiveNodeFields(
               member.id,
               CanvasNodesCompanion(
-                title: Value('${source.title} ${crop.row + 1}-${crop.col + 1}'),
+                title: Value(
+                  '${current.title} ${crop.row + 1}-${crop.col + 1}',
+                ),
               ),
             );
             if (seeds != null) {
               // 建组时组装本次执行的各格请求；后续编辑不改写请求，也不再逐格比较旧快照。
               // 保留请求内容，供提交失败时记录该格的失败历史。
               seeds[member.id] = (
-                preview: await ProductionImageGenerateOrchestrator().preview(
-                  canvas,
-                  member.id,
-                ),
-                title: '${source.title} ${crop.row + 1}-${crop.col + 1}',
+                preview: await canvas.imageGenerationQueries.preview(member.id),
+                title: '${current.title} ${crop.row + 1}-${crop.col + 1}',
               );
             }
             members.add(member.id);
             memberMap[crop.index] = member.id;
           }
           return canvas.createStoryboardGroup(
-            source.canvasId,
+            input.canvas.canvasId,
             layout: layout,
             origin: Offset(placement.at.x, placement.at.y),
             memberIds: members,
@@ -454,7 +682,11 @@ class GridOrchestrator {
       onCreated?.call(group, Map.unmodifiable(memberMap));
       return group;
     } finally {
-      await temporary.delete(recursive: true);
+      try {
+        await handle.release();
+      } finally {
+        await temporary.delete(recursive: true);
+      }
     }
   }
 }

@@ -14,6 +14,7 @@ import '../../../models/production/media.dart';
 import '../../../models/production/view_presets.dart';
 import '../../production/ffmpeg_runner.dart';
 import '../../production/grid_orchestrator.dart';
+import '../../production/inputs.dart';
 import '../../production/image_generate_orchestrator.dart';
 import '../../production/image_generation.dart';
 import '../../production/node_source.dart';
@@ -163,7 +164,7 @@ class ProductionImageCommands {
           modelId.isEmpty) {
         throw const FormatException('provider_id and model_id are required');
       }
-      final provider = await host.database.aiProviderDao.getById(providerId);
+      final provider = await host.canvas.inputQueries.provider(providerId);
       if (provider == null ||
           !provider.enabled ||
           !provider.imageModels.contains(modelId)) {
@@ -192,18 +193,43 @@ class ProductionImageCommands {
         kind: AiModelKind.image,
       );
     }
-    var source = await ProductionNodeSource.image(host.canvas, nodeId);
+    GridSource? grid;
+    ProductionNodeSource? view;
+    Future<({String episodeId, String title, String assetId})>
+    readSource() async {
+      if (action == 'split-grid') {
+        final image = await host.canvas.gridQueries.source(
+          nodeId,
+          target: grid?.canvas,
+        );
+        grid = image;
+        return (
+          episodeId: image.episodeId,
+          title: image.title,
+          assetId: image.resource.asset.assetId,
+        );
+      }
+      final image = await ProductionNodeSource.image(host.canvas, nodeId);
+      view = image;
+      return (
+        episodeId: image.episodeId,
+        title: image.node.title,
+        assetId: image.asset.id,
+      );
+    }
+
+    var source = await readSource();
     if (method != null) {
       final node = await ViewDeriveOrchestrator().createDraft(
         service: host.canvas,
         sourceNodeId: nodeId,
         method: method,
-        title: title ?? source.node.title,
+        title: title ?? source.title,
       );
       return {
         'ok': true,
         'source_node_id': nodeId,
-        'source_asset_id': source.asset.id,
+        'source_asset_id': source.assetId,
         'outputs': [
           {
             ...await outputSummary(host.canvas, node, source.episodeId),
@@ -217,7 +243,7 @@ class ProductionImageCommands {
     final target = productionNodePath(source.episodeId, nodeId);
     Future<void> resolveSource() async {
       try {
-        source = await ProductionNodeSource.image(host.canvas, nodeId);
+        source = await readSource();
       } on StoryboardException catch (error) {
         throw ToolOperationException(
           'failed_precondition',
@@ -239,7 +265,7 @@ class ProductionImageCommands {
           ? ToolActionRequest(
               action: 'generation.image',
               targetPath: target,
-              targetLabel: source.node.title,
+              targetLabel: source.title,
               context: ToolPermissionContext(
                 workId: host.canvas.novelId,
                 sessionId: context.sourceSessionId ?? context.sessionId,
@@ -277,8 +303,8 @@ class ProductionImageCommands {
               preset: preset,
               args: args!,
               model: model,
-              title: title ?? source.node.title,
-              inputSource: source,
+              title: title ?? source.title,
+              inputSource: view,
               cancellation: token,
               onPreview: (preview) {
                 prepared = preview;
@@ -294,35 +320,32 @@ class ProductionImageCommands {
               created.addAll(members);
             }
 
+            final selection = GridSelection(
+              grid!,
+              rows: rows!,
+              cols: cols!,
+              selected: cells,
+            );
             if (multiplier == null) {
-              await GridOrchestrator().split(
-                canvas: host.canvas,
-                sourceNodeId: nodeId,
-                rows: rows!,
-                cols: cols!,
-                selected: cells,
-                inputSource: source,
+              await host.canvas.gridCommands().split(
+                selection,
                 cancellation: token,
                 onCreated: onCreated,
                 onImported: (cell, asset) =>
                     registered.add({'cell': cell, ...assetSummary(asset)}),
               );
             } else {
-              final result = await GridOrchestrator().upscale(
-                canvas: host.canvas,
-                jobs: host.images,
-                sourceNodeId: nodeId,
-                rows: rows!,
-                cols: cols!,
-                selected: cells,
-                model: model!,
-                multiplier: multiplier,
-                inputSource: source,
-                cancellation: token,
-                onCreated: onCreated,
-                onImported: (cell, asset) =>
-                    registered.add({'cell': cell, ...assetSummary(asset)}),
-              );
+              final result = await host.canvas
+                  .gridUpscaleCommands(host.images)
+                  .upscale(
+                    selection,
+                    model: model!,
+                    multiplier: multiplier,
+                    cancellation: token,
+                    onCreated: onCreated,
+                    onImported: (cell, asset) =>
+                        registered.add({'cell': cell, ...assetSummary(asset)}),
+                  );
               generated.addAll(result.results);
               for (final entry in result.failures.entries) {
                 failures.add({
@@ -361,6 +384,11 @@ class ProductionImageCommands {
           }
           try {
             final node = await host.canvas.requireNode(entry.value);
+            if (grid != null &&
+                (node.canvasId != grid!.canvas.canvasId ||
+                    node.parentId != group?.id)) {
+              throw const StoryboardException('source_missing');
+            }
             final taskResult = result?['submitted'] == true
                 ? await host.summary(
                     await host.canvas.imageGenerationQueries.requireRun(
@@ -399,7 +427,7 @@ class ProductionImageCommands {
         return {
           'ok': failures.isEmpty && !cancelled,
           'source_node_id': nodeId,
-          'source_asset_id': source.asset.id,
+          'source_asset_id': source.assetId,
           'outputs': outputs,
           if (group != null) ...{
             'group_node_id': group!.id,

@@ -11,9 +11,8 @@
 //   .agents/rules/hooks.md
 import '../../../models/optional.dart';
 import '../../../providers/production_canvas.dart';
-import '../../../providers/storyboard.dart';
 import '../platform_adapter.dart';
-import '../../../providers/production_media.dart';
+import '../../../models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import '../history_region.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -30,41 +29,18 @@ import '../../../database/novel_content_database.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../services/production/canvas_service.dart';
-import '../../../services/production/derived_placement.dart'
-    show productionMediaAspect;
 import '../../../services/production/grid_orchestrator.dart';
 import '../../../theme/theme.dart';
 import '../../confirm_dialog.dart';
 import '../../canvas/glass.dart';
-import '../node_card.dart';
 import '../support.dart';
 
 /// 转换时使用资产记录的图片比例，不使用分镜组覆盖后的格子尺寸。
 Future<Map<String, Rect>> productionGroupMemberRects(
   ProductionCanvasService service,
-  String groupId,
-) async {
-  final rects = <String, Rect>{};
-  final group = await service.requireNode(groupId);
-  for (final member in await service.canvasQueries.members(
-    service.canvasRef(group.canvasId),
-    groupId,
-  )) {
-    double? aspect;
-    if (member.clipId case final id?) {
-      aspect = productionAspect(
-        (await service.clipQueries.getClip(service.clipRef(id)))?.ratio,
-      );
-    } else if (member.mediaAssetId case final id?) {
-      final asset = await service.requireAsset(id, type: 'image');
-      aspect = productionMediaAspect(asset.content);
-    }
-    rects[member.id] =
-        Offset(member.x, member.y) &
-        productionNodeSize(member, aspect: aspect, mediaType: 'image');
-  }
-  return rects;
-}
+  String groupId, {
+  CanvasRef? target,
+}) => service.gridQueries.memberRects(groupId, target: target);
 
 class ProductionGroupBar extends HookWidget {
   const ProductionGroupBar({
@@ -107,25 +83,11 @@ class ProductionGroupBar extends HookWidget {
               if (members == null) {
                 return false;
               }
-              for (final member in members) {
-                if (member.type == canvasNodeTypeImage) {
-                  continue;
-                }
-                if (member.type != canvasNodeTypeMedia ||
-                    member.mediaAssetId == null) {
-                  return false;
-                }
-                final asset = await service.workAssets.get(
-                  member.mediaAssetId!,
-                );
-                if (asset?.type != 'image') {
-                  return false;
-                }
-              }
-              return true;
+              return service.gridQueries.imageMembers(target, members);
             },
             [
               service,
+              target,
               members
                   ?.map((n) => '${n.id}:${n.type}:${n.mediaAssetId}')
                   .join('|'),
@@ -148,7 +110,11 @@ class ProductionGroupBar extends HookWidget {
           }
         });
     Future<void> convert() async {
-      final rects = await productionGroupMemberRects(service, node.id);
+      final rects = await productionGroupMemberRects(
+        service,
+        node.id,
+        target: target,
+      );
       if (layout is StoryboardGroupLayout) {
         await commands.toFree(
           node.id,
@@ -278,6 +244,7 @@ class ProductionGroupBar extends HookWidget {
                         final rects = await productionGroupMemberRects(
                           service,
                           node.id,
+                          target: target,
                         );
                         await commands.ungroup(
                           node.id,
@@ -298,8 +265,8 @@ class ProductionGroupBar extends HookWidget {
                           final colors = RevericTheme.colorsOf(context);
                           final title =
                               '${node.title.isEmpty ? context.t(LocaleKeys.productionGroupStoryboard) : node.title} · ${context.t(LocaleKeys.productionGroupStitch)}';
-                          final result = await GridOrchestrator().stitch(
-                            canvas: service,
+                          final result = await service.gridCommands().stitch(
+                            target,
                             groupId: node.id,
                             title: title,
                             background: colors.surfaceDim.toARGB32(),

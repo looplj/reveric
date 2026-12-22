@@ -749,22 +749,24 @@ void main() {
           recoverSources: resultService.recover,
         )..rejectRecording = failRecording;
         try {
-          final outcome = await GridOrchestrator().upscale(
-            canvas: canvas,
-            jobs: service,
-            sourceNodeId: node.id,
-            rows: 2,
-            cols: 2,
-            selected: {0, 1, 3},
-            model: const AiModelOption(
-              providerId: 'image',
-              providerDisplayName: 'Images',
-              model: 'gpt-image-2',
-              kind: AiModelKind.image,
-            ),
-            multiplier: 2,
-            place: (_) => (at: (x: 600, y: 100), moves: {}),
-          );
+          final outcome = await canvas
+              .gridUpscaleCommands(service)
+              .upscale(
+                GridSelection(
+                  await canvas.gridQueries.source(node.id),
+                  rows: 2,
+                  cols: 2,
+                  selected: {0, 1, 3},
+                ),
+                model: const AiModelOption(
+                  providerId: 'image',
+                  providerDisplayName: 'Images',
+                  model: 'gpt-image-2',
+                  kind: AiModelKind.image,
+                ),
+                multiplier: 2,
+                place: (_) => (at: (x: 600, y: 100), moves: {}),
+              );
           final members = await canvas.groups.members(outcome.group.id);
           for (var wait = 0; wait < 200; wait++) {
             final rows = await appDb.select(appDb.generationTasks).get();
@@ -851,17 +853,19 @@ void main() {
             model: 'gpt-image-2',
             kind: AiModelKind.image,
           );
-          final outcome = await GridOrchestrator().upscale(
-            canvas: canvas,
-            jobs: service,
-            sourceNodeId: node.id,
-            rows: 2,
-            cols: 2,
-            selected: {3, 0, 1},
-            model: model,
-            multiplier: factor,
-            place: (_) => (at: (x: 600, y: 100), moves: {}),
-          );
+          final outcome = await canvas
+              .gridUpscaleCommands(service)
+              .upscale(
+                GridSelection(
+                  await canvas.gridQueries.source(node.id),
+                  rows: 2,
+                  cols: 2,
+                  selected: {3, 0, 1},
+                ),
+                model: model,
+                multiplier: factor,
+                place: (_) => (at: (x: 600, y: 100), moves: {}),
+              );
           final group = outcome.group;
           expect(outcome.failures.values.single.recorded, isTrue);
           final members = await canvas.groups.members(group.id);
