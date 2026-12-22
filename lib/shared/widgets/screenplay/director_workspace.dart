@@ -79,7 +79,7 @@ class ScreenplayDirectorWorkspace extends HookWidget {
        canvas = null;
 
   final WorkRef? work;
-  final VideoStagingBinding? binding;
+  final DirectorSceneBinding? binding;
   final ScreenplayDirectorCanvas? canvas;
   final DirectorWorkspaceHost? host;
   final DirectorSession? session;

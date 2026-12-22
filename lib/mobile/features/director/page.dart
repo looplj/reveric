@@ -2,27 +2,24 @@
 // 关联文件:
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/shared/widgets/screenplay/director_host.dart
-//   lib/shared/widgets/screenplay/director_workspace_host.dart
 //   lib/shared/components/landscape_scope.dart
 //   lib/mobile/widgets/sheet.dart
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
-//   .agents/rules/hooks.md
 
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../shared/components/landscape_scope.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/director_export.dart';
 import '../../../shared/widgets/screenplay/director_host.dart';
-import '../../../shared/widgets/screenplay/director_workspace_host.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../widgets/sheet.dart';
 import 'export.dart';
 
-class MobileDirectorPage extends HookWidget {
+class MobileDirectorPage extends StatelessWidget {
   const MobileDirectorPage({
     super.key,
     required this.canvas,
@@ -34,30 +31,19 @@ class MobileDirectorPage extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final service = canvas.service;
-    final host = useMemoized(
-      () => ScreenplayDirectorWorkspaceHost(
-        database: service.db,
-        novelId: service.novelId,
-        stagingId: stagingId,
-        canvas: canvas,
-        exportPresentation: const MobileDirectorExport(),
-      ),
-      [service, stagingId, canvas.nodeId],
-    );
-    useEffect(
-      () =>
-          () => unawaited(host.dispose()),
-      [host],
-    );
     return LandscapeScope(
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         backgroundColor: RevericTheme.colorsOf(context).canvas,
         body: SafeArea(
           top: false,
-          child: ScreenplayDirectorHost.hosted(
-            host: host,
+          child: ScreenplayDirectorHost(
+            target: (
+              work: localWorkRef(canvas.service.novelId),
+              stagingId: stagingId,
+            ),
+            canvas: canvas,
+            exportPresentation: const MobileDirectorExport(),
             onClose: () => Navigator.of(context).pop(),
             presentPanel: showMobileDirectorPanel,
           ),

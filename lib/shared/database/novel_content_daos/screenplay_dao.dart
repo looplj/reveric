@@ -11,6 +11,7 @@
 import 'package:drift/drift.dart';
 
 import '../../logger/app_logger.dart';
+import '../../models/director/document.dart' show DocumentError;
 import '../../models/screenplay.dart';
 import '../../models/screenplay_element.dart';
 import '../../utils/short_entity_id.dart';
@@ -122,18 +123,33 @@ class ScreenplayDao extends DatabaseAccessor<NovelContentDatabase>
     required String title,
     required DateTime savedAt,
     String? checkpointId,
-    Map<String, dynamic>? initialDocument,
+    VideoStagingRow? previous,
+    Set<String> catalogIds = const {},
   }) async {
     try {
       return await transaction(() async {
-        final current = await getStaging(id);
+        // 编辑队列已持有本次修改前的快照，创建等独立入口才需要读取。
+        final current = previous ?? await getStaging(id);
         if (current == null) {
           throw const ScreenplayServiceException(
             'staging_not_found',
             'Staging does not exist',
           );
         }
-        final snapshot = current.document ?? initialDocument;
+        if (catalogIds.isNotEmpty) {
+          final profiles = attachedDatabase.characterProfiles;
+          final count = profiles.id.count();
+          final query = attachedDatabase.selectOnly(profiles)
+            ..addColumns([count])
+            ..where(
+              profiles.id.isIn(catalogIds) &
+                  profiles.deletedAt.equals(notDeletedSentinel),
+            );
+          if ((await query.getSingle()).read(count) != catalogIds.length) {
+            throw const DocumentError('catalog_id', 'invalid_reference');
+          }
+        }
+        final snapshot = current.document;
         final checkpoint = checkpointId == null
             ? null
             : await (select(

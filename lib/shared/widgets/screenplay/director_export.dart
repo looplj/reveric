@@ -59,7 +59,7 @@ class DirectorExportButton extends StatelessWidget {
     this.compact = false,
     this.presentation,
   });
-  final VideoStagingBinding binding;
+  final DirectorSceneBinding binding;
   final ScreenplayDirectorCanvas canvas;
   final DirectorExportPresentation? presentation;
 
@@ -161,7 +161,7 @@ class _DirectorExportDialog extends HookWidget {
     required this.cameraId,
     required this.presentation,
   });
-  final VideoStagingBinding binding;
+  final DirectorSceneBinding binding;
   final ScreenplayDirectorCanvas canvas;
   final bool still;
   final DirectorExportPresentation? presentation;

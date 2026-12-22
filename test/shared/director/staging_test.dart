@@ -1,5 +1,6 @@
 // 职责: 验证导演调度即时保存、会话和 AI 回合快照，以及交错编辑保持独立字段。
 // 关联文件:
+//   lib/shared/providers/director.dart
 //   lib/shared/services/screenplay/staging.dart
 //   lib/shared/services/screenplay/staging_edit.dart
 //   lib/shared/database/novel_content_daos/screenplay_dao.dart
@@ -9,6 +10,12 @@ import '../../fixtures/director/animated.dart';
 import 'dart:math' as math;
 import 'package:reveric/shared/models/director/sampling.dart';
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reveric/shared/database/novel_content_daos/screenplay_dao.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/director.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/services/novel_content.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/director/document.dart';
@@ -19,9 +26,9 @@ import 'package:reveric/shared/services/screenplay_service.dart';
 void main() {
   late NovelContentDatabase db;
   late StagingEditService service;
-  final bindings = <VideoStagingBinding>[];
-  Future<VideoStagingBinding> open(String id) async {
-    final binding = VideoStagingBinding(db.screenplayDao, id);
+  final bindings = <DirectorSceneBinding>[];
+  Future<DirectorSceneBinding> open(String id) async {
+    final binding = service.bind(id);
     await binding.load(camera: 'Camera');
     bindings.add(binding);
     return binding;
@@ -44,6 +51,100 @@ void main() {
     }
     bindings.clear();
     await db.close();
+  });
+
+  test('同 ID 作品和调度按来源隔离，未装配的来源不能写入本机', () async {
+    final other = _CountingDatabase();
+    addTearDown(other.close);
+    await other.screenplayDao.createStaging('a', 'Other');
+    await other
+        .into(other.characterProfiles)
+        .insert(CharacterProfilesCompanion.insert(id: 'actor', name: '林音'));
+    final work = localWorkRef('work');
+    const alternate = (source: (sourceId: 'test'), workId: 'work');
+    const unavailable = (source: (sourceId: 'offline'), workId: 'work');
+    final container = ProviderContainer.test(
+      retry: (_, _) => null,
+      overrides: [
+        resolvedWorkContentProvider(work).overrideWith(
+          (ref) async => NovelContentService(db, novelId: work.workId),
+        ),
+        directorScenesProvider(
+          alternate,
+        ).overrideWith((ref) async => StagingEditService(other)),
+      ],
+    );
+    final local = await container.read(directorScenesProvider(work).future);
+    final scenes = await container.read(
+      directorScenesProvider(alternate).future,
+    );
+    final binding = scenes.bind('a');
+    final session = await binding.load(camera: 'Camera');
+    addTearDown(session.dispose);
+    addTearDown(binding.dispose);
+    final actor = (await scenes.actorCatalog.load!()).single;
+    final actorId = session.history.addActor(actor);
+    await binding.flush();
+    other.screenplayDao.reads = 0;
+    final saved = await scenes.save(
+      'a',
+      turnId: 'one',
+      commands: [
+        {'op': 'set_title', 'title': 'Saved'},
+        {'op': 'apply_pose', 'target_id': actorId, 'preset': 'sit'},
+      ],
+    );
+    expect(other.screenplayDao.reads, 1);
+    expect(session.history.document.title, 'Saved');
+    expect(session.history.document.objects.single['catalog_id'], 'actor');
+    expect(saved.version, binding.version);
+    expect((await local.require('a')).document, isNull);
+    await expectLater(
+      container.read(directorScenesProvider(unavailable).future),
+      throwsStateError,
+    );
+  });
+
+  test('批量命令和交互编辑在同一非零帧拒绝无效相机，整批不写入', () async {
+    final binding = await open('a');
+    final session = binding.session;
+    final history = session.history;
+    final camera = history.document.cameras.single;
+    final id = camera['id'] as String;
+    history.upsertKey(id, 'position', 0, camera['position']);
+    await binding.flush();
+    final version = binding.version;
+    final position = camera['camera_target']['position'];
+    session.seek(24);
+    final invalid = throwsA(
+      isA<DocumentError>().having(
+        (error) => error.reason,
+        'reason',
+        'zero_direction',
+      ),
+    );
+    expect(() => history.upsertKey(id, 'position', 24, position), invalid);
+    await expectLater(
+      service.save(
+        'a',
+        turnId: 'invalid',
+        commands: [
+          {'op': 'set_title', 'title': 'Rejected'},
+          {
+            'op': 'set_key',
+            'target_id': id,
+            'property': 'position',
+            'frame': 24,
+            'value': position,
+          },
+        ],
+      ),
+      invalid,
+    );
+    final saved = await service.require('a');
+    expect(saved.title, 'Director 1');
+    expect(saved.version, version);
+    expect((await revisions('a')), hasLength(1));
   });
 
   test(
@@ -819,4 +920,23 @@ void main() {
     await binding.flush().timeout(const Duration(seconds: 2));
     expect((await db.screenplayDao.getStaging('a'))!.title, 'Saved');
   });
+}
+
+class _CountingDatabase extends NovelContentDatabase {
+  _CountingDatabase() : super.forTest(NativeDatabase.memory());
+
+  late final _dao = _CountingDao(this);
+  @override
+  _CountingDao get screenplayDao => _dao;
+}
+
+class _CountingDao extends ScreenplayDao {
+  _CountingDao(super.db);
+  int reads = 0;
+
+  @override
+  Future<VideoStagingRow?> getStaging(String id) {
+    reads++;
+    return super.getStaging(id);
+  }
 }

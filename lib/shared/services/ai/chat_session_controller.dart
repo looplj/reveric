@@ -45,6 +45,7 @@ import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../providers/production_view.dart';
+import '../../providers/director.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/session_access.dart';
 import '../../providers/subagent_providers.dart';
@@ -2125,17 +2126,15 @@ class ChatSessionController {
     final databasePath = scope.databasePath;
     if (section == NovelWorkspaceSection.storyboard &&
         (promptContext.contentKind == contentKindScreenplay ||
-            promptContext.contentKind == contentKindCanvas) &&
-        databasePath != null) {
+            promptContext.contentKind == contentKindCanvas)) {
       final stagingId = container
-          .read(productionSubpageProvider(localWorkRef(scope.novel.id)))
+          .read(productionSubpageProvider(scope.work))
           ?.stagingId;
       if (stagingId != null) {
-        final staging = await container
-            .read(novelContentServiceProvider(databasePath))
-            .database
-            .screenplayDao
-            .getStaging(stagingId);
+        final scenes = await container.read(
+          directorScenesProvider(scope.work).future,
+        );
+        final staging = (await scenes.list(stagingId: stagingId)).firstOrNull;
         // 打开的调度优先于底层画布选中的片段；失效时也不回退到被遮住的片段。
         return staging == null
             ? null

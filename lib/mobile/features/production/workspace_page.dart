@@ -279,8 +279,7 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
                       novel: novel,
                       episodeId: episodeId,
                       child: ScreenplayDirectorShell(
-                        novelId: novel.id,
-                        databasePath: path,
+                        work: localWorkRef(novel.id),
                         viewportBuilder: directorViewportBuilder,
                         presentPanel: showMobileDirectorPanel,
                         exportPresentation: const MobileDirectorExport(),

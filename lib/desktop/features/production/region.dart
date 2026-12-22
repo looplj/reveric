@@ -88,7 +88,6 @@ class ProductionRegion extends HookConsumerWidget {
         if (workspace.episodeId == null) {
           return const SizedBox.shrink();
         }
-        final path = novel.contentDatabasePath!;
         final episodeId = workspace.episodeId!;
         final ask = onAsk == null
             ? null
@@ -145,8 +144,7 @@ class ProductionRegion extends HookConsumerWidget {
 
         return ScreenplayDirectorShell(
           key: ValueKey(episodeId),
-          novelId: novel.id,
-          databasePath: path,
+          work: localWorkRef(novel.id),
           recognize: ask == null ? null : recognize,
           navigationTarget: (episodeId, workspace.sceneId, selectedClipId),
           registerFlush: (flush) => flushRef.value(flush),

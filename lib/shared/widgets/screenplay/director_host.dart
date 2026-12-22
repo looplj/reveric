@@ -1,4 +1,4 @@
-// 职责: 按宿主接口或调度 id 加载导演文档，持有数据库适配与工作区文件资源。
+// 职责: 按作品和调度身份加载导演文档，管理工作区宿主的生命周期。
 // 关联文件:
 //   lib/shared/widgets/screenplay/director_workspace_host.dart
 //   lib/shared/widgets/director/session_host.dart
@@ -16,7 +16,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../models/director/actor_catalog.dart';
-import '../../providers/novel_providers.dart';
+import '../../models/work_ref.dart';
+import '../../providers/director.dart';
 import '../../services/director/session.dart';
 import '../director/session_host.dart';
 import '../director/sidebar.dart';
@@ -29,9 +30,7 @@ import 'director_workspace_host.dart';
 class ScreenplayDirectorHost extends StatelessWidget {
   const ScreenplayDirectorHost({
     super.key,
-    required this.novelId,
-    required this.databasePath,
-    required this.stagingId,
+    required this.target,
     required this.onClose,
     this.registerFlush,
     this.canvas,
@@ -50,16 +49,12 @@ class ScreenplayDirectorHost extends StatelessWidget {
     this.recognize,
     this.viewportBuilder,
     this.presentPanel,
-  }) : novelId = null,
-       databasePath = null,
-       stagingId = null,
+  }) : target = null,
        canvas = null,
        exportPresentation = null;
 
   final DirectorWorkspaceHost? host;
-  final String? novelId;
-  final String? databasePath;
-  final String? stagingId;
+  final StagingRef? target;
   final ScreenplayDirectorCanvas? canvas;
   final ScreenplayDirectorRecognize? recognize;
   final DirectorPanelPresenter? presentPanel;
@@ -84,9 +79,7 @@ class ScreenplayDirectorHost extends StatelessWidget {
       );
     }
     return _WorkDirectorHost(
-      novelId: novelId!,
-      databasePath: databasePath!,
-      stagingId: stagingId!,
+      target: target!,
       canvas: canvas,
       exportPresentation: exportPresentation,
       onClose: onClose,
@@ -100,9 +93,7 @@ class ScreenplayDirectorHost extends StatelessWidget {
 
 class _WorkDirectorHost extends HookConsumerWidget {
   const _WorkDirectorHost({
-    required this.novelId,
-    required this.databasePath,
-    required this.stagingId,
+    required this.target,
     required this.onClose,
     this.canvas,
     this.registerFlush,
@@ -112,9 +103,7 @@ class _WorkDirectorHost extends HookConsumerWidget {
     this.exportPresentation,
   });
 
-  final String novelId;
-  final String databasePath;
-  final String stagingId;
+  final StagingRef target;
   final ScreenplayDirectorCanvas? canvas;
   final VoidCallback onClose;
   final ValueChanged<Future<void> Function()?>? registerFlush;
@@ -125,24 +114,15 @@ class _WorkDirectorHost extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final database = ref.watch(novelContentDatabaseProvider(databasePath));
+    final scenes = ref.watch(directorScenesProvider(target.work).future);
     final host = useMemoized(
       () => ScreenplayDirectorWorkspaceHost(
-        database: database,
-        novelId: novelId,
-        stagingId: stagingId,
+        scenes: scenes,
+        target: target,
         canvas: canvas,
         exportPresentation: exportPresentation,
       ),
-      [
-        database,
-        databasePath,
-        stagingId,
-        novelId,
-        canvas,
-        exportPresentation,
-        viewportBuilder,
-      ],
+      [scenes, target, canvas, exportPresentation, viewportBuilder],
     );
     useEffect(
       () => () {

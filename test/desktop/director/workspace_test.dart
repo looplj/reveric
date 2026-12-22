@@ -34,7 +34,8 @@ class FailingDao extends ScreenplayDao {
     required String title,
     required DateTime savedAt,
     String? checkpointId,
-    Map<String, dynamic>? initialDocument,
+    VideoStagingRow? previous,
+    Set<String> catalogIds = const {},
   }) {
     if (failWrites) {
       return Future.error(StateError('test disk write failure'));
@@ -45,7 +46,8 @@ class FailingDao extends ScreenplayDao {
       title: title,
       savedAt: savedAt,
       checkpointId: checkpointId,
-      initialDocument: initialDocument,
+      previous: previous,
+      catalogIds: catalogIds,
     );
   }
 }

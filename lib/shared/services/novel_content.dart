@@ -202,6 +202,8 @@ class NovelContentService {
   late final EntityRelationsService entityRelationsService =
       EntityRelationsService(_database, idBuilder: _buildEntityId);
 
+  DirectorScenes get directorScenes => stagingEditService;
+
   late final StagingEditService stagingEditService = StagingEditService(
     _database,
   );

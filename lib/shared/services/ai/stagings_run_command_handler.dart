@@ -271,8 +271,6 @@ extension _StagingsCommands on _AiToolManagerBase {
         'title must be a string; document must be an object.',
       );
     }
-    final service = _contentService.stagingEditService;
-    final db = _contentService.database;
     Map<String, dynamic> summary(VideoStagingRow row) => {
       'id': row.id,
       'title': row.title,
@@ -321,11 +319,15 @@ extension _StagingsCommands on _AiToolManagerBase {
           ),
         };
       }
+      final service = _contentService.forNovel(_work.workId).directorScenes;
       if (action == 'list') {
-        final rows = await (db.select(
-          db.videoStagings,
-        )..where((t) => t.deletedAt.equals(notDeletedSentinel))).get();
-        return {'ok': true, 'entries': rows.map(summary).toList()};
+        return {
+          'ok': true,
+          'entries': [
+            for (final row in await service.list())
+              {'id': row.id, 'title': row.title, 'version': row.version},
+          ],
+        };
       }
       if (action == 'create') {
         return savedDocument(
@@ -340,10 +342,6 @@ extension _StagingsCommands on _AiToolManagerBase {
         final expectedVersion = options.containsKey('expected_version')
             ? _productionCommandInteger(options, 'expected_version')
             : null;
-        final row = await db.screenplayDao.getStaging(id);
-        if (row == null) {
-          throw _stagingNotFound(id);
-        }
         final duplicated = await service.duplicate(
           id,
           title: options['title'] as String?,
@@ -355,11 +353,8 @@ extension _StagingsCommands on _AiToolManagerBase {
           'source_staging_id': id,
         };
       }
-      final row = await db.screenplayDao.getStaging(id);
-      if (row == null) {
-        throw _stagingNotFound(id);
-      }
       if (action == 'sample' || action == 'inspect') {
+        final row = await service.require(id);
         if (row.document == null) {
           throw const DocumentError('document', 'not_initialized');
         }
@@ -375,9 +370,14 @@ extension _StagingsCommands on _AiToolManagerBase {
         };
       }
       if (action == 'frames') {
-        return await _stagingFrames(row, options, service.previewRenderer);
+        return await _stagingFrames(
+          await service.require(id),
+          options,
+          _contentService.stagingEditService.previewRenderer,
+        );
       }
       if (action == 'read') {
+        final row = await service.require(id);
         final result = {'ok': true, ...summary(row)};
         if (_fullStagingView(options)) {
           return {...result, 'document': row.document};
@@ -385,6 +385,7 @@ extension _StagingsCommands on _AiToolManagerBase {
         return {...result, ..._stagingSummary(row.document)};
       }
       if (action == 'read-collection' || action == 'read-object') {
+        final row = await service.require(id);
         final document = row.document;
         if (document == null) {
           throw const DocumentError('document', 'not_initialized');
@@ -410,7 +411,10 @@ extension _StagingsCommands on _AiToolManagerBase {
           );
         }
         try {
-          await service.preview(id, novelId: novelId);
+          await _contentService.stagingEditService.preview(
+            id,
+            novelId: novelId,
+          );
         } on DocumentError {
           rethrow;
         } catch (error, stack) {
@@ -437,17 +441,8 @@ extension _StagingsCommands on _AiToolManagerBase {
           'Staging edits require an active conversation turn.',
         );
       }
-      Map<String, dynamic>? replacement =
-          options['document'] as Map<String, dynamic>?;
       final edits = <Map<String, dynamic>>[];
-      if (action == 'restore') {
-        final version = _productionCommandInteger(options, 'version');
-        final revision = await db.screenplayDao.getStagingRevision(id, version);
-        if (revision == null) {
-          throw const DocumentError('version', 'not_found');
-        }
-        replacement = revision.value;
-      } else if (action == 'apply') {
+      if (action == 'apply') {
         if (options.keys.every((key) => key == 'staging_id')) {
           throw const FormatException('apply requires edits or commands.');
         }
@@ -502,7 +497,10 @@ extension _StagingsCommands on _AiToolManagerBase {
       final saved = await service.save(
         id,
         turnId: turnId,
-        document: replacement,
+        document: options['document'] as Map<String, dynamic>?,
+        restoreVersion: action == 'restore'
+            ? _productionCommandInteger(options, 'version')
+            : null,
         edits: edits,
         commands: commands,
         commandResults: commandResults,
@@ -525,6 +523,9 @@ extension _StagingsCommands on _AiToolManagerBase {
         ],
       };
     } on DocumentError catch (error) {
+      if (error.path == 'staging' && error.reason == 'not_found') {
+        throw _stagingNotFound(_stagingId(options));
+      }
       throw ToolOperationException(
         error.reason == 'conflict'
             ? 'conflict'

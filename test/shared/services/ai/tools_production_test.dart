@@ -2560,16 +2560,25 @@ void main() {
         'staging_id': stagingId,
         'edits': [
           {'op': 'create', 'collection': 'cameras', 'data': second},
+          // 用原始轨道模拟已有的异常帧，set_key 会在编辑时拒绝相机与目标重合。
+          {
+            'op': 'create',
+            'collection': 'tracks',
+            'data': {
+              'target_id': camera['id'],
+              'property': 'camera_target',
+              'keys': [
+                {
+                  'frame': 120,
+                  'value': {'type': 'point', 'position': camera['position']},
+                  'easing': 'linear',
+                },
+              ],
+            },
+          },
         ],
         'commands': [
           {'op': 'set_cut', 'frame': 60, 'camera_id': second['id']},
-          {
-            'op': 'set_key',
-            'target_id': camera['id'],
-            'property': 'camera_target',
-            'frame': 120,
-            'value': {'type': 'point', 'position': camera['position']},
-          },
         ],
       }),
     );

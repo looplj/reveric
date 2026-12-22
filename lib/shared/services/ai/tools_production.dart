@@ -493,11 +493,12 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
                   )
                 : await commands.addEditing(fields['title'] as String? ?? '');
           } else if (type == canvasNodeTypeStaging) {
-            final stagings = _contentService.stagingEditService;
-            final staging = refId == null
-                ? await stagings.create(fields['title'] as String? ?? 'Staging')
-                : await stagings.require(refId);
-            node = await graph.attachStaging(target, staging.id);
+            final stagingId =
+                refId ??
+                (await content.directorScenes.create(
+                  fields['title'] as String? ?? 'Staging',
+                )).id;
+            node = await graph.attachStaging(target, stagingId);
           } else {
             throw const StoryboardException('invalid_config');
           }

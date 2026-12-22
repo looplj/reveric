@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:uuid/uuid.dart';
 import '../../database/novel_content_database.dart';
 import 'staging_changes.dart';
+import 'staging_persistence.dart';
 import '../../logger/app_logger.dart';
 import '../../database/novel_content_daos/screenplay_dao.dart';
 import '../../models/director/document.dart';
@@ -15,13 +16,29 @@ import '../director/session.dart';
 
 final _log = AppLogger.forModule('Director');
 
-class VideoStagingBinding {
+/// 工作区只持有当前调度的编辑生命周期，具体存储由作品入口装配。
+abstract interface class DirectorSceneBinding {
+  String get stagingId;
+  int get version;
+  DirectorSession get session;
+  set updatePreview(Future<void> Function(DirectorDocument)? render);
+  Future<DirectorSession> load({
+    required String camera,
+    Future<List<Json>> Function(String?)? exportVersions,
+  });
+  Future<void> flush();
+  void dispose();
+}
+
+class VideoStagingBinding implements DirectorSceneBinding {
   VideoStagingBinding(this.dao, this.stagingId);
   final ScreenplayDao dao;
+  @override
   final String stagingId;
   static final _opened = Expando<Map<String, VideoStagingBinding>>();
   static VideoStagingBinding? openFor(ScreenplayDao dao, String id) =>
       _opened[dao]?[id];
+  @override
   void dispose() {
     if (_disposed) {
       return;
@@ -53,8 +70,10 @@ class VideoStagingBinding {
     }
   }
 
+  @override
   late final DirectorSession session;
   // 由宿主在手动关闭时生成预览；普通保存不会调用。
+  @override
   Future<void> Function(DirectorDocument document)? updatePreview;
   int _version = 0;
   DateTime? _savedAt;
@@ -67,8 +86,10 @@ class VideoStagingBinding {
   StackTrace? _writeStack;
 
   /// 版本号即历史条目身份；调度还没保存过时为 0。
+  @override
   int get version => _version;
 
+  @override
   Future<DirectorSession> load({
     required String camera,
     Future<List<Json>> Function(String?)? exportVersions,
@@ -140,21 +161,19 @@ class VideoStagingBinding {
       for (final pending in changes) {
         next = _applyPending(next, pending);
       }
-      if (next.businessContent != current.businessContent) {
-        await dao.saveStaging(
-          stagingId,
-          next.toJson(),
-          title: next.title,
-          savedAt: DateTime.now(),
-          checkpointId: _checkpointId,
-          initialDocument: current.toJson(),
-        );
+      final saved = await dao.saveDirectorChange(
+        row,
+        current,
+        next,
+        _checkpointId,
+      );
+      if (saved.version != row.version) {
         _hasManualEdits = true;
       }
       for (final pending in changes) {
         _pending.remove(pending);
       }
-      receive((await dao.getStaging(stagingId))!, local: true);
+      receive(saved, local: true);
     });
     _writes = operation.then<void>(
       (_) {
@@ -214,6 +233,7 @@ class VideoStagingBinding {
     }
   }
 
+  @override
   Future<void> flush() async {
     while (true) {
       final writes = _writes;

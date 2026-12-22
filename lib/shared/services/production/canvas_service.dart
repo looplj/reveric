@@ -726,6 +726,7 @@ class ProductionCanvasService {
           next.toJson(),
           title: title,
           savedAt: now,
+          previous: row,
         );
       });
     }

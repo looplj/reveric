@@ -3,14 +3,13 @@
 //   lib/shared/services/screenplay/staging.dart
 //   lib/shared/models/director/document.dart
 //   lib/shared/services/storyboard/service.dart
-//   lib/shared/services/director/prop_library.dart
+//   lib/shared/services/screenplay/staging_persistence.dart
 // 遵循的 Rules:
 //   .agents/rules/service-naming.md
 //   .agents/rules/error-handling.md
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uuid/uuid.dart';
 import '../../database/novel_content_database.dart';
 import '../../models/director/document.dart';
@@ -19,12 +18,42 @@ import '../storyboard/service.dart';
 import '../director/commands.dart';
 import '../director/batch_commands.dart';
 import '../director/file_output.dart';
-import '../director/prop_library.dart';
+import '../director/frame_validation.dart';
 import '../director/renderer.dart';
 import '../director/storage.dart';
+import '../../models/director/actor_catalog.dart';
+import 'actor_catalog.dart';
 import 'staging.dart';
+import 'staging_persistence.dart';
 
-class StagingEditService {
+typedef StagingSummary = ({String id, String title, int version});
+
+/// 按作品装配。工作区持有编辑绑定，Agent 对同一调度执行整批命令。
+abstract interface class DirectorScenes {
+  DirectorActorCatalog get actorCatalog;
+  DirectorSceneBinding bind(String stagingId);
+  Future<List<StagingSummary>> list({String? stagingId});
+  Future<VideoStagingRow> require(String id);
+  Future<VideoStagingRow> create(String title, {Json? document});
+  Future<VideoStagingRow> duplicate(
+    String id, {
+    String? title,
+    int? expectedVersion,
+  });
+  Future<VideoStagingRow> save(
+    String id, {
+    required String turnId,
+    Json? document,
+    int? restoreVersion,
+    String? title,
+    List<Json> edits = const [],
+    List<Json> commands = const [],
+    List<Json>? commandResults,
+  });
+  Future<void> remove(String id);
+}
+
+class StagingEditService implements DirectorScenes {
   StagingEditService(
     this.database, {
     this.previewRenderer = DirectorRenderer.new,
@@ -43,6 +72,34 @@ class StagingEditService {
     'camera_moves',
   };
 
+  @override
+  DirectorActorCatalog get actorCatalog => loadScreenplayActorCatalog(database);
+
+  @override
+  DirectorSceneBinding bind(String stagingId) =>
+      VideoStagingBinding(database.screenplayDao, stagingId);
+
+  @override
+  Future<List<StagingSummary>> list({String? stagingId}) {
+    final table = database.videoStagings;
+    final query = database.selectOnly(table)
+      ..addColumns([table.id, table.title, table.version])
+      ..where(table.deletedAt.equals(notDeletedSentinel));
+    if (stagingId != null) {
+      query.where(table.id.equals(stagingId));
+    }
+    return query
+        .map(
+          (row) => (
+            id: row.read(table.id)!,
+            title: row.read(table.title)!,
+            version: row.read(table.version)!,
+          ),
+        )
+        .get();
+  }
+
+  @override
   Future<VideoStagingRow> require(String id) async {
     final row = await database.screenplayDao.getStaging(id);
     if (row == null) {
@@ -71,13 +128,14 @@ class StagingEditService {
     );
   }
 
+  @override
   Future<VideoStagingRow> create(String title, {Json? document}) async {
     final supplied = document == null
         ? null
         : DirectorDocument.fromJson(document);
     final objects = supplied?.objects ?? const <Json>[];
     // 本机模型需要读取文件并复核摘要，不能占用作品库写事务。
-    await _validateAssetChanges(objects);
+    await database.screenplayDao.validateAssetChanges(objects);
     final storyboard = StoryboardService(database);
     return storyboard.write('CREATE_STAGING', title, () async {
       final settings = await storyboard.requireSettings();
@@ -88,7 +146,6 @@ class StagingEditService {
             json['output']['width'] = settings.width;
             json['output']['height'] = settings.height;
           });
-      await _validateCharacters(objects);
       final id = const Uuid().v4();
       await database.screenplayDao.createStaging(id, validated.title);
       await database.screenplayDao.saveStaging(
@@ -96,11 +153,13 @@ class StagingEditService {
         validated.toJson(),
         title: validated.title,
         savedAt: DateTime.now(),
+        catalogIds: stagingCatalogIds(objects),
       );
       return require(id);
     });
   }
 
+  @override
   Future<VideoStagingRow> duplicate(
     String id, {
     String? title,
@@ -120,7 +179,8 @@ class StagingEditService {
       final duplicated = parsed.instantiate().mutate(
         (j) => j['title'] = nextTitle,
       );
-      await validateReferences(duplicated);
+      final objects = duplicated.objects;
+      await database.screenplayDao.validateAssetChanges(objects);
       return StoryboardService(database).write(
         'CREATE_STAGING',
         duplicated.title,
@@ -132,6 +192,7 @@ class StagingEditService {
             duplicated.toJson(),
             title: duplicated.title,
             savedAt: DateTime.now(),
+            catalogIds: stagingCatalogIds(objects),
           );
           return require(newId);
         },
@@ -155,10 +216,12 @@ class StagingEditService {
     return prefix.isEmpty ? 'Staging Copy' : '$prefix$suffix';
   }
 
+  @override
   Future<VideoStagingRow> save(
     String id, {
     required String turnId,
     Json? document,
+    int? restoreVersion,
     String? title,
     List<Json> edits = const [],
     List<Json> commands = const [],
@@ -168,7 +231,18 @@ class StagingEditService {
     final current = row.document == null
         ? DirectorDocument.blank(row.title)
         : DirectorDocument.fromJson(row.document!);
-    var json = document == null ? current.toJson() : cloneJson(document);
+    var replacement = document;
+    if (restoreVersion != null) {
+      final revision = await database.screenplayDao.getStagingRevision(
+        id,
+        restoreVersion,
+      );
+      if (revision == null) {
+        throw const DocumentError('version', 'not_found');
+      }
+      replacement = revision.value;
+    }
+    var json = replacement == null ? current.toJson() : cloneJson(replacement);
     if (json['id'] != current.id) {
       throw const DocumentError('id', 'immutable');
     }
@@ -212,7 +286,21 @@ class StagingEditService {
     if (commands.isNotEmpty) {
       final history = CommandHistory(DirectorDocument.fromJson(json));
       try {
-        final results = applyDirectorCommands(history, commands);
+        final results = <Json>[];
+        for (final command in commands) {
+          // 和手动操作一样只校验操作所在帧，路径和运镜使用起始帧。
+          final data = command['data'];
+          final frame =
+              command['frame'] ??
+              command['start_frame'] ??
+              (data is Json ? data['start_frame'] : null);
+          history.validateEdit = (next) => validateFrameEdit(
+            history.document,
+            next,
+            frame is int ? frame : 0,
+          );
+          results.addAll(applyDirectorCommands(history, [command]));
+        }
         json = history.document.toJson();
         commandResults?.addAll(results);
       } finally {
@@ -221,26 +309,19 @@ class StagingEditService {
     }
     json['revision'] = current.revision + 1;
     final next = DirectorDocument.fromJson(json);
-    await validateReferences(next, previous: current);
-    if (next.businessContent == current.businessContent) {
-      return row;
-    }
-    await database.screenplayDao.saveStaging(
-      id,
-      next.toJson(),
-      title: next.title,
-      savedAt: DateTime.now(),
-      checkpointId: const Uuid().v5(
-        Namespace.url.value,
-        'staging/$id/turn/$turnId',
-      ),
-      initialDocument: current.toJson(),
+    final saved = await database.screenplayDao.saveDirectorChange(
+      row,
+      current,
+      next,
+      const Uuid().v5(Namespace.url.value, 'staging/$id/turn/$turnId'),
     );
-    final saved = await require(id);
-    VideoStagingBinding.openFor(database.screenplayDao, id)?.receive(saved);
+    if (saved.version != row.version) {
+      VideoStagingBinding.openFor(database.screenplayDao, id)?.receive(saved);
+    }
     return saved;
   });
 
+  @override
   Future<void> remove(String id) => database.screenplayDao.serializeStaging(
     id,
     () => StoryboardService(database).write(
@@ -265,75 +346,6 @@ class StagingEditService {
       },
     ),
   );
-
-  Future<void> validateReferences(
-    DirectorDocument document, {
-    DirectorDocument? previous,
-  }) async {
-    final objects = document.objects;
-    await _validateAssetChanges(objects, previous: previous);
-    await _validateCharacters(objects);
-  }
-
-  Future<void> _validateAssetChanges(
-    List<Json> objects, {
-    DirectorDocument? previous,
-  }) async {
-    bool hasAsset(Json item) =>
-        item['asset_id'] != null || item['local_size_m'] != null;
-    if (!objects.any(hasAsset)) {
-      return;
-    }
-    final before = {
-      for (final item in previous?.objects ?? const <Json>[])
-        if (hasAsset(item)) item['id']: item,
-    };
-    final verified = <(String, num, num, num)>{};
-    for (final (index, item) in objects.indexed) {
-      final old = before[item['id']];
-      if (item['asset_id'] != null && old?['asset_id'] != item['asset_id']) {
-        throw const DocumentError('asset_id', 'asset_binding_unavailable');
-      }
-      if (item['local_size_m'] is! List) {
-        continue;
-      }
-      final geometry = item['geometry_key'] as String;
-      final size = (item['local_size_m'] as List).cast<num>();
-      // 同一实例沿用原引用时允许继续修改或移除缺失模型，新增实例必须重新校验。
-      if (old?['geometry_key'] == geometry &&
-          listEquals(old?['local_size_m'] as List?, size)) {
-        continue;
-      }
-      if (!verified.add((geometry, size[0], size[1], size[2]))) {
-        continue;
-      }
-      try {
-        await DirectorPropLibrary.verify(geometry, size);
-      } on LocalPropUnavailable catch (error) {
-        if (error.sizeMismatch) {
-          throw DocumentError(
-            'objects[$index].local_size_m',
-            'local_prop_size_mismatch',
-          );
-        }
-        throw DocumentError(
-          'objects[$index].geometry_key',
-          'local_prop_unavailable',
-        );
-      }
-    }
-  }
-
-  Future<void> _validateCharacters(List<Json> objects) async {
-    for (final actor in objects) {
-      final id = actor['catalog_id'];
-      if (id is String) {
-        if (await database.characterProfileDao.getById(id) == null) {
-          throw const DocumentError('catalog_id', 'invalid_reference');
-        }
-      }
-    }
-  }
 
   static Never _duplicateId(int? index, String id, String path, Json item) {
     final name = item['name'];

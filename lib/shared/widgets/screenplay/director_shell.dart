@@ -6,6 +6,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import 'package:material_ui/material_ui.dart';
+import '../../models/work_ref.dart';
 import '../../services/director/session.dart';
 import '../director/viewport.dart';
 import '../director/sidebar.dart';
@@ -28,8 +29,7 @@ typedef ScreenplayDirectorBuilder =
 class ScreenplayDirectorShell extends HookWidget {
   const ScreenplayDirectorShell({
     super.key,
-    required this.novelId,
-    required this.databasePath,
+    required this.work,
     this.navigationTarget,
     required this.registerFlush,
     required this.builder,
@@ -38,8 +38,7 @@ class ScreenplayDirectorShell extends HookWidget {
     this.presentPanel,
     this.exportPresentation,
   });
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
   final ScreenplayDirectorRecognize? recognize;
   final DirectorPanelPresenter? presentPanel;
   final DirectorExportPresentation? exportPresentation;
@@ -63,7 +62,7 @@ class ScreenplayDirectorShell extends HookWidget {
         overlayRef.value?.uncoverDirector();
       });
       return null;
-    }, [navigationTarget]);
+    }, [work, navigationTarget]);
     final documentFlush = useRef<Future<void> Function()?>(null);
     final directorFlush = useRef<Future<void> Function()?>(null);
     final register = useRef(registerFlush)..value = registerFlush;
@@ -99,10 +98,7 @@ class ScreenplayDirectorShell extends HookWidget {
         ),
         if (current != null)
           ScreenplayDirectorHost(
-            key: ValueKey(current.id),
-            novelId: novelId,
-            databasePath: databasePath,
-            stagingId: current.id,
+            target: (work: work, stagingId: current.id),
             canvas: current.canvas,
             onClose: () {
               opened.value = null;

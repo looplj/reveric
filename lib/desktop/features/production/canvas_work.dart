@@ -272,8 +272,7 @@ class CanvasWorkPage extends HookConsumerWidget {
                         ),
                       Expanded(
                         child: ScreenplayDirectorShell(
-                          novelId: novel.id,
-                          databasePath: novel.contentDatabasePath!,
+                          work: localWorkRef(novel.id),
                           viewportBuilder: directorViewportBuilder,
                           registerFlush: (value) => flush.value = value,
                           builder: (openDirector, registerDirector) =>

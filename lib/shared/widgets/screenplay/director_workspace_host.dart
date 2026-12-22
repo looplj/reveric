@@ -14,7 +14,6 @@ import '../../providers/production_canvas.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 
-import '../../database/novel_content_database.dart' show NovelContentDatabase;
 import '../../models/director/actor_catalog.dart';
 import '../../models/director/document.dart';
 import '../../services/director/actor_models.dart';
@@ -22,7 +21,7 @@ import '../../services/director/export_task.dart';
 import '../../services/director/file_output.dart';
 import '../../services/director/session.dart';
 import '../../services/production/canvas_service.dart';
-import '../../services/screenplay/actor_catalog.dart';
+import '../../services/screenplay/staging_edit.dart';
 import '../../services/screenplay/staging.dart';
 import 'director_export.dart';
 
@@ -58,18 +57,17 @@ abstract interface class DirectorWorkspaceHost {
 /// 作品/剧本/画布工作区的可写导演台宿主，包装持久化绑定、文件输出与导出入口。
 class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   ScreenplayDirectorWorkspaceHost({
-    required this.database,
-    required this.novelId,
-    required this.stagingId,
+    required this.scenes,
+    required this.target,
     this.canvas,
     this.exportPresentation,
-  }) : binding = VideoStagingBinding(database.screenplayDao, stagingId);
+  });
 
-  final NovelContentDatabase database;
-  final String novelId;
+  final Future<DirectorScenes> scenes;
+  final StagingRef target;
   final ScreenplayDirectorCanvas? canvas;
   final DirectorExportPresentation? exportPresentation;
-  final VideoStagingBinding binding;
+  DirectorSceneBinding? _binding;
 
   DirectorFileOutput? _output;
   bool _disposed = false;
@@ -78,10 +76,10 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   bool get readOnly => false;
 
   @override
-  final String stagingId;
+  String get stagingId => target.stagingId;
 
   @override
-  WorkRef get subpageWork => localWorkRef(novelId);
+  WorkRef get subpageWork => target.work;
 
   @override
   bool get enableExitGuard => true;
@@ -95,7 +93,8 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
       await Scene.initializeStaticResources();
       await ActorModels.load();
     }
-    final catalog = loadScreenplayActorCatalog(database);
+    final source = await scenes;
+    final binding = source.bind(stagingId);
     final session = await binding.load(
       camera: defaultCameraName,
       exportVersions: (id) => ExportTaskOrchestrator.completedFor(
@@ -108,16 +107,17 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
       final files = await DirectorFileOutput.open(
         session,
         stagingId,
-        novelId: novelId,
+        novelId: target.work.workId,
       );
       binding.updatePreview = files.writePreview;
       if (_disposed) {
         binding.dispose();
         files.dispose();
       } else {
+        _binding = binding;
         _output = files;
       }
-      return (session: session, actorCatalog: catalog);
+      return (session: session, actorCatalog: source.actorCatalog);
     } catch (_) {
       binding.dispose();
       session.dispose();
@@ -131,7 +131,7 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
       return null;
     }
     return DirectorExportButton(
-      binding: binding,
+      binding: _binding!,
       canvas: canvas!,
       compact: compact,
       presentation: exportPresentation,
@@ -139,12 +139,12 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   }
 
   @override
-  Future<void> flush() => binding.flush();
+  Future<void> flush() => _binding!.flush();
 
   @override
   Future<void> dispose() async {
     _disposed = true;
-    binding.dispose();
+    _binding?.dispose();
     _output?.dispose();
     _output = null;
   }
