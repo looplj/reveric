@@ -24,6 +24,8 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
 import '../../providers/production_media.dart';
+import '../../providers/asset_resources.dart';
+import '../../services/production/video_tool_orchestrator.dart';
 import '../../theme/theme.dart';
 
 final _log = AppLogger.forModule('ProductionTrim');
@@ -31,23 +33,25 @@ final _log = AppLogger.forModule('ProductionTrim');
 /// 保留区间至少这么长。
 const _minLength = Duration(milliseconds: 100);
 
-/// 返回要保留的 [start, end)；取消为 null。[path] 是资产库内的存储路径。
+/// 返回要保留的 [start, end)；取消为 null。预览和提交绑定同一份视频。
 Future<({Duration start, Duration end})?> showProductionTrimDialog(
   BuildContext context, {
-  required String path,
+  required VideoToolSource source,
 }) => showProductionPanel(
   context: context,
-  builder: (_) => _TrimDialog(path: path),
+  builder: (_) => _TrimDialog(source: source),
 );
 
 class _TrimDialog extends HookConsumerWidget {
-  const _TrimDialog({required this.path});
-  final String path;
+  const _TrimDialog({required this.source});
+  final VideoToolSource source;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final library = ref.watch(mediaLibraryServiceProvider);
+    final resources = ref.watch(
+      assetResourcesProvider(source.canvas.work.source),
+    );
     final playback = ref.watch(playbackServiceProvider);
     const owner = 'production-trim';
     final ready = useValueListenable(playback.active) == owner;
@@ -55,21 +59,25 @@ class _TrimDialog extends HookConsumerWidget {
     final range = useState<RangeValues?>(null);
     useEffect(() {
       var alive = true;
-      Future<void>(() async {
+      final handle = resources.open(source.resource, work: source.canvas.work);
+      unawaited(() async {
         try {
-          await playback.open(owner: owner, path: library.resolvePath(path));
+          final file = await handle.file;
+          if (alive) {
+            await playback.open(owner: owner, path: file.path);
+          }
         } catch (error, stack) {
           _log.error('open failed', error: error, stackTrace: stack);
           if (alive) {
             failed.value = true;
           }
         }
-      });
+      }());
       return () {
         alive = false;
-        unawaited(playback.release(owner));
+        unawaited(playback.release(owner).whenComplete(handle.release));
       };
-    }, [playback, library, path]);
+    }, [playback, resources, source]);
 
     final player = ready ? playback.player : null;
     final total = player?.value.duration ?? Duration.zero;

@@ -23,6 +23,8 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/production/video_tool_orchestrator.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/ai/tools.dart';
@@ -766,6 +768,105 @@ void main() {
     },
   );
 
+  test(
+    'video tools reject another source, work and canvas before probing',
+    () async {
+      for (final work in [
+        (source: (sourceId: 'remote'), workId: 'work'),
+        localWorkRef('other'),
+      ]) {
+        expect(() => LocalVideoTools(canvas, work), throwsStateError);
+        await expectLater(
+          canvas.videoToolQueries.source((
+            work: work,
+            canvasId: node.canvasId,
+          ), node.id),
+          throwsStateError,
+        );
+      }
+      await expectLater(
+        canvas.videoToolQueries.source((
+          work: localWorkRef('work'),
+          canvasId: 'other',
+        ), node.id),
+        throwsA(isA<StoryboardException>()),
+      );
+      expect(runner.probes, 0);
+    },
+  );
+
+  test(
+    'a trim selection and audio extraction cannot follow a replaced video version',
+    () async {
+      final source = await canvas.videoToolQueries.source((
+        work: localWorkRef('work'),
+        canvasId: node.canvasId,
+      ), node.id);
+      await (appDb.update(
+        appDb.assets,
+      )..where((row) => row.id.equals('source'))).write(
+        const app.AssetsCompanion(sha256: Value('replacement-version')),
+      );
+      await expectLater(
+        canvas.videoToolCommands.process(
+          source,
+          const TrimVideo(Duration.zero, Duration(seconds: 1)),
+        ),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        canvas.videoToolCommands.separateAudioAsset(
+          source.resource,
+          cancellation: MediaCancellation(),
+        ),
+        throwsA(isA<StoryboardException>()),
+      );
+      expect(runner.probes, 0);
+      expect(runner.encodes, 0);
+    },
+  );
+
+  test(
+    'a video moved to another work during encoding cannot produce a new asset',
+    () async {
+      runner.encode = (args, _) async {
+        await (appDb.update(appDb.assets)
+              ..where((row) => row.id.equals('source')))
+            .write(const app.AssetsCompanion(novelId: Value('other')));
+        await File(args.last).writeAsString('processed original');
+        return '';
+      };
+      final response = await run('mute-video');
+      expect(response['error_code'], 'failed_precondition');
+      expect(await appDb.select(appDb.assets).get(), hasLength(1));
+      expect(await db.select(db.canvasEdges).get(), isEmpty);
+    },
+  );
+
+  test(
+    'moving a source node to another valid canvas never redirects its output',
+    () async {
+      final second = await ScreenplayService(db).createEpisode(
+        seasonId: (await db.screenplayDao.getEpisode(episode))!.seasonId,
+      );
+      final other = await canvas.ensureCanvas(second);
+      runner.encode = (args, _) async {
+        await db.canvasDao.updateActiveNodeFields(
+          node.id,
+          CanvasNodesCompanion(canvasId: Value(other.id)),
+        );
+        await File(args.last).writeAsString('processed original');
+        return '';
+      };
+      final response = await run('mute-video');
+      expect(response['error_code'], 'failed_precondition');
+      expect(response['result']['failures'][0]['stage'], 'attach_output');
+      expect(response['result']['registered_assets'], hasLength(1));
+      expect(await db.select(db.canvasEdges).get(), isEmpty);
+      expect(await db.canvasDao.getNodesByCanvas(other.id), hasLength(1));
+    },
+  );
+
   test('late cancellation retains the committed output and source', () async {
     canvas.onDerived = () {
       final active = operations.state.runs.singleWhere((r) => !r.terminal);
@@ -1053,12 +1154,14 @@ class _Canvas extends ProductionCanvasService {
     String assetId, {
     ProductionNodePlacement? placement,
     String? title,
+    String? expectedCanvasId,
   }) async {
     final node = await super.addDerivedOutput(
       sourceNodeId,
       assetId,
       placement: placement,
       title: title,
+      expectedCanvasId: expectedCanvasId,
     );
     onDerived?.call();
     return node;

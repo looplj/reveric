@@ -133,7 +133,7 @@ Future<Map<String, dynamic>> runSeparateAudioAssetCommand({
   required String callId,
   required String id,
 }) async {
-  final source = await canvas.requireAsset(id, type: 'video');
+  final source = await canvas.videoToolQueries.video(id);
   return operations.start(
     context: context,
     callId: callId,
@@ -144,7 +144,12 @@ Future<Map<String, dynamic>> runSeparateAudioAssetCommand({
     background: true,
     input: {'id': id},
     verifyTarget: () async {
-      await canvas.requireAsset(id, type: 'video');
+      if (await canvas.videoToolQueries.video(id) != source) {
+        throw const ToolOperationException(
+          'conflict',
+          'The source video changed.',
+        );
+      }
     },
     execute: (operation) async {
       final token = MediaCancellation();
@@ -152,8 +157,7 @@ Future<Map<String, dynamic>> runSeparateAudioAssetCommand({
         () => unawaited(token.cancel()),
       );
       try {
-        final asset = await VideoToolOrchestrator().separateAudioAsset(
-          canvas,
+        final asset = await canvas.videoToolCommands.separateAudioAsset(
           source,
           cancellation: token,
         );

@@ -15,7 +15,7 @@ import '../../production/canvas_service.dart';
 import '../../production/ffmpeg_runner.dart';
 import '../../production/video_tool_orchestrator.dart';
 import '../../storyboard/service.dart';
-import '../files/session_files.dart';
+import '../../../models/work_ref.dart';
 import '../tool_operations.dart';
 
 const productionVideoActions = {
@@ -71,24 +71,16 @@ class ProductionNodeCommands {
       );
     }
     try {
-      final node = await canvas.requireNode(nodeId);
-      late AssetRow source;
-      final episodeId = await canvas.shots.isCanvasWork
-          ? ''
-          : (await (canvas.db.select(
-              canvas.db.screenplayEpisodes,
-            )..where((t) => t.canvasId.equals(node.canvasId))).getSingle()).id;
-      final files = SessionFiles(
-        root: canvas.library.root.path,
-        novelId: canvas.novelId,
+      final queries = canvas.videoToolQueries;
+      final (:node, :episodeId) = await queries.node(nodeId);
+      final target = (
+        work: localWorkRef(canvas.novelId),
+        canvasId: node.canvasId,
       );
-      late File file;
-      // 节点素材已属于当前作品，本地处理不申请 files.read，也不比较审批前快照。
-      // 执行开始时使用当前采用素材；处理中换图不重启、不二次确认。
+      late VideoToolSource source;
       Future<void> resolveSource() async {
         try {
-          source = await canvas.videoSource(nodeId);
-          file = await files.resolve(canvas.library.resolve(source));
+          source = await queries.source(target, nodeId);
         } on StoryboardException catch (error) {
           throw ToolOperationException(
             'failed_precondition',
@@ -117,29 +109,18 @@ class ProductionNodeCommands {
           );
           AssetRow? imported;
           var stage = 'probe';
-          final inputSource = (
-            asset: source,
-            path: file.path,
-            onImported: (AssetRow asset) {
-              imported = asset;
-              stage = 'attach_output';
-            },
-          );
           final outputs = <Map<String, dynamic>>[];
           Map<String, dynamic> result(Map<String, dynamic> status) => {
             ...status,
             'source_node_id': nodeId,
-            'source_asset_id': source.id,
+            'source_asset_id': source.resource.asset.assetId,
             'outputs': outputs,
             if (imported != null && outputs.isEmpty)
               'registered_assets': [assetSummary(imported!)],
           };
           try {
             operation.checkCancelled();
-            final info = await canvas.library.media.probe(
-              file.path,
-              cancellation: token,
-            );
+            final info = await queries.probe(source, cancellation: token);
             if (action == 'capture-frame' &&
                 options['position'] == 'at' &&
                 Duration(milliseconds: options['at_ms'] as int) >=
@@ -159,42 +140,30 @@ class ProductionNodeCommands {
             }
             operation.checkCancelled();
             stage = 'process';
-            final processor = VideoToolOrchestrator();
-            final output = await switch (action) {
-              'capture-frame' => processor.frame(
-                canvas,
-                nodeId,
-                (
-                  at: options['position'] == 'at'
-                      ? Duration(milliseconds: options['at_ms'] as int)
-                      : null,
-                  last: options['position'] == 'last',
-                ),
-                source: inputSource,
-                cancellation: token,
+            final actionSpec = switch (action) {
+              'capture-frame' => CaptureVideoFrame(
+                at: options['position'] == 'at'
+                    ? Duration(milliseconds: options['at_ms'] as int)
+                    : null,
+                last: options['position'] == 'last',
               ),
-              'separate-audio' => processor.separateAudio(
-                canvas,
-                nodeId,
-                source: inputSource,
-                cancellation: token,
-              ),
-              'mute-video' => processor.mute(
-                canvas,
-                nodeId,
-                source: inputSource,
-                cancellation: token,
-              ),
-              'trim-video' => processor.trim(
-                canvas,
-                nodeId,
+              'separate-audio' => const SeparateVideoAudio(),
+              'mute-video' => const MuteVideo(),
+              'trim-video' => TrimVideo(
                 Duration(milliseconds: options['start_ms'] as int),
                 Duration(milliseconds: options['end_ms'] as int),
-                source: inputSource,
-                cancellation: token,
               ),
               _ => throw const FormatException('Unknown video node action'),
             };
+            final output = await canvas.videoToolCommands.process(
+              source,
+              actionSpec,
+              cancellation: token,
+              onImported: (asset) {
+                imported = asset;
+                stage = 'attach_output';
+              },
+            );
             outputs.add(await outputSummary(canvas, output, episodeId));
             stage = 'complete';
             operation.checkCancelled();
@@ -211,14 +180,11 @@ class ProductionNodeCommands {
                     FileSystemException() => 'file_unavailable',
                     _ => 'internal',
                   };
-            final diagnostic = ffmpegFailureDetail(
-              switch (error) {
-                ToolOperationException e => '${e.code}: ${e.message}',
-                StoryboardException e => 'StoryboardException(${e.code})',
-                _ => error.toString(),
-              },
-              [file.path],
-            );
+            final diagnostic = ffmpegFailureDetail(switch (error) {
+              ToolOperationException e => '${e.code}: ${e.message}',
+              StoryboardException e => 'StoryboardException(${e.code})',
+              _ => error.toString(),
+            }, const []);
             return result({
               'ok': false,
               'error_code': code,

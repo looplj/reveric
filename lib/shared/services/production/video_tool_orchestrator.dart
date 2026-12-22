@@ -1,186 +1,282 @@
-// 职责: 对视频节点的视频截帧、分离音轨、静音或裁剪，产物入资产库并作为派生节点挂到画布上（可由画布指定落点并让位）。
+// 职责: 按作品和素材版本探测、处理视频，把派生节点挂回发起画布。
 // 关联文件:
 //   lib/shared/services/production/media_service.dart
 //   lib/shared/services/production/canvas_service.dart
-//   lib/shared/services/production/library_service.dart
+//   lib/shared/services/production/asset_resources.dart
+//   lib/shared/widgets/production/node_bar.dart
+//   lib/shared/services/ai/media/nodes.dart
 // 遵循的 Rules:
 //   .agents/rules/service-naming.md
 //   .agents/rules/file-access.md
 
 import 'package:path/path.dart' as p;
+
 import '../../database/app_database.dart' show AssetRow;
-import '../../models/production/media.dart';
-import 'package:reveric/shared/models/asset_purpose.dart';
 import '../../database/novel_content_database.dart';
 import '../../logger/app_logger.dart';
+import '../../models/asset_purpose.dart';
+import '../../models/production/media.dart';
+import '../../models/work_ref.dart';
+import '../storyboard/service.dart';
+import 'asset_queries.dart';
+import 'asset_resources.dart';
 import 'canvas_service.dart';
 import 'ffmpeg_runner.dart';
-import 'media_service.dart';
 
 final _log = AppLogger.forModule('VideoTool');
 
-/// 截帧位置：[at] 为 null 时按 [last] 取首帧或尾帧。
-typedef VideoFramePosition = ({Duration? at, bool last});
-
-/// 本次执行使用的素材和产物登记回调；省略时从当前节点解析。
 typedef VideoToolSource = ({
-  AssetRow asset,
-  String path,
-  void Function(AssetRow) onImported,
+  CanvasRef canvas,
+  String nodeId,
+  String? clipId,
+  AssetResourceRef resource,
 });
 
-class VideoToolOrchestrator {
-  Future<CanvasNode> frame(
-    ProductionCanvasService service,
-    String nodeId,
-    VideoFramePosition position, {
-    ProductionNodePlacement? Function()? place,
-    VideoToolSource? source,
-    MediaCancellation? cancellation,
-  }) => _run(
-    service,
-    nodeId,
-    'frame',
-    (media, path, token) => media.extractFrame(
-      path,
-      at: position.at ?? Duration.zero,
-      last: position.at == null && position.last,
-      cancellation: token,
-    ),
-    (stem) => position.at != null
-        ? '${stem}_${position.at!.inMilliseconds}ms.png'
-        : '${stem}_${position.last ? 'last' : 'first'}.png',
-    place,
-    source,
-    cancellation,
-  );
+sealed class VideoOperation {
+  const VideoOperation();
+}
 
-  Future<CanvasNode> separateAudio(
-    ProductionCanvasService service,
-    String nodeId, {
-    ProductionNodePlacement? Function()? place,
-    VideoToolSource? source,
+final class CaptureVideoFrame extends VideoOperation {
+  const CaptureVideoFrame({this.at, this.last = false});
+  final Duration? at;
+  final bool last;
+}
+
+final class TrimVideo extends VideoOperation {
+  const TrimVideo(this.start, this.end);
+  final Duration start, end;
+}
+
+final class MuteVideo extends VideoOperation {
+  const MuteVideo();
+}
+
+final class SeparateVideoAudio extends VideoOperation {
+  const SeparateVideoAudio();
+}
+
+abstract interface class VideoToolQueries {
+  Future<({CanvasNode node, String episodeId})> node(String id);
+  Future<VideoToolSource> source(CanvasRef target, String nodeId);
+  Future<AssetResourceRef> video(String assetId);
+  Future<MediaInfo> probe(
+    VideoToolSource source, {
     MediaCancellation? cancellation,
-  }) async {
-    final asset = await separateAudioAsset(
-      service,
-      source?.asset ?? await service.videoSource(nodeId),
-      path: source?.path,
-      cancellation: cancellation ?? MediaCancellation(),
-    );
-    source?.onImported(asset);
-    return service.addDerivedOutput(nodeId, asset.id, placement: place?.call());
-  }
+  });
+}
+
+abstract interface class VideoToolCommands {
+  Future<CanvasNode> process(
+    VideoToolSource source,
+    VideoOperation operation, {
+    ProductionNodePlacement? Function()? place,
+    void Function(AssetRow)? onImported,
+    MediaCancellation? cancellation,
+  });
 
   Future<AssetRow> separateAudioAsset(
-    ProductionCanvasService service,
-    AssetRow source, {
-    String? path,
+    AssetResourceRef resource, {
     required MediaCancellation cancellation,
-  }) async {
-    final library = service.library;
-    final result = await library.media.extractAudio(
-      path ?? library.resolve(source),
-      cancellation: cancellation,
+  });
+}
+
+final class LocalVideoTools implements VideoToolQueries, VideoToolCommands {
+  LocalVideoTools(this._canvas, this._work) {
+    if (_work != localWorkRef(_canvas.novelId)) {
+      throw StateError('production_canvas.work_mismatch');
+    }
+  }
+  final ProductionCanvasService _canvas;
+  final WorkRef _work;
+
+  @override
+  Future<({CanvasNode node, String episodeId})> node(String id) async {
+    final node = await _canvas.requireNode(id);
+    return (
+      node: node,
+      episodeId: await _canvas.episodeForCanvas(node.canvasId),
     );
-    try {
-      return await library.importFile(
-        result.file,
-        name: '${p.basenameWithoutExtension(source.name)}_audio.m4a',
-        novelId: service.novelId,
-        purpose: AssetPurpose.production_video_tool,
-        cancellation: cancellation,
-      );
-    } finally {
-      await result.dispose();
+  }
+
+  @override
+  Future<AssetResourceRef> video(String assetId) async => libraryAssetFromRow(
+    await _canvas.requireAsset(assetId, type: 'video'),
+    _work.source,
+  ).resource;
+
+  @override
+  Future<VideoToolSource> source(CanvasRef target, String nodeId) async {
+    if (target.work != _work) {
+      throw StateError('production_canvas.work_mismatch');
+    }
+    final node = await _canvas.requireNode(nodeId);
+    if (node.canvasId != target.canvasId) {
+      throw const StoryboardException('source_missing');
+    }
+    final clip = node.clipId == null
+        ? null
+        : await _canvas.shots.getShot(node.clipId!);
+    if (node.clipId != null &&
+        (clip == null ||
+            clip.episodeId != await _canvas.episodeForCanvas(node.canvasId))) {
+      throw const StoryboardException('invalid_reference');
+    }
+    final id = node.mediaAssetId ?? clip?.adoptedAssetId;
+    if (id == null) {
+      throw const StoryboardException('invalid_reference');
+    }
+    return (
+      canvas: target,
+      nodeId: nodeId,
+      clipId: node.clipId,
+      resource: await video(id),
+    );
+  }
+
+  Future<void> _check(VideoToolSource expected) async {
+    if (await source(expected.canvas, expected.nodeId) != expected) {
+      throw const StoryboardException('request_conflict');
     }
   }
 
-  Future<CanvasNode> mute(
-    ProductionCanvasService service,
-    String nodeId, {
-    ProductionNodePlacement? Function()? place,
-    VideoToolSource? source,
+  @override
+  Future<MediaInfo> probe(
+    VideoToolSource source, {
     MediaCancellation? cancellation,
-  }) => _run(
-    service,
-    nodeId,
-    'mute',
-    (media, path, token) => media.mute(path, cancellation: token),
-    (stem) => '${stem}_muted.mp4',
-    place,
-    source,
-    cancellation,
-  );
+  }) async {
+    await _check(source);
+    final library = _canvas.library;
+    final handle = LocalAssetResources(
+      library,
+    ).open(source.resource, work: _work);
+    try {
+      final file = await handle.file;
+      return await (cancellation == null
+          ? library.probePath(file.path)
+          : library.media.probe(file.path, cancellation: cancellation));
+    } finally {
+      await handle.release();
+    }
+  }
 
-  Future<CanvasNode> trim(
-    ProductionCanvasService service,
-    String nodeId,
-    Duration start,
-    Duration end, {
+  @override
+  Future<CanvasNode> process(
+    VideoToolSource source,
+    VideoOperation operation, {
     ProductionNodePlacement? Function()? place,
-    VideoToolSource? source,
+    void Function(AssetRow)? onImported,
     MediaCancellation? cancellation,
-  }) => _run(
-    service,
-    nodeId,
-    'trim',
-    (media, path, token) => media.trim(path, start, end, cancellation: token),
-    (stem) => '${stem}_${start.inMilliseconds}-${end.inMilliseconds}ms.mp4',
-    place,
-    source,
-    cancellation,
-  );
+  }) async {
+    await _check(source);
+    final asset = await VideoToolOrchestrator()._run(
+      _canvas,
+      source.resource,
+      operation,
+      cancellation ?? MediaCancellation(),
+    );
+    onImported?.call(asset);
+    // 入库后即使迟到取消也完成挂接。处理中允许换素材，不能改挂到另一张画布。
+    return _canvas.addDerivedOutput(
+      source.nodeId,
+      asset.id,
+      expectedCanvasId: source.canvas.canvasId,
+      placement: place?.call(),
+    );
+  }
 
-  Future<CanvasNode> _run(
-    ProductionCanvasService service,
-    String nodeId,
-    String operation,
-    Future<EncodedMedia> Function(
-      MediaService media,
-      String path,
-      MediaCancellation token,
-    )
-    transform,
-    String Function(String stem) name,
-    ProductionNodePlacement? Function()? place,
-    VideoToolSource? inputSource,
-    MediaCancellation? cancellation,
+  @override
+  Future<AssetRow> separateAudioAsset(
+    AssetResourceRef resource, {
+    required MediaCancellation cancellation,
+  }) async {
+    if (resource.asset.source != _work.source ||
+        await video(resource.asset.assetId) != resource) {
+      throw const StoryboardException('invalid_asset');
+    }
+    return VideoToolOrchestrator()._run(
+      _canvas,
+      resource,
+      const SeparateVideoAudio(),
+      cancellation,
+    );
+  }
+}
+
+extension VideoToolAccess on ProductionCanvasService {
+  VideoToolQueries get videoToolQueries =>
+      LocalVideoTools(this, localWorkRef(novelId));
+  VideoToolCommands get videoToolCommands =>
+      LocalVideoTools(this, localWorkRef(novelId));
+}
+
+class VideoToolOrchestrator {
+  Future<AssetRow> _run(
+    ProductionCanvasService canvas,
+    AssetResourceRef resource,
+    VideoOperation operation,
+    MediaCancellation token,
   ) async {
-    _log.info('started operation=$operation node=$nodeId');
-    final source = inputSource?.asset ?? await service.videoSource(nodeId);
-    final token = cancellation ?? MediaCancellation();
+    final library = canvas.library;
+    final work = localWorkRef(canvas.novelId);
     if (token.cancelled) {
       throw const MediaException(MediaFailure.cancelled);
     }
-    final library = service.library;
-    final result = await transform(
-      library.media,
-      inputSource?.path ?? library.resolve(source),
-      token,
-    );
+    final handle = LocalAssetResources(library).open(resource, work: work);
     try {
-      final asset = await library.importFile(
-        result.file,
-        name: name(p.basenameWithoutExtension(source.name)),
-        novelId: service.novelId,
-        purpose: AssetPurpose.production_video_tool,
-        cancellation: token,
-      );
-      inputSource?.onImported(asset);
-      // 已登记资产完成节点挂接；迟到取消由调用方连同输出一起返回。
-      // 处理要几秒，落点在入库后再算，用的是画布此刻的布局。
-      final node = await service.addDerivedOutput(
-        nodeId,
-        asset.id,
-        placement: place?.call(),
-      );
+      final path = (await handle.file).path;
+      final media = library.media;
       _log.info(
-        'completed operation=$operation node=$nodeId output=${node.id}',
+        'started operation=${operation.runtimeType} asset=${resource.asset.assetId}',
       );
-      return node;
+      final (result, suffix) = switch (operation) {
+        CaptureVideoFrame(:final at, :final last) => (
+          await media.extractFrame(
+            path,
+            at: at ?? Duration.zero,
+            last: at == null && last,
+            cancellation: token,
+          ),
+          at != null
+              ? '${at.inMilliseconds}ms.png'
+              : '${last ? 'last' : 'first'}.png',
+        ),
+        SeparateVideoAudio() => (
+          await media.extractAudio(path, cancellation: token),
+          'audio.m4a',
+        ),
+        MuteVideo() => (
+          await media.mute(path, cancellation: token),
+          'muted.mp4',
+        ),
+        TrimVideo(:final start, :final end) => (
+          await media.trim(path, start, end, cancellation: token),
+          '${start.inMilliseconds}-${end.inMilliseconds}ms.mp4',
+        ),
+      };
+      try {
+        final row = await canvas.requireAsset(
+          resource.asset.assetId,
+          type: 'video',
+        );
+        if (libraryAssetFromRow(row, work.source).resource != resource) {
+          throw const StoryboardException('request_conflict');
+        }
+        final asset = await library.importFile(
+          result.file,
+          name: '${p.basenameWithoutExtension(row.name)}_$suffix',
+          novelId: work.workId,
+          purpose: AssetPurpose.production_video_tool,
+          cancellation: token,
+        );
+        _log.info(
+          'completed operation=${operation.runtimeType} output=${asset.id}',
+        );
+        return asset;
+      } finally {
+        await result.dispose();
+      }
     } finally {
-      await result.dispose();
+      await handle.release();
     }
   }
 }

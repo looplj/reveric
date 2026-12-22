@@ -38,6 +38,7 @@ import '../../providers/production_media.dart';
 import '../../providers/video_tasks.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/video_tool_orchestrator.dart';
+import '../../services/production/asset_queries.dart';
 import '../../theme/theme.dart';
 import 'library_menu_item.dart';
 import '../canvas/glass.dart';
@@ -320,33 +321,39 @@ class ProductionNodeBar extends HookConsumerWidget {
       });
       return null;
     }, [menuRequest?.n, menuReady]);
+    final VideoToolSource? videoSource = sourceVideo?.path == null
+        ? null
+        : (
+            canvas: target,
+            nodeId: node.id,
+            clipId: node.clipId,
+            resource: libraryAssetFromRow(
+              sourceVideo!,
+              target.work.source,
+            ).resource,
+          );
     // 探测不出来时不预先禁用，交给处理时报错。
     final hasAudio =
         useFuture(
           useMemoized(
-            () => sourceVideo?.path == null
+            () => videoSource == null
                 ? null
-                : service.library.probePath(sourceVideo!.path!),
-            [service, sourceVideo?.path],
+                : service.videoToolQueries.probe(videoSource),
+            [service, videoSource],
           ),
+          preserveState: false,
         ).data?.hasAudio ??
         true;
     final processing = useState(false);
     void process(
-      Future<CanvasNode> Function(
-        VideoToolOrchestrator tools,
-        ProductionNodePlacement? Function()? place,
-      )
+      Future<CanvasNode> Function(ProductionNodePlacement? Function()? place)
       action, {
       bool audio = false,
     }) => productionRun(context, () async {
       processing.value = true;
       final place = placeDerived;
       try {
-        await action(
-          VideoToolOrchestrator(),
-          place == null ? null : () => place(node.id, audio: audio),
-        );
+        await action(place == null ? null : () => place(node.id, audio: audio));
       } finally {
         if (context.mounted) {
           processing.value = false;
@@ -356,31 +363,28 @@ class ProductionNodeBar extends HookConsumerWidget {
     void deriveVideo(
       Future<CanvasNode> Function(String, {ProductionNodePlacement? placement})
       derive,
-    ) => process((_, place) async {
+    ) => process((place) async {
       final created = await derive(node.id, placement: place?.call());
       if (context.mounted) {
         onSelectNode(created);
       }
       return created;
     });
-    void captureFrame(VideoFramePosition position) => process(
-      (tools, place) => tools.frame(service, node.id, position, place: place),
+    void processVideo(VideoOperation operation) => process(
+      (place) => service.videoToolCommands.process(
+        videoSource!,
+        operation,
+        place: place,
+      ),
+      audio: operation is SeparateVideoAudio,
     );
     Future<void> trim() async {
       final range = await showProductionTrimDialog(
         context,
-        path: sourceVideo!.path!,
+        source: videoSource!,
       );
-      if (range != null) {
-        process(
-          (tools, place) => tools.trim(
-            service,
-            node.id,
-            range.start,
-            range.end,
-            place: place,
-          ),
-        );
+      if (range != null && context.mounted) {
+        processVideo(TrimVideo(range.start, range.end));
       }
     }
 
@@ -687,11 +691,11 @@ class ProductionNodeBar extends HookConsumerWidget {
                   assetId: libraryAsset.id,
                   hasAudio: sourceVideo == null || hasAudio,
                 ),
-              if (sourceVideo != null) ...[
+              if (videoSource != null) ...[
                 _BarButton(
                   icon: RevericIcons.edit_outlined,
                   label: context.t(LocaleKeys.commonEdit),
-                  onTap: processing.value || sourceVideo.path == null
+                  onTap: processing.value
                       ? null
                       : () => deriveVideo(service.addVideoEdit),
                 ),
@@ -702,7 +706,7 @@ class ProductionNodeBar extends HookConsumerWidget {
                     RevericMenuItem(
                       icon: RevericIcons.arrow_forward,
                       label: context.t(LocaleKeys.productionVideoExtend),
-                      enabled: !processing.value && sourceVideo.path != null,
+                      enabled: !processing.value,
                       onTap: () => deriveVideo(service.addVideoExtension),
                     ),
                     RevericMenuItem(
@@ -712,10 +716,7 @@ class ProductionNodeBar extends HookConsumerWidget {
                           ? null
                           : context.t(LocaleKeys.productionVideoNoAudio),
                       enabled: hasAudio,
-                      onTap: () => process(
-                        (tools, place) =>
-                            tools.mute(service, node.id, place: place),
-                      ),
+                      onTap: () => processVideo(const MuteVideo()),
                     ),
                     RevericMenuItem(
                       icon: RevericIcons.scissors_outlined,
@@ -743,14 +744,7 @@ class ProductionNodeBar extends HookConsumerWidget {
                     label: context.t(LocaleKeys.productionSeparateAudio),
                     onTap: processing.value || !hasAudio
                         ? null
-                        : () => process(
-                            (tools, place) => tools.separateAudio(
-                              service,
-                              node.id,
-                              place: place,
-                            ),
-                            audio: true,
-                          ),
+                        : () => processVideo(const SeparateVideoAudio()),
                   ),
                 ),
                 menuButton(
@@ -769,15 +763,17 @@ class ProductionNodeBar extends HookConsumerWidget {
                             ? context.t(LocaleKeys.productionCaptureCurrentHint)
                             : null,
                         enabled: current != null,
-                        onTap: () => captureFrame((at: current, last: false)),
+                        onTap: () =>
+                            processVideo(CaptureVideoFrame(at: current)),
                       ),
                       RevericMenuItem(
                         label: context.t(LocaleKeys.productionCaptureFirst),
-                        onTap: () => captureFrame((at: null, last: false)),
+                        onTap: () => processVideo(const CaptureVideoFrame()),
                       ),
                       RevericMenuItem(
                         label: context.t(LocaleKeys.productionCaptureLast),
-                        onTap: () => captureFrame((at: null, last: true)),
+                        onTap: () =>
+                            processVideo(const CaptureVideoFrame(last: true)),
                       ),
                     ];
                   },

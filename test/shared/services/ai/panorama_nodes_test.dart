@@ -490,6 +490,7 @@ class _Canvas extends ProductionCanvasService {
     String assetId, {
     ProductionNodePlacement? placement,
     String? title,
+    String? expectedCanvasId,
   }) async {
     if (++placements == failPlacement) {
       throw StateError('simulated placement failure');
@@ -499,6 +500,7 @@ class _Canvas extends ProductionCanvasService {
       assetId,
       placement: placement,
       title: title,
+      expectedCanvasId: expectedCanvasId,
     );
     onPlaced?.call();
     return node;
