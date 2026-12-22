@@ -1,4 +1,44 @@
 {
+  "0.15.0": {
+    "summary": {
+      "zh": "对话可用卡片、图表和时间轴展示作品内容，移动端画布更灵活",
+      "en": "Show work details with cards, charts, and timelines in chat, with more flexible mobile canvases"
+    },
+    "added": [
+      {
+        "zh": "作品对话中可展示角色、章节、大纲、伏笔、世界观、制作画布、画布节点和媒体素材卡片，点击卡片可打开详情、全屏预览或播放媒体，或在画布中定位节点。",
+        "en": "Work chats can display cards for characters, chapters, outlines, foreshadowings, lore, production canvases, canvas nodes, and media, with links to details, fullscreen media preview or playback, and the matching canvas node."
+      },
+      {
+        "zh": "AI 可用指标卡、柱状/条形/堆叠柱/折线/环形/雷达图、区间时间轴和热力矩阵展示已核实的数据，并内置引导选择合适的图表与排版。",
+        "en": "AI can present verified data with stat cards, bar, horizontal bar, stacked bar, line, pie, and radar charts, range timelines, and heatmaps, with bundled guidance for choosing visuals and layouts."
+      },
+      {
+        "zh": "移动端画布作品默认从对话进入，可随时点顶部按钮打开画布工作台；独立画布可重命名，并可设置整部作品共用的风格、比例和分辨率。",
+        "en": "On mobile, canvas works now open in chat with a button to launch the canvas workspace; standalone canvases can be renamed and share style, aspect ratio, and resolution settings across the work."
+      }
+    ],
+    "improved": [
+      {
+        "zh": "移动端画布与媒体预览改为跟随设备方向，不再强制横屏；仅导演台和剪辑保持横屏，窄画布上的工具改为纵向排列，添加按钮居中显示。",
+        "en": "Mobile canvases and media previews now follow device orientation instead of forcing landscape; only the director and editor stay landscape, and tools stack vertically on narrow canvases with the add button centered."
+      },
+      {
+        "zh": "AI 的长时后台任务完成后会自动提醒并继续处理，不再反复等待超时；子智能体可接收自己启动的任务结果，退出后会把未处理的任务连同来源交给主对话。",
+        "en": "AI now receives automatic completion reminders for long background tasks instead of timing out while waiting; subagents consume results from their own tasks and pass remaining ones, with their source, to the main chat after exiting."
+      },
+      {
+        "zh": "AI 可通过素材 ID 检查其他作品的素材，以便复用或先共享再引用；读取导演台时默认返回摘要，并支持分页查看集合和单独读取对象、环境与灯光。",
+        "en": "AI can inspect assets in other works by ID before sharing and referencing them, and director reads now return a summary by default with paged collections and dedicated reads for objects, world, and lighting."
+      }
+    ],
+    "fixed": [
+      {
+        "zh": "修复 AI 提问既未提供选项又禁止自由输入时无法作答的问题；现在会校验并要求提供可选项或允许自由输入。",
+        "en": "Fixed AI questions that could not be answered because they offered no options while disallowing free text; such calls are now rejected until choices are provided or free text is allowed."
+      }
+    ]
+  },
   "0.14.1": {
     "summary": {
       "zh": "新增 ModelGo 供应商与 Seedance 视频编辑和延长，并优化聊天流畅度与图片任务稳定性",
