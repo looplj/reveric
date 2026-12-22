@@ -21,7 +21,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_more_menu_button.dart';
-import '../../models/work_ref.dart';
 import '../../models/optional.dart';
 import '../../models/production/library_asset.dart';
 import '../production/asset_thumbnail.dart';
@@ -52,31 +51,23 @@ class EditingAssets extends HookConsumerWidget {
   final bool touch;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final novelId = host.novelId!;
+    final work = controller.session.projects.work;
     final episodeId = host.episodeId;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final assets =
-        ref.watch(mediaAssetsProvider(localWorkRef(novelId))).value ?? const [];
+    final assets = ref.watch(mediaAssetsProvider(work)).value ?? const [];
     final adoptedById = {for (final asset in assets) asset.id: asset};
     final shots = episodeId == null
         ? const <ProductionClipRow>[]
         : ref
                   .watch(
-                    storyboardShotsProvider((
-                      work: localWorkRef(novelId),
-                      episodeId: episodeId,
-                    )),
+                    storyboardShotsProvider((work: work, episodeId: episodeId)),
                   )
                   .value ??
               const [];
     final scenes = episodeId == null
         ? const <ScreenplaySceneSummary>[]
-        : ref
-                  .watch(
-                    screenplayScenesProvider(localWorkRef(novelId), episodeId),
-                  )
-                  .value ??
+        : ref.watch(screenplayScenesProvider(work, episodeId)).value ??
               const [];
     final canvasClips = useStream(
       useMemoized(

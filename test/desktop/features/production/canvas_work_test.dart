@@ -50,6 +50,7 @@ import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/widgets/editing/export_dialog.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/models/editing/document.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/editing.dart';
 import 'package:reveric/shared/widgets/director/header.dart';
 import 'package:reveric/shared/widgets/screenplay/director_workspace.dart';
@@ -454,15 +455,15 @@ void main() {
               models: const Value(['test-model']),
             ),
           );
-      final work = (path: db.filePath, novelId: 'canvas');
+      final work = localWorkRef('canvas');
       late _FrameRenderer renderer;
       try {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              editingRenderServiceProvider(work).overrideWith((ref) {
+              editingRenderServiceProvider(work).overrideWith((ref) async {
                 renderer = _FrameRenderer(
-                  ref.watch(editingServiceProvider(work)),
+                  await ref.watch(localEditingServiceProvider(work).future),
                   FfmpegRunner(),
                 );
                 return renderer;
@@ -1238,12 +1239,9 @@ void main() {
           final session = container
               .read(editingSessionsProvider)
               .get(
-                container.read(
-                  editingServiceProvider((
-                    path: db.filePath,
-                    novelId: novel.id,
-                  )),
-                ),
+                container
+                    .read(editingProjectsProvider(localWorkRef(novel.id)))
+                    .requireValue,
                 region.editingId,
               );
           session.commit(

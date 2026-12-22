@@ -32,6 +32,7 @@ import '../../production/panorama_service.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:path/path.dart' as p;
 import '../../production/ffmpeg_runner.dart';
+import '../../editing/service.dart';
 import '../../editing/sessions.dart';
 import '../files/session_files.dart';
 import '../files/command_paths.dart';
@@ -121,6 +122,13 @@ class ProductionToolHost {
   final Future<VideoTaskService> Function() video;
   final ProductionResultService results;
   final EditingSessions? editingSessions;
+  late final localEditing = EditingService(
+    canvas.db,
+    canvas.library,
+    novelId: canvas.novelId,
+  );
+  EditingProjects get editingProjects => localEditing;
+
   final TranscriptionRuntime? transcription;
 
   /// 渠道私域素材认证；宿主不提供时 `assets certify` 返回 unavailable。

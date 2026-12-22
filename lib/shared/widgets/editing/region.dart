@@ -23,12 +23,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_badge.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
+import '../../components/reveric_placeholder.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../components/reveric_surfaces.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../providers/production_media.dart';
 import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AssetRow;
+import '../../database/novel_content_database.dart' show VideoEditingRow;
 import '../../hooks/use_production_subpage.dart';
 import '../production/canvas_overlay.dart';
 import '../../localization/app_localization.dart';
@@ -51,8 +53,9 @@ import 'timeline.dart';
 class EditingRegion extends StatelessWidget {
   const EditingRegion({
     super.key,
-    required String this.novelId,
-    required ({String path, String? episodeId}) this.identity,
+    required WorkRef this.work,
+    this.episodeId,
+    this.initial,
     required this.editingId,
     required this.onClose,
     required ValueChanged<Future<void> Function()?> this.registerFlush,
@@ -65,14 +68,16 @@ class EditingRegion extends StatelessWidget {
     required this.editingId,
     required this.onClose,
     this.registerFlush,
-  }) : novelId = null,
-       identity = null,
+  }) : work = null,
+       episodeId = null,
+       initial = null,
        platform = null;
 
   final EditingWorkspaceHost? host;
   final EditingPlatform? platform;
-  final String? novelId;
-  final ({String path, String? episodeId})? identity;
+  final WorkRef? work;
+  final String? episodeId;
+  final VideoEditingRow? initial;
   final String editingId;
   final VoidCallback onClose;
   final ValueChanged<Future<void> Function()?>? registerFlush;
@@ -88,8 +93,10 @@ class EditingRegion extends StatelessWidget {
       );
     }
     return _WorkEditingRegion(
-      novelId: novelId!,
-      identity: identity!,
+      key: ValueKey((work, editingId)),
+      work: work!,
+      episodeId: episodeId,
+      initial: initial,
       editingId: editingId,
       onClose: onClose,
       registerFlush: registerFlush!,
@@ -100,16 +107,19 @@ class EditingRegion extends StatelessWidget {
 
 class _WorkEditingRegion extends HookConsumerWidget {
   const _WorkEditingRegion({
-    required this.novelId,
-    required this.identity,
+    super.key,
+    required this.work,
+    required this.episodeId,
+    required this.initial,
     required this.editingId,
     required this.onClose,
     required this.registerFlush,
     required this.platform,
   });
 
-  final String novelId;
-  final ({String path, String? episodeId}) identity;
+  final WorkRef work;
+  final String? episodeId;
+  final VideoEditingRow? initial;
   final String editingId;
   final VoidCallback onClose;
   final ValueChanged<Future<void> Function()?> registerFlush;
@@ -117,41 +127,51 @@ class _WorkEditingRegion extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = (path: identity.path, novelId: novelId);
-    final projects = ref.watch(editingServiceProvider(work));
+    final projects = ref.watch(editingProjectsProvider(work));
     final renderer = ref.watch(editingRenderServiceProvider(work));
     final sessions = ref.watch(editingSessionsProvider);
-    final sources = ref.watch(workAssetFilesProvider(localWorkRef(novelId)));
-    final screenplay = ref.watch(
-      screenplayQueriesProvider(localWorkRef(novelId)).future,
-    );
+    final sources = ref.watch(workAssetFilesProvider(work));
+    final screenplay = ref.watch(screenplayQueriesProvider(work).future);
     final host = useMemoized(
-      () => WorkEditingHost(
-        platform: platform,
-        novelId: novelId,
-        databasePath: identity.path,
-        episodeId: identity.episodeId,
-        projects: projects,
-        renderer: renderer,
-        sessions: sessions,
-        sources: sources,
-        screenplay: screenplay,
-      ),
+      () => projects.hasValue && renderer.hasValue
+          ? WorkEditingHost(
+              platform: platform,
+              episodeId: episodeId,
+              projects: projects.requireValue,
+              renderer: renderer.requireValue,
+              sessions: sessions,
+              sources: sources,
+              screenplay: screenplay,
+            )
+          : null,
       [
-        novelId,
-        identity.path,
-        identity.episodeId,
-        projects,
-        renderer,
+        episodeId,
+        projects.value,
+        renderer.value,
         sessions,
         sources,
         screenplay,
         platform,
       ],
     );
+    if (host == null) {
+      if (projects.hasError || renderer.hasError) {
+        return Center(
+          child: RevericPlaceholder.error(
+            title: context.t(LocaleKeys.commonLoadFailed),
+            action: RevericButton.secondary(
+              label: context.t(LocaleKeys.commonBack),
+              onPressed: onClose,
+            ),
+          ),
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
     return _EditingWorkspace(
       host: host,
       editingId: editingId,
+      initial: initial,
       onClose: onClose,
       registerFlush: registerFlush,
     );
@@ -160,12 +180,14 @@ class _WorkEditingRegion extends HookConsumerWidget {
 
 class _EditingWorkspace extends HookWidget {
   const _EditingWorkspace({
+    this.initial,
     required this.host,
     required this.editingId,
     required this.onClose,
     required this.registerFlush,
   });
 
+  final VideoEditingRow? initial;
   final EditingWorkspaceHost host;
   final String editingId;
   final VoidCallback onClose;
@@ -177,7 +199,10 @@ class _EditingWorkspace extends HookWidget {
       host,
       editingId,
     ]);
-    final controller = useMemoized(() => EditingController(session), [session]);
+    final controller = useMemoized(() => EditingController(session), [
+      host,
+      session,
+    ]);
     final presentPanel = host.platform.presentPanel;
     final touch = presentPanel != null;
     final register = useRef(registerFlush)..value = registerFlush;
@@ -199,15 +224,20 @@ class _EditingWorkspace extends HookWidget {
     final sources =
         useStream(useMemoized(host.watchSources, [host])).data ??
         const <AssetRow>[];
-    controller.sources = {for (final asset in sources) asset.id: asset};
+    controller.setSources(
+      useMemoized(() => {for (final asset in sources) asset.id: asset}, [
+        sources,
+      ]),
+      host.resolveSourcePath,
+    );
     final settings = useStream(useMemoized(host.watchSpec, [host])).data;
     final ratio = settings?.ratio;
     final loadAttempt = useState(0);
     final load = useFuture(
       useMemoized(() async {
         await host.verifyAccess(editingId);
-        await session.ensureLoaded();
-      }, [host, session, editingId, loadAttempt.value]),
+        await session.load(loadAttempt.value == 0 ? initial : null);
+      }, [host, session, editingId, initial, loadAttempt.value]),
     );
     final timelineHeight = useState(368.0);
     final doc = session.document;
@@ -283,7 +313,7 @@ class _EditingWorkspace extends HookWidget {
         return;
       }
       final container = ProviderScope.containerOf(context, listen: false);
-      late final work = localWorkRef(host.novelId!);
+      late final work = session.projects.work;
       late final queries = container.read(
         screenplayQueriesProvider(work).future,
       );

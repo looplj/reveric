@@ -6,13 +6,11 @@
 //   lib/shared/services/ai/tool_operations.dart
 import 'dart:async';
 import 'dart:io';
-import 'package:drift/drift.dart' show Variable;
 import 'package:path/path.dart' as p;
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../logger/app_logger.dart';
 import '../../../database/novel_content_database.dart'
     show ProductionCanvasNodeRef;
-import '../../../models/work_ref.dart';
 import '../../../models/editing/document.dart';
 import '../../../models/tool_permission.dart';
 import '../../../models/production/media.dart';
@@ -88,11 +86,7 @@ class EditingToolHost {
     String callId,
   ) async {
     final canvas = production.canvas;
-    final service = EditingService(
-      canvas.db,
-      canvas.library,
-      novelId: canvas.novelId,
-    );
+    final service = production.editingProjects;
     final sessions = production.editingSessions;
     if (sessions == null) {
       throw const ToolOperationException(
@@ -118,22 +112,17 @@ class EditingToolHost {
       if (limit < 1 || limit > 200) {
         throw const FormatException('limit must be 1..200.');
       }
-      final rows = await canvas.db
-          .customSelect(
-            'SELECT id, title, revision, updated_at, json_extract(document, \'\$.ratio\') AS ratio FROM video_editings WHERE deleted_at = 0 ORDER BY updated_at DESC, id LIMIT ? OFFSET ?',
-            variables: [Variable(limit), Variable(offset)],
-          )
-          .get();
+      final rows = await service.list(offset: offset, limit: limit);
       return {
         'ok': true,
         'entries': [
           for (final row in rows)
             {
-              'id': row.read<String>('id'),
-              'title': row.read<String>('title'),
-              'revision': row.read<int>('revision'),
-              'ratio': row.read<String>('ratio'),
-              'updated_at': row.read<int>('updated_at'),
+              'id': row.id,
+              'title': row.title,
+              'revision': row.revision,
+              'ratio': row.ratio,
+              'updated_at': row.updatedAt,
             },
         ],
         'offset': offset,
@@ -168,7 +157,7 @@ class EditingToolHost {
         'editing_id': id,
         'node_id': node.id,
         'node_path': productionNodePath(episodeId, node.id),
-        'revision': (await canvas.db.editingDao.get(id))!.revision,
+        'revision': (await service.read(id)).revision,
         'fps': editingFps,
         'ratio': doc.ratio,
         'total_frames': doc.totalFrames,
@@ -209,12 +198,7 @@ class EditingToolHost {
       _ => {'editing_id', 'expected_revision'},
     });
     final id = text(options, 'editing_id');
-    if (await canvas.db.editingDao.get(id) == null) {
-      throw const ToolOperationException(
-        'not_found',
-        'Editing project not found.',
-      );
-    }
+    final current = await service.read(id);
     final canvasId =
         action == 'export' ||
             action == 'duplicate' ||
@@ -224,12 +208,8 @@ class EditingToolHost {
     final session = sessions.get(service, id);
     final release = session.retain();
     try {
-      await session.ensureLoaded();
       await session.flush();
-      final current = await service.read(id);
-      if (current.revision != session.revision) {
-        await session.reload();
-      }
+      await session.load(current);
       Map<String, dynamic> data() => {
         'ok': true,
         'id': id,
@@ -305,7 +285,7 @@ class EditingToolHost {
             ? text(options, 'title')
             : (baseTitle.isEmpty ? 'Editing Copy' : '$baseTitle Copy');
         final sourceNode = await production.canvasQueries.editingNode(
-          localWorkRef(canvas.novelId),
+          service.work,
           id,
         );
         if (sourceNode == null || sourceNode.canvasId != canvasId) {
@@ -329,7 +309,7 @@ class EditingToolHost {
           'title': nextTitle,
           'node_id': node.id,
           'node_path': productionNodePath(episodeId, node.id),
-          'revision': (await canvas.db.editingDao.get(newId))!.revision,
+          'revision': (await service.read(newId)).revision,
           'fps': editingFps,
           'ratio': copyDoc.ratio,
           'total_frames': copyDoc.totalFrames,
@@ -450,7 +430,10 @@ class EditingToolHost {
           }
         },
         execute: (operation) async {
-          final renderer = EditingRenderService(service, runner);
+          final renderer = EditingRenderService(
+            production.localEditing,
+            runner,
+          );
           final token = MediaCancellation();
           final unlink = operation.cancellation.onCancel(
             () => unawaited(token.cancel()),

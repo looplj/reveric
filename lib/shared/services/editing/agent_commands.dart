@@ -9,7 +9,6 @@ import 'package:uuid/uuid.dart';
 import '../../models/editing/document.dart';
 import '../../models/tool_permission.dart';
 import 'commands.dart';
-import 'service.dart';
 
 class EditingAgentCommands {
   EditingAgentCommands(this.resolveSource);
@@ -266,7 +265,7 @@ class EditingAgentCommands {
           }
           final source = await resolveSource(command);
           final media =
-              EditingService.clipFor(
+              EditingCommands.clipFor(
                 source,
                 track,
                 origin: command['production_clip_id'] == null

@@ -5,13 +5,27 @@
 //   lib/shared/widgets/editing/region.dart
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import '../../database/novel_content_database.dart' show VideoEditingRow;
 import '../../models/editing/document.dart';
+import '../../models/optional.dart';
 import 'service.dart';
 import '../production/ffmpeg_runner.dart';
 
 class EditingSession extends ChangeNotifier {
-  EditingSession(this.projects, this.editingId, {this.readOnly = false});
-  final EditingService projects;
+  EditingSession(this._projects, this.editingId, {this.readOnly = false});
+  EditingProjects _projects;
+  EditingProjects get projects => _projects;
+
+  /// 作品重新打开时，沿用撤销历史，但使用当前入口的内容库租约。
+  void attach(EditingProjects projects) {
+    if (_projects.work != projects.work) {
+      throw StateError('editing.work_mismatch');
+    }
+    if (_idle) {
+      _projects = projects;
+    }
+  }
+
   final String editingId;
   final bool readOnly;
   String title = '';
@@ -32,16 +46,31 @@ class EditingSession extends ChangeNotifier {
     };
   }
 
-  bool get evictable =>
+  bool get _idle =>
       _leases == 0 &&
       !hasListeners &&
-      !dirty &&
-      !saving &&
+      _pending == null &&
       !commandBusy &&
       _loading == null;
-  Future<void> ensureLoaded() => document != null
-      ? Future.value()
-      : (_loading ??= load().whenComplete(() => _loading = null));
+  bool get evictable => _idle && !dirty;
+  Future<void> ensureLoaded() => document != null ? Future.value() : load();
+
+  /// 仅在入口打开时校准保存版本。同版本保留历史，迟到的读取不能覆盖本机草稿。
+  Future<void> load([VideoEditingRow? snapshot]) =>
+      _loading ??= _open(snapshot).whenComplete(() => _loading = null);
+
+  Future<void> _open(VideoEditingRow? snapshot) async {
+    final row = snapshot ?? await projects.read(editingId);
+    if (row.id != editingId) {
+      throw StateError('editing.project_mismatch');
+    }
+    if (document != null &&
+        (dirty || commandBusy || row.revision <= revision)) {
+      return;
+    }
+    await _load(row);
+  }
+
   int revision = 0;
   String? selectedId;
   Object? error;
@@ -64,21 +93,19 @@ class EditingSession extends ChangeNotifier {
     }
   }
 
-  Future<void> load() async {
-    final row = await projects.read(editingId);
-    final doc = row.document;
-    final rev = row.revision;
+  Future<void> _load(VideoEditingRow row) async {
+    _past.clear();
+    _future.clear();
+    selectedId = null;
     title = _savedTitle = row.title;
-    document = _saved = doc;
-    revision = rev;
+    document = _saved = row.document;
+    revision = row.revision;
     error = null;
     sourceProblem = null;
-    {
-      try {
-        await projects.verify(doc, _sourceToken);
-      } on EditingSourceProblem catch (problem) {
-        sourceProblem = problem;
-      }
+    try {
+      await projects.verify(row.document, _sourceToken);
+    } on EditingSourceProblem catch (problem) {
+      sourceProblem = problem;
     }
     _notify();
   }
@@ -187,11 +214,13 @@ class EditingSession extends ChangeNotifier {
         while (dirty && document != null) {
           final snapshot = document!;
           final name = title;
-          revision = await projects.database.editingDao.save(
+          revision = await projects.save(
             editingId,
-            document: snapshot,
-            title: name,
-            expectedRevision: revision,
+            snapshot,
+            revision,
+            title: name == _savedTitle
+                ? const Optional.absent()
+                : Optional.present(name),
           );
           _saved = snapshot;
           _savedTitle = name;
@@ -236,11 +265,13 @@ class EditingSession extends ChangeNotifier {
       final before = (document!, title);
       final result = await action(document!, title);
       result.document.validate();
-      final nextRevision = await projects.database.editingDao.save(
+      final nextRevision = await projects.save(
         editingId,
-        expectedRevision: expectedRevision,
-        document: result.document,
-        title: result.title,
+        result.document,
+        expectedRevision,
+        title: result.title == _savedTitle
+            ? const Optional.absent()
+            : Optional.present(result.title),
       );
       if (history == 'undo') {
         _past.removeLast();
@@ -280,11 +311,7 @@ class EditingSession extends ChangeNotifier {
     if (_pending != null) {
       await _pending!.catchError((Object _) {});
     }
-    await load();
-    _past.clear();
-    _future.clear();
-    selectedId = null;
-    _notify();
+    await _load(await projects.read(editingId));
   }
 
   @override

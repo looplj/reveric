@@ -12,23 +12,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../../shared/components/landscape_scope.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/editing/region.dart';
 import '../../../shared/widgets/editing/support.dart';
 import 'host.dart';
 
 class MobileEditingPage extends HookWidget {
-  const MobileEditingPage({
-    super.key,
-    required this.path,
-    required this.novelId,
-    required this.editingId,
-    this.episodeId,
-  });
+  const MobileEditingPage({super.key, required this.target, this.episodeId});
 
-  final String path;
-  final String novelId;
-  final String editingId;
+  final EditingRef target;
   final String? episodeId;
 
   @override
@@ -78,10 +71,10 @@ class MobileEditingPage extends HookWidget {
           body: SafeArea(
             top: false,
             child: EditingRegion(
-              key: ValueKey((path, novelId, editingId)),
-              novelId: novelId,
-              identity: (path: path, episodeId: episodeId),
-              editingId: editingId,
+              key: ValueKey(target),
+              work: target.work,
+              episodeId: episodeId,
+              editingId: target.editingId,
               platform: platform,
               onClose: () => unawaited(pop()),
               registerFlush: (value) => flush.value = value,

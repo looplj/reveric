@@ -9,6 +9,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../database/app_database.dart' show Novel;
+import '../../database/novel_content_database.dart' show VideoEditingRow;
+import '../../models/work_ref.dart';
 import '../production/canvas_overlay.dart';
 import '../../services/production/canvas_service.dart';
 import 'host.dart';
@@ -37,7 +39,10 @@ class CanvasEditingShell extends HookWidget {
     final service = readCanvasService(context);
     final overlay = CanvasWorkOverlayScope.maybeOf(context);
     final overlayRef = useRef(overlay)..value = overlay;
-    final editingId = useState<String?>(null);
+    final work = localWorkRef(novel.id);
+    final active = useRef((work, episodeId))..value = (work, episodeId);
+    final editing = useValueNotifier<VideoEditingRow?>(null, [work, episodeId]);
+    final current = useValueListenable(editing);
     final canvasFlush = useRef<Future<void> Function()?>(null);
     final editingFlush = useRef<Future<void> Function()?>(null);
     final registration = useRef(registerFlush)..value = registerFlush;
@@ -56,15 +61,15 @@ class CanvasEditingShell extends HookWidget {
       await canvasFlush.value?.call();
       await editingFlush.value?.call();
       final project = await service.requireEditingNode(nodeId);
-      if (!context.mounted) {
+      if (!context.mounted || active.value != (work, episodeId)) {
         return;
       }
       final bus = overlayRef.value;
       bus?.coverEditing(() async {
-        editingId.value = null;
+        editing.value = null;
         bus.uncoverEditing();
       });
-      editingId.value = project.id;
+      editing.value = project;
     }
 
     return CanvasEditingScope(
@@ -73,27 +78,25 @@ class CanvasEditingShell extends HookWidget {
         fit: StackFit.expand,
         children: [
           ExcludeFocus(
-            excluding: editingId.value != null,
+            excluding: current != null,
             child: TickerMode(
-              enabled: editingId.value == null,
+              enabled: current == null,
               child: Offstage(
-                offstage: editingId.value != null,
+                offstage: current != null,
                 child: builder((flush) => canvasFlush.value = flush),
               ),
             ),
           ),
-          if (editingId.value case final id?)
+          if (current case final row?)
             EditingRegion(
-              key: ValueKey((novel.id, id)),
-              novelId: novel.id,
-              identity: (
-                path: novel.contentDatabasePath!,
-                episodeId: episodeId,
-              ),
-              editingId: id,
+              key: ValueKey((work, row.id)),
+              work: work,
+              episodeId: episodeId,
+              initial: row,
+              editingId: row.id,
               platform: platform,
               onClose: () {
-                editingId.value = null;
+                editing.value = null;
                 overlayRef.value?.uncoverEditing();
               },
               registerFlush: (flush) => editingFlush.value = flush,

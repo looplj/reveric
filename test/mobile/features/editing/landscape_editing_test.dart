@@ -29,6 +29,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/editing.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
@@ -208,9 +209,10 @@ void main() {
                     context,
                     MaterialPageRoute<void>(
                       builder: (_) => MobileEditingPage(
-                        editingId: saved.id,
-                        path: path,
-                        novelId: 'work',
+                        target: (
+                          work: localWorkRef('work'),
+                          editingId: saved.id,
+                        ),
                         episodeId: episodeId,
                       ),
                     ),
@@ -359,7 +361,7 @@ void main() {
         Directory.systemTemp,
       );
       const path = 'memory:broken-landscape-editing';
-      const work = (path: path, novelId: 'work');
+      final work = localWorkRef('work');
       final episode = (await ScreenplayService(
         db,
       ).createInitialStructure()).episodeId;
@@ -389,15 +391,13 @@ void main() {
             overrides: [
               appDatabaseProvider.overrideWithValue(app),
               novelContentDatabaseProvider(path).overrideWithValue(db),
-              editingServiceProvider(work).overrideWithValue(
-                _BrokenProjects(db, library, novelId: work.novelId),
+              localEditingServiceProvider(work).overrideWithValue(
+                AsyncData(_BrokenProjects(db, library, novelId: work.workId)),
               ),
             ],
             child: directorTestApp(
               MobileEditingPage(
-                editingId: saved.id,
-                path: path,
-                novelId: work.novelId,
+                target: (work: work, editingId: saved.id),
                 episodeId: episode,
               ),
             ),
@@ -462,6 +462,7 @@ void main() {
     );
     final session = EditingSession(projects, 'editing')..document = document;
     final controller = EditingController(session);
+    final sources = <String, AssetRow>{};
     for (final (id, stored) in [
       ('current', imagePath),
       ('missing', 'file_workspaces/work/missing.png'),
@@ -475,11 +476,9 @@ void main() {
           content: const Value(ImageAssetContent(mimeType: 'image/png')),
         ),
       );
-      controller.sources = {
-        ...controller.sources,
-        id: (await app.assetDao.getAsset(id))!,
-      };
+      sources[id] = (await app.assetDao.getAsset(id))!;
     }
+    controller.setSources(sources, projects.library.resolvePath);
     try {
       await tester.pumpWidget(
         ProviderScope(

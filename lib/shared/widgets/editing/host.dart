@@ -81,18 +81,16 @@ abstract class EditingWorkspaceHost {
   WorkRef? get subpageWork;
 
   /// 仅可写作品模式使用（导入采用片段、素材面板、导出命名）。
-  String? get novelId;
-  String? get databasePath;
   String? get episodeId;
 
-  EditingService get projects;
+  EditingProjects get projects;
   EditingRenderService get renderer;
 
   Future<AssetRow?> pickImportMedia(MediaCancellation cancellation) async {
     if (readOnly) {
       throw StateError('The editing workspace is read-only.');
     }
-    return platform.pickImportMedia(projects, cancellation);
+    return platform.pickImportMedia(renderer.projects, cancellation);
   }
 
   Future<EditingDelivery?> deliverExport(
@@ -115,6 +113,8 @@ abstract class EditingWorkspaceHost {
 
   /// 源资产流（随资产变更刷新片段名称与路径）。
   Stream<List<AssetRow>> watchSources();
+  String resolveSourcePath(String path) =>
+      renderer.projects.library.resolvePath(path);
 
   /// 画面规格流（比例与分辨率）。
   Stream<EditingSpec?> watchSpec();
@@ -127,8 +127,6 @@ abstract class EditingWorkspaceHost {
 class WorkEditingHost extends EditingWorkspaceHost {
   WorkEditingHost({
     required this.platform,
-    required this.novelId,
-    required this.databasePath,
     required this.episodeId,
     required this.projects,
     required this.renderer,
@@ -147,19 +145,13 @@ class WorkEditingHost extends EditingWorkspaceHost {
   bool get readOnly => false;
 
   @override
-  WorkRef get subpageWork => localWorkRef(novelId);
-
-  @override
-  final String novelId;
-
-  @override
-  final String databasePath;
+  WorkRef get subpageWork => projects.work;
 
   @override
   final String? episodeId;
 
   @override
-  final EditingService projects;
+  final EditingProjects projects;
 
   @override
   final EditingRenderService renderer;
@@ -185,7 +177,7 @@ class WorkEditingHost extends EditingWorkspaceHost {
   Stream<EditingSpec?> watchSpec() async* {
     final queries = await screenplay;
     yield* queries
-        .watchRoot(localWorkRef(novelId))
+        .watchRoot(projects.work)
         .map(
           (row) => row == null
               ? null
@@ -219,12 +211,6 @@ class GalleryEditingHost extends EditingWorkspaceHost {
   WorkRef? get subpageWork => null;
 
   @override
-  String? get novelId => null;
-
-  @override
-  String? get databasePath => null;
-
-  @override
   String? get episodeId => null;
 
   @override
@@ -245,7 +231,6 @@ class GalleryEditingHost extends EditingWorkspaceHost {
 
   @override
   Future<void> verifyAccess(String editingId) async {
-    await projects.read(editingId);
     final node = await canvas.canvasQueries.editingNode(
       localWorkRef(canvas.novelId),
       editingId,

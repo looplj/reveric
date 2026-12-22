@@ -49,7 +49,7 @@ import 'package:video_player/video_player.dart';
 import '../../../shared/production/editing/commands_test.dart' show fixture;
 
 class UiProjects extends EditingService {
-  UiProjects(super.database, super.library);
+  UiProjects(super.database, super.library) : super(novelId: 'work');
   @override
   Future<void> verify(EditingDocument doc, MediaCancellation token) async {}
 }
@@ -338,14 +338,12 @@ void main() {
               appDatabaseProvider.overrideWithValue(app),
               appBackgroundActiveProvider.overrideWithValue(false),
               novelContentDatabaseProvider('test').overrideWithValue(db),
-              editingServiceProvider((
-                path: 'test',
-                novelId: 'work',
-              )).overrideWithValue(projects),
-              editingRenderServiceProvider((
-                path: 'test',
-                novelId: 'work',
-              )).overrideWithValue(renderer),
+              localEditingServiceProvider(
+                localWorkRef('work'),
+              ).overrideWithValue(AsyncData(projects)),
+              editingRenderServiceProvider(
+                localWorkRef('work'),
+              ).overrideWithValue(AsyncData(renderer)),
             ],
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
@@ -372,8 +370,8 @@ void main() {
                           onAdd: (_, _, _) async {},
                           child: EditingRegion(
                             platform: const DesktopEditingPlatform(),
-                            novelId: 'work',
-                            identity: (path: 'test', episodeId: 'episode'),
+                            work: localWorkRef('work'),
+                            episodeId: 'episode',
                             editingId: 'editing',
                             onClose: () {},
                             registerFlush: (f) => flush = f,

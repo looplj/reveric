@@ -191,9 +191,12 @@ void main() {
           final container = ProviderScope.containerOf(
             tester.element(find.byType(CanvasEditingShell)),
           );
-          final unbound = container
+          final otherWork = container
               .read(editingSessionsProvider)
-              .get(EditingService(db, library), first.editingId!);
+              .get(
+                EditingService(db, library, novelId: 'other'),
+                first.editingId!,
+              );
           await open(first.id);
           await tester.pumpAndSettle();
           expect(
@@ -207,7 +210,7 @@ void main() {
               .widget<EditingTimeline>(find.byType(EditingTimeline))
               .controller
               .session;
-          expect(a, isNot(same(unbound)));
+          expect(a, isNot(same(otherWork)));
           final imported = (await tester.runAsync(
             () => a.projects.fromCanvasAdopted(a.editingId, '16:9'),
           ))!;

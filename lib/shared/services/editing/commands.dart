@@ -8,6 +8,29 @@ import 'package:uuid/uuid.dart';
 import '../../models/editing/document.dart';
 
 abstract final class EditingCommands {
+  /// 新片段默认用整段素材；图片默认 3 秒。位置由调用方按轨道规则决定。
+  static EditingClip clipFor(
+    EditingSource source,
+    EditingTrack track, {
+    int frame = 0,
+    String name = '',
+    EditingOrigin? origin,
+  }) => EditingClip(
+    id: const Uuid().v4(),
+    trackId: track.id,
+    origin: origin,
+    content: switch (track.kind) {
+      'video' => EditingVideoContent(source: source),
+      'audio' => EditingAudioContent(source: source),
+      _ => throw StateError('Wrong track type'),
+    },
+    startFrame: frame,
+    durationFrames: source.mediaType == 'image'
+        ? editingFps * 3
+        : editingFrames(source.durationUs),
+    name: name,
+  );
+
   static void _policy(EditingDocument doc) {
     doc.validate();
     var next = 0;

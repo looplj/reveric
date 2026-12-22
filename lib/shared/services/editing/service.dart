@@ -12,7 +12,9 @@ import '../../models/content_kind.dart';
 import 'package:crypto/crypto.dart';
 export '../../database/novel_content_daos/editing_dao.dart'
     show EditingConflict;
-import 'package:uuid/uuid.dart';
+import '../../models/optional.dart';
+import '../../models/work_ref.dart';
+import 'commands.dart';
 import '../../database/novel_content_database.dart';
 import '../../logger/app_logger.dart';
 import '../../models/editing/document.dart';
@@ -31,20 +33,87 @@ class EditingSourceProblem implements Exception {
 
 typedef EditingAdoptedClip = ({String id, String title, String? assetId});
 
-class EditingService {
+typedef EditingSummary = ({
+  String id,
+  String title,
+  int revision,
+  String ratio,
+  int updatedAt,
+});
+
+/// 一次装配绑定一个作品。轨道与片段操作在内存完成，保存整次编辑的快照。
+abstract interface class EditingProjects {
+  WorkRef get work;
+  Future<List<EditingSummary>> list({required int offset, required int limit});
+  Future<VideoEditingRow> read(String editingId);
+  Future<int> save(
+    String editingId,
+    EditingDocument document,
+    int expectedRevision, {
+    Optional<String> title = const Optional.absent(),
+  });
+  Future<String> canvasForEditing(String editingId);
+  Stream<List<EditingAdoptedClip>> watchCanvasAdopted(String editingId);
+  Future<(EditingDocument, List<String>)> fromCanvasAdopted(
+    String editingId,
+    String ratio,
+  );
+  Future<(EditingDocument, List<String>)> fromAdopted(
+    String episodeId,
+    String ratio,
+  );
+  Future<EditingSource> source(String assetId);
+  Future<void> verify(EditingDocument doc, MediaCancellation token);
+}
+
+class EditingService implements EditingProjects {
   EditingService(this.database, this.library, {this.novelId});
   final NovelContentDatabase database;
   final MediaLibraryService library;
   final String? novelId;
+
+  @override
+  WorkRef get work =>
+      localWorkRef(novelId ?? (throw StateError('Editing requires a work')));
+
+  @override
+  Future<List<EditingSummary>> list({
+    required int offset,
+    required int limit,
+  }) async {
+    final rows = await database
+        .customSelect(
+          "SELECT id, title, revision, updated_at, json_extract(document, '\$.ratio') AS ratio "
+          'FROM video_editings WHERE deleted_at = 0 ORDER BY updated_at DESC, id LIMIT ? OFFSET ?',
+          variables: [Variable(limit), Variable(offset)],
+        )
+        .get();
+    return [
+      for (final row in rows)
+        (
+          id: row.read<String>('id'),
+          title: row.read<String>('title'),
+          revision: row.read<int>('revision'),
+          ratio: row.read<String>('ratio'),
+          updatedAt: row.read<int>('updated_at'),
+        ),
+    ];
+  }
+
+  @override
   Future<VideoEditingRow> read(String editingId) async {
     final editing = await database.editingDao.get(editingId);
     if (editing == null) {
-      throw StateError('Editing missing');
+      throw const StoryboardException(
+        'source_missing',
+        'Editing project not found.',
+      );
     }
     return editing;
   }
 
   /// 按当前内容库登记与持有该工程的节点验证归属，不接受其他作品或游离工程。
+  @override
   Future<String> canvasForEditing(String editingId) async {
     final workId = novelId;
     final work = workId == null
@@ -55,13 +124,19 @@ class EditingService {
             work.contentKind != contentKindScreenplay)) {
       throw StateError('Editing requires a production work');
     }
-    await read(editingId);
+    final active = database.selectOnly(database.videoEditings)
+      ..addColumns([database.videoEditings.id])
+      ..where(
+        database.videoEditings.id.equals(editingId) &
+            database.videoEditings.deletedAt.equals(notDeletedSentinel),
+      );
     final node =
         await (database.select(database.canvasNodes)..where(
               (t) =>
                   t.type.equals(canvasNodeTypeEditing) &
                   t.refType.equals(canvasNodeRefTypeEditing) &
                   t.refId.equals(editingId) &
+                  t.refId.isInQuery(active) &
                   t.deletedAt.equals(notDeletedSentinel),
             ))
             .getSingleOrNull();
@@ -123,6 +198,7 @@ class EditingService {
     ];
   }
 
+  @override
   Stream<List<EditingAdoptedClip>> watchCanvasAdopted(String editingId) =>
       database
           .customSelect(
@@ -131,12 +207,12 @@ class EditingService {
               database.canvasNodes,
               database.canvases,
               database.productionClips,
-              database.videoEditings,
             },
           )
           .watch()
           .asyncMap((_) => canvasAdopted(editingId));
 
+  @override
   Future<(EditingDocument, List<String>)> fromCanvasAdopted(
     String editingId,
     String ratio,
@@ -147,16 +223,20 @@ class EditingService {
     return (editing.document, editing.revision);
   }
 
+  @override
   Future<int> save(
     String editingId,
     EditingDocument document,
-    int expectedRevision,
-  ) => database.editingDao.save(
+    int expectedRevision, {
+    Optional<String> title = const Optional.absent(),
+  }) => database.editingDao.save(
     editingId,
     document: document,
+    title: title is Present<String> ? title.value : null,
     expectedRevision: expectedRevision,
   );
 
+  @override
   Future<EditingSource> source(
     String assetId, {
     MediaCancellation? cancellation,
@@ -180,13 +260,15 @@ class EditingService {
     );
   }
 
-  /// 源资产的相对路径；资产不存在或已删除时视为素材缺失。
+  /// 只解析本作品和共享素材，沿用已有的登记记录核对归属。
   Future<String> sourcePath(String assetId) async {
     final asset = await library.database.assetDao.getAsset(assetId);
-    if (asset?.path == null) {
+    if (asset == null ||
+        asset.path == null ||
+        (asset.novelId != null && asset.novelId != novelId)) {
       throw EditingSourceProblem([assetId]);
     }
-    return asset!.path!;
+    return asset.path!;
   }
 
   Future<String> _hash(String path, MediaCancellation? token) async {
@@ -202,6 +284,7 @@ class EditingService {
     return (await sha256.bind(bytes()).first).toString();
   }
 
+  @override
   Future<void> verify(EditingDocument doc, MediaCancellation token) async {
     final checked = <String, MediaInfo>{};
     final broken = <String>[];
@@ -252,30 +335,8 @@ class EditingService {
     return {for (final id in ids) id: await _hash(await sourcePath(id), token)};
   }
 
-  /// 新片段默认用整段素材；图片默认 3 秒。位置由调用方按轨道规则决定。
-  static EditingClip clipFor(
-    EditingSource source,
-    EditingTrack track, {
-    int frame = 0,
-    String name = '',
-    EditingOrigin? origin,
-  }) => EditingClip(
-    id: const Uuid().v4(),
-    trackId: track.id,
-    origin: origin,
-    content: switch (track.kind) {
-      'video' => EditingVideoContent(source: source),
-      'audio' => EditingAudioContent(source: source),
-      _ => throw StateError('Wrong track type'),
-    },
-    startFrame: frame,
-    durationFrames: source.mediaType == 'image'
-        ? editingFps * 3
-        : editingFrames(source.durationUs),
-    name: name,
-  );
-
   /// 按成片顺序把采用结果导入主轨；未采用的片段跳过，返回跳过的片段 id。
+  @override
   Future<(EditingDocument, List<String>)> fromAdopted(
     String episodeId,
     String ratio,
@@ -296,20 +357,21 @@ class EditingService {
     var doc = EditingDocument.empty(ratio);
     final skipped = <String>[];
     final broken = <String>[];
+    final sources = <String, EditingSource>{};
     for (final row in rows) {
       if (row.assetId == null) {
         skipped.add(row.id);
         continue;
       }
       try {
-        final media = await source(row.assetId!);
+        final media = sources[row.assetId!] ??= await source(row.assetId!);
         if (media.mediaType != 'video') {
           throw StateError('Not video');
         }
         doc = doc.copyWith(
           clips: [
             ...doc.clips,
-            clipFor(
+            EditingCommands.clipFor(
               media,
               doc.mainTrack,
               frame: doc.totalFrames,

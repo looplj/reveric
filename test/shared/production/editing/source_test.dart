@@ -46,7 +46,11 @@ void main() {
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       final app = AppDatabase.forTest(NativeDatabase.memory());
       final media = ProbeMedia();
-      final service = EditingService(db, MediaLibraryService(app, media, dir));
+      final service = EditingService(
+        db,
+        MediaLibraryService(app, media, dir),
+        novelId: 'work',
+      );
       final file = await File(
         '${dir.path}/file_workspaces/work/clip.mp4',
       ).create(recursive: true);
@@ -54,6 +58,7 @@ void main() {
       await app.assetDao.insertAsset(
         AssetsCompanion.insert(
           id: 'clip-asset',
+          novelId: const Value('work'),
           type: 'video',
           purpose: 'general',
           path: const Value('file_workspaces/work/clip.mp4'),
@@ -79,6 +84,11 @@ void main() {
       );
       try {
         await service.verify(doc, MediaCancellation());
+        final other = EditingService(db, service.library, novelId: 'other');
+        await expectLater(
+          other.source('clip-asset'),
+          throwsA(isA<EditingSourceProblem>()),
+        );
         final before = await service.fingerprints(doc, MediaCancellation());
         await file.writeAsBytes([3, 2, 1]);
         await service.verify(doc, MediaCancellation());

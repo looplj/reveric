@@ -2,15 +2,17 @@
 // 关联文件:
 //   lib/shared/services/editing/session.dart
 //   lib/shared/providers/editing.dart
-import '../../database/novel_content_database.dart';
+import '../../models/work_ref.dart';
 import 'service.dart';
 import 'session.dart';
 
 class EditingSessions {
-  final _sessions = <(NovelContentDatabase, String?, String), EditingSession>{};
-  EditingSession get(EditingService service, String id) {
-    final key = (service.database, service.novelId, id);
-    final session = _sessions.remove(key) ?? EditingSession(service, id);
+  final _sessions = <EditingRef, EditingSession>{};
+  EditingSession get(EditingProjects projects, String id) {
+    final key = (work: projects.work, editingId: id);
+    final previous = _sessions.remove(key);
+    previous?.attach(projects);
+    final session = previous ?? EditingSession(projects, id);
     _sessions[key] = session;
     prune(except: session);
     return session;

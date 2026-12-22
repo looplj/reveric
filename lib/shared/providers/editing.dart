@@ -5,6 +5,7 @@
 //   lib/shared/providers/production_media.dart
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/work_ref.dart';
 import '../services/editing/service.dart';
 import '../services/editing/sessions.dart';
 import '../services/editing/render_service.dart';
@@ -12,20 +13,37 @@ import '../services/production/ffmpeg_runner.dart';
 import 'novel_providers.dart';
 import 'production_media.dart';
 
-final editingServiceProvider = Provider.autoDispose
-    .family<EditingService, ({String path, String novelId})>(
-      (ref, work) => EditingService(
-        ref.watch(novelContentDatabaseProvider(work.path)),
-        ref.watch(mediaLibraryServiceProvider),
-        novelId: work.novelId,
-      ),
+final localEditingServiceProvider = FutureProvider.autoDispose
+    .family<EditingService, WorkRef>((ref, work) async {
+      if (work.source != localSource) {
+        throw StateError('workspace.read_only');
+      }
+      final lease = ref.keepAlive();
+      try {
+        final library = ref.watch(mediaLibraryServiceProvider);
+        final content = await ref.watch(
+          resolvedWorkContentProvider(work).future,
+        );
+        return EditingService(content.database, library, novelId: work.workId);
+      } finally {
+        lease.close();
+      }
+    });
+
+final editingProjectsProvider = FutureProvider.autoDispose
+    .family<EditingProjects, WorkRef>(
+      (ref, work) => ref.watch(localEditingServiceProvider(work).future),
     );
-final editingRenderServiceProvider = Provider.autoDispose
-    .family<EditingRenderService, ({String path, String novelId})>((ref, work) {
-      final service = EditingRenderService(
-        ref.watch(editingServiceProvider(work)),
-        FfmpegRunner(),
+
+final editingRenderServiceProvider = FutureProvider.autoDispose
+    .family<EditingRenderService, WorkRef>((ref, work) async {
+      final projects = await ref.watch(
+        localEditingServiceProvider(work).future,
       );
+      if (!ref.mounted) {
+        throw StateError('Editing workspace closed');
+      }
+      final service = EditingRenderService(projects, FfmpegRunner());
       ref.onDispose(() => unawaited(service.dispose()));
       return service;
     });

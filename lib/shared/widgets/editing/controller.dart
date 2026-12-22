@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/editing/session.dart
 //   lib/shared/services/editing/commands.dart
-//   lib/shared/services/editing/service.dart
+//   lib/shared/widgets/editing/host.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -11,7 +11,6 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
 import '../../services/editing/commands.dart';
-import '../../services/editing/service.dart';
 import '../../services/editing/session.dart';
 import 'support.dart';
 import '../../database/app_database.dart' show AssetRow;
@@ -50,17 +49,26 @@ class EditingController extends ChangeNotifier {
   String? replaceFor;
 
   /// 片段源资产，由剪辑区随资产表刷新；路径和名称只在显示时从这里取。
-  Map<String, AssetRow> sources = const {};
+  Map<String, AssetRow> _sources = const {};
+  late String Function(String) _resolvePath;
+
+  void setSources(
+    Map<String, AssetRow> sources,
+    String Function(String) resolvePath,
+  ) {
+    _sources = sources;
+    _resolvePath = resolvePath;
+  }
 
   /// 源资产的绝对路径；资产缺失时为 null。
   String? sourceFile(EditingSource source) {
-    final path = sources[source.assetId]?.path;
-    return path == null ? null : session.projects.library.resolvePath(path);
+    final path = _sources[source.assetId]?.path;
+    return path == null ? null : _resolvePath(path);
   }
 
   /// 源资产的文件名；资产缺失时为空。
   String sourceName(EditingSource source) =>
-      sources[source.assetId]?.path?.split('/').last ?? '';
+      _sources[source.assetId]?.path?.split('/').last ?? '';
 
   EditingDocument get doc => session.document!;
 
@@ -232,7 +240,7 @@ class EditingController extends ChangeNotifier {
     if (!context.mounted || !identical(snapshot, session.document)) {
       return;
     }
-    final clip = EditingService.clipFor(
+    final clip = EditingCommands.clipFor(
       source,
       track,
       origin: media.productionClipId == null

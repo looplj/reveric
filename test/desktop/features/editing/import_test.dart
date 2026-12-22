@@ -21,6 +21,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/editing/document.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/editing.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/editing/commands.dart';
@@ -35,7 +36,7 @@ import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../shared/production/editing/commands_test.dart' show fixture;
 
 class DeferredImport extends EditingService {
-  DeferredImport(super.database, super.library);
+  DeferredImport(super.database, super.library) : super(novelId: 'work');
   final pending = Completer<(EditingDocument, List<String>)>();
   int calls = 0;
   @override
@@ -84,10 +85,9 @@ void main() {
           appDatabaseProvider.overrideWithValue(app),
           appBackgroundActiveProvider.overrideWithValue(false),
           novelContentDatabaseProvider('test').overrideWithValue(db),
-          editingServiceProvider((
-            path: 'test',
-            novelId: 'work',
-          )).overrideWithValue(projects),
+          localEditingServiceProvider(
+            localWorkRef('work'),
+          ).overrideWithValue(AsyncData(projects)),
         ],
         child: EasyLocalization(
           supportedLocales: const [Locale('en')],
@@ -105,8 +105,8 @@ void main() {
                 child: Scaffold(
                   body: EditingRegion(
                     platform: const DesktopEditingPlatform(),
-                    novelId: 'work',
-                    identity: (path: 'test', episodeId: 'episode'),
+                    work: localWorkRef('work'),
+                    episodeId: 'episode',
                     editingId: 'editing',
                     onClose: () {},
                     registerFlush: (_) {},
