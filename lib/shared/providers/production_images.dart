@@ -15,6 +15,9 @@ import '../services/ai/image/output.dart';
 import '../utils/storage_paths.dart';
 import '../services/ai/image.dart';
 import '../services/production/image_service.dart';
+import '../models/work_ref.dart';
+import '../services/production/asset_queries.dart';
+import '../services/storyboard/service.dart' show StoryboardException;
 import '../services/production/image_generate_orchestrator.dart';
 import 'novel_providers.dart';
 import 'video_tasks.dart';
@@ -52,14 +55,25 @@ final productionImageInvokeProvider = Provider<ProductionImageInvoke>((ref) {
     final unlink = cancellation.onCancel(context.cancel);
     try {
       final files = <(ProductionImageReference, File, String)>[];
-      for (final reference in request.references) {
-        final asset = await database.assetDao.getAsset(reference.assetId);
-        final path = RevericPaths.resolveStored(asset?.path);
-        final mime = asset?.mimeType;
-        if (path == null || mime == null) {
-          throw StateError('Image reference ${reference.assetId} missing');
+      if (request.references.isNotEmpty) {
+        // 任务登记和上传之间可能经过审批或取消，按持久化的作品重新确认可见性。
+        final task = await database.generationTaskDao.getById(taskId);
+        if (task == null || task.kind != GenerationKind.image) {
+          throw const StoryboardException('source_missing');
         }
-        files.add((reference, File(path), mime));
+        final assets = LocalWorkAssets(database, localWorkRef(task.novelId));
+        for (final reference in request.references) {
+          final asset = await assets.get(reference.assetId);
+          if (asset == null || asset.type != 'image') {
+            throw const StoryboardException('invalid_reference');
+          }
+          final path = RevericPaths.resolveStored(asset.path);
+          final mime = asset.mimeType;
+          if (path == null || mime == null) {
+            throw StateError('Image reference ${reference.assetId} missing');
+          }
+          files.add((reference, File(path), mime));
+        }
       }
       final prepared = await referenceStorage.prepareImages(
         files,

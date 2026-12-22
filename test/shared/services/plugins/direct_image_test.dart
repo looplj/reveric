@@ -26,6 +26,8 @@ import 'package:reveric/shared/models/production/image_request.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/plugin/manifest.dart';
 import 'package:reveric/shared/services/ai/image.dart';
+import 'package:reveric/shared/services/storyboard/service.dart'
+    show StoryboardException;
 import 'package:reveric/shared/services/ai/video/reference_storage_service.dart';
 import 'package:reveric/shared/services/plugins/host.dart';
 import 'package:reveric/shared/services/plugins/registry.dart';
@@ -294,10 +296,7 @@ void main() {
       addTearDown(container.dispose);
       final frozen = resolveImageModel(provider, 'uploaded')!.capabilities
           .merge(const ImageModelCapabilities(complexityLevels: {'fine'}));
-      Future<void> production(String complexity) async {
-        await container.read(productionImageInvokeProvider)(
-          'frozen-$complexity',
-          provider,
+      ProductionImageRequest request(String complexity) =>
           ProductionImageRequest(
             providerId: provider.id,
             modelId: 'uploaded',
@@ -312,7 +311,26 @@ void main() {
             references: const [
               ProductionImageReference(assetId: 'frozen-reference'),
             ],
-          ),
+          );
+      await database.generationTaskDao.create(
+        db.GenerationTasksCompanion.insert(
+          id: 'frozen-fine',
+          novelId: 'work',
+          sourceType: 'production_clip',
+          sourceId: 'clip',
+          providerId: provider.id,
+          providerType: provider.type,
+          modelId: 'uploaded',
+          requestJson: db.ImageGenerationRequest(request('fine')),
+          kind: db.GenerationKind.image,
+          status: db.GenerationTaskStatus.running,
+        ),
+      );
+      Future<void> production(String complexity) async {
+        await container.read(productionImageInvokeProvider)(
+          'frozen-$complexity',
+          provider,
+          request(complexity),
           (_) async {},
           (_, _) async {},
           AgentCancellationController().token,
@@ -336,6 +354,21 @@ void main() {
       expect((generated.last['parameters'] as Map)['defaults'], {
         'frozen': true,
       });
+      await (database.update(database.assets)
+            ..where((row) => row.id.equals('frozen-reference')))
+          .write(const db.AssetsCompanion(novelId: Value('other')));
+      await expectLater(
+        production('fine'),
+        throwsA(
+          isA<StoryboardException>().having(
+            (e) => e.code,
+            'code',
+            'invalid_reference',
+          ),
+        ),
+      );
+      expect(uploads, hasLength(3));
+      expect(generated, hasLength(7));
       await database.aiProviderDao.upsert(provider.copyWith(enabled: false));
       await expectLater(generate('file', a), throwsA(anything));
       expect(generated, hasLength(7));
