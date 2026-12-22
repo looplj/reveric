@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:reveric/shared/models/production/asset_content.dart';
+import 'package:reveric/shared/models/production/media.dart' show MediaInfo;
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -35,6 +36,8 @@ import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/editing/agent_commands.dart';
 import 'package:reveric/shared/services/editing/commands.dart';
 import 'package:reveric/shared/services/editing/service.dart';
+import 'package:reveric/shared/services/editing/render_service.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/editing/sessions.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'package:reveric/shared/services/production/image_service.dart';
@@ -43,8 +46,62 @@ import 'package:reveric/shared/services/production/result_service.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/editing_output_orchestrator.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import '../../../helpers/novel_write_fixture.dart';
+
+class _PendingExport extends Fake implements EditingRenderer {
+  final started = Completer<MediaCancellation>();
+  final result = Completer<EncodedMedia>();
+  int releases = 0;
+
+  @override
+  Future<EncodedMedia> render(
+    EditingDocument document, {
+    required MediaCancellation cancellation,
+    required EditingProgress progress,
+    String resolution = '720p',
+    String subtitles = EditingSubtitles.burn,
+    EditingWatermarkCorner? watermark,
+    bool preview = false,
+  }) {
+    started.complete(cancellation);
+    return result.future;
+  }
+
+  @override
+  Future<void> dispose() async {
+    releases++;
+  }
+}
+
+class _CanvasEditing extends Fake implements CanvasEditing {
+  _CanvasEditing(this.projects);
+
+  @override
+  final EditingProjects projects;
+  final renderer = _PendingExport();
+  late final EditingRef target;
+  int outputs = 0;
+
+  @override
+  EditingRenderer openRenderer(EditingRef target) {
+    this.target = target;
+    return renderer;
+  }
+
+  @override
+  Future<CanvasNode> addOutput(
+    EditingRef target,
+    CanvasNode source,
+    File file,
+    String name,
+    MediaCancellation cancellation,
+  ) async {
+    outputs++;
+    return source;
+  }
+}
 
 class _FrameRunner extends FfmpegRunner {
   bool unsupported = false;
@@ -168,16 +225,21 @@ void main() {
       onChanged: (_) {},
       onRecord: (_) {},
     );
+    final canvas = ProductionCanvasService(
+      StoryboardService(db),
+      library,
+      'work',
+    );
     host = EditingToolHost(
       ProductionToolHost(
-        canvas: ProductionCanvasService(StoryboardService(db), library, 'work'),
+        canvas: canvas,
+        editing: LocalCanvasEditing(canvas, runner: runner),
         images: _Images(),
         audio: _Audio(),
         video: () => throw StateError('No video generation'),
         results: _Results(),
         editingSessions: sessions,
       ),
-      runner: runner,
     );
   });
   tearDown(() async {
@@ -221,6 +283,68 @@ void main() {
     'file_path': path.replaceFirst('file_workspaces/work/', ''),
     'snapshot_path': snapshot ?? path,
   };
+
+  test(
+    'cancelled background export releases its late result without publishing',
+    () async {
+      final created = await createEditing({'title': 'Cut', 'ratio': '16:9'});
+      final id = created['id'] as String;
+      await run('apply', {
+        'editing_id': id,
+        'expected_revision': 0,
+        'commands': [
+          {
+            'op': 'add_text',
+            'track_id': 'T1',
+            'start_frame': 0,
+            'text': 'Title',
+          },
+        ],
+      });
+      final editing = _CanvasEditing(service);
+      host = EditingToolHost(
+        ProductionToolHost(
+          canvas: host.production.canvas,
+          editing: editing,
+          images: _Images(),
+          audio: _Audio(),
+          video: () => throw StateError('No video generation'),
+          results: _Results(),
+          editingSessions: sessions,
+        ),
+      );
+      final receipt = await run('export', {
+        'editing_id': id,
+        'expected_revision': 1,
+      });
+      final renderer = editing.renderer;
+      final token = await renderer.started.future;
+      expect(editing.target, (work: localWorkRef('work'), editingId: id));
+      expect(renderer.releases, 0);
+      final runId = receipt['run_id'] as String;
+      operations.cancel(runId, context);
+      expect(token.cancelled, isTrue);
+      final folder = await root.createTemp('late-export-');
+      final file = await File(
+        '${folder.path}/result.mp4',
+      ).writeAsString('video');
+      renderer.result.complete(
+        EncodedMedia(
+          file,
+          const MediaInfo(
+            duration: Duration(seconds: 1),
+            hasVideo: true,
+            hasAudio: false,
+          ),
+          folder,
+        ),
+      );
+      expect((await operations.wait(runId, context))['status'], 'cancelled');
+      expect(renderer.releases, 1);
+      expect(await file.exists(), isFalse);
+      expect(editing.outputs, 0);
+    },
+  );
 
   test(
     'frames delivers model image content without changing revision and reports unsupported runtimes',
@@ -496,6 +620,7 @@ void main() {
         );
         final production = ProductionToolHost(
           canvas: canvas,
+          editing: LocalCanvasEditing(canvas, runner: runner),
           images: _Images(),
           audio: _Audio(),
           video: () => throw StateError('No video generation'),
@@ -588,7 +713,7 @@ void main() {
           canvasEdgeTypeStagingOutput,
         );
 
-        host = EditingToolHost(production, runner: runner);
+        host = EditingToolHost(production);
         final created = await run('create', {
           'title': 'Cut',
           'ratio': '16:9',
@@ -968,13 +1093,13 @@ void main() {
       host = EditingToolHost(
         ProductionToolHost(
           canvas: canvas,
+          editing: LocalCanvasEditing(canvas, runner: runner),
           images: _Images(),
           audio: _Audio(),
           video: () => throw StateError('No generation'),
           results: _Results(),
           editingSessions: sessions,
         ),
-        runner: runner,
       );
       final source = await outputFile('source.mp4');
       final asset = await library.importFile(

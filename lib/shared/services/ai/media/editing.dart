@@ -27,16 +27,13 @@ import 'production.dart';
 import 'audio.dart';
 import 'frames.dart';
 import '../../production/contact_sheet.dart';
-import '../../production/editing_output_orchestrator.dart';
 import '../../storyboard/service.dart' show StoryboardException;
 import 'nodes.dart' show outputSummary, productionNodePath;
 
 final _log = AppLogger.forModule('EditingPreview');
 
 class EditingToolHost {
-  EditingToolHost(this.production, {FfmpegRunner? runner})
-    : runner = runner ?? FfmpegRunner();
-  final FfmpegRunner runner;
+  EditingToolHost(this.production);
   final ProductionToolHost production;
   Future<Map<String, dynamic>> run(
     String action,
@@ -86,7 +83,8 @@ class EditingToolHost {
     String callId,
   ) async {
     final canvas = production.canvas;
-    final service = production.editingProjects;
+    final editing = production.editing;
+    final service = editing.projects;
     final sessions = production.editingSessions;
     if (sessions == null) {
       throw const ToolOperationException(
@@ -199,11 +197,11 @@ class EditingToolHost {
     });
     final id = text(options, 'editing_id');
     final current = await service.read(id);
-    final canvasId =
+    final sourceNode =
         action == 'export' ||
             action == 'duplicate' ||
             await canvas.shots.isCanvasWork
-        ? await service.canvasForEditing(id)
+        ? await service.nodeForEditing(id)
         : null;
     final session = sessions.get(service, id);
     final release = session.retain();
@@ -284,14 +282,7 @@ class EditingToolHost {
         final nextTitle = options.containsKey('title')
             ? text(options, 'title')
             : (baseTitle.isEmpty ? 'Editing Copy' : '$baseTitle Copy');
-        final sourceNode = await production.canvasQueries.editingNode(
-          service.work,
-          id,
-        );
-        if (sourceNode == null || sourceNode.canvasId != canvasId) {
-          throw const StoryboardException('source_missing');
-        }
-        final episodeId = await canvas.episodeForCanvas(sourceNode.canvasId);
+        final episodeId = await canvas.episodeForCanvas(sourceNode!.canvasId);
         final node = await canvas.addEditing(
           sourceNode.canvasId,
           title: nextTitle,
@@ -374,6 +365,7 @@ class EditingToolHost {
           'changes': EditingAgentCommands.changes(before, session.document!),
         };
       }
+      final target = (work: service.work, editingId: id);
       final frozen = session.document!;
       final exporting = action == 'export';
       final requested =
@@ -420,7 +412,11 @@ class EditingToolHost {
         verifyTarget: () async {
           if (exporting) {
             try {
-              await service.canvasForEditing(id);
+              final current = await service.nodeForEditing(id);
+              if (current.id != sourceNode!.id ||
+                  current.canvasId != sourceNode.canvasId) {
+                throw StateError('editing.project_mismatch');
+              }
             } on StateError catch (error) {
               throw ToolOperationException(
                 'failed_precondition',
@@ -430,10 +426,7 @@ class EditingToolHost {
           }
         },
         execute: (operation) async {
-          final renderer = EditingRenderService(
-            production.localEditing,
-            runner,
-          );
+          final renderer = editing.openRenderer(target);
           final token = MediaCancellation();
           final unlink = operation.cancellation.onCancel(
             () => unawaited(token.cancel()),
@@ -523,12 +516,12 @@ class EditingToolHost {
               if (exporting) {
                 operation.checkCancelled();
                 operation.report(progress: {'stage': 'add_to_canvas'});
-                final node = await EditingOutputOrchestrator().run(
-                  service: canvas,
-                  editingId: id,
-                  file: encoded.file,
-                  name: '$title.mp4',
-                  cancellation: token,
+                final node = await editing.addOutput(
+                  target,
+                  sourceNode!,
+                  encoded.file,
+                  '$title.mp4',
+                  token,
                 );
                 return {
                   'ok': true,

@@ -8,8 +8,8 @@
 //   assets/translations/zh-CN/screenplay.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
-import 'dart:io';
 import 'dart:math' as math;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +17,9 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
+import '../../models/work_ref.dart';
+import '../../providers/asset_resources.dart';
+import '../production/asset_thumbnail.dart' show AssetFileImage;
 import '../../services/editing/commands.dart';
 import '../../theme/theme.dart';
 import 'controller.dart';
@@ -407,15 +410,16 @@ class EditingTimelineClip extends HookWidget {
                       ),
                       child: Stack(
                         children: [
-                          if (visual &&
-                              source.mediaType == 'image' &&
-                              controller.sourceFile(source) != null)
-                            Positioned.fill(
-                              child: _ImageStrip(
-                                path: controller.sourceFile(source)!,
-                                height: height,
+                          if (visual && source.mediaType == 'image')
+                            if (controller.sources[source.assetId]?.resource
+                                case final resource?)
+                              Positioned.fill(
+                                child: _ImageStrip(
+                                  resource: resource,
+                                  work: controller.session.projects.work,
+                                  height: height,
+                                ),
                               ),
-                            ),
                           if (visual && height >= 44)
                             Positioned(
                               left: 0,
@@ -625,12 +629,23 @@ class EditingTimelineClip extends HookWidget {
 }
 
 /// 图片片段：沿片段宽度平铺缩略图。
-class _ImageStrip extends StatelessWidget {
-  const _ImageStrip({required this.path, required this.height});
-  final String path;
+class _ImageStrip extends ConsumerWidget {
+  const _ImageStrip({
+    required this.resource,
+    required this.work,
+    required this.height,
+  });
+  final AssetResourceRef resource;
+  final WorkRef work;
   final double height;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final media = ref
+        .watch(workAssetFileProvider((resource: resource, work: work)))
+        .value;
+    if (media == null) {
+      return const SizedBox.shrink();
+    }
     final tile = math.max(18.0, height * 9 / 16);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return LayoutBuilder(
@@ -640,11 +655,13 @@ class _ImageStrip extends StatelessWidget {
             SizedBox(
               width: math.min(tile, constraints.maxWidth - x),
               height: height,
-              child: Image.file(
-                File(path),
+              child: Image(
+                image: ResizeImage(
+                  AssetFileImage(media.file, resource),
+                  height: (height * dpr).round(),
+                ),
                 fit: BoxFit.cover,
                 alignment: Alignment.centerLeft,
-                cacheHeight: (height * dpr).round(),
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),

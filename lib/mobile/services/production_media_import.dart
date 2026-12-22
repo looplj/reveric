@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/mobile/features/editing/page.dart
-//   lib/shared/services/production/library_service.dart
+//   lib/shared/services/editing/service.dart
 // 遵循的 Rules:
 //   .agents/rules/file-access.md
 //   .agents/rules/error-handling.md
@@ -16,9 +16,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../shared/database/app_database.dart' show AssetRow;
 import '../../shared/logger/app_logger.dart';
-import '../../shared/models/asset_purpose.dart';
 import '../../shared/services/production/ffmpeg_runner.dart';
-import '../../shared/services/production/library_service.dart';
 import '../../shared/services/production/media_file.dart';
 
 final _log = AppLogger.forModule('MobileProductionMediaImport');
@@ -27,9 +25,8 @@ final _pickerDirectoryName = RegExp(
 );
 
 Future<AssetRow?> importMobileProductionMedia({
-  required MediaLibraryService library,
-  required String novelId,
-  required AssetPurpose purpose,
+  required Future<AssetRow> Function(File, String, MediaCancellation)
+  importFile,
   required MediaCancellation cancellation,
 }) => withMobileProductionMedia(
   extensions: productionMediaFormats.keys
@@ -40,14 +37,7 @@ Future<AssetRow?> importMobileProductionMedia({
       return null;
     }
     final picked = files.single;
-    final asset = await library.importFile(
-      picked.file,
-      name: picked.name,
-      novelId: novelId,
-      purpose: purpose,
-      addToLibrary: true,
-      cancellation: cancellation,
-    );
+    final asset = await importFile(picked.file, picked.name, cancellation);
     _log.info('stage=commit result=imported files=1 type=${asset.type}');
     return asset;
   },

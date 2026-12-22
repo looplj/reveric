@@ -13,8 +13,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../../services/production/asset_queries.dart';
-import '../../providers/production_media.dart';
 import '../../models/work_ref.dart';
 import '../../database/app_database.dart' show AssetRow;
 import '../../providers/production_canvas.dart';
@@ -47,7 +45,7 @@ abstract class EditingPlatform {
   const EditingPlatform();
 
   Future<AssetRow?> pickImportMedia(
-    EditingService projects,
+    EditingProjects projects,
     MediaCancellation cancellation,
   );
 
@@ -84,13 +82,13 @@ abstract class EditingWorkspaceHost {
   String? get episodeId;
 
   EditingProjects get projects;
-  EditingRenderService get renderer;
+  EditingRenderer get renderer;
 
   Future<AssetRow?> pickImportMedia(MediaCancellation cancellation) async {
     if (readOnly) {
       throw StateError('The editing workspace is read-only.');
     }
-    return platform.pickImportMedia(renderer.projects, cancellation);
+    return platform.pickImportMedia(projects, cancellation);
   }
 
   Future<EditingDelivery?> deliverExport(
@@ -111,11 +109,6 @@ abstract class EditingWorkspaceHost {
   /// 打开剪辑前的访问校验。
   Future<void> verifyAccess(String editingId);
 
-  /// 源资产流（随资产变更刷新片段名称与路径）。
-  Stream<List<AssetRow>> watchSources();
-  String resolveSourcePath(String path) =>
-      renderer.projects.library.resolvePath(path);
-
   /// 画面规格流（比例与分辨率）。
   Stream<EditingSpec?> watchSpec();
 
@@ -131,14 +124,12 @@ class WorkEditingHost extends EditingWorkspaceHost {
     required this.projects,
     required this.renderer,
     required this.sessions,
-    required this.sources,
     required this.screenplay,
   });
 
   @override
   final EditingPlatform platform;
   final EditingSessions sessions;
-  final LocalWorkAssets sources;
   final Future<ScreenplayQueries> screenplay;
 
   @override
@@ -154,7 +145,7 @@ class WorkEditingHost extends EditingWorkspaceHost {
   final EditingProjects projects;
 
   @override
-  final EditingRenderService renderer;
+  final EditingRenderer renderer;
 
   @override
   EditingSession acquireSession(String editingId) =>
@@ -169,9 +160,6 @@ class WorkEditingHost extends EditingWorkspaceHost {
       await projects.canvasForEditing(editingId);
     }
   }
-
-  @override
-  Stream<List<AssetRow>> watchSources() => sources.watchAll();
 
   @override
   Stream<EditingSpec?> watchSpec() async* {
@@ -216,10 +204,10 @@ class GalleryEditingHost extends EditingWorkspaceHost {
   @override
   final EditingService projects;
 
-  EditingRenderService? _renderer;
+  EditingRenderer? _renderer;
 
   @override
-  EditingRenderService get renderer =>
+  EditingRenderer get renderer =>
       _renderer ??= EditingRenderService(projects, FfmpegRunner());
 
   @override
@@ -239,9 +227,6 @@ class GalleryEditingHost extends EditingWorkspaceHost {
       throw StateError('Editing canvas node is missing');
     }
   }
-
-  @override
-  Stream<List<AssetRow>> watchSources() => canvas.workAssets.watchAll();
 
   @override
   Stream<EditingSpec?> watchSpec() => canvas.clipQueries

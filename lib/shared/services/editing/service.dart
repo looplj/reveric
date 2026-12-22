@@ -9,6 +9,8 @@
 import 'dart:io';
 import 'package:drift/drift.dart';
 import '../../models/content_kind.dart';
+import '../../models/asset_purpose.dart';
+import '../../database/app_database.dart' show AssetRow;
 import 'package:crypto/crypto.dart';
 export '../../database/novel_content_daos/editing_dao.dart'
     show EditingConflict;
@@ -52,7 +54,12 @@ abstract interface class EditingProjects {
     int expectedRevision, {
     Optional<String> title = const Optional.absent(),
   });
-  Future<String> canvasForEditing(String editingId);
+  Future<CanvasNode> nodeForEditing(String editingId);
+  Future<AssetRow> importMedia(
+    File file,
+    String name,
+    MediaCancellation cancellation,
+  );
   Stream<List<EditingAdoptedClip>> watchCanvasAdopted(String editingId);
   Future<(EditingDocument, List<String>)> fromCanvasAdopted(
     String editingId,
@@ -64,6 +71,11 @@ abstract interface class EditingProjects {
   );
   Future<EditingSource> source(String assetId);
   Future<void> verify(EditingDocument doc, MediaCancellation token);
+}
+
+extension EditingCanvasId on EditingProjects {
+  Future<String> canvasForEditing(String editingId) async =>
+      (await nodeForEditing(editingId)).canvasId;
 }
 
 class EditingService implements EditingProjects {
@@ -114,7 +126,7 @@ class EditingService implements EditingProjects {
 
   /// 按当前内容库登记与持有该工程的节点验证归属，不接受其他作品或游离工程。
   @override
-  Future<String> canvasForEditing(String editingId) async {
+  Future<CanvasNode> nodeForEditing(String editingId) async {
     final workId = novelId;
     final work = workId == null
         ? null
@@ -162,8 +174,22 @@ class EditingService implements EditingProjects {
         contentKind: work.contentKind,
       ).requireEpisode(episode.id);
     }
-    return canvas.id;
+    return node!;
   }
+
+  @override
+  Future<AssetRow> importMedia(
+    File file,
+    String name,
+    MediaCancellation cancellation,
+  ) => library.importFile(
+    file,
+    name: name,
+    novelId: work.workId,
+    purpose: AssetPurpose.editing_upload,
+    addToLibrary: true,
+    cancellation: cancellation,
+  );
 
   Future<List<EditingAdoptedClip>> canvasAdopted(String editingId) async {
     final canvasId = await canvasForEditing(editingId);

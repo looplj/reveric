@@ -16,7 +16,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../shared/database/app_database.dart' show AssetRow;
-import '../../../shared/models/asset_purpose.dart';
 import '../../../shared/services/editing/service.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
 import '../../../shared/theme/theme.dart';
@@ -30,12 +29,10 @@ class MobileEditingPlatform extends EditingPlatform {
 
   @override
   Future<AssetRow?> pickImportMedia(
-    EditingService projects,
+    EditingProjects projects,
     MediaCancellation cancellation,
   ) => importMobileProductionMedia(
-    library: projects.library,
-    novelId: projects.novelId!,
-    purpose: AssetPurpose.editing_upload,
+    importFile: projects.importMedia,
     cancellation: cancellation,
   );
 

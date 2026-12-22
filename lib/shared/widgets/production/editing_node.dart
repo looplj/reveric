@@ -22,8 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
-import '../../services/editing/service.dart';
-import '../../services/editing/render_service.dart';
+import '../../providers/editing.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -34,19 +33,8 @@ import '../../models/production/media.dart';
 import '../../theme/theme.dart';
 import '../editing/canvas_shell.dart';
 import '../editing/export_dialog.dart';
-import '../../services/production/editing_output_orchestrator.dart';
 import '../editing/support.dart' show editingTimecode;
 import 'support.dart';
-
-final _posterRenderer = Provider.autoDispose
-    .family<EditingRenderService, ProductionCanvasService>((ref, service) {
-      final renderer = EditingRenderService(
-        EditingService(service.db, service.library, novelId: service.novelId),
-        FfmpegRunner(),
-      );
-      ref.onDispose(() => unawaited(renderer.dispose()));
-      return renderer;
-    });
 
 class ProductionEditingNode extends HookConsumerWidget {
   const ProductionEditingNode({
@@ -62,9 +50,10 @@ class ProductionEditingNode extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final row = editing.data;
     final enabled = TickerMode.valuesOf(context).enabled;
-    final renderer = ref.watch(_posterRenderer(service));
-    final cached = useMemoized(() => <(String, int), Uint8List>{}, [service]);
+    final renderer = ref.watch(editingPostersProvider(service));
+    final cached = useMemoized(() => <(String, int), Uint8List>{}, [renderer]);
     final token = useMemoized(MediaCancellation.new, [
+      renderer,
       row?.id,
       row?.revision,
       enabled,
@@ -94,7 +83,7 @@ class ProductionEditingNode extends HookConsumerWidget {
             ..[key] = bytes;
         }
         return bytes;
-      }, [renderer, row?.id, row?.revision, enabled]),
+      }, [token]),
       preserveState: false,
     );
     final colors = RevericTheme.colorsOf(context),
@@ -172,14 +161,16 @@ Future<void> exportProductionEditing(
   ProductionCanvasService service,
   CanvasNode node,
 ) async {
+  final editing = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(canvasEditingProvider(service));
   final row = await service.requireEditingNode(node.id);
   if (!context.mounted) {
     return;
   }
-  final renderer = EditingRenderService(
-    EditingService(service.db, service.library, novelId: service.novelId),
-    FfmpegRunner(),
-  );
+  final target = (work: editing.projects.work, editingId: row.id);
+  final renderer = editing.openRenderer(target);
   try {
     await showEditingExport(
       context,
@@ -188,12 +179,7 @@ Future<void> exportProductionEditing(
       document: row.document,
       title: row.title,
       onExportNode: (file, name) async {
-        await EditingOutputOrchestrator().run(
-          service: service,
-          editingId: row.id,
-          file: file,
-          name: name,
-        );
+        await editing.addOutput(target, node, file, name, MediaCancellation());
       },
     );
   } finally {
@@ -211,16 +197,18 @@ Future<void> previewProductionEditing(
   if (editingId == null) {
     return;
   }
-  final projects = EditingService(
-    service.db,
-    service.library,
-    novelId: service.novelId,
-  );
-  final row = await projects.read(editingId);
+  final editing = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(canvasEditingProvider(service));
+  final row = await editing.projects.read(editingId);
   if (row.document.totalFrames == 0 || !context.mounted) {
     return;
   }
-  final renderer = EditingRenderService(projects, FfmpegRunner());
+  final renderer = editing.openRenderer((
+    work: editing.projects.work,
+    editingId: editingId,
+  ));
   final cancellation = MediaCancellation();
   final progress = ValueNotifier(0.0);
   EncodedMedia? result;
@@ -232,7 +220,7 @@ Future<void> previewProductionEditing(
       progress: (_, value) => progress.value = value,
     );
     // 关掉进度弹窗即取消渲染。
-    final dialog = showDialog<void>(
+    final dialog = showDialog<bool>(
       context: context,
       builder: (_) => _EditingRenderDialog(
         rendering: rendering,
@@ -240,10 +228,15 @@ Future<void> previewProductionEditing(
         title: row.title,
       ),
     );
-    unawaited(dialog.then((_) => cancellation.cancel()));
+    unawaited(
+      dialog.then((completed) async {
+        if (completed != true) {
+          await cancellation.cancel();
+        }
+      }),
+    );
     result = await rendering;
-    await dialog;
-    if (!context.mounted) {
+    if (await dialog != true || !context.mounted) {
       return;
     }
     await productionPlatform(context).previewMedia(
@@ -285,7 +278,7 @@ class _EditingRenderDialog extends HookWidget {
     useEffect(() {
       void close() {
         if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
-          Navigator.pop(context);
+          Navigator.pop(context, true);
         }
       }
 

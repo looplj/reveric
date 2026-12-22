@@ -19,7 +19,6 @@ import '../../../shared/components/reveric_dialog.dart';
 import '../../../shared/database/app_database.dart' show AssetRow;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
-import '../../../shared/models/asset_purpose.dart';
 import '../../../shared/services/editing/service.dart';
 import '../../../shared/services/production/ffmpeg_runner.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
@@ -31,7 +30,7 @@ class DesktopEditingPlatform extends EditingPlatform {
 
   @override
   Future<AssetRow?> pickImportMedia(
-    EditingService projects,
+    EditingProjects projects,
     MediaCancellation cancellation,
   ) async {
     final file = await openFile(
@@ -60,14 +59,7 @@ class DesktopEditingPlatform extends EditingPlatform {
     if (file == null) {
       return null;
     }
-    return projects.library.importFile(
-      File(file.path),
-      name: file.name,
-      novelId: projects.novelId!,
-      purpose: AssetPurpose.editing_upload,
-      addToLibrary: true,
-      cancellation: cancellation,
-    );
+    return projects.importMedia(File(file.path), file.name, cancellation);
   }
 
   @override

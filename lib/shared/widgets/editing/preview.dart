@@ -3,7 +3,7 @@
 //   lib/shared/widgets/editing/controller.dart
 //   lib/shared/services/editing/render_service.dart
 //   lib/shared/services/production/playback_service.dart
-//   lib/shared/services/production/frame_capture.dart
+//   lib/shared/providers/asset_resources.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -23,10 +23,11 @@ import '../../components/reveric_icon_button.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_media.dart';
+import '../../providers/asset_resources.dart';
+import '../../models/work_ref.dart';
 import '../../services/editing/render_service.dart';
 import '../../logger/app_logger.dart';
 import '../../services/production/ffmpeg_runner.dart';
-import '../../services/production/frame_capture.dart';
 import '../../services/production/media_service.dart';
 import '../../models/editing/document.dart';
 import '../../models/production/media.dart';
@@ -45,7 +46,7 @@ class EditingPreview extends HookConsumerWidget {
     this.touch = false,
   });
   final EditingController controller;
-  final EditingRenderService renderer;
+  final EditingRenderer renderer;
   final bool touch;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -65,8 +66,9 @@ class EditingPreview extends HookConsumerWidget {
     final syncingPosition = useRef(false);
     final owner = useMemoized(() => Object().hashCode.toString());
     final still = _useStill(
+      ref,
       controller,
-      renderer.runner,
+      renderer,
       enabled: !ready.value || active != owner,
     );
     useEffect(() {
@@ -163,8 +165,14 @@ class EditingPreview extends HookConsumerWidget {
           await result.dispose();
           return;
         }
+        final old = output.value;
+        output.value = null;
         await player.release(owner);
-        await output.value?.dispose();
+        await old?.dispose();
+        if (!context.mounted || generation.value != run) {
+          await result.dispose();
+          return;
+        }
         output.value = result;
         await player.open(owner: owner, path: result.file.path);
         if (!context.mounted || generation.value != run) {
@@ -489,88 +497,56 @@ class EditingPreview extends HookConsumerWidget {
 
 /// 暂停时按播放头从主轨源素材抽一帧；不含叠加层和字幕，只保证拖动播放头时有画面可看。
 Uint8List? _useStill(
+  WidgetRef ref,
   EditingController controller,
-  FfmpegRunner runner, {
+  EditingRenderer renderer, {
   required bool enabled,
 }) {
-  final still = useState<Uint8List?>(null);
-  final frames = useMemoized(() => <String, Uint8List>{});
-  final folder = useMemoized(
-    () => Directory.systemTemp.createTemp('reveric_editing_still_'),
+  final frames = useMemoized(() => <(AssetResourceRef, int), Uint8List>{});
+  final request = useValueNotifier<({String id, bool image, int at})?>(
+    null,
+    [enabled, controller],
   );
-  final pending = useRef<MediaCancellation?>(null);
+  final requested = useValueListenable(request);
   final timer = useRef<Timer?>(null);
-  final serial = useRef(0);
-  final live = useRef(true);
-  final on = useRef(enabled)..value = enabled;
   final document = controller.session.document;
+  final resource = controller.sources[requested?.id]?.resource;
+  final media = enabled && resource != null
+      ? ref
+            .watch(
+              workAssetFileProvider((
+                work: controller.session.projects.work,
+                resource: resource,
+              )),
+            )
+            .value
+      : null;
 
-  void reportIo(String message, FileSystemException error, StackTrace stack) {
-    _log.error(
-      message,
-      error: FileSystemException(error.message, null, error.osError),
-      stackTrace: stack,
-    );
-  }
-
-  Future<void> load(int ticket) async {
-    bool isCurrent() => live.value && on.value && ticket == serial.value;
-    final doc = controller.session.document;
-    if (!isCurrent() || doc == null) {
-      return;
-    }
-    final previous = pending.value;
-    pending.value = null;
-    await previous?.cancel();
-    if (!isCurrent()) {
-      return;
-    }
-    final frame = controller.playhead.value;
-    final clip = doc.mainClips
-        .where((c) => frame >= c.startFrame && frame < c.endFrame)
-        .firstOrNull;
-    final media = clip?.media;
-    final path = clip == null || media == null || doc.mainTrack.hidden
-        ? null
-        : controller.sourceFile(media.source);
-    if (clip == null || media == null || path == null) {
-      still.value = null;
-      return;
-    }
-    final image = media.source.mediaType == 'image';
-    final at = image ? 0 : media.sourceUsAt(frame - clip.startFrame);
-    final key = '$path@$at';
+  Future<Uint8List?> load(
+    AssetFile media,
+    int at,
+    bool image,
+    MediaCancellation token,
+  ) async {
+    final key = (media.resource, at);
     final hit = frames.remove(key);
     if (hit != null) {
       frames[key] = hit;
-      still.value = hit;
-      return;
+      return hit;
     }
-    final token = MediaCancellation();
-    pending.value = token;
-    File? output;
+    final release = media.handle.retain();
     try {
-      final Uint8List bytes;
-      if (image) {
-        bytes = await File(path).readAsBytes();
-      } else {
-        output = File('${(await folder).path}/$ticket.png');
-        bytes = await captureMediaFrame(
-          runner,
-          path,
-          output,
-          token,
-          timestampUs: at,
-        );
-      }
-      if (!isCurrent()) {
-        return;
+      final bytes = image
+          ? await media.file.readAsBytes()
+          : await renderer.sourceFrame(media.file, token, timestampUs: at);
+      if (token.cancelled) {
+        return null;
       }
       frames[key] = bytes;
       if (frames.length > 32) {
         frames.remove(frames.keys.first);
       }
-      still.value = bytes;
+      return bytes;
     } on MediaException catch (error) {
       if (error.reason != MediaFailure.cancelled) {
         _log.warning('still frame failed: $error');
@@ -578,56 +554,68 @@ Uint8List? _useStill(
     } on FormatException catch (error) {
       // 源素材在该位置没有画面（例如超出实际时长）。
       _log.warning('still frame missing: $error');
-      if (isCurrent()) {
-        still.value = null;
-      }
     } on FileSystemException catch (error, stack) {
-      reportIo('still frame read failed', error, stack);
-      if (isCurrent()) {
-        still.value = null;
-      }
+      _log.error(
+        'still frame read failed',
+        error: FileSystemException(error.message, null, error.osError),
+        stackTrace: stack,
+      );
     } finally {
-      try {
-        if (output != null && await output.exists()) {
-          await output.delete();
-        }
-      } on FileSystemException catch (error, stack) {
-        reportIo('still frame cleanup failed', error, stack);
-      }
-    }
-  }
-
-  void request() {
-    timer.value?.cancel();
-    final ticket = ++serial.value;
-    timer.value = Timer(const Duration(milliseconds: 80), () {
-      unawaited(load(ticket));
-    });
-  }
-
-  useOnListenableChange(controller.playhead, () {
-    if (on.value) {
-      request();
-    }
-  });
-  useEffect(() {
-    if (enabled) {
-      request();
+      await release();
     }
     return null;
-  }, [enabled, document]);
+  }
+
+  Timer? schedule() {
+    timer.value?.cancel();
+    timer.value = null;
+    if (!enabled || document == null) {
+      return null;
+    }
+    final next = Timer(const Duration(milliseconds: 80), () {
+      final frame = controller.playhead.value;
+      final clip = document.mainClips
+          .where((c) => frame >= c.startFrame && frame < c.endFrame)
+          .firstOrNull;
+      final media = clip?.media;
+      if (clip == null || media == null || document.mainTrack.hidden) {
+        request.value = null;
+        return;
+      }
+      final image = media.source.mediaType == 'image';
+      request.value = (
+        id: media.source.assetId,
+        image: image,
+        at: image ? 0 : media.sourceUsAt(frame - clip.startFrame),
+      );
+    });
+    timer.value = next;
+    return next;
+  }
+
+  useOnListenableChange(controller.playhead, schedule);
+  useEffect(() {
+    final scheduled = schedule();
+    return () => scheduled?.cancel();
+  }, [enabled, document, controller]);
+  useEffect(() => () => timer.value?.cancel(), const []);
+  final token = useMemoized(MediaCancellation.new, [
+    media,
+    requested,
+    renderer,
+  ]);
   useEffect(
-    () => () {
-      live.value = false;
-      timer.value?.cancel();
-      unawaited(() async {
-        await pending.value?.cancel();
-        await (await folder).delete(recursive: true);
-      }());
-    },
-    const [],
+    () =>
+        () => unawaited(token.cancel()),
+    [token],
   );
-  return still.value;
+  final frame = useMemoized(
+    () => media == null || requested == null
+        ? null
+        : load(media, requested.at, requested.image, token),
+    [token],
+  );
+  return useFuture(frame, preserveState: false).data;
 }
 
 class _Transport extends StatelessWidget {

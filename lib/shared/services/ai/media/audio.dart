@@ -141,7 +141,7 @@ Uint8List _wave(Uint8List pcm) {
 Future<Map<String, dynamic>> editingAudioContent(
   SessionFiles files,
   String sessionId,
-  EditingRenderService renderer,
+  EditingRenderer renderer,
   EditingDocument document,
   int start,
   int end,

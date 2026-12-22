@@ -27,6 +27,9 @@ import 'package:reveric/shared/components/reveric_more_menu_button.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
+import 'package:reveric/shared/models/production/library_asset.dart';
+import 'package:reveric/shared/providers/asset_resources.dart';
+import 'package:reveric/shared/services/production/asset_resources.dart';
 import 'package:reveric/shared/providers/editing.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
@@ -66,12 +69,52 @@ class _PreviewOutput extends EncodedMedia {
         Directory.systemTemp,
       );
 
+  int releases = 0;
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    releases++;
+  }
 }
 
-class _PreviewRenderer extends EditingRenderService {
-  _PreviewRenderer(super.service, super.runner);
+class _FakeAssetResources implements AssetResources {
+  final opens = <AssetResourceRef>[];
+
+  @override
+  AssetReadHandle open(
+    AssetResourceRef resource, {
+    WorkRef? work,
+    bool thumbnail = false,
+  }) {
+    opens.add(resource);
+    return AssetReadHandle(
+      Future.value(File(resource.asset.assetId)),
+      release: () async {},
+    );
+  }
+}
+
+final _transparentPng = Uint8List.fromList(const [
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+  0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+  0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+  0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+]);
+
+class _PreviewRenderer extends Fake implements EditingRenderer {
+  final outputs = <_PreviewOutput>[];
+  final stillRequests = <(String path, int timestampUs)>[];
+
+  @override
+  Future<Uint8List> sourceFrame(
+    File input,
+    MediaCancellation cancellation, {
+    required int timestampUs,
+  }) async {
+    stillRequests.add((input.path, timestampUs));
+    return _transparentPng;
+  }
 
   @override
   Future<EncodedMedia> render(
@@ -82,7 +125,11 @@ class _PreviewRenderer extends EditingRenderService {
     String subtitles = EditingSubtitles.burn,
     EditingWatermarkCorner? watermark,
     bool preview = false,
-  }) async => _PreviewOutput();
+  }) async {
+    final output = _PreviewOutput();
+    outputs.add(output);
+    return output;
+  }
 }
 
 class _PreviewPlayback extends PlaybackService {
@@ -173,6 +220,7 @@ void main() {
       final session = EditingSession(projects, 'editing')..document = fixture();
       final controller = EditingController(session);
       final playback = _PreviewPlayback();
+      final renderer = _PreviewRenderer();
       String? caption;
       try {
         await tester.pumpWidget(
@@ -200,7 +248,7 @@ void main() {
                         },
                         child: EditingPreview(
                           controller: controller,
-                          renderer: _PreviewRenderer(projects, runner),
+                          renderer: renderer,
                         ),
                       ),
                     ),
@@ -231,9 +279,115 @@ void main() {
         await tester.tap(play);
         await tester.pumpAndSettle();
         expect(playback.opens, 2);
-
-        playback.active.value = null;
+        expect(renderer.outputs.map((output) => output.releases), [1, 0]);
+        await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
+        expect(playback.active.value, isNull);
+        expect(renderer.outputs.map((output) => output.releases), [1, 1]);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(() async {
+          controller.dispose();
+          session.dispose();
+          await playback.dispose();
+          await db.close();
+          await app.close();
+        });
+      }
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    're-enabling still preview after playback does not request the pre-playback frame',
+    (tester) async {
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final app = AppDatabase.forTest(NativeDatabase.memory());
+      final runner = FfmpegRunner();
+      final projects = UiProjects(
+        db,
+        MediaLibraryService(app, MediaService(runner), Directory.systemTemp),
+      );
+      final session = EditingSession(projects, 'editing')..document = fixture();
+      final controller = EditingController(session);
+      final resource = (
+        asset: (source: localSource, assetId: 'media/video.mp4'),
+        version: 'v1',
+      );
+      controller.sources = {
+        'media/video.mp4': LibraryAsset(
+          resource: resource,
+          novelId: 'work',
+          name: 'video.mp4',
+          fileName: 'video.mp4',
+          type: 'video',
+          purpose: 'general',
+          content: null,
+          favorite: false,
+          inLibrary: true,
+          createdAt: DateTime(2026),
+        ),
+      };
+      final playback = _PreviewPlayback();
+      final renderer = _PreviewRenderer();
+      final resources = _FakeAssetResources();
+      try {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              playbackServiceProvider.overrideWithValue(playback),
+              assetResourcesProvider(localSource).overrideWithValue(resources),
+            ],
+            child: EasyLocalization(
+              supportedLocales: const [Locale('en')],
+              path: 'assets/translations',
+              assetLoader: const MergingAssetLoader(),
+              startLocale: const Locale('en'),
+              saveLocale: false,
+              child: Builder(
+                builder: (context) => MaterialApp(
+                  localizationsDelegates: context.revericLocalizationDelegates,
+                  supportedLocales: context.supportedLocales,
+                  locale: context.locale,
+                  home: RevericTheme(
+                    data: RevericThemeData.reveric,
+                    child: Scaffold(
+                      body: EditingPreview(
+                        controller: controller,
+                        renderer: renderer,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(resources.opens, [resource]);
+        expect(renderer.stillRequests, [('media/video.mp4', 0)]);
+
+        // Enter playback (enabled -> false) and advance playhead to clip m2 (frame 96, sourceInUs: 1000000).
+        await tester.tap(find.byTooltip('Play'));
+        await tester.pumpAndSettle();
+        controller.playhead.value = 96;
+
+        // Lose active player (enabled -> true): immediately on this frame, stale pre-playback request must NOT re-open or re-request frame 0.
+        resources.opens.clear();
+        renderer.stillRequests.clear();
+        playback.active.value = null;
+        await tester.pump();
+        expect(resources.opens, isEmpty);
+        expect(renderer.stillRequests, isEmpty);
+
+        // After debounce, still frame is requested for the new playhead (m2 at 1000000us).
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(renderer.stillRequests, [('media/video.mp4', 1000000)]);
+        expect(resources.opens, [resource]);
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
@@ -341,9 +495,10 @@ void main() {
               localEditingServiceProvider(
                 localWorkRef('work'),
               ).overrideWithValue(AsyncData(projects)),
-              editingRenderServiceProvider(
-                localWorkRef('work'),
-              ).overrideWithValue(AsyncData(renderer)),
+              editingRendererProvider((
+                work: localWorkRef('work'),
+                editingId: 'editing',
+              )).overrideWithValue(AsyncData(renderer)),
             ],
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],

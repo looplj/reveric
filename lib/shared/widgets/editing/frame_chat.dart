@@ -52,7 +52,7 @@ class EditingFrameChat extends HookWidget {
   });
 
   final EditingController controller;
-  final EditingRenderService renderer;
+  final EditingRenderer renderer;
   final bool preparing;
   final bool compact;
   final Future<({ui.Image image, int frame})> Function()? capturePreview;

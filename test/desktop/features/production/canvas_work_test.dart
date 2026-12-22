@@ -461,7 +461,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              editingRenderServiceProvider(work).overrideWith((ref) async {
+              editingRendererProvider.overrideWith((ref, target) async {
                 renderer = _FrameRenderer(
                   await ref.watch(localEditingServiceProvider(work).future),
                   FfmpegRunner(),

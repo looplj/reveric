@@ -24,6 +24,10 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/asset_resources.dart';
+import 'package:reveric/shared/providers/production_media.dart';
+import 'package:reveric/shared/services/production/asset_resources.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/services/editing/commands.dart';
@@ -116,7 +120,15 @@ void main() {
       try {
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [appBackgroundActiveProvider.overrideWithValue(false)],
+            overrides: [
+              appBackgroundActiveProvider.overrideWithValue(false),
+              assetQueriesProvider(
+                localSource,
+              ).overrideWithValue(canvasService.libraryQueries),
+              assetResourcesProvider(
+                localSource,
+              ).overrideWithValue(LocalAssetResources(library)),
+            ],
             child: EasyLocalization(
               supportedLocales: const [Locale('en')],
               path: 'assets/translations',

@@ -68,6 +68,19 @@ final _readProvider = FutureProvider.autoDispose.family<AssetFile, _ReadKey>(
   retry: (_, _) => null,
 );
 
+/// 已有登记快照时，按版本和作品共享同一读取句柄。
+final workAssetFileProvider = Provider.autoDispose
+    .family<AsyncValue<AssetFile>, ({WorkRef work, AssetResourceRef resource})>(
+      (ref, key) => ref.watch(
+        _readProvider((
+          resource: key.resource,
+          work: key.work,
+          thumbnail: false,
+        )),
+      ),
+      dependencies: [_readProvider],
+    );
+
 final assetFileProvider = Provider.autoDispose
     .family<AsyncValue<File>, AssetResourceRef>(
       (ref, resource) => ref

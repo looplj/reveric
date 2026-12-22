@@ -29,7 +29,6 @@ import '../../components/reveric_surfaces.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../providers/production_media.dart';
 import '../../models/work_ref.dart';
-import '../../database/app_database.dart' show AssetRow;
 import '../../database/novel_content_database.dart' show VideoEditingRow;
 import '../../hooks/use_production_subpage.dart';
 import '../production/canvas_overlay.dart';
@@ -128,9 +127,10 @@ class _WorkEditingRegion extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final projects = ref.watch(editingProjectsProvider(work));
-    final renderer = ref.watch(editingRenderServiceProvider(work));
+    final renderer = ref.watch(
+      editingRendererProvider((work: work, editingId: editingId)),
+    );
     final sessions = ref.watch(editingSessionsProvider);
-    final sources = ref.watch(workAssetFilesProvider(work));
     final screenplay = ref.watch(screenplayQueriesProvider(work).future);
     final host = useMemoized(
       () => projects.hasValue && renderer.hasValue
@@ -140,7 +140,6 @@ class _WorkEditingRegion extends HookConsumerWidget {
               projects: projects.requireValue,
               renderer: renderer.requireValue,
               sessions: sessions,
-              sources: sources,
               screenplay: screenplay,
             )
           : null,
@@ -149,7 +148,6 @@ class _WorkEditingRegion extends HookConsumerWidget {
         projects.value,
         renderer.value,
         sessions,
-        sources,
         screenplay,
         platform,
       ],
@@ -178,7 +176,7 @@ class _WorkEditingRegion extends HookConsumerWidget {
   }
 }
 
-class _EditingWorkspace extends HookWidget {
+class _EditingWorkspace extends HookConsumerWidget {
   const _EditingWorkspace({
     this.initial,
     required this.host,
@@ -194,7 +192,7 @@ class _EditingWorkspace extends HookWidget {
   final ValueChanged<Future<void> Function()?>? registerFlush;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final session = useMemoized(() => host.acquireSession(editingId), [
       host,
       editingId,
@@ -221,14 +219,14 @@ class _EditingWorkspace extends HookWidget {
     }, [host, session, controller]);
     useListenable(session);
     useListenable(controller);
-    final sources =
-        useStream(useMemoized(host.watchSources, [host])).data ??
-        const <AssetRow>[];
-    controller.setSources(
-      useMemoized(() => {for (final asset in sources) asset.id: asset}, [
-        sources,
-      ]),
-      host.resolveSourcePath,
+    final work = host.projects.work;
+    final assets = ref.watch(mediaAssetsProvider(work)).value ?? const [];
+    controller.sources = useMemoized(
+      () => {
+        for (final asset in assets)
+          if (asset.visibleIn(work)) asset.id: asset,
+      },
+      [assets, work],
     );
     final settings = useStream(useMemoized(host.watchSpec, [host])).data;
     final ratio = settings?.ratio;

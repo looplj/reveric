@@ -18,6 +18,8 @@ import '../../components/reveric_text_field.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/editing/document.dart';
+import '../../models/production/library_asset.dart';
+import '../production/asset_thumbnail.dart';
 import '../../services/editing/commands.dart';
 import '../../theme/theme.dart';
 import 'controller.dart';
@@ -870,7 +872,7 @@ class _SourceRow extends StatelessWidget {
       child: Row(
         children: [
           EditingMediaThumb(
-            path: controller.sourceFile(source),
+            asset: controller.sources[source.assetId],
             type: source.mediaType,
             size: const Size(30, 40),
           ),
@@ -905,17 +907,16 @@ class _SourceRow extends StatelessWidget {
 class EditingMediaThumb extends StatelessWidget {
   const EditingMediaThumb({
     super.key,
-    required this.path,
+    required this.asset,
     required this.type,
     required this.size,
   });
-  final String? path;
+  final LibraryAsset? asset;
   final String type;
   final Size size;
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(RevericRadius.small),
@@ -925,14 +926,8 @@ class EditingMediaThumb extends StatelessWidget {
         borderRadius: BorderRadius.circular(RevericRadius.small - 1),
         child: SizedBox.fromSize(
           size: size,
-          child: type == 'image' && path != null
-              ? Image.file(
-                  File(path!),
-                  fit: BoxFit.cover,
-                  cacheHeight: (size.height * dpr).round(),
-                  errorBuilder: (_, _, _) =>
-                      ColoredBox(color: colors.surfaceDim),
-                )
+          child: type == 'image' && asset != null
+              ? AssetLibraryThumbnail(asset: asset!)
               : ColoredBox(
                   color: colors.surfaceDim,
                   child: Center(

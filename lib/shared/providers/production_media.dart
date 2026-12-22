@@ -75,15 +75,6 @@ final mediaAssetsProvider = StreamProvider.autoDispose
       dependencies: [assetQueriesProvider],
     );
 
-/// 剪辑时间线在本机按作品解析素材文件，工作区不直接接触数据库。
-final workAssetFilesProvider = Provider.autoDispose
-    .family<LocalWorkAssets, WorkRef>((ref, work) {
-      if (work.source != localSource) {
-        throw StateError('workspace.source_unavailable');
-      }
-      return LocalWorkAssets(ref.watch(appDatabaseProvider), work);
-    });
-
 /// 已打开的本机画布可能是画廊沙箱，必须沿用它自己的素材库。
 extension CanvasAssetAccess on ProductionCanvasService {
   AssetQueries get libraryQueries => LocalAssetQueries(library.database);

@@ -15,6 +15,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import '../../logger/app_logger.dart';
+import '../../utils/random_id.dart';
 import '../../models/editing/document.dart';
 import '../../models/production/settings.dart';
 import '../../models/production/media.dart';
@@ -59,11 +60,70 @@ class EditingInsufficientSpace implements Exception {
   const EditingInsufficientSpace();
 }
 
-class EditingRenderService {
+/// 一次工作台预览或独立任务使用一条渲染队列。调用方持有并释放生成的媒体。
+abstract interface class EditingRenderer {
+  Future<void> get whenIdle;
+  Future<void> dispose();
+
+  Future<Uint8List> sourceFrame(
+    File input,
+    MediaCancellation cancellation, {
+    required int timestampUs,
+  });
+
+  Future<EncodedMedia> render(
+    EditingDocument document, {
+    required MediaCancellation cancellation,
+    required EditingProgress progress,
+    String resolution = ProductionSettings.defaultResolution,
+    String subtitles = EditingSubtitles.burn,
+    EditingWatermarkCorner? watermark,
+    bool preview = false,
+  });
+
+  Future<Uint8List> firstFrame(
+    EditingDocument document, {
+    required MediaCancellation cancellation,
+  });
+
+  Future<Uint8List> frameAt(
+    EditingDocument document,
+    int frame, {
+    required MediaCancellation cancellation,
+    String resolution = '720p',
+  });
+
+  Future<({InspectionAudio mix, List<Map<String, dynamic>> clips})>
+  inspectAudio(
+    EditingDocument document,
+    int start,
+    int end, {
+    String? clipId,
+    required MediaCancellation cancellation,
+  });
+
+  Future<Uint8List> previewAudio(
+    EditingDocument document,
+    int start,
+    int end, {
+    String? soloClipId,
+    required MediaCancellation cancellation,
+  });
+
+  Future<ContactSheet> frames(
+    EditingDocument document,
+    List<int> frames, {
+    required MediaCancellation cancellation,
+    required EditingProgress progress,
+  });
+}
+
+class EditingRenderService implements EditingRenderer {
   EditingRenderService(this.projects, this.runner);
   final EditingService projects;
   final FfmpegRunner runner;
   Future<void> _tail = Future.value();
+  @override
   Future<void> get whenIdle => _tail;
   MediaCancellation? _preview;
   Future<Directory>? _cache;
@@ -107,6 +167,7 @@ class EditingRenderService {
     await clear(cache, '.block-', const Duration(hours: 1));
   }
 
+  @override
   Future<EncodedMedia> render(
     EditingDocument document, {
     required MediaCancellation cancellation,
@@ -149,12 +210,49 @@ class EditingRenderService {
     }
   }
 
+  @override
+  Future<Uint8List> sourceFrame(
+    File input,
+    MediaCancellation cancellation, {
+    required int timestampUs,
+  }) async {
+    final output = File(
+      p.join(
+        Directory.systemTemp.path,
+        "${buildRandomId('reveric_editing_still')}.png",
+      ),
+    );
+    try {
+      return await captureMediaFrame(
+        runner,
+        input.path,
+        output,
+        cancellation,
+        timestampUs: timestampUs,
+      );
+    } finally {
+      try {
+        if (await output.exists()) {
+          await output.delete();
+        }
+      } on FileSystemException catch (error, stack) {
+        _log.error(
+          'still frame cleanup failed',
+          error: FileSystemException(error.message, null, error.osError),
+          stackTrace: stack,
+        );
+      }
+    }
+  }
+
   /// 节点封面复用时间线的单帧合成规则，包含裁切、叠层与字幕，不提交整段预览。
+  @override
   Future<Uint8List> firstFrame(
     EditingDocument document, {
     required MediaCancellation cancellation,
   }) => frameAt(document, 0, cancellation: cancellation, resolution: '480p');
 
+  @override
   Future<Uint8List> frameAt(
     EditingDocument document,
     int frame, {
@@ -210,6 +308,7 @@ class EditingRenderService {
 
   /// Render only the requested interval. Capture each participating clip during
   /// the same mix pass, after its source offset, gain and fades are applied.
+  @override
   Future<({InspectionAudio mix, List<Map<String, dynamic>> clips})>
   inspectAudio(
     EditingDocument document,
@@ -262,6 +361,7 @@ class EditingRenderService {
     return (mix: InspectionAudio(bytes), clips: clips);
   }
 
+  @override
   Future<Uint8List> previewAudio(
     EditingDocument document,
     int start,
@@ -374,6 +474,7 @@ class EditingRenderService {
     }
   }
 
+  @override
   Future<ContactSheet> frames(
     EditingDocument document,
     List<int> frames, {
@@ -1242,6 +1343,7 @@ class EditingRenderService {
     }
   }
 
+  @override
   Future<void> dispose() async {
     await _preview?.cancel();
     await _tail;

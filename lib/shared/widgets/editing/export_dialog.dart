@@ -51,7 +51,7 @@ class EditingExportDialog extends HookWidget {
     this.touch = false,
     this.onExportNode,
   });
-  final EditingRenderService renderer;
+  final EditingRenderer renderer;
   final EditingDocument document;
 
   /// 剧集名，用在标题和默认文件名。
@@ -108,11 +108,10 @@ class EditingExportDialog extends HookWidget {
             }
           },
         );
-        if (!context.mounted) {
+        if (token.value.cancelled || !context.mounted) {
           await result.dispose();
-          return;
+          throw const MediaException(MediaFailure.cancelled);
         }
-        await output.value?.dispose();
         output.value = result;
         phase.value = _Phase.ready;
       } catch (error, stack) {
@@ -171,12 +170,21 @@ class EditingExportDialog extends HookWidget {
     }
 
     void start() {
+      if (phase.value != _Phase.form) {
+        return;
+      }
       operation.value = () async {
         await render();
         if (context.mounted && output.value != null && onExportNode != null) {
           await save();
         }
       }();
+    }
+
+    void retrySave() {
+      if (!saving.value && phase.value == _Phase.ready) {
+        operation.value = save();
+      }
     }
 
     String? failure() {
@@ -619,7 +627,7 @@ class EditingExportDialog extends HookWidget {
                       : LocaleKeys.commonSave,
                 ),
                 loading: saving.value,
-                onPressed: saving.value ? null : () => operation.value = save(),
+                onPressed: saving.value ? null : retrySave,
               ),
             ] else ...[
               const SizedBox(width: RevericSpacing.sm),
@@ -688,7 +696,7 @@ class EditingExportDialog extends HookWidget {
 /// 打开导出弹窗。
 Future<void> showEditingExport(
   BuildContext context, {
-  required EditingRenderService renderer,
+  required EditingRenderer renderer,
   required EditingDocument document,
   required String title,
   required EditingPlatform platform,

@@ -13,7 +13,7 @@ import '../../models/editing/document.dart';
 import '../../services/editing/commands.dart';
 import '../../services/editing/session.dart';
 import 'support.dart';
-import '../../database/app_database.dart' show AssetRow;
+import '../../models/production/library_asset.dart';
 
 /// 素材面板里的一项：资产库资产或片段的当前采用结果。
 class EditingMedia {
@@ -48,27 +48,13 @@ class EditingController extends ChangeNotifier {
   bool inspectorPanelOpen = true;
   String? replaceFor;
 
-  /// 片段源资产，由剪辑区随资产表刷新；路径和名称只在显示时从这里取。
-  Map<String, AssetRow> _sources = const {};
-  late String Function(String) _resolvePath;
+  /// 只缓存可见素材的登记信息。预览和时间线按版本打开实际用到的文件。
+  Map<String, LibraryAsset> sources = const {};
 
-  void setSources(
-    Map<String, AssetRow> sources,
-    String Function(String) resolvePath,
-  ) {
-    _sources = sources;
-    _resolvePath = resolvePath;
+  String sourceName(EditingSource source) {
+    final asset = sources[source.assetId];
+    return asset?.fileName ?? asset?.name ?? '';
   }
-
-  /// 源资产的绝对路径；资产缺失时为 null。
-  String? sourceFile(EditingSource source) {
-    final path = _sources[source.assetId]?.path;
-    return path == null ? null : _resolvePath(path);
-  }
-
-  /// 源资产的文件名；资产缺失时为空。
-  String sourceName(EditingSource source) =>
-      _sources[source.assetId]?.path?.split('/').last ?? '';
 
   EditingDocument get doc => session.document!;
 

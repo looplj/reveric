@@ -15,6 +15,7 @@ class LibraryAsset {
     required this.resource,
     required this.novelId,
     required this.name,
+    this.fileName,
     required this.type,
     required this.purpose,
     required this.content,
@@ -26,6 +27,7 @@ class LibraryAsset {
   final AssetResourceRef resource;
   final String? novelId;
   final String name;
+  final String? fileName;
   final String type;
   final String purpose;
   final AssetContent? content;

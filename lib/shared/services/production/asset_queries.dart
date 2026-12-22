@@ -48,6 +48,7 @@ LibraryAsset libraryAssetFromRow(AssetRow row, SourceRef source) {
     resource: (asset: (source: source, assetId: row.id), version: version),
     novelId: row.novelId,
     name: row.name,
+    fileName: row.path?.replaceAll('\\', '/').split('/').last,
     type: row.type,
     purpose: row.purpose,
     content: row.content,

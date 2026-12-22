@@ -31,6 +31,9 @@ import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/editing.dart';
+import 'package:reveric/shared/providers/asset_resources.dart';
+import 'package:reveric/shared/services/production/asset_queries.dart';
+import 'package:reveric/shared/services/production/asset_resources.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
 import 'package:reveric/shared/services/editing/service.dart';
@@ -453,6 +456,7 @@ void main() {
     final projects = EditingService(
       db,
       MediaLibraryService(app, MediaService(runner), temporary),
+      novelId: 'work',
     );
     final document = EditingDocument.empty('16:9').copyWith(
       clips: [
@@ -478,10 +482,18 @@ void main() {
       );
       sources[id] = (await app.assetDao.getAsset(id))!;
     }
-    controller.setSources(sources, projects.library.resolvePath);
+    controller.sources = {
+      for (final asset in sources.values)
+        asset.id: libraryAssetFromRow(asset, localSource),
+    };
     try {
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            assetResourcesProvider(
+              localSource,
+            ).overrideWithValue(LocalAssetResources(projects.library)),
+          ],
           child: directorTestApp(
             EditingPreview(
               controller: controller,
@@ -498,9 +510,16 @@ void main() {
       );
       await _waitForFrame(tester, () => still.evaluate().isNotEmpty);
       expect(still, findsOneWidget);
+      final first = (tester.widget<Image>(still).image as MemoryImage).bytes;
       controller.seek(24);
       await _waitForFrame(tester, () => still.evaluate().isEmpty);
       expect(still, findsNothing);
+      controller.seek(0);
+      await _waitForFrame(tester, () => still.evaluate().isNotEmpty);
+      expect(
+        (tester.widget<Image>(still).image as MemoryImage).bytes,
+        same(first),
+      );
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());

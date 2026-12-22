@@ -78,11 +78,37 @@ void main() {
         final editing = await service.addEditing(canvasId, title: '剪辑');
         final source = File('${root.path}/render.mp4')
           ..writeAsStringSync('rendered video');
-        final output = await EditingOutputOrchestrator().run(
-          service: service,
+        final access = LocalCanvasEditing(service);
+        final target = (
+          work: access.projects.work,
           editingId: editing.editingId!,
-          file: source,
-          name: '剪辑成片.mp4',
+        );
+        await expectLater(
+          access.addOutput(
+            (work: localWorkRef('another'), editingId: target.editingId),
+            editing,
+            source,
+            'wrong-work.mp4',
+            MediaCancellation(),
+          ),
+          throwsStateError,
+        );
+        await expectLater(
+          access.addOutput(
+            target,
+            editing.copyWith(id: 'other-node'),
+            source,
+            'wrong-node.mp4',
+            MediaCancellation(),
+          ),
+          throwsStateError,
+        );
+        final output = await access.addOutput(
+          target,
+          editing,
+          source,
+          '剪辑成片.mp4',
+          MediaCancellation(),
         );
         await source.delete();
         final asset = await service.requireAsset(
@@ -102,11 +128,12 @@ void main() {
         expect(edges.single.targetNodeId, output.id);
         expect(edges.single.type, canvasEdgeTypeDerivedOutput);
         await expectLater(
-          EditingOutputOrchestrator().run(
-            service: service,
-            editingId: 'missing',
-            file: source,
-            name: 'invalid.mp4',
+          access.addOutput(
+            (work: target.work, editingId: 'missing'),
+            editing,
+            source,
+            'invalid.mp4',
+            MediaCancellation(),
           ),
           throwsStateError,
         );

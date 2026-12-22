@@ -1533,9 +1533,11 @@ class ProductionCanvasService {
     ProductionNodePlacement? placement,
     String? title,
     String? expectedCanvasId,
+    String? expectedEditingId,
   }) => write(sourceNodeId, () async {
     final source = await requireNode(sourceNodeId);
-    if (expectedCanvasId != null && source.canvasId != expectedCanvasId) {
+    if ((expectedCanvasId != null && source.canvasId != expectedCanvasId) ||
+        (expectedEditingId != null && source.editingId != expectedEditingId)) {
       throw const StoryboardException('source_missing');
     }
     final asset = await requireAsset(assetId);

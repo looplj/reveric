@@ -32,7 +32,7 @@ import '../../production/panorama_service.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:path/path.dart' as p;
 import '../../production/ffmpeg_runner.dart';
-import '../../editing/service.dart';
+import '../../production/editing_output_orchestrator.dart';
 import '../../editing/sessions.dart';
 import '../files/session_files.dart';
 import '../files/command_paths.dart';
@@ -115,19 +115,16 @@ class ProductionToolHost {
     this.transcription,
     this.assets,
     PanoramaAccess? panorama,
-  }) : panorama = panorama ?? PanoramaService(canvas);
+    CanvasEditing? editing,
+  }) : panorama = panorama ?? PanoramaService(canvas),
+       editing = editing ?? LocalCanvasEditing(canvas);
   final ProductionCanvasService canvas;
   final ImageTaskService images;
   final AudioTaskService audio;
   final Future<VideoTaskService> Function() video;
   final ProductionResultService results;
   final EditingSessions? editingSessions;
-  late final localEditing = EditingService(
-    canvas.db,
-    canvas.library,
-    novelId: canvas.novelId,
-  );
-  EditingProjects get editingProjects => localEditing;
+  final CanvasEditing editing;
 
   final TranscriptionRuntime? transcription;
 

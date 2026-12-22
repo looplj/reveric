@@ -47,7 +47,7 @@ class _SavePanel extends FileSelectorPlatform {
   }
 }
 
-class _Renderer implements EditingRenderService {
+class _Renderer implements EditingRenderer {
   _Renderer(this.output);
   final EncodedMedia output;
   final resolutions = <String>[];
@@ -240,18 +240,28 @@ void main() {
       }
       await tester.tap(find.text('Bottom right'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(RevericButton, 'Export as video node'),
-      );
+      final start = tester
+          .widget<RevericButton>(
+            find.widgetWithText(RevericButton, 'Export as video node'),
+          )
+          .onPressed!;
+      start();
+      start();
       await _until(tester, find.widgetWithText(RevericButton, 'Retry'));
       expect(attempts, 1);
       expect(panel.suggestedName, isNull);
-      await tester.tap(find.widgetWithText(RevericButton, 'Retry'));
+      final retry = tester
+          .widget<RevericButton>(find.widgetWithText(RevericButton, 'Retry'))
+          .onPressed!;
+      retry();
+      retry();
       await tester.pump();
       expect(attempts, 2);
       expect(renderer.output.file.existsSync(), isTrue);
       pending.complete();
       await _until(tester, find.text('Video node added to the canvas.'));
+      retry();
+      expect(attempts, 2);
       expect(renderer.watermarks, [EditingWatermarkCorner.bottom_right]);
       expect(renderer.resolutions, ['2160p']);
       expect(find.widgetWithText(RevericButton, 'Retry'), findsNothing);

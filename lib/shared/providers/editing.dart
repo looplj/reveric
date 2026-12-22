@@ -10,6 +10,8 @@ import '../services/editing/service.dart';
 import '../services/editing/sessions.dart';
 import '../services/editing/render_service.dart';
 import '../services/production/ffmpeg_runner.dart';
+import '../services/production/canvas_service.dart';
+import '../services/production/editing_output_orchestrator.dart';
 import 'novel_providers.dart';
 import 'production_media.dart';
 
@@ -35,10 +37,10 @@ final editingProjectsProvider = FutureProvider.autoDispose
       (ref, work) => ref.watch(localEditingServiceProvider(work).future),
     );
 
-final editingRenderServiceProvider = FutureProvider.autoDispose
-    .family<EditingRenderService, WorkRef>((ref, work) async {
+final editingRendererProvider = FutureProvider.autoDispose
+    .family<EditingRenderer, EditingRef>((ref, target) async {
       final projects = await ref.watch(
-        localEditingServiceProvider(work).future,
+        localEditingServiceProvider(target.work).future,
       );
       if (!ref.mounted) {
         throw StateError('Editing workspace closed');
@@ -46,6 +48,20 @@ final editingRenderServiceProvider = FutureProvider.autoDispose
       final service = EditingRenderService(projects, FfmpegRunner());
       ref.onDispose(() => unawaited(service.dispose()));
       return service;
+    });
+
+/// 画廊有独立的内容库和素材根目录，沿用已打开的画布。
+final canvasEditingProvider = Provider.autoDispose
+    .family<CanvasEditing, ProductionCanvasService>(
+      (ref, canvas) => LocalCanvasEditing(canvas),
+    );
+
+/// 同一画布的节点封面串行合成，最后一张离开后释放队列。
+final editingPostersProvider = Provider.autoDispose
+    .family<EditingRenderer, ProductionCanvasService>((ref, canvas) {
+      final renderer = ref.watch(canvasEditingProvider(canvas)).openPosters();
+      ref.onDispose(() => unawaited(renderer.dispose()));
+      return renderer;
     });
 
 // 只缓存轻量文档历史，最多保留 32 个闲置会话；UI 和运行中的命令不回收。
