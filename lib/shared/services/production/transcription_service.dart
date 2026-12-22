@@ -72,7 +72,7 @@ typedef TranscriptionAccess = ({
 });
 
 abstract interface class TranscriptionRuntime {
-  TranscriptionAccess forWork(WorkRef work, ProductionCanvasService canvas);
+  TranscriptionAccess forWork(WorkRef work);
   Future<void> recover();
 }
 
@@ -97,14 +97,38 @@ abstract interface class TranscriptionCommands {
 
 final class _LocalTranscription
     implements TranscriptionQueries, TranscriptionCommands {
-  _LocalTranscription(this.work, this.canvas, this.service);
+  _LocalTranscription(this.work, this.service);
   final WorkRef work;
-  final ProductionCanvasService canvas;
   final TranscriptionService service;
 
-  Future<TranscriptionSource> _source(String id, bool nodeScope) async {
+  Future<ProductionCanvasService>? _resolvedCanvas;
+
+  Future<ProductionCanvasService> _canvas() {
+    final pending = _resolvedCanvas;
+    if (pending != null) {
+      return pending;
+    }
+    final next = () async {
+      final canvas = await service.canvasForWork(work.workId);
+      service._checkWork(work, canvas);
+      return canvas;
+    }();
+    _resolvedCanvas = next;
+    return next.catchError((Object error, StackTrace stack) {
+      if (identical(_resolvedCanvas, next)) {
+        _resolvedCanvas = null;
+      }
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
+
+  Future<TranscriptionSource> _source(
+    String id,
+    bool nodeScope, {
+    required bool checkFile,
+  }) async {
     try {
-      return await _readSource(id, nodeScope);
+      return await _readSource(id, nodeScope, checkFile: checkFile);
     } on IOException catch (error, stack) {
       _log.error(
         'source unavailable work=${work.workId} id=$id type=${error.runtimeType}',
@@ -121,14 +145,16 @@ final class _LocalTranscription
     }
   }
 
-  Future<TranscriptionSource> _readSource(String id, bool nodeScope) async {
-    final node = nodeScope ? await canvas.requireNode(id) : null;
-    final episodeId = node == null
-        ? ''
-        : await canvas.episodeForCanvas(node.canvasId);
-    final clip = node?.clipId == null
-        ? null
-        : await canvas.shots.getShot(node!.clipId!);
+  Future<TranscriptionSource> _readSource(
+    String id,
+    bool nodeScope, {
+    required bool checkFile,
+  }) async {
+    final resolved = await _canvas();
+    final scope = nodeScope ? await resolved.requireNodeScope(id) : null;
+    final node = scope?.node;
+    final episodeId = scope?.episodeId ?? '';
+    final clip = scope?.clip;
     if (node?.clipId != null && clip?.episodeId != episodeId) {
       throw const TranscriptionException('invalid_reference');
     }
@@ -138,7 +164,7 @@ final class _LocalTranscription
     if (assetId == null) {
       throw const TranscriptionException('invalid_reference');
     }
-    final row = await canvas.requireAsset(assetId);
+    final row = await resolved.requireAsset(assetId, checkFile: checkFile);
     if (row.type != 'audio' && row.type != 'video') {
       throw const TranscriptionException('invalid_media');
     }
@@ -160,7 +186,7 @@ final class _LocalTranscription
     required String providerId,
     required String modelId,
   }) async {
-    final source = await _source(id, nodeScope);
+    final source = await _source(id, nodeScope, checkFile: true);
     final selection = await service._selection(
       providerId: providerId,
       modelId: modelId,
@@ -190,6 +216,7 @@ final class _LocalTranscription
     final current = await _source(
       source.nodeId ?? source.resource.asset.assetId,
       source.nodeId != null,
+      checkFile: false,
     );
     if (current != source) {
       throw const TranscriptionException(
@@ -262,9 +289,13 @@ class TranscriptionService implements TranscriptionRuntime {
   }
 
   @override
-  TranscriptionAccess forWork(WorkRef work, ProductionCanvasService canvas) {
-    _checkWork(work, canvas);
-    final access = _LocalTranscription(work, canvas, this);
+  TranscriptionAccess forWork(WorkRef work) {
+    if (work.source != localSource ||
+        !identical(library.database, database) ||
+        !identical(storage.database, database)) {
+      throw const TranscriptionException('work_mismatch');
+    }
+    final access = _LocalTranscription(work, this);
     return (queries: access, commands: access);
   }
 
@@ -317,7 +348,6 @@ class TranscriptionService implements TranscriptionRuntime {
     required AgentCancellationToken cancellation,
     void Function(String)? onTask,
   }) async {
-    final canvas = access.canvas;
     final target = preview.source;
     final assetId = target.resource.asset.assetId;
     final nodeId = target.nodeId;
@@ -331,6 +361,11 @@ class TranscriptionService implements TranscriptionRuntime {
     String? id;
     try {
       _checkCancelled(cancellation);
+      if (target.work != access.work ||
+          target.resource.asset.source != access.work.source) {
+        throw const TranscriptionException('invalid_reference');
+      }
+      final canvas = await access._canvas();
       final selection = await access._validated(preview);
       handle = LocalAssetResources(
         library,
@@ -374,7 +409,7 @@ class TranscriptionService implements TranscriptionRuntime {
           throw const TranscriptionException('object_storage_required');
         }
         final digest = await sha256.bind(file.openRead()).first;
-        await access.verify(preview);
+        await access._validated(preview);
         _checkCancelled(cancellation);
         final upload = await storage.upload(
           config,
@@ -392,7 +427,7 @@ class TranscriptionService implements TranscriptionRuntime {
         sourceUrl = upload.url;
       }
       _checkCancelled(cancellation);
-      await access.verify(preview);
+      await access._validated(preview);
       _checkCancelled(cancellation);
       final taskId = const Uuid().v4();
       final request = TranscriptionGenerationRequest(
@@ -427,7 +462,6 @@ class TranscriptionService implements TranscriptionRuntime {
       }
       id = taskId;
       onTask?.call(taskId);
-      await access.verify(preview);
       _checkCancelled(cancellation);
       final abort = Completer<void>();
       final unlinkHttp = cancellation.onCancel(() {
@@ -616,7 +650,7 @@ class TranscriptionService implements TranscriptionRuntime {
     Transcript transcript, {
     required GenerationTaskStatus from,
   }) async {
-    await _deliveryAsset(canvas, id, from, request);
+    final asset = await _deliveryAsset(canvas, id, from, request);
     final relative = _resultPath(canvas.novelId, id);
     final files = SessionFiles(
       root: library.root.path,
@@ -643,7 +677,14 @@ class TranscriptionService implements TranscriptionRuntime {
         path: Value(relative),
       ),
     );
-    return _deliver(canvas, id, request, relative, transcript);
+    return _deliver(
+      canvas,
+      id,
+      request,
+      relative,
+      transcript,
+      verifiedAsset: asset,
+    );
   }
 
   Future<TranscriptionOutput> _deliver(
@@ -651,15 +692,13 @@ class TranscriptionService implements TranscriptionRuntime {
     String id,
     TranscriptionGenerationRequest request,
     String relative,
-    Transcript transcript,
-  ) async {
+    Transcript transcript, {
+    AssetRow? verifiedAsset,
+  }) async {
     final sourceNodeId = request.nodeId;
-    final source = await _deliveryAsset(
-      canvas,
-      id,
-      GenerationTaskStatus.saving,
-      request,
-    );
+    final source =
+        verifiedAsset ??
+        await _deliveryAsset(canvas, id, GenerationTaskStatus.saving, request);
     final node = sourceNodeId == null
         ? null
         : await canvas.addTranscription(

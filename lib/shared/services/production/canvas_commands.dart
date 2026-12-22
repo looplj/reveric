@@ -319,9 +319,14 @@ final class LocalProductionConnectionCommands
     String targetId, {
     VideoInputRole? role,
   }) => _change('connect', [targetId], () async {
-    final source = await _service.requireNode(sourceId);
-    final target = await _service.requireNode(targetId);
-    if (source.canvasId != _id || target.clipId == null) {
+    final source = await _service.db.canvasDao.getNodeById(sourceId);
+    if (source == null || source.canvasId != _id) {
+      throw const StoryboardException('invalid_reference');
+    }
+    final (node: target, :clip, episodeId: _) = await _service.requireNodeScope(
+      targetId,
+    );
+    if (target.clipId == null || clip == null) {
       throw const StoryboardException('invalid_reference');
     }
     if (source.type == canvasNodeTypeGroup) {
@@ -332,7 +337,6 @@ final class LocalProductionConnectionCommands
       );
       return;
     }
-    final clip = (await _service.shots.getShot(target.clipId!))!;
     final current = clip.inputs;
     final ProductionInput input;
     if (source.type == canvasNodeTypeText) {

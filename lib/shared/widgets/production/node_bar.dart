@@ -690,7 +690,6 @@ class ProductionNodeBar extends HookConsumerWidget {
               if (mediaResource != null)
                 ProductionTranscriptionAction(
                   key: ValueKey((target, node.id, mediaResource)),
-                  canvas: service,
                   target: target,
                   nodeId: node.id,
                   resource: mediaResource,

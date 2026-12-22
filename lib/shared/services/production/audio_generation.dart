@@ -115,7 +115,11 @@ final class LocalAudioGenerationCommands implements AudioGenerationCommands {
     // 确认期间允许编辑草稿，但不能把已确认的请求投给另一个片段。
     await _checkTarget(preview.target);
     for (final reference in preview.request.references) {
-      await _canvas.requireAsset(reference.assetId, type: reference.kind);
+      await _canvas.requireAsset(
+        reference.assetId,
+        type: reference.kind,
+        checkFile: false,
+      );
     }
     return _jobs.submit(
       novelId: preview.novelId,
@@ -150,11 +154,16 @@ final class LocalAudioGenerationCommands implements AudioGenerationCommands {
   }
 
   @override
-  Future<void> adopt(ProductionInputTarget target, String taskId) =>
-      _canvas.write(target.nodeId, () async {
-        await _checkTarget(target);
-        await _canvas.adoptGenerated(target.nodeId, taskId);
-      });
+  Future<void> adopt(ProductionInputTarget target, String taskId) async {
+    _checkWork(_canvas, target.canvas.work);
+    return _canvas.adoptGenerated(
+      target.nodeId,
+      taskId,
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      expectedNodeType: canvasNodeTypeAudio,
+    );
+  }
 }
 
 extension ProductionAudioAccess on ProductionCanvasService {

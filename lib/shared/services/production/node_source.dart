@@ -6,7 +6,6 @@
 import 'dart:io';
 import '../../database/app_database.dart' show AssetRow;
 import '../../database/novel_content_database.dart';
-import '../../models/video/request.dart';
 import '../storyboard/service.dart';
 import 'canvas_service.dart';
 
@@ -20,17 +19,18 @@ class ProductionNodeSource {
     ProductionCanvasService canvas,
     String nodeId,
   ) async {
-    final node = await canvas.requireNode(nodeId);
+    final (:node, :episodeId, :clip) = await canvas.requireNodeScope(nodeId);
     if (!{canvasNodeTypeImage, canvasNodeTypeMedia}.contains(node.type)) {
       throw const StoryboardException('invalid_reference');
     }
-    final asset = await canvas.inputAsset(
-      ProductionInput.node(nodeId, VideoInputRole.reference_image),
-    );
+    final assetId = node.mediaAssetId ?? clip?.adoptedAssetId;
+    if (assetId == null) {
+      throw const StoryboardException('invalid_reference');
+    }
+    final asset = await canvas.requireAsset(assetId, type: 'image');
     final path = await File(
       canvas.library.resolve(asset),
     ).resolveSymbolicLinks();
-    final episodeId = await canvas.episodeForCanvas(node.canvasId);
     return ProductionNodeSource._(node, asset, path, episodeId);
   }
 }

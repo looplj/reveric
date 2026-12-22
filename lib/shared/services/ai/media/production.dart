@@ -338,11 +338,9 @@ class ProductionToolHost {
           );
         }
         return _DraftCompletionPreview(
-          await canvas.videoGenerationQueries.inspectDraft(
-            video,
-            clipId,
-            draftTaskId,
-          ),
+          await canvas
+              .videoGenerationQueriesWith(video)
+              .inspectDraft(clipId, draftTaskId),
         );
       }
       return await switch (kind) {
@@ -431,11 +429,9 @@ class ProductionToolHost {
     String? draftBlockedReason = 'not_draft';
     if (task.kind == app.GenerationKind.video && task.draft) {
       try {
-        await canvas.videoGenerationQueries.inspectDraft(
-          video,
-          task.sourceId,
-          task.id,
-        );
+        await canvas
+            .videoGenerationQueriesWith(video)
+            .inspectDraft(task.sourceId, task.id);
         draftBlockedReason = null;
       } on VideoException catch (error) {
         draftBlockedReason = error.field ?? error.code.name;
@@ -495,7 +491,7 @@ class ProductionToolHost {
       );
     }
     return runTranscriptionCommand(
-      access: service.forWork(localWorkRef(canvas.novelId), canvas),
+      access: service.forWork(localWorkRef(canvas.novelId)),
       context: context,
       operations: operations,
       callId: callId,
@@ -520,7 +516,7 @@ class ProductionToolHost {
             operation['error_code'] != 'polling_interrupted')) {
       return operation;
     }
-    final access = transcription?.forWork(localWorkRef(canvas.novelId), canvas);
+    final access = transcription?.forWork(localWorkRef(canvas.novelId));
     final task = await access?.queries.task(id);
     final request = task?.requestJson;
     if (task == null || request is! app.TranscriptionGenerationRequest) {

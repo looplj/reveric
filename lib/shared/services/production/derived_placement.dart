@@ -195,11 +195,13 @@ Future<ProductionNodePlacement> defaultProductionDerivedPlacement(
   String sourceId,
   Size size,
 ) async {
-  final source = await canvas.requireNode(sourceId);
+  final (node: source, :episodeId, clip: _) = await canvas.requireNodeScope(
+    sourceId,
+  );
   final content = await canvas.content(source.canvasId);
   final clips = {
     for (final n in content.nodes)
-      if (n.clipId != null) n.id: await canvas.shots.getShot(n.clipId!),
+      if (n.clipId != null) n.id: content.clips[n.clipId!],
   };
   final byId = {for (final n in content.nodes) n.id: n};
   final assets = {
@@ -222,7 +224,6 @@ Future<ProductionNodePlacement> defaultProductionDerivedPlacement(
     );
   }
 
-  final episodeId = await canvas.episodeForCanvas(source.canvasId);
   final segments = await canvas.shots.episodeShots(episodeId);
   // 已删除场次的场次节点不再占位。
   final liveScenes = episodeId.isEmpty

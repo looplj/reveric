@@ -226,7 +226,7 @@ class _ImageForm extends HookConsumerWidget {
     Future<bool> persist() async {
       final version = signature();
       try {
-        await service
+        final savedClip = await service
             .inputCommands(overlay)
             .saveImage(
               service.inputTarget(node),
@@ -234,9 +234,7 @@ class _ImageForm extends HookConsumerWidget {
               inputs: inputs.value,
             );
         saved.value = version;
-        external.sync(
-          await service.inputQueries.draft(service.inputTarget(node)),
-        );
+        external.sync(savedClip);
         if (context.mounted) {
           error.value = null;
         }

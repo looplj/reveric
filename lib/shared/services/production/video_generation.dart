@@ -31,11 +31,7 @@ typedef VideoTaskLoader = Future<VideoTaskService> Function();
 abstract interface class VideoGenerationQueries {
   Future<ProductionPreview> preview(String nodeId, {bool draft = false});
   Stream<List<GenerationTask>> watchSource(String clipId);
-  Future<GenerationTask> inspectDraft(
-    VideoTaskLoader video,
-    String clipId,
-    String taskId,
-  );
+  Future<GenerationTask> inspectDraft(String clipId, String taskId);
 }
 
 abstract interface class VideoGenerationCommands {
@@ -100,10 +96,11 @@ Future<GenerationTask> _task(
 }
 
 final class LocalVideoGenerationQueries implements VideoGenerationQueries {
-  LocalVideoGenerationQueries(this._canvas, WorkRef work) {
+  LocalVideoGenerationQueries(this._canvas, WorkRef work, [this._load]) {
     _checkWork(_canvas, work);
   }
   final ProductionCanvasService _canvas;
+  final VideoTaskLoader? _load;
 
   @override
   Future<ProductionPreview> preview(String nodeId, {bool draft = false}) =>
@@ -120,13 +117,13 @@ final class LocalVideoGenerationQueries implements VideoGenerationQueries {
       );
 
   @override
-  Future<GenerationTask> inspectDraft(
-    VideoTaskLoader video,
-    String clipId,
-    String taskId,
-  ) async {
+  Future<GenerationTask> inspectDraft(String clipId, String taskId) async {
+    final load = _load;
+    if (load == null) {
+      throw StateError('video_generation.runtime_unavailable');
+    }
     await _task(_canvas, clipId, taskId);
-    return (await _runtime(_canvas, video)).inspectDraftCompletion(taskId);
+    return (await _runtime(_canvas, load)).inspectDraftCompletion(taskId);
   }
 }
 
@@ -312,16 +309,23 @@ final class LocalVideoGenerationCommands implements VideoGenerationCommands {
   }
 
   @override
-  Future<void> adopt(ProductionInputTarget target, String taskId) =>
-      _canvas.write(target.nodeId, () async {
-        await _checkTarget(target.clipId, target);
-        await _canvas.adoptGenerated(target.nodeId, taskId);
-      });
+  Future<void> adopt(ProductionInputTarget target, String taskId) async {
+    _checkWork(_canvas, target.canvas.work);
+    return _canvas.adoptGenerated(
+      target.nodeId,
+      taskId,
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      expectedNodeType: canvasNodeTypeVideo,
+    );
+  }
 }
 
 extension ProductionVideoGenerationAccess on ProductionCanvasService {
   VideoGenerationQueries get videoGenerationQueries =>
       LocalVideoGenerationQueries(this, localWorkRef(novelId));
+  VideoGenerationQueries videoGenerationQueriesWith(VideoTaskLoader video) =>
+      LocalVideoGenerationQueries(this, localWorkRef(novelId), video);
   VideoGenerationCommands videoGenerationCommands(
     VideoTaskLoader video,
     ProductionResultService results,

@@ -27,7 +27,6 @@ import '../../models/transcription/result.dart';
 import '../../providers/settings_navigation.dart';
 import '../../models/work_ref.dart';
 import '../../providers/transcription.dart';
-import '../../services/production/canvas_service.dart';
 import '../../theme/theme.dart';
 import 'popover.dart';
 
@@ -36,14 +35,12 @@ final _log = AppLogger.forModule('Transcription');
 class ProductionTranscriptionAction extends HookConsumerWidget {
   const ProductionTranscriptionAction({
     super.key,
-    required this.canvas,
     required this.nodeId,
     required this.target,
     required this.resource,
     required this.hasAudio,
   });
 
-  final ProductionCanvasService canvas;
   final String nodeId;
   final CanvasRef target;
   final AssetResourceRef resource;
@@ -74,7 +71,7 @@ class ProductionTranscriptionAction extends HookConsumerWidget {
       try {
         final access = ref
             .read(transcriptionServiceProvider)
-            .forWork(target.work, canvas);
+            .forWork(target.work);
         final preview = await access.queries.preview(
           nodeId,
           nodeScope: true,

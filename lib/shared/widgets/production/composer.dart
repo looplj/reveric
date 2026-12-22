@@ -351,7 +351,7 @@ class _ComposerForm extends HookConsumerWidget {
       final model = form.getValue<(String, String)>(ShotField.model)!;
       final signed = signature();
       try {
-        await service
+        final savedClip = await service
             .inputCommands(overlay)
             .saveVideo(
               service.inputTarget(node),
@@ -361,9 +361,7 @@ class _ComposerForm extends HookConsumerWidget {
               inputs: inputs.value,
             );
         saved.value = signed;
-        external.sync(
-          await service.inputQueries.draft(service.inputTarget(node)),
-        );
+        external.sync(savedClip);
         if (context.mounted) {
           error.value = null;
         }

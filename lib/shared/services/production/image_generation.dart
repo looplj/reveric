@@ -115,7 +115,11 @@ final class LocalImageGenerationCommands implements ImageGenerationCommands {
     // 审批后沿用冻结请求，只复核节点归属和素材权限，不重新编译提示词。
     await _checkTarget(preview.target);
     for (final reference in preview.request.references) {
-      await _canvas.requireAsset(reference.assetId, type: 'image');
+      await _canvas.requireAsset(
+        reference.assetId,
+        type: 'image',
+        checkFile: false,
+      );
     }
     return _jobs.submit(
       novelId: preview.novelId,
@@ -144,10 +148,17 @@ final class LocalImageGenerationCommands implements ImageGenerationCommands {
     ProductionInputTarget target,
     String taskId, {
     String? assetId,
-  }) => _canvas.write(target.nodeId, () async {
-    await _checkTarget(target);
-    await _canvas.adoptGenerated(target.nodeId, taskId, assetId: assetId);
-  });
+  }) async {
+    _checkWork(_canvas, target.canvas.work);
+    return _canvas.adoptGenerated(
+      target.nodeId,
+      taskId,
+      assetId: assetId,
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      expectedNodeType: canvasNodeTypeImage,
+    );
+  }
 }
 
 extension ProductionImageGenerationAccess on ProductionCanvasService {

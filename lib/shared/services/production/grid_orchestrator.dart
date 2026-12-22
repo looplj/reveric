@@ -160,8 +160,9 @@ void _checkCanvas(ProductionCanvasService canvas, CanvasRef target) {
 Future<String> _gridAssetId(
   ProductionCanvasService canvas,
   CanvasNode node,
-  String episodeId,
-) async {
+  String episodeId, {
+  ProductionClipRow? clip,
+}) async {
   if (!isProductionGroupMemberType(node)) {
     throw const StoryboardException('invalid_reference');
   }
@@ -169,12 +170,12 @@ Future<String> _gridAssetId(
     return id;
   }
   if (node.clipId case final id?) {
-    final clip = await canvas.shots.getShot(id);
-    if (clip != null &&
-        clip.episodeId == episodeId &&
-        clip.kind == canvasNodeTypeImage &&
-        clip.adoptedAssetId != null) {
-      return clip.adoptedAssetId!;
+    final resolved = clip ?? await canvas.shots.getShot(id);
+    if (resolved != null &&
+        resolved.episodeId == episodeId &&
+        resolved.kind == canvasNodeTypeImage &&
+        resolved.adoptedAssetId != null) {
+      return resolved.adoptedAssetId!;
     }
   }
   throw const StoryboardException('invalid_reference');
@@ -194,21 +195,26 @@ final class LocalGridQueries implements GridQueries {
     if (target != null) {
       _checkCanvas(_canvas, target);
     }
-    final (:node, :episodeId, :assetId) = await _canvas.db.transaction(
-      () async {
-        final node = await _canvas.requireNode(nodeId);
-        if (target != null && node.canvasId != target.canvasId) {
-          throw const StoryboardException('source_missing');
-        }
-        final episodeId = await _canvas.episodeForCanvas(node.canvasId);
-        return (
-          node: node,
-          episodeId: episodeId,
-          assetId: await _gridAssetId(_canvas, node, episodeId),
-        );
-      },
+    final (
+      :node,
+      :episodeId,
+      :assetId,
+    ) = await _canvas.db.transaction(() async {
+      final (:node, :episodeId, :clip) = await _canvas.requireNodeScope(nodeId);
+      if (target != null && node.canvasId != target.canvasId) {
+        throw const StoryboardException('source_missing');
+      }
+      return (
+        node: node,
+        episodeId: episodeId,
+        assetId: await _gridAssetId(_canvas, node, episodeId, clip: clip),
+      );
+    });
+    final asset = await _canvas.requireAsset(
+      assetId,
+      type: 'image',
+      checkFile: false,
     );
-    final asset = await _canvas.requireAsset(assetId, type: 'image');
     return (
       canvas: (work: _work, canvasId: node.canvasId),
       nodeId: node.id,
@@ -259,7 +265,11 @@ final class LocalGridQueries implements GridQueries {
       if (member.clipId case final id?) {
         aspect = productionAspect((await _canvas.shots.getShot(id))?.ratio);
       } else if (member.mediaAssetId case final id?) {
-        final asset = await _canvas.requireAsset(id, type: 'image');
+        final asset = await _canvas.requireAsset(
+          id,
+          type: 'image',
+          checkFile: false,
+        );
         aspect = productionMediaAspect(asset.content);
       }
       rects[member.id] =
@@ -303,7 +313,9 @@ final class LocalGridCommands implements GridCommands {
   }) async {
     _checkCanvas(_canvas, target);
     final (:layout, :ids) = await _canvas.db.transaction(() async {
-      final group = await _canvas.requireNode(groupId);
+      final (node: group, :episodeId, clip: _) = await _canvas.requireNodeScope(
+        groupId,
+      );
       if (group.canvasId != target.canvasId ||
           group.type != canvasNodeTypeGroup) {
         throw const StoryboardException('source_missing');
@@ -312,7 +324,6 @@ final class LocalGridCommands implements GridCommands {
       if (layout is! StoryboardGroupLayout) {
         throw const StoryboardException('invalid_config');
       }
-      final episodeId = await _canvas.episodeForCanvas(target.canvasId);
       final ids = <int, String>{};
       for (final member in await _canvas.groups.members(groupId)) {
         if (member.canvasId != target.canvasId ||
@@ -325,7 +336,11 @@ final class LocalGridCommands implements GridCommands {
     });
     final inputs = <int, AssetResourceRef>{};
     for (final entry in ids.entries) {
-      final asset = await _canvas.requireAsset(entry.value, type: 'image');
+      final asset = await _canvas.requireAsset(
+        entry.value,
+        type: 'image',
+        checkFile: false,
+      );
       inputs[entry.key] = libraryAssetFromRow(
         asset,
         target.work.source,
@@ -384,7 +399,11 @@ Future<void> _requireResource(
   ProductionCanvasService canvas,
   AssetResourceRef resource,
 ) async {
-  final row = await canvas.requireAsset(resource.asset.assetId, type: 'image');
+  final row = await canvas.requireAsset(
+    resource.asset.assetId,
+    type: 'image',
+    checkFile: false,
+  );
   if (libraryAssetFromRow(row, localSource).resource != resource) {
     throw const StoryboardException('request_conflict');
   }
@@ -573,7 +592,6 @@ class GridOrchestrator {
         assets.add(asset.id);
         onImported?.call(crop.index, asset);
       }
-      await _requireResource(canvas, input.resource);
       final ratio = productionNearestRatio(
         crops.first.width / crops.first.height,
       );

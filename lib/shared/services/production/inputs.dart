@@ -70,18 +70,21 @@ void _check(ProductionCanvasService service, WorkRef work) {
   }
 }
 
-Future<CanvasNode> _target(
+Future<({CanvasNode node, ProductionClipRow clip})> _target(
   ProductionCanvasService service,
   ProductionInputTarget target,
 ) async {
   _check(service, target.canvas.work);
-  final node = await service.requireNode(target.nodeId);
+  final (:node, :clip, episodeId: _) = await service.requireNodeScope(
+    target.nodeId,
+  );
   if (node.canvasId != target.canvas.canvasId ||
       node.clipId != target.clipId ||
-      !node.isGenerationNode) {
+      !node.isGenerationNode ||
+      clip == null) {
     throw const StoryboardException('source_missing');
   }
-  return node;
+  return (node: node, clip: clip);
 }
 
 final class LocalProductionInputQueries implements ProductionInputQueries {
@@ -100,24 +103,34 @@ final class LocalProductionInputQueries implements ProductionInputQueries {
 
   @override
   Future<String> mediaType(String assetId) async =>
-      (await _service.requireAsset(assetId)).type;
+      (await _service.requireAsset(assetId, checkFile: false)).type;
 
   @override
   Future<ProductionClipRow> draft(ProductionInputTarget target) =>
       _service.db.transaction(() async {
-        await _target(_service, target);
-        return (await _service.shots.getShot(target.clipId))!;
+        _check(_service, target.canvas.work);
+        final (:node, :clip, episodeId: _) = await _service.requireNodeScope(
+          target.nodeId,
+        );
+        if (node.canvasId != target.canvas.canvasId ||
+            node.clipId != target.clipId ||
+            !node.isGenerationNode ||
+            clip == null) {
+          throw const StoryboardException('source_missing');
+        }
+        return clip;
       });
 
   // 草稿可保留失效引用供用户修复。提交时才展开文本并检查依赖图。
   @override
   Future<ProductionInputSnapshot> generation(String nodeId) =>
       _service.db.transaction(() async {
-        final node = await _service.requireNode(nodeId);
-        if (!node.isGenerationNode) {
+        final (:node, :clip, episodeId: _) = await _service.requireNodeScope(
+          nodeId,
+        );
+        if (!node.isGenerationNode || clip == null) {
           throw const StoryboardException('invalid_config');
         }
-        final clip = (await _service.shots.getShot(node.clipId!))!;
         if (clip.kind != node.type) {
           throw const StoryboardException('invalid_config');
         }
@@ -173,19 +186,19 @@ final class LocalProductionInputQueries implements ProductionInputQueries {
 }
 
 abstract interface class ProductionInputCommands {
-  Future<void> saveVideo(
+  Future<ProductionClipRow> saveVideo(
     ProductionInputTarget target, {
     required VideoRequest request,
     required String title,
     required String? providerId,
     required List<ProductionInput> inputs,
   });
-  Future<void> saveImage(
+  Future<ProductionClipRow> saveImage(
     ProductionInputTarget target, {
     required ProductionImageDraft draft,
     required List<ProductionInput> inputs,
   });
-  Future<void> saveAudio(
+  Future<ProductionClipRow> saveAudio(
     ProductionInputTarget target, {
     required String prompt,
     required String? providerId,
@@ -193,7 +206,7 @@ abstract interface class ProductionInputCommands {
     required List<ProductionInput> inputs,
     required AudioRequestDefaults parameters,
   });
-  Future<void> saveDraft(
+  Future<ProductionClipRow> saveDraft(
     ProductionInputTarget target, {
     required Map<String, dynamic> values,
     required List<ProductionInput> inputs,
@@ -224,64 +237,57 @@ final class LocalProductionInputCommands implements ProductionInputCommands {
   final ProductionCanvasService _service;
   final WorkingOverlayService _overlay;
 
-  Future<void> _save(
-    ProductionInputTarget target,
-    String? kind,
-    Future<void> Function() save,
-  ) => _service.write(target.nodeId, () async {
-    final node = await _target(_service, target);
-    if (kind != null && node.type != kind) {
-      throw const StoryboardException('invalid_config');
-    }
-    await save();
-  });
-
   @override
-  Future<void> saveVideo(
+  Future<ProductionClipRow> saveVideo(
     ProductionInputTarget target, {
     required VideoRequest request,
     required String title,
     required String? providerId,
     required List<ProductionInput> inputs,
-  }) => _save(
-    target,
-    canvasNodeTypeVideo,
-    () => _service.save(
+  }) async {
+    _check(_service, target.canvas.work);
+    return _service.save(
       nodeId: target.nodeId,
       request: request,
       title: title,
       providerId: providerId,
       inputs: inputs,
       overlay: _overlay,
-    ),
-  );
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      expectedNodeType: canvasNodeTypeVideo,
+    );
+  }
+
   @override
-  Future<void> saveImage(
+  Future<ProductionClipRow> saveImage(
     ProductionInputTarget target, {
     required ProductionImageDraft draft,
     required List<ProductionInput> inputs,
-  }) => _save(
-    target,
-    canvasNodeTypeImage,
-    () => _service.saveImage(
+  }) async {
+    _check(_service, target.canvas.work);
+    return _service.saveImage(
       nodeId: target.nodeId,
       draft: draft,
       inputs: inputs,
       overlay: _overlay,
-    ),
-  );
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      expectedNodeType: canvasNodeTypeImage,
+    );
+  }
+
   @override
-  Future<void> saveAudio(
+  Future<ProductionClipRow> saveAudio(
     ProductionInputTarget target, {
     required String prompt,
     required String? providerId,
     required String? modelId,
     required List<ProductionInput> inputs,
     required AudioRequestDefaults parameters,
-  }) => _save(
-    target,
-    canvasNodeTypeAudio,
-    () => _service.saveAudio(
+  }) async {
+    _check(_service, target.canvas.work);
+    return _service.saveAudio(
       nodeId: target.nodeId,
       prompt: prompt,
       providerId: providerId,
@@ -289,25 +295,31 @@ final class LocalProductionInputCommands implements ProductionInputCommands {
       inputs: inputs,
       parameters: parameters,
       overlay: _overlay,
-    ),
-  );
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      expectedNodeType: canvasNodeTypeAudio,
+    );
+  }
+
   @override
-  Future<void> saveDraft(
+  Future<ProductionClipRow> saveDraft(
     ProductionInputTarget target, {
     required Map<String, dynamic> values,
     required List<ProductionInput> inputs,
     required ShotEditOrigin origin,
-  }) => _save(
-    target,
-    null,
-    () => _service.saveDraft(
+  }) async {
+    _check(_service, target.canvas.work);
+    return _service.saveDraft(
       nodeId: target.nodeId,
       values: values,
       inputs: inputs,
       origin: origin,
       overlay: _overlay,
-    ),
-  );
+      expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+    );
+  }
+
   @override
   Future<ProductionClipRow> createClipWithInputs({
     required List<ProductionInput> inputs,
@@ -329,12 +341,16 @@ final class LocalProductionInputCommands implements ProductionInputCommands {
     required Map<String, dynamic> values,
     required List<ProductionInput> inputs,
     required ShotEditOrigin origin,
-  }) async => _service.validateInputs(
-    node: await _target(_service, target),
-    values: values,
-    inputs: inputs,
-    origin: origin,
-  );
+  }) async {
+    final (:node, :clip) = await _target(_service, target);
+    await _service.validateInputs(
+      node: node,
+      values: values,
+      inputs: inputs,
+      origin: origin,
+      existingInputs: clip.inputs,
+    );
+  }
 }
 
 extension ProductionInputAccess on ProductionCanvasService {

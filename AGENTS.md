@@ -59,7 +59,8 @@
 | 新增/移动页面、Widget 或 feature | `.agents/rules/directory-structure.md`、`.agents/rules/widget-decomposition.md` |
 | 编辑表单、字段滚动与生命周期、多字段校验、提交或重置 | `.agents/rules/form.md`；外部 controller / CJK IME 再读 `.agents/rules/text-input-ime.md` |
 | Hooks 或 Riverpod | `.agents/rules/hooks.md`、`.agents/rules/state-management.md` |
-| Service / Orchestrator | `.agents/rules/service-naming.md` |
+| Service / Orchestrator | `.agents/rules/service-naming.md`、`.agents/rules/performance.md` |
+| 应用层解耦、Queries / Commands、自动保存、批量读写或涉及查库、文件、网络的校验 | `.agents/rules/performance.md` |
 | UI、主题、间距、背景、输入框与下拉控件、操作菜单与 Select、横向滚动、内容刷新或高频重建 | `.agents/rules/design-system.md`、`.agents/rules/performance.md`；桌面页面根、页头（包括嵌入区域）或窗口按钮避让再读 `.agents/rules/desktop-window-frame.md` |
 | 新增或修改图标 | `.agents/rules/icons.md` |
 | 新增、修改或删除用户可见文案、AI 提示词 | `.agents/rules/i18n.md` |

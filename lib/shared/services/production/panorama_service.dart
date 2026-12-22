@@ -116,14 +116,10 @@ class PanoramaService implements PanoramaAccess {
     if (work != localWorkRef(canvas.novelId)) {
       throw StateError('production_canvas.work_mismatch');
     }
-    final node = await canvas.requireNode(nodeId);
+    final (:node, :episodeId, :clip) = await canvas.requireNodeScope(nodeId);
     if (node.type != canvasNodeTypeMedia && node.type != canvasNodeTypeImage) {
       throw const StoryboardException('invalid_reference');
     }
-    final episodeId = await canvas.episodeForCanvas(node.canvasId);
-    final clip = node.clipId == null
-        ? null
-        : await canvas.shots.getShot(node.clipId!);
     if (node.clipId != null && clip?.episodeId != episodeId) {
       throw const StoryboardException('invalid_reference');
     }
@@ -131,7 +127,11 @@ class PanoramaService implements PanoramaAccess {
     if (assetId == null) {
       throw const StoryboardException('invalid_reference');
     }
-    final asset = await canvas.requireAsset(assetId, type: 'image');
+    final asset = await canvas.requireAsset(
+      assetId,
+      type: 'image',
+      checkFile: false,
+    );
     return (
       target: panoramaTarget(work, node, asset),
       node: node,
@@ -153,21 +153,22 @@ class PanoramaService implements PanoramaAccess {
     PanoramaView? view, {
     bool onlyIfActive = false,
   }) async {
-    await _check(target);
+    if (target.canvas.work != localWorkRef(canvas.novelId)) {
+      throw StateError('production_canvas.work_mismatch');
+    }
     await canvas.setPanoramaView(
       target.nodeId,
       view,
       onlyIfActive: onlyIfActive,
       expectedCanvasId: target.canvas.canvasId,
+      expectedClipId: target.clipId,
+      checkClipId: true,
       expectedAssetId: target.resource.asset.assetId,
+      expectedAssetVersion: target.resource.version,
     );
   }
 
-  @override
-  Future<PanoramaTexture> texture(PanoramaTarget target) async {
-    if (!isProductionPanoramaSource(await _check(target))) {
-      throw const StoryboardException('invalid_reference');
-    }
+  Future<PanoramaTexture> _openTexture(PanoramaTarget target) async {
     final handle = LocalAssetResources(
       canvas.library,
     ).open(target.resource, work: target.canvas.work);
@@ -180,6 +181,14 @@ class PanoramaService implements PanoramaAccess {
     } finally {
       await handle.release();
     }
+  }
+
+  @override
+  Future<PanoramaTexture> texture(PanoramaTarget target) async {
+    if (!isProductionPanoramaSource(await _check(target))) {
+      throw const StoryboardException('invalid_reference');
+    }
+    return _openTexture(target);
   }
 
   @override
@@ -208,6 +217,9 @@ class PanoramaService implements PanoramaAccess {
     try {
       checkCancelled();
       final source = await _check(target);
+      if (!isProductionPanoramaSource(source)) {
+        throw const StoryboardException('invalid_reference');
+      }
       final size = panoramaCaptureSize(
         (await canvas.shots.requireSettings()).ratio,
       );
@@ -228,7 +240,7 @@ class PanoramaService implements PanoramaAccess {
             await canvas.db.canvasDao.getNodesByCanvas(source.canvasId),
             requests.length,
           );
-      final texture = await this.texture(target);
+      final texture = await _openTexture(target);
       try {
         final temporary = await Directory.systemTemp.createTemp(
           'reveric_panorama_capture_',
@@ -255,6 +267,7 @@ class PanoramaService implements PanoramaAccess {
               final asset = await canvas.requireAsset(
                 target.resource.asset.assetId,
                 type: 'image',
+                checkFile: false,
               );
               if (libraryAssetFromRow(
                     asset,

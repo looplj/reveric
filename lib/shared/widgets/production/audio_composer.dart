@@ -241,7 +241,7 @@ class _AudioForm extends HookConsumerWidget {
       final version = signature();
       try {
         final selection = form.getValue<(String, String)>(ShotField.model)!;
-        await service
+        final savedClip = await service
             .inputCommands(overlay)
             .saveAudio(
               service.inputTarget(node),
@@ -264,9 +264,7 @@ class _AudioForm extends HookConsumerWidget {
               ),
             );
         saved.value = version;
-        external.sync(
-          await service.inputQueries.draft(service.inputTarget(node)),
-        );
+        external.sync(savedClip);
         if (context.mounted) {
           error.value = null;
         }

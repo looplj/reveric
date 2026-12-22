@@ -51,6 +51,8 @@ import '../maps_service.dart';
 import 'library_service.dart';
 import 'group_service.dart';
 export 'group_service.dart';
+import '../../models/work_ref.dart';
+import 'asset_queries.dart';
 import 'ffmpeg_runner.dart';
 import 'media_file.dart';
 import 'voices.dart';
@@ -322,39 +324,61 @@ class ProductionCanvasService {
     await db.canvasDao.softDeleteCanvas(canvasId);
   });
 
-  Future<CanvasEntry> requireCanvas(String id) async {
+  Future<({CanvasEntry canvas, String episodeId})> requireCanvasScope(
+    String id,
+  ) async {
     final canvas = await db.canvasDao.getCanvasById(id);
-    final settings =
-        await (db.select(db.screenplayEpisodes)..where(
-              (t) =>
-                  t.canvasId.equals(id) &
-                  t.deletedAt.equals(notDeletedSentinel),
-            ))
-            .getSingleOrNull();
     if (canvas == null || canvas.kind != canvasKindProduction) {
       throw StoryboardException(
         'source_missing',
         'Production canvas $id was not found.',
       );
     }
-    await shots.requireEpisode(settings?.id ?? '');
-    return canvas;
-  }
-
-  /// 已校验画布的制作归属；独立画布返回空集，剧本仍返回真实集 ID。
-  Future<String> episodeForCanvas(String canvasId) async {
-    await requireCanvas(canvasId);
-    final episode =
-        await (db.select(db.screenplayEpisodes)..where(
-              (t) =>
-                  t.canvasId.equals(canvasId) &
-                  t.deletedAt.equals(notDeletedSentinel),
+    final episodes = db.screenplayEpisodes;
+    final seasons = db.screenplaySeasons;
+    final screenplays = db.screenplays;
+    final row =
+        await (db.select(episodes).join([
+              leftOuterJoin(
+                seasons,
+                seasons.id.equalsExp(episodes.seasonId) &
+                    seasons.deletedAt.equals(notDeletedSentinel),
+              ),
+              leftOuterJoin(
+                screenplays,
+                screenplays.id.equalsExp(episodes.screenplayId) &
+                    screenplays.id.equalsExp(seasons.screenplayId) &
+                    screenplays.deletedAt.equals(notDeletedSentinel),
+              ),
+            ])..where(
+              episodes.canvasId.equals(id) &
+                  episodes.deletedAt.equals(notDeletedSentinel),
             ))
             .getSingleOrNull();
-    return episode?.id ?? '';
+    if (row == null) {
+      await shots.requireEpisode('');
+      return (canvas: canvas, episodeId: '');
+    }
+    final episode = row.readTable(episodes);
+    if (row.readTableOrNull(seasons) == null ||
+        row.readTableOrNull(screenplays) == null) {
+      throw StoryboardException(
+        'source_missing',
+        'Episode ${episode.id} was not found in this screenplay.',
+      );
+    }
+    return (canvas: canvas, episodeId: episode.id);
   }
 
-  Future<CanvasNode> requireNode(String id) async {
+  Future<CanvasEntry> requireCanvas(String id) async =>
+      (await requireCanvasScope(id)).canvas;
+
+  /// 已校验画布的制作归属；独立画布返回空集，剧本仍返回真实集 ID。
+  Future<String> episodeForCanvas(String canvasId) async =>
+      (await requireCanvasScope(canvasId)).episodeId;
+
+  Future<({CanvasNode node, String episodeId, ProductionClipRow? clip})>
+  requireNodeScope(String id) async {
     final node = await db.canvasDao.getNodeById(id);
     if (node == null) {
       throw StoryboardException(
@@ -362,7 +386,7 @@ class ProductionCanvasService {
         'Canvas node $id was not found.',
       );
     }
-    await requireCanvas(node.canvasId);
+    final (:episodeId, canvas: _) = await requireCanvasScope(node.canvasId);
     if ((node.isGenerationNode && node.clipId == null) ||
         (node.type == canvasNodeTypeMedia && (node.mediaAssetId == null)) ||
         (node.type == canvasNodeTypeStaging &&
@@ -373,26 +397,31 @@ class ProductionCanvasService {
         'Canvas node $id has no linked clip, media or staging.',
       );
     }
+    ProductionClipRow? clip;
     if (node.clipId != null) {
-      final shot = await shots.getShot(node.clipId!);
-      if (shot == null) {
+      clip = await shots.getShot(node.clipId!);
+      if (clip == null) {
         throw StoryboardException(
           'source_missing',
           'Clip ${node.clipId} of canvas node $id was not found.',
         );
       }
-      await shots.requireEpisode(shot.episodeId);
-      if (shot.episodeId.isNotEmpty &&
-          (await db.screenplayDao.getEpisode(shot.episodeId))?.canvasId !=
-              node.canvasId) {
-        throw StoryboardException(
-          'source_missing',
-          'Clip ${node.clipId} of canvas node $id belongs to another canvas.',
-        );
+      if (clip.episodeId != episodeId) {
+        if (clip.episodeId.isEmpty) {
+          await shots.requireEpisode('');
+        } else {
+          throw StoryboardException(
+            'source_missing',
+            'Clip ${node.clipId} of canvas node $id belongs to another canvas.',
+          );
+        }
       }
     }
-    return node;
+    return (node: node, episodeId: episodeId, clip: clip);
   }
+
+  Future<CanvasNode> requireNode(String id) async =>
+      (await requireNodeScope(id)).node;
 
   Future<CanvasNode> ensureShotNode(String shotId) =>
       shots.ensureClipNode(shotId);
@@ -418,7 +447,6 @@ class ProductionCanvasService {
     'addFree',
     const [],
     () => write(canvasId, () async {
-      await requireCanvas(canvasId);
       final episodeId = await episodeForCanvas(canvasId);
       final clip = await StoryboardEditOrchestrator().create(
         service: shots,
@@ -510,10 +538,11 @@ class ProductionCanvasService {
     required String title,
     required String content,
   }) => write(sourceNodeId, () async {
-    final source = await requireNode(sourceNodeId);
+    final (node: source, :episodeId, :clip) = await requireNodeScope(
+      sourceNodeId,
+    );
     if ((expectedCanvasId != null && source.canvasId != expectedCanvasId) ||
-        (expectedEpisodeId != null &&
-            await episodeForCanvas(source.canvasId) != expectedEpisodeId)) {
+        (expectedEpisodeId != null && episodeId != expectedEpisodeId)) {
       throw const StoryboardException('request_conflict');
     }
     final nodes = await db.canvasDao.getNodesByCanvas(source.canvasId);
@@ -523,7 +552,7 @@ class ProductionCanvasService {
     if (existing != null) {
       return existing;
     }
-    if (await _currentMediaAssetId(source) != expectedAssetId) {
+    if ((source.mediaAssetId ?? clip?.adoptedAssetId) != expectedAssetId) {
       throw const StoryboardException('request_conflict');
     }
     final node = await _insertNode(
@@ -552,14 +581,9 @@ class ProductionCanvasService {
     return node;
   });
 
-  Future<String?> _currentMediaAssetId(CanvasNode node) async =>
-      node.mediaAssetId ??
-      (node.clipId == null
-          ? null
-          : (await shots.getShot(node.clipId!))?.adoptedAssetId);
-
   Future<AssetRow> currentMediaAsset(String nodeId) async {
-    final assetId = await _currentMediaAssetId(await requireNode(nodeId));
+    final (:node, :clip, episodeId: _) = await requireNodeScope(nodeId);
+    final assetId = node.mediaAssetId ?? clip?.adoptedAssetId;
     if (assetId == null) {
       throw const StoryboardException('invalid_reference');
     }
@@ -638,9 +662,13 @@ class ProductionCanvasService {
         target.clipId == null &&
         target.stagingId == null &&
         target.editingId == null;
-    return withCanvasHistory(own ? history : null, shots, 'renameNode', [
-      nodeId,
-    ], () => _renameNode(nodeId, title, expectedCanvasId ?? target.canvasId));
+    return withCanvasHistory(
+      own ? history : null,
+      shots,
+      'renameNode',
+      [nodeId],
+      () => _renameNode(nodeId, title, expectedCanvasId ?? target.canvasId),
+    );
   }
 
   Future<void> _renameNode(
@@ -744,7 +772,6 @@ class ProductionCanvasService {
         'addImage',
         const [],
         () => write(canvasId, () async {
-          await requireCanvas(canvasId);
           final episodeId = await episodeForCanvas(canvasId);
           final clip = await shots.createImage(episodeId);
           return shots.ensureClipNode(clip.id);
@@ -846,18 +873,44 @@ class ProductionCanvasService {
     PanoramaView? view, {
     bool onlyIfActive = false,
     String? expectedCanvasId,
+    String? expectedClipId,
+    bool checkClipId = false,
     String? expectedAssetId,
+    String? expectedAssetVersion,
   }) => write(nodeId, () async {
-    final node = await requireNode(nodeId);
+    final (:node, :clip, episodeId: _) = await requireNodeScope(nodeId);
+    final currentAssetId = node.mediaAssetId ?? clip?.adoptedAssetId;
     if ((expectedCanvasId != null && node.canvasId != expectedCanvasId) ||
-        (expectedAssetId != null &&
-            await _currentMediaAssetId(node) != expectedAssetId)) {
+        (checkClipId && node.clipId != expectedClipId) ||
+        (expectedAssetId != null && currentAssetId != expectedAssetId)) {
       throw const StoryboardException('request_conflict');
     }
     if (node.type == canvasNodeTypeMedia) {
-      await requireAsset(node.mediaAssetId!, type: 'image');
+      final asset = await requireAsset(
+        node.mediaAssetId!,
+        type: 'image',
+        checkFile: false,
+      );
+      if (expectedAssetVersion != null &&
+          libraryAssetFromRow(asset, localSource).resource.version !=
+              expectedAssetVersion) {
+        throw const StoryboardException('request_conflict');
+      }
     } else if (node.type != canvasNodeTypeImage) {
       throw const StoryboardException('invalid_config');
+    } else if (expectedAssetVersion != null) {
+      if (currentAssetId == null) {
+        throw const StoryboardException('request_conflict');
+      }
+      final asset = await requireAsset(
+        currentAssetId,
+        type: 'image',
+        checkFile: false,
+      );
+      if (libraryAssetFromRow(asset, localSource).resource.version !=
+          expectedAssetVersion) {
+        throw const StoryboardException('request_conflict');
+      }
     }
     final style = <String, dynamic>{...?node.style};
     // 卸载前排队的视角保存不能重新开启已退出的预览。
@@ -882,7 +935,6 @@ class ProductionCanvasService {
         'addAudio',
         const [],
         () => write(canvasId, () async {
-          await requireCanvas(canvasId);
           final episodeId = await episodeForCanvas(canvasId);
           final clip = await shots.createAudio(episodeId);
           return shots.ensureClipNode(clip.id);
@@ -925,10 +977,8 @@ class ProductionCanvasService {
               ),
     ];
     return write(sourceNodeId, () async {
-      final source = await requireNode(sourceNodeId);
-      final sourceClip = source.clipId == null
-          ? null
-          : await shots.getShot(source.clipId!);
+      final (node: source, :episodeId, clip: sourceClip) =
+          await requireNodeScope(sourceNodeId);
       if ((source.mediaAssetId ?? sourceClip?.adoptedAssetId) != asset.id) {
         throw const StoryboardException('invalid_reference');
       }
@@ -938,7 +988,6 @@ class ProductionCanvasService {
               .where((model) => (model.providerId, model.modelId) == preferred)
               .firstOrNull ??
           models.firstOrNull;
-      final episodeId = await episodeForCanvas(source.canvasId);
       final clip = await shots.createVideo(
         episodeId,
         values: {
@@ -981,7 +1030,9 @@ class ProductionCanvasService {
     required ProductionInput input,
     bool panorama = false,
   }) => write(sourceNodeId, () async {
-    final source = await requireNode(sourceNodeId);
+    final (node: source, :episodeId, clip: _) = await requireNodeScope(
+      sourceNodeId,
+    );
     if (input.sourceNodeId != source.id ||
         input.isPrompt ||
         input.role != VideoInputRole.reference_image ||
@@ -989,7 +1040,6 @@ class ProductionCanvasService {
       throw const StoryboardException('invalid_reference');
     }
     await inputAsset(input);
-    final episodeId = await episodeForCanvas(source.canvasId);
     final clip = await shots.createImage(
       episodeId,
       values: {
@@ -1050,7 +1100,7 @@ class ProductionCanvasService {
       if ([characterId, locationId, itemId].nonNulls.length != 1) {
         throw const StoryboardException('invalid_config');
       }
-      await requireCanvas(canvasId);
+      final episodeId = await episodeForCanvas(canvasId);
       final character = characterId == null
           ? null
           : await db.characterProfileDao.getById(characterId);
@@ -1064,7 +1114,6 @@ class ProductionCanvasService {
           'No character, location or item matches the subject.',
         );
       }
-      final episodeId = await episodeForCanvas(canvasId);
       final clip = await shots.createImage(
         episodeId,
         values: {
@@ -1279,13 +1328,17 @@ class ProductionCanvasService {
     }),
   );
 
-  Future<AssetRow> requireAsset(String id, {String? type}) =>
-      _requireAsset(id, type: type, adopting: false);
+  Future<AssetRow> requireAsset(
+    String id, {
+    String? type,
+    bool checkFile = true,
+  }) => _requireAsset(id, type: type, adopting: false, checkFile: checkFile);
 
   Future<AssetRow> _requireAsset(
     String id, {
     required String? type,
     required bool adopting,
+    bool checkFile = true,
   }) async {
     final asset = await library.database.assetDao.getAsset(id);
     late final shape = _assetIdShape(id);
@@ -1336,6 +1389,15 @@ class ProductionCanvasService {
         'asset_type_mismatch',
         'Expected asset type ${mediaType(type)}, received ${asset.type}.',
       );
+    }
+    if (!checkFile) {
+      if (asset.path == null || asset.path!.isEmpty) {
+        reject(
+          'asset_file_missing',
+          'The asset is registered but its file path is missing.',
+        );
+      }
+      return asset;
     }
     final file = File(library.resolve(asset));
     final RandomAccessFile handle;
@@ -1889,15 +1951,13 @@ class ProductionCanvasService {
     if (input.refType == ProductionInputType.asset) {
       return requireAsset(input.refId, type: input.role.kind.name);
     }
-    final source = await requireNode(input.refId);
+    final (node: source, :clip, episodeId: _) = await requireNodeScope(
+      input.refId,
+    );
     if (canvasId != null && source.canvasId != canvasId) {
       throw const StoryboardException('invalid_reference');
     }
-    final assetId =
-        source.mediaAssetId ??
-        (source.clipId == null
-            ? null
-            : (await shots.getShot(source.clipId!))?.adoptedAssetId);
+    final assetId = source.mediaAssetId ?? clip?.adoptedAssetId;
     if (assetId == null) {
       throw const StoryboardException('invalid_reference');
     }
@@ -1998,17 +2058,23 @@ class ProductionCanvasService {
     }
   }
 
-  Future<void> save({
+  Future<ProductionClipRow> save({
     required String nodeId,
     required VideoRequest request,
     String? title,
     required String? providerId,
     required List<ProductionInput> inputs,
     required WorkingOverlayService overlay,
+    String? expectedCanvasId,
+    String? expectedClipId,
+    String? expectedNodeType,
   }) => saveDraft(
     nodeId: nodeId,
     inputs: inputs,
     overlay: overlay,
+    expectedCanvasId: expectedCanvasId,
+    expectedClipId: expectedClipId,
+    expectedNodeType: expectedNodeType,
     values: {
       'title': ?title,
       'prompt': request.prompt,
@@ -2024,16 +2090,22 @@ class ProductionCanvasService {
     },
   );
 
-  Future<void> saveImage({
+  Future<ProductionClipRow> saveImage({
     required String nodeId,
     required ProductionImageDraft draft,
     required List<ProductionInput> inputs,
     required WorkingOverlayService overlay,
+    String? expectedCanvasId,
+    String? expectedClipId,
+    String? expectedNodeType,
   }) => write(nodeId, () async {
-    await saveDraft(
+    final (:node, :clip) = await _saveDraftWithNode(
       nodeId: nodeId,
       inputs: inputs,
       overlay: overlay,
+      expectedCanvasId: expectedCanvasId,
+      expectedClipId: expectedClipId,
+      expectedNodeType: expectedNodeType,
       values: {
         'title': ?draft.title,
         'prompt': draft.prompt,
@@ -2047,7 +2119,6 @@ class ProductionCanvasService {
     );
     final preset = draft.preset;
     if (preset != null) {
-      final node = await requireNode(nodeId);
       final previous = ImageGenerationPreset.fromStyle(node.style);
       final style = {...?node.style, 'imageGeneration': preset.toJson()};
       if (previous.method != preset.method) {
@@ -2062,9 +2133,10 @@ class ProductionCanvasService {
         CanvasNodesCompanion(style: Value(style)),
       );
     }
+    return clip;
   });
 
-  Future<void> saveAudio({
+  Future<ProductionClipRow> saveAudio({
     required String nodeId,
     required String prompt,
     required String? providerId,
@@ -2072,11 +2144,17 @@ class ProductionCanvasService {
     required List<ProductionInput> inputs,
     required WorkingOverlayService overlay,
     AudioRequestDefaults? parameters,
+    String? expectedCanvasId,
+    String? expectedClipId,
+    String? expectedNodeType,
   }) => write(nodeId, () async {
-    await saveDraft(
+    final (:node, :clip) = await _saveDraftWithNode(
       nodeId: nodeId,
       inputs: inputs,
       overlay: overlay,
+      expectedCanvasId: expectedCanvasId,
+      expectedClipId: expectedClipId,
+      expectedNodeType: expectedNodeType,
       values: {
         'prompt': prompt,
         'provider_id': providerId,
@@ -2088,7 +2166,6 @@ class ProductionCanvasService {
       },
     );
     if (parameters != null) {
-      final node = await requireNode(nodeId);
       await db.canvasDao.updateActiveNodeFields(
         nodeId,
         CanvasNodesCompanion(
@@ -2103,15 +2180,41 @@ class ProductionCanvasService {
         ),
       );
     }
+    return clip;
   });
 
-  Future<void> saveDraft({
+  Future<ProductionClipRow> saveDraft({
     required String nodeId,
     required Map<String, dynamic> values,
     required List<ProductionInput> inputs,
     required WorkingOverlayService overlay,
     ShotEditOrigin origin = const ShotEditOrigin.manual(),
     CanvasHistory? history,
+    String? expectedCanvasId,
+    String? expectedClipId,
+    String? expectedNodeType,
+  }) async => (await _saveDraftWithNode(
+    nodeId: nodeId,
+    values: values,
+    inputs: inputs,
+    overlay: overlay,
+    origin: origin,
+    history: history,
+    expectedCanvasId: expectedCanvasId,
+    expectedClipId: expectedClipId,
+    expectedNodeType: expectedNodeType,
+  )).clip;
+
+  Future<({CanvasNode node, ProductionClipRow clip})> _saveDraftWithNode({
+    required String nodeId,
+    required Map<String, dynamic> values,
+    required List<ProductionInput> inputs,
+    required WorkingOverlayService overlay,
+    ShotEditOrigin origin = const ShotEditOrigin.manual(),
+    CanvasHistory? history,
+    String? expectedCanvasId,
+    String? expectedClipId,
+    String? expectedNodeType,
   }) => withCanvasHistory(
     history,
     shots,
@@ -2119,12 +2222,15 @@ class ProductionCanvasService {
     [nodeId],
     () => write(nodeId, () async {
       final workOverlay = overlay.forNovel(novelId);
-      final node = await requireNode(nodeId);
-      final clip = node.clipId == null
-          ? null
-          : await shots.getShot(node.clipId!);
-      if (clip == null) {
+      final (:node, :clip, episodeId: _) = await requireNodeScope(nodeId);
+      if ((expectedCanvasId != null && node.canvasId != expectedCanvasId) ||
+          (expectedClipId != null && node.clipId != expectedClipId) ||
+          clip == null) {
         throw const StoryboardException('source_missing');
+      }
+      if (!node.isGenerationNode ||
+          (expectedNodeType != null && node.type != expectedNodeType)) {
+        throw const StoryboardException('invalid_config');
       }
       final beforeInputs = clip.inputs.map((input) => input.toJson()).toList();
       if (!origin.isAgent) {
@@ -2135,6 +2241,7 @@ class ProductionCanvasService {
         values: {...shots.snapshot(clip), ...values},
         inputs: inputs,
         origin: origin,
+        existingInputs: clip.inputs,
       );
       await shots.restoreInputs(
         clip.id,
@@ -2158,7 +2265,7 @@ class ProductionCanvasService {
         );
         inputChangeId = inputChange.id;
       }
-      await StoryboardEditOrchestrator().moveOrSave(
+      final saved = await StoryboardEditOrchestrator().moveOrSave(
         service: shots,
         overlay: workOverlay,
         shotId: clip.id,
@@ -2175,6 +2282,7 @@ class ProductionCanvasService {
           manualMessage: 'history.commit_message.manual_storyboard_save',
         );
       }
+      return (node: node, clip: saved);
     }),
   );
 
@@ -2183,6 +2291,7 @@ class ProductionCanvasService {
     required Map<String, dynamic> values,
     required List<ProductionInput> inputs,
     required ShotEditOrigin origin,
+    List<ProductionInput>? existingInputs,
   }) async {
     if (!node.isGenerationNode) {
       throw const StoryboardException('invalid_config');
@@ -2233,7 +2342,12 @@ class ProductionCanvasService {
       prompt.requireValidReferences(inputs.map((input) => input.id));
     }
     ProductionInput.validateList(inputs);
-    final existing = await this.inputs(node.id);
+    final existing =
+        existingInputs ??
+        (origin.isAgent
+            ? const <ProductionInput>[]
+            : await this.inputs(node.id));
+    ProductionCanvasSnapshot? graph;
     for (final (index, input) in inputs.indexed) {
       final inputPath = 'inputs[$index]';
       if (input.isPrompt) {
@@ -2322,7 +2436,11 @@ class ProductionCanvasService {
         if (!unchanged && source.mediaAssetId != null) {
           await requireAsset(source.mediaAssetId!, type: input.role.kind.name);
         }
-        await requireAcyclic(source.id, node.id, node.canvasId);
+        checkAcyclic(
+          source.id,
+          node.id,
+          graph ??= await content(node.canvasId),
+        );
       }
       if (!unchanged && input.refType == ProductionInputType.asset) {
         await requireAsset(input.refId, type: input.role.kind.name);
@@ -2354,6 +2472,7 @@ class ProductionCanvasService {
       values: shots.snapshot(row),
       inputs: inputs,
       origin: origin,
+      existingInputs: row.inputs,
     );
     await shots.restoreInputs(
       row.id,
@@ -2366,8 +2485,16 @@ class ProductionCanvasService {
     String nodeId,
     String taskId, {
     String? assetId,
+    String? expectedCanvasId,
+    String? expectedClipId,
+    String? expectedNodeType,
   }) => write(nodeId, () async {
-    final node = await requireNode(nodeId);
+    final (:node, :clip, episodeId: _) = await requireNodeScope(nodeId);
+    if ((expectedCanvasId != null && node.canvasId != expectedCanvasId) ||
+        (expectedClipId != null && node.clipId != expectedClipId) ||
+        (expectedNodeType != null && node.type != expectedNodeType)) {
+      throw const StoryboardException('source_missing');
+    }
     final task = await library.database.generationTaskDao.getById(taskId);
     if (task == null ||
         !canAdoptProductionTask(task) ||
@@ -2381,17 +2508,25 @@ class ProductionCanvasService {
     if (!task.resultAssetIds.contains(selected)) {
       throw const StoryboardException('invalid_result');
     }
-    await adopt(nodeId, selected);
+    await _adoptScoped(node, clip, selected);
   });
 
   /// 外部文件先在导入入口登记成资产，这里只接收资产 id。
   Future<void> adopt(String nodeId, String assetId) => write(nodeId, () async {
-    final node = await requireNode(nodeId);
-    if (node.clipId == null) {
+    final (:node, :clip, episodeId: _) = await requireNodeScope(nodeId);
+    await _adoptScoped(node, clip, assetId);
+  });
+
+  Future<void> _adoptScoped(
+    CanvasNode node,
+    ProductionClipRow? clip,
+    String assetId,
+  ) async {
+    if (node.clipId == null || clip == null) {
       throw const StoryboardException('invalid_config');
     }
     final asset = await _requireAsset(assetId, type: node.type, adopting: true);
-    await appendSubjectPhoto((await shots.getShot(node.clipId!))!, asset.id);
+    await appendSubjectPhoto(clip, asset.id);
     await (db.update(
       db.productionClips,
     )..where((t) => t.id.equals(node.clipId!))).write(
@@ -2400,7 +2535,7 @@ class ProductionCanvasService {
         updatedAt: Value(DateTime.now()),
       ),
     );
-  });
+  }
 
   /// 取消采用；下游输入按节点解析，不再读到旧结果。
   Future<void> unadopt(String nodeId) => write(nodeId, () async {

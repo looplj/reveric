@@ -351,7 +351,7 @@ void main() {
           asrModels: const [model],
         ),
       );
-      access = transcription.forWork(localWorkRef('work'), canvas);
+      access = transcription.forWork(localWorkRef('work'));
       preview = await access.queries.preview(
         node.id,
         nodeScope: true,
@@ -363,18 +363,22 @@ void main() {
     test(
       'same ids in another source or work cannot reuse an approval',
       () async {
-        for (final work in [
-          localWorkRef('other'),
-          (source: (sourceId: 'remote'), workId: 'work'),
-        ]) {
-          expect(
-            () => transcription.forWork(work, canvas),
-            failure('work_mismatch'),
-          );
-        }
-        final other = transcription.forWork(
-          localWorkRef('other'),
-          ProductionCanvasService(canvas.shots, canvas.library, 'other'),
+        expect(
+          () => transcription.forWork((
+            source: (sourceId: 'remote'),
+            workId: 'work',
+          )),
+          failure('work_mismatch'),
+        );
+        final other = transcription.forWork(localWorkRef('other'));
+        await expectLater(
+          other.queries.preview(
+            node.id,
+            nodeScope: true,
+            providerId: 'openai',
+            modelId: model,
+          ),
+          failure('work_mismatch'),
         );
         await expectLater(
           other.commands.submit(
@@ -464,10 +468,7 @@ void main() {
         expect(request.canvasId, node.canvasId);
         expect(request.episodeId, episode);
         expect(request.assetVersion, preview.source.resource.version);
-        final other = transcription.forWork(
-          localWorkRef('other'),
-          ProductionCanvasService(canvas.shots, canvas.library, 'other'),
-        );
+        final other = transcription.forWork(localWorkRef('other'));
         expect(await other.queries.task(taskId), isNull);
       },
     );

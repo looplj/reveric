@@ -91,16 +91,13 @@ final class LocalVideoTools implements VideoToolQueries, VideoToolCommands {
 
   @override
   Future<({CanvasNode node, String episodeId})> node(String id) async {
-    final node = await _canvas.requireNode(id);
-    return (
-      node: node,
-      episodeId: await _canvas.episodeForCanvas(node.canvasId),
-    );
+    final (:node, :episodeId, clip: _) = await _canvas.requireNodeScope(id);
+    return (node: node, episodeId: episodeId);
   }
 
   @override
   Future<AssetResourceRef> video(String assetId) async => libraryAssetFromRow(
-    await _canvas.requireAsset(assetId, type: 'video'),
+    await _canvas.requireAsset(assetId, type: 'video', checkFile: false),
     _work.source,
   ).resource;
 
@@ -109,16 +106,11 @@ final class LocalVideoTools implements VideoToolQueries, VideoToolCommands {
     if (target.work != _work) {
       throw StateError('production_canvas.work_mismatch');
     }
-    final node = await _canvas.requireNode(nodeId);
+    final (:node, :episodeId, :clip) = await _canvas.requireNodeScope(nodeId);
     if (node.canvasId != target.canvasId) {
       throw const StoryboardException('source_missing');
     }
-    final clip = node.clipId == null
-        ? null
-        : await _canvas.shots.getShot(node.clipId!);
-    if (node.clipId != null &&
-        (clip == null ||
-            clip.episodeId != await _canvas.episodeForCanvas(node.canvasId))) {
+    if (node.clipId != null && (clip == null || clip.episodeId != episodeId)) {
       throw const StoryboardException('invalid_reference');
     }
     final id = node.mediaAssetId ?? clip?.adoptedAssetId;
@@ -144,7 +136,9 @@ final class LocalVideoTools implements VideoToolQueries, VideoToolCommands {
     VideoToolSource source, {
     MediaCancellation? cancellation,
   }) async {
-    await _check(source);
+    if (source.canvas.work != _work) {
+      throw StateError('production_canvas.work_mismatch');
+    }
     final library = _canvas.library;
     final handle = LocalAssetResources(
       library,
@@ -257,6 +251,7 @@ class VideoToolOrchestrator {
         final row = await canvas.requireAsset(
           resource.asset.assetId,
           type: 'video',
+          checkFile: false,
         );
         if (libraryAssetFromRow(row, work.source).resource != resource) {
           throw const StoryboardException('request_conflict');
