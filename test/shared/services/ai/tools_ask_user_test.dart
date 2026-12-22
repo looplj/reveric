@@ -121,6 +121,84 @@ void main() {
       expect(calls, 3);
     });
 
+    test('rejects unanswerable questions before opening a prompt', () async {
+      var calls = 0;
+      final manager = managerFor((_) async {
+        calls++;
+        return const AskUserResult(ok: true);
+      });
+      for (final questions in [
+        [
+          {
+            'id': 'placeholder',
+            'question': 'placeholder',
+            'options': [],
+            'allow_free_text': false,
+          },
+        ],
+        [
+          {'question': 'First valid question?'},
+          {'question': 'PRIVATE_QUESTION', 'allow_free_text': false},
+        ],
+        [
+          {
+            'question': 'PRIVATE_QUESTION',
+            'allow_free_text': 'false',
+            'options': jsonEncode([
+              ' ',
+              {},
+              {'label': '  '},
+              {'label': null},
+            ]),
+          },
+        ],
+      ]) {
+        final result = await manager.executeTool(
+          name: 'AskUser',
+          input: {'questions': questions},
+        );
+        expect(calls, 0);
+        expect(result['ok'], false);
+        expect(result['cancelled'], false);
+        expect(result['error_code'], 'invalid_argument');
+        expect(
+          result['error'],
+          contains('questions[${questions.length - 1}].options'),
+        );
+        expect(result['error'], contains('allow_free_text'));
+        expect(jsonEncode(result), isNot(contains('PRIVATE_QUESTION')));
+      }
+    });
+
+    test('keeps usable choices when other labels are blank', () async {
+      AskUserRequest? captured;
+      final manager = managerFor((request) async {
+        captured = request;
+        return const AskUserResult(ok: true);
+      });
+      final result = await manager.executeTool(
+        name: 'AskUser',
+        input: {
+          'questions': [
+            {
+              'question': 'Continue?',
+              'options': [
+                {'label': '  '},
+                'Yes',
+                {'label': 'No'},
+              ],
+              'allow_free_text': false,
+            },
+          ],
+        },
+      );
+      expect(result['ok'], true);
+      expect(captured!.questions.single.options!.map((o) => o.label), [
+        'Yes',
+        'No',
+      ]);
+    });
+
     for (final entry in <String, Object>{
       'plain text': 'PRIVATE_QUESTION',
       'truncated JSON': '["PRIVATE_QUESTION"',

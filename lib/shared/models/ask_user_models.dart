@@ -48,6 +48,10 @@ class AskUserOption {
 
   static AskUserOption? tryParse(Object? raw) {
     if (raw is Map) {
+      final label = raw['label'];
+      if (label is! String || label.trim().isEmpty) {
+        return null;
+      }
       return AskUserOption.fromJson(Map<String, dynamic>.from(raw));
     }
     if (raw is String) {
@@ -233,14 +237,23 @@ class AskUserInput {
   final List<AskUserQuestion> questions;
 
   factory AskUserInput.fromJson(Map<String, dynamic> json) {
-    final questions = _parseAskUserArray(json['questions'], field: 'questions')
-        ?.asMap()
-        .entries
-        .map((entry) => AskUserQuestion.tryParse(entry.value, index: entry.key))
-        .nonNulls
-        .where((question) => question.question.trim().isNotEmpty)
-        .toList();
-    return AskUserInput(questions: questions ?? const []);
+    final raw = _parseAskUserArray(json['questions'], field: 'questions');
+    final questions = <AskUserQuestion>[];
+    for (final (index, value) in (raw ?? const []).indexed) {
+      final question = AskUserQuestion.tryParse(value, index: index);
+      if (question == null || question.question.trim().isEmpty) {
+        continue;
+      }
+      if (!question.allowFreeText && question.options == null) {
+        throw FormatException(
+          'AskUser.questions[$index].options requires at least one non-blank '
+          'label when allow_free_text is false. Provide choices or set '
+          'allow_free_text to true.',
+        );
+      }
+      questions.add(question);
+    }
+    return AskUserInput(questions: questions);
   }
 }
 
