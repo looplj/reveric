@@ -53,6 +53,13 @@ void main() {
         ('assets', 'read', '读取素材', 'Read asset'),
         ('stagings', 'list', '查询导演文档', 'List director documents'),
         ('stagings', 'read', '读取导演文档', 'Read director document'),
+        ('stagings', 'read-collection', '读取导演台资源列表', 'List director resources'),
+        (
+          'stagings',
+          'read-object',
+          '读取导演台资源详情',
+          'Read director resource details',
+        ),
         ('stagings', 'create', '创建导演文档', 'Create director document'),
         ('stagings', 'duplicate', '复制导演文档', 'Duplicate director document'),
         ('stagings', 'apply', '编辑导演文档', 'Edit director document'),

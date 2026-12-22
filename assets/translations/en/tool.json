@@ -37,6 +37,8 @@
   "tool.run_director_sample": "Sample director frame data",
   "tool.run_director_list": "List director documents",
   "tool.run_director_read": "Read director document",
+  "tool.run_director_read_collection": "List director resources",
+  "tool.run_director_read_object": "Read director resource details",
   "tool.run_director_create": "Create director document",
   "tool.run_director_duplicate": "Duplicate director document",
   "tool.run_director_apply": "Edit director document",

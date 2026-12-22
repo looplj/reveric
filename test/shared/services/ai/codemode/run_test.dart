@@ -259,6 +259,7 @@ void main() {
       expect(help, contains('images: inspect'));
       expect(help, contains('audios: metadata, inspect'));
       expect(help, contains('capture-frame'));
+      expect(help, contains('read, read-collection, read-object'));
       for (final group in [
         'files',
         'assets',
@@ -272,6 +273,12 @@ void main() {
         final text =
             (await run({'command': alias, 'subcommand': group}))['output']
                 as String;
+        final reversed = await run({'command': group, 'subcommand': 'help'});
+        expect(reversed['ok'], isTrue, reason: group);
+        expect(
+          (reversed['output'] as String).split('\n[exit:').first,
+          text.split('\n[exit:').first,
+        );
         expect(text, isNot(contains('view-image')));
         expect(text, isNot(contains('visualize_audio')));
         expect(text, isNot(contains('listen_audio')));

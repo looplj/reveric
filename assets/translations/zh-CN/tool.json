@@ -37,6 +37,8 @@
   "tool.run_director_sample": "采样导演台帧数据",
   "tool.run_director_list": "查询导演文档",
   "tool.run_director_read": "读取导演文档",
+  "tool.run_director_read_collection": "读取导演台资源列表",
+  "tool.run_director_read_object": "读取导演台资源详情",
   "tool.run_director_create": "创建导演文档",
   "tool.run_director_duplicate": "复制导演文档",
   "tool.run_director_apply": "编辑导演文档",

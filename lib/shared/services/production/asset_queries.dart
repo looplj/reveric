@@ -69,8 +69,8 @@ final class LocalAssetQueries implements AssetQueries {
     }
   }
 
-  /// 本机 Agent 按明确 ID 检查分享权限，实际分享仍在事务内复核归属。
-  Future<AssetRow?> getForSharing(AssetRef asset) {
+  /// 按明确 ID 获取本机登记记录。跨作品查看和分享分别在调用方核对归属。
+  Future<AssetRow?> getById(AssetRef asset) {
     _check(asset.source);
     return _database.assetDao.getAsset(asset.assetId);
   }

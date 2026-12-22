@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../logger/app_logger.dart';
 import '../../models/agent_skill.dart';
+import '../ai/run_command_parser.dart' show normalizeRunHelp;
 import '../ai/tool_error_normalize.dart';
 import '../ai/tools.dart';
 import 'run.dart';
@@ -259,8 +260,10 @@ class McpToolBridge {
     String callId,
     AgentCancellationToken cancellation,
   ) async {
-    final command = (input['command'] as String).trim();
-    final action = (input['subcommand'] as String? ?? '').trim();
+    final (command, action) = normalizeRunHelp(
+      (input['command'] as String).trim(),
+      (input['subcommand'] as String? ?? '').trim(),
+    );
     final options = input['options'] as Map<String, dynamic>? ?? const {};
     final help = command == 'help' || command == '--help';
     final target = help ? action : command;

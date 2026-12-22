@@ -20,6 +20,7 @@ import '../../widgets/a2ui/chat_protocol.dart' show loadChatComponents;
 import '../../app_config.dart';
 
 import 'tool_operations.dart';
+import 'run_command_parser.dart' show normalizeRunHelp;
 import 'builtin_agent_tools.dart' show bashToolName, powerShellToolName;
 import 'mcp/run_command_handler.dart';
 import 'files/attachments.dart';

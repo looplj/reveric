@@ -589,6 +589,8 @@ const _assetsHelp =
     'as offset with the same filters. '
     'assets read: id required. Returns id, name, type, file_path, specifications and certifications. '
     'assets resolve-path: asset_id required. Returns absolute_path for an existing local asset file. '
+    'read and resolve-path accept an optional work_id to scope the lookup. '
+    'Inspect other works by asset ID. Share a private asset before referencing it in another work. '
     'assets share: id required. Makes an asset in a work\'s asset library '
     'available to all works, keeping its id and references. '
     'assets certify: id and provider_id required; image assets only. '
@@ -642,7 +644,8 @@ extension _AssetCommands on _AiToolManagerBase {
     }
     _productionCommandKeys(options, switch (action) {
       'list' => {'type', 'search', 'work_id', 'offset', 'limit'},
-      'resolve-path' => {'asset_id'},
+      'read' => {'id', 'work_id'},
+      'resolve-path' => {'asset_id', 'work_id'},
       'certify' => {'id', 'provider_id'},
       'transcribe' => {'id', 'provider_id', 'model_id'},
       _ => {'id'},
@@ -652,9 +655,6 @@ extension _AssetCommands on _AiToolManagerBase {
       'resolve-path' => _productionCommandText(options, 'asset_id'),
       _ => _productionCommandText(options, 'id'),
     };
-    final listWorkId = options.containsKey('work_id')
-        ? _productionCommandText(options, 'work_id').trim()
-        : null;
     for (final key in ['type', 'search']) {
       if (options.containsKey(key) && options[key] is! String) {
         throw FormatException('$key must be a string.');
@@ -674,20 +674,11 @@ extension _AssetCommands on _AiToolManagerBase {
         'The asset host does not match the active work session.',
       );
     }
-    if (listWorkId != null &&
-        listWorkId != host.canvas.novelId &&
-        await host.workQueries.getWork(localWorkRef(listWorkId)) == null) {
-      throw ToolOperationException(
-        'not_found',
-        'Work not found: $listWorkId.',
-        hint: 'Use Read /works to find the source work_id.',
-      );
-    }
     if (action == 'share') {
       return _shareAsset(host, id!);
     }
     if (action == 'resolve-path') {
-      final source = await _resolveMediaAsset(host, id!);
+      final source = await _resolveMediaAsset(host, id!, options);
       return {'ok': true, 'asset_id': id, 'absolute_path': source.file.path};
     }
     if (action == 'transcribe' || action == 'separate-audio') {
@@ -711,8 +702,9 @@ extension _AssetCommands on _AiToolManagerBase {
             )
           : host.separateAudioAsset(id, context, manager, callId);
     }
-    final workAssets = host.workAssets(listWorkId ?? host.canvas.novelId);
     if (action == 'list') {
+      final owner = await _assetReadScope(host, options);
+      final workAssets = host.workAssets(owner ?? host.canvas.novelId);
       final offset = int.tryParse('${options['offset'] ?? 0}');
       final requestedLimit = int.tryParse(
         '${options['limit'] ?? _defaultReadListLimit}',
@@ -741,24 +733,82 @@ extension _AssetCommands on _AiToolManagerBase {
         if (end < page.total) 'next_offset': end,
       };
     }
-    final asset = await workAssets.get(id!);
-    if (asset == null) {
-      throw const ToolOperationException(
-        'not_found',
-        'Asset not found in this work.',
-      );
-    }
     if (action == 'certify') {
+      final asset = await host.workAssets(host.canvas.novelId).get(id!);
+      if (asset == null) {
+        throw const ToolOperationException(
+          'not_found',
+          'Asset not found in this work.',
+        );
+      }
       return _certifyAsset(
         host,
         asset,
         _productionCommandText(options, 'provider_id'),
       );
     }
+    final asset = await _readAsset(host, id!, options);
     return {
       'ok': true,
       ...(await _assetEntries(host, [asset])).single,
     };
+  }
+
+  Future<String?> _assetReadScope(
+    ProductionToolHost host,
+    Map<String, dynamic> options,
+  ) async {
+    final current = host.canvas.novelId;
+    final requested = options.containsKey('work_id')
+        ? _productionCommandText(options, 'work_id').trim()
+        : null;
+    // 外部 MCP 已通过顶层 work_id 取得作品租约，不允许 options 改换作品。
+    if (operationHost?.externalAssetAccess == true) {
+      if (requested != null && requested != current) {
+        throw const ToolPermissionException(
+          'permission_denied',
+          'Use the source work as the top-level work_id.',
+        );
+      }
+      return current;
+    }
+    if (requested != null &&
+        requested != current &&
+        await host.workQueries.getWork(localWorkRef(requested)) == null) {
+      throw ToolOperationException(
+        'not_found',
+        'Work not found: $requested.',
+        hint: 'Use Read /works to find the source work_id.',
+      );
+    }
+    return requested;
+  }
+
+  Future<AssetRow> _readAsset(
+    ProductionToolHost host,
+    String id,
+    Map<String, dynamic> options,
+  ) async {
+    final scope = await _assetReadScope(host, options);
+    final asset = scope == null
+        ? await host.assetQueries.getById(localAssetRef(id))
+        : await host.workAssets(scope).get(id);
+    final owner = asset?.novelId;
+    // 未指定作品时按全局唯一素材 ID 查找，仍需排除已移入回收站的来源作品。
+    final unavailable =
+        scope == null &&
+        owner != null &&
+        owner != host.canvas.novelId &&
+        await host.workQueries.getWork(localWorkRef(owner)) == null;
+    if (asset == null || unavailable) {
+      throw const ToolOperationException(
+        'not_found',
+        'Asset not found in the requested scope.',
+        hint:
+            'Use Run assets list with the source work_id to check the asset id.',
+      );
+    }
+    return asset;
   }
 
   Future<List<Map<String, dynamic>>> _assetEntries(
@@ -808,16 +858,11 @@ extension _AssetCommands on _AiToolManagerBase {
 
   Future<({AssetRow asset, File file})> _resolveMediaAsset(
     ProductionToolHost host,
-    String id, {
+    String id,
+    Map<String, dynamic> options, {
     String? kind,
   }) async {
-    final asset = await host.workAssets(host.canvas.novelId).get(id);
-    if (asset == null) {
-      throw const ToolOperationException(
-        'not_found',
-        'Asset not found in this work.',
-      );
-    }
+    final asset = await _readAsset(host, id, options);
     if (asset.path == null) {
       throw const ToolOperationException(
         'not_found',
@@ -862,7 +907,7 @@ extension _AssetCommands on _AiToolManagerBase {
     ProductionToolHost host,
     String id,
   ) async {
-    final asset = await host.assetQueries.getForSharing(localAssetRef(id));
+    final asset = await host.assetQueries.getById(localAssetRef(id));
     if (asset == null ||
         (operationHost?.externalAssetAccess == true &&
             asset.novelId != null &&

@@ -181,7 +181,8 @@ void main() {
     context: ToolExecutionContext(sourceTurnId: turnId),
   );
   Future<Json> readDocument(String id) async =>
-      (await director('read', {'staging_id': id}))['document'] as Json;
+      (await director('read', {'view': 'full', 'staging_id': id}))['document']
+          as Json;
 
   Future<Map<String, dynamic>> applyEdit(
     String stagingId,
@@ -269,6 +270,160 @@ void main() {
   );
 
   test(
+    'staging summaries bound large collections and full reads preserve data',
+    () async {
+      final document = DirectorDocument.blank('Set').toJson();
+      document['objects'] = [
+        for (var i = 0; i < 52; i++)
+          {
+            ...actor(),
+            'name': 'Actor $i',
+            'id': '11111111-1111-4111-8111-${i.toString().padLeft(12, '0')}',
+          },
+      ];
+      final created = await director('create', {
+        'title': 'Set',
+        'document': document,
+      });
+      ok(created);
+      final id = created['id'];
+      final summary = await director('read', {'id': id});
+      ok(summary);
+      expect(
+        summary,
+        await director('read', {'staging_id': id, 'view': 'summary'}),
+      );
+      expect(summary['version'], created['version']);
+      expect(summary['duration_seconds'], 5);
+      expect(summary['collection_counts']['objects'], 52);
+      expect(summary['objects'], hasLength(50));
+      expect(summary['cameras'].single['id'], created['default_camera_id']);
+      expect(summary, isNot(contains('document')));
+      expect(summary, isNot(contains('lighting')));
+      expect(summary['has_world'], false);
+      final whole = await readDocument(id);
+      expect(whole['objects'], hasLength(52));
+      expect(
+        jsonEncode(summary).length,
+        lessThan(jsonEncode(whole).length ~/ 2),
+      );
+      final options = {'id': id, 'collection': 'objects'};
+      final page = await director('read-collection', options);
+      expect(page['entries'], summary['objects']);
+      expect(
+        page['entries'].first.keys,
+        unorderedEquals(['id', 'kind', 'name']),
+      );
+      expect(page['total'], 52);
+      expect(page['has_more'], true);
+      expect(page['next_offset'], 50);
+      final rest = await director('read-collection', {
+        ...options,
+        'view': 'full',
+        'offset': page['next_offset'],
+        'limit': 201,
+      });
+      expect(rest['entries'], (whole['objects'] as List).skip(50).toList());
+      expect(rest['limit'], 200);
+      expect(rest['has_more'], false);
+      expect(rest, isNot(contains('next_offset')));
+      final detail = await director('read-object', {
+        ...options,
+        'object_id': rest['entries'].last['id'],
+      });
+      expect(detail['data'], whole['objects'].last);
+      expect(detail['staging_id'], id);
+      expect(detail['version'], summary['version']);
+      final world = await director('read-object', {
+        'id': id,
+        'collection': 'world',
+      });
+      expect(world, containsPair('data', isNull));
+      expect(world['ok'], true);
+      for (final collection in ['light', 'lighting']) {
+        final light = await director('read-object', {
+          'id': id,
+          'collection': collection,
+        });
+        ok(light);
+        expect(light['data'], whole['lighting']);
+      }
+    },
+  );
+
+  test('Codemode can resolve a camera from a staging collection', () async {
+    final created = await director('create', {'title': 'Script'});
+    Future<Json> nested(String action, {String? objectId}) => tools.executeTool(
+      name: 'Run',
+      input: {
+        'command': 'stagings',
+        'subcommand': action,
+        'options': {
+          'staging_id': created['id'],
+          'collection': 'cameras',
+          'object_id': ?objectId,
+        },
+      },
+      context: ToolExecutionContext(
+        sourceTurnId: turnId,
+        parentToolCallId: 'script',
+      ),
+    );
+    final page = await nested('read-collection');
+    ok(page);
+    final camera = await nested(
+      'read-object',
+      objectId: page['entries'].single['id'],
+    );
+    ok(camera);
+    expect(camera['data']['id'], created['default_camera_id']);
+    expect(camera['data']['position'], hasLength(3));
+  });
+
+  test(
+    'staging reads reject old options and invalid object or page selectors',
+    () async {
+      final created = await director('create', {'title': 'Validation'});
+      final id = created['id'];
+      final camera = created['default_camera_id'];
+      final old = await director('read', {
+        'staging_id': id,
+        'collection': 'cameras',
+        'id': camera,
+      });
+      expect(old['error_code'], 'invalid_argument');
+      expect(old['error'], contains('read-object'));
+      for (final (action, options) in <(String, Json)>[
+        ('read', {'view': 'invalid'}),
+        ('read-collection', {'collection': 'world'}),
+        ('read-collection', {'collection': 'objects', 'offset': -1}),
+        ('read-collection', {'collection': 'objects', 'limit': 0}),
+        ('read-collection', {'collection': 'objects', 'view': 'invalid'}),
+        ('read-object', {'collection': 'objects'}),
+        ('read-object', {'collection': 'world', 'object_id': camera}),
+        ('read-object', {'collection': 'light', 'frame': 1}),
+        (
+          'read-object',
+          {'collection': 'cameras', 'object_id': camera, 'frame': 1},
+        ),
+      ]) {
+        final result = await director(action, {'staging_id': id, ...options});
+        expect(
+          result['error_code'],
+          'invalid_argument',
+          reason: '$action $options: $result',
+        );
+      }
+      final missing = await director('read-object', {
+        'id': id,
+        'collection': 'objects',
+        'object_id': camera,
+      });
+      expect(missing['error_code'], 'not_found');
+    },
+  );
+
+  test(
     'Run stagings rejects impossible coverage and keeps inactive cameras playable',
     () async {
       final original = await director('create', {'title': 'Coverage'});
@@ -299,7 +454,10 @@ void main() {
         ],
       });
       expect(rejected['error_code'], 'invalid_argument');
-      final unchanged = await director('read', {'staging_id': id});
+      final unchanged = await director('read', {
+        'view': 'full',
+        'staging_id': id,
+      });
       expect(unchanged['version'], original['version']);
       expect(unchanged['document'], originalDoc);
       final saved = await director('apply', {
@@ -328,7 +486,10 @@ void main() {
       });
       ok(saved);
       final doc = DirectorDocument.fromJson(
-        (await director('read', {'staging_id': id}))['document'],
+        (await director('read', {
+          'view': 'full',
+          'staging_id': id,
+        }))['document'],
       );
       for (var frame = 0; frame <= doc.durationFrames; frame++) {
         final sample = sampleDocument(doc, frame);
@@ -368,6 +529,14 @@ void main() {
       ]);
       ok(edited);
       final editedDoc = await readDocument(id);
+      final overview = await director('read', {'staging_id': id});
+      expect(overview['has_world'], isTrue);
+      expect(overview, isNot(contains('world')));
+      final environment = await director('read-object', {
+        'staging_id': id,
+        'collection': 'world',
+      });
+      expect(environment['data'], editedDoc['world']);
       expect(editedDoc['world']['items'].first['visible'], false);
       expect(editedDoc['world']['items'].skip(1), items.skip(1));
       final bad = await apply([
@@ -384,7 +553,7 @@ void main() {
       ]);
       expect(bad['error_code'], 'invalid_argument');
       expect(bad['error'], contains('geometry_budget_exceeded'));
-      final read = await director('read', {'staging_id': id});
+      final read = await director('read', {'view': 'full', 'staging_id': id});
       expect(read['document'], editedDoc);
       expect(read['version'], edited['version']);
     },
@@ -427,10 +596,24 @@ void main() {
         ],
       });
       expect(bad['error_code'], isNotNull);
-      expect((await director('read', {'staging_id': id}))['document'], script);
+      expect(
+        (await director('read', {
+          'view': 'full',
+          'staging_id': id,
+        }))['document'],
+        script,
+      );
       final actor = doc.objects.single['id'];
-      final performed = await director('apply', {
+      final object = await director('read-object', {
         'staging_id': id,
+        'collection': 'objects',
+        'object_id': actor,
+      });
+      ok(object);
+      expect(object['object_id'], actor);
+      expect(object['staging_id'], id);
+      final performed = await director('apply', {
+        'id': id,
         'commands': [
           {
             'op': 'perform_actor',
@@ -453,6 +636,7 @@ void main() {
       final created = await director('create', {'title': 'Original'});
       ok(created);
       final id = created['id'];
+      expect((await director('read', {'id': id}))['id'], id);
       for (final includeCanonical in [false, true]) {
         final options = <String, dynamic>{
           'stagings_id': id,
@@ -502,7 +686,10 @@ void main() {
         contains('staging_id and stagings_id must match'),
       );
       for (final before in [first, second]) {
-        final after = await director('read', {'staging_id': before['id']});
+        final after = await director('read', {
+          'view': 'full',
+          'staging_id': before['id'],
+        });
         expect(after['document'], originals[before['id']]);
         expect(after['version'], before['version']);
       }
@@ -520,10 +707,7 @@ void main() {
       final result = await director('read', {'unexpected': true});
       expect(result['error_code'], 'invalid_argument');
       expect(result['error'], contains('Unknown command options: unexpected.'));
-      expect(
-        result['error'],
-        contains('Allowed: staging_id, collection, id, frame.'),
-      );
+      expect(result['error'], contains('Allowed: staging_id, view.'));
       final list = await director('list', {'stagings_id': 'unused'});
       expect(list['error_code'], 'invalid_argument');
       expect(list['error'], contains('Allowed: none.'));
@@ -915,7 +1099,7 @@ void main() {
         'staging_id': directorNode['ref_id'],
       });
       ok(explicit);
-      expect(explicit['document']['output']['width'], 1280);
+      expect(explicit['output']['width'], 1280);
       final directory = await call('Read', 'episodes/$episode/production');
       ok(directory);
       expect(directory['id'], episode);
@@ -1072,10 +1256,10 @@ void main() {
         ],
       });
       expect(invalid['error_code'], isNotNull);
-      final current = await director('read', {
+      final current = await director('read-object', {
         'staging_id': base,
         'collection': 'objects',
-        'id': id,
+        'object_id': id,
       });
       ok(current);
       expect(current['data']['position'], [2, 0, 0]);
@@ -1111,21 +1295,41 @@ void main() {
         }),
       );
       expect(
-        (await director('read', {
+        (await director('read-object', {
           'staging_id': base,
           'collection': 'tracks',
-          'id': trackId,
+          'object_id': trackId,
         }))['data']['keys'],
         hasLength(3),
       );
+      final summary = await director('read', {'id': base});
+      expect(summary['tracks'].single, {
+        'id': trackId,
+        'target_id': id,
+        'property': 'position',
+        'key_count': 3,
+      });
+      final keyOptions = {
+        'id': base,
+        'collection': 'tracks',
+        'object_id': trackId,
+        'frame': 60,
+      };
+      final key = await director('read-object', keyOptions);
+      expect(key['data']['value'], [3, 0, 0]);
+      expect(key['frame'], 60);
       ok(
         await applyEdit(base, 'tracks', 'remove', {'id': trackId, 'frame': 60}),
       );
       expect(
-        (await director('read', {
+        (await director('read-object', keyOptions))['error_code'],
+        'not_found',
+      );
+      expect(
+        (await director('read-object', {
           'staging_id': base,
           'collection': 'tracks',
-          'id': trackId,
+          'object_id': trackId,
         }))['data']['keys'],
         hasLength(2),
       );
@@ -1195,10 +1399,10 @@ void main() {
         'data': camera,
       }),
     );
-    final read = await director('read', {
+    final read = await director('read-object', {
       'staging_id': base,
       'collection': 'cameras',
-      'id': cameraId,
+      'object_id': cameraId,
     });
     expect(read['data']['id'], cameraId);
     expect(read['data']['name'], 'Updated camera');
@@ -1245,7 +1449,10 @@ void main() {
         expect(message, contains('objects[0]'));
         expect(message, contains('掀翻装甲板2'));
         expect(message, contains('Omit id'));
-        final after = await director('read', {'staging_id': id});
+        final after = await director('read', {
+          'view': 'full',
+          'staging_id': id,
+        });
         expect(after['document'], before);
         expect(after['version'], plate['version']);
       }
@@ -1346,7 +1553,7 @@ void main() {
         expect(failed['error_code'], 'invalid_argument');
         expect(failed['error'], contains('command.caption: invalid_text'));
       }
-      final after = await director('read', {'staging_id': id});
+      final after = await director('read', {'view': 'full', 'staging_id': id});
       expect(after['document'], before);
       expect(after['version'], changed['version']);
     },
@@ -1448,7 +1655,10 @@ void main() {
           'invalid_argument',
         );
       }
-      final unchanged = await director('read', {'staging_id': id});
+      final unchanged = await director('read', {
+        'view': 'full',
+        'staging_id': id,
+      });
       expect(unchanged['document'], whole);
       expect(unchanged['version'], updated['version']);
       final replaced = await director('write', {
@@ -1510,7 +1720,7 @@ void main() {
         ],
       });
       expect(result['error_code'], 'invalid_argument');
-      final after = await director('read', {'staging_id': id});
+      final after = await director('read', {'view': 'full', 'staging_id': id});
       expect(after['document'], keyedDoc);
       expect(after['version'], keyed['version']);
     }
@@ -2024,7 +2234,10 @@ void main() {
         }),
         sizeMismatch: true,
       );
-      final unchanged = await director('read', {'staging_id': id});
+      final unchanged = await director('read', {
+        'view': 'full',
+        'staging_id': id,
+      });
       expect(unchanged['version'], saved['version']);
       expect(unchanged['document'], savedDoc);
       expect(
@@ -2631,19 +2844,24 @@ void main() {
       turnId = 'second-turn';
       ok(await applyEdit(base, 'objects', 'remove', {'id': actorId}));
       final removedDocument = (await director('read', {
+        'view': 'full',
         'staging_id': base,
       }))['document'];
       expect(removedDocument['objects'], isEmpty);
       expect(removedDocument['tracks'], isEmpty);
       expect(
-        (await director('read', {
+        (await director('read-collection', {
           'staging_id': base,
           'collection': 'tracks',
         }))['entries'],
         isEmpty,
       );
       final whole = Map<String, dynamic>.from(
-        (await director('read', {'staging_id': base}))['document'] as Map,
+        (await director('read', {
+              'view': 'full',
+              'staging_id': base,
+            }))['document']
+            as Map,
       )..['title'] = 'Whole';
       ok(await director('write', {'staging_id': base, 'document': whole}));
       final receipt = await director('restore', {
@@ -2653,12 +2871,15 @@ void main() {
       ok(receipt);
       expect(receipt, isNot(contains('document')));
       expect(receipt['version'], 9);
-      final restored = await director('read', {'staging_id': base});
+      final restored = await director('read', {
+        'staging_id': base,
+        'view': 'full',
+      });
       ok(restored);
       expect(restored['title'], 'Set');
       expect(restored['version'], 9);
       expect(
-        (await director('read', {
+        (await director('read-collection', {
           'staging_id': base,
           'collection': 'objects',
         }))['entries'],
@@ -2874,8 +3095,14 @@ void main() {
         }),
       );
 
-      final sourceAfter = await director('read', {'staging_id': sourceId});
-      final cloneAfter = await director('read', {'staging_id': cloneId});
+      final sourceAfter = await director('read', {
+        'view': 'full',
+        'staging_id': sourceId,
+      });
+      final cloneAfter = await director('read', {
+        'view': 'full',
+        'staging_id': cloneId,
+      });
       final sourceCloseUp =
           ((sourceAfter['document'] as Map)['cameras'] as List)
               .cast<Map>()

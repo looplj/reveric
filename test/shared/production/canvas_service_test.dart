@@ -2504,14 +2504,16 @@ void main() {
         (await run('assets', 'read', {'id': 1}))['error_code'],
         'invalid_argument',
       );
-      for (final action in ['read', 'view-image']) {
-        expect(
-          (await run('assets', action, {
-            'asset_id': 'tool-image',
-          }))['error_code'],
-          'invalid_argument',
-        );
-      }
+      expect(
+        await run('assets', 'read', {'asset_id': 'tool-image'}),
+        await run('assets', 'read', {'id': 'tool-image'}),
+      );
+      expect(
+        (await run('assets', 'view-image', {
+          'asset_id': 'tool-image',
+        }))['error_code'],
+        'invalid_argument',
+      );
       final assetHelp = await tools.executeTool(
         name: 'Run',
         input: const {'command': 'help', 'subcommand': 'assets'},

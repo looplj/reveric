@@ -5838,6 +5838,9 @@ abstract final class LocaleKeys {
   static const toolRunDirectorSample = 'tool.run_director_sample';
   static const toolRunDirectorList = 'tool.run_director_list';
   static const toolRunDirectorRead = 'tool.run_director_read';
+  static const toolRunDirectorReadCollection =
+      'tool.run_director_read_collection';
+  static const toolRunDirectorReadObject = 'tool.run_director_read_object';
   static const toolRunDirectorCreate = 'tool.run_director_create';
   static const toolRunDirectorDuplicate = 'tool.run_director_duplicate';
   static const toolRunDirectorApply = 'tool.run_director_apply';

@@ -11,6 +11,16 @@ void main() {
       expect(resolveRunCommandUi({}).phase, RunCommandUiPhase.pending);
     });
 
+    test('trailing help displays as a help request', () {
+      final result = resolveRunCommandUi({
+        'command': 'production',
+        'subcommand': 'help',
+      });
+      expect(result.phase, RunCommandUiPhase.ready);
+      expect(result.parsed?.topLevel, 'help');
+      expect(result.parsed?.subcommand, 'production');
+    });
+
     test('characters without subcommand awaits subcommand', () {
       final resolution = resolveRunCommandUi({'command': 'characters'});
       expect(resolution.phase, RunCommandUiPhase.awaitingSubcommand);

@@ -434,6 +434,15 @@ void main() {
         'subcommand': 'files',
       });
       expect(fileHelp['output'], isNot(contains('view-image')));
+      final reversed = await client.call('Run', {
+        'command': 'files',
+        'subcommand': 'help',
+      });
+      expect(reversed['ok'], isTrue);
+      expect(
+        (reversed['output'] as String).split('\n[exit:').first,
+        (fileHelp['output'] as String).split('\n[exit:').first,
+      );
       for (final (command, action) in [
         ('images', 'view'),
         ('audios', 'listen'),
@@ -1046,6 +1055,22 @@ void main() {
       'options': {'title': 'On set'},
     });
     expect(await list('stagings'), contains(containsPair('id', stage['id'])));
+    Future<Map<String, dynamic>> readStage(
+      String action, [
+      String? collection,
+    ]) => connection.call('Run', {
+      'work_id': work['id'],
+      'command': 'stagings',
+      'subcommand': action,
+      'options': {'id': stage['id'], 'collection': ?collection},
+    });
+    final overview = await readStage('read');
+    expect(overview, isNot(contains('document')));
+    expect(overview['default_camera_id'], stage['default_camera_id']);
+    final cameras = await readStage('read-collection', 'cameras');
+    expect(cameras['entries'], overview['cameras']);
+    final light = await readStage('read-object', 'light');
+    expect(light['data'], contains('ambient_intensity'));
 
     final contentPath = '$nodesPath/$textId/content';
     await connection.call('Edit', {

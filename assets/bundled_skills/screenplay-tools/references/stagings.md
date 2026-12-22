@@ -1,6 +1,6 @@
 # 导演文档编辑
 
-导演操作统一使用 `Run stagings`。按剧情安排调度时，读取本次剧情依据和目标导演文档；按参考图搭独立场景时，读取参考图和目标导演文档，无需预读无关正文。先确定要表达的空间关系与镜头职责，再选择所需的站位、姿势和运动。
+导演操作统一使用 `Run stagings`。按剧情安排调度时，读取本次剧情依据和目标导演台摘要；按参考图搭独立场景时，读取参考图和目标导演台摘要，无需预读无关正文。先确定要表达的空间关系与镜头职责，再选择所需的站位、姿势和运动。
 
 ## 主要用途与制作粒度
 
@@ -25,7 +25,9 @@
 | `list` | 无 | options 使用空对象；返回目录，不含 document |
 | `create` | 无 | `title`、完整 `document`；省略 document 创建空白工程 |
 | `duplicate` | `staging_id` | 可选 `title`、`expected_version`；深拷贝整份导演文档并重映射内部引用为新文档 |
-| `read` | `staging_id` | `collection`、`id`、`frame`；frame 仅用于 tracks 且必须同时传 id |
+| `read` | `staging_id` | `view` 可选 `summary` 或 `full`，默认返回工程摘要 |
+| `read-collection` | `staging_id`、`collection` | `view` 可选 `summary` 或 `full`、`offset`、`limit`，默认返回一页资源摘要 |
+| `read-object` | `staging_id`、`collection` | 集合单项必传 `object_id`，仅轨道可加 `frame`。环境和灯光无需对象 ID |
 | `apply` | `staging_id`，以及 `edits`、`commands` 至少一种 | 局部原子修改，不接受 document 或 title |
 | `write` | `staging_id`、完整 `document` | 整份替换，不接受 edits、commands 或单独 title |
 | `restore` | `staging_id`、`version` | version 为非负整数历史快照版本，整份替换 |
@@ -36,26 +38,19 @@
 | `preview` | `staging_id` | 刷新画布预览 |
 | `export` | `node_id` 或 `staging_id` 二选一，可选 `expected_version` | 按切镜序列导出整段预演为关联视频节点 |
 
-`read` 的返回结构随读取范围区分：
+从当前工作区的 `staging_id`、画布导演节点的 `ref_id` 或 `list` 条目的 `id` 取得导演台 ID。三个读取命令的 `options.id` 都是 `staging_id` 的别名。读取内部资源时把资源 ID 填入 `object_id`，不要用人物目录 ID 代替场内人物实例 ID。
 
-| options 中的读取范围 | 返回内容 |
-|---|---|
-| 只有 `staging_id` | `id/title/version/document`，完整文档在 `document` |
-| 加 `collection` | `staging_id/version/entries`，每项为 `{id, data}`，资源字段在该项 `data` |
-| 再加 `id` | `staging_id/version/id/data`，单项资源在 `data` |
-| tracks 单项再加 `frame` | `staging_id/version/id/frame/data`，该帧属性键在 `data` |
-
-collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`。集合查询用 `result.entries.map(entry => entry.data)` 取得资源，不从 `result.data` 读取整个集合。`frames` 同步返回带帧号的图片拼图，不保存到素材或画布。
+- 先用 `read`。摘要含 `id/title/version`、`document_id`、默认机位、帧率、时长、输出设置、`has_world` 和 `collection_counts`。六个同名数组各列前 50 项，包含人物和道具的名称、类型和可选的 `set_dressing` 标记、机位名称、轨道目标和属性及关键帧数、路径和运镜的时间范围、切镜帧号与字幕。只有 `view=full` 会返回完整 `document`。
+- `read-collection` 的 `collection` 取 `objects`、`cameras`、`tracks`、`motion_paths`、`camera_moves` 或 `camera_cuts`。`entries` 每项直接是资源摘要或完整资源，`view=full` 也按页返回。默认 `offset=0`、`limit=50`，每页最多 200 项。查看 `total`，若 `has_more=true`，沿用相同条件并将 `next_offset` 传给下一次的 `offset`。跨页时核对 `version`，版本变化后重新读取。
+- `read-object` 将完整单项放在 `data`。查轨道上的某个关键帧时用 `collection=tracks`、轨道的 `object_id` 和整数 `frame`。只返回该帧已有的关键帧，查询插值状态用 `sample`。
+- 查完整布景用 `collection=world`，尚无环境时 `data` 为 null。查灯光用 `collection=lighting`（也接受 `light`）。这两项都省略 `object_id` 和 `frame`。
+- `frames` 同步返回带帧号的图片拼图，不保存到素材或画布。
 
 编辑完整文档或需要核对字段时查询 `schema`，了解文档、姿态、属性、路径、机位目标、运镜与切镜的字段、类型、单位、范围和控制规则。选景直接查下节的 `presets`，无需先读取完整 `schema`。
 
 `presets` 默认只返回道具、姿势、机位和运镜的 ID 目录。传 `catalog=props|poses|cameras|moves` 只查询该类，再传非空 `ids` 数组获取指定条目的详情。`ids` 必须配合 `catalog`，未知分类或 ID 会报错。姿势详情的 `variants` 数组同时返回各人物模型的 `geometry_key` 和完整 `pose`，查询不传模型参数。机位详情仍只有 ID。
 
-从当前工作区上下文的 `staging_id` 或制作画布导演节点的 `ref_id` 定位导演台，用 `Run stagings read` 读取 `version` 和完整 `document`。读取、编辑、恢复、采样、预览或删除已有导演台时，包括重试，都必须携带真实 `staging_id`。`schema`、`list` 不接受参数，使用空 `options`；`create` 新建独立文档，不传 `staging_id`。省略 `document` 时从空白工程开始，选景另用 `load_location`。
-
-`create`、`duplicate`、`write`、`restore` 成功时返回 `id/title/version`、文档内部 ID `document_id` 和默认机位 ID `default_camera_id`。后续调用把 `id` 填入 `staging_id`。复制后用 `read` 查询所需集合的新 ID，完整文档也通过 `read` 获取。
-
-`read` 可按 `collection` 读取对象、机位、属性轨、路径、运镜或切镜，再按 `id` 读取单项；读取某个属性键时传轨道 `id` 和 `frame`。身份来自实际返回值，不能用人物目录 ID 代替场内人物实例 ID。
+`create` 新建独立工程，不传 `staging_id`，省略 `document` 时从空白工程开始。`create`、`duplicate`、`write`、`restore` 成功后返回 `id/title/version`、`document_id` 和 `default_camera_id`。后续操作用返回的 `id` 作为 `staging_id`。复制后通过摘要或集合页获取新的内部资源 ID。
 
 ## 布景和环境
 
@@ -67,7 +62,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 读取 `locations` 当前页的中文名 `name`、场景说明 `description`、分组 `group/group_name` 和戏份 `types`（打戏 `action`、文戏 `dialogue`、感情戏 `romance`）。按需从 `groups` 取分组 ID 传给 `group`。默认返回 8 条，`limit` 范围 1–50。需要更多候选时用 `next_offset` 作为下一次的 `offset`。已知 ID 时只传 `catalog=locations` 和 `ids`（1–50 个），可查是否沿用时刻和天气 `preserves_environment`。只想加单件模型时查 `catalog=assets`。
 
-搭景前先读现有 `world` 和 `objects`。仅当 `world.items` 为空（含尚无 `world`）且没有 `set_dressing:true` 的道具时，才可在 `Run stagings apply` 的 `commands` 中使用 `load_location`。把选中条目的 `id` 传给 `preset`，例如上例命中前堂后用 `{"op":"load_location","preset":"inn_hall"}`。载入会展开地面物件和路线，添加可编辑的模板道具，保留其他道具。需要自定天气或时刻时，在载入后执行 `set_world`。已有布景按实际 ID 局部调整，地面物件用下列命令，道具用 `edits` 编辑 `objects`。禁止先清空布景绕过限制。
+搭景前用 `read-object` 读 `world`，用 `read-collection` 分页检查 `objects`。仅当 `world.items` 为空（含尚无 `world`）且没有 `set_dressing:true` 的道具时，才可在 `Run stagings apply` 的 `commands` 中使用 `load_location`。把选中条目的 `id` 传给 `preset`，例如上例命中前堂后用 `{"op":"load_location","preset":"inn_hall"}`。载入会展开地面物件和路线，添加可编辑的模板道具，保留其他道具。需要自定天气或时刻时，在载入后执行 `set_world`。已有布景按实际 ID 局部调整，地面物件用下列命令，道具用 `edits` 编辑 `objects`。禁止先清空布景绕过限制。
 
 坐标为米，`world.items` 用地面 `[x,z]`，道具、演员和机位用 `[x,y,z]`。场景结构见 `schema.document.properties.world`，几何预算和分类见 `schema.world_layout`。
 
@@ -104,9 +99,9 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 局部修改用 `apply`，整份替换用 `write`。
 
-`apply` 只接收 `staging_id`、局部资源 `edits` 和编辑命令 `commands`；后两者至少提供一种，不接收 `document` 或顶层 `title`。先合并所有 `edits`，再按顺序执行 `commands`；整个请求成功才保存，失败不留下部分修改。未涉及的内容保持原样，无需重传 `motion_paths`、`camera_moves` 等集合。批次命令字段由 `schema.commands` 查询。成功返回 `ok/id/title/version` 与按各自输入顺序排列的 `edit_results`、`command_results`，没有对应操作时为空数组，不返回 `document`。需要验证保存内容时用 `read` 按需读取。
+`apply` 只接收 `staging_id`、局部资源 `edits` 和编辑命令 `commands`；后两者至少提供一种，不接收 `document` 或顶层 `title`。先合并所有 `edits`，再按顺序执行 `commands`；整个请求成功才保存，失败不留下部分修改。未涉及的内容保持原样，无需重传 `motion_paths`、`camera_moves` 等集合。批次命令字段由 `schema.commands` 查询。成功返回 `ok/id/title/version` 与按各自输入顺序排列的 `edit_results`、`command_results`，没有对应操作时为空数组，不返回 `document`。需要验证保存内容时按 `edit_results` 中的集合和 ID 用 `read-object` 核对单项。
 
-`write` 只接收 `staging_id` 和完整 `document`，不接收 `edits/commands`。先完整读取再替换，保留文档和内部资源 ID，以及所有必填字段；没有运动路径或运镜时，`motion_paths` 和 `camera_moves` 也必须显式写 `[]`。已有内容不能为了补齐字段直接清空。`create` 若显式传入 `document`，同样要求完整；省略则创建空白文档。
+`write` 只接收 `staging_id` 和完整 `document`，不接收 `edits/commands`。先用 `read` 传 `view=full` 取得完整 `document` 再替换，保留文档和内部资源 ID，以及所有必填字段；没有运动路径或运镜时，`motion_paths` 和 `camera_moves` 也必须显式写 `[]`。已有内容不能为了补齐字段直接清空。`create` 若显式传入 `document`，同样要求完整；省略则创建空白文档。
 
 - `edits` 是对象数组，每项用 `op` 指定 `create/write/remove`，用 `collection` 指定集合、`id` 定位资源、`data` 提供字段。新资源用 `create`；已有资源用 `write`，它不会创建不存在的资源。创建时优先省略 `id`，从 `edit_results` 按输入顺序取得实际 ID。只有同批需要引用新资源时才显式指定未占用的 UUID，避免跨批复用编号。修改只传需要改动的字段。编辑 tracks 中的单个姿态或属性键时，额外传 `frame` 定位该键。
 - `commands` 复用编辑器的行为。`set_key` 按 `target_id/property/frame` 新建或更新键，不必先创建轨道；未提供 `easing` 时保留当前键的缓动。`remove_key` 删除末键时移除轨道。
@@ -182,7 +177,7 @@ collection 可选 `objects/cameras/tracks/motion_paths/camera_moves/camera_cuts`
 
 机位朝向分 `free` 和 `look_at`，字段互斥。注视目标使用完整的 point/object/bone 描述，偏移属于目标的局部空间；骨骼目标随本帧姿态求值。需要转向独立动画时用 free 旋转键，需要跟踪人物时用动态引用。切镜决定使用哪台机位，运镜只改变单台机位。
 
-删除对象会移除其专属控制；默认机位、切镜和其他机位的注视引用必须在同批 `edits` 中显式处理。整份替换前必须完整读取，保留文档和内部资源 ID，不用局部列表拼出完整文档。写后回读并核对无关内容和引用。
+删除对象会移除其专属控制；默认机位、切镜和其他机位的注视引用必须在同批 `edits` 中显式处理。整份替换前必须用 `read` 传 `view=full`，保留文档和内部资源 ID，不用局部列表拼出完整文档。写后回读并核对无关内容和引用。
 
 修改自动保存并同步打开的导演台。同轮对话保留修改前历史快照；`restore` 使用实际快照版本替换整份文档。用户与 Agent 同时编辑同一字段时以后写入为准。
 

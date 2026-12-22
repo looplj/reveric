@@ -18,6 +18,7 @@ extension _MediaCommands on _AiToolManagerRunMixin {
     final fileRead = image || action == 'metadata';
     _productionCommandKeys(options, {
       'asset_id',
+      'work_id',
       'path',
       if (action == 'frames')
         'timestamps_ms'
@@ -36,6 +37,11 @@ extension _MediaCommands on _AiToolManagerRunMixin {
       contactSheetPositions(options['timestamps_ms'], 'timestamps_ms');
     }
     if (!assetInput) {
+      if (options.containsKey('work_id')) {
+        throw const FormatException(
+          'work_id requires an asset_id, not a path.',
+        );
+      }
       final path = _productionCommandText(options, 'path');
       if (operationHost?.restrictFfmpegToWork == true &&
           CommandPaths.isAbsolute(path)) {
@@ -70,7 +76,12 @@ extension _MediaCommands on _AiToolManagerRunMixin {
         : audio
         ? 'audio'
         : 'video';
-    final (:file, :asset) = await _resolveMediaAsset(host, id, kind: kind);
+    final (:file, :asset) = await _resolveMediaAsset(
+      host,
+      id,
+      options,
+      kind: kind,
+    );
     final files = SessionFiles(
       root: host.canvas.library.root.path,
       novelId: host.canvas.novelId,

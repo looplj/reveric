@@ -162,6 +162,12 @@ void main() {
       expect(main, isNot(contains('catalog=locations')));
       final guide = skill.references.singleWhere((r) => r.path == path).content;
       expect(guide, contains('catalog=locations'));
+      expect(guide, contains('read-collection'));
+      expect(guide, contains('read-object'));
+      expect(guide, contains('object_id'));
+      expect(guide, contains('collection=world'));
+      expect(guide, contains('collection=lighting'));
+      expect(guide, contains('view=full'));
     }
   });
 

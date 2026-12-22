@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 
 import '../logger/app_logger.dart';
 import '../logger/startup_failure_reporter.dart';
@@ -24,7 +25,7 @@ class SingleInstanceService {
   static Future<void> Function()? _onActivate;
   static bool _stopping = false;
   static Future<void>? _unlocking;
-  static Object? _lockError;
+  static ({InstanceLockStage stage, Object error})? _lockFailure;
 
   /// 后启动实例请求唤起主窗口时发送的单行命令。
   @visibleForTesting
@@ -56,15 +57,17 @@ class SingleInstanceService {
   static int? get activePort => _activationServer?.port;
 
   static bool tryLock() {
+    var stage = InstanceLockStage.open;
     try {
       final file = File(_lockFilePath);
       _lockFile = file.openSync(mode: FileMode.write);
+      stage = InstanceLockStage.exclusive;
       _lockFile!.lockSync(FileLock.exclusive);
-      _lockError = null;
+      _lockFailure = null;
       _log.checkpoint('instance lock acquired pid=$pid');
       return true;
     } catch (e) {
-      _lockError = e;
+      _lockFailure = (stage: stage, error: e);
       final lockFile = _lockFile;
       _lockFile = null;
       try {
@@ -74,7 +77,7 @@ class SingleInstanceService {
           'Failed to close lock after acquisition failure: $closeError',
         );
       }
-      _log.error('Failed to acquire lock', error: e);
+      _log.error('Failed to acquire lock stage=${stage.name}', error: e);
       return false;
     }
   }
@@ -224,16 +227,27 @@ class SingleInstanceService {
     @visibleForTesting bool Function()? tryAcquireLock,
   }) async {
     final acquire = tryAcquireLock ?? tryLock;
+    _lockFailure = null;
+    // FileMode.write 可能新建文件，首次打开后无法再判断它是否原本就存在。
+    bool? lockExisted;
+    try {
+      lockExisted = File(_lockFilePath).existsSync();
+    } catch (error) {
+      _log.warning(
+        'Instance lock existence check failed: ${error.runtimeType}',
+      );
+    }
     if (acquire()) {
       return SingleInstanceStartupResult.acquired;
     }
     _log.info(
-      'Another instance is already running. Activating it or waiting for exit.',
+      'Instance lock unavailable. Checking activation and retrying the lock.',
     );
     return _notifyOrAcquire(
       timeout: timeout,
       failureReporter: failureReporter,
       tryAcquireLock: acquire,
+      lockExisted: lockExisted,
     );
   }
 
@@ -260,16 +274,30 @@ class SingleInstanceService {
     required Duration timeout,
     StartupFailureReporter? failureReporter,
     bool Function()? tryAcquireLock,
+    bool? lockExisted,
   }) async {
     final deadline = DateTime.now().add(timeout);
+    var lockRetries = 0;
+    bool retryLock() {
+      if (tryAcquireLock == null) {
+        return false;
+      }
+      lockRetries++;
+      return tryAcquireLock();
+    }
+
+    var portState = ActivationPortState.unchecked;
     int? unreachablePort;
     var reason = 'port_missing';
-    Object lastError = _lockError ?? StateError('Activation port unavailable');
+    Object missingPortError() =>
+        (tryAcquireLock == null ? null : _lockFailure?.error) ??
+        StateError('Activation port unavailable');
+    Object lastError = missingPortError();
     var lastStack = StackTrace.current;
     final stopwatch = Stopwatch()..start();
     _log.checkpoint('activation requested pid=$pid stage=connect');
     while (true) {
-      if (tryAcquireLock != null && tryAcquireLock()) {
+      if (retryLock()) {
         _log.checkpoint(
           'instance lock acquired after owner exit pid=$pid elapsed_ms=${stopwatch.elapsedMilliseconds}',
         );
@@ -281,15 +309,21 @@ class SingleInstanceService {
       int? port;
       try {
         port = _readActivationPort();
+        portState = port == null
+            ? ActivationPortState.missing
+            : ActivationPortState.readable;
         if (port == null) {
           reason = 'port_missing';
-          lastError = _lockError ?? StateError('Activation port unavailable');
+          lastError = missingPortError();
           lastStack = StackTrace.current;
         }
       } catch (error, stack) {
         // 发布端口文件要经过截断和写入；空内容、半写及 Windows 共享冲突
         // 都可能只是瞬态。保留诊断，统一到 deadline 后才判定失败。
         reason = error is FormatException ? 'port_invalid' : 'port_read_failed';
+        portState = error is FormatException
+            ? ActivationPortState.invalid
+            : ActivationPortState.unreadable;
         lastError = error;
         lastStack = stack;
       }
@@ -363,7 +397,7 @@ class SingleInstanceService {
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    if (tryAcquireLock != null && tryAcquireLock()) {
+    if (retryLock()) {
       _log.checkpoint(
         'instance lock acquired at deadline pid=$pid elapsed_ms=${stopwatch.elapsedMilliseconds}',
       );
@@ -375,16 +409,60 @@ class SingleInstanceService {
       );
       return SingleInstanceStartupResult.starting;
     }
-    _log.checkpoint(
-      'activation failed pid=$pid reason=$reason elapsed_ms=${stopwatch.elapsedMilliseconds}',
+    final elapsedMs = stopwatch.elapsedMilliseconds;
+    final lock = tryAcquireLock == null ? null : _lockFailure;
+    final temp = await _probeTempDirectory().timeout(
+      const Duration(milliseconds: 500),
+      onTimeout: () => (writable: null, osCode: null),
     );
+    final failure = LifecycleFailure(
+      reason: reason,
+      cause: lastError,
+      activation: (
+        lockStage: lock?.stage,
+        lockOsCode: switch (lock?.error) {
+          FileSystemException(:final osError) => osError?.errorCode,
+          _ => null,
+        },
+        lockExisted: lockExisted,
+        portState: portState,
+        tempWritable: temp.writable,
+        tempOsCode: temp.osCode,
+        retries: lockRetries,
+        elapsedMs: elapsedMs,
+      ),
+    );
+    _log.checkpoint('activation failed pid=$pid $failure');
     await (failureReporter ?? StartupFailureReporter()).reportLifecycleFailure(
       phase: 'single_instance_activation',
       reason: reason,
-      error: lastError,
+      error: failure,
       stackTrace: lastStack,
     );
     return SingleInstanceStartupResult.failed;
+  }
+
+  // 只在最终失败后探测。独占创建成功才清理，绝不改动实例锁和端口文件。
+  static Future<({bool? writable, int? osCode})> _probeTempDirectory() async {
+    try {
+      final probe = File('$_lockFilePath.${const Uuid().v4()}.probe');
+      await probe.create(exclusive: true);
+      try {
+        await probe.writeAsString('1');
+      } finally {
+        try {
+          await probe.delete();
+        } catch (error) {
+          _log.warning('Temp probe cleanup failed: ${error.runtimeType}');
+        }
+      }
+      return (writable: true, osCode: null);
+    } on FileSystemException catch (error) {
+      return (writable: false, osCode: error.osError?.errorCode);
+    } catch (error) {
+      _log.warning('Temp probe failed: ${error.runtimeType}');
+      return (writable: null, osCode: null);
+    }
   }
 
   static int? _readActivationPort() {

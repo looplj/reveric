@@ -56,6 +56,149 @@ int _productionCommandInteger(Map<String, dynamic> options, String key) {
   return value;
 }
 
+bool _fullStagingView(Map<String, dynamic> options) {
+  if (!options.containsKey('view') || options['view'] == 'summary') {
+    return false;
+  }
+  if (options['view'] != 'full') {
+    throw const FormatException('view must be summary or full.');
+  }
+  return true;
+}
+
+List<Map<String, dynamic>> _stagingEntries(
+  Map<String, dynamic> document,
+  String collection,
+) {
+  if (!_stagingCollections.contains(collection)) {
+    throw FormatException(
+      'Expected collection: ${_stagingCollections.join(', ')}.',
+    );
+  }
+  return (document[collection] as List).cast<Map<String, dynamic>>();
+}
+
+Map<String, dynamic> _stagingItemSummary(
+  String collection,
+  Map<String, dynamic> item,
+) {
+  final fields = switch (collection) {
+    'objects' => const ['name', 'kind', 'set_dressing'],
+    'cameras' => const ['name'],
+    'tracks' => const ['target_id', 'property'],
+    'motion_paths' => const ['target_id', 'kind', 'start_frame', 'end_frame'],
+    'camera_moves' => const ['camera_id', 'kind', 'start_frame', 'end_frame'],
+    'camera_cuts' => const ['camera_id', 'frame', 'caption'],
+    _ => throw FormatException('Unknown staging collection: $collection.'),
+  };
+  return {
+    'id': item['id'],
+    for (final key in fields)
+      if (item.containsKey(key)) key: item[key],
+    if (collection == 'tracks') 'key_count': (item['keys'] as List).length,
+  };
+}
+
+Map<String, dynamic> _stagingSummary(Map<String, dynamic>? document) {
+  if (document == null) {
+    return {'initialized': false};
+  }
+  final fps = document['fps'] as int;
+  final frames = document['duration_frames'] as int;
+  return {
+    'initialized': true,
+    'document_id': document['id'],
+    'default_camera_id': document['default_camera_id'],
+    'fps': fps,
+    'duration_frames': frames,
+    'duration_seconds': frames / fps,
+    'output': document['output'],
+    'has_world': document['world'] != null,
+    'collection_counts': {
+      for (final name in _stagingCollections)
+        name: (document[name] as List).length,
+    },
+    for (final name in _stagingCollections)
+      name: [
+        for (final item in _stagingEntries(
+          document,
+          name,
+        ).take(_defaultReadListLimit))
+          _stagingItemSummary(name, item),
+      ],
+  };
+}
+
+Map<String, dynamic> _stagingPage(
+  Map<String, dynamic> document,
+  String collection,
+  Map<String, dynamic> options,
+) {
+  final full = _fullStagingView(options);
+  final offset = options.containsKey('offset')
+      ? _productionCommandInteger(options, 'offset')
+      : 0;
+  final requested = options.containsKey('limit')
+      ? _productionCommandInteger(options, 'limit')
+      : _defaultReadListLimit;
+  if (requested < 1) {
+    throw const FormatException('limit must be a positive integer.');
+  }
+  final limit = requested.clamp(1, _maxReadListLimit);
+  final items = _stagingEntries(document, collection);
+  final entries = [
+    for (final item in items.skip(offset).take(limit))
+      full ? item : _stagingItemSummary(collection, item),
+  ];
+  final end = offset + entries.length;
+  return {
+    'entries': entries,
+    'total': items.length,
+    'limit': limit,
+    if (limit != requested) 'requested_limit': requested,
+    'has_more': end < items.length,
+    if (end < items.length) 'next_offset': end,
+  };
+}
+
+Map<String, dynamic> _stagingObject(
+  Map<String, dynamic> document,
+  String collection,
+  Map<String, dynamic> options,
+) {
+  if (collection == 'world' ||
+      collection == 'lighting' ||
+      collection == 'light') {
+    if (options.containsKey('object_id') || options.containsKey('frame')) {
+      throw const FormatException(
+        'World and lighting do not accept object_id or frame.',
+      );
+    }
+    return {'data': document[collection == 'light' ? 'lighting' : collection]};
+  }
+  final items = _stagingEntries(document, collection);
+  final id = _productionCommandText(options, 'object_id');
+  if (options.containsKey('frame') && collection != 'tracks') {
+    throw const FormatException('frame requires collection=tracks.');
+  }
+  final item = items.where((item) => item['id'] == id).firstOrNull;
+  if (item == null) {
+    throw const DocumentError('object_id', 'not_found');
+  }
+  if (!options.containsKey('frame')) {
+    return {'object_id': id, 'data': item};
+  }
+  final frame = _productionCommandInteger(options, 'frame');
+  final key = (item['keys'] as List)
+      .cast<Map>()
+      .where((key) => key['frame'] == frame)
+      .firstOrNull;
+  if (key == null) {
+    throw const DocumentError('frame', 'not_found');
+  }
+  return {'object_id': id, 'frame': frame, 'data': key};
+}
+
 extension _StagingsCommands on _AiToolManagerBase {
   Future<Map<String, dynamic>> _runStagingsCommand(
     String action,
@@ -76,7 +219,15 @@ extension _StagingsCommands on _AiToolManagerBase {
       'frames' => {'staging_id', 'frames', 'camera_mode', 'camera_id'},
       'create' => {'title', 'document'},
       'duplicate' => {'staging_id', 'title', 'expected_version'},
-      'read' => {'staging_id', 'collection', 'id', 'frame'},
+      'read' => {'staging_id', 'view'},
+      'read-collection' => {
+        'staging_id',
+        'collection',
+        'view',
+        'offset',
+        'limit',
+      },
+      'read-object' => {'staging_id', 'collection', 'object_id', 'frame'},
       'apply' => {'staging_id', 'edits', 'commands'},
       'write' => {'staging_id', 'document'},
       'restore' => {'staging_id', 'version'},
@@ -86,15 +237,15 @@ extension _StagingsCommands on _AiToolManagerBase {
         'Unknown staging action. ${_bundledSkillCommandGuidance('stagings', contentKind: contentKind)}',
       ),
     };
-    // 只在执行边界兼容复数别名，后续校验和执行统一使用规范参数。
-    if (allowed.contains('staging_id') && options.containsKey('stagings_id')) {
-      final alias = options['stagings_id'];
-      if (options.containsKey('staging_id') && options['staging_id'] != alias) {
-        throw const FormatException('staging_id and stagings_id must match.');
-      }
-      options = Map<String, dynamic>.of(options)
-        ..remove('stagings_id')
-        ..['staging_id'] = alias;
+    if (action == 'read' &&
+        options.keys.any(const {'collection', 'object_id', 'frame'}.contains)) {
+      throw const FormatException(
+        'Use stagings read-collection for a list or read-object with object_id for one item.',
+      );
+    }
+    if (allowed.contains('staging_id')) {
+      options = _runIdAlias(options, 'staging_id', 'stagings_id');
+      options = _runIdAlias(options, 'staging_id', 'id');
     }
     if (action == 'apply' && options.containsKey('document')) {
       throw const FormatException(
@@ -227,54 +378,28 @@ extension _StagingsCommands on _AiToolManagerBase {
         return await _stagingFrames(row, options, service.previewRenderer);
       }
       if (action == 'read') {
-        if (!options.containsKey('collection')) {
-          if (options.containsKey('id') || options.containsKey('frame')) {
-            throw const FormatException('id and frame require a collection.');
-          }
-          return {'ok': true, ...summary(row), 'document': row.document};
+        final result = {'ok': true, ...summary(row)};
+        if (_fullStagingView(options)) {
+          return {...result, 'document': row.document};
         }
-        final collection = _productionCommandText(options, 'collection');
-        if (!_stagingCollections.contains(collection)) {
-          throw const FormatException('Unknown staging collection.');
-        }
-        if (row.document == null) {
+        return {...result, ..._stagingSummary(row.document)};
+      }
+      if (action == 'read-collection' || action == 'read-object') {
+        final document = row.document;
+        if (document == null) {
           throw const DocumentError('document', 'not_initialized');
         }
-        final entries = (row.document![collection] as List)
-            .cast<Map>()
-            .toList();
-        final identity = {'ok': true, 'staging_id': id, 'version': row.version};
-        if (!options.containsKey('id')) {
-          if (options.containsKey('frame')) {
-            throw const FormatException('frame requires a track id.');
-          }
-          return {
-            ...identity,
-            'entries': [
-              for (final item in entries) {'id': item['id'], 'data': item},
-            ],
-          };
-        }
-        final itemId = _productionCommandText(options, 'id');
-        final item = entries.where((item) => item['id'] == itemId).firstOrNull;
-        if (item == null) {
-          throw const DocumentError('id', 'not_found');
-        }
-        if (options.containsKey('frame')) {
-          if (collection != 'tracks') {
-            throw const FormatException('frame requires collection=tracks.');
-          }
-          final frame = _productionCommandInteger(options, 'frame');
-          final key = (item['keys'] as List)
-              .cast<Map>()
-              .where((key) => key['frame'] == frame)
-              .firstOrNull;
-          if (key == null) {
-            throw const DocumentError('frame', 'not_found');
-          }
-          return {...identity, 'id': itemId, 'frame': frame, 'data': key};
-        }
-        return {...identity, 'id': itemId, 'data': item};
+        final collection = _productionCommandText(options, 'collection');
+        return {
+          'ok': true,
+          'staging_id': id,
+          'version': row.version,
+          'collection': collection,
+          if (action == 'read-collection')
+            ..._stagingPage(document, collection, options)
+          else
+            ..._stagingObject(document, collection, options),
+        };
       }
       if (action == 'preview') {
         final novelId = workId;

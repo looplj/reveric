@@ -405,6 +405,76 @@ void main() {
       expect(activations, 0);
     });
 
+    for (final deniedOnOpen in [true, false]) {
+      test(
+        'reports activation diagnostics when open denied=$deniedOnOpen',
+        () async {
+          final temp = await Directory.systemTemp.createTemp('instance-test-');
+          addTearDown(() => temp.delete(recursive: true));
+          final io = _LockIO(temp, deniedOnOpen);
+          final events = <Map<String, dynamic>>[];
+          final client = MockClient((request) async {
+            events.add(
+              jsonDecode(request.body)['events'].single as Map<String, dynamic>,
+            );
+            return http.Response('', 204);
+          });
+          final result = await IOOverrides.runWithIOOverrides(
+            () => SingleInstanceService.acquireOrNotifyRunningInstance(
+              timeout: const Duration(milliseconds: 150),
+              failureReporter: StartupFailureReporter(
+                httpClient: client,
+                getDeviceId: () async => 'test',
+                getBaseUrl: () => 'https://anonymous.example',
+                getEnabled: () async => true,
+              ),
+            ),
+            io,
+          );
+          expect(result, SingleInstanceStartupResult.failed);
+          expect(io.lock.opens, greaterThan(1));
+          expect(io.probes, 1);
+          expect(await temp.list().toList(), isEmpty);
+          final event = events.single;
+          expect(event['error_code'], 'single_instance_activation');
+          expect(event['exception_type'], 'LifecycleFailure');
+          final message = event['exception_message'] as String;
+          expect(message, contains('lock_retries=${io.lock.opens - 1} '));
+          expect(message, contains('elapsed_ms='));
+          expect(message, isNot(contains(temp.path)));
+          expect(message, isNot(contains('private')));
+          if (deniedOnOpen) {
+            expect(
+              message,
+              contains(
+                'reason=port_missing cause=PathAccessException os_code=5',
+              ),
+            );
+            expect(
+              message,
+              contains('lock_stage=open lock_os_code=5 lock_existed=false'),
+            );
+            expect(message, contains('port_file=missing temp_writable=true'));
+          } else {
+            expect(message, contains('reason=port_read_failed'));
+            expect(message, contains('os_code=32'));
+            expect(
+              message,
+              contains(
+                'lock_stage=exclusive lock_os_code=33 lock_existed=true',
+              ),
+            );
+            expect(
+              message,
+              contains(
+                'port_file=unreadable temp_writable=false temp_os_code=5',
+              ),
+            );
+          }
+        },
+      );
+    }
+
     test(
       'returns failed when no instance published an activation port',
       () async {
@@ -541,6 +611,74 @@ void main() {
       },
     );
   });
+}
+
+final class _LockIO extends IOOverrides {
+  _LockIO(this.temp, bool deniedOnOpen) : lock = _LockFile(deniedOnOpen);
+  final Directory temp;
+  final _LockFile lock;
+  int probes = 0;
+
+  @override
+  Directory getSystemTempDirectory() => temp;
+
+  @override
+  File createFile(String path) {
+    if (path.endsWith('.lock')) {
+      return lock;
+    }
+    if (path.endsWith('.probe')) {
+      probes++;
+      if (!lock.deniedOnOpen) {
+        throw PathAccessException(path, const OSError('private', 5));
+      }
+    }
+    final file = super.createFile(path);
+    if (path.endsWith('.port') && !lock.deniedOnOpen) {
+      return _PortReadFile(file, failures: 1);
+    }
+    return file;
+  }
+}
+
+class _LockFile implements File {
+  _LockFile(this.deniedOnOpen);
+  final bool deniedOnOpen;
+  int opens = 0;
+
+  @override
+  bool existsSync() => !deniedOnOpen;
+
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) {
+    opens++;
+    if (deniedOnOpen) {
+      throw const PathAccessException('private', OSError('private', 5));
+    }
+    return _LockedHandle();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _LockedHandle implements RandomAccessFile {
+  @override
+  void lockSync([
+    FileLock mode = FileLock.exclusive,
+    int start = 0,
+    int end = -1,
+  ]) => throw const FileSystemException(
+    'private',
+    'private',
+    OSError('locked', 33),
+  );
+
+  @override
+  void closeSync() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FailureReporter extends StartupFailureReporter {

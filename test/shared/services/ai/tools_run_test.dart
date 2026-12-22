@@ -599,7 +599,7 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
             <String, dynamic>{},
             {'path': source.path, 'asset_id': 'id'},
             {'asset_id': ''},
-            {'id': 'id'},
+            {'id': 'id', 'asset_id': 'another'},
           ]) {
             final invalid = await toolManager.executeTool(
               name: 'Run',
@@ -2434,6 +2434,15 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
             callId: 'call_run_skill_help_${entry.key}',
           );
           expect(directedHelp['ok'], isTrue);
+          final reversed = await toolManager.executeTool(
+            name: 'Run',
+            input: {'command': entry.key, 'subcommand': 'help'},
+          );
+          expect(reversed['ok'], isTrue, reason: entry.key);
+          expect(
+            (reversed['output'] as String).split('\n[exit:').first,
+            (directedHelp['output'] as String).split('\n[exit:').first,
+          );
           expect(directedHelp['output'], contains(entry.value));
           expect(directedHelp['output'], isNot(contains('options={')));
 
@@ -2558,6 +2567,15 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
           });
           expect(directed['output'], isNot(contains('unknown command:')));
           final skill = bundledControlRunCommandToCallName[command];
+          final reversed = await run({
+            'command': command,
+            'subcommand': 'help',
+          });
+          expect(reversed['ok'], isTrue, reason: command);
+          expect(
+            (reversed['output'] as String).split('\n[exit:').first,
+            (directed['output'] as String).split('\n[exit:').first,
+          );
           if (skill != null) {
             expect(
               (directed['output'] as String).split('\n').first,

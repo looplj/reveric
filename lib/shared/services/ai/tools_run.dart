@@ -159,6 +159,50 @@ const _audioAccess = {
 /// Folder rows shown in a file removal approval; the rest are only counted.
 const _approvalFolderLimit = 20;
 
+// 仅归一 Run 顶层 options 的目标 ID。嵌套命令中的 id 可能是新对象的 ID。
+Map<String, dynamic> _runIdAlias(
+  Map<String, dynamic> options,
+  String canonical,
+  String alias,
+) {
+  if (!options.containsKey(alias)) {
+    return options;
+  }
+  final value = options[alias];
+  if (options.containsKey(canonical) && options[canonical] != value) {
+    throw FormatException('$canonical and $alias must match.');
+  }
+  return Map<String, dynamic>.of(options)
+    ..remove(alias)
+    ..[canonical] = value;
+}
+
+Map<String, dynamic> _normalizeRunIds(
+  String command,
+  String action,
+  Map<String, dynamic> options,
+) {
+  final keys = switch ((command, action)) {
+    ('assets', 'resolve-path') ||
+    ('images' || 'videos' || 'audios', _) => ('asset_id', 'id'),
+    ('assets', != 'list') => ('id', 'asset_id'),
+    ('editing', 'cleanup') => ('run_id', 'id'),
+    ('editing', != 'list' && != 'create') => ('editing_id', 'id'),
+    ('styles', 'read' || 'update') => ('style_id', 'id'),
+    ('production', 'generate-image' || 'generate-video' || 'generate-audio') =>
+      ('clip_id', 'id'),
+    ('production', != 'canvas-preview') => ('node_id', 'id'),
+    ('operations', 'read' || 'wait' || 'cancel') => ('run_id', 'id'),
+    ('providers', 'read' || 'models') => ('provider_id', 'id'),
+    ('agent-skills', 'read' || 'update' || 'delete') => ('id', 'skill_id'),
+    ('subagents', 'read' || 'update' || 'delete') => ('id', 'subagent_id'),
+    ('themes', 'read' || 'update' || 'apply' || 'delete') => ('id', 'theme_id'),
+    ('sessions', 'get') => ('id', 'message_id'),
+    _ => null,
+  };
+  return keys == null ? options : _runIdAlias(options, keys.$1, keys.$2);
+}
+
 mixin _AiToolManagerRunMixin
     on _AiToolManagerImageMixin, _AiToolManagerAgentRulesRunMixin {
   bool get _mediaOperations => operationHost?.media == true;
@@ -251,6 +295,8 @@ mixin _AiToolManagerRunMixin
         'inspect': _RunCodemodeAccess.read(),
         'list': _RunCodemodeAccess.read(),
         'read': _RunCodemodeAccess.read(),
+        'read-collection': _RunCodemodeAccess.read(),
+        'read-object': _RunCodemodeAccess.read(),
         'create': _RunCodemodeAccess.write(),
         'duplicate': _RunCodemodeAccess.write(),
         'apply': _RunCodemodeAccess.write(),
@@ -274,6 +320,8 @@ mixin _AiToolManagerRunMixin
         'create': RunPermission.none(),
         'duplicate': RunPermission.none(),
         'read': RunPermission.none(),
+        'read-collection': RunPermission.none(),
+        'read-object': RunPermission.none(),
         'apply': RunPermission.none(),
         'write': RunPermission.none(),
         'restore': RunPermission.none(),
@@ -607,6 +655,7 @@ mixin _AiToolManagerRunMixin
       );
     }
 
+    (command, subcommand) = normalizeRunHelp(command, subcommand);
     try {
       if (command == 'help' || command == '--help') {
         return _runTextResult(
@@ -678,7 +727,7 @@ mixin _AiToolManagerRunMixin
       }
       return await definition.run(
         RunCommandSpec(command, subcommand, permission),
-        options,
+        _normalizeRunIds(command, subcommand, options),
         startedAt,
       );
     } on ToolOperationException catch (error) {
@@ -892,7 +941,9 @@ mixin _AiToolManagerRunMixin
       if (command != null) {
         // Script help must not suggest direct-only actions.
         if (_mediaCommands.contains(entry.key)) {
-          lines.add('Use exactly one of asset_id or path.');
+          lines.add(
+            'Use exactly one of asset_id or path. With asset_id, work_id is optional.',
+          );
           if (entry.key != 'images' && actions.contains('inspect')) {
             lines.add(
               'inspect requires start_ms and end_ms.${entry.key == 'audios' ? ' Optional window_ms.' : ''}',
@@ -900,8 +951,8 @@ mixin _AiToolManagerRunMixin
           }
         } else if (entry.key == 'assets') {
           lines.add(
-            'list options={type?, search?, work_id?}; read options={id}; '
-            'resolve-path options={asset_id} returns absolute_path; '
+            'list options={type?, search?, work_id?, offset?, limit?}; read options={id, work_id?}; '
+            'resolve-path options={asset_id, work_id?} returns absolute_path; '
             'certify options={id, provider_id}; share options={id}; '
             'transcribe options={id, provider_id, model_id}.',
           );

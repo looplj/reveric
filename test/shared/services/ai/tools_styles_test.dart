@@ -138,6 +138,7 @@ void main() {
       (await run('read', {'style_id': 'second'}))['before'],
       'Before second',
     );
+    expect((await run('read', {'id': 'second'}))['before'], 'Before second');
     expect(
       (await run('read', {'style_id': 'deleted'}))['error_code'],
       'not_found',

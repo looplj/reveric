@@ -202,6 +202,8 @@ const _runActionKeys = <(String, String), String>{
   ('stagings', 'sample'): LocaleKeys.toolRunDirectorSample,
   ('stagings', 'list'): LocaleKeys.toolRunDirectorList,
   ('stagings', 'read'): LocaleKeys.toolRunDirectorRead,
+  ('stagings', 'read-collection'): LocaleKeys.toolRunDirectorReadCollection,
+  ('stagings', 'read-object'): LocaleKeys.toolRunDirectorReadObject,
   ('stagings', 'create'): LocaleKeys.toolRunDirectorCreate,
   ('stagings', 'duplicate'): LocaleKeys.toolRunDirectorDuplicate,
   ('stagings', 'apply'): LocaleKeys.toolRunDirectorApply,
