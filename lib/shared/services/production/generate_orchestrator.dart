@@ -1,4 +1,4 @@
-// 职责: 从保存后的制作配置和有序输入编译请求预览并创建唯一来源的视频任务。
+// 职责: 从保存后的制作配置和有序输入编译请求预览并固定作品、片段和参考素材版本。
 // 关联文件:
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/services/ai/video/task_service.dart
@@ -15,7 +15,8 @@ import '../../models/video/request.dart';
 import '../../models/video/capabilities.dart';
 import '../../models/video/task_result.dart';
 import '../ai/media_diagnostics.dart';
-import '../ai/video/task_service.dart';
+import '../../models/work_ref.dart';
+import 'asset_queries.dart';
 import '../storyboard/service.dart';
 import 'canvas_service.dart';
 import 'inputs.dart';
@@ -368,19 +369,22 @@ VideoRequest compileProductionVideoRequest(
 
 class ProductionPreview {
   ProductionPreview(
-    this.node,
+    this.target,
     this.providerId,
     this.request,
-    List<VideoSourceInput> inputs, {
+    List<VideoInput> inputs,
+    Map<String, String> versions, {
     this.draft = false,
-  }) : inputs = List.unmodifiable(inputs);
-  final CanvasNode node;
+  }) : inputs = List.unmodifiable(inputs),
+       inputVersions = Map.unmodifiable(versions);
+  final ProductionInputTarget target;
+  final Map<String, String> inputVersions;
   final String providerId;
   final VideoRequest request;
-  final List<VideoSourceInput> inputs;
+  final List<VideoInput> inputs;
   final bool draft;
   String get sourceType => 'production_clip';
-  String get sourceId => node.clipId!;
+  String get sourceId => target.clipId;
 }
 
 class ProductionGenerateOrchestrator {
@@ -466,7 +470,8 @@ class ProductionGenerateOrchestrator {
       await service.requireInputVoice(input);
     }
     final ordered = <ResolvedProductionInput>[];
-    final inputs = <VideoSourceInput>[];
+    final inputs = <VideoInput>[];
+    final versions = <String, String>{};
     final references = <VideoReference>[];
     for (final input in productionVideoInputs(provider, raw, savedInputs)) {
       final role = productionSubmitRole(raw.mode, input.role);
@@ -478,13 +483,12 @@ class ProductionGenerateOrchestrator {
       final file = File(service.library.resolvePath(media.path));
       final info = await service.library.media.probe(file.path);
       ordered.add(ResolvedProductionInput(input, asset.id));
+      final version = libraryAssetFromRow(asset, localSource).resource.version;
+      if (versions.putIfAbsent(asset.id, () => version) != version) {
+        throw const StoryboardException('invalid_reference');
+      }
       inputs.add(
-        VideoSourceInput(
-          file: file,
-          assetId: asset.id,
-          role: role,
-          mimeType: media.mimeType,
-        ),
+        VideoInput(assetId: asset.id, role: role, mimeType: media.mimeType),
       );
       references.add(
         VideoReference(
@@ -513,51 +517,13 @@ class ProductionGenerateOrchestrator {
       style?.assemble(compiled.prompt) ?? compiled.prompt,
     );
     VideoCapabilities.forProvider(provider).validate(request, references);
-    return ProductionPreview(node, providerId, request, inputs, draft: draft);
-  }
-
-  Future<String> submit(
-    ProductionCanvasService service,
-    VideoTaskService tasks,
-    ProductionPreview preview, {
-    required bool acknowledgeReferenceUpload,
-  }) async {
-    // The preview is the explicit submission snapshot; later UI edits cannot change it.
-    await service.requireNode(preview.node.id);
-    final id = await tasks.create(
-      providerId: preview.providerId,
-      novelId: service.novelId,
-      sourceType: preview.sourceType,
-      sourceId: preview.sourceId,
-      request: preview.request,
-      inputs: preview.inputs,
-      draft: preview.draft,
+    return ProductionPreview(
+      service.inputTarget(node),
+      providerId,
+      request,
+      inputs,
+      versions,
+      draft: draft,
     );
-    await service.shots.setErrorDismissed(preview.sourceId, false);
-    await tasks.submit(
-      id,
-      acknowledgeReferenceUpload: acknowledgeReferenceUpload,
-    );
-    return id;
-  }
-
-  Future<String> completeDraft(
-    ProductionCanvasService service,
-    VideoTaskService tasks,
-    String draftTaskId,
-  ) async {
-    final draft = await tasks.getTask(draftTaskId);
-    if (draft == null ||
-        draft.novelId != service.novelId ||
-        draft.sourceType != 'production_clip') {
-      throw const VideoException(
-        VideoErrorCode.invalid_request,
-        field: 'draft',
-      );
-    }
-    final id = await tasks.createDraftCompletion(draftTaskId);
-    await service.shots.setErrorDismissed(draft.sourceId, false);
-    await tasks.submit(id);
-    return id;
   }
 }

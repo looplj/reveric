@@ -33,7 +33,7 @@ import '../../localization/locale_keys.dart';
 import '../../providers/video_tasks.dart';
 import '../../services/ai/video/draft.dart';
 import '../../services/production/canvas_service.dart';
-import '../../services/production/generate_orchestrator.dart';
+import '../../services/production/video_generation.dart';
 import '../../theme/theme.dart';
 import 'history.dart' show productionResultTime;
 import 'spec_panel.dart' show productionResolutionLabel;
@@ -66,12 +66,13 @@ Future<void> completeProductionDraft(
     return;
   }
   await productionRun(context, () async {
-    final taskService = await ref.read(videoTaskServiceProvider.future);
-    await ProductionGenerateOrchestrator().completeDraft(
-      service,
-      taskService,
-      task.id,
-    );
+    final container = ProviderScope.containerOf(context, listen: false);
+    await service
+        .videoGenerationCommands(
+          () => container.read(videoTaskServiceProvider.future),
+          ref.read(productionResultServiceProvider),
+        )
+        .completeDraft(task.sourceId, task.id);
   });
 }
 
@@ -91,7 +92,8 @@ class _CompleteDraftDialog extends HookWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final changed = useFuture(
-      useMemoized(() => _changedSinceDraft(service, task), [task.id]),
+      useMemoized(() => _changedSinceDraft(service, task), [service, task.id]),
+      preserveState: false,
     ).data;
     final request = task.videoRequest;
     Widget row(String label, String value) => Padding(
@@ -202,8 +204,7 @@ Future<bool> _changedSinceDraft(
     return false;
   }
   try {
-    final current = await ProductionGenerateOrchestrator().preview(
-      service,
+    final current = await service.videoGenerationQueries.preview(
       node.id,
       draft: true,
     );
@@ -335,13 +336,10 @@ class ProductionDraftBadge extends HookWidget {
     final tasks =
         useStream(
           useMemoized(
-            () => service.library.database.generationTaskDao.watchSource(
-              novelId: service.novelId,
-              sourceType: 'production_clip',
-              sourceId: clip.id,
-            ),
+            () => service.videoGenerationQueries.watchSource(clip.id),
             [service, clip.id],
           ),
+          preserveState: false,
         ).data ??
         const <GenerationTask>[];
     final draft = adoptedVideoDraft(tasks, clip.adoptedAssetId);
@@ -433,13 +431,10 @@ class _DraftExportRow extends HookWidget {
     final tasks =
         useStream(
           useMemoized(
-            () => service.library.database.generationTaskDao.watchSource(
-              novelId: service.novelId,
-              sourceType: 'production_clip',
-              sourceId: clip.id,
-            ),
+            () => service.videoGenerationQueries.watchSource(clip.id),
             [service, clip.id],
           ),
+          preserveState: false,
         ).data ??
         const <GenerationTask>[];
     final draft = adoptedVideoDraft(tasks, clip.adoptedAssetId);

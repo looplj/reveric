@@ -1,4 +1,4 @@
-// 职责: 装配应用级视频调度器并按任务 ID 提供轻量数据库状态流。
+// 职责: 装配应用级视频调度器并按作品身份解析后台结果的写入目标。
 // 关联文件:
 //   lib/shared/services/ai/video/task_service.dart
 //   lib/shared/services/ai/video/reference_storage_service.dart
@@ -19,7 +19,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../database/app_database.dart';
+import '../models/work_ref.dart';
 import '../logger/app_logger.dart';
 import '../utils/storage_paths.dart';
 import '../services/ai/assets/certification.dart';
@@ -72,10 +72,11 @@ final productionResultServiceProvider = Provider<ProductionResultService>((
 ) {
   final app = ref.watch(appDatabaseProvider);
   final library = ref.watch(mediaLibraryServiceProvider);
+  final works = ref.watch(novelQueriesProvider(localSource));
   return ProductionResultService(
     app,
     (novelId) async {
-      final novel = await app.novelDao.get(novelId);
+      final novel = await works.getWork(localWorkRef(novelId));
       if (novel == null || novel.contentDatabasePath == null) {
         return null;
       }
@@ -158,9 +159,3 @@ final videoTaskServiceProvider = FutureProvider<VideoTaskService>((ref) async {
   }
   return service;
 });
-
-final videoTaskProvider = StreamProvider.autoDispose
-    .family<GenerationTask?, String>(
-      (ref, id) =>
-          ref.watch(appDatabaseProvider).generationTaskDao.watchTask(id),
-    );

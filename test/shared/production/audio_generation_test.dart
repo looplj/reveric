@@ -1101,12 +1101,8 @@ void main() {
         VideoInputRole.reference_audio,
       );
       expect(
-        p.inputs.single.file.path,
-        canvas.library.resolve(
-          await canvas.requireAsset(
-            (await canvas.shots.getShot(node.clipId!))!.adoptedAssetId!,
-          ),
-        ),
+        p.inputs.single.assetId,
+        (await canvas.shots.getShot(node.clipId!))!.adoptedAssetId!,
       );
     },
   );

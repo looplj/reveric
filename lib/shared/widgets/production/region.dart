@@ -16,6 +16,7 @@
 //   .agents/rules/file-access.md
 import '../../services/production/generation_tasks.dart';
 import '../../services/production/image_generation.dart';
+import '../../services/production/video_generation.dart';
 import '../../services/storyboard/service.dart' show StoryboardException;
 import '../../services/production/canvas_queries.dart';
 import '../../services/production/canvas_commands.dart';
@@ -31,8 +32,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_segmented_control.dart';
-import '../../database/app_database.dart'
-    show AssetRow, GenerationKind, GenerationTaskStatus, Novel;
+import '../../database/app_database.dart' show AssetRow, GenerationKind, Novel;
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -349,16 +349,13 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
             .imageGenerationCommands(imageJobs)
             .retrySaveOutput(task.clipId, task.taskId);
       } else if (stored.kind == GenerationKind.video) {
-        final tasks = await ref.read(videoTaskServiceProvider.future);
-        if (stored.path != null &&
-            stored.errorCode == 'asset_registration_failed') {
-          await tasks.retryResultRegistration(task.taskId);
-        } else if (stored.status == GenerationTaskStatus.saving) {
-          await tasks.retryDownload(task.taskId);
-        } else {
-          await tasks.resumeAfterConfigurationFixed(task.taskId);
-        }
-        await ref.read(productionResultServiceProvider).recover();
+        final runtime = ref.read(videoTaskServiceProvider.future);
+        await service
+            .videoGenerationCommands(
+              () => runtime,
+              ref.read(productionResultServiceProvider),
+            )
+            .retry(task.clipId, task.taskId);
       } else {
         throw const StoryboardException('invalid_config');
       }

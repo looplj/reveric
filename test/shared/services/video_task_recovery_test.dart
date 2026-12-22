@@ -20,7 +20,11 @@ import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/result_service.dart';
+import 'package:reveric/shared/services/production/video_generation.dart';
 import 'package:reveric/shared/services/production/generate_orchestrator.dart';
+import 'package:reveric/shared/services/production/asset_queries.dart';
+import 'package:reveric/shared/services/production/inputs.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:reveric/shared/services/tool_permission_gate.dart';
@@ -833,6 +837,114 @@ void main() {
   });
 
   test(
+    'video rejects a changed reference version before creating a task',
+    () async {
+      final contentDb = content.NovelContentDatabase.forTest(
+        NativeDatabase.memory(),
+      );
+      addTearDown(contentDb.close);
+      final canvas = ProductionCanvasService(
+        StoryboardService(contentDb),
+        MediaLibraryService(db, MediaService(FfmpegRunner()), root),
+        'work',
+      );
+      final episode = (await ScreenplayService(
+        contentDb,
+      ).createInitialStructure()).episodeId;
+      final clip = await canvas.shots.createVideo(
+        episode,
+        values: {'prompt': 'bird'},
+      );
+      final node = await canvas.ensureShotNode(clip.id);
+      await certifiedHero();
+      final original = (await db.assetDao.getAsset('hero'))!;
+      final preview = ProductionPreview(
+        canvas.inputTarget(node),
+        provider.id,
+        request,
+        const [
+          VideoInput(
+            role: VideoInputRole.first_frame,
+            assetId: 'hero',
+            mimeType: 'image/png',
+          ),
+        ],
+        {'hero': libraryAssetFromRow(original, localSource).resource.version},
+      );
+      const replacement = 'file_workspaces/work/images/hero.png';
+      File('${root.path}/$replacement')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([5, 6, 7]);
+      await (db.update(db.assets)..where((row) => row.id.equals('hero'))).write(
+        const AssetsCompanion(path: Value(replacement)),
+      );
+      final commands = canvas.videoGenerationCommands(
+        () async => make(),
+        ProductionResultService(db, (_) async => canvas),
+      );
+      await expectLater(
+        commands.submit(clip.id, preview, acknowledgeReferenceUpload: true),
+        throwsA(
+          isA<StoryboardException>().having(
+            (e) => e.code,
+            'code',
+            'invalid_reference',
+          ),
+        ),
+      );
+      expect(
+        await canvas.videoGenerationQueries.watchSource(clip.id).first,
+        isEmpty,
+      );
+      expect(posts, 0);
+    },
+  );
+
+  test(
+    'prepared video cannot upload a reference reassigned to another work',
+    () async {
+      final file = await certifiedHero();
+      final tasks = make();
+      final id = await tasks.create(
+        providerId: provider.id,
+        novelId: 'work',
+        sourceType: 'production_clip',
+        sourceId: 'clip',
+        request: const VideoRequest(
+          modelId: 'doubao-seedance-2-5-260628',
+          prompt: 'bird',
+          mode: VideoMode.first_frame,
+          resolution: '720p',
+          ratio: '16:9',
+        ),
+        inputs: [
+          VideoSourceInput(
+            file: file,
+            assetId: 'hero',
+            role: VideoInputRole.first_frame,
+            mimeType: 'image/png',
+          ),
+        ],
+      );
+      await (db.update(db.assets)..where((row) => row.id.equals('hero'))).write(
+        const AssetsCompanion(novelId: Value('other')),
+      );
+      await expectLater(
+        tasks.submit(id, acknowledgeReferenceUpload: true),
+        throwsA(
+          isA<VideoException>().having(
+            (error) => error.field,
+            'field',
+            'reference',
+          ),
+        ),
+      );
+      expect(posts, 0);
+      expect(uploads, isEmpty);
+    },
+  );
+
+  test(
     'non-Seedance models on the same provider still upload certified assets',
     () async {
       const vanRequest = VideoRequest(
@@ -973,19 +1085,75 @@ void main() {
             },
           );
           final node = await canvas.ensureShotNode(clip.id);
-          final operation = ProductionGenerateOrchestrator();
-          final preview = await operation.preview(canvas, node.id, draft: true);
+          final videoQueries = canvas.videoGenerationQueries;
+          final commands = canvas.videoGenerationCommands(
+            () async => tasks,
+            results,
+          );
+          final preview = await videoQueries.preview(node.id, draft: true);
           expect(preview.draft, isTrue);
           expect(preview.request.resolution, '480p');
-          final normal = await operation.preview(canvas, node.id);
+          final normal = await videoQueries.preview(node.id);
           expect(normal.draft, isFalse);
           expect(normal.request.resolution, '720p');
           expect((await canvas.shots.getShot(clip.id))!.resolution, '720p');
-          final draftId = await operation.submit(
-            canvas,
-            tasks,
+          const remote = (source: (sourceId: 'remote'), workId: 'work');
+          expect(
+            () => LocalVideoGenerationQueries(canvas, remote),
+            throwsStateError,
+          );
+          final other = ProductionCanvasService(
+            canvas.shots,
+            canvas.library,
+            'other',
+          );
+          final foreign = other.videoGenerationCommands(
+            () async => tasks,
+            results,
+          );
+          await expectLater(
+            foreign.submit(clip.id, preview, acknowledgeReferenceUpload: false),
+            throwsStateError,
+          );
+          await expectLater(
+            commands.submit(
+              'different',
+              preview,
+              acknowledgeReferenceUpload: false,
+            ),
+            throwsA(isA<StoryboardException>()),
+          );
+          expect(bodies, isEmpty);
+          final prepared = <String>[];
+          final draftId = await commands.submit(
+            clip.id,
             preview,
             acknowledgeReferenceUpload: false,
+            onPrepared: (id) async {
+              expect(bodies, isEmpty);
+              prepared.add(id);
+            },
+          );
+          expect(prepared, [draftId]);
+          expect(
+            (await videoQueries.watchSource(clip.id).first).single.id,
+            draftId,
+          );
+          expect(
+            await other.videoGenerationQueries.watchSource(clip.id).first,
+            isEmpty,
+          );
+          await expectLater(
+            foreign.stopWaiting(clip.id, draftId),
+            throwsA(isA<StoryboardException>()),
+          );
+          await expectLater(
+            commands.retry('different', draftId),
+            throwsA(isA<StoryboardException>()),
+          );
+          expect(
+            (await tasks.getTask(draftId))!.status,
+            GenerationTaskStatus.running,
           );
           await tasks.refresh(draftId);
           await results.recover();
@@ -1002,7 +1170,16 @@ void main() {
               modelId: Value('different-model'),
             ),
           );
-          final hdId = await operation.completeDraft(canvas, tasks, draftId);
+          await expectLater(
+            commands.completeDraft('different', draftId),
+            throwsA(isA<StoryboardException>()),
+          );
+          await expectLater(
+            foreign.completeDraft(clip.id, draftId),
+            throwsA(isA<StoryboardException>()),
+          );
+          expect(bodies, hasLength(1));
+          final hdId = await commands.completeDraft(clip.id, draftId);
           expect(
             (await canvas.shots.getShot(clip.id))!.adoptedAssetId,
             draft.resultAssetId,
@@ -1016,7 +1193,11 @@ void main() {
             (await canvas.shots.getShot(clip.id))!.adoptedAssetId,
             (await tasks.getTask(hdId))!.resultAssetId,
           );
-          await canvas.adoptGenerated(node.id, draftId);
+          await expectLater(
+            foreign.adopt(preview.target, draftId),
+            throwsStateError,
+          );
+          await commands.adopt(preview.target, draftId);
           await results.recover();
           expect(
             (await canvas.shots.getShot(clip.id))!.adoptedAssetId,

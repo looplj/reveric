@@ -10,6 +10,7 @@
 import '../../storyboard/queries.dart';
 import '../../production/canvas_queries.dart';
 import '../../production/generation_tasks.dart';
+import '../../production/video_generation.dart';
 import '../../production/image_generation.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -322,18 +323,25 @@ class ProductionToolHost {
     try {
       if (draftTaskId != null) {
         final node = await canvas.requireNode(nodeId);
-        final source = await database.generationTaskDao.getById(draftTaskId);
-        if (source == null ||
-            source.novelId != canvas.novelId ||
-            source.sourceType != 'production_clip' ||
-            source.sourceId != node.clipId) {
+        final clipId = node.clipId;
+        if (clipId == null ||
+            await canvas.generationTasks.get(
+                  draftTaskId,
+                  clipId: clipId,
+                  kind: app.GenerationKind.video,
+                ) ==
+                null) {
           throw const ToolOperationException(
             'not_found',
             'The draft task does not belong to this clip.',
           );
         }
         return _DraftCompletionPreview(
-          await (await video()).inspectDraftCompletion(source.id),
+          await canvas.videoGenerationQueries.inspectDraft(
+            video,
+            clipId,
+            draftTaskId,
+          ),
         );
       }
       return await switch (kind) {
@@ -342,11 +350,7 @@ class ProductionToolHost {
           canvas,
           nodeId,
         ),
-        'video' => ProductionGenerateOrchestrator().preview(
-          canvas,
-          nodeId,
-          draft: draft,
-        ),
+        'video' => canvas.videoGenerationQueries.preview(nodeId, draft: draft),
         _ => throw const FormatException('Unknown generation kind'),
       };
     } on VideoException catch (error) {
@@ -378,10 +382,11 @@ class ProductionToolHost {
         'provider_id': providerId,
         'draft': draft,
         'request': request.toJson(),
+        'input_versions': value.inputVersions,
         'inputs': [
           for (final input in inputs)
             {
-              'path': input.file.path,
+              'asset_id': input.assetId,
               'role': input.role.name,
               'mime_type': input.mimeType,
             },
@@ -428,7 +433,11 @@ class ProductionToolHost {
     String? draftBlockedReason = 'not_draft';
     if (task.kind == app.GenerationKind.video && task.draft) {
       try {
-        await (await video()).inspectDraftCompletion(task.id);
+        await canvas.videoGenerationQueries.inspectDraft(
+          video,
+          task.sourceId,
+          task.id,
+        );
         draftBlockedReason = null;
       } on VideoException catch (error) {
         draftBlockedReason = error.field ?? error.code.name;
@@ -819,37 +828,27 @@ class ProductionToolHost {
             request: request,
             onPrepared: prepared,
           );
-        case ProductionPreview(
-          :final request,
-          :final providerId,
-          :final inputs,
-          :final draft,
-        ):
-          final video = await this.video();
-          operation.checkCancelled();
-          final id = await video.create(
-            novelId: canvas.novelId,
-            sourceType: 'production_clip',
-            sourceId: clipId,
-            providerId: providerId,
-            request: request,
-            inputs: inputs,
-            draft: draft,
-          );
-          await prepared(id);
-          if (!operation.cancellation.isCancellationRequested) {
-            await video.submit(id, acknowledgeReferenceUpload: true);
-            await video.start();
-          }
+        case final ProductionPreview preview:
+          taskId = await canvas
+              .videoGenerationCommands(video, results)
+              .submit(
+                clipId,
+                preview,
+                acknowledgeReferenceUpload: true,
+                beforeCreate: operation.checkCancelled,
+                onPrepared: prepared,
+                cancelled: () => operation.cancellation.isCancellationRequested,
+              );
         case _DraftCompletionPreview(:final source):
-          final video = await this.video();
-          operation.checkCancelled();
-          final id = await video.createDraftCompletion(source.id);
-          await prepared(id);
-          if (!operation.cancellation.isCancellationRequested) {
-            await video.submit(id);
-            await video.start();
-          }
+          taskId = await canvas
+              .videoGenerationCommands(video, results)
+              .completeDraft(
+                clipId,
+                source.id,
+                beforeCreate: operation.checkCancelled,
+                onPrepared: prepared,
+                cancelled: () => operation.cancellation.isCancellationRequested,
+              );
         default:
           throw StateError('Unknown generation preview');
       }

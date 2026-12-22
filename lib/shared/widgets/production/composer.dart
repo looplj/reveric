@@ -44,6 +44,7 @@ import '../../providers/novel_providers.dart';
 import '../../providers/purefox_media_providers.dart';
 import '../../providers/video_tasks.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/video_generation.dart';
 import '../../services/production/prompt_preview.dart';
 import '../../services/production/generate_orchestrator.dart';
 import '../../theme/theme.dart';
@@ -79,39 +80,31 @@ Future<void> submitProductionVideo(
   CanvasNode node, {
   bool draft = false,
 }) async {
-  final operation = ProductionGenerateOrchestrator();
-  final preview = await operation.preview(service, node.id, draft: draft);
+  final preview = await service.videoGenerationQueries.preview(
+    node.id,
+    draft: draft,
+  );
   if (!context.mounted) {
     return;
   }
-  final tasks = await ref.read(videoTaskServiceProvider.future);
-  final needsStorage = await tasks.needsReferenceUpload(
-    providerId: preview.providerId,
-    modelId: preview.request.modelId,
-    assetIds: preview.inputs.map((input) => input.assetId),
+  final runtime = ref.read(videoTaskServiceProvider.future);
+  final commands = service.videoGenerationCommands(
+    () => runtime,
+    ref.read(productionResultServiceProvider),
   );
-  if (needsStorage &&
+  if (await commands.needsReferenceUpload(node.clipId!, preview) &&
       (!context.mounted ||
           !await ensureReferenceStorage(
             context,
             ref.read(referenceStorageServiceProvider),
             providerId: preview.providerId,
             modelId: preview.request.modelId,
-            inputs: preview.inputs
-                .map(
-                  (input) => VideoInput(
-                    role: input.role,
-                    assetId: input.assetId,
-                    mimeType: input.mimeType,
-                  ),
-                )
-                .toList(),
+            inputs: preview.inputs,
           ))) {
     return;
   }
-  await operation.submit(
-    service,
-    tasks,
+  await commands.submit(
+    node.clipId!,
     preview,
     acknowledgeReferenceUpload: true,
   );
@@ -293,11 +286,7 @@ class _ComposerForm extends HookConsumerWidget {
     }, [modelSelection, editingModes.map((mode) => mode.name).join(',')]);
     final tasks = useStream(
       useMemoized(
-        () => service.library.database.generationTaskDao.watchSource(
-          novelId: service.novelId,
-          sourceType: 'production_clip',
-          sourceId: node.clipId!,
-        ),
+        () => service.videoGenerationQueries.watchSource(node.clipId!),
         [service, node.id, node.clipId],
       ),
       preserveState: false,
@@ -1116,9 +1105,14 @@ class _ComposerForm extends HookConsumerWidget {
                         onStopWaiting:
                             active != null &&
                                 ProductionResultService.canStopVideoWait(active)
-                            ? () => ref
-                                  .read(productionResultServiceProvider)
-                                  .stopVideoWait(active.id)
+                            ? () => service
+                                  .videoGenerationCommands(
+                                    () => ref.read(
+                                      videoTaskServiceProvider.future,
+                                    ),
+                                    ref.read(productionResultServiceProvider),
+                                  )
+                                  .stopWaiting(node.clipId!, active.id)
                             : null,
                       );
                     },

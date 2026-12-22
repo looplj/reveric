@@ -756,13 +756,16 @@ class VideoTaskService {
     for (final input in task.videoInputs) {
       _requireActive();
       final asset = await database.assetDao.getAsset(input.assetId);
-      if (asset?.path == null) {
+      if (asset == null ||
+          asset.path == null ||
+          (asset.novelId != null && asset.novelId != task.novelId) ||
+          asset.type != input.role.kind.name) {
         throw const VideoException(
           VideoErrorCode.invalid_request,
           field: 'reference',
         );
       }
-      final file = _file(asset!.path!);
+      final file = _file(asset.path!);
       files.add(file);
       final info = await probeResult(file.path);
       local.add(

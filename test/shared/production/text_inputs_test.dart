@@ -515,7 +515,6 @@ void main() {
                 sourceType: snapshot.sourceType,
                 sourceId: snapshot.sourceId,
                 request: snapshot.request,
-                inputs: snapshot.inputs,
               );
               await canvas.updateText(
                 a.id,
