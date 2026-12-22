@@ -1189,6 +1189,45 @@ enum AiProviderFormField<T> implements FieldSchema {
 
 // ==================== AiModelOption ====================
 
+typedef AiProviderSummary = ({
+  String id,
+  String displayName,
+  String type,
+  bool enabled,
+  bool configured,
+});
+
+/// 一个来源下单种用途的只读目录。选择器只接收展示字段，凭据留给执行端。
+final class AiModelDirectory {
+  AiModelDirectory({
+    required Iterable<AiProviderSummary> providers,
+    required Iterable<AiModelOption> options,
+  }) : providers = List.unmodifiable(providers),
+       options = List.unmodifiable(options);
+
+  final List<AiProviderSummary> providers;
+  final List<AiModelOption> options;
+
+  factory AiModelDirectory.fromSettings(
+    AiSettings settings,
+    AiModelKind kind,
+  ) => AiModelDirectory(
+    providers: [
+      for (final provider in settings.providers)
+        if (provider.supportsModelKind(kind))
+          (
+            id: provider.id,
+            displayName: provider.displayName,
+            type: provider.type,
+            enabled: provider.enabled,
+            configured:
+                provider.hasCredentialConfiguration && provider.hasBaseUrl,
+          ),
+    ],
+    options: settings.availableModelOptionsForKind(kind),
+  );
+}
+
 /// 按偏好解析可用模型。
 AiModelOption? resolveSelectableModelOption({
   required List<AiModelOption> options,
@@ -1521,7 +1560,9 @@ class AiSettings {
             ),
             kind: kind,
             isDefault: '${config.id}::$model' == selectedDefaultId,
-            reasoningEfforts: catalogEfforts,
+            reasoningEfforts: catalogEfforts == null
+                ? null
+                : List.unmodifiable(catalogEfforts),
             offerUnverifiedReasoningEfforts: offerUnverifiedEfforts,
           ),
         );

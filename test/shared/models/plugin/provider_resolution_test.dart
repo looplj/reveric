@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reveric/shared/models/image/choices.dart';
 import 'package:reveric/shared/providers/cover_studio_providers.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'dart:ui' show Locale;
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -104,6 +105,24 @@ void main() {
     pluginProviderModels.removePlugin('test.resolution');
     aiProviderTypeConfigs.remove('plugin:test.resolution');
   });
+  test(
+    'the model directory follows plugin changes without reloading settings',
+    () async {
+      final container = ProviderContainer.test(
+        overrides: [
+          appSettingsProvider.overrideWith(() => _Settings(provider)),
+        ],
+      );
+      await container.read(appSettingsProvider.future);
+      final images = container.listen(
+        availableAiModelOptionsByKindProvider(AiModelKind.image),
+        (_, _) {},
+      );
+      expect(images.read().single.modelDisplayName, 'Painter');
+      pluginProviderModels.replace(provider, []);
+      expect(images.read(), isEmpty);
+    },
+  );
   test('plugin model labels follow the selected language', () {
     for (final entry in {
       const Locale('en'): 'Painter',
@@ -351,4 +370,17 @@ void main() {
       'workflow': {'node': 'image'},
     });
   });
+}
+
+class _Settings extends AppSettingsNotifier {
+  _Settings(this.provider);
+  final AiProvider provider;
+
+  @override
+  Future<AppSettings> build() async => AppSettings(
+    theme: AppTheme.reveric,
+    themeMode: AppThemeMode.light,
+    language: 'en',
+    aiSettings: AiSettings(providers: [provider]),
+  );
 }

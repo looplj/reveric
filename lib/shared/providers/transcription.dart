@@ -21,12 +21,11 @@ import 'production_media.dart';
 import 'settings_providers.dart';
 
 final transcriptionModelsProvider = Provider.autoDispose
-    .family<List<AiModelOption>, SourceRef>((ref, source) {
-      if (source != localSource) {
-        throw StateError('workspace.source_unavailable');
-      }
-      return ref.watch(availableAiModelOptionsByKindProvider(AiModelKind.asr));
-    });
+    .family<List<AiModelOption>, SourceRef>(
+      (ref, source) => ref.watch(
+        availableAiModelOptionsByKindProvider(AiModelKind.asr, source: source),
+      ),
+    );
 
 final transcriptionServiceProvider = Provider<TranscriptionRuntime>((ref) {
   final database = ref.watch(appDatabaseProvider);

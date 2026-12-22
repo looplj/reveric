@@ -39,6 +39,7 @@ import 'ai_mode_processing.dart';
 
 import 'webdav_backup_providers.dart';
 import 'plugin_providers.dart';
+import 'workspace_capabilities.dart';
 import '../services/debug/debug_ai_provider.dart';
 import '../services/plugins/provider_config.dart';
 import '../services/plugins/provider_models.dart';
@@ -3354,16 +3355,24 @@ AiSettings aiSettings(Ref ref) {
 }
 
 @riverpod
-List<AiModelOption> availableAiModels(Ref ref) {
-  final settings = ref.watch(aiSettingsProvider);
-  return settings.availableModelOptions;
+AiModelDirectory aiModelDirectory(Ref ref, SourceRef source, AiModelKind kind) {
+  final access = ref.watch(workspaceCapabilitiesProvider(source));
+  if (!access.canReadModels || source != localSource) {
+    throw StateError('workspace.source_unavailable');
+  }
+  return AiModelDirectory.fromSettings(ref.watch(aiSettingsProvider), kind);
 }
 
 @riverpod
-List<AiModelOption> availableAiModelOptionsByKind(Ref ref, AiModelKind kind) {
-  final settings = ref.watch(aiSettingsProvider);
-  return settings.availableModelOptionsForKind(kind);
-}
+List<AiModelOption> availableAiModels(Ref ref) =>
+    ref.watch(availableAiModelOptionsByKindProvider(AiModelKind.chat));
+
+@riverpod
+List<AiModelOption> availableAiModelOptionsByKind(
+  Ref ref,
+  AiModelKind kind, {
+  SourceRef source = localSource,
+}) => ref.watch(aiModelDirectoryProvider(source, kind)).options;
 
 @riverpod
 String? defaultAiModelOptionId(Ref ref, AiModelKind kind) {
