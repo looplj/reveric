@@ -59,6 +59,7 @@ extension _AiChatPanelAgentFactory on AiChatPanel {
       container: container,
       scope: ChatScope(
         activeSessionId: activeSessionId,
+        source: state.currentSession.value.work.source,
         novel: this.novel,
         databasePath: databasePath,
         workspaceSection: workspaceSection,

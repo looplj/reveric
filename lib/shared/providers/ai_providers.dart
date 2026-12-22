@@ -2101,13 +2101,11 @@ class AiChatSession extends _$AiChatSession {
     );
   }
 
-  void selectModel({required String providerId, required String model}) {
-    final settings = ref.read(aiSettingsProvider);
-    final reasoningEffort = resolveSessionReasoningEffort(
-      providerId: providerId,
-      model: model,
-      settings: settings,
-    );
+  void selectModel({
+    required String providerId,
+    required String model,
+    required String? reasoningEffort,
+  }) {
     state = state.copyWith(
       providerId: providerId,
       model: model,

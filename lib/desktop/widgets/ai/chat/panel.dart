@@ -296,11 +296,9 @@ class AiChatPanel extends HookConsumerWidget {
       isLoaded: sessionChrome.isLoaded,
     );
     final runtimeSessionId = sessionState.sessionId ?? activeSessionId;
+    final work = localWorkRef(novelId);
     final runtime = ref.watch(
-      chatPanelRuntimeProvider((
-        work: localWorkRef(novelId),
-        sessionId: runtimeSessionId,
-      )),
+      chatPanelRuntimeProvider((work: work, sessionId: runtimeSessionId)),
     );
     final runtimeState = runtime.value;
     // messages 的订阅已下沉到 _ChatMessageListArea：streaming delta 到达时
@@ -378,19 +376,32 @@ class AiChatPanel extends HookConsumerWidget {
               }
             }());
           };
-    final isConfigured = ref.watch(isAiConfiguredProvider);
-    final availableModels = ref.watch(availableAiModelsProvider);
-    final defaultChatModelOptionId = ref.watch(
-      defaultAiModelOptionIdProvider(AiModelKind.chat),
-    );
+    final models = ref.watch(sessionModelsProvider(work.source));
+    final isConfigured = models.options.isNotEmpty;
     final s = useAiChatPanelState(
       ref: ref,
-      work: localWorkRef(novelId),
+      work: work,
       activeSessionId: activeSessionId,
       pendingAiChanges: pendingAiChanges,
       isAgentTurnActive: runtimeState?.isEditing ?? false,
       composerFocusNode: composerFocusNode,
     );
+    final displayedModel = models.displayed(
+      providerId: sessionState.providerId,
+      model: sessionState.model,
+      reasoningEffort: sessionState.reasoningEffort,
+      pending: s.pendingModelSelection.value,
+    );
+    void choose(AiModelOption option, [String? effort]) {
+      s.composerNotice.value = null;
+      final selection = models.choice(option, effort: effort);
+      s.pendingModelSelection.value =
+          selection.hasSameModelAs(sessionState) &&
+              selection.reasoningEffort == sessionState.reasoningEffort
+          ? null
+          : selection;
+    }
+
     // 窗口重获焦点时重建文本输入连接，恢复被 embedder 静默卡死的中文输入法。
     useTextInputConnectionRecovery(
       focusNode: s.composerFocusNode,
@@ -473,13 +484,6 @@ class AiChatPanel extends HookConsumerWidget {
       userRules: _formatAgentRules(agentRules),
       novelChatSessionCount: novelChatSessionCount,
     );
-    void runProviderWriteAfterBuild(VoidCallback action) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        action();
-      });
-    }
-
     void refreshSlashSuggestions() {
       // CJK 输入法合成期（composing region 非空）不读文本匹配 slash，避免干扰合成输入。
       if (isTextInputComposing(s.composerController)) {
@@ -866,8 +870,6 @@ class AiChatPanel extends HookConsumerWidget {
         novelId,
         sessionState.sessionId,
         sessionState.isLoaded,
-        availableModels,
-        defaultChatModelOptionId,
       ],
     );
 
@@ -1185,45 +1187,6 @@ class AiChatPanel extends HookConsumerWidget {
       ],
     );
 
-    useEffect(
-      () {
-        if (availableModels.isEmpty) {
-          return null;
-        }
-        final hasNoSelection =
-            sessionState.providerId == null && sessionState.model == null;
-
-        // 额度耗尽且当前仍选中 Reveric：空闲时自动切换到最近的可用（非 Reveric）模型。
-        // 请求进行中不切换，避免 session 状态和已创建的 Agent/AiClient 分叉。
-
-        if (!hasNoSelection) {
-          return null;
-        }
-        final target = availableModels.firstWhere(
-          (item) => item.id == defaultChatModelOptionId,
-          orElse: () => availableModels.first,
-        );
-        // 没有其它可用模型（只剩被禁用的 Reveric）：保持现状，由输入框禁用发送并提示。
-        if (target.providerId == sessionState.providerId &&
-            target.model == sessionState.model) {
-          return null;
-        }
-        runProviderWriteAfterBuild(() {
-          ref
-              .read(aiChatSessionProvider(activeSessionId).notifier)
-              .selectModel(providerId: target.providerId, model: target.model);
-        });
-        return null;
-      },
-      [
-        availableModels,
-        defaultChatModelOptionId,
-        sessionState.providerId,
-        sessionState.model,
-        runtimeState?.isRequestInFlight,
-      ],
-    );
-
     final onboardingStep = this.onboardingStep;
     useEffect(() {
       if (onboardingStep == 2) {
@@ -1285,15 +1248,9 @@ class AiChatPanel extends HookConsumerWidget {
                     initialText: prompt,
                     references: s.attachedReferences.value,
                     modelSelection: (
-                      providerId:
-                          s.pendingModelSelection.value?.providerId ??
-                          sessionState.providerId,
-                      model:
-                          s.pendingModelSelection.value?.model ??
-                          sessionState.model,
-                      reasoningEffort:
-                          s.pendingModelSelection.value?.reasoningEffort ??
-                          sessionState.reasoningEffort,
+                      providerId: displayedModel?.providerId,
+                      model: displayedModel?.model,
+                      reasoningEffort: displayedModel?.reasoningEffort,
                     ),
                   ),
                 ),
@@ -1306,15 +1263,9 @@ class AiChatPanel extends HookConsumerWidget {
                   content: '',
                   title: '',
                   initialText: prompt,
-                  providerId:
-                      s.pendingModelSelection.value?.providerId ??
-                      sessionState.providerId,
-                  model:
-                      s.pendingModelSelection.value?.model ??
-                      sessionState.model,
-                  reasoningEffort:
-                      s.pendingModelSelection.value?.reasoningEffort ??
-                      sessionState.reasoningEffort,
+                  providerId: displayedModel?.providerId,
+                  model: displayedModel?.model,
+                  reasoningEffort: displayedModel?.reasoningEffort,
                 ),
               );
             }
@@ -1559,11 +1510,13 @@ class AiChatPanel extends HookConsumerWidget {
                     state: s,
                     isConfigured: isConfigured,
                     isRuntimeReady: runtimeState != null,
-                    sessionState: sessionState,
+                    displayedModel: displayedModel,
                     runtimeState:
                         runtimeState ??
                         const SessionRuntimeSnapshot(phase: SessionPhase.idle),
-                    availableModels: availableModels,
+                    availableModels: models.canSelect
+                        ? models.options
+                        : const [],
                     availableSubAgents: availableSubAgents,
                     promptBuilder: promptBuilder,
                     databasePath: databasePath,
@@ -1593,40 +1546,8 @@ class AiChatPanel extends HookConsumerWidget {
                       promptContext: promptContext,
                       promptBuilder: promptBuilder,
                     ),
-                    onSelectModel: (option) {
-                      s.composerNotice.value = null;
-                      final current = ref.read(
-                        aiChatSessionProvider(activeSessionId),
-                      );
-                      final selection = PendingChatModelSelection(
-                        providerId: option.providerId,
-                        model: option.model,
-                        reasoningEffort: option.defaultReasoningEffort,
-                      );
-                      s.pendingModelSelection.value =
-                          selection.hasSameModelAs(current) &&
-                              selection.reasoningEffort ==
-                                  current.reasoningEffort
-                          ? null
-                          : selection;
-                    },
-                    onSelectModelWithEffort: (option, effort) {
-                      s.composerNotice.value = null;
-                      final current = ref.read(
-                        aiChatSessionProvider(activeSessionId),
-                      );
-                      final selection = PendingChatModelSelection(
-                        providerId: option.providerId,
-                        model: option.model,
-                        reasoningEffort: effort,
-                      );
-                      s.pendingModelSelection.value =
-                          selection.hasSameModelAs(current) &&
-                              selection.reasoningEffort ==
-                                  current.reasoningEffort
-                          ? null
-                          : selection;
-                    },
+                    onSelectModel: choose,
+                    onSelectModelWithEffort: choose,
                     onRemoveReference: (ref) {
                       s.attachedReferences.value = [
                         ...s.attachedReferences.value,

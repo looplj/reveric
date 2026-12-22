@@ -11,6 +11,8 @@ import 'chat_attachments.dart';
 import '../../models/ai_message_block.dart';
 import '../../providers/ai_providers.dart' show AiChatSessionState;
 
+export '../../models/queued_chat_message.dart' show PendingChatModelSelection;
+
 /// 描述输入是否被接收，模型或工具的执行结果由 ChatTurnOutcome 表达。
 sealed class SubmitOutcome {
   const SubmitOutcome();
@@ -40,21 +42,21 @@ final class SubmitRejected extends SubmitOutcome {
   final String code;
 }
 
-/// 用户已选择、等待随下一条消息应用的会话模型。
-///
-/// 切换不能发生在选择时：只有真正发送时才释放旧 runtime、清理旧 provider 的私有
-/// 推理状态并写回新的模型配置。
-class PendingChatModelSelection {
-  const PendingChatModelSelection({
-    required this.providerId,
-    required this.model,
-    this.reasoningEffort,
-  });
+extension SessionModelBinding on AiChatSessionState {
+  PendingChatModelSelection? get boundModel {
+    final id = providerId;
+    final name = model;
+    return id == null || name == null
+        ? null
+        : PendingChatModelSelection(
+            providerId: id,
+            model: name,
+            reasoningEffort: reasoningEffort,
+          );
+  }
+}
 
-  final String providerId;
-  final String model;
-  final String? reasoningEffort;
-
+extension ChatModelComparison on PendingChatModelSelection {
   bool hasSameModelAs(AiChatSessionState session) =>
       providerId == session.providerId && model == session.model;
 }
@@ -64,12 +66,14 @@ final class SessionQueuedInput {
   SessionQueuedInput.fromMessage(QueuedChatMessage message)
     : inputId = message.inputId,
       originId = message.originId,
+      model = message.modelSelection,
       text = message.text,
       blocks = List.unmodifiable(message.blocks),
       sendOnNextTurn = message.sendOnNextTurn;
 
   final String inputId;
   final String originId;
+  final PendingChatModelSelection? model;
   final String text;
   final List<AiMessageBlock> blocks;
   final bool sendOnNextTurn;

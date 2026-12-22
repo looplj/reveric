@@ -256,7 +256,6 @@ Widget _wrapApp({required Widget child, List<dynamic> overrides = const []}) {
       appBackgroundFitProvider.overrideWithValue(AppBackgroundFit.cover),
       appBackgroundThemeProvider.overrideWithValue(null),
       aiSettingsProvider.overrideWithValue(const AiSettings()),
-      availableAiModelsProvider.overrideWithValue(const <AiModelOption>[]),
       ...overrides,
     ],
     child: EasyLocalization(

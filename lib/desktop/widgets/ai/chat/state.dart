@@ -52,6 +52,7 @@ class AiChatPanelState {
     required this.modelSelectorOpenTrigger,
     required this.modelMenuVisible,
     required this.pendingModelSelection,
+    required this.activePendingModelSelection,
   });
 
   final ObjectRef<({WorkRef work, String? sessionId})> currentSession;
@@ -84,6 +85,10 @@ class AiChatPanelState {
 
   /// 用户已选择、等待随下一次发送应用的模型。
   final ValueNotifier<PendingChatModelSelection?> pendingModelSelection;
+
+  /// 指向当前会话对应的 [pendingModelSelection]，避免异步回调写入已释放的旧通知器。
+  final ObjectRef<ValueNotifier<PendingChatModelSelection?>>
+  activePendingModelSelection;
 }
 
 AiChatPanelState useAiChatPanelState({
@@ -116,7 +121,13 @@ AiChatPanelState useAiChatPanelState({
   final modelSelectorLink = useMemoized(() => LayerLink(), []);
   final modelSelectorOpenTrigger = useState(0);
   final modelMenuVisible = useState(false);
-  final pendingModelSelection = useState<PendingChatModelSelection?>(null);
+  final pendingModelSelection = useValueNotifier<PendingChatModelSelection?>(
+    null,
+    [target],
+  );
+  useValueListenable(pendingModelSelection);
+  final activePendingModelSelection = useRef(pendingModelSelection)
+    ..value = pendingModelSelection;
 
   final pendingAiChangeIds = pendingAiChanges
       .where(
@@ -162,6 +173,7 @@ AiChatPanelState useAiChatPanelState({
       modelSelectorOpenTrigger: modelSelectorOpenTrigger,
       modelMenuVisible: modelMenuVisible,
       pendingModelSelection: pendingModelSelection,
+      activePendingModelSelection: activePendingModelSelection,
     ),
     [
       currentSession,
@@ -184,6 +196,7 @@ AiChatPanelState useAiChatPanelState({
       modelSelectorOpenTrigger,
       modelMenuVisible,
       pendingModelSelection,
+      activePendingModelSelection,
     ],
   );
 }

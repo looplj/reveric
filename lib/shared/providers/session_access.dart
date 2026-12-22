@@ -6,6 +6,7 @@
 //   lib/shared/providers/novel_providers.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/ai_provider.dart';
 import '../models/ai_session_mode.dart';
 import '../models/ai_chat_session_id.dart';
 import '../models/work_ref.dart';
@@ -13,6 +14,64 @@ import '../services/ai/session_commands.dart';
 import '../services/ai/session_queries.dart';
 import '../services/ai/tools.dart' show CrossWorkResolver;
 import 'novel_providers.dart';
+import 'settings_providers.dart';
+import 'workspace_capabilities.dart';
+
+/// 同一来源的选择器共享目录，尚未发送的选择由各自面板持有。
+final sessionModelsProvider = Provider.autoDispose
+    .family<SessionModels, SourceRef>((ref, source) {
+      final access = ref.watch(workspaceCapabilitiesProvider(source));
+      final directory = access.canReadModels
+          ? ref.watch(aiModelDirectoryProvider(source, AiModelKind.chat))
+          : null;
+      return SessionModels(
+        directory,
+        canSelect: access.canSelectModel && access.online && directory != null,
+      );
+    });
+
+final class SessionModels {
+  const SessionModels(this.directory, {required this.canSelect});
+
+  final AiModelDirectory? directory;
+  final bool canSelect;
+  List<AiModelOption> get options => directory?.options ?? const [];
+
+  PendingChatModelSelection choice(AiModelOption option, {String? effort}) =>
+      PendingChatModelSelection(
+        providerId: option.providerId,
+        model: option.model,
+        reasoningEffort: directory?.reasoningEffortFor(
+          option,
+          persistedEffort: effort,
+        ),
+      );
+
+  /// 已绑定的选项即使失效也要保留，不能在展示时冒充另一个可用模型。
+  PendingChatModelSelection? displayed({
+    required String? providerId,
+    required String? model,
+    required String? reasoningEffort,
+    required PendingChatModelSelection? pending,
+  }) {
+    if (pending != null) {
+      return pending;
+    }
+    if (providerId != null && model != null) {
+      return PendingChatModelSelection(
+        providerId: providerId,
+        model: model,
+        reasoningEffort: reasoningEffort,
+      );
+    }
+    return defaultSelection;
+  }
+
+  PendingChatModelSelection? get defaultSelection {
+    final option = directory?.resolvedOption;
+    return option == null ? null : choice(option);
+  }
+}
 
 final _sessionOwnerProvider = Provider.autoDispose
     .family<SessionOwnerLookup, WorkRef>((ref, work) {

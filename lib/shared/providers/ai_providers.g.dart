@@ -217,7 +217,7 @@ final class AiChatSessionProvider
   }
 }
 
-String _$aiChatSessionHash() => r'1e770d3a9a3ef9363d7738f997404bae01c38aa0';
+String _$aiChatSessionHash() => r'd7b828fde01f4e3755fe885214f6230b3b80463d';
 
 /// AI 聊天会话 Notifier
 

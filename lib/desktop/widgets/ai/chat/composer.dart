@@ -31,7 +31,6 @@ import '../../../../shared/models/ai_provider.dart';
 import '../../../../shared/models/subagent.dart';
 import '../../../../shared/models/slash_entry.dart';
 import '../../../../shared/models/novel_workspace.dart';
-import '../../../../shared/providers/ai_providers.dart';
 import '../../../../shared/widgets/ai/chat/attachment_input.dart';
 import '../../../../shared/services/ai/chat_prompt_builder.dart';
 import '../../../../shared/services/ai/session_queries.dart';
@@ -85,7 +84,7 @@ class ChatComposer extends HookConsumerWidget {
     required this.state,
     required this.isConfigured,
     this.isRuntimeReady = true,
-    required this.sessionState,
+    required this.displayedModel,
     required this.runtimeState,
     required this.availableModels,
     required this.availableSubAgents,
@@ -108,7 +107,7 @@ class ChatComposer extends HookConsumerWidget {
   final AiChatPanelState state;
   final bool isConfigured;
   final bool isRuntimeReady;
-  final AiChatSessionState sessionState;
+  final PendingChatModelSelection? displayedModel;
   final SessionRuntimeSnapshot runtimeState;
   final List<AiModelOption> availableModels;
   final List<SubAgent> availableSubAgents;
@@ -570,29 +569,21 @@ class ChatComposer extends HookConsumerWidget {
                           link: state.modelSelectorLink,
                           child: Builder(
                             builder: (context) {
-                              final pendingSelection =
-                                  state.pendingModelSelection.value;
-                              final resolvedId = pendingSelection != null
-                                  ? '${pendingSelection.providerId}::${pendingSelection.model}'
-                                  : sessionState.providerId != null &&
-                                        sessionState.model != null
-                                  ? '${sessionState.providerId}::${sessionState.model}'
-                                  : '';
-                              final currentOption = availableModels.firstWhere(
-                                (item) => item.id == resolvedId,
-                                orElse: () => availableModels.first,
-                              );
+                              final resolvedId = displayedModel?.id ?? '';
+                              final currentOption = availableModels
+                                  .where((item) => item.id == resolvedId)
+                                  .firstOrNull;
                               return ModelSelector.compact(
                                 colors: colors,
                                 typo: typo,
-                                modelName: currentOption.displayModelName,
+                                modelName:
+                                    currentOption?.displayModelName ??
+                                    displayedModel!.model,
                                 compactMaxWidth: constraints.maxWidth,
                                 resolvedId: resolvedId,
                                 availableModels: availableModels,
 
-                                selectedEffort:
-                                    pendingSelection?.reasoningEffort ??
-                                    sessionState.reasoningEffort,
+                                selectedEffort: displayedModel?.reasoningEffort,
                                 onSelect: onSelectModel,
                                 onSelectWithEffort: onSelectModelWithEffort,
                                 autoOpenTrigger: state.modelSelectorOpenTrigger,

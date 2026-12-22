@@ -112,6 +112,24 @@ class PendingChatHandoff {
   bool get isSessionContinuation => sourceSessionId != null;
 }
 
+/// 用户已选择、等待随下一条消息应用的会话模型。
+///
+/// 切换不能发生在选择时：只有真正发送时才释放旧 runtime、清理旧 provider 的私有
+/// 推理状态并写回新的模型配置。
+class PendingChatModelSelection {
+  const PendingChatModelSelection({
+    required this.providerId,
+    required this.model,
+    this.reasoningEffort,
+  });
+
+  final String providerId;
+  final String model;
+  final String? reasoningEffort;
+
+  String get id => '$providerId::$model';
+}
+
 /// in-flight 期间再次发送时排队的消息。
 ///
 /// 默认等本轮结束后由 ChatSessionController 接力发送。「立刻发送」会中断当前回复。
@@ -127,6 +145,7 @@ class QueuedChatMessage {
     required this.references,
     this.sessionId,
     this.handoff,
+    this.modelSelection,
     this.sendOnNextTurn = false,
   });
 
@@ -147,6 +166,9 @@ class QueuedChatMessage {
 
   final PendingChatHandoff? handoff;
 
+  /// 排队接力沿用当前回合已绑定的模型，不重新读取全局默认值。
+  final PendingChatModelSelection? modelSelection;
+
   /// 已 stage 到当前 in-flight agent 的下一轮 LLM，不再走 finally 的完整 send。
   final bool sendOnNextTurn;
 
@@ -161,6 +183,7 @@ class QueuedChatMessage {
       references: references,
       sessionId: sessionId,
       handoff: handoff,
+      modelSelection: modelSelection,
       sendOnNextTurn: sendOnNextTurn ?? this.sendOnNextTurn,
     );
   }

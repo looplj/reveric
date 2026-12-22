@@ -196,7 +196,12 @@ final class LocalSessionCommands implements SessionCommands {
         ..attachedReferences = input.references;
       final controller = ChatSessionController(
         container: _container,
-        scope: ChatScope(activeSessionId: id, novel: novel, databasePath: path),
+        scope: ChatScope(
+          activeSessionId: id,
+          source: target.work.source,
+          novel: novel,
+          databasePath: path,
+        ),
         host: ChatHost(
           clearComposer: () {},
           focusComposer: () {},

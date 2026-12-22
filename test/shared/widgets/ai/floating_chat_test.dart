@@ -23,6 +23,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/models/todo.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
@@ -109,14 +110,23 @@ void main() {
               novelContentDatabaseProvider(
                 databasePath,
               ).overrideWithValue(work),
-              availableAiModelsProvider.overrideWithValue(const [
-                AiModelOption(
-                  providerId: 'openai',
-                  providerDisplayName: 'Provider',
-                  model: 'test-chat',
+              aiModelDirectoryProvider(
+                localSource,
+                AiModelKind.chat,
+              ).overrideWithValue(
+                AiModelDirectory(
                   kind: AiModelKind.chat,
+                  providers: const [],
+                  options: const [
+                    AiModelOption(
+                      providerId: 'openai',
+                      providerDisplayName: 'Provider',
+                      model: 'test-chat',
+                      kind: AiModelKind.chat,
+                    ),
+                  ],
                 ),
-              ]),
+              ),
               todoDaoProvider.overrideWith((_) async => todos),
             ],
             child: _testApp(
@@ -233,7 +243,9 @@ void main() {
         await tester.tap(model);
         await tester.pumpAndSettle();
         expect(side, findsOneWidget);
-        await tester.tap(find.text('test-chat'));
+        await tester.tap(
+          find.descendant(of: side, matching: find.text('test-chat')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('test-chat'), findsOneWidget);
         await tester.tap(model);

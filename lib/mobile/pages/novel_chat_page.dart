@@ -83,7 +83,6 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/models/agent_profile.dart';
 import '../../shared/models/agent_rule.dart' show AgentRule, AgentRuleListX;
-import '../../shared/models/ai_provider.dart';
 import '../../shared/models/ai_chat_models.dart';
 import '../../shared/models/ai_session_mode.dart';
 import '../../shared/models/agent_skill.dart';
@@ -102,7 +101,8 @@ import '../../shared/providers/session_access.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/production_canvas.dart';
 import '../../shared/providers/production_view.dart';
-import '../../shared/widgets/a2ui/chat_surface.dart' show ChatOpenCanvasCallback;
+import '../../shared/widgets/a2ui/chat_surface.dart'
+    show ChatOpenCanvasCallback;
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/providers/subagent_providers.dart';
 import '../../shared/providers/prompt_template_provider.dart';
@@ -699,16 +699,10 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         sessionId,
       ).select((session) => session.reasoningEffort),
     );
-    // 当前会话模型 id（供 composer 的模型选择器解析展示名与 effort）。
-    final availableModels = ref.watch(availableAiModelsProvider);
-    final resolvedModelId = (sessionProviderId != null && sessionModel != null)
-        ? '$sessionProviderId::$sessionModel'
-        : null;
+    final work = localWorkRef(novelId);
+    final models = ref.watch(sessionModelsProvider(work.source));
     final runtimeAsync = ref.watch(
-      chatPanelRuntimeProvider((
-        work: localWorkRef(novelId),
-        sessionId: sessionId,
-      )),
+      chatPanelRuntimeProvider((work: work, sessionId: sessionId)),
     );
     final runtime = runtimeAsync.value;
     final isBusy = runtime?.isEditing ?? true;
@@ -721,7 +715,16 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     final pendingHandoff = useState<PendingChatHandoff?>(null);
     final container = ProviderScope.containerOf(context, listen: false);
     final queuedMessage = runtime?.queued;
-    final pendingModelSelection = useState<PendingChatModelSelection?>(null);
+    final pendingModelSelection = useValueNotifier<PendingChatModelSelection?>(
+      null,
+      [work, sessionId],
+    );
+    final displayedModel = models.displayed(
+      providerId: sessionProviderId,
+      model: sessionModel,
+      reasoningEffort: sessionReasoningEffort,
+      pending: useValueListenable(pendingModelSelection),
+    );
     final composerWarning = useState<String?>(null);
     final composerStore = useMemoized(
       () => _MobileComposerStore(
@@ -1129,12 +1132,9 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           initialText: composerController.text,
           references: attachedReferences.value,
           modelSelection: (
-            providerId:
-                pendingModelSelection.value?.providerId ?? sessionProviderId,
-            model: pendingModelSelection.value?.model ?? sessionModel,
-            reasoningEffort:
-                pendingModelSelection.value?.reasoningEffort ??
-                sessionReasoningEffort,
+            providerId: displayedModel?.providerId,
+            model: displayedModel?.model,
+            reasoningEffort: displayedModel?.reasoningEffort,
           ),
         );
         if (switchEmbeddedSession case final switchSession?) {
@@ -1227,22 +1227,19 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       );
     }
 
-    final pending = pendingModelSelection.value;
-    final displayedModelId = pending == null
-        ? resolvedModelId
-        : '${pending.providerId}::${pending.model}';
-    final displayedEffort = pending == null
-        ? sessionReasoningEffort
-        : pending.reasoningEffort;
-
     Future<void> chooseModel() async {
+      if (!models.canSelect) {
+        return;
+      }
       final selection = await _showModelSelector(
         context,
-        availableModels,
-        displayedModelId,
-        displayedEffort,
+        models,
+        displayedModel?.id,
+        displayedModel?.reasoningEffort,
       );
-      if (context.mounted && selection != null) {
+      if (context.mounted &&
+          activeSessionIdRef.value == sessionId &&
+          selection != null) {
         pendingModelSelection.value = selection;
       }
     }
@@ -1256,6 +1253,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         container: container,
         scope: ChatScope(
           activeSessionId: sessionId,
+          source: work.source,
           novel: novel,
           databasePath: databasePath,
           workspaceSection: novelContext.chatWorkspaceSection,
@@ -1366,26 +1364,18 @@ class _MobileNovelChatBody extends HookConsumerWidget {
                     initialText: prompt,
                     references: attachedReferences.value,
                     modelSelection: (
-                      providerId:
-                          pendingModelSelection.value?.providerId ??
-                          sessionProviderId,
-                      model: pendingModelSelection.value?.model ?? sessionModel,
-                      reasoningEffort:
-                          pendingModelSelection.value?.reasoningEffort ??
-                          sessionReasoningEffort,
+                      providerId: displayedModel?.providerId,
+                      model: displayedModel?.model,
+                      reasoningEffort: displayedModel?.reasoningEffort,
                     ),
                   )
                 : PendingChatHandoff(
                     label: action.label,
                     content: '',
                     initialText: prompt,
-                    providerId:
-                        pendingModelSelection.value?.providerId ??
-                        sessionProviderId,
-                    model: pendingModelSelection.value?.model ?? sessionModel,
-                    reasoningEffort:
-                        pendingModelSelection.value?.reasoningEffort ??
-                        sessionReasoningEffort,
+                    providerId: displayedModel?.providerId,
+                    model: displayedModel?.model,
+                    reasoningEffort: displayedModel?.reasoningEffort,
                   );
             if (switchEmbeddedSession case final switchSession?) {
               switchSession(null, draft);
@@ -1474,6 +1464,9 @@ class _MobileNovelChatBody extends HookConsumerWidget {
             pendingModelSelection: selection,
           ),
           onMounted: () {
+            if (activeSessionIdRef.value != sessionId) {
+              return;
+            }
             final session = ref.read(
               aiChatSessionProvider(activeSessionIdRef.value),
             );
@@ -1861,11 +1854,12 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           queueOccupied:
               queuedMessage != null || runtime.isPreparingQueuedMessage,
           hasPendingHandoff: pendingHandoff.value != null,
-          modelSelector: !isBusy && queuedMessage == null
+          modelSelector: models.canSelect && !isBusy && queuedMessage == null
               ? MobileModelSelector.pill(
-                  models: availableModels,
-                  selectedId: displayedModelId,
-                  selectedEffort: displayedEffort,
+                  models: models.options,
+                  selectedId: displayedModel?.id,
+                  selectedEffort: displayedModel?.reasoningEffort,
+                  placeholder: displayedModel?.model,
                   onTap: chooseModel,
                 )
               : null,
@@ -2981,11 +2975,11 @@ class _SlashSuggestionsSection extends StatelessWidget {
 /// 选择下次发送的模型，再次打开时优先展示尚未提交的选择。
 Future<PendingChatModelSelection?> _showModelSelector(
   BuildContext context,
-  List<AiModelOption> models,
+  SessionModels models,
   String? selectedId,
   String? selectedEffort,
 ) async {
-  if (models.isEmpty) {
+  if (models.options.isEmpty) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
@@ -3023,23 +3017,15 @@ Future<PendingChatModelSelection?> _showModelSelector(
     context,
     title: context.t(LocaleKeys.mobileChatModelTitle),
     subtitle: context.t(LocaleKeys.mobileChatModelSubtitle),
-    models: models,
+    models: models.options,
     selectedId: selectedId,
     selectedEffort: selectedEffort,
     disabledModelIds: const {},
     onSelectModel: (option) {
-      pendingSelection = PendingChatModelSelection(
-        providerId: option.providerId,
-        model: option.model,
-        reasoningEffort: option.defaultReasoningEffort,
-      );
+      pendingSelection = models.choice(option);
     },
     onSelectEffort: (option, effort) {
-      pendingSelection = PendingChatModelSelection(
-        providerId: option.providerId,
-        model: option.model,
-        reasoningEffort: effort,
-      );
+      pendingSelection = models.choice(option, effort: effort);
     },
   );
   return pendingSelection;

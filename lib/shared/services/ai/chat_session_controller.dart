@@ -46,6 +46,7 @@ import '../../providers/novel_providers.dart';
 import '../../providers/screenplay_providers.dart';
 import '../../providers/production_view.dart';
 import '../../providers/settings_providers.dart';
+import '../../providers/session_access.dart';
 import '../../providers/subagent_providers.dart';
 import '../../utils/random_id.dart';
 import 'chat.dart';
@@ -269,6 +270,7 @@ class ChatScope {
   const ChatScope({
     required this.activeSessionId,
     required this.novel,
+    this.source = localSource,
     required this.databasePath,
     this.workspaceSection,
     this.workspaceItemId,
@@ -277,6 +279,8 @@ class ChatScope {
 
   final String? activeSessionId;
   final Novel novel;
+  final SourceRef source;
+  WorkRef get work => (source: source, workId: novel.id);
   final String? databasePath;
   final NovelWorkspaceSection? workspaceSection;
   final String? workspaceItemId;
@@ -484,8 +488,40 @@ class ChatSessionController {
     List<AiContextReference>? overrideReferences,
     PendingChatHandoff? overrideHandoff,
     PendingChatModelSelection? pendingModelSelection,
+    bool preserveBoundModel = false,
   }) async {
     final sessionId = sessionIdOverride ?? scope.activeSessionId;
+    // 远端只提交给目标作品的会话命令，不能按相同 sessionId 取得本机 runtime。
+    if (scope.source != localSource) {
+      if (sessionId == null || isTemporaryAiChatSessionId(sessionId)) {
+        return const SubmitRejected('session_unavailable');
+      }
+      final input = await SessionInput.freeze(
+        originId: store.origin.id,
+        draft: draft ?? ChatDraft(text, const {}),
+        references: overrideReferences ?? store.attachedReferences,
+        handoff: overrideHandoff ?? store.pendingHandoff,
+        model: pendingModelSelection,
+      );
+      final blocked = _selectionBlock(input.model);
+      if (blocked != null) {
+        return SubmitRejected(blocked.name);
+      }
+      final receipt = await container
+          .read(sessionCommandsProvider(scope.work))
+          .submit((work: scope.work, sessionId: sessionId), input);
+      if (receipt is SubmitStarted) {
+        onStarted?.call(receipt);
+      }
+      if ((receipt is SubmitStarted || receipt is SubmitQueued) &&
+          host.isMounted()) {
+        store.attachedReferences = [];
+        store.pendingHandoff = null;
+        host.clearComposer();
+        host.focusComposer();
+      }
+      return receipt;
+    }
     final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
     final release = runtime.retainSessionEntry();
     enableCompletionDelivery(sessionId);
@@ -585,6 +621,7 @@ class ChatSessionController {
     List<AiContextReference>? overrideReferences,
     PendingChatHandoff? overrideHandoff,
     PendingChatModelSelection? pendingModelSelection,
+    bool preserveBoundModel = false,
   }) async {
     final serviceUnavailableText = tr(LocaleKeys.aiServiceUnavailable);
     final trimmedText = text.trim();
@@ -652,6 +689,12 @@ class ChatSessionController {
       );
       List<AiMessageBlock>? blocks;
       List<MessageBlock> modelBlocks;
+      final active = container.read(aiChatSessionProvider(targetSessionId));
+      final activeModel = active.boundModel;
+      if (_queuedModelUnavailable(activeModel)) {
+        _notifySendBlocked(active, ChatSendBlock.model_unavailable);
+        return const SubmitRejected('model_unavailable');
+      }
       final queuedId = inputId ?? buildRandomId('msg');
       final origin = store.origin;
       if (!runtime.reserveQueuedInput(queuedId)) {
@@ -687,6 +730,8 @@ class ChatSessionController {
         return _send(
           text,
           attachmentBlocks: blocks,
+          pendingModelSelection: activeModel,
+          preserveBoundModel: true,
           sessionIdOverride: targetSessionId,
           inputId: inputId,
           onStarted: onStarted,
@@ -699,6 +744,7 @@ class ChatSessionController {
         agentText: blocks.isEmpty ? queuedAgentText : chatBlocksText(blocks),
         blocks: blocks,
         modelBlocks: modelBlocks,
+        modelSelection: activeModel,
         inputId: queuedId,
         originId: origin.id,
         references: refs,
@@ -734,18 +780,31 @@ class ChatSessionController {
       return const SubmitRejected('empty_input');
     }
     final target = container.read(aiChatSessionProvider(targetSessionId));
+    if (!fromQueue && !preserveBoundModel) {
+      final blocked = _selectionBlock(pendingModelSelection);
+      if (blocked != null) {
+        _notifySendBlocked(target, blocked);
+        return SubmitRejected(blocked.name);
+      }
+    }
+    final proposed =
+        pendingModelSelection ??
+        target.boundModel ??
+        container.read(sessionModelsProvider(scope.source)).defaultSelection;
+    if (proposed == null) {
+      _notifySendBlocked(target, ChatSendBlock.model_not_selected);
+      return const SubmitRejected('model_not_selected');
+    }
     if (_rejectUnsupportedAudio(
       target,
       draft,
       attachmentBlocks,
-      pending: pendingModelSelection,
+      pending: proposed,
     )) {
       return const SubmitRejected('audio_unsupported');
     }
-    final proposedModel = pendingModelSelection?.model ?? target.model;
     final retained = messagesSinceLatestCompact(target.messages);
-    if (proposedModel != null &&
-        lookupCatalogImageInput(proposedModel) == false &&
+    if (lookupCatalogImageInput(proposed.model) == false &&
         (draft?.hasImages == true ||
             attachmentBlocks.whereType<AiAttachmentBlock>().any(
               (b) => b.isImage,
@@ -758,16 +817,14 @@ class ChatSessionController {
       return const SubmitRejected('image_unsupported');
     }
     logSendTiming('image_model_checked');
-    var currentSession = await _applyPendingModelSelection(
-      sessionId: targetSessionId,
-      pending: pendingModelSelection,
-    );
+    var currentSession = pendingModelSelection == null
+        ? _ensureSendModelSelection(targetSessionId, fallback: proposed)
+        : await _applyPendingModelSelection(
+            sessionId: targetSessionId,
+            pending: pendingModelSelection,
+          );
     if (currentSession == null) {
       return const SubmitRejected('model_switch_failed');
-    }
-    currentSession = await _ensureSendModelSelection(targetSessionId);
-    if (currentSession == null) {
-      return const SubmitRejected('model_not_selected');
     }
 
     logSendTiming('model_and_auth_checked');
@@ -1161,12 +1218,8 @@ class ChatSessionController {
 
   Future<AiChatSessionState?> _applyPendingModelSelection({
     required String? sessionId,
-    required PendingChatModelSelection? pending,
+    required PendingChatModelSelection pending,
   }) async {
-    if (pending == null) {
-      return container.read(aiChatSessionProvider(sessionId));
-    }
-
     final current = container.read(aiChatSessionProvider(sessionId));
     final modelChanged = !pending.hasSameModelAs(current);
     final effortChanged = pending.reasoningEffort != current.reasoningEffort;
@@ -1316,7 +1369,7 @@ class ChatSessionController {
       return;
     }
 
-    final session = await _ensureSendModelSelection(targetSessionId);
+    final session = _ensureSendModelSelection(targetSessionId);
     if (session == null) {
       return;
     }
@@ -1571,26 +1624,51 @@ class ChatSessionController {
     return true;
   }
 
-  Future<AiChatSessionState?> _ensureSendModelSelection(
-    String? sessionId,
-  ) async {
+  bool _queuedModelUnavailable(PendingChatModelSelection? selection) =>
+      selection != null &&
+      container.read(
+            currentAiConfigProvider(
+              providerId: selection.providerId,
+              model: selection.model,
+            ),
+          ) ==
+          null;
+
+  ChatSendBlock? _selectionBlock(PendingChatModelSelection? selection) {
+    if (selection == null) {
+      return null;
+    }
+    final models = container.read(sessionModelsProvider(scope.source));
+    if (!models.canSelect) {
+      return ChatSendBlock.session_unavailable;
+    }
+    return models.options.any((item) => item.id == selection.id)
+        ? null
+        : ChatSendBlock.model_unavailable;
+  }
+
+  AiChatSessionState? _ensureSendModelSelection(
+    String? sessionId, {
+    PendingChatModelSelection? fallback,
+  }) {
     final session = container.read(aiChatSessionProvider(sessionId));
     if (session.providerId != null && session.model != null) {
       return session;
     }
-
-    final fallbackOption = container.read(
-      resolvedAiModelOptionForKindProvider(kind: AiModelKind.chat),
-    );
-    final providerId = fallbackOption?.providerId;
-    final model = fallbackOption?.model;
-    if (providerId == null || model == null) {
-      return session;
+    final option =
+        fallback ??
+        container.read(sessionModelsProvider(scope.source)).defaultSelection;
+    if (option == null) {
+      _notifySendBlocked(session, ChatSendBlock.model_not_selected);
+      return null;
     }
-
     container
         .read(aiChatSessionProvider(sessionId).notifier)
-        .selectModel(providerId: providerId, model: model);
+        .selectModel(
+          providerId: option.providerId,
+          model: option.model,
+          reasoningEffort: option.reasoningEffort,
+        );
     return container.read(aiChatSessionProvider(sessionId));
   }
 
@@ -1724,6 +1802,14 @@ class ChatSessionController {
       runtime.clearQueuedMessage(restore: true);
       return;
     }
+    if (_queuedModelUnavailable(pending.modelSelection)) {
+      runtime.clearQueuedMessage(restore: true);
+      _notifySendBlocked(
+        container.read(aiChatSessionProvider(sessionId)),
+        ChatSendBlock.model_unavailable,
+      );
+      return;
+    }
     final queuedMessage = runtime.clearQueuedMessage()!;
     if (!host.isMounted()) {
       await _sendDetachedQueuedMessage(sessionId, queuedMessage);
@@ -1733,6 +1819,7 @@ class ChatSessionController {
       queuedMessage.text,
       sessionIdOverride: sessionId,
       inputId: queuedMessage.inputId,
+      pendingModelSelection: queuedMessage.modelSelection,
       attachmentBlocks: queuedMessage.blocks,
       overrideReferences: queuedMessage.references,
       overrideHandoff: queuedMessage.handoff,
@@ -1751,6 +1838,7 @@ class ChatSessionController {
       container: container,
       scope: ChatScope(
         activeSessionId: sessionId,
+        source: scope.source,
         novel: scope.novel,
         databasePath: scope.databasePath,
         workspaceSection: scope.workspaceSection,
@@ -1779,6 +1867,7 @@ class ChatSessionController {
       message.text,
       sessionIdOverride: sessionId,
       inputId: message.inputId,
+      pendingModelSelection: message.modelSelection,
       attachmentBlocks: message.blocks,
       overrideReferences: message.references,
       overrideHandoff: message.handoff,

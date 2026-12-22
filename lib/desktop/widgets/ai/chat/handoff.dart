@@ -65,8 +65,9 @@ extension _AiChatPanelHandoff on AiChatPanel {
             modelSelection: (
               providerId: pending?.providerId ?? session.providerId,
               model: pending?.model ?? session.model,
-              reasoningEffort:
-                  pending?.reasoningEffort ?? session.reasoningEffort,
+              reasoningEffort: pending == null
+                  ? session.reasoningEffort
+                  : pending.reasoningEffort,
             ),
           ),
         ),

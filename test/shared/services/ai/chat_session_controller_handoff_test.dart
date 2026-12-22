@@ -3,9 +3,11 @@
 //   lib/shared/services/ai/chat_session_controller.dart
 //   lib/shared/services/ai/handoff_service.dart
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -16,12 +18,13 @@ import 'package:reveric/shared/models/ask_user_models.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/providers/workspace_capabilities.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
 import 'package:reveric/shared/services/ai/chat_attachments.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/services/ai/session_commands.dart'
-    show DecisionOutcome;
+    show DecisionOutcome, SessionCommands;
 import 'package:reveric/shared/agent/agent.dart';
 import 'package:reveric/shared/agent/fake_agent.dart';
 import 'package:reveric/shared/database/app_database.dart';
@@ -50,6 +53,7 @@ import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
 import 'package:reveric/shared/services/ai/trace_reporter_service.dart';
 import 'package:reveric/shared/services/anonymous_outbox_service.dart';
 import 'package:reveric/shared/services/device_id_service.dart';
+import 'package:reveric/shared/utils/storage_paths.dart';
 
 import '../../../helpers/novel_fixture.dart';
 import '../../../helpers/novel_write_fixture.dart';
@@ -94,6 +98,7 @@ void main() {
   const signal = '__handoff_draft__controller_continuation';
   late AppDatabase appDb;
   late ProviderContainer container;
+  late AiSettings settings;
   late String databasePath;
   late DefaultChatComposerStore store;
   late _ObservedSkillStore skillStore;
@@ -121,6 +126,11 @@ void main() {
     );
     skillStore = _ObservedSkillStore(() async => tempDir);
     await skillStore.migrateLegacy(appDb);
+    settings = AiSettings(
+      providers: [_materializationProvider],
+      defaultChatModelId:
+          '${_materializationProvider.id}::$_materializationModel',
+    );
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(appDb),
@@ -133,13 +143,7 @@ void main() {
         ),
 
         // fake provider 是自定义 provider，Pro 门禁会在 AiClient.initialize 兜底拦下。
-        aiSettingsProvider.overrideWithValue(
-          AiSettings(
-            providers: [_materializationProvider],
-            defaultChatModelId:
-                '${_materializationProvider.id}::$_materializationModel',
-          ),
-        ),
+        aiSettingsProvider.overrideWith((ref) => settings),
         imageGenerationCallbackProvider.overrideWith((ref, workId) => null),
         imageEditCallbackProvider.overrideWith((ref, workId) => null),
         globalSubAgentsProvider.overrideWith(_EmptyGlobalSubAgents.new),
@@ -209,52 +213,58 @@ void main() {
         );
   });
 
-  ChatSessionController controller({ProviderContainer? scope}) =>
-      ChatSessionController(
-        container: scope ?? container,
-        scope: ChatScope(
-          activeSessionId: activeId,
-          novel: buildTestNovel(id: novelId, databasePath: databasePath),
-          databasePath: databasePath,
-        ),
-        host: ChatHost(
-          clearComposer: () => composer = '',
-          focusComposer: () {},
-          openModelSelector: () {},
-          resetScroll: () {},
-          isMounted: () => true,
-          restoreComposerText: (text) => composer = text,
-          onComposerWarning: warnings.add,
-          onActiveSessionIdChanged: (id) async {
-            if (rejectAdoption) {
-              throw StateError('adoption failed');
-            }
-            activeId = id!;
-            adopted.add(id);
-            container
-                .read(aiModeProcessingTrackerProvider.notifier)
-                .setForegroundSession(
-                  mode: AiSessionMode.chat,
-                  sessionId: id,
-                  foreground: true,
-                );
-            container.read(aiChatRuntimeProvider(id).notifier).agent = agent;
-          },
-        ),
-        store: store,
-        promptBuilder: ChatPromptBuilder(),
-        availableSubAgents: const [],
-        aiPromptService: AiPromptService(),
-        promptContext: AiSessionContext(
-          databasePath: databasePath,
-          novelName: 'Test Novel',
-        ),
-      );
+  ChatSessionController controller({
+    ProviderContainer? scope,
+    SourceRef source = localSource,
+  }) => ChatSessionController(
+    container: scope ?? container,
+    scope: ChatScope(
+      activeSessionId: activeId,
+      source: source,
+      novel: buildTestNovel(id: novelId, databasePath: databasePath),
+      databasePath: databasePath,
+    ),
+    host: ChatHost(
+      clearComposer: () => composer = '',
+      focusComposer: () {},
+      openModelSelector: () {},
+      resetScroll: () {},
+      isMounted: () => true,
+      restoreComposerText: (text) => composer = text,
+      onComposerWarning: warnings.add,
+      onActiveSessionIdChanged: (id) async {
+        if (rejectAdoption) {
+          throw StateError('adoption failed');
+        }
+        activeId = id!;
+        adopted.add(id);
+        container
+            .read(aiModeProcessingTrackerProvider.notifier)
+            .setForegroundSession(
+              mode: AiSessionMode.chat,
+              sessionId: id,
+              foreground: true,
+            );
+        container.read(aiChatRuntimeProvider(id).notifier).agent = agent;
+      },
+    ),
+    store: store,
+    promptBuilder: ChatPromptBuilder(),
+    availableSubAgents: const [],
+    aiPromptService: AiPromptService(),
+    promptContext: AiSessionContext(
+      databasePath: databasePath,
+      novelName: 'Test Novel',
+    ),
+  );
   final target = (work: localWorkRef(novelId), sessionId: 'source');
 
   test(
-    'unsupported audio fails before session creation or reading the source',
+    'unsupported audio on the default model fails before session creation or reading the source',
     () async {
+      container
+          .read(aiChatSessionProvider(signal).notifier)
+          .startNewSession(sessionId: signal);
       final outcome = await controller().send(
         'listen\ue000',
         draft: ChatDraft('listen\ue000', {
@@ -268,6 +278,32 @@ void main() {
       expect(adopted, isEmpty);
       expect(composer, 'Work on the next scene');
       expect(store.pendingHandoff!.sourceSessionId, 'source');
+    },
+  );
+
+  test(
+    'a text-only default rejects images before creating a session',
+    () async {
+      settings = AiSettings(
+        providers: [
+          _materializationProvider.copyWith(models: ['deepseek-chat']),
+        ],
+      );
+      container.invalidate(aiSettingsProvider);
+      container
+          .read(aiChatSessionProvider(signal).notifier)
+          .startNewSession(sessionId: signal);
+      final outcome = await controller().send(
+        'see\ue000',
+        draft: ChatDraft('see\ue000', {
+          '\ue000': ChatDraftAttachment(
+            NamedChatFile.path('$databasePath.missing', name: 'image.png'),
+          ),
+        }),
+      );
+      expect((outcome as SubmitRejected).code, 'image_unsupported');
+      expect(adopted, isEmpty);
+      expect(composer, 'Work on the next scene');
     },
   );
 
@@ -301,6 +337,254 @@ void main() {
       );
     },
   );
+
+  test(
+    'model choice and submit use the same source without touching a local session of the same ID',
+    () async {
+      activeId = target.sessionId;
+      const source = (sourceId: 'computer');
+      const work = (source: source, workId: novelId);
+      final commands = _RecordingSessionCommands();
+      final provider = _materializationProvider.copyWith(
+        models: ['gpt-5', 'existing'],
+      );
+      final remote = ProviderContainer.test(
+        overrides: [
+          workspaceCapabilitiesProvider(source).overrideWithValue(
+            const WorkspaceCapabilities(
+              canReadModels: true,
+              canSelectModel: true,
+            ),
+          ),
+          aiModelDirectoryProvider(source, AiModelKind.chat).overrideWithValue(
+            AiModelDirectory.fromSettings(
+              AiSettings(
+                providers: [provider],
+                defaultChatModelId: '${provider.id}::gpt-5',
+                defaultChatReasoningEffort: 'high',
+              ),
+              AiModelKind.chat,
+            ),
+          ),
+          sessionCommandsProvider(work).overrideWithValue(commands),
+        ],
+      );
+      final models = remote.read(sessionModelsProvider(source));
+      final current = models.displayed(
+        providerId: provider.id,
+        model: 'existing',
+        reasoningEffort: null,
+        pending: null,
+      );
+      expect(current?.model, 'existing');
+      final selected = models.displayed(
+        providerId: null,
+        model: null,
+        reasoningEffort: null,
+        pending: null,
+      )!;
+      expect(selected.model, 'gpt-5');
+      expect(selected.reasoningEffort, 'high');
+      final receipt = await controller(
+        scope: remote,
+        source: source,
+      ).send(composer, pendingModelSelection: selected);
+      expect(receipt, isA<SubmitQueued>());
+      expect(commands.target, (work: work, sessionId: target.sessionId));
+      expect(commands.input.model, same(selected));
+      expect(commands.input.draft.text, 'Work on the next scene');
+      expect(composer, isEmpty);
+      expect(
+        remote.read(aiChatRuntimeProvider(target.sessionId).exists),
+        isFalse,
+      );
+      expect(remote.read(aiSettingsProvider.exists), isFalse);
+    },
+  );
+
+  test(
+    'revoked model selection keeps the draft and session unchanged',
+    () async {
+      final scoped = ProviderContainer.test(
+        overrides: [
+          workspaceCapabilitiesProvider(
+            localSource,
+          ).overrideWithValue(const WorkspaceCapabilities(canReadModels: true)),
+          aiSettingsProvider.overrideWithValue(
+            AiSettings(providers: [_materializationProvider]),
+          ),
+        ],
+      );
+      final receipt = await controller(scope: scoped).send(
+        composer,
+        pendingModelSelection: PendingChatModelSelection(
+          providerId: _materializationProvider.id,
+          model: 'different-model',
+        ),
+      );
+      expect(receipt, isA<SubmitRejected>());
+      expect(composer, 'Work on the next scene');
+      expect(adopted, isEmpty);
+      expect(scoped.read(aiChatSessionProvider(activeId)).model, isNull);
+    },
+  );
+
+  test(
+    'queued attachment fallback preserves bound model when model selection is revoked',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'reveric_chat_queued_fallback_',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(channel, (call) async => root.path);
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await root.delete(recursive: true);
+      });
+      await RevericPaths.initialize();
+
+      activeId = 'bound-session';
+      store.pendingHandoff = null;
+      await appDb.aiChatSessionDao.upsert(
+        id: activeId,
+        novelId: novelId,
+        title: 'Bound session',
+        provider: _materializationProvider.id,
+        model: _materializationModel,
+        agentSlug: 'orchestrator',
+      );
+      final restricted = ProviderContainer.test(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(appDb),
+          appSettingsDatabaseProvider.overrideWithValue(appDb),
+          todoDaoProvider.overrideWith((ref) => TodoDao(appDb)),
+          agentSkillAppDatabaseProvider.overrideWithValue(appDb),
+          agentSkillFileStoreProvider.overrideWithValue(skillStore),
+          novelWriteServiceProvider.overrideWithValue(
+            buildNovelWriteService(appDb),
+          ),
+          aiSettingsProvider.overrideWith((ref) => settings),
+          imageGenerationCallbackProvider.overrideWith((ref, workId) => null),
+          imageEditCallbackProvider.overrideWith((ref, workId) => null),
+          globalSubAgentsProvider.overrideWith(_EmptyGlobalSubAgents.new),
+          traceReporterServiceProvider.overrideWithValue(
+            container.read(traceReporterServiceProvider),
+          ),
+          workspaceCapabilitiesProvider(localSource).overrideWithValue(
+            const WorkspaceCapabilities(canReadModels: true),
+          ),
+        ],
+      );
+      expect(restricted.read(sessionModelsProvider(localSource)).canSelect, isFalse);
+      final sessionSub = restricted.listen(
+        aiChatSessionProvider(activeId),
+        (_, _) {},
+      );
+      addTearDown(sessionSub.close);
+      restricted
+          .read(aiChatSessionProvider(activeId).notifier)
+          .startNewSession(
+            sessionId: activeId,
+            providerId: _materializationProvider.id,
+            model: _materializationModel,
+            sessionMode: AiSessionMode.chat,
+            agentSlug: 'orchestrator',
+          );
+
+      final firstTurnStarted = Completer<void>();
+      final finishFirstTurn = Completer<void>();
+      var turnCount = 0;
+      final delayedClient = FakeProviderClient(
+        responder: (_) async {
+          turnCount++;
+          if (turnCount == 1) {
+            firstTurnStarted.complete();
+            await finishFirstTurn.future;
+            return const FakeProviderClientResponse.text('first done');
+          }
+          return const FakeProviderClientResponse.text('second done');
+        },
+      );
+      final runtime = restricted.read(aiChatRuntimeProvider(activeId).notifier);
+      runtime.agent = FakeAgent.create(
+        client: delayedClient,
+        toolManager: FakeAgentToolDispatcher(),
+      );
+
+      final firstSend = controller(scope: restricted).send('First turn');
+      await firstTurnStarted.future.timeout(const Duration(seconds: 5));
+      expect(runtime.hasActiveRequest, isTrue);
+
+      final attachmentReading = Completer<void>();
+      final releaseAttachment = Completer<void>();
+      final attachment = _DelayedChatFile(
+        Uint8List.fromList(utf8.encode('queued attachment body')),
+        name: 'note.txt',
+        onReadStart: attachmentReading,
+        releaseRead: releaseAttachment,
+      );
+      composer = 'Follow up';
+      final secondSend = controller(scope: restricted).send(
+        'Follow up \ue000',
+        draft: ChatDraft('Follow up \ue000', {
+          '\ue000': ChatDraftAttachment(attachment),
+        }),
+      );
+      await attachmentReading.future.timeout(const Duration(seconds: 5));
+
+      finishFirstTurn.complete();
+      expect(
+        await firstSend.timeout(const Duration(seconds: 5)),
+        isA<SubmitStarted>(),
+      );
+      expect(runtime.hasActiveRequest, isFalse);
+
+      releaseAttachment.complete();
+      final outcome = await secondSend.timeout(const Duration(seconds: 5));
+      expect(outcome, isA<SubmitStarted>());
+      expect(composer, isEmpty);
+      expect(warnings, isEmpty);
+      expect(turnCount, 2);
+    },
+  );
+
+  test(
+    'a removed model does not replace an existing session or consume the draft',
+    () async {
+      final result = await controller().send(
+        composer,
+        pendingModelSelection: PendingChatModelSelection(
+          providerId: _materializationProvider.id,
+          model: 'removed',
+        ),
+      );
+      expect((result as SubmitRejected).code, 'model_unavailable');
+      expect(composer, 'Work on the next scene');
+      expect(adopted, isEmpty);
+      expect(
+        container.read(aiChatSessionProvider(activeId)).model,
+        _materializationModel,
+      );
+    },
+  );
+
+  test('a session with a removed model keeps its draft and binding', () async {
+    activeId = target.sessionId;
+    container
+        .read(aiChatSessionProvider(activeId).notifier)
+        .startNewSession(
+          sessionId: activeId,
+          providerId: _materializationProvider.id,
+          model: 'removed',
+        );
+    final result = await controller().send(composer);
+    expect((result as SubmitRejected).code, 'model_unavailable');
+    expect(composer, 'Work on the next scene');
+    expect(store.pendingHandoff?.sourceSessionId, 'source');
+    expect(container.read(aiChatSessionProvider(activeId)).model, 'removed');
+  });
 
   test('cold submit without a watcher returns before the model replies', () async {
     await PromptTemplateService.loadAll();
@@ -368,9 +652,23 @@ void main() {
       );
       await container.pump();
       expect(runtime.hasActiveRequest, isTrue);
+      settings = settings.setDefaultOptionId(
+        AiModelKind.chat,
+        '${_materializationProvider.id}::different-model',
+      );
+      container.invalidate(aiSettingsProvider);
+      expect(
+        container
+            .read(sessionModelsProvider(localSource))
+            .defaultSelection
+            ?.model,
+        'different-model',
+      );
       final snapshot = await queries.watchRuntime(target).first;
       expect(snapshot.queued?.inputId, queued.inputId);
       expect(snapshot.queued?.originId, 'client');
+      expect(snapshot.queued?.model?.model, _materializationModel);
+      expect(snapshot.queued?.model?.providerId, _materializationProvider.id);
       expect((await commands.clearQueue(target))?.inputId, queued.inputId);
       expect(await commands.clearQueue(target), isNull);
       reply.complete();
@@ -802,6 +1100,21 @@ void main() {
   }
 }
 
+class _RecordingSessionCommands implements SessionCommands {
+  late SessionRef target;
+  late SessionInput input;
+
+  @override
+  Future<SubmitOutcome> submit(SessionRef target, SessionInput input) async {
+    this.target = target;
+    this.input = input;
+    return const SubmitQueued('queued');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _SessionProjection implements SessionQueries {
   final requests = <SessionRef>[];
   bool closed = false;
@@ -849,7 +1162,7 @@ final _materializationProvider = AiProvider(
   enabled: true,
   apiKey: 'test-api-key',
   baseUrl: 'https://example.invalid/v1',
-  models: const [_materializationModel],
+  models: const [_materializationModel, 'different-model'],
   imageModels: const [],
   embeddingModels: const [],
   temperature: 0.7,
@@ -864,4 +1177,25 @@ final _materializationProvider = AiProvider(
 class _MaterializationDeviceIdService extends DeviceIdService {
   @override
   Future<String> getOrCreate() async => 'materialization-device';
+}
+
+class _DelayedChatFile extends NamedChatFile {
+  _DelayedChatFile(
+    super.bytes, {
+    required super.name,
+    required this.onReadStart,
+    required this.releaseRead,
+  }) : super.data();
+
+  final Completer<void> onReadStart;
+  final Completer<void> releaseRead;
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    if (!onReadStart.isCompleted) {
+      onReadStart.complete();
+    }
+    await releaseRead.future;
+    return super.readAsBytes();
+  }
 }

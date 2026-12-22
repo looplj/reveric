@@ -27,7 +27,8 @@ extension _AiChatPanelRuntime on AiChatPanel {
       promptContext: promptContext,
       promptBuilder: promptBuilder,
     );
-    final pendingModelSelection = state.pendingModelSelection.value;
+    final selectionNotifier = state.pendingModelSelection;
+    final pendingModelSelection = selectionNotifier.value;
     await state.composerController.submit(
       () => runChatSendWithMountedCompletion(
         context: context,
@@ -37,7 +38,12 @@ extension _AiChatPanelRuntime on AiChatPanel {
           pendingModelSelection: pendingModelSelection,
         ),
         onMounted: () {
-          if (pendingModelSelection == null) {
+          if (pendingModelSelection == null ||
+              !identical(
+                state.activePendingModelSelection.value,
+                selectionNotifier,
+              ) ||
+              state.currentSession.value.sessionId != activeSessionId) {
             return;
           }
           final session = container.read(
@@ -46,7 +52,7 @@ extension _AiChatPanelRuntime on AiChatPanel {
           if (pendingModelSelection.hasSameModelAs(session) &&
               pendingModelSelection.reasoningEffort ==
                   session.reasoningEffort) {
-            state.pendingModelSelection.value = null;
+            selectionNotifier.value = null;
           }
         },
       ),
