@@ -37,13 +37,11 @@ import '../../providers/storyboard.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
-import '../../models/director/document.dart';
+import '../../providers/director.dart';
 export '../../models/production/group_layout.dart' show productionAspect;
 import '../../models/storyboard/prompt.dart';
 import '../../providers/production_media.dart';
-import '../../services/director/file_output.dart';
-import '../../services/director/preview.dart';
-import '../../services/director/storage.dart';
+import '../../services/director/file_output.dart' show DirectorPoster;
 import '../../services/production/canvas_service.dart';
 import '../../theme/canvas_colors.dart';
 import '../../theme/theme.dart';
@@ -248,6 +246,7 @@ class ProductionNodeCard extends HookWidget {
         readOnly: readOnly,
       ),
       canvasNodeTypeStaging => _DirectorBody(
+        key: ValueKey((service, node.stagingId, readOnly)),
         service: service,
         node: node,
         staging: staging,
@@ -1204,8 +1203,9 @@ class _AudioBody extends HookConsumerWidget {
 }
 
 /// 导演台节点：可写模式读调度工作区静帧；只读画廊模式按需渲染第 0 帧到沙箱缓存。
-class _DirectorBody extends HookWidget {
+class _DirectorBody extends HookConsumerWidget {
   const _DirectorBody({
+    super.key,
     required this.service,
     required this.node,
     required this.staging,
@@ -1220,68 +1220,45 @@ class _DirectorBody extends HookWidget {
   final bool showOpen;
   final VoidCallback? onOpen;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final stagingId = node.stagingId!;
     final enabled = TickerMode.valuesOf(context).enabled;
     final compact = ProductionCardCompact.of(context);
-    final previewUpdate = useStream(
-      useMemoized(() => DirectorFileOutput.previewUpdates(stagingId), [
-        stagingId,
-      ]),
-    ).data;
-    // 文档编辑期间保留上次生成的图片，生成完成后再刷新；只读沙箱按需在沙箱缓存渲染第 0 帧。
-    final preview = useFuture(
-      useMemoized(
-        () async {
-          if (!readOnly) {
-            return DirectorFileOutput.readPreview(
-              stagingId,
-              novelId: service.novelId,
-              root: service.library.root,
-            );
-          }
-          final cacheDir = DirectorFileOutput.cachedPreviewDirectory(
-            service.library.root,
-            stagingId,
+    final DirectorPoster poster = readOnly
+        ? ref.watch(
+            galleryDirectorPosterProvider((
+              canvas: service,
+              stagingId: stagingId,
+            )),
+          )
+        : ref.watch(
+            directorPreviewsProvider((
+              target: (
+                work: service.canvasRef(node.canvasId).work,
+                stagingId: stagingId,
+              ),
+              canvas: service,
+            )),
           );
-          final cached = await DirectorPreview(
-            DirectorStorage(cacheDir, cacheDir),
-          ).read();
-          if (cached != null) {
-            return cached;
-          }
-          final documentJson = staging?.document;
-          if (!enabled || compact || documentJson == null) {
-            return null;
-          }
-          try {
-            return await DirectorFileOutput.readOrRenderCachedPreview(
-              root: service.library.root,
-              scope: stagingId,
-              loadDocument: () async => DirectorDocument.fromJson(documentJson),
-            );
-          } catch (error, stack) {
-            _log.error(
-              'sandbox director preview render failed stagingId=$stagingId',
-              error: error,
-              stackTrace: stack,
-            );
-            return null;
-          }
-        },
-        [
-          stagingId,
-          service.novelId,
-          service.library.root.path,
-          readOnly,
-          enabled,
-          compact,
-          staging?.version,
-          staging?.document != null,
-          previewUpdate,
-        ],
-      ),
+    final previewUpdate = useStream(
+      useMemoized(() => poster.updates, [poster]),
+    ).data;
+    // 编辑期间保留原图；仅在画廊需要显示时才补绘沙箱封面。
+    final render = readOnly && enabled && !compact && staging?.document != null;
+    final preview = useFuture(
+      useMemoized(() async {
+        try {
+          return await poster.read(document: render ? staging!.document : null);
+        } catch (error, stack) {
+          _log.error(
+            'director preview failed stagingId=$stagingId',
+            error: error,
+            stackTrace: stack,
+          );
+          return null;
+        }
+      }, [poster, render, previewUpdate]),
     ).data;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

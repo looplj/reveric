@@ -129,10 +129,11 @@ import '../director/query.dart' as director;
 import '../director/contact.dart' as director;
 import '../director/prop_library.dart' show DirectorPropLibrary, LocalProp;
 import '../director/contact_sheet.dart' as director;
-import '../director/renderer.dart' show FrameRenderer;
+import '../director/file_output.dart'
+    show DirectorPreviews, LocalDirectorPreviews;
 import '../director/export_task.dart' show ExportTaskOrchestrator;
 import '../production/staging_export_orchestrator.dart';
-import '../screenplay/staging.dart' show VideoStagingBinding;
+import '../screenplay/staging.dart' show DirectorSnapshot;
 import '../director/batch_commands.dart' show directorCommandFields;
 import 'package:uuid/uuid.dart';
 import '../storyboard/edit_orchestrator.dart';
@@ -3796,6 +3797,7 @@ abstract class _AiToolManagerBase {
   AiSubagentsCommandCallback? get subagentsCommandCallback;
   AiSessionsCommandCallback? get sessionsCommandCallback;
   ToolOperationHost? get operationHost;
+  DirectorPreviews Function(StagingRef) get directorPreviews;
   Future<ProductionToolHost> Function(CrossWorkLease)?
   get crossWorkProductionBuilder;
   McpRunCommandHandler? get mcpRunHandler;
@@ -4105,6 +4107,7 @@ class AiToolManager extends _AiToolManagerBase
     this.subagentsCommandCallback,
     this.sessionsCommandCallback,
     this.operationHost,
+    this.directorPreviews = LocalDirectorPreviews.new,
     this.productionStyleServiceBuilder,
 
     this.sessionId,
@@ -4241,6 +4244,8 @@ class AiToolManager extends _AiToolManagerBase
 
   @override
   ToolOperationHost? operationHost;
+  @override
+  final DirectorPreviews Function(StagingRef) directorPreviews;
   @override
   McpRunCommandHandler? mcpRunHandler;
   @override

@@ -17,10 +17,7 @@ import '../../models/production/settings.dart';
 import '../storyboard/service.dart';
 import '../director/commands.dart';
 import '../director/batch_commands.dart';
-import '../director/file_output.dart';
 import '../director/frame_validation.dart';
-import '../director/renderer.dart';
-import '../director/storage.dart';
 import '../../models/director/actor_catalog.dart';
 import 'actor_catalog.dart';
 import 'staging.dart';
@@ -34,6 +31,7 @@ abstract interface class DirectorScenes {
   DirectorSceneBinding bind(String stagingId);
   Future<List<StagingSummary>> list({String? stagingId});
   Future<VideoStagingRow> require(String id);
+  Future<DirectorSnapshot> freeze(String id);
   Future<VideoStagingRow> create(String title, {Json? document});
   Future<VideoStagingRow> duplicate(
     String id, {
@@ -54,14 +52,7 @@ abstract interface class DirectorScenes {
 }
 
 class StagingEditService implements DirectorScenes {
-  StagingEditService(
-    this.database, {
-    this.previewRenderer = DirectorRenderer.new,
-    this.previewWorkspace = DirectorFileOutput.workspace,
-  });
-  final FrameRenderer Function() previewRenderer;
-  final Future<DirectorStorage> Function(String, {required String novelId})
-  previewWorkspace;
+  StagingEditService(this.database);
   final NovelContentDatabase database;
   static const collections = {
     'objects',
@@ -108,24 +99,23 @@ class StagingEditService implements DirectorScenes {
     return row;
   }
 
-  /// 显式生成最新已保存文档的预览，不修改文档或历史。
-  Future<void> preview(String id, {required String novelId}) async {
-    final storage = await previewWorkspace(id, novelId: novelId);
-    final document = await database.screenplayDao.serializeStaging(
-      id,
-      () async {
-        final row = await require(id);
-        if (row.document == null) {
-          throw const DocumentError('document', 'not_initialized');
-        }
-        return DirectorDocument.fromJson(row.document!);
-      },
-    );
-    await DirectorFileOutput.renderPreview(
-      document,
-      storage,
-      renderer: previewRenderer(),
-    );
+  @override
+  Future<DirectorSnapshot> freeze(String id) async {
+    final dao = database.screenplayDao;
+    final binding = VideoStagingBinding.openFor(dao, id);
+    if (binding != null) {
+      return binding.freeze();
+    }
+    return dao.serializeStaging(id, () async {
+      final row = await require(id);
+      if (row.document == null) {
+        throw const DocumentError('document', 'not_initialized');
+      }
+      return (
+        document: DirectorDocument.fromJson(row.document!),
+        version: row.version,
+      );
+    });
   }
 
   @override

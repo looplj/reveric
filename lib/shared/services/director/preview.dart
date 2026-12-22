@@ -9,7 +9,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:path/path.dart' as path;
 import 'package:uuid/uuid.dart';
 import '../../logger/app_logger.dart';
 import 'storage.dart';
@@ -24,8 +23,8 @@ class DirectorPreview {
   static int _sequence = 0;
 
   /// 图片落盘后通知对应工作区，不保留已关闭节点的缓存。
-  static Stream<int> updates(String workspace) => _updates.stream
-      .where((event) => event.workspace == workspace)
+  static Stream<int> updates(Directory workspace) => _updates.stream
+      .where((event) => event.workspace == workspace.path)
       .map((event) => event.sequence);
   File get image => File('${storage.root.path}/preview.png');
 
@@ -34,10 +33,7 @@ class DirectorPreview {
     final part = File('${image.path}.${const Uuid().v4()}.pending');
     await part.writeAsBytes(bytes, flush: true);
     await part.rename(image.path);
-    _updates.add((
-      workspace: path.basename(storage.root.path),
-      sequence: ++_sequence,
-    ));
+    _updates.add((workspace: storage.root.path, sequence: ++_sequence));
   }
 
   Future<Uint8List?> read() async {

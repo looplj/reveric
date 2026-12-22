@@ -9,10 +9,102 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import '../../models/director/document.dart';
+import '../../models/work_ref.dart';
+import 'contact_sheet.dart';
+import 'export_task.dart';
 import 'renderer.dart';
 import 'preview.dart';
 import 'session.dart';
 import 'storage.dart';
+
+/// 画布仅依赖封面读取，画廊按需使用自己的沙箱缓存。
+abstract interface class DirectorPoster {
+  Stream<int> get updates;
+  Future<Uint8List?> read({Json? document});
+}
+
+abstract interface class DirectorPreviews implements DirectorPoster {
+  Future<void> write(DirectorDocument document);
+  Future<List<Json>> versions(String documentId, String? cameraId);
+  Future<ContactSheet> frames(
+    DirectorDocument document,
+    List<int> frames, {
+    String? cameraId,
+  });
+}
+
+final class LocalDirectorPreviews implements DirectorPreviews {
+  LocalDirectorPreviews(
+    this.target, {
+    this.renderer = DirectorRenderer.new,
+    this.root,
+  }) {
+    if (target.work.source != localSource) {
+      throw StateError('workspace.source_unavailable');
+    }
+  }
+
+  final StagingRef target;
+  final FrameRenderer Function() renderer;
+  final Directory? root;
+
+  late final Directory _directory = DirectorFileOutput.workspaceDirectory(
+    target.stagingId,
+    novelId: target.work.workId,
+    root: root,
+  );
+  late final DirectorStorage _storage = DirectorStorage(_directory, _directory);
+
+  @override
+  Stream<int> get updates => DirectorPreview.updates(_directory);
+
+  @override
+  Future<Uint8List?> read({Json? document}) => DirectorPreview(_storage).read();
+
+  @override
+  Future<void> write(DirectorDocument document) =>
+      DirectorFileOutput.renderPreview(
+        document,
+        _storage,
+        renderer: renderer(),
+      );
+
+  @override
+  Future<List<Json>> versions(String documentId, String? cameraId) =>
+      ExportTaskOrchestrator.completedFor(_storage, documentId, cameraId);
+
+  @override
+  Future<ContactSheet> frames(
+    DirectorDocument document,
+    List<int> frames, {
+    String? cameraId,
+  }) => renderContactSheet(
+    document,
+    frames,
+    cameraId: cameraId,
+    renderer: renderer(),
+  );
+}
+
+final class GalleryDirectorPoster implements DirectorPoster {
+  const GalleryDirectorPoster(this.root, this.id);
+  final Directory root;
+  final String id;
+
+  @override
+  Stream<int> get updates => DirectorPreview.updates(
+    DirectorFileOutput.cachedPreviewDirectory(root, id),
+  );
+
+  @override
+  Future<Uint8List?> read({Json? document}) =>
+      DirectorFileOutput.readOrRenderCachedPreview(
+        root: root,
+        scope: id,
+        loadDocument: () async =>
+            document == null ? null : DirectorDocument.fromJson(document),
+      );
+}
 
 class DirectorFileOutput {
   DirectorFileOutput(this.storage, this.session);
@@ -21,26 +113,16 @@ class DirectorFileOutput {
   bool _disposed = false;
   static final _previewWrites = <String, Future<void>>{};
 
-  static Future<DirectorFileOutput> open(
-    DirectorSession session,
-    String scope, {
-    required String novelId,
-  }) async {
-    return DirectorFileOutput(
-      await workspace(scope, novelId: novelId),
-      session,
-    );
-  }
-
   /// 调度的私有工作区：导出任务、预览静帧和工程文件都放在这里。
   static Future<DirectorStorage> workspace(
     String scope, {
     required String novelId,
+    Directory? root,
   }) async {
-    final base = await DirectorStorage.open(novelId);
-    final root = _workspace(base, scope);
-    await root.create(recursive: true);
-    return DirectorStorage(root, base.temporary);
+    final base = await DirectorStorage.open(novelId, base: root);
+    final directory = _workspace(base, scope);
+    await directory.create(recursive: true);
+    return DirectorStorage(directory, base.temporary);
   }
 
   static void _validateScope(String scope) {
@@ -111,13 +193,6 @@ class DirectorFileOutput {
     await renderPreview(document, storage, renderer: renderer);
     return cache.read();
   }
-
-  static Stream<int> previewUpdates(String scope) =>
-      DirectorPreview.updates(scope);
-
-  /// 手动关闭与显式工具使用相同的切镜序列预览。
-  Future<void> writePreview(DirectorDocument document) =>
-      renderPreview(document, storage);
 
   /// 独立渲染切镜序列的第 0 帧。
   static Future<void> renderPreview(

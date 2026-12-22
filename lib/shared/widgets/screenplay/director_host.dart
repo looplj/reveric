@@ -115,14 +115,18 @@ class _WorkDirectorHost extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scenes = ref.watch(directorScenesProvider(target.work).future);
+    final previews = canvas == null
+        ? ref.watch(directorPreviewsProvider((target: target, canvas: null)))
+        : canvas!.previews;
     final host = useMemoized(
       () => ScreenplayDirectorWorkspaceHost(
         scenes: scenes,
+        previews: previews,
         target: target,
         canvas: canvas,
         exportPresentation: exportPresentation,
       ),
-      [scenes, target, canvas, exportPresentation, viewportBuilder],
+      [scenes, previews, target, canvas, exportPresentation, viewportBuilder],
     );
     useEffect(
       () => () {

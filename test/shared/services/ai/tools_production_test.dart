@@ -29,6 +29,8 @@ import 'package:reveric/shared/services/ai/tools.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/services/director/preview.dart';
+import 'package:reveric/shared/services/director/file_output.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/director/storage.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/services/novel_content.dart';
@@ -42,13 +44,6 @@ import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/working_overlay.dart';
 import '../../../helpers/novel_write_fixture.dart';
-
-class PreviewContentService extends NovelContentService {
-  PreviewContentService(super.database, this._staging);
-  final StagingEditService _staging;
-  @override
-  StagingEditService get stagingEditService => _staging;
-}
 
 class PreviewRenderer implements FrameRenderer {
   PreviewRenderer({this.wait, this.fail = false, this.bytes});
@@ -97,7 +92,11 @@ void main() {
   late PreviewRenderer Function() createRenderer;
   final renderers = <PreviewRenderer>[];
   Future<DirectorStorage> previewWorkspace(String id) async {
-    final directory = Directory('${previewDirectory.path}/$id');
+    final directory = DirectorFileOutput.workspaceDirectory(
+      id,
+      novelId: 'work',
+      root: previewDirectory,
+    );
     await directory.create(recursive: true);
     return DirectorStorage(directory, previewDirectory);
   }
@@ -113,19 +112,8 @@ void main() {
     app = AppDatabase.forTest(NativeDatabase.memory());
     episode = (await ScreenplayService(db).createInitialStructure()).episodeId;
     canvasPath = 'episodes/$episode/production/canvas';
-    stagingService = StagingEditService(
-      db,
-      previewWorkspace: (id, {required novelId}) {
-        expect(novelId, 'work');
-        return previewWorkspace(id);
-      },
-      previewRenderer: () {
-        final renderer = createRenderer();
-        renderers.add(renderer);
-        return renderer;
-      },
-    );
-    final content = PreviewContentService(db, stagingService);
+    stagingService = StagingEditService(db);
+    final content = NovelContentService(db);
     final overlay = WorkingOverlayService(
       db,
       content,
@@ -142,6 +130,15 @@ void main() {
     addTearDown(operations.dispose);
     tools = AiToolManager(
       content,
+      directorPreviews: (target) => LocalDirectorPreviews(
+        target,
+        root: previewDirectory,
+        renderer: () {
+          final renderer = createRenderer();
+          renderers.add(renderer);
+          return renderer;
+        },
+      ),
       workingOverlayService: overlay,
       contentKind: 'screenplay',
       sessionId: 'session',
@@ -798,7 +795,7 @@ void main() {
         isNotNull,
       );
       final novelTools = AiToolManager(
-        PreviewContentService(db, stagingService),
+        NovelContentService(db),
         workingOverlayService: tools.workingOverlayService,
         contentKind: 'novel',
         operationHost: tools.operationHost,
@@ -824,11 +821,15 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await RevericPaths.initialize();
     final renderer = PreviewRenderer();
-    final service = StagingEditService(db, previewRenderer: () => renderer);
+    final service = StagingEditService(db);
     final staging = await service.create('Explicit owner');
     expect(db.filePath, ':memory:');
 
-    await service.preview(staging.id, novelId: 'explicit-work');
+    final previews = LocalDirectorPreviews((
+      work: localWorkRef('explicit-work'),
+      stagingId: staging.id,
+    ), renderer: () => renderer);
+    await previews.write((await service.freeze(staging.id)).document);
 
     final file = File(
       p.join(

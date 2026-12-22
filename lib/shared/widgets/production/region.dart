@@ -23,6 +23,7 @@ import '../../services/storyboard/service.dart' show StoryboardException;
 import '../../services/production/canvas_queries.dart';
 import '../../services/production/canvas_commands.dart';
 import '../../providers/production_canvas.dart';
+import '../../providers/director.dart';
 import '../../models/work_ref.dart';
 import '../../models/production/library_asset.dart';
 import '../../models/provider_model.dart';
@@ -789,10 +790,20 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
 
     // 打开导演台节点对应的调度。
     Future<void> openDirector(CanvasNode node) async {
-      if (await session.close()) {
+      if (await session.close() && context.mounted) {
+        final source = directorSource(work, node);
         await sceneActions.openDirector(
           node.stagingId!,
-          canvas: (service: service, nodeId: node.id),
+          canvas: (
+            source: source,
+            outputs: ref.read(directorOutputsProvider(service)),
+            previews: ref.read(
+              directorPreviewsProvider((
+                target: source.target,
+                canvas: service,
+              )),
+            ),
+          ),
         );
       }
     }
@@ -1451,8 +1462,10 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                                   onExport: (still) => productionRun(
                                     context,
                                     () => StagingExportOrchestrator().run(
-                                      canvas: service,
-                                      directorNodeId: selected.value!.id,
+                                      ref.read(
+                                        directorOutputsProvider(service),
+                                      ),
+                                      directorSource(work, selected.value!),
                                       still: still,
                                     ),
                                   ),

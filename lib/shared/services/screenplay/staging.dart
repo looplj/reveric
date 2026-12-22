@@ -30,6 +30,21 @@ abstract interface class DirectorSceneBinding {
   void dispose();
 }
 
+typedef DirectorSnapshot = ({DirectorDocument document, int version});
+
+extension DirectorOutputSnapshot on DirectorSceneBinding {
+  /// 仅冻结已提交的文档，未应用的表单、手势和绘制中的路径由用户先处理。
+  Future<DirectorSnapshot> freeze() async {
+    await flush();
+    if (session.hasPendingInput ||
+        session.history.preview != null ||
+        session.pathEditor.creating) {
+      throw const DocumentError('input', 'apply_pending');
+    }
+    return (document: session.history.document, version: version);
+  }
+}
+
 class VideoStagingBinding implements DirectorSceneBinding {
   VideoStagingBinding(this.dao, this.stagingId);
   final ScreenplayDao dao;

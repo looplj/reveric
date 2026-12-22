@@ -15,7 +15,7 @@ import 'package:reveric/shared/services/director/renderer.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/storage.dart';
 import 'package:reveric/shared/services/screenplay/staging.dart';
-import 'package:path/path.dart' as path;
+import 'package:reveric/shared/models/work_ref.dart';
 
 class DelayedRenderer implements FrameRenderer {
   DelayedRenderer(this.bytes, {this.release});
@@ -48,12 +48,12 @@ void main() {
       final cache = DirectorPreview(DirectorStorage(directory, directory));
       final unrelated = <int>[];
       final other = DirectorPreview.updates(
-        'other-workspace',
+        Directory('${directory.path}/other'),
       ).listen(unrelated.add);
       try {
         expect(await cache.read(), isNull);
         final ready = DirectorPreview.updates(
-          path.basename(directory.path),
+          directory,
         ).asyncMap((_) => cache.read()).first;
         final bytes = Uint8List.fromList([1, 2, 3]);
         await cache.write(bytes);
@@ -70,6 +70,33 @@ void main() {
       }
     },
   );
+
+  test('同一场景 ID 在不同作品与画廊不会串图或触发刷新', () async {
+    final root = await Directory.systemTemp.createTemp('director-scope-');
+    addTearDown(() => root.delete(recursive: true));
+    final first = LocalDirectorPreviews(
+      (work: localWorkRef('a'), stagingId: 'same'),
+      root: root,
+      renderer: () => DelayedRenderer([1]),
+    );
+    final other = LocalDirectorPreviews((
+      work: localWorkRef('b'),
+      stagingId: 'same',
+    ), root: root);
+    final gallery = GalleryDirectorPoster(root, 'same');
+    final changes = <int>[];
+    final b = other.updates.listen(changes.add);
+    final c = gallery.updates.listen(changes.add);
+    addTearDown(b.cancel);
+    addTearDown(c.cancel);
+    final saved = first.updates.first;
+    await first.write(DirectorDocument.blank('A'));
+    await saved;
+    expect(await first.read(), [1]);
+    expect(await other.read(), isNull);
+    expect(await gallery.read(), isNull);
+    expect(changes, isEmpty);
+  });
 
   test(
     'only manual close renders final saved content; ordinary saves never render',

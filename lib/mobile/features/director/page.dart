@@ -15,7 +15,6 @@ import '../../../shared/components/landscape_scope.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/director_export.dart';
 import '../../../shared/widgets/screenplay/director_host.dart';
-import '../../../shared/models/work_ref.dart';
 import '../../widgets/sheet.dart';
 import 'export.dart';
 
@@ -38,10 +37,7 @@ class MobileDirectorPage extends StatelessWidget {
         body: SafeArea(
           top: false,
           child: ScreenplayDirectorHost(
-            target: (
-              work: localWorkRef(canvas.service.novelId),
-              stagingId: stagingId,
-            ),
+            target: (work: canvas.source.target.work, stagingId: stagingId),
             canvas: canvas,
             exportPresentation: const MobileDirectorExport(),
             onClose: () => Navigator.of(context).pop(),

@@ -17,7 +17,6 @@ import 'package:flutter_scene/scene.dart';
 import '../../models/director/actor_catalog.dart';
 import '../../models/director/document.dart';
 import '../../services/director/actor_models.dart';
-import '../../services/director/export_task.dart';
 import '../../services/director/file_output.dart';
 import '../../services/director/session.dart';
 import '../../services/production/canvas_service.dart';
@@ -58,18 +57,19 @@ abstract interface class DirectorWorkspaceHost {
 class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   ScreenplayDirectorWorkspaceHost({
     required this.scenes,
+    required this.previews,
     required this.target,
     this.canvas,
     this.exportPresentation,
   });
 
   final Future<DirectorScenes> scenes;
+  final DirectorPreviews previews;
   final StagingRef target;
   final ScreenplayDirectorCanvas? canvas;
   final DirectorExportPresentation? exportPresentation;
   DirectorSceneBinding? _binding;
 
-  DirectorFileOutput? _output;
   bool _disposed = false;
 
   @override
@@ -93,36 +93,23 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
       await Scene.initializeStaticResources();
       await ActorModels.load();
     }
+    if (canvas != null && canvas!.source.target != target) {
+      throw StateError('director.staging_mismatch');
+    }
     final source = await scenes;
     final binding = source.bind(stagingId);
     final session = await binding.load(
       camera: defaultCameraName,
-      exportVersions: (id) => ExportTaskOrchestrator.completedFor(
-        _output!.storage,
-        binding.session.history.document.id,
-        id,
-      ),
+      exportVersions: (id) =>
+          previews.versions(binding.session.history.document.id, id),
     );
-    try {
-      final files = await DirectorFileOutput.open(
-        session,
-        stagingId,
-        novelId: target.work.workId,
-      );
-      binding.updatePreview = files.writePreview;
-      if (_disposed) {
-        binding.dispose();
-        files.dispose();
-      } else {
-        _binding = binding;
-        _output = files;
-      }
-      return (session: session, actorCatalog: source.actorCatalog);
-    } catch (_) {
+    if (_disposed) {
       binding.dispose();
-      session.dispose();
-      rethrow;
+    } else {
+      binding.updatePreview = previews.write;
+      _binding = binding;
     }
+    return (session: session, actorCatalog: source.actorCatalog);
   }
 
   @override
@@ -145,8 +132,6 @@ class ScreenplayDirectorWorkspaceHost implements DirectorWorkspaceHost {
   Future<void> dispose() async {
     _disposed = true;
     _binding?.dispose();
-    _output?.dispose();
-    _output = null;
   }
 }
 

@@ -23,7 +23,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/services/director/renderer.dart';
-import 'package:reveric/shared/services/screenplay/staging_edit.dart';
+import 'package:reveric/shared/services/production/staging_export_orchestrator.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
@@ -620,6 +620,7 @@ void main() {
         );
         final production = ProductionToolHost(
           canvas: canvas,
+          director: LocalDirectorOutputs(canvas, renderer: _DirectorFrames.new),
           editing: LocalCanvasEditing(canvas, runner: runner),
           images: _Images(),
           audio: _Audio(),
@@ -627,8 +628,7 @@ void main() {
           results: _Results(),
           editingSessions: sessions,
         );
-        // Give the real Run dispatcher a frame renderer with no GPU dependency.
-        final content = _StagingContent(db);
+        final content = NovelContentService(db);
         final manager = AiToolManager(
           content,
           workingOverlayService: WorkingOverlayService(
@@ -1918,18 +1918,6 @@ void main() {
       }
     },
   );
-}
-
-class _StagingContent extends NovelContentService {
-  _StagingContent(super.db);
-
-  late final _staging = StagingEditService(
-    database,
-    previewRenderer: _DirectorFrames.new,
-  );
-
-  @override
-  StagingEditService get stagingEditService => _staging;
 }
 
 class _DirectorFrames implements FrameRenderer {

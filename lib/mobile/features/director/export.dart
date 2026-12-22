@@ -8,7 +8,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/database/app_database.dart' show AssetRow;
+import '../../../shared/models/production/library_asset.dart';
+import '../../../shared/providers/asset_resources.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/director/strings.dart';
 import '../../../shared/widgets/screenplay/director_export.dart';
@@ -62,12 +63,13 @@ class MobileDirectorExport implements DirectorExportPresentation {
   );
 
   @override
-  Widget videoPreview(String path) => MobileProductionPlayer(
-    source: (path: path, type: 'video', startAt: Duration.zero),
+  Widget videoPreview(AssetFile media) => MobileProductionPlayer(
+    media: media,
+    source: (path: media.file.path, type: 'video', startAt: Duration.zero),
   );
 
   @override
-  Future<void> share(String path, AssetRow asset) {
+  Future<void> share(String path, LibraryAsset asset) {
     final still = asset.type == 'image';
     return shareMobileProductionMedia(
       path,

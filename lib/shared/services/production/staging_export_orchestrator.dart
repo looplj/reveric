@@ -9,7 +9,11 @@
 //   .agents/rules/error-handling.md
 import '../../database/app_database.dart';
 import '../../database/novel_content_database.dart';
-import '../../models/director/document.dart';
+import '../../models/work_ref.dart';
+import '../../models/production/library_asset.dart';
+import '../screenplay/staging.dart';
+import '../screenplay/staging_edit.dart';
+import 'asset_queries.dart';
 import '../director/export_task.dart';
 import '../director/file_output.dart';
 import '../director/renderer.dart';
@@ -17,51 +21,71 @@ import '../storyboard/service.dart';
 import 'canvas_service.dart';
 import 'director_output_orchestrator.dart';
 
-class StagingExportOrchestrator {
-  /// [still] 为 true 时导出第 0 帧静帧，否则导出整段预演；机位按切镜序列选择。
-  Future<CanvasNode> run({
-    required ProductionCanvasService canvas,
-    required String directorNodeId,
-    required bool still,
-    FrameRenderer? renderer,
-  }) async {
-    final node = await canvas.requireNode(directorNodeId);
-    final staging = node.stagingId == null
-        ? null
-        : await canvas.db.screenplayDao.getStaging(node.stagingId!);
-    if (staging?.document == null) {
-      throw const StoryboardException('invalid_config');
-    }
-    final document = DirectorDocument.fromJson(staging!.document!);
-    final task = ExportTaskOrchestrator();
-    try {
-      final asset = await render(
-        canvas: canvas,
-        stagingId: staging.id,
-        document: document,
-        task: task,
-        frame: still ? 0 : null,
-        savedRevisionId: '${staging.version}',
-        renderer: renderer,
-      );
-      return await canvas.addStagingOutput(directorNodeId, asset.id);
-    } finally {
-      task.dispose();
+typedef DirectorSource = ({StagingRef target, String nodeId, String canvasId});
+typedef DirectorResult = ({DirectorSource source, LibraryAsset asset});
+
+DirectorSource directorSource(WorkRef work, CanvasNode node) => (
+  target: (work: work, stagingId: node.stagingId!),
+  nodeId: node.id,
+  canvasId: node.canvasId,
+);
+
+/// 任务持有冻结的输入和发起节点。预览界面离开时，任务及其渲染器继续独立运行。
+abstract interface class DirectorOutputs {
+  Future<DirectorSnapshot> freeze(DirectorSource source);
+  Future<DirectorResult> render(
+    DirectorSource source,
+    DirectorSnapshot snapshot,
+    ExportTaskOrchestrator task, {
+    int? frame,
+    String? cameraId,
+  });
+  Future<CanvasNode> addOutput(DirectorResult result);
+}
+
+final class LocalDirectorOutputs implements DirectorOutputs {
+  LocalDirectorOutputs(this._canvas, {this.renderer = DirectorRenderer.new});
+  final ProductionCanvasService _canvas;
+  final FrameRenderer Function() renderer;
+  late final DirectorScenes _scenes = StagingEditService(_canvas.db);
+
+  void _check(DirectorSource source) {
+    if (source.target.work != localWorkRef(_canvas.novelId)) {
+      throw StateError('production_canvas.work_mismatch');
     }
   }
 
-  /// 渲染 [document] 并登记为资产，不放到画布。[frame] 非空时导出这一帧静帧，
-  /// 否则导出整段；[cameraId] 为空时按切镜序列选机位。进度和取消走 [task]。
-  Future<AssetRow> render({
-    required ProductionCanvasService canvas,
-    required String stagingId,
-    required DirectorDocument document,
-    required ExportTaskOrchestrator task,
+  @override
+  Future<DirectorSnapshot> freeze(DirectorSource source) {
+    _check(source);
+    return _scenes.freeze(source.target.stagingId);
+  }
+
+  @override
+  Future<CanvasNode> addOutput(DirectorResult result) {
+    final (:source, :asset) = result;
+    _check(source);
+    if (!asset.visibleIn(source.target.work)) {
+      throw StateError('asset.source_mismatch');
+    }
+    return _canvas.addStagingOutput(
+      source.nodeId,
+      asset.id,
+      expectedCanvasId: source.canvasId,
+      expectedStagingId: source.target.stagingId,
+    );
+  }
+
+  @override
+  Future<DirectorResult> render(
+    DirectorSource source,
+    DirectorSnapshot snapshot,
+    ExportTaskOrchestrator task, {
     int? frame,
     String? cameraId,
-    String? savedRevisionId,
-    FrameRenderer? renderer,
   }) async {
+    _check(source);
+    final document = snapshot.document;
     if (document.activeCameras.isEmpty) {
       throw const StoryboardException('invalid_config');
     }
@@ -70,20 +94,21 @@ class StagingExportOrchestrator {
     StackTrace? registerStack;
     await task.run(
       workspace: await DirectorFileOutput.workspace(
-        stagingId,
-        novelId: canvas.novelId,
+        source.target.stagingId,
+        root: _canvas.library.root,
+        novelId: _canvas.novelId,
       ),
       document: document,
-      renderer: renderer ?? DirectorRenderer(),
+      renderer: renderer(),
       cameraMode: cameraId == null ? 'sequence' : 'fixed',
       cameraId: cameraId,
       singleFrame: frame,
-      savedRevisionId: savedRevisionId,
+      savedRevisionId: '${snapshot.version}',
       onRendered: (frames, manifest) async {
         try {
           asset = await DirectorOutputOrchestrator().run(
-            library: canvas.library,
-            novelId: canvas.novelId,
+            library: _canvas.library,
+            novelId: _canvas.novelId,
             documentTitle: document.title,
             cameraName: document.camera(cameraId)?['name'],
             frames: frames,
@@ -104,6 +129,29 @@ class StagingExportOrchestrator {
     if (task.state != OutputState.completed || asset == null) {
       throw StateError(task.errorCode ?? 'director_export_failed');
     }
-    return asset!;
+    return (source: source, asset: libraryAssetFromRow(asset!, localSource));
+  }
+}
+
+/// 从画布工具条直接导出第 0 帧或整段预演。
+class StagingExportOrchestrator {
+  Future<CanvasNode> run(
+    DirectorOutputs outputs,
+    DirectorSource source, {
+    required bool still,
+  }) async {
+    final snapshot = await outputs.freeze(source);
+    final task = ExportTaskOrchestrator();
+    try {
+      final result = await outputs.render(
+        source,
+        snapshot,
+        task,
+        frame: still ? 0 : null,
+      );
+      return await outputs.addOutput(result);
+    } finally {
+      task.dispose();
+    }
   }
 }

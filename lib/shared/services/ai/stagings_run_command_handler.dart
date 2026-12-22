@@ -371,9 +371,9 @@ extension _StagingsCommands on _AiToolManagerBase {
       }
       if (action == 'frames') {
         return await _stagingFrames(
-          await service.require(id),
+          (work: _work, stagingId: id),
+          await service.freeze(id),
           options,
-          _contentService.stagingEditService.previewRenderer,
         );
       }
       if (action == 'read') {
@@ -403,18 +403,12 @@ extension _StagingsCommands on _AiToolManagerBase {
         };
       }
       if (action == 'preview') {
-        final novelId = workId;
-        if (novelId == null || novelId.isEmpty) {
-          throw const ToolOperationException(
-            'unavailable',
-            'Staging preview requires a work context.',
-          );
-        }
         try {
-          await _contentService.stagingEditService.preview(
-            id,
-            novelId: novelId,
-          );
+          final snapshot = await service.freeze(id);
+          await directorPreviews((
+            work: _work,
+            stagingId: id,
+          )).write(snapshot.document);
         } on DocumentError {
           rethrow;
         } catch (error, stack) {
@@ -567,9 +561,14 @@ extension _StagingsCommands on _AiToolManagerBase {
       );
     }
     try {
-      final String nodeId;
+      final CanvasNode node;
+      final String episodeId;
       if (options.containsKey('node_id')) {
-        nodeId = _productionCommandText(options, 'node_id');
+        final scope = await canvas.requireNodeScope(
+          _productionCommandText(options, 'node_id'),
+        );
+        node = scope.node;
+        episodeId = scope.episodeId;
       } else {
         final id = _stagingId(options);
         final matches = await host.canvasQueries.stagingNodes(work, id);
@@ -581,9 +580,10 @@ extension _StagingsCommands on _AiToolManagerBase {
                 : 'The staging is used by multiple director nodes. Pass the target node_id.',
           );
         }
-        nodeId = matches.single.id;
+        node = matches.single;
+        episodeId = await canvas.episodeForCanvas(node.canvasId);
       }
-      final node = await canvas.requireNode(nodeId);
+      final nodeId = node.id;
       final stagingId = node.stagingId;
       if (node.type != canvasNodeTypeStaging || stagingId == null) {
         throw const ToolOperationException(
@@ -591,16 +591,9 @@ extension _StagingsCommands on _AiToolManagerBase {
           'node_id must identify a director node.',
         );
       }
-      final dao = db.screenplayDao;
-      await VideoStagingBinding.openFor(dao, stagingId)?.flush();
-      final row = await dao.getStaging(stagingId);
-      if (row?.document == null) {
-        throw const ToolOperationException(
-          'failed_precondition',
-          'The staging has no saved document.',
-        );
-      }
-      final version = row!.version;
+      final source = directorSource(work, node);
+      final snapshot = await host.director.freeze(source);
+      final version = snapshot.version;
       if (options.containsKey('expected_version') &&
           _productionCommandInteger(options, 'expected_version') != version) {
         throw const ToolOperationException(
@@ -608,9 +601,6 @@ extension _StagingsCommands on _AiToolManagerBase {
           'The staging version changed. Read it again before exporting.',
         );
       }
-      final document = DirectorDocument.fromJson(row.document!);
-      final episodeId = await canvas.episodeForCanvas(node.canvasId);
-      final renderer = _contentService.stagingEditService.previewRenderer;
       return await operations.start(
         context: context,
         callId: _activeRunCallId ?? '',
@@ -618,12 +608,16 @@ extension _StagingsCommands on _AiToolManagerBase {
         kind: 'stagings.export',
         targetPath: production_nodes.productionNodePath(episodeId, nodeId),
         toolName: 'Run',
-        targetLabel: row.title,
+        targetLabel: snapshot.document.title,
         background: true,
         input: options,
         verifyTarget: () async {
           try {
-            await canvas.requireNode(nodeId);
+            final current = await canvas.requireNode(nodeId);
+            if (current.stagingId != stagingId ||
+                current.canvasId != source.canvasId) {
+              throw const StoryboardException('source_missing');
+            }
           } on StoryboardException catch (error) {
             throw ToolOperationException('failed_precondition', error.reason);
           }
@@ -653,19 +647,12 @@ extension _StagingsCommands on _AiToolManagerBase {
 
           task.addListener(report);
           try {
-            final asset = await StagingExportOrchestrator().render(
-              canvas: canvas,
-              stagingId: stagingId,
-              document: document,
-              task: task,
-              savedRevisionId: '$version',
-              renderer: renderer(),
-            );
+            final result = await host.director.render(source, snapshot, task);
             operation.checkCancelled();
             operation.report(
-              progress: {'stage': 'add_to_canvas', 'asset_id': asset.id},
+              progress: {'stage': 'add_to_canvas', 'asset_id': result.asset.id},
             );
-            final output = await canvas.addStagingOutput(nodeId, asset.id);
+            final output = await host.director.addOutput(result);
             return {
               'ok': true,
               'staging_id': stagingId,
@@ -691,20 +678,22 @@ extension _StagingsCommands on _AiToolManagerBase {
           }
         },
       );
+    } on DocumentError catch (error) {
+      throw ToolOperationException(
+        'failed_precondition',
+        '${error.path}: ${error.reason}',
+      );
     } on StoryboardException catch (error) {
       throw ToolOperationException('failed_precondition', error.reason);
     }
   }
 
   Future<Map<String, dynamic>> _stagingFrames(
-    VideoStagingRow row,
+    StagingRef target,
+    DirectorSnapshot snapshot,
     Map<String, dynamic> options,
-    FrameRenderer Function() renderer,
   ) async {
-    if (row.document == null) {
-      throw const DocumentError('document', 'not_initialized');
-    }
-    final frozen = DirectorDocument.fromJson(row.document!);
+    final frozen = snapshot.document;
     final frames = director.directorFrameNumbers(frozen, options['frames']);
     final mode = options['camera_mode'] ?? 'sequence';
     final cameraId = options['camera_id'];
@@ -724,17 +713,14 @@ extension _StagingsCommands on _AiToolManagerBase {
     }
     final director.ContactSheet sheet;
     try {
-      sheet = await director.renderContactSheet(
-        frozen,
-        frames,
-        cameraId: cameraId as String?,
-        renderer: renderer(),
-      );
+      sheet = await directorPreviews(
+        target,
+      ).frames(frozen, frames, cameraId: cameraId as String?);
     } on DocumentError {
       rethrow;
     } catch (error, stack) {
       _log.error(
-        '[Staging] frames render failed id=${row.id}',
+        '[Staging] frames render failed id=${target.stagingId}',
         error: error,
         stackTrace: stack,
       );
@@ -743,14 +729,14 @@ extension _StagingsCommands on _AiToolManagerBase {
         'Failed to render staging frames.',
       );
     }
-    final files = SessionFiles(novelId: workId);
+    final files = SessionFiles(novelId: target.work.workId);
     final file = await files.allocate(session, '.jpg');
     await file.writeAsBytes(sheet.jpeg, flush: true);
     final path = files.reference(file);
     return commandFileResult({
       'ok': true,
-      'staging_id': row.id,
-      'version': row.version,
+      'staging_id': target.stagingId,
+      'version': snapshot.version,
       'width': sheet.width,
       'height': sheet.height,
       'cells': sheet.cells,

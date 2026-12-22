@@ -29,8 +29,8 @@ class DirectorStorage {
     );
   }
 
-  static Future<DirectorStorage> open(String novelId) async {
-    final root = resolveRoot(novelId),
+  static Future<DirectorStorage> open(String novelId, {Directory? base}) async {
+    final root = resolveRoot(novelId, base: base),
         temporary = Directory(
           '${(await getTemporaryDirectory()).path}/director_probe',
         );

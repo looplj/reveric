@@ -2145,9 +2145,28 @@ void main() {
       expect(staging.document!['output']['height'], 720);
 
       await asset('still');
+      await expectLater(
+        service.addStagingOutput(
+          director.id,
+          'still',
+          expectedCanvasId: canvasId,
+          expectedStagingId: 'replaced',
+        ),
+        throwsA(isA<StoryboardException>()),
+      );
       final outputs = await Future.wait([
-        service.addStagingOutput(director.id, 'still'),
-        service.addStagingOutput(director.id, 'still'),
+        service.addStagingOutput(
+          director.id,
+          'still',
+          expectedCanvasId: canvasId,
+          expectedStagingId: staging.id,
+        ),
+        service.addStagingOutput(
+          director.id,
+          'still',
+          expectedCanvasId: canvasId,
+          expectedStagingId: staging.id,
+        ),
       ]);
       expect(outputs.map((n) => n.id).toSet(), hasLength(1));
       final output = outputs.first;

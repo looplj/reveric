@@ -377,6 +377,15 @@ class ProductionCanvasService {
   Future<String> episodeForCanvas(String canvasId) async =>
       (await requireCanvasScope(canvasId)).episodeId;
 
+  Future<bool> _hasStaging(String id) async {
+    final t = db.videoStagings;
+    return await (db.selectOnly(t)
+              ..addColumns([t.id])
+              ..where(t.id.equals(id) & t.deletedAt.equals(notDeletedSentinel)))
+            .getSingleOrNull() !=
+        null;
+  }
+
   Future<({CanvasNode node, String episodeId, ProductionClipRow? clip})>
   requireNodeScope(String id) async {
     final node = await db.canvasDao.getNodeById(id);
@@ -390,8 +399,7 @@ class ProductionCanvasService {
     if ((node.isGenerationNode && node.clipId == null) ||
         (node.type == canvasNodeTypeMedia && (node.mediaAssetId == null)) ||
         (node.type == canvasNodeTypeStaging &&
-            (node.stagingId == null ||
-                await db.screenplayDao.getStaging(node.stagingId!) == null))) {
+            (node.stagingId == null || !await _hasStaging(node.stagingId!)))) {
       throw StoryboardException(
         'source_missing',
         'Canvas node $id has no linked clip, media or staging.',
@@ -1484,38 +1492,53 @@ class ProductionCanvasService {
 
   /// 导演台导出的资产放在导演台节点右侧，并用 staging_output 连线标明来源。
   /// 同一资产已经挂在这个导演台下面时直接返回原节点。
-  Future<CanvasNode> addStagingOutput(String directorNodeId, String assetId) =>
-      write(directorNodeId, () async {
-        final director = await requireNode(directorNodeId);
-        if (director.type != canvasNodeTypeStaging) {
-          throw const StoryboardException('invalid_config');
-        }
-        final asset = await requireAsset(assetId);
-        for (final output in await stagingOutputs(directorNodeId)) {
-          if (output.mediaAssetId == asset.id) {
-            return output;
-          }
-        }
-        final node = await _insertNode(
-          director.canvasId,
-          canvasNodeTypeMedia,
-          title: asset.name,
-          refType: canvasNodeRefTypeAsset,
-          refId: asset.id,
-          x: director.x + (director.width ?? 300) + 120,
-          y: director.y,
-        );
-        await _insertEdge(
-          (id) => CanvasEdgesCompanion.insert(
-            id: id,
-            canvasId: director.canvasId,
-            sourceNodeId: director.id,
-            targetNodeId: node.id,
-            type: const Value(canvasEdgeTypeStagingOutput),
-          ),
-        );
-        return node;
-      });
+  Future<CanvasNode> addStagingOutput(
+    String directorNodeId,
+    String assetId, {
+    required String expectedCanvasId,
+    required String expectedStagingId,
+  }) async {
+    final asset = await requireAsset(assetId);
+    return write(directorNodeId, () async {
+      final director = await requireNode(directorNodeId);
+      if (director.type != canvasNodeTypeStaging ||
+          director.canvasId != expectedCanvasId ||
+          director.stagingId != expectedStagingId) {
+        throw const StoryboardException('source_missing');
+      }
+      final existing =
+          await (_stagingOutputs(director)
+                ..where(
+                  (n) =>
+                      n.refType.equals(canvasNodeRefTypeAsset) &
+                      n.refId.equals(asset.id),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (existing != null) {
+        return existing;
+      }
+      final node = await _insertNode(
+        director.canvasId,
+        canvasNodeTypeMedia,
+        title: asset.name,
+        refType: canvasNodeRefTypeAsset,
+        refId: asset.id,
+        x: director.x + (director.width ?? 300) + 120,
+        y: director.y,
+      );
+      await _insertEdge(
+        (id) => CanvasEdgesCompanion.insert(
+          id: id,
+          canvasId: director.canvasId,
+          sourceNodeId: director.id,
+          targetNodeId: node.id,
+          type: const Value(canvasEdgeTypeStagingOutput),
+        ),
+      );
+      return node;
+    });
+  }
 
   /// 视频节点当前的视频：素材节点取素材，视频节点取采用结果。
   Future<AssetRow> videoSource(String nodeId) async {
@@ -1567,20 +1590,31 @@ class ProductionCanvasService {
     return node;
   });
 
-  /// 导演台节点名下仍在画布上的导出结果节点，按创建先后排列。
-  Future<List<CanvasNode>> stagingOutputs(String directorNodeId) async {
-    final director = await requireNode(directorNodeId);
-    final targets = {
-      for (final edge in await db.canvasDao.getEdgesByCanvas(director.canvasId))
-        if (edge.type == canvasEdgeTypeStagingOutput &&
-            edge.sourceNodeId == director.id)
-          edge.targetNodeId,
-    };
-    return (await db.canvasDao.getNodesByCanvas(
-        director.canvasId,
-      )).where((n) => targets.contains(n.id)).toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  SimpleSelectStatement<CanvasNodes, CanvasNode> _stagingOutputs(
+    CanvasNode director,
+  ) {
+    final edges = db.canvasEdges;
+    final targets = db.selectOnly(edges)
+      ..addColumns([edges.targetNodeId])
+      ..where(
+        edges.canvasId.equals(director.canvasId) &
+            edges.sourceNodeId.equals(director.id) &
+            edges.type.equals(canvasEdgeTypeStagingOutput) &
+            edges.deletedAt.equals(notDeletedSentinel),
+      );
+    return db.select(db.canvasNodes)
+      ..where(
+        (n) =>
+            n.canvasId.equals(director.canvasId) &
+            n.deletedAt.equals(notDeletedSentinel) &
+            n.id.isInQuery(targets),
+      )
+      ..orderBy([(n) => OrderingTerm.asc(n.createdAt)]);
   }
+
+  /// 导演台节点名下仍在画布上的导出结果节点，按创建先后排列。
+  Future<List<CanvasNode>> stagingOutputs(String directorNodeId) async =>
+      _stagingOutputs(await requireNode(directorNodeId)).get();
 
   /// 画布上可见的图片：图片素材节点与已采用结果的图片生成节点，按节点创建先后去重。
   Future<List<AssetRow>> canvasImages(String canvasId) async {

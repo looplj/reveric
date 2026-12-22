@@ -18,11 +18,40 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/shared/providers/production_view.dart';
 import 'package:reveric/shared/services/director/session.dart';
+import 'package:reveric/shared/services/director/export_task.dart';
+import 'package:reveric/shared/services/director/file_output.dart';
+import 'package:reveric/shared/services/production/staging_export_orchestrator.dart';
+import 'package:reveric/shared/models/production/library_asset.dart';
+import 'package:reveric/shared/widgets/screenplay/director_export.dart';
 import 'package:reveric/shared/services/screenplay/staging.dart';
 import 'package:reveric/shared/widgets/screenplay/director_workspace.dart';
 import 'harness.dart';
 import 'package:reveric/shared/services/system_tray_service.dart';
 import 'package:reveric/desktop/widgets/desktop_save_shortcut.dart';
+
+class _DelayedOutput implements DirectorOutputs {
+  final result = Completer<DirectorResult>();
+  DirectorSnapshot? captured;
+  late ExportTaskOrchestrator task;
+  int? frame;
+
+  @override
+  Future<DirectorResult> render(
+    DirectorSource source,
+    DirectorSnapshot snapshot,
+    ExportTaskOrchestrator task, {
+    int? frame,
+    String? cameraId,
+  }) {
+    captured = snapshot;
+    this.frame = frame;
+    this.task = task..state = OutputState.rendering;
+    return result.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class FailingDao extends ScreenplayDao {
   FailingDao(super.db);
@@ -125,6 +154,82 @@ void main() {
     );
     return session;
   }
+
+  testWidgets('帧图等待烘焙落库，关闭工作区后独立任务仍可完成', (tester) async {
+    binding = VideoStagingBinding(dao, 'staging');
+    final session = await binding.load(camera: 'Camera');
+    final source = (
+      target: (work: localWorkRef('work'), stagingId: 'staging'),
+      canvasId: 'board',
+      nodeId: 'director',
+    );
+    final outputs = _DelayedOutput();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: directorTestApp(
+          DirectorExportButton(
+            binding: binding,
+            canvas: (
+              source: source,
+              outputs: outputs,
+              previews: LocalDirectorPreviews(source.target),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    session.hasPendingInput = true;
+    await expectLater(
+      binding.freeze(),
+      throwsA(
+        isA<DocumentError>().having((e) => e.reason, 'reason', 'apply_pending'),
+      ),
+    );
+    session.hasPendingInput = false;
+    final gate = Completer<void>();
+    final pending = dao.serializeStaging('staging', () => gate.future);
+    final history = session.history;
+    history.move(history.document.defaultCameraId, 'dolly_in', 24, 72);
+    history.bake('camera_moves', history.document.moves.single['id']);
+    session.seek(48);
+    await tester.tap(find.byKey(const ValueKey('director-export')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Screenshot'));
+    await tester.pumpAndSettle();
+    expect(outputs.captured, isNull);
+    gate.complete();
+    await pending;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final frozen = outputs.captured!;
+    expect(frozen.version, (await dao.getStaging('staging'))!.version);
+    expect(frozen.document.moves, isEmpty);
+    expect(frozen.document.tracks, isNotEmpty);
+    expect(outputs.frame, 48);
+    await tester.pumpWidget(const SizedBox.shrink());
+    binding.dispose();
+    session.dispose();
+    expect(outputs.task.cancelled, isFalse);
+    outputs.task.addListener(() {});
+    outputs.task.state = OutputState.completed;
+    outputs.result.complete((
+      source: source,
+      asset: LibraryAsset(
+        resource: (asset: localAssetRef('still'), version: 'v1'),
+        novelId: 'work',
+        name: 'still',
+        type: 'image',
+        purpose: 'director_output',
+        content: null,
+        favorite: false,
+        inLibrary: true,
+        createdAt: DateTime(2026),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'restored actor and its invalid dependent camera recover through inputs and autosave',
