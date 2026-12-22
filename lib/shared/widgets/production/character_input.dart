@@ -12,10 +12,8 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 import 'platform_adapter.dart';
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:video_player/video_player.dart';
 import '../../components/reveric_context_menu.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -31,12 +29,14 @@ class ProductionCharacterInput extends HookWidget {
   const ProductionCharacterInput({
     super.key,
     required this.service,
+    required this.canvasId,
     required this.input,
     required this.framesMode,
     required this.onChanged,
     required this.child,
   });
   final ProductionCanvasService service;
+  final String canvasId;
   final ProductionInput input;
 
   /// 首尾帧模式不支持音色；已选的音色保留但标灰，提示用户切换模式或取消。
@@ -47,12 +47,14 @@ class ProductionCharacterInput extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final character = useStream(
-      useMemoized(() => service.watchInputCharacter(input), [
+      useMemoized(() => service.voiceQueries.watchInput(canvasId, input), [
         service,
+        canvasId,
         input.refType,
         input.refId,
         input.roleName,
       ]),
+      preserveState: false,
     );
     final asset = useProductionAsset(service, input.voiceAssetId);
     final preview = useVoicePreview();
@@ -83,12 +85,10 @@ class ProductionCharacterInput extends HookWidget {
     final playing = preview.playing == input.voiceAssetId;
     Future<void> play() => productionRun(
       context,
-      () => preview.toggle(input.voiceAssetId!, () async {
-        final file = await service.requireFile(asset!.path!, type: 'audio');
-        return VideoPlayerController.file(
-          File(service.library.resolvePath(file.path)),
-        );
-      }),
+      () => preview.toggle(
+        input.voiceAssetId!,
+        () => openVoicePlayer(service.voiceQueries, input.voiceAssetId!),
+      ),
     );
 
     void menu(BuildContext anchor) {

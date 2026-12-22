@@ -16,6 +16,7 @@
 //   .agents/rules/file-access.md
 import '../../services/production/generation_tasks.dart';
 import '../../services/production/image_generation.dart';
+import '../../services/production/audio_generation.dart';
 import '../../services/production/video_generation.dart';
 import '../../services/storyboard/service.dart' show StoryboardException;
 import '../../services/production/canvas_queries.dart';
@@ -343,7 +344,9 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
           stored.errorCode == 'local_wait_cancelled' ||
           stored.errorCode == 'result_fetch_failed';
       if (stored.kind == GenerationKind.audio) {
-        await ref.read(audioTaskServiceProvider).retrySaveOutput(task.taskId);
+        await service
+            .audioCommands(ref.read(audioTaskServiceProvider))
+            .retrySaveOutput(task.clipId, task.taskId);
       } else if (stored.kind == GenerationKind.image) {
         await service
             .imageGenerationCommands(imageJobs)

@@ -5,6 +5,9 @@
 //   lib/shared/services/backup_service.dart
 import 'dart:async';
 import 'package:reveric/shared/services/production/voices.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/production/audio_generation.dart';
+import 'package:reveric/shared/services/production/inputs.dart';
 import 'package:reveric/shared/services/ai/video/client.dart' show videoContent;
 import 'package:reveric/shared/models/video/task_result.dart';
 import 'dart:convert';
@@ -109,7 +112,7 @@ void main() {
   }
 
   Future<ProductionAudioPreview> preview() =>
-      ProductionAudioGenerateOrchestrator().preview(canvas, node.id);
+      canvas.audioQueries.preview(node.id);
   Future<ProductionAudioPreview> atlasPreview() async {
     final provider = (await appDb.aiProviderDao.getById('audio'))!;
     await appDb.aiProviderDao.upsert(
@@ -127,12 +130,7 @@ void main() {
   }
 
   Future<String> submit(AudioTaskService service, ProductionAudioPreview p) =>
-      service.submit(
-        novelId: p.novelId,
-        sourceType: p.sourceType,
-        sourceId: p.sourceId,
-        request: p.request,
-      );
+      canvas.audioCommands(service).submit(p.sourceId, p);
   Future<app.GenerationTask> running() async {
     for (var i = 0; i < 100; i++) {
       final rows = await appDb.select(appDb.generationTasks).get();
@@ -194,6 +192,69 @@ void main() {
         );
     await root.delete(recursive: true);
   });
+
+  test(
+    'audio tasks cannot cross sources, works or clips even with the same database',
+    () async {
+      final other = ProductionCanvasService(
+        canvas.shots,
+        canvas.library,
+        'other',
+      );
+      final second = await canvas.addAudio(node.canvasId);
+      const remote = (source: (sourceId: 'remote'), workId: 'work');
+      final frozen = await preview();
+      var invoked = 0;
+      final service = jobs((_, _, _, _) async {
+        invoked++;
+        return AudioGenerationResult(bytes);
+      });
+      addTearDown(service.shutdown);
+      expect(
+        () => LocalAudioGenerationQueries(canvas, remote),
+        throwsStateError,
+      );
+      expect(
+        () => LocalAudioGenerationCommands(canvas, remote, service),
+        throwsStateError,
+      );
+      final commands = canvas.audioCommands(service);
+      final foreign = other.audioCommands(service);
+      final clipId = node.clipId!;
+      final rejected = throwsA(isA<StoryboardException>());
+      await expectLater(foreign.submit(clipId, frozen), rejected);
+      await expectLater(commands.submit(second.clipId!, frozen), rejected);
+      expect(await canvas.audioQueries.watchSource(clipId).first, isEmpty);
+      final id = await commands.submit(
+        clipId,
+        frozen,
+        onPrepared: (id) async {
+          await expectLater(foreign.cancel(clipId, id), rejected);
+          await expectLater(commands.cancel(second.clipId!, id), rejected);
+          expect(
+            (await service.requireRun(id)).status,
+            GenerationTaskStatus.prepared,
+          );
+        },
+      );
+      final task = (await canvas.audioQueries.watchSource(clipId).first).single;
+      expect(task.id, id);
+      expect(task.status, GenerationTaskStatus.completed);
+      expect(await other.audioQueries.watchSource(clipId).first, isEmpty);
+      await expectLater(foreign.retrySaveOutput(clipId, id), rejected);
+      await expectLater(commands.retrySaveOutput(second.clipId!, id), rejected);
+      await expectLater(foreign.adopt(other.inputTarget(node), id), rejected);
+      await expectLater(
+        commands.adopt(canvas.inputTarget(second), id),
+        rejected,
+      );
+      expect(
+        (await canvas.shots.getShot(second.clipId!))!.adoptedAssetId,
+        isNull,
+      );
+      expect(invoked, 1);
+    },
+  );
 
   test(
     'unlisted audio survives preview, submission and output registration',
@@ -384,7 +445,7 @@ void main() {
       (await service.requireRun(id)).status,
       GenerationTaskStatus.action_required,
     );
-    await service.retrySaveOutput(id);
+    await canvas.audioCommands(service).retrySaveOutput(node.clipId!, id);
     expect(
       (await service.requireRun(id)).status,
       GenerationTaskStatus.completed,
@@ -422,7 +483,7 @@ void main() {
       expect(failed.status, GenerationTaskStatus.action_required);
       expect(failed.outputHash, isNull);
       expect(failed.outputUrl, isNotNull);
-      await service.retrySaveOutput(id);
+      await canvas.audioCommands(service).retrySaveOutput(node.clipId!, id);
       expect(
         (await service.requireRun(id)).status,
         GenerationTaskStatus.completed,
@@ -452,7 +513,7 @@ void main() {
       final submitted = submit(service, p);
       await queried.future;
       final row = await running();
-      await service.cancel(row.id);
+      await canvas.audioCommands(service).cancel(node.clipId!, row.id);
       await submitted.timeout(const Duration(seconds: 2));
       final task = await service.requireRun(row.id);
       expect(task.status, GenerationTaskStatus.cancelled);
@@ -512,7 +573,9 @@ void main() {
         await submit(secondService, p),
       );
       expect(second.status, GenerationTaskStatus.completed);
-      await canvas.adoptGenerated(node.id, first.id);
+      await canvas
+          .audioCommands(service)
+          .adopt(canvas.inputTarget(node), first.id);
       expect(
         (await canvas.shots.getShot(node.clipId!))!.adoptedAssetId,
         first.resultAssetId,
@@ -540,7 +603,7 @@ void main() {
         GenerationTaskStatus.action_required,
       );
       media.fail = false;
-      await service.retrySaveOutput(id);
+      await canvas.audioCommands(service).retrySaveOutput(node.clipId!, id);
       expect(
         (await service.requireRun(id)).status,
         GenerationTaskStatus.completed,
@@ -956,6 +1019,7 @@ void main() {
       final prepared = await operation.prepareReferences(
         frozen.request,
         canvas.library,
+        work: localWorkRef(canvas.novelId),
       );
       final encoded = client.encode(frozen.request, references: prepared);
       expect((encoded['references'] as List).first, {
@@ -985,6 +1049,7 @@ void main() {
       final current = await operation.prepareReferences(
         frozen.request,
         canvas.library,
+        work: localWorkRef(canvas.novelId),
       );
       expect(current.first, List.filled(65, 7));
       expect(calls, 1);
@@ -994,6 +1059,42 @@ void main() {
       );
     },
   );
+  test('reference ownership is checked again before sending bytes', () async {
+    final reference = await source('shared-voice', 'audio');
+    await connect(reference, 0);
+    final frozen = await preview();
+    var invoked = false;
+    final service = jobs((_, _, _, _) async {
+      invoked = true;
+      return AudioGenerationResult(bytes);
+    });
+    addTearDown(service.shutdown);
+    final taskId = await canvas
+        .audioCommands(service)
+        .submit(
+          node.clipId!,
+          frozen,
+          onPrepared: (_) async {
+            await (appDb.update(appDb.assets)
+                  ..where((row) => row.id.equals('shared-voice')))
+                .write(const app.AssetsCompanion(novelId: Value('other')));
+          },
+        );
+    final task = await service.requireRun(taskId);
+    expect(task.status, GenerationTaskStatus.failed);
+    expect(task.errorCode, 'invalid_reference');
+    await expectLater(
+      submit(service, frozen),
+      throwsA(isA<StoryboardException>()),
+    );
+    expect(
+      (await canvas.audioQueries.watchSource(node.clipId!).first).single.id,
+      taskId,
+    );
+    expect(invoked, isFalse);
+    expect((await canvas.shots.getShot(node.clipId!))!.adoptedAssetId, isNull);
+  });
+
   test(
     'image mode emits image_data and rejects mixing before task creation',
     () async {
@@ -1010,7 +1111,11 @@ void main() {
           ).encode(
             p.request,
             references: await ProductionAudioGenerateOrchestrator()
-                .prepareReferences(p.request, canvas.library),
+                .prepareReferences(
+                  p.request,
+                  canvas.library,
+                  work: localWorkRef(canvas.novelId),
+                ),
           );
       expect((encoded['references'] as List).single.keys, ['image_data']);
       final audio = await source('voice', 'audio');
@@ -1107,6 +1212,65 @@ void main() {
     },
   );
   test(
+    'voice actions reject mismatched characters and restrict previews to available audio',
+    () async {
+      await db
+          .into(db.characterProfiles)
+          .insert(CharacterProfilesCompanion.insert(id: 'hero', name: 'Hero'));
+      await source('voice', 'audio');
+      await source('picture', 'image');
+      final queries = canvas.voiceQueries;
+      final writes = canvas.voiceCommands;
+      final target = canvas.voiceCharacter('hero');
+      final other = ProductionCanvasService(
+        canvas.shots,
+        canvas.library,
+        'another',
+      );
+      expect(
+        () => queries.watch(other.voiceCharacter('hero')),
+        throwsStateError,
+      );
+      expect(
+        () => writes.set(other.voiceCharacter('hero'), const []),
+        throwsStateError,
+      );
+      expect(
+        () => writes.add((
+          work: (source: (sourceId: 'remote'), workId: 'work'),
+          characterId: 'hero',
+        ), 'voice'),
+        throwsStateError,
+      );
+      await writes.add(target, 'voice');
+      await writes.rename(target, 'voice', 'Lead');
+      expect((await queries.watch(target).first).voices!.single.name, 'Lead');
+      await expectLater(
+        queries.open('picture'),
+        throwsA(isA<StoryboardException>()),
+      );
+      final handle = await queries.open('voice');
+      try {
+        expect(await (await handle.file).readAsBytes(), [
+          ...bytes,
+          'voice'.length,
+        ]);
+      } finally {
+        await handle.release();
+      }
+      await (appDb.update(appDb.assets)..where((row) => row.id.equals('voice')))
+          .write(const app.AssetsCompanion(novelId: Value('other')));
+      await expectLater(
+        queries.open('voice'),
+        throwsA(isA<StoryboardException>()),
+      );
+      await writes.remove(target, 'voice');
+      expect((await queries.watch(target).first).voices, isEmpty);
+      expect(await appDb.assetDao.getAsset('voice'), isNotNull);
+    },
+  );
+
+  test(
     'character voices expand into stable video slots and preserve submitted snapshots',
     () async {
       await source('hero-photo', 'image');
@@ -1185,6 +1349,10 @@ void main() {
         return ProductionGenerateOrchestrator().preview(canvas, target.id);
       }
 
+      await expectLater(
+        canvas.voiceQueries.requireInputVoice('another-canvas', first),
+        throwsA(isA<StoryboardException>()),
+      );
       final frozen = await videoPreview([music, first, second]);
       expect(frozen.inputs.map((i) => i.assetId), [
         'music',
@@ -1195,13 +1363,11 @@ void main() {
       ]);
       expect(frozen.request.prompt, contains('图片1 中的角色使用 音频2 的音色'));
       expect(
-        await previewVideoPrompt(
-          canvas,
-          video.id,
-          shotVideoRequest(video),
-          [music, first, second],
-          await appDb.aiProviderDao.getById('video'),
-        ),
+        await previewVideoPrompt(canvas, video.id, shotVideoRequest(video), [
+          music,
+          first,
+          second,
+        ], await appDb.aiProviderDao.getById('video')),
         frozen.request.prompt,
       );
       expect(frozen.request.prompt, contains('图片2 中的角色使用 音频3 的音色'));
@@ -1431,7 +1597,7 @@ void main() {
         proxyPassword: 'second',
       ),
     );
-    await service.retrySaveOutput(id);
+    await canvas.audioCommands(service).retrySaveOutput(node.clipId!, id);
     expect(
       (await service.requireRun(id)).status,
       GenerationTaskStatus.completed,

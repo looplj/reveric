@@ -2252,7 +2252,11 @@ class ProductionCanvasService {
                   old.id == input.id && old.voiceAssetId == input.voiceAssetId,
             );
         if (!sameVoice) {
-          await requireInputVoice(input, requireBinding: true);
+          await requireInputVoice(
+            input,
+            requireBinding: true,
+            canvasId: node.canvasId,
+          );
         }
       }
       if (input.refType == ProductionInputType.node) {

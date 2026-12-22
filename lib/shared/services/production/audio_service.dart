@@ -64,16 +64,6 @@ class AudioTaskService {
   Future<void>? _recovery;
   bool _disposed = false;
 
-  Stream<List<GenerationTask>> watchSource({
-    required String novelId,
-    required String sourceType,
-    required String sourceId,
-  }) => database.generationTaskDao.watchSource(
-    novelId: novelId,
-    sourceType: sourceType,
-    sourceId: sourceId,
-  );
-
   Future<GenerationTask> requireRun(String id) async {
     final task = await database.generationTaskDao.getById(id);
     if (task == null || task.kind != GenerationKind.audio) {

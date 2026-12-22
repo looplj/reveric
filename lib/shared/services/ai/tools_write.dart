@@ -790,10 +790,10 @@ mixin _AiToolManagerWriteMixin
           ),
         );
         if (changedFields.contains('voices')) {
-          await (await _productionStyleService()).setCharacterVoices(
-            id,
-            (fields['voices'] as List).map(CharacterVoice.fromJson).toList(),
-          );
+          await (await _productionStyleService()).voiceCommands.set((
+            work: _work,
+            characterId: id,
+          ), (fields['voices'] as List).map(CharacterVoice.fromJson).toList());
         }
         await _saveCharacterChanges(
           id,

@@ -467,7 +467,7 @@ class ProductionGenerateOrchestrator {
           field: 'voice_mode',
         );
       }
-      await service.requireInputVoice(input);
+      await service.voiceQueries.requireInputVoice(node.canvasId, input);
     }
     final ordered = <ResolvedProductionInput>[];
     final inputs = <VideoInput>[];

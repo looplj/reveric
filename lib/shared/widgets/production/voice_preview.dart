@@ -6,9 +6,39 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 import 'dart:async';
+import '../../services/production/asset_resources.dart';
+import '../../services/production/voices.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:video_player/video_player.dart';
 import '../../services/production/runtime.dart';
+
+/// 解码器关闭后再释放对应版本的音频文件。
+final class _VoicePlayer extends VideoPlayerController {
+  _VoicePlayer(super.file, this._handle) : super.file();
+  final AssetReadHandle _handle;
+
+  @override
+  Future<void> dispose() async {
+    try {
+      await super.dispose();
+    } finally {
+      await _handle.release();
+    }
+  }
+}
+
+Future<VideoPlayerController> openVoicePlayer(
+  ProductionVoiceQueries queries,
+  String assetId,
+) async {
+  final handle = await queries.open(assetId);
+  try {
+    return _VoicePlayer(await handle.file, handle);
+  } catch (_) {
+    await handle.release();
+    rethrow;
+  }
+}
 
 typedef VoicePreview = ({
   String? playing,
@@ -21,6 +51,7 @@ VoicePreview useVoicePreview() {
   final context = useContext();
   final playing = useState<String?>(null);
   final player = useRef<VideoPlayerController?>(null);
+  final revision = useRef(0);
   useEffect(
     () => () {
       final current = player.value;
@@ -34,19 +65,20 @@ VoicePreview useVoicePreview() {
     String id,
     Future<VideoPlayerController> Function() create,
   ) async {
+    final current = ++revision.value;
     final same = playing.value == id;
     final previous = player.value;
     player.value = null;
     playing.value = same ? null : id;
     await previous?.dispose();
-    if (same) {
+    if (same || !context.mounted || current != revision.value) {
       return;
     }
     VideoPlayerController? next;
     try {
       await initializeMediaRuntime();
       next = await create();
-      if (!context.mounted || playing.value != id) {
+      if (!context.mounted || current != revision.value) {
         await next.dispose();
         return;
       }
@@ -71,7 +103,7 @@ VoicePreview useVoicePreview() {
         player.value = null;
         await next.dispose();
       }
-      if (context.mounted && playing.value == id) {
+      if (context.mounted && current == revision.value) {
         playing.value = null;
       }
       rethrow;

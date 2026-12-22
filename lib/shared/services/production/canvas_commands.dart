@@ -13,7 +13,7 @@ import '../../models/work_ref.dart';
 import '../../models/video/request.dart';
 import '../working_overlay.dart';
 import '../novel_content.dart';
-import 'audio_generate_orchestrator.dart';
+import 'audio_generation.dart';
 import 'generate_orchestrator.dart';
 import 'voices.dart';
 import '../storyboard/service.dart';
@@ -366,8 +366,8 @@ final class LocalProductionConnectionCommands
       input,
     ];
     if (target.type == canvasNodeTypeAudio && !input.isPrompt) {
-      await resolveAudioReferences(
-        _service,
+      await _service.audioQueries.references(
+        _id,
         clip.modelId ?? '',
         inputs,
         providerId: clip.providerId,

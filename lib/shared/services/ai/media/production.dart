@@ -47,6 +47,7 @@ import '../../production/asset_commands.dart';
 import '../../novel_queries.dart';
 import '../../production/image_generate_orchestrator.dart';
 import '../../production/audio_generate_orchestrator.dart';
+import '../../production/audio_generation.dart';
 import '../../production/generate_orchestrator.dart';
 import '../../production/image_service.dart';
 import '../../production/audio_service.dart';
@@ -346,10 +347,7 @@ class ProductionToolHost {
       }
       return await switch (kind) {
         'image' => canvas.imageGenerationQueries.preview(nodeId),
-        'audio' => ProductionAudioGenerateOrchestrator().preview(
-          canvas,
-          nodeId,
-        ),
+        'audio' => canvas.audioQueries.preview(nodeId),
         'video' => canvas.videoGenerationQueries.preview(nodeId, draft: draft),
         _ => throw const FormatException('Unknown generation kind'),
       };
@@ -820,14 +818,10 @@ class ProductionToolHost {
                   failure = {'error': diagnostic, 'error_code': ?code};
                 },
               );
-        case ProductionAudioPreview(:final request):
-          taskId = await audio.submit(
-            novelId: canvas.novelId,
-            sourceType: 'production_clip',
-            sourceId: clipId,
-            request: request,
-            onPrepared: prepared,
-          );
+        case final ProductionAudioPreview preview:
+          taskId = await canvas
+              .audioCommands(audio)
+              .submit(clipId, preview, onPrepared: prepared);
         case final ProductionPreview preview:
           taskId = await canvas
               .videoGenerationCommands(video, results)

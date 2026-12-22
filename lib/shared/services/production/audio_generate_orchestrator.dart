@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import '../../database/novel_content_database.dart';
 import '../../models/ai_provider.dart';
+import '../../models/work_ref.dart';
 import '../../models/audio/request.dart';
 import '../../models/audio/settings.dart';
 import '../../models/generation/task.dart';
@@ -21,6 +22,7 @@ import '../../logger/app_logger.dart';
 export '../../models/audio/result.dart';
 import '../ai/media_diagnostics.dart';
 import '../storyboard/service.dart';
+import 'asset_queries.dart';
 import 'audio_service.dart';
 import 'canvas_service.dart';
 import 'inputs.dart';
@@ -44,13 +46,11 @@ typedef ProductionAudioQuery =
     );
 
 class ProductionAudioPreview {
-  const ProductionAudioPreview(
-    this.novelId,
-    this.nodeId,
-    this.sourceId,
-    this.request,
-  );
-  final String novelId, nodeId, sourceId;
+  const ProductionAudioPreview(this.target, this.request);
+  final ProductionInputTarget target;
+  String get novelId => target.canvas.work.workId;
+  String get nodeId => target.nodeId;
+  String get sourceId => target.clipId;
   final AudioRequest request;
   String get sourceType => 'production_clip';
 }
@@ -67,19 +67,24 @@ class ProductionAudioGenerateOrchestrator {
 
   Future<List<Uint8List>> prepareReferences(
     AudioRequest request,
-    MediaLibraryService library,
-  ) async {
+    MediaLibraryService library, {
+    required WorkRef work,
+  }) async {
+    final assets = LocalWorkAssets(library.database, work);
     final references = <Uint8List>[];
     for (final ref in request.references) {
       if (cancelled) {
         throw const AudioException('cancelled');
       }
-      final asset = await library.database.assetDao.getAsset(ref.assetId);
-      if (asset?.path == null) {
+      final asset = await assets.get(ref.assetId);
+      if (asset == null ||
+          asset.path == null ||
+          asset.type != ref.kind ||
+          !const {'audio', 'image'}.contains(ref.kind)) {
         throw const AudioException('invalid_reference');
       }
       try {
-        references.add(await File(library.resolve(asset!)).readAsBytes());
+        references.add(await File(library.resolve(asset)).readAsBytes());
       } on FileSystemException catch (error, stack) {
         _log.error(
           'reference read failed type=${error.runtimeType} code=${error.osError?.errorCode}',
@@ -171,7 +176,7 @@ class ProductionAudioGenerateOrchestrator {
         parameters: parameters,
       ),
     );
-    return ProductionAudioPreview(service.novelId, node.id, clip.id, request);
+    return ProductionAudioPreview(service.inputTarget(node), request);
   }
 
   Future<void> run(
@@ -185,7 +190,11 @@ class ProductionAudioGenerateOrchestrator {
       if (cancelled || task.status != GenerationTaskStatus.running) {
         return;
       }
-      final references = await prepareReferences(request, jobs.library);
+      final references = await prepareReferences(
+        request,
+        jobs.library,
+        work: localWorkRef(task.novelId),
+      );
       if (cancelled) {
         return;
       }
@@ -286,6 +295,7 @@ Future<List<AudioReference>> resolveAudioReferences(
   String modelId,
   List<ProductionInput> inputs, {
   required String? providerId,
+  required String canvasId,
 }) async {
   final provider = providerId == null
       ? null
@@ -293,7 +303,11 @@ Future<List<AudioReference>> resolveAudioReferences(
   if (provider == null) {
     throw const AudioException('invalid_config');
   }
-  final references = await _readAudioReferences(service, inputs);
+  final references = await _readAudioReferences(
+    service,
+    inputs,
+    canvasId: canvasId,
+  );
   AudioCapabilities.forProvider(
     modelId,
     provider,
@@ -304,7 +318,7 @@ Future<List<AudioReference>> resolveAudioReferences(
 Future<List<AudioReference>> _readAudioReferences(
   ProductionCanvasService service,
   List<ProductionInput> inputs, {
-  String? canvasId,
+  required String canvasId,
 }) async {
   final mediaInputs = inputs.where((input) => !input.isPrompt);
   if (inputs.map((r) => r.identity).toSet().length != inputs.length) {

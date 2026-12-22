@@ -32,7 +32,7 @@ import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/audio/request.dart';
 import '../../models/audio/settings.dart';
-import '../../services/production/audio_generate_orchestrator.dart';
+import '../../services/production/audio_generation.dart';
 import '../../models/video/request.dart';
 import '../../providers/novel_providers.dart';
 import '../../services/production/canvas_service.dart';
@@ -360,8 +360,8 @@ class _AudioForm extends HookConsumerWidget {
         );
         next.add(input);
       }
-      await resolveAudioReferences(
-        service,
+      await service.audioQueries.references(
+        node.canvasId,
         model.$2,
         next,
         providerId: model.$1,

@@ -21,7 +21,7 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_audio.dart';
 import '../../services/production/canvas_service.dart';
-import '../../services/production/audio_generate_orchestrator.dart';
+import '../../services/production/audio_generation.dart';
 import '../../theme/theme.dart';
 import 'popover.dart';
 import 'support.dart';
@@ -33,19 +33,11 @@ Future<void> submitProductionAudio(
   AudioTaskService jobs,
   CanvasNode node,
 ) async {
-  final preview = await ProductionAudioGenerateOrchestrator().preview(
-    service,
-    node.id,
-  );
+  final preview = await service.audioQueries.preview(node.id);
   if (!context.mounted) {
     return;
   }
-  await jobs.submit(
-    novelId: preview.novelId,
-    sourceType: preview.sourceType,
-    sourceId: preview.sourceId,
-    request: preview.request,
-  );
+  await service.audioCommands(jobs).submit(node.clipId!, preview);
 }
 
 class ProductionAudioSubmit extends HookConsumerWidget {
@@ -66,14 +58,11 @@ class ProductionAudioSubmit extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final jobs = ref.watch(audioTaskServiceProvider);
     final runs = useStream(
-      useMemoized(
-        () => jobs.watchSource(
-          novelId: service.novelId,
-          sourceType: 'production_clip',
-          sourceId: node.clipId!,
-        ),
-        [jobs, node.clipId],
-      ),
+      useMemoized(() => service.audioQueries.watchSource(node.clipId!), [
+        service,
+        node.clipId,
+      ]),
+      preserveState: false,
     );
     final active = runs.data?.where(GenerationTaskDao.blocksSource).firstOrNull;
     final preparing = useState(false);
@@ -91,7 +80,11 @@ class ProductionAudioSubmit extends HookConsumerWidget {
               : productionTaskLabelKey(active.status.name),
         ),
         onPressed: canCancel
-            ? () => productionRun(context, () => jobs.cancel(active.id))
+            ? () => productionRun(
+                context,
+                () =>
+                    service.audioCommands(jobs).cancel(node.clipId!, active.id),
+              )
             : null,
       );
     }

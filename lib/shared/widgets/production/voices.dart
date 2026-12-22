@@ -13,10 +13,8 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 import 'platform_adapter.dart';
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:video_player/video_player.dart';
 import '../../components/reveric_button.dart';
 import 'panel.dart';
 import '../../components/reveric_icon_button.dart';
@@ -53,11 +51,10 @@ class ProductionVoicesDialog extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final target = service.voiceCharacter(characterId);
     final character = useStream(
-      useMemoized(() => service.watchVoiceCharacter(characterId), [
-        service,
-        characterId,
-      ]),
+      useMemoized(() => service.voiceQueries.watch(target), [service, target]),
+      preserveState: false,
     );
     final busy = useState(false);
     final preview = useVoicePreview();
@@ -78,7 +75,7 @@ class ProductionVoicesDialog extends HookWidget {
     Future<void> add(Future<String?> Function() pick) => run(() async {
       final id = await pick();
       if (id != null) {
-        await service.addCharacterVoice(characterId, id);
+        await service.voiceCommands.add(target, id);
       }
     });
 
@@ -130,18 +127,13 @@ class ProductionVoicesDialog extends HookWidget {
                       playing: preview.playing == voice.assetId,
                       onPlay: () => productionRun(
                         context,
-                        () => preview.toggle(voice.assetId, () async {
-                          final asset = await service.requireAsset(
+                        () => preview.toggle(
+                          voice.assetId,
+                          () => openVoicePlayer(
+                            service.voiceQueries,
                             voice.assetId,
-                          );
-                          final file = await service.requireFile(
-                            asset.path!,
-                            type: 'audio',
-                          );
-                          return VideoPlayerController.file(
-                            File(service.library.resolvePath(file.path)),
-                          );
-                        }),
+                          ),
+                        ),
                       ),
                       trailing: [
                         RevericIconButton(
@@ -165,8 +157,8 @@ class ProductionVoicesDialog extends HookWidget {
                           onPressed: busy.value
                               ? null
                               : () => run(
-                                  () => service.removeCharacterVoice(
-                                    characterId,
+                                  () => service.voiceCommands.remove(
+                                    target,
                                     voice.assetId,
                                   ),
                                 ),

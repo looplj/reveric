@@ -44,8 +44,8 @@ class ProductionVoiceName extends HookWidget {
       busy.value = true;
       error.value = null;
       try {
-        await service.renameCharacterVoice(
-          characterId,
+        await service.voiceCommands.rename(
+          service.voiceCharacter(characterId),
           voice.assetId,
           controller.text,
         );

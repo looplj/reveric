@@ -23,6 +23,8 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_audio.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/audio_generation.dart';
+import '../../services/production/inputs.dart';
 import 'history.dart';
 import 'support.dart';
 
@@ -46,14 +48,11 @@ class ProductionAudioHistory extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final jobs = ref.watch(audioTaskServiceProvider);
     final runs = useStream(
-      useMemoized(
-        () => jobs.watchSource(
-          novelId: service.novelId,
-          sourceType: 'production_clip',
-          sourceId: node.clipId!,
-        ),
-        [jobs, node.clipId],
-      ),
+      useMemoized(() => service.audioQueries.watchSource(node.clipId!), [
+        service,
+        node.clipId,
+      ]),
+      preserveState: false,
     );
     final selected = useProductionAdopted(service, node.clipId!);
     final list = runs.data ?? const <GenerationTask>[];
@@ -121,7 +120,9 @@ class ProductionAudioHistory extends HookConsumerWidget {
                       label: context.t(LocaleKeys.productionResultsSwitch),
                       size: RevericButtonSize.compact,
                       onPressed: () => productionRun(context, () async {
-                        await service.adoptGenerated(node.id, run.id);
+                        await service
+                            .audioCommands(jobs)
+                            .adopt(service.inputTarget(node), run.id);
                         onAdopted();
                       }),
                     ),
@@ -135,15 +136,21 @@ class ProductionAudioHistory extends HookConsumerWidget {
                       size: RevericButtonSize.compact,
                       onPressed: () => productionRun(
                         context,
-                        () => jobs.retrySaveOutput(run.id),
+                        () => service
+                            .audioCommands(jobs)
+                            .retrySaveOutput(node.clipId!, run.id),
                       ),
                     ),
                   if (GenerationTaskDao.canRequestCancellation(run))
                     RevericButton.text(
                       label: context.t(LocaleKeys.commonCancel),
                       size: RevericButtonSize.compact,
-                      onPressed: () =>
-                          productionRun(context, () => jobs.cancel(run.id)),
+                      onPressed: () => productionRun(
+                        context,
+                        () => service
+                            .audioCommands(jobs)
+                            .cancel(node.clipId!, run.id),
+                      ),
                     ),
                 ],
               );

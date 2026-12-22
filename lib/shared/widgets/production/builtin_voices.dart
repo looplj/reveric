@@ -21,7 +21,7 @@ import '../../database/app_database.dart' show AssetRow;
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/production/builtin_voices.dart';
-import '../../services/production/builtin_voice_orchestrator.dart';
+import '../../services/production/voices.dart';
 import '../../services/production/canvas_service.dart';
 import 'package:video_player/video_player.dart';
 import 'support.dart';
@@ -54,11 +54,7 @@ class ProductionBuiltinVoicesPicker extends HookWidget {
       busy.value = true;
       try {
         await productionRun(context, () async {
-          final asset = await BuiltinVoiceOrchestrator().ensureVoice(
-            database: service.library.database,
-            root: service.library.root,
-            voice: voice,
-          );
+          final asset = await service.voiceCommands.ensureBuiltin(voice);
           if (context.mounted) {
             Navigator.of(context).pop(asset);
           }

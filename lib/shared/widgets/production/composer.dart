@@ -688,12 +688,13 @@ class _ComposerForm extends HookConsumerWidget {
         .join('|');
     final audioNames = useFuture(
       useMemoized(
-        () => service.audioInputNames(
+        () => service.voiceQueries.inputNames(
+          node.canvasId,
           inputs.value
               .where((i) => !i.isPrompt && allowed.contains(i.role))
               .toList(),
         ),
-        [service, audioKey, mode],
+        [service, node.canvasId, audioKey, mode],
       ),
     );
     String tooManyAudio() {
@@ -974,6 +975,7 @@ class _ComposerForm extends HookConsumerWidget {
                     children: [
                       for (var i = 0; i < displayInputs.length; i++)
                         ProductionCharacterInput(
+                          canvasId: node.canvasId,
                           key: ValueKey(displayInputs[i].identity),
                           service: service,
                           input: displayInputs[i],
