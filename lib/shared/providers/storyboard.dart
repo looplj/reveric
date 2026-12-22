@@ -17,6 +17,7 @@ import '../models/plugin/provider_registry.dart';
 import '../models/work_ref.dart';
 import '../services/ai/purefox_media.dart';
 import '../services/production/canvas_service.dart';
+import '../services/production/generation_tasks.dart';
 import '../services/storyboard/commands.dart';
 import '../services/storyboard/queries.dart';
 import '../services/storyboard/service.dart';
@@ -142,39 +143,35 @@ Stream<ClipTaskFeedback?> _watchClipTasks(
   WorkRef work,
   String clipId,
   String? adoptedAssetId,
-) => database.generationTaskDao
-    .watchSource(
-      novelId: work.workId,
-      sourceType: 'production_clip',
-      sourceId: clipId,
-    )
-    .map((rows) {
-      final task = rows.firstOrNull;
-      return task == null
-          ? null
-          : (
-              id: task.id,
-              status: task.status.name,
-              errorCode: task.errorCode,
-              error: task.errorMessage,
-              resultReady: task.resultAssetId != null,
-              createdAt: task.createdAt,
-              hasRemoteTask: task.providerTaskId != null,
-              hasLocalFile: task.path != null,
-              pendingAudioPrediction:
-                  task.kind == GenerationKind.audio &&
-                  task.providerTaskId != null &&
-                  task.outputUrl == null &&
-                  task.outputHash == null,
-              adoptedDraft: rows.any(
-                (row) =>
-                    row.draft &&
-                    row.resultAssetId != null &&
-                    row.resultAssetId == adoptedAssetId,
-              ),
-              completingDraft: task.draftTaskId != null,
-            );
-    });
+) => LocalProductionGenerationTasks(database, work).watchSource(clipId).map((
+  rows,
+) {
+  final task = rows.firstOrNull;
+  return task == null
+      ? null
+      : (
+          id: task.id,
+          status: task.status.name,
+          errorCode: task.errorCode,
+          error: task.errorMessage,
+          resultReady: task.resultAssetId != null,
+          createdAt: task.createdAt,
+          hasRemoteTask: task.providerTaskId != null,
+          hasLocalFile: task.path != null,
+          pendingAudioPrediction:
+              task.kind == GenerationKind.audio &&
+              task.providerTaskId != null &&
+              task.outputUrl == null &&
+              task.outputHash == null,
+          adoptedDraft: rows.any(
+            (row) =>
+                row.draft &&
+                row.resultAssetId != null &&
+                row.resultAssetId == adoptedAssetId,
+          ),
+          completingDraft: task.draftTaskId != null,
+        );
+});
 
 /// 生成任务与片段分库存储，供卡片和分镜行订阅各自的变化。
 class ClipTaskAccess {

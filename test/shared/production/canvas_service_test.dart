@@ -18,6 +18,7 @@ import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/production/image_service.dart';
 import 'package:reveric/shared/services/production/inputs.dart';
+import 'package:reveric/shared/services/production/generation_tasks.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'dart:convert';
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -3337,6 +3338,48 @@ void main() {
     expect((await service.inputs(node.id)).single.sourceNodeId, isNull);
     expect((await db.canvasDao.getNodeById(near.id))!.x, node.x - 400);
   });
+  test(
+    'task history, retries and late adoption stay with the owning work and clip',
+    () async {
+      await asset('output', type: 'video');
+      final stored = await task('generation', 'output');
+      final other = ProductionCanvasService(
+        service.shots,
+        service.library,
+        'other',
+      );
+      final tasks = service.generationTasks;
+      expect(
+        () => LocalProductionGenerationTasks(appDb, (
+          source: (sourceId: 'remote'),
+          workId: 'work',
+        )),
+        throwsStateError,
+      );
+      expect(await tasks.count(shot.id).first, 1);
+      expect(await tasks.count(shot.id, activeOnly: true).first, 0);
+      expect(await other.generationTasks.count(shot.id).first, 0);
+      expect(await other.generationTasks.get(stored.id), isNull);
+      expect(await tasks.get(stored.id, kind: GenerationKind.audio), isNull);
+      expect(await tasks.watchTask(stored.id, clipId: 'other').first, isNull);
+      expect((await tasks.get(stored.id, clipId: shot.id))?.id, stored.id);
+      await expectLater(results.apply(stored, other), throwsStateError);
+      var released = false;
+      final wrong = ProductionResultService(
+        appDb,
+        (_) async => other,
+        release: (_) async {
+          released = true;
+        },
+      );
+      await expectLater(wrong.requestCancellation(stored.id), throwsStateError);
+      expect(released, isTrue);
+      expect((await service.shots.getShot(shot.id))!.adoptedAssetId, isNull);
+      await results.apply(stored, service);
+      expect((await service.shots.getShot(shot.id))!.adoptedAssetId, 'output');
+    },
+  );
+
   test(
     'latest result applies once; manual history selection and newer result survive late callbacks',
     () async {

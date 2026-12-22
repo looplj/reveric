@@ -32,7 +32,7 @@ String productionTaskLabelKey(String status) => status.contains('.')
       }}';
 
 /// 结果已生成、只差保存的任务；重试不会再次提交生成。
-typedef ProductionSaveRetry = ({String taskId, String status, bool image});
+typedef ProductionSaveRetry = ({String taskId, String clipId});
 
 /// 失败提醒上的动作，由持有画布选中状态的制作区域提供。
 class ProductionTaskActions {
@@ -295,8 +295,7 @@ class ProductionTaskStatus extends HookWidget {
                               () => saveFailure
                                   ? actions!.retrySave((
                                       taskId: task.id,
-                                      status: task.status,
-                                      image: image,
+                                      clipId: clipId,
                                     ))
                                   : actions!.openResults(clipId),
                             ),

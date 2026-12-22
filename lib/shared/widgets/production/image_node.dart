@@ -15,6 +15,7 @@ import '../../database/app_database.dart' show GenerationTaskRequest;
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/image_generation.dart';
 import '../../theme/theme.dart';
 import 'node_card.dart';
 import 'task_status.dart';
@@ -40,13 +41,10 @@ class ProductionImageNode extends HookWidget {
     final clip = this.clip;
     final runs = useStream(
       useMemoized(
-        () => service.library.database.generationTaskDao.watchSource(
-          novelId: service.novelId,
-          sourceType: 'production_clip',
-          sourceId: node.clipId!,
-        ),
+        () => service.imageGenerationQueries.watchSource(node.clipId!),
         [service, node.clipId],
       ),
+      preserveState: false,
     ).data;
     final adopted = clip?.adoptedAssetId;
     // 采用的图不是这个节点生成的，就是上传或从资产库选来的。

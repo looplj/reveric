@@ -14,6 +14,9 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/file-access.md
+import '../../services/production/generation_tasks.dart';
+import '../../services/production/image_generation.dart';
+import '../../services/storyboard/service.dart' show StoryboardException;
 import '../../services/production/canvas_queries.dart';
 import '../../services/production/canvas_commands.dart';
 import '../../providers/production_canvas.dart';
@@ -29,7 +32,7 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../components/reveric_segmented_control.dart';
 import '../../database/app_database.dart'
-    show AssetRow, GenerationTaskStatus, Novel;
+    show AssetRow, GenerationKind, GenerationTaskStatus, Novel;
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -329,27 +332,35 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
     }
 
     Future<void> retrySave(ProductionSaveRetry task) async {
-      final stored = await service.library.database.generationTaskDao.getById(
+      final stored = await service.generationTasks.get(
         task.taskId,
+        clipId: task.clipId,
       );
+      if (stored == null) {
+        throw const StoryboardException('source_missing');
+      }
       final refetching =
-          stored?.errorCode == 'local_wait_cancelled' ||
-          stored?.errorCode == 'result_fetch_failed';
-      if (stored?.kind.name == 'audio') {
+          stored.errorCode == 'local_wait_cancelled' ||
+          stored.errorCode == 'result_fetch_failed';
+      if (stored.kind == GenerationKind.audio) {
         await ref.read(audioTaskServiceProvider).retrySaveOutput(task.taskId);
-      } else if (task.image) {
-        await imageJobs.retrySaveOutput(task.taskId);
-      } else {
+      } else if (stored.kind == GenerationKind.image) {
+        await service
+            .imageGenerationCommands(imageJobs)
+            .retrySaveOutput(task.clipId, task.taskId);
+      } else if (stored.kind == GenerationKind.video) {
         final tasks = await ref.read(videoTaskServiceProvider.future);
-        if (stored?.path != null &&
-            stored?.errorCode == 'asset_registration_failed') {
+        if (stored.path != null &&
+            stored.errorCode == 'asset_registration_failed') {
           await tasks.retryResultRegistration(task.taskId);
-        } else if (stored?.status == GenerationTaskStatus.saving) {
+        } else if (stored.status == GenerationTaskStatus.saving) {
           await tasks.retryDownload(task.taskId);
         } else {
           await tasks.resumeAfterConfigurationFixed(task.taskId);
         }
         await ref.read(productionResultServiceProvider).recover();
+      } else {
+        throw const StoryboardException('invalid_config');
       }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -673,9 +673,7 @@ void main() {
         expect(retried, isEmpty);
       } else {
         expect(opened, isEmpty);
-        expect(retried, [
-          (taskId: 'task', status: status, image: kind != 'video'),
-        ]);
+        expect(retried, [(taskId: 'task', clipId: clip.id)]);
       }
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

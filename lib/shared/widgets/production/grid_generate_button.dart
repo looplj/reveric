@@ -1,7 +1,7 @@
 // 职责: 按当前任务状态控制制作列表卡片的生成按钮。
 // 关联文件:
 //   lib/shared/widgets/production/grid.dart
-//   lib/shared/database/daos/generation_task_dao.dart
+//   lib/shared/services/production/generation_tasks.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -9,12 +9,12 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import '../../services/production/generation_tasks.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../components/reveric_button.dart';
-import '../../database/daos/generation_task_dao.dart';
 import '../../database/novel_content_database.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
@@ -38,13 +38,9 @@ class ProductionGridGenerateButton extends HookWidget {
   Widget build(BuildContext context) {
     final active = useStream(
       useMemoized(
-        () => service.library.database.generationTaskDao
-            .watchSource(
-              novelId: service.novelId,
-              sourceType: canvasNodeRefTypeProductionClip,
-              sourceId: clip.id,
-            )
-            .map((tasks) => tasks.any(GenerationTaskDao.blocksSource))
+        () => service.generationTasks
+            .count(clip.id, activeOnly: true)
+            .map((count) => count > 0)
             .distinct(),
         [service, clip.id],
       ),

@@ -1430,12 +1430,10 @@ mixin _AiToolManagerRunMixin
           );
         }
         final host = await build();
-        final task = await host.database.generationTaskDao.getById(
+        final task = await host.canvas.generationTasks.get(
           options['task_id'] as String,
         );
-        if (task == null ||
-            task.novelId != host.canvas.novelId ||
-            task.sourceType != 'production_clip') {
+        if (task == null || host.canvas.novelId != _work.workId) {
           throw const ToolOperationException(
             'not_found',
             'Production task not found.',
@@ -1444,7 +1442,10 @@ mixin _AiToolManagerRunMixin
         final receipt = await host.results.requestCancellation(task.id);
         return {
           ...await host.summary(
-            (await host.database.generationTaskDao.getById(task.id))!,
+            (await host.canvas.generationTasks.get(
+              task.id,
+              clipId: task.sourceId,
+            ))!,
           ),
           'ok': true,
           'accepted': receipt.accepted,

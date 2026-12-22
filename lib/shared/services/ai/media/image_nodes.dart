@@ -15,6 +15,7 @@ import '../../../models/production/view_presets.dart';
 import '../../production/ffmpeg_runner.dart';
 import '../../production/grid_orchestrator.dart';
 import '../../production/image_generate_orchestrator.dart';
+import '../../production/image_generation.dart';
 import '../../production/node_source.dart';
 import '../../production/view_derive_orchestrator.dart';
 import '../../storyboard/service.dart';
@@ -362,7 +363,10 @@ class ProductionImageCommands {
             final node = await host.canvas.requireNode(entry.value);
             final taskResult = result?['submitted'] == true
                 ? await host.summary(
-                    await host.images.requireRun(result!['task_id'] as String),
+                    await host.canvas.imageGenerationQueries.requireRun(
+                      node.clipId!,
+                      result!['task_id'] as String,
+                    ),
                   )
                 : result;
             final taskAssetId = taskResult?['result_asset_id'];

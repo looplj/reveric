@@ -22,6 +22,8 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_images.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/inputs.dart';
+import '../../services/production/image_generation.dart';
 import 'history.dart';
 import 'image_candidates.dart';
 import 'support.dart';
@@ -44,16 +46,15 @@ class ProductionImageHistory extends HookConsumerWidget {
   final VoidCallback onAdopted;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final jobs = ref.watch(imageTaskServiceProvider);
+    final commands = service.imageGenerationCommands(
+      ref.watch(imageTaskServiceProvider),
+    );
     final runs = useStream(
       useMemoized(
-        () => jobs.watchSource(
-          novelId: service.novelId,
-          sourceType: 'production_clip',
-          sourceId: node.clipId!,
-        ),
-        [jobs, node.clipId],
+        () => service.imageGenerationQueries.watchSource(node.clipId!),
+        [service, node.clipId],
       ),
+      preserveState: false,
     );
     final selected = useProductionAdopted(service, node.clipId!);
     final list = runs.data ?? const <GenerationTask>[];
@@ -117,7 +118,7 @@ class ProductionImageHistory extends HookConsumerWidget {
                       label: context.t(LocaleKeys.productionResultsSwitch),
                       size: RevericButtonSize.compact,
                       onPressed: () => productionRun(context, () async {
-                        await service.adoptGenerated(node.id, run.id);
+                        await commands.adopt(service.inputTarget(node), run.id);
                         onAdopted();
                       }),
                     ),
@@ -129,7 +130,7 @@ class ProductionImageHistory extends HookConsumerWidget {
                       size: RevericButtonSize.compact,
                       onPressed: () => productionRun(
                         context,
-                        () => jobs.retrySaveOutput(run.id),
+                        () => commands.retrySaveOutput(node.clipId!, run.id),
                       ),
                     ),
                   if ([
@@ -141,8 +142,10 @@ class ProductionImageHistory extends HookConsumerWidget {
                     RevericButton.text(
                       label: context.t(LocaleKeys.commonCancel),
                       size: RevericButtonSize.compact,
-                      onPressed: () =>
-                          productionRun(context, () => jobs.cancel(run.id)),
+                      onPressed: () => productionRun(
+                        context,
+                        () => commands.cancel(node.clipId!, run.id),
+                      ),
                     ),
                 ],
               );
@@ -158,8 +161,8 @@ class ProductionImageHistory extends HookConsumerWidget {
                     task: run,
                     selected: selected,
                     onAdopt: (assetId) async {
-                      await service.adoptGenerated(
-                        node.id,
+                      await commands.adopt(
+                        service.inputTarget(node),
                         run.id,
                         assetId: assetId,
                       );

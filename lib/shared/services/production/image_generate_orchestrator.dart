@@ -56,15 +56,11 @@ final _log = AppLogger.forModule('ProductionImage');
 }
 
 class ProductionImagePreview {
-  const ProductionImagePreview(
-    this.novelId,
-    this.nodeId,
-    this.sourceId,
-    this.request,
-  );
-  final String nodeId;
-  final String novelId;
-  final String sourceId;
+  const ProductionImagePreview(this.target, this.request);
+  final ProductionInputTarget target;
+  String get nodeId => target.nodeId;
+  String get novelId => target.canvas.work.workId;
+  String get sourceId => target.clipId;
   String get sourceType => 'production_clip';
   final ProductionImageRequest request;
 }
@@ -168,9 +164,7 @@ class ProductionImageGenerateOrchestrator {
       rethrow;
     }
     return ProductionImagePreview(
-      service.novelId,
-      node.id,
-      clip.id,
+      service.inputTarget(node),
       ProductionImageRequest(
         providerId: provider.id,
         modelId: modelId,

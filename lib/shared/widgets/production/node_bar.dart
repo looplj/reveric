@@ -14,6 +14,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
+import '../../services/production/generation_tasks.dart';
 import 'history_region.dart';
 import '../../providers/production_canvas.dart';
 import 'platform_adapter.dart';
@@ -186,15 +187,10 @@ class ProductionNodeBar extends HookConsumerWidget {
       useMemoized(
         () => node.clipId == null
             ? Stream.value(0)
-            : service.library.database.generationTaskDao
-                  .watchSource(
-                    novelId: service.novelId,
-                    sourceType: 'production_clip',
-                    sourceId: node.clipId!,
-                  )
-                  .map((tasks) => tasks.length),
+            : service.generationTasks.count(node.clipId!),
         [service, node.clipId],
       ),
+      preserveState: false,
     ).data;
     // 以这个节点的采用结果作为输入的下游节点。
     final uses = <(ProductionConnection, CanvasNode)>[

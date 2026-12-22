@@ -1,7 +1,7 @@
 // 职责: 保存图片草稿后直接提交生成，并管理圆形生成 / 取消键的状态。
 // 关联文件:
 //   lib/shared/providers/production_images.dart
-//   lib/shared/services/production/image_generate_orchestrator.dart
+//   lib/shared/services/production/image_generation.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -14,13 +14,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../services/production/image_service.dart';
+import '../../services/production/inputs.dart';
+import '../../services/storyboard/service.dart';
 import '../../database/novel_content_database.dart';
 import '../../database/daos/generation_task_dao.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../providers/production_images.dart';
 import '../../services/production/canvas_service.dart';
-import '../../services/production/image_generate_orchestrator.dart';
+import '../../services/production/image_generation.dart';
 import '../../theme/theme.dart';
 import 'popover.dart';
 import 'support.dart';
@@ -31,19 +33,14 @@ Future<void> submitProductionImage(
   ImageTaskService jobs,
   CanvasNode node,
 ) async {
-  final preview = await ProductionImageGenerateOrchestrator().preview(
-    service,
-    node.id,
-  );
+  final preview = await service.imageGenerationQueries.preview(node.id);
   if (!context.mounted) {
     return;
   }
-  await jobs.submit(
-    novelId: preview.novelId,
-    sourceType: preview.sourceType,
-    sourceId: preview.sourceId,
-    request: preview.request,
-  );
+  if (preview.target != service.inputTarget(node)) {
+    throw const StoryboardException('source_missing');
+  }
+  await service.imageGenerationCommands(jobs).submit(preview);
 }
 
 class ProductionImageSubmit extends HookConsumerWidget {
@@ -65,13 +62,10 @@ class ProductionImageSubmit extends HookConsumerWidget {
     final jobs = ref.watch(imageTaskServiceProvider);
     final runs = useStream(
       useMemoized(
-        () => jobs.watchSource(
-          novelId: service.novelId,
-          sourceType: 'production_clip',
-          sourceId: node.clipId!,
-        ),
-        [jobs, node.clipId],
+        () => service.imageGenerationQueries.watchSource(node.clipId!),
+        [service, node.clipId],
       ),
+      preserveState: false,
     );
     final active = runs.data?.where(GenerationTaskDao.blocksSource).firstOrNull;
     final preparing = useState(false);
@@ -79,7 +73,12 @@ class ProductionImageSubmit extends HookConsumerWidget {
       return ProductionSendButton(
         icon: RevericIcons.stop_rounded,
         tooltip: context.t(LocaleKeys.commonCancel),
-        onPressed: () => productionRun(context, () => jobs.cancel(active.id)),
+        onPressed: () => productionRun(
+          context,
+          () => service
+              .imageGenerationCommands(jobs)
+              .cancel(node.clipId!, active.id),
+        ),
       );
     }
     final blocked = preparing.value

@@ -9,6 +9,8 @@
 //   assets/translations/zh-CN/screenplay.json
 import '../../storyboard/queries.dart';
 import '../../production/canvas_queries.dart';
+import '../../production/generation_tasks.dart';
+import '../../production/image_generation.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:easy_localization/easy_localization.dart';
@@ -133,13 +135,18 @@ class ProductionToolHost {
   ProductionCanvasQueries get canvasQueries =>
       LocalProductionCanvasQueries(localWorkRef(canvas.novelId), canvas.shots);
 
+  Future<ProductionClipRow?> _clip(String id) {
+    final work = localWorkRef(canvas.novelId);
+    return LocalStoryboardQueries(
+      work,
+      canvas.shots,
+    ).getClip((work: work, clipId: id));
+  }
+
   Future<CanvasNode> nodeForClip(String id) async {
     final work = localWorkRef(canvas.novelId);
     final clipRef = (work: work, clipId: id);
-    final clip = await LocalStoryboardQueries(
-      work,
-      canvas.shots,
-    ).getClip(clipRef);
+    final clip = await _clip(id);
     if (clip == null) {
       throw const ToolOperationException(
         'not_found',
@@ -330,10 +337,7 @@ class ProductionToolHost {
         );
       }
       return await switch (kind) {
-        'image' => ProductionImageGenerateOrchestrator().preview(
-          canvas,
-          nodeId,
-        ),
+        'image' => canvas.imageGenerationQueries.preview(nodeId),
         'audio' => ProductionAudioGenerateOrchestrator().preview(
           canvas,
           nodeId,
@@ -413,7 +417,14 @@ class ProductionToolHost {
   }
 
   Future<Map<String, dynamic>> summary(app.GenerationTask task) async {
-    final clip = await canvas.shots.getShot(task.sourceId);
+    if (task.novelId != canvas.novelId ||
+        task.sourceType != 'production_clip') {
+      throw const ToolOperationException(
+        'not_found',
+        'Production task not found.',
+      );
+    }
+    final clip = await _clip(task.sourceId);
     String? draftBlockedReason = 'not_draft';
     if (task.kind == app.GenerationKind.video && task.draft) {
       try {
@@ -647,7 +658,13 @@ class ProductionToolHost {
     final target =
         '${await canvas.shots.isCanvasWork ? '/production' : ''}/clips/$clipId';
     final node = await nodeForClip(clipId);
-    final clip = (await canvas.shots.getShot(clipId))!;
+    final clip = await _clip(clipId);
+    if (clip == null) {
+      throw const ToolOperationException(
+        'not_found',
+        'The production clip does not exist.',
+      );
+    }
     if (clip.kind != kind) {
       throw const FormatException(
         'The generation action does not match the clip kind',
@@ -716,7 +733,7 @@ class ProductionToolHost {
     Future<void>? cancelling;
     Future<void> cancel(String id) async {
       try {
-        final task = await database.generationTaskDao.getById(id);
+        final task = await canvas.generationTasks.get(id, clipId: clipId);
         if (task == null) {
           if (!cancelled.isCompleted) {
             cancelled.complete({
@@ -729,9 +746,12 @@ class ProductionToolHost {
         }
         final decision = await results.requestCancellation(task.id);
         if (task.kind == app.GenerationKind.image) {
-          await images.cancel(task.id);
+          await canvas.imageGenerationCommands(images).cancel(clipId, task.id);
         }
-        final current = (await database.generationTaskDao.getById(task.id))!;
+        final current = (await canvas.generationTasks.get(
+          task.id,
+          clipId: clipId,
+        ))!;
         if (!decision.accepted && !current.status.isTerminal) {
           return;
         }
@@ -778,17 +798,19 @@ class ProductionToolHost {
     Future<app.GenerationTask?> generate() async {
       operation.checkCancelled();
       switch (frozen) {
-        case ProductionImagePreview(:final request):
-          taskId = await images.submit(
-            novelId: canvas.novelId,
-            sourceType: 'production_clip',
-            sourceId: clipId,
-            request: request,
-            onPrepared: prepared,
-            onFailure: (diagnostic, code) {
-              failure = {'error': diagnostic, 'error_code': ?code};
-            },
-          );
+        case final ProductionImagePreview preview:
+          if (preview.sourceId != clipId) {
+            throw const StoryboardException('source_missing');
+          }
+          taskId = await canvas
+              .imageGenerationCommands(images)
+              .submit(
+                preview,
+                onPrepared: prepared,
+                onFailure: (diagnostic, code) {
+                  failure = {'error': diagnostic, 'error_code': ?code};
+                },
+              );
         case ProductionAudioPreview(:final request):
           taskId = await audio.submit(
             novelId: canvas.novelId,
@@ -837,14 +859,16 @@ class ProductionToolHost {
         return null;
       }
       final stream = updates = StreamIterator(
-        database.generationTaskDao.watchTask(taskId!),
+        canvas.generationTasks.watchTask(taskId!, clipId: clipId),
       );
       while (await stream.moveNext()) {
         final task = stream.current;
-        if (task != null &&
-            (task.status.isTerminal ||
-                task.status == app.GenerationTaskStatus.action_required ||
-                task.status == app.GenerationTaskStatus.submission_unknown)) {
+        if (task == null) {
+          throw const StoryboardException('source_missing');
+        }
+        if (task.status.isTerminal ||
+            task.status == app.GenerationTaskStatus.action_required ||
+            task.status == app.GenerationTaskStatus.submission_unknown) {
           return task;
         }
       }
@@ -864,7 +888,7 @@ class ProductionToolHost {
     } on VideoException catch (error) {
       final task = taskId == null
           ? null
-          : await database.generationTaskDao.getById(taskId!);
+          : await canvas.generationTasks.get(taskId!, clipId: clipId);
       return {
         if (task != null) ...await summary(task),
         'ok': false,

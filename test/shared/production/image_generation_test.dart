@@ -49,6 +49,8 @@ import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/prompt_preview.dart';
 import 'package:reveric/shared/services/production/image_generate_orchestrator.dart';
 import 'package:reveric/shared/services/production/image_service.dart';
+import 'package:reveric/shared/services/production/image_generation.dart';
+import 'package:reveric/shared/services/production/inputs.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -513,11 +515,9 @@ void main() {
                 AiImageGenerationResult(localFilePath: file.path),
             ]),
       );
-      final preview = await ProductionImageGenerateOrchestrator().preview(
-        canvas,
-        node.id,
-      );
-      final id = await submit(service, preview);
+      final preview = await canvas.imageGenerationQueries.preview(node.id);
+      final commands = canvas.imageGenerationCommands(service);
+      final id = await commands.submit(preview);
       await service.shutdown();
       final task = (await appDb.generationTaskDao.getById(id))!;
       expect(task.status, GenerationTaskStatus.completed);
@@ -533,13 +533,13 @@ void main() {
           isTrue,
         );
       }
-      await canvas.adoptGenerated(node.id, id, assetId: task.resultAssetIds[2]);
+      await commands.adopt(preview.target, id, assetId: task.resultAssetIds[2]);
       expect(
         (await canvas.shots.getShot(node.clipId!))!.adoptedAssetId,
         task.resultAssetIds[2],
       );
       await expectLater(
-        canvas.adoptGenerated(node.id, id, assetId: oldAsset),
+        commands.adopt(preview.target, id, assetId: oldAsset),
         throwsA(isA<Exception>()),
       );
       expect(await appDb.select(appDb.generationTasks).get(), hasLength(1));
@@ -1835,18 +1835,113 @@ void main() {
     },
   );
 
+  test(
+    'image commands bind previews and tasks to the original work and clip',
+    () async {
+      final other = ProductionCanvasService(
+        canvas.shots,
+        canvas.library,
+        'other',
+      );
+      final second = await canvas.addImage(node.canvasId);
+      final service = jobs(
+        (_, _, _, _, _, _) async =>
+            AiImageGenerationResult(localFilePath: output.path),
+      );
+      addTearDown(service.shutdown);
+      final queries = canvas.imageGenerationQueries;
+      final preview = await queries.preview(node.id);
+      final commands = canvas.imageGenerationCommands(service);
+      final foreign = other.imageGenerationCommands(service);
+      const remote = (source: (sourceId: 'remote'), workId: 'work');
+      expect(
+        () => LocalImageGenerationQueries(canvas, remote),
+        throwsStateError,
+      );
+      expect(
+        () => LocalImageGenerationCommands(canvas, remote, service),
+        throwsStateError,
+      );
+      await expectLater(foreign.submit(preview), throwsStateError);
+      final stale = ProductionImagePreview((
+        canvas: preview.target.canvas,
+        nodeId: second.id,
+        clipId: preview.sourceId,
+      ), preview.request);
+      await expectLater(
+        commands.submit(stale),
+        throwsA(isA<StoryboardException>()),
+      );
+      expect(await appDb.select(appDb.generationTasks).get(), isEmpty);
+
+      final prepared = <String>[];
+      final id = await commands.submit(
+        preview,
+        onPrepared: (id) async => prepared.add(id),
+      );
+      expect(prepared, [id]);
+      final run = await queries.requireRun(preview.sourceId, id);
+      expect(run.status, GenerationTaskStatus.completed);
+      expect((await queries.watchSource(preview.sourceId).first).single.id, id);
+      expect(
+        await other.imageGenerationQueries.watchSource(preview.sourceId).first,
+        isEmpty,
+      );
+      await expectLater(
+        other.imageGenerationQueries.requireRun(preview.sourceId, id),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        commands.retrySaveOutput(second.clipId!, id),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        foreign.retrySaveOutput(preview.sourceId, id),
+        throwsA(isA<StoryboardException>()),
+      );
+      await canvas.adopt(node.id, oldAsset);
+      await expectLater(
+        foreign.adopt(other.inputTarget(node), id),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        commands.adopt(canvas.inputTarget(second), id),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        commands.adopt(preview.target, id, assetId: oldAsset),
+        throwsA(isA<StoryboardException>()),
+      );
+      expect(
+        (await canvas.shots.getShot(preview.sourceId))!.adoptedAssetId,
+        oldAsset,
+      );
+      await commands.adopt(preview.target, id);
+      expect(
+        (await canvas.shots.getShot(preview.sourceId))!.adoptedAssetId,
+        run.resultAssetId,
+      );
+    },
+  );
+
   test('cancelled late result never replaces adopted asset', () async {
     final pending = Completer<AiImageGenerationResult>();
     final service = jobs(
       (taskId, _, request, _, _, cancellation) => pending.future,
     );
-    final preview = await ProductionImageGenerateOrchestrator().preview(
-      canvas,
-      node.id,
-    );
-    final future = submit(service, preview);
+    final preview = await canvas.imageGenerationQueries.preview(node.id);
+    final commands = canvas.imageGenerationCommands(service);
+    final future = commands.submit(preview);
     final run = await running();
-    await service.cancel(run.id);
+    await expectLater(
+      commands.cancel('wrong-clip', run.id),
+      throwsA(isA<StoryboardException>()),
+    );
+    expect(
+      (await service.requireRun(run.id)).status,
+      GenerationTaskStatus.running,
+    );
+    await commands.cancel(node.clipId!, run.id);
     pending.complete(AiImageGenerationResult(localFilePath: output.path));
     await future;
     expect((await service.requireRun(run.id)).status.name, 'cancelled');
@@ -1983,7 +2078,29 @@ void main() {
         expect(request.references.single.assetId, oldAsset);
         return AiImageGenerationResult(localFilePath: output.path);
       });
-      final run = await service.requireRun(await submit(service, frozen));
+      final other = ProductionCanvasService(
+        canvas.shots,
+        canvas.library,
+        'other',
+      );
+      final foreign = ProductionImagePreview(
+        other.inputTarget(node),
+        frozen.request,
+      );
+      await expectLater(
+        other.imageGenerationCommands(service).submit(foreign),
+        throwsA(
+          isA<StoryboardException>().having(
+            (e) => e.code,
+            'code',
+            'invalid_asset',
+          ),
+        ),
+      );
+      expect(await appDb.select(appDb.generationTasks).get(), isEmpty);
+      final run = await service.requireRun(
+        await canvas.imageGenerationCommands(service).submit(frozen),
+      );
       expect(run.imageRequest.references.single.assetId, oldAsset);
       expect(run.status.name, 'completed');
     },
@@ -2042,16 +2159,7 @@ void main() {
             );
       }
       expect(
-        (await jobs(
-                  (taskId, _, _, _, _, cancellation) async =>
-                      throw StateError('not called'),
-                )
-                .watchSource(
-                  novelId: 'work',
-                  sourceType: 'production_clip',
-                  sourceId: node.clipId!,
-                )
-                .first)
+        (await canvas.imageGenerationQueries.watchSource(node.clipId!).first)
             .map((r) => r.id),
         ['aa-last', 'zz-first'],
       );
@@ -2097,7 +2205,9 @@ void main() {
         ),
       );
       final latest = await service.requireRun(await submit(service, preview));
-      await service.retrySaveOutput('older');
+      await canvas
+          .imageGenerationCommands(service)
+          .retrySaveOutput(node.clipId!, 'older');
       expect(
         (await service.requireRun('older')).status,
         GenerationTaskStatus.completed,

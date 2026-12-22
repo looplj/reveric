@@ -32,6 +32,13 @@ class ProductionResultService {
   final Future<ProductionCanvasService?> Function(String novelId) resolve;
   static bool handles(String type) => type == 'production_clip';
 
+  void _checkOwner(ProductionCanvasService service, String novelId) {
+    if (service.novelId != novelId ||
+        !identical(service.library.database, database)) {
+      throw StateError('production_canvas.work_mismatch');
+    }
+  }
+
   Future<app.GenerationTask?> latest(
     String novelId,
     String type,
@@ -58,6 +65,7 @@ class ProductionResultService {
       throw const StoryboardException('source_missing');
     }
     try {
+      _checkOwner(service, novelId);
       await _source(service, type, id);
       final task = await latest(novelId, type, id);
       if (task != null &&
@@ -92,6 +100,7 @@ class ProductionResultService {
       return null;
     }
     try {
+      _checkOwner(service, task.novelId);
       final title = (await service.shots.getShot(task.sourceId))?.title.trim();
       return title == null || title.isEmpty ? null : title;
     } finally {
@@ -108,6 +117,7 @@ class ProductionResultService {
       throw const StoryboardException('source_missing');
     }
     try {
+      _checkOwner(service, task.novelId);
       await service.write(task.sourceId, () async {
         await _source(service, task.sourceType, task.sourceId);
         final clip = (await service.shots.getShot(task.sourceId))!;
@@ -170,7 +180,7 @@ class ProductionResultService {
     String taskId,
   ) async {
     final task = await database.generationTaskDao.getById(taskId);
-    if (task == null) {
+    if (task == null || !handles(task.sourceType)) {
       throw const StoryboardException('source_missing');
     }
     final service = await resolve(task.novelId);
@@ -178,6 +188,7 @@ class ProductionResultService {
       throw const StoryboardException('source_missing');
     }
     try {
+      _checkOwner(service, task.novelId);
       return await service.write(task.sourceId, () async {
         final latestTask = (await database.generationTaskDao.getById(taskId))!;
         final clip = await service.shots.getShot(task.sourceId);
@@ -207,10 +218,16 @@ class ProductionResultService {
     ProductionCanvasService service,
   ) => service.write(task.sourceId, () async {
     final current = await database.generationTaskDao.getById(task.id);
-    if (current?.cancelRequestedAt != null) {
-      return;
-    }
-    if (task.resultAssetId == null ||
+    _checkOwner(service, task.novelId);
+    if (current == null ||
+        !handles(current.sourceType) ||
+        current.novelId != task.novelId ||
+        current.sourceId != task.sourceId ||
+        current.kind != task.kind ||
+        current.cancelRequestedAt != null ||
+        current.resultAssetId == null ||
+        current.resultAssetId != task.resultAssetId ||
+        current.status != GenerationTaskStatus.completed ||
         task.status != GenerationTaskStatus.completed) {
       return;
     }

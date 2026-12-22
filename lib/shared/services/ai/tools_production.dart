@@ -170,7 +170,8 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
       );
     }
     final host = await build();
-    if (!identical(host.canvas.db, _contentService.database)) {
+    if (host.canvas.novelId != _work.workId ||
+        !identical(host.canvas.db, _contentService.database)) {
       throw const ToolPermissionException(
         'permission_denied',
         'Cross-work media queries are unavailable.',
@@ -179,13 +180,7 @@ extension _ProductionTools on _AiToolManagerScreenplayMixin {
     final entries = <Map<String, dynamic>>[];
     final clipId = parsed.locator('clip_id')!;
     await host.nodeForClip(clipId);
-    final tasks = await host.database.generationTaskDao
-        .watchSource(
-          novelId: host.canvas.novelId,
-          sourceType: 'production_clip',
-          sourceId: clipId,
-        )
-        .first;
+    final tasks = await host.canvas.generationTasks.watchSource(clipId).first;
     final taskId = parsed.locator('task_id');
     for (final task in tasks) {
       if (!parsed.isResourceListing && task.id != taskId) {
