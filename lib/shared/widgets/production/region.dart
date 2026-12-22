@@ -395,6 +395,32 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
       return null;
     }, [service, episodeId, selectedClipId]);
 
+    final focusRequest = ref.watch(productionCanvasFocusProvider);
+    useEffect(() {
+      if (focusRequest == null ||
+          focusRequest.work != work ||
+          focusRequest.canvasId != canvasTarget.canvasId) {
+        return null;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!context.mounted) {
+          return;
+        }
+        ref.read(productionCanvasFocusProvider.notifier).clear(focusRequest);
+        await run(() async {
+          final node = await service.canvasQueries.node(
+            canvasTarget,
+            focusRequest.nodeId,
+          );
+          if (!context.mounted || node == null) {
+            return;
+          }
+          await select(node);
+        });
+      });
+      return null;
+    }, [focusRequest, service, canvasTarget]);
+
     // 画布视图下在第二栏点场次：平移到这一场的第一个片段节点。
     final lastScene = useRef(workspace?.sceneId);
     useEffect(() {

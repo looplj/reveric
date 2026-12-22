@@ -44,6 +44,29 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
       activeSessionId: activeSessionId,
       databasePath: databasePath,
       novelId: novelId,
+      onOpenResource: (request) {
+        if (request.work == localWorkRef(novelId)) {
+          ref.read(workspaceNavigationProvider.notifier).request(request);
+        }
+      },
+      onOpenCanvas: (canvasId, {nodeId}) => unawaited(
+        host.panel._openProductionCanvas(
+          context,
+          ref,
+          canvasId,
+          nodeId: nodeId,
+        ),
+      ),
+      onOpenMedia: (assetId) => unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (_) => AssetPreviewDialog(
+            asset: (source: localSource, assetId: assetId),
+            work: localWorkRef(novelId),
+            autoplayVideo: true,
+          ),
+        ),
+      ),
       onRetry: isRetryable
           ? () => host.panel._retryAssistantMessage(
               context,
@@ -106,6 +129,64 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
       isWaitingForResponse: isWaitingForResponse,
       retryProgress: retryProgress,
     );
+  }
+
+  /// 从只读对话卡片打开制作画布，并可选定位到指定节点。
+  Future<void> _openProductionCanvas(
+    BuildContext context,
+    WidgetRef ref,
+    String canvasId, {
+    String? nodeId,
+  }) async {
+    final work = localWorkRef(novelId);
+    if (nodeId != null && nodeId.isNotEmpty) {
+      ref
+          .read(productionCanvasFocusProvider.notifier)
+          .request(work: work, canvasId: canvasId, nodeId: nodeId);
+    }
+    if (floating) {
+      onClose?.call();
+      return;
+    }
+    try {
+      final queries = await ref.read(
+        productionCanvasQueriesProvider(work).future,
+      );
+      final episodeId = await queries.episodeIdForCanvas(canvasId);
+      if (!context.mounted) {
+        return;
+      }
+      ref
+          .read(productionViewProvider(work).notifier)
+          .set(ProductionViewMode.canvas);
+      if (episodeId != null) {
+        await ref
+            .read(screenplayWorkspaceStateControllerProvider(work).notifier)
+            .openEpisodeOutline(episodeId);
+      }
+      if (!context.mounted) {
+        return;
+      }
+      ref
+          .read(workspaceNavigationProvider.notifier)
+          .request(
+            WorkspaceNavigationRequest(
+              work: work,
+              section: NovelWorkspaceSection.storyboard,
+            ),
+          );
+    } catch (error, stackTrace) {
+      _log.error(
+        'open production canvas failed canvasId=$canvasId nodeId=$nodeId',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.t(LocaleKeys.commonLoadFailed))),
+        );
+      }
+    }
   }
 
   /// 把当前会话截止到（含）[cutAtSourceId] 这条消息分叉为一条新 chat session，

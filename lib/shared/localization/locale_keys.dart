@@ -873,6 +873,9 @@ abstract final class LocaleKeys {
   static const a2uiPreviewStored = 'a2ui.preview_stored';
   static const a2uiPreviewSubmissions = 'a2ui.preview_submissions';
   static const a2uiPreviewNoSubmissions = 'a2ui.preview_no_submissions';
+  static const a2uiViewInCanvas = 'a2ui.view_in_canvas';
+  static const a2uiNotGenerated = 'a2ui.not_generated';
+  static const a2uiChartTotal = 'a2ui.chart_total';
 
   // ── account ────────────────────────────────────────
   static const accountUsageCached = 'account.usage_cached';
@@ -5842,6 +5845,8 @@ abstract final class LocaleKeys {
   static const toolRunDirectorPreview = 'tool.run_director_preview';
   static const toolRunDirectorOutput = 'tool.run_director_output';
   static const toolRunDirectorFrames = 'tool.run_director_frames';
+  static const toolRunUi = 'tool.run_ui';
+  static const toolRunUiRender = 'tool.run_ui_render';
   static const toolRunDebugLog = 'tool.run_debug_log';
   static const toolRunFiles = 'tool.run_files';
   static const toolRunFilesList = 'tool.run_files_list';

@@ -45,6 +45,8 @@
   "tool.run_director_preview": "刷新导演预览",
   "tool.run_director_output": "导出导演画面",
   "tool.run_director_frames": "查看导演画面",
+  "tool.run_ui": "作品卡片与图表",
+  "tool.run_ui_render": "展示作品卡片与图表",
   "tool.run_debug_log": "读取应用日志",
   "tool.run_files": "文件",
   "tool.run_files_list": "列出文件",

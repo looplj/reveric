@@ -240,6 +240,7 @@ flutter:
     - assets/bundled_skills/screenplay-tools/references/
     - assets/bundled_skills/media-editing/SKILL.md
     - assets/bundled_skills/media-editing/references/
+    - assets/bundled_skills/work-display/SKILL.md
     - assets/bundled_skills/story-continuity/SKILL.md
     - assets/bundled_skills/story-continuity/references/novel.md
     - assets/bundled_skills/story-continuity/references/relations.md

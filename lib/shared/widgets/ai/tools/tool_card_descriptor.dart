@@ -111,6 +111,7 @@ String localizedToolCallTitle(BuildContext context, AiToolCallBlock block) {
     return context.t(actionKey);
   }
   return switch (parsed?.topLevel) {
+    'ui' => context.t(LocaleKeys.toolRunUi),
     'settings' => context.t(LocaleKeys.settingsTitle),
     'images' => context.t(LocaleKeys.toolRunImages),
     'audios' => context.t(LocaleKeys.toolRunAudios),
@@ -135,6 +136,7 @@ String localizedToolCallTitle(BuildContext context, AiToolCallBlock block) {
 
 const _runActionKeys = <(String, String), String>{
   ('settings', 'open'): LocaleKeys.commonOpen,
+  ('ui', 'render'): LocaleKeys.toolRunUiRender,
   ('debug', 'log'): LocaleKeys.toolRunDebugLog,
   ('production', 'canvas-preview'): LocaleKeys.toolRunProductionCanvasPreview,
   ('production', 'capture-panorama'):
@@ -1230,6 +1232,7 @@ String? localizedRunHelpTopic(BuildContext context, String? topic) {
     return null;
   }
   return switch (value) {
+    'ui' => context.t(LocaleKeys.toolRunUi),
     'settings' => context.t(LocaleKeys.settingsTitle),
     'debug' => context.t(LocaleKeys.toolRunDebugLog),
     'images' => context.t(LocaleKeys.toolRunImages),

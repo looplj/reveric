@@ -315,6 +315,22 @@ mixin _AiToolManagerRunMixin
       },
       (spec, options, _) => _runSettingsCommand(options),
     ),
+    'ui': _RunCommandDefinition(
+      subcommands: const {'render': RunPermission.none()},
+      codemode: const {
+        'render': _RunCodemodeAccess.denied(
+          'Display cards through a direct Run call.',
+        ),
+      },
+      (spec, options, _) async {
+        if (options.length != 1 || !options.containsKey('components')) {
+          throw const FormatException('Expected only options.components.');
+        }
+        // 回放直接读取工具参数，回执只标记已校验并已渲染，避免模型再用 <a2ui> 重复输出。
+        loadChatComponents(options['components']).dispose();
+        return {'ok': true, 'command': 'ui render', 'rendered': true};
+      },
+    ),
     'debug': _RunCommandDefinition(
       subcommands: const {'log': RunPermission.none()},
       codemode: const {'log': _RunCodemodeAccess.read()},
@@ -2604,6 +2620,7 @@ String _runHelpText({
 }) {
   return '''Available commands:
 ${operations ? _operationHelpLines(contentKind) : ''}${sessionOperations ? _sessionHelpLines(audio: operations || audioOnly, video: operations) : ''}  providers       List configured providers and inspect their models.
+  ui              Show read-only work cards and charts. Load AgentSkill "${bundledControlRunCommandToCallName['ui']}".
   debug           Read or filter the application's logs with Run debug log when troubleshooting an app issue.
   sessions        List, read, and search saved AI conversations.
   maps            Submit a map design draft for review in Cartographer.

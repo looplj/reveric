@@ -1,5 +1,6 @@
 // 职责: 跨平台单条 AI 聊天消息渲染 — 用户气泡(引用/handoff chip + 正文)、AI 头像轨道、文本/思考/工具卡/图片/AskUser block。
 // 关联文件:
+//   lib/shared/widgets/ai/chat/message_surface.dart
 //   lib/shared/widgets/ai/chat/chat_message_parts.dart
 //   lib/shared/widgets/ai/chat/compaction_card.dart
 //   lib/shared/widgets/ai/chat/ui_message.dart
@@ -37,6 +38,9 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/agent_avatar.dart';
 import 'package:reveric/shared/widgets/stable_selection_area.dart';
 
+import '../../../models/work_ref.dart';
+import '../../../providers/workspace_navigation_provider.dart';
+import '../../a2ui/chat_surface.dart' show ChatOpenCanvasCallback;
 import '../tool_activity_group.dart';
 import '../tools/ask_user_card.dart';
 import '../tools/character_image_tool_card.dart';
@@ -45,6 +49,7 @@ import 'chat_message_parts.dart';
 import 'attachment_body.dart';
 import 'compaction_card.dart';
 import 'inline_image.dart';
+import 'message_surface.dart';
 import 'typing_indicator.dart';
 import 'ui_message.dart';
 
@@ -68,6 +73,9 @@ class ChatMessageView extends ConsumerWidget {
     this.onSetAsAvatar,
     this.onAddPhoto,
     this.onOpenSessionReference,
+    this.onOpenResource,
+    this.onOpenCanvas,
+    this.onOpenMedia,
     this.readOnly = false,
     this.isCompactingContext = false,
     this.isWaitingForResponse = false,
@@ -81,6 +89,27 @@ class ChatMessageView extends ConsumerWidget {
   final String? databasePath;
   final String? novelId;
   final bool readOnly;
+
+  /// 仅本机作品聊天宿主提供该能力。外部只读回放不得读取当前设备上的作品。
+  final ValueChanged<WorkspaceNavigationRequest>? onOpenResource;
+  final ChatOpenCanvasCallback? onOpenCanvas;
+  final ValueChanged<String>? onOpenMedia;
+
+  WorkRef? get _surfaceWork {
+    final id = novelId;
+    if (readOnly ||
+        onOpenResource == null ||
+        id == null ||
+        id.trim().isEmpty ||
+        message.role != AiMessageRole.assistant ||
+        message.type != AiMessageType.text ||
+        message.metadata?['retryable'] == true ||
+        message.metadata?['is_error'] == true ||
+        onRetry != null) {
+      return null;
+    }
+    return localWorkRef(id);
+  }
 
   ChatImageScope? get _imageScope {
     final work = novelId;
@@ -350,6 +379,22 @@ class ChatMessageView extends ConsumerWidget {
       );
     }
 
+    final inline = _inlineSurfaces(context, message.content, isStreaming);
+    if (inline != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...inline,
+          if (isCompactingContext)
+            const CompactingContextIndicator()
+          else if (isStreaming)
+            _tailIndicator(context, colors, typo)
+          else if (onFeedback != null || onFork != null)
+            MessageActionBar(onFeedback: onFeedback, onFork: onFork),
+        ],
+      );
+    }
+
     final bubble = Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -495,6 +540,11 @@ class ChatMessageView extends ConsumerWidget {
         if (block.text.isEmpty) continue;
         // 消息仍在流式时，最后一个文本块会持续增长；期间禁用选区。
         final isGrowingTail = isStreaming && index == message.blocks.length - 1;
+        final inline = _inlineSurfaces(context, block.text, isGrowingTail);
+        if (inline != null) {
+          children.addAll(inline);
+          continue;
+        }
         children.add(
           _buildTextBubble(
             context,
@@ -522,6 +572,22 @@ class ChatMessageView extends ConsumerWidget {
         }
         // 生图调用由同一 callId 的图片卡展示，工具块只用于历史回放。
         if (imageBlockIds.contains('img_${block.callId}')) {
+          continue;
+        }
+        final work = _surfaceWork;
+        if (work != null && _isRenderCall(block)) {
+          flushActivities();
+          final options = block.arguments['options'];
+          children.add(
+            MessageSurface.components(
+              key: ValueKey(block.id),
+              work: work,
+              onOpenResource: onOpenResource!,
+              onOpenCanvas: onOpenCanvas,
+              onOpenMedia: onOpenMedia,
+              components: options is Map ? options['components'] : null,
+            ),
+          );
           continue;
         }
         // TodoWrite 工具使用专门的简洁卡片
@@ -658,27 +724,15 @@ class ChatMessageView extends ConsumerWidget {
       );
     }
 
-    // 流式尾部停在文本气泡（已写完一段、下一轮 block 未到）时，就地补一个打字指示，
-    // 替代被移除的「请求中底部独立 loading 气泡」，避免 text→tool 空窗看起来卡住。
-    // 与上面 showThinkingIndicator（全空 text 分支）、活动卡内 showContinuation
-    // （tool 尾）互斥：尾块为非空文本时三者只命中此一处。
-    final lastBlock = message.blocks.isEmpty ? null : message.blocks.last;
-    if (!isCompactingContext &&
-        message.isStreamingTail &&
-        lastBlock is AiTextBlock &&
-        lastBlock.text.trim().isNotEmpty) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.only(
-            left: RevericSpacing.sm,
-            top: RevericSpacing.xs,
-            bottom: RevericSpacing.md,
-          ),
-          child: isWaitingForResponse
-              ? _buildThinkingIndicator(context, colors, typo)
-              : AiTypingIndicator(colors: colors),
-        ),
-      );
+    // 正文与只读界面在活动组外，等待下一块时由这里补一次打字指示。
+    final lastBlock = message.blocks.lastOrNull;
+    final needsTailIndicator =
+        (lastBlock is AiTextBlock && lastBlock.text.trim().isNotEmpty) ||
+        (lastBlock is AiToolCallBlock &&
+            _surfaceWork != null &&
+            _isRenderCall(lastBlock));
+    if (!isCompactingContext && message.isStreamingTail && needsTailIndicator) {
+      children.add(_tailIndicator(context, colors, typo));
     }
 
     final hasExistingThinkingStatus =
@@ -691,7 +745,7 @@ class ChatMessageView extends ConsumerWidget {
         message.isStreamingTail &&
         !showThinkingIndicator &&
         !hasExistingThinkingStatus &&
-        !(lastBlock is AiTextBlock && lastBlock.text.trim().isNotEmpty)) {
+        !needsTailIndicator) {
       children.add(
         Padding(
           padding: const EdgeInsets.only(
@@ -734,6 +788,21 @@ class ChatMessageView extends ConsumerWidget {
     );
   }
 
+  Widget _tailIndicator(
+    BuildContext context,
+    RevericColors colors,
+    RevericTypography typo,
+  ) => Padding(
+    padding: const EdgeInsets.only(
+      left: RevericSpacing.sm,
+      top: RevericSpacing.xs,
+      bottom: RevericSpacing.md,
+    ),
+    child: isWaitingForResponse
+        ? _buildThinkingIndicator(context, colors, typo)
+        : AiTypingIndicator(colors: colors),
+  );
+
   Widget _buildThinkingIndicator(
     BuildContext context,
     RevericColors colors,
@@ -757,6 +826,48 @@ class ChatMessageView extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  bool _isRenderCall(AiToolCallBlock block) =>
+      block.toolName == 'Run' &&
+      block.status == AiToolCallStatus.success &&
+      block.result?['command'] == 'ui render' &&
+      block.result?['ok'] == true;
+
+  List<Widget>? _inlineSurfaces(
+    BuildContext context,
+    String text,
+    bool streaming,
+  ) {
+    final work = _surfaceWork;
+    if (work == null) {
+      return null;
+    }
+    final parts = splitChatSurfaces(text, streaming: streaming);
+    if (parts == null) {
+      return null;
+    }
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    return [
+      for (final part in parts)
+        if (part.express)
+          MessageSurface.express(
+            work: work,
+            onOpenResource: onOpenResource!,
+            onOpenCanvas: onOpenCanvas,
+            onOpenMedia: onOpenMedia,
+            source: part.text,
+          )
+        else
+          _buildTextBubble(
+            context,
+            colors,
+            typo,
+            part.text,
+            selectable: !streaming,
+          ),
+    ];
   }
 
   Widget _buildTextBubble(

@@ -20,6 +20,7 @@ import 'canvas_service.dart';
 
 abstract interface class ProductionCanvasQueries {
   Future<CanvasEntry?> forEpisode(EpisodeRef episode);
+  Future<String?> episodeIdForCanvas(String canvasId);
   Future<ProductionCanvasSnapshot> snapshot(CanvasRef target);
   Stream<ProductionCanvasSnapshot> watchSnapshot(CanvasRef target);
   Future<CanvasNode?> node(CanvasRef target, String nodeId);
@@ -92,6 +93,21 @@ final class LocalProductionCanvasQueries implements ProductionCanvasQueries {
       }
       return entry;
     });
+  }
+
+  @override
+  Future<String?> episodeIdForCanvas(String canvasId) async {
+    final db = _shots.database;
+    final row =
+        await (db.select(db.screenplayEpisodes)
+              ..where(
+                (t) =>
+                    t.canvasId.equals(canvasId) &
+                    t.deletedAt.equals(notDeletedSentinel),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row?.id;
   }
 
   @override

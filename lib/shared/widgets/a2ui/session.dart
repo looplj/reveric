@@ -150,6 +150,7 @@ class A2uiSurfaceSession {
   final String surfaceId;
   final A2uiLimits limits;
   final A2uiCatalog _catalog;
+  A2uiCatalog get catalog => _catalog;
   final A2uiActionHandler? _onAction;
   final Future<List<dynamic>> Function(A2uiActionEvent event)? _onMessages;
   int _dataVersion = 0;

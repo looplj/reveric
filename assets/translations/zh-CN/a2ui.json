@@ -14,5 +14,8 @@
   "a2ui.preview_mode_plugin_config": "插件配置表单",
   "a2ui.preview_stored": "已保存的配置",
   "a2ui.preview_submissions": "保存记录",
-  "a2ui.preview_no_submissions": "还没有保存过"
+  "a2ui.preview_no_submissions": "还没有保存过",
+  "a2ui.view_in_canvas": "在画布中查看",
+  "a2ui.not_generated": "未生成",
+  "a2ui.chart_total": "合计"
 }

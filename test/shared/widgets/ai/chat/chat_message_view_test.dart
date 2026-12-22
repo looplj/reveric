@@ -19,8 +19,12 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/widgets/a2ui/surface_view.dart';
+import 'package:reveric/shared/widgets/ai/tool_activity_group.dart';
+import 'package:reveric/shared/widgets/ai/chat/message_surface.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_message_parts.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_message_view.dart';
+import 'package:reveric/shared/widgets/ai/chat/typing_indicator.dart';
 import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -32,18 +36,68 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
 
+  test('recognizes only standalone tags outside Markdown code', () {
+    const sample = '<a2ui>\nroot = Text("demo")\n</a2ui>';
+    for (final code in [
+      '```text\n$sample\n```',
+      '~~~~\n$sample\n~~~~',
+      '`$sample`',
+      '``code\n$sample\nhere``',
+      '    <a2ui>\n    root = Text("demo")\n    </a2ui>',
+      'a literal <a2ui> in a sentence',
+      'Example <a2ui>root = Text("demo")</a2ui>',
+      '<a2ui>root = Text("demo")</a2ui> is an example.',
+      '~~~\n<a2ui>root = Text("demo")</a2ui>\n~~~',
+      '`<a2ui>root = Text("demo")</a2ui>`',
+    ]) {
+      expect(splitChatSurfaces(code, streaming: false), isNull);
+    }
+    const compact = '<a2ui>root = Text("demo")</a2ui>';
+    for (var i = 1; i < compact.length; i++) {
+      expect(
+        splitChatSurfaces(compact.substring(0, i), streaming: true),
+        isEmpty,
+      );
+    }
+    expect(splitChatSurfaces(compact, streaming: true), [
+      (text: 'root = Text("demo")', express: true),
+    ]);
+    expect(splitChatSurfaces('before\n<a2', streaming: true), [
+      (text: 'before\n', express: false),
+    ]);
+    expect(
+      splitChatSurfaces(
+        'before\n$sample\nmiddle\n$sample\nafter',
+        streaming: false,
+      ),
+      [
+        (text: 'before\n', express: false),
+        (text: 'root = Text("demo")\n', express: true),
+        (text: 'middle\n', express: false),
+        (text: 'root = Text("demo")\n', express: true),
+        (text: 'after', express: false),
+      ],
+    );
+  });
+
   // 注：本文件保持单个 testWidgets。appSettingsProvider 等 keepAlive provider
   // 经 AppDatabase() 静态缓存跨测试复用，第二个 testWidgets 会拿到脏状态
   // （见 .agents/rules/testing.md），因此新断言并入本用例而非另开测试。
   testWidgets(
     'renders compact summaries, inline references and slash chips without leaking content',
     (tester) async {
+      final extra = ValueNotifier<Widget>(const SizedBox.shrink());
+      addTearDown(extra.dispose);
       await tester.pumpWidget(
         _wrap(
           ProviderScope(
             child: SingleChildScrollView(
               child: Column(
                 children: [
+                  ValueListenableBuilder<Widget>(
+                    valueListenable: extra,
+                    builder: (_, child, _) => child,
+                  ),
                   ChatMessageView(
                     message: const UIMessage(
                       id: 'historical_question',
@@ -218,6 +272,7 @@ void main() {
         find.text('Response interrupted, retrying (1/4)…'),
         findsOneWidget,
       );
+      await _checkChatSurfaces(tester, extra);
       await tester.binding.setSurfaceSize(const Size(320, 800));
       await tester.pump();
       expect(tester.takeException(), isNull);
@@ -226,6 +281,125 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+}
+
+Future<void> _checkChatSurfaces(
+  WidgetTester tester,
+  ValueNotifier<Widget> extra,
+) async {
+  const first = '<a2ui>\nroot = Text("first card")\n</a2ui>';
+  const tool = AiToolCallBlock(
+    id: 'render',
+    callId: 'run-render',
+    toolName: 'Run',
+    status: AiToolCallStatus.success,
+    arguments: {
+      'command': 'ui',
+      'subcommand': 'render',
+      'options': {
+        'components': [
+          {'component': 'Text', 'text': 'tool card', 'id': 'root'},
+        ],
+      },
+    },
+    result: {'ok': true, 'command': 'ui render'},
+  );
+
+  Future<void> render({
+    String content = '',
+    List<AiMessageBlock> blocks = const [],
+    bool streaming = false,
+    bool readOnly = false,
+    AiMessageRole role = AiMessageRole.assistant,
+  }) async {
+    extra.value = ChatMessageView(
+      novelId: 'book',
+      activeSessionId: 'session_1',
+      onOpenResource: (_) => fail('Rendering must not open resources.'),
+      readOnly: readOnly,
+      message: UIMessage(
+        id: 'surface',
+        role: role,
+        type: AiMessageType.text,
+        content: content,
+        blocks: blocks,
+        isStreaming: streaming,
+        isStreamingTail: streaming,
+        sourceIds: const ['surface'],
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  await render(content: first, readOnly: true);
+  expect(find.byType(A2uiSurfaceView), findsNothing);
+  await render(content: first, role: AiMessageRole.user);
+  expect(find.byType(A2uiSurfaceView), findsNothing);
+  final indicator = find.descendant(
+    of: find.byType(ChatMessageView).first,
+    matching: find.byType(AiTypingIndicator),
+  );
+  await render(content: '<a2ui>root = Text("compact")</a2ui>', streaming: true);
+  expect(find.text('compact'), findsOneWidget);
+  expect(indicator, findsOneWidget);
+  await render(blocks: [tool], streaming: true);
+  expect(indicator, findsOneWidget);
+  expect(
+    tester.getTopLeft(indicator).dy,
+    greaterThan(tester.getBottomLeft(find.text('tool card')).dy),
+  );
+  await render(content: first);
+  expect(indicator, findsNothing);
+  expect(find.text('first card'), findsOneWidget);
+
+  const prefix = 'Before\n$first\nMiddle\n<a2ui>\nroot = Text("second card")';
+  await render(
+    blocks: [const AiTextBlock(id: 'stream', text: prefix)],
+    streaming: true,
+  );
+  expect(find.byType(A2uiSurfaceView), findsOneWidget);
+  expect(find.textContaining('root =', findRichText: true), findsNothing);
+  final session = tester
+      .widget<A2uiSurfaceView>(find.byType(A2uiSurfaceView))
+      .session;
+  await render(
+    blocks: [
+      const AiTextBlock(id: 'stream', text: '$prefix\n</a2ui>\nAfter'),
+      AiMessageBlock.fromJson(tool.toJson()),
+    ],
+  );
+  expect(
+    tester.widget<A2uiSurfaceView>(find.byType(A2uiSurfaceView).first).session,
+    same(session),
+  );
+  expect(find.text('first card'), findsOneWidget);
+  expect(find.text('second card'), findsOneWidget);
+  expect(find.text('tool card'), findsOneWidget);
+  expect(find.byType(AiToolActivityGroup), findsNothing);
+  expect(
+    tester.getTopLeft(find.text('second card')).dy,
+    lessThan(tester.getTopLeft(find.text('tool card')).dy),
+  );
+  await render(
+    blocks: [
+      tool.copyWith(status: AiToolCallStatus.error, result: {'ok': false}),
+    ],
+  );
+  expect(find.byType(AiToolActivityGroup), findsOneWidget);
+  expect(find.byType(A2uiSurfaceView), findsNothing);
+  expect(session.isDisposed, isTrue);
+
+  await render(
+    blocks: [
+      const AiTextBlock(
+        id: 'broken',
+        text: '<a2ui>\nroot = Button()\n</a2ui>\n$first\n<a2ui>\nroot =',
+      ),
+      tool.copyWith(arguments: {'options': 'corrupt'}),
+    ],
+  );
+  expect(find.text("This view can't be shown"), findsNWidgets(3));
+  expect(find.text('first card'), findsOneWidget);
 }
 
 Widget _wrap(Widget child) {

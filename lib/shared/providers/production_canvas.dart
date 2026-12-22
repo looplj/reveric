@@ -69,6 +69,43 @@ final productionCanvasSnapshotProvider = StreamProvider.autoDispose
       yield* queries.watchSnapshot(target);
     });
 
+/// 一次性定位请求：从对话卡片打开制作画布时选中并平移到指定节点。
+typedef ProductionCanvasFocusRequest = ({
+  WorkRef work,
+  String canvasId,
+  String nodeId,
+  int seq,
+});
+
+class ProductionCanvasFocusNotifier
+    extends Notifier<ProductionCanvasFocusRequest?> {
+  int _seq = 0;
+
+  @override
+  ProductionCanvasFocusRequest? build() => null;
+
+  void request({
+    required WorkRef work,
+    required String canvasId,
+    required String nodeId,
+  }) {
+    _seq += 1;
+    state = (work: work, canvasId: canvasId, nodeId: nodeId, seq: _seq);
+  }
+
+  void clear(ProductionCanvasFocusRequest target) {
+    if (state == target) {
+      state = null;
+    }
+  }
+}
+
+final productionCanvasFocusProvider =
+    NotifierProvider<
+      ProductionCanvasFocusNotifier,
+      ProductionCanvasFocusRequest?
+    >(ProductionCanvasFocusNotifier.new);
+
 /// 已绑定内容库的本机会话和画廊沙箱不能按路径反查作品。
 extension ProductionCanvasAccess on ProductionCanvasService {
   CanvasRef canvasRef(String id) => (work: localWorkRef(novelId), canvasId: id);

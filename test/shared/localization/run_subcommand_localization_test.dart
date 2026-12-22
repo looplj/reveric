@@ -25,6 +25,7 @@ import 'package:reveric/shared/localization/app_localization.dart';
 
 const _commands = <String, List<String>>{
   'settings': ['open'],
+  'ui': ['render'],
   'debug': ['log'],
   'files': ['list', 'read-text', 'grep', 'remove'],
   'assets': ['list', 'read'],

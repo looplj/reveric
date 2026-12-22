@@ -2311,6 +2311,63 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
     );
 
     test(
+      'Run ui render validates JSON and only acknowledges direct calls',
+      () async {
+        const options = {
+          'components': [
+            {'id': 'root', 'component': 'CharacterCard', 'characterId': 'c1'},
+          ],
+        };
+        const input = {
+          'command': 'ui',
+          'subcommand': 'render',
+          'options': options,
+        };
+        for (final args in [
+          input,
+          {
+            'options': {'command': 'ui', 'subcommand': 'render', ...options},
+          },
+        ]) {
+          final response = await toolManager.executeTool(
+            name: 'Run',
+            input: args,
+          );
+          expect(jsonDecode(jsonEncode(response)), {
+            'ok': true,
+            'command': 'ui render',
+            'rendered': true,
+          });
+        }
+        final invalid = await toolManager.executeTool(
+          name: 'Run',
+          input: {
+            ...input,
+            'options': {
+              'components': [
+                {'id': 'root', 'component': 'Button'},
+              ],
+            },
+          },
+        );
+        expect(invalid['error_code'], 'invalid_argument');
+        expect(
+          invalid['hint'],
+          contains(bundledControlRunCommandToCallName['ui']!),
+        );
+        final script = await toolManager.executeTool(
+          name: 'Run',
+          input: input,
+          context: ToolExecutionContext(
+            sessionId: 'session',
+            parentToolCallId: 'script',
+          ),
+        );
+        expect(script['error_code'], 'permission_denied');
+      },
+    );
+
+    test(
       'Run help lists all base commands and points to skill-owned contracts',
       () async {
         final baseSkillCommands = Map.of(bundledControlRunCommandToCallName)

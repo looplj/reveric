@@ -206,6 +206,22 @@ class ClipTaskAccess {
   }
 }
 
+final productionClipTaskFeedbackProvider = StreamProvider.autoDispose
+    .family<
+      ClipTaskFeedback?,
+      ({WorkRef work, String clipId, String? adoptedAssetId})
+    >((ref, target) {
+      if (target.work.source != localSource) {
+        return const Stream.empty();
+      }
+      return _watchClipTasks(
+        ref.watch(appDatabaseProvider),
+        target.work,
+        target.clipId,
+        target.adoptedAssetId,
+      );
+    });
+
 final storyboardTasksProvider = Provider.autoDispose
     .family<ClipTaskAccess, WorkRef>((ref, work) {
       if (work.source != localSource) {

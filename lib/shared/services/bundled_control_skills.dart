@@ -76,6 +76,7 @@ const Set<String> bundledControlCallNames = {
   '画布作品工具',
   '故事连续性维护',
   '媒体处理与剪辑',
+  '可视化展示',
 };
 
 /// Run 命令名到 callName 的固定映射。
@@ -102,6 +103,7 @@ const Map<String, String> bundledControlRunCommandToCallName = {
   'ffmpeg': '媒体处理与剪辑',
   'files': '媒体处理与剪辑',
   'operations': '媒体处理与剪辑',
+  'ui': '可视化展示',
 };
 
 String? bundledControlSkillForRun(String command, {String? contentKind}) =>
@@ -220,6 +222,11 @@ const List<_BundledControlSkillSpec> _bundledControlSkillSpecs = [
       'assets/bundled_skills/media-editing/references/editing.md',
       'assets/bundled_skills/media-editing/references/operations.md',
     ],
+  ),
+  _BundledControlSkillSpec(
+    callName: '可视化展示',
+    runCommand: 'ui',
+    assetPath: 'assets/bundled_skills/work-display/SKILL.md',
   ),
 ];
 

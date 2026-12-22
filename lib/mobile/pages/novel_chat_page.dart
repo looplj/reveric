@@ -100,7 +100,9 @@ import '../../shared/providers/chat_continue_offer_provider.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/session_access.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/production_canvas.dart';
 import '../../shared/providers/production_view.dart';
+import '../../shared/widgets/a2ui/chat_surface.dart' show ChatOpenCanvasCallback;
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/providers/subagent_providers.dart';
 import '../../shared/providers/prompt_template_provider.dart';
@@ -145,7 +147,9 @@ import '../features/cover_studio/studio_page.dart';
 import '../features/map/draft_navigation.dart';
 import '../features/map/studio_page.dart';
 import '../features/production/canvas_page.dart';
+import '../features/production/workspace_page.dart';
 import '../widgets/ai_session_history_sheet.dart';
+import '../widgets/production_media_preview.dart';
 import '../widgets/sheet.dart';
 import '../widgets/chat_composer.dart';
 import '../widgets/chat_image_actions.dart';
@@ -1667,6 +1671,58 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       );
     }
 
+    Future<void> openProductionCanvasFromCard(
+      String canvasId, {
+      String? nodeId,
+    }) async {
+      final work = localWorkRef(novelId);
+      if (nodeId != null && nodeId.isNotEmpty) {
+        ref
+            .read(productionCanvasFocusProvider.notifier)
+            .request(work: work, canvasId: canvasId, nodeId: nodeId);
+      }
+      if (contentKind == contentKindCanvas) {
+        openCanvas();
+        return;
+      }
+      if (ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      try {
+        final queries = await ref.read(
+          productionCanvasQueriesProvider(work).future,
+        );
+        final episodeId = await queries.episodeIdForCanvas(canvasId);
+        if (!context.mounted ||
+            episodeId == null ||
+            ModalRoute.isCurrentOf(context) != true) {
+          return;
+        }
+        composerFocusNode.unfocus();
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => MobileProductionWorkspacePage.episode(
+              novel: novel,
+              episodeId: episodeId,
+              seasonId: currentSeasonId,
+              hasMultipleSeasons: hasMultipleSeasons,
+            ),
+          ),
+        );
+      } catch (error, stackTrace) {
+        _log.error(
+          'open production canvas failed canvasId=$canvasId nodeId=$nodeId',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.t(LocaleKeys.commonLoadFailed))),
+          );
+        }
+      }
+    }
+
     final openPermissions = toolApprovalEnabled && novelId.isNotEmpty
         ? () => unawaited(
             showToolPermissionEditor(
@@ -1688,6 +1744,8 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       userScrolledUp: userScrolledUp,
       onFork: (sourceId) => _forkFromMessage(context, ref, sourceId),
       onOpenSessionReference: openSource,
+      onOpenCanvas: (canvasId, {nodeId}) =>
+          unawaited(openProductionCanvasFromCard(canvasId, nodeId: nodeId)),
       onRollbackTurn: rollbackTurnAndRedraft,
       emptyStateActions: emptyStateActions(nextActionEnv),
       onEmptyStateAction: (action) {
@@ -1988,6 +2046,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
     required this.userScrolledUp,
     required this.onFork,
     required this.onOpenSessionReference,
+    required this.onOpenCanvas,
     required this.onRollbackTurn,
     required this.emptyStateActions,
     required this.onEmptyStateAction,
@@ -2002,6 +2061,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
   /// 以消息的 sourceId 为切点分叉会话。
   final ValueChanged<String> onFork;
   final Future<void> Function(String, AiSessionMode) onOpenSessionReference;
+  final ChatOpenCanvasCallback onOpenCanvas;
   final Future<void> Function(String messageId) onRollbackTurn;
 
   /// 空会话固定目录（客户端产出，非模型建议）。
@@ -2059,6 +2119,7 @@ class _MobileChatMessageList extends HookConsumerWidget {
               databasePath: databasePath,
               onFork: onFork,
               onOpenSessionReference: onOpenSessionReference,
+              onOpenCanvas: onOpenCanvas,
               onRollbackTurn: onRollbackTurn,
             ),
           );
@@ -2079,6 +2140,7 @@ class _MobileChatMessageItem extends ConsumerWidget {
     required this.databasePath,
     required this.onFork,
     required this.onOpenSessionReference,
+    required this.onOpenCanvas,
     required this.onRollbackTurn,
   });
 
@@ -2089,6 +2151,7 @@ class _MobileChatMessageItem extends ConsumerWidget {
   final String databasePath;
   final ValueChanged<String> onFork;
   final Future<void> Function(String, AiSessionMode) onOpenSessionReference;
+  final ChatOpenCanvasCallback onOpenCanvas;
   final Future<void> Function(String messageId) onRollbackTurn;
 
   @override
@@ -2143,6 +2206,30 @@ class _MobileChatMessageItem extends ConsumerWidget {
         itemId: itemId,
       ),
       onOpenSessionReference: onOpenSessionReference,
+      onOpenResource: (request) {
+        if (request.work == localWorkRef(novelId)) {
+          unawaited(
+            _openWorkspaceResource(
+              context,
+              ref,
+              databasePath,
+              novelId,
+              request,
+            ),
+          );
+        }
+      },
+      onOpenCanvas: onOpenCanvas,
+      onOpenMedia: (assetId) => unawaited(
+        Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => MobileAssetPreviewPage(
+              asset: (source: localSource, assetId: assetId),
+              work: localWorkRef(novelId),
+            ),
+          ),
+        ),
+      ),
       databasePath: databasePath,
       novelId: novelId,
       isCompactingContext: trailing.isCompacting,

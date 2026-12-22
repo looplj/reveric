@@ -14,5 +14,8 @@
   "a2ui.preview_mode_plugin_config": "Plugin settings form",
   "a2ui.preview_stored": "Saved settings",
   "a2ui.preview_submissions": "Save history",
-  "a2ui.preview_no_submissions": "Nothing saved yet"
+  "a2ui.preview_no_submissions": "Nothing saved yet",
+  "a2ui.view_in_canvas": "View in canvas",
+  "a2ui.not_generated": "Not generated",
+  "a2ui.chart_total": "Total"
 }

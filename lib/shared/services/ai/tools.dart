@@ -16,6 +16,7 @@
 //   lib/shared/utils/text_unit_count.dart
 // ignore_for_file: use_null_aware_elements, unused_element
 
+import '../../widgets/a2ui/chat_protocol.dart' show loadChatComponents;
 import '../../app_config.dart';
 
 import 'tool_operations.dart';
