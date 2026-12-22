@@ -129,6 +129,9 @@ final class TranscriptionGenerationRequest extends GenerationRequest {
     required this.audioOffsetUs,
     required this.channelFingerprint,
     this.nodeId,
+    this.canvasId,
+    this.episodeId,
+    this.assetVersion,
   });
 
   @override
@@ -137,6 +140,9 @@ final class TranscriptionGenerationRequest extends GenerationRequest {
   final String modelId;
   final String assetId;
   final String? nodeId;
+
+  /// 旧回执只有节点和素材 ID，新任务同时固定发起画布、集和素材版本。
+  final String? canvasId, episodeId, assetVersion;
   final int audioOffsetUs;
   final String channelFingerprint;
 
@@ -145,6 +151,9 @@ final class TranscriptionGenerationRequest extends GenerationRequest {
         modelId: json['model_id'] as String,
         assetId: json['asset_id'] as String,
         nodeId: json['node_id'] as String?,
+        canvasId: json['canvas_id'] as String?,
+        episodeId: json['episode_id'] as String?,
+        assetVersion: json['asset_version'] as String?,
         audioOffsetUs: json['audio_offset_us'] as int,
         channelFingerprint: json['channel_fingerprint'] as String,
       );
@@ -157,6 +166,9 @@ final class TranscriptionGenerationRequest extends GenerationRequest {
       'model_id': modelId,
       'asset_id': assetId,
       'node_id': ?nodeId,
+      'canvas_id': ?canvasId,
+      'episode_id': ?episodeId,
+      'asset_version': ?assetVersion,
       'audio_offset_us': audioOffsetUs,
       'channel_fingerprint': channelFingerprint,
     },

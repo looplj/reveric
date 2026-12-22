@@ -19,8 +19,7 @@ import '../tool_operations.dart';
 import 'nodes.dart';
 
 Future<Map<String, dynamic>> runTranscriptionCommand({
-  required TranscriptionService service,
-  required ProductionCanvasService canvas,
+  required TranscriptionAccess access,
   required ToolExecutionContext context,
   required ToolOperationManager operations,
   required String callId,
@@ -30,30 +29,19 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
   required String modelId,
 }) async {
   try {
-    final node = nodeScope ? await canvas.requireNode(id) : null;
-    final source = nodeScope
-        ? await canvas.currentMediaAsset(id)
-        : await canvas.requireAsset(id);
-    if (source.type != 'audio' && source.type != 'video') {
-      throw const TranscriptionException('invalid_media');
-    }
-    final selection = await service.selection(
+    final preview = await access.queries.preview(
+      id,
+      nodeScope: nodeScope,
       providerId: providerId,
       modelId: modelId,
     );
-    final episodeId = node == null || await canvas.shots.isCanvasWork
-        ? ''
-        : (await (canvas.db.select(canvas.db.screenplayEpisodes)
-                    ..where((table) => table.canvasId.equals(node.canvasId)))
-                  .getSingle())
-              .id;
-    final path = node == null
-        ? '/assets/$id'
-        : productionNodePath(episodeId, id);
+    final source = preview.source;
+    final episodeId = source.episodeId;
+    final path = nodeScope ? productionNodePath(episodeId, id) : '/assets/$id';
     return await operations.start(
       context: context,
       callId: callId,
-      workId: canvas.novelId,
+      workId: source.work.workId,
       kind: nodeScope ? 'production.transcribe' : 'assets.transcribe',
       targetPath: path,
       toolName: 'Run',
@@ -66,41 +54,38 @@ Future<Map<String, dynamic>> runTranscriptionCommand({
       permission: ToolActionRequest(
         action: 'media.transcribe',
         context: ToolPermissionContext(
-          workId: canvas.novelId,
+          workId: source.work.workId,
           sessionId: context.sourceSessionId ?? context.sessionId,
           episodeId: episodeId,
         ),
         targetPath: path,
         targetLabel: source.name,
         summary: {
-          'asset_id': source.id,
-          'provider': selection.provider.name,
-          'model': selection.model.id,
+          'asset_id': source.resource.asset.assetId,
+          'provider': preview.providerName,
+          'model': preview.modelId,
         },
       ),
       verifyTarget: () async {
-        await canvas.requireAsset(source.id);
-        if (nodeScope && (await canvas.currentMediaAsset(id)).id != source.id) {
-          throw const ToolOperationException(
-            'conflict',
-            'The canvas node media changed before transcription.',
-          );
+        try {
+          await access.queries.verify(preview);
+        } on TranscriptionException catch (error) {
+          throw ToolOperationException(error.code, error.detail ?? error.code);
+        } on StoryboardException catch (error) {
+          throw ToolOperationException('failed_precondition', error.reason);
         }
       },
       execute: (operation) async {
         try {
-          final result = await service.run(
-            canvas: canvas,
-            assetId: source.id,
-            nodeId: node?.id,
-            selection: selection,
+          final result = await access.commands.submit(
+            preview,
             cancellation: operation.cancellation,
             onTask: (id) => operation.report(taskId: id),
           );
           final nodeId = result.nodeId;
           return {
             'ok': true,
-            'source_asset_id': source.id,
+            'source_asset_id': source.resource.asset.assetId,
             'task_id': result.taskId,
             'segment_count': result.segmentCount,
             'transcript_path': result.path,

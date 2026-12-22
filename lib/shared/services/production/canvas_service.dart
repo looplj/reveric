@@ -504,16 +504,27 @@ class ProductionCanvasService {
   Future<CanvasNode> addTranscription(
     String sourceNodeId, {
     required String taskId,
+    required String? expectedCanvasId,
+    required String? expectedEpisodeId,
+    required String expectedAssetId,
     required String title,
     required String content,
   }) => write(sourceNodeId, () async {
     final source = await requireNode(sourceNodeId);
+    if ((expectedCanvasId != null && source.canvasId != expectedCanvasId) ||
+        (expectedEpisodeId != null &&
+            await episodeForCanvas(source.canvasId) != expectedEpisodeId)) {
+      throw const StoryboardException('request_conflict');
+    }
     final nodes = await db.canvasDao.getNodesByCanvas(source.canvasId);
     final existing = nodes
         .where((node) => node.style?['transcriptionTaskId'] == taskId)
         .firstOrNull;
     if (existing != null) {
       return existing;
+    }
+    if (await _currentMediaAssetId(source) != expectedAssetId) {
+      throw const StoryboardException('request_conflict');
     }
     final node = await _insertNode(
       source.canvasId,

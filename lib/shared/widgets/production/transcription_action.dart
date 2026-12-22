@@ -21,35 +21,40 @@ import '../../agent/agent_tool_dispatcher.dart';
 import '../../components/reveric_context_menu.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
 import '../../models/transcription/result.dart';
 import '../../providers/settings_navigation.dart';
-import '../../providers/settings_providers.dart';
+import '../../models/work_ref.dart';
 import '../../providers/transcription.dart';
 import '../../services/production/canvas_service.dart';
 import '../../theme/theme.dart';
 import 'popover.dart';
+
+final _log = AppLogger.forModule('Transcription');
 
 class ProductionTranscriptionAction extends HookConsumerWidget {
   const ProductionTranscriptionAction({
     super.key,
     required this.canvas,
     required this.nodeId,
-    required this.assetId,
+    required this.target,
+    required this.resource,
     required this.hasAudio,
   });
 
   final ProductionCanvasService canvas;
   final String nodeId;
-  final String assetId;
+  final CanvasRef target;
+  final AssetResourceRef resource;
   final bool hasAudio;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final running = useState(false);
-    final candidates = ref
-        .watch(aiSettingsProvider)
-        .availableModelOptionsForKind(AiModelKind.asr);
+    final candidates = ref.watch(
+      transcriptionModelsProvider(target.work.source),
+    );
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     void showError(String key) {
@@ -64,20 +69,23 @@ class ProductionTranscriptionAction extends HookConsumerWidget {
       if (!context.mounted || running.value) {
         return;
       }
-      final service = ref.read(transcriptionServiceProvider);
       final operation = AgentCancellationController();
       running.value = true;
       try {
-        await service.run(
-          canvas: canvas,
-          assetId: assetId,
-          nodeId: nodeId,
-          selection: await service.selection(
-            providerId: option.providerId,
-            modelId: option.model,
-          ),
-          cancellation: operation.token,
+        final access = ref
+            .read(transcriptionServiceProvider)
+            .forWork(target.work, canvas);
+        final preview = await access.queries.preview(
+          nodeId,
+          nodeScope: true,
+          providerId: option.providerId,
+          modelId: option.model,
         );
+        if (preview.source.canvasId != target.canvasId ||
+            preview.source.resource != resource) {
+          throw const TranscriptionException('conflict');
+        }
+        await access.commands.submit(preview, cancellation: operation.token);
         showError(LocaleKeys.productionTranscriptionReady);
       } on TranscriptionException catch (error) {
         if (error.code != 'cancelled') {
@@ -96,6 +104,13 @@ class ProductionTranscriptionAction extends HookConsumerWidget {
             _ => LocaleKeys.productionTranscriptionFailed,
           });
         }
+      } catch (error, stack) {
+        _log.error(
+          'transcription action failed node=$nodeId',
+          error: error,
+          stackTrace: stack,
+        );
+        showError(LocaleKeys.productionTranscriptionFailed);
       } finally {
         if (context.mounted) {
           running.value = false;

@@ -19,6 +19,11 @@ import '../../agent/agent_tool_dispatcher.dart';
 import '../../database/app_database.dart';
 import '../../logger/app_logger.dart';
 import '../../models/ai_provider.dart';
+import '../../models/work_ref.dart';
+import '../../database/novel_content_database.dart'
+    show ProductionCanvasNodeRef;
+import 'asset_queries.dart';
+import 'asset_resources.dart';
 import '../../models/production/media.dart';
 import '../../models/transcription/catalog.dart';
 import '../../models/transcription/result.dart';
@@ -34,10 +39,7 @@ import 'media_service.dart';
 import '../storyboard/service.dart';
 
 final _log = AppLogger.forModule('Transcription');
-typedef TranscriptionSelection = ({
-  AiProvider provider,
-  TranscriptionModel model,
-});
+typedef _Selection = ({AiProvider provider, TranscriptionModel model});
 typedef TranscriptionOutput = ({
   String taskId,
   String path,
@@ -45,7 +47,190 @@ typedef TranscriptionOutput = ({
   int segmentCount,
 });
 
-class TranscriptionService {
+typedef TranscriptionSource = ({
+  WorkRef work,
+  String? nodeId,
+  String? canvasId,
+  String episodeId,
+  AssetResourceRef resource,
+  String name,
+  String type,
+});
+
+/// 审批与提交只交换身份及展示字段，渠道凭据留在执行端。
+typedef TranscriptionPreview = ({
+  TranscriptionSource source,
+  String providerId,
+  String providerName,
+  String channelFingerprint,
+  String modelId,
+});
+
+typedef TranscriptionAccess = ({
+  TranscriptionQueries queries,
+  TranscriptionCommands commands,
+});
+
+abstract interface class TranscriptionRuntime {
+  TranscriptionAccess forWork(WorkRef work, ProductionCanvasService canvas);
+  Future<void> recover();
+}
+
+abstract interface class TranscriptionQueries {
+  Future<TranscriptionPreview> preview(
+    String id, {
+    required bool nodeScope,
+    required String providerId,
+    required String modelId,
+  });
+  Future<void> verify(TranscriptionPreview preview);
+  Future<GenerationTask?> task(String id);
+}
+
+abstract interface class TranscriptionCommands {
+  Future<TranscriptionOutput> submit(
+    TranscriptionPreview preview, {
+    required AgentCancellationToken cancellation,
+    void Function(String)? onTask,
+  });
+}
+
+final class _LocalTranscription
+    implements TranscriptionQueries, TranscriptionCommands {
+  _LocalTranscription(this.work, this.canvas, this.service);
+  final WorkRef work;
+  final ProductionCanvasService canvas;
+  final TranscriptionService service;
+
+  Future<TranscriptionSource> _source(String id, bool nodeScope) async {
+    try {
+      return await _readSource(id, nodeScope);
+    } on IOException catch (error, stack) {
+      _log.error(
+        'source unavailable work=${work.workId} id=$id type=${error.runtimeType}',
+        stackTrace: stack,
+      );
+      throw const TranscriptionException('file_unavailable');
+    } on MediaException catch (error, stack) {
+      _log.error(
+        'invalid source work=${work.workId} id=$id',
+        error: error,
+        stackTrace: stack,
+      );
+      throw TranscriptionException(error.reason.name, error.message);
+    }
+  }
+
+  Future<TranscriptionSource> _readSource(String id, bool nodeScope) async {
+    final node = nodeScope ? await canvas.requireNode(id) : null;
+    final episodeId = node == null
+        ? ''
+        : await canvas.episodeForCanvas(node.canvasId);
+    final clip = node?.clipId == null
+        ? null
+        : await canvas.shots.getShot(node!.clipId!);
+    if (node?.clipId != null && clip?.episodeId != episodeId) {
+      throw const TranscriptionException('invalid_reference');
+    }
+    final assetId = node == null
+        ? id
+        : node.mediaAssetId ?? clip?.adoptedAssetId;
+    if (assetId == null) {
+      throw const TranscriptionException('invalid_reference');
+    }
+    final row = await canvas.requireAsset(assetId);
+    if (row.type != 'audio' && row.type != 'video') {
+      throw const TranscriptionException('invalid_media');
+    }
+    return (
+      work: work,
+      resource: libraryAssetFromRow(row, work.source).resource,
+      name: row.name,
+      type: row.type,
+      nodeId: node?.id,
+      canvasId: node?.canvasId,
+      episodeId: episodeId,
+    );
+  }
+
+  @override
+  Future<TranscriptionPreview> preview(
+    String id, {
+    required bool nodeScope,
+    required String providerId,
+    required String modelId,
+  }) async {
+    final source = await _source(id, nodeScope);
+    final selection = await service._selection(
+      providerId: providerId,
+      modelId: modelId,
+    );
+    return (
+      source: source,
+      providerId: selection.provider.id,
+      providerName: selection.provider.name,
+      channelFingerprint: TranscriptionService._fingerprint(selection.provider),
+      modelId: selection.model.id,
+    );
+  }
+
+  Future<_Selection> _validated(TranscriptionPreview preview) async {
+    final source = preview.source;
+    if (source.work != work || source.resource.asset.source != work.source) {
+      throw const TranscriptionException('invalid_reference');
+    }
+    final selection = await service._selection(
+      providerId: preview.providerId,
+      modelId: preview.modelId,
+    );
+    if (TranscriptionService._fingerprint(selection.provider) !=
+        preview.channelFingerprint) {
+      throw const TranscriptionException('invalid_config');
+    }
+    final current = await _source(
+      source.nodeId ?? source.resource.asset.assetId,
+      source.nodeId != null,
+    );
+    if (current != source) {
+      throw const TranscriptionException(
+        'conflict',
+        'The source media changed before transcription.',
+      );
+    }
+    return selection;
+  }
+
+  @override
+  Future<void> verify(TranscriptionPreview preview) async {
+    await _validated(preview);
+  }
+
+  @override
+  Future<GenerationTask?> task(String id) async {
+    final row = await service.database.generationTaskDao.getById(id);
+    return row != null && row.novelId == work.workId && _validTask(row)
+        ? row
+        : null;
+  }
+
+  @override
+  Future<TranscriptionOutput> submit(
+    TranscriptionPreview preview, {
+    required AgentCancellationToken cancellation,
+    void Function(String)? onTask,
+  }) => service._run(this, preview, cancellation: cancellation, onTask: onTask);
+}
+
+bool _validTask(GenerationTask row) {
+  final request = row.requestJson;
+  return row.kind == GenerationKind.transcription &&
+      row.sourceType == 'transcription' &&
+      request is TranscriptionGenerationRequest &&
+      row.sourceId == (request.nodeId ?? request.assetId) &&
+      row.modelId == request.modelId;
+}
+
+class TranscriptionService implements TranscriptionRuntime {
   TranscriptionService({
     required this.database,
     required this.library,
@@ -65,7 +250,25 @@ class TranscriptionService {
 
   void dispose() => _recoveryCancellation.cancel();
 
-  Future<TranscriptionSelection> selection({
+  final _active = <String>{};
+
+  void _checkWork(WorkRef work, ProductionCanvasService canvas) {
+    if (work != localWorkRef(canvas.novelId) ||
+        !identical(canvas.library.database, database) ||
+        !identical(library.database, database) ||
+        !identical(storage.database, database)) {
+      throw const TranscriptionException('work_mismatch');
+    }
+  }
+
+  @override
+  TranscriptionAccess forWork(WorkRef work, ProductionCanvasService canvas) {
+    _checkWork(work, canvas);
+    final access = _LocalTranscription(work, canvas, this);
+    return (queries: access, commands: access);
+  }
+
+  Future<_Selection> _selection({
     required String providerId,
     required String modelId,
   }) async {
@@ -108,14 +311,18 @@ class TranscriptionService {
       )
       .toString();
 
-  Future<TranscriptionOutput> run({
-    required ProductionCanvasService canvas,
-    required String assetId,
-    required TranscriptionSelection selection,
+  Future<TranscriptionOutput> _run(
+    _LocalTranscription access,
+    TranscriptionPreview preview, {
     required AgentCancellationToken cancellation,
-    String? nodeId,
     void Function(String)? onTask,
   }) async {
+    final canvas = access.canvas;
+    final target = preview.source;
+    final assetId = target.resource.asset.assetId;
+    final nodeId = target.nodeId;
+    AssetReadHandle? handle;
+    var submitting = false;
     final mediaCancellation = MediaCancellation();
     final unlink = cancellation.onCancel(
       () => unawaited(mediaCancellation.cancel()),
@@ -124,17 +331,11 @@ class TranscriptionService {
     String? id;
     try {
       _checkCancelled(cancellation);
-      final asset = await canvas.requireAsset(assetId);
-      if (!{'audio', 'video'}.contains(asset.type)) {
-        throw const TranscriptionException('invalid_media');
-      }
-      final files = SessionFiles(
-        root: library.root.path,
-        novelId: canvas.novelId,
-      );
-      final source = await files.resolve(
-        library.relativePath(library.resolve(asset)),
-      );
+      final selection = await access._validated(preview);
+      handle = LocalAssetResources(
+        library,
+      ).open(target.resource, work: access.work);
+      final source = await handle.file;
       final sourceInfo = await library.media.probe(
         source.path,
         cancellation: mediaCancellation,
@@ -151,7 +352,7 @@ class TranscriptionService {
       var file = source;
       // An audio-only copy makes provider timestamps relative to the first
       // decoded sample. The caller restores the media container's time origin.
-      if (asset.type == 'video' || !model.formats.contains(format)) {
+      if (target.type == 'video' || !model.formats.contains(format)) {
         prepared = await library.media.prepareTranscriptionAudio(
           source.path,
           cancellation: mediaCancellation,
@@ -166,13 +367,6 @@ class TranscriptionService {
       _checkCancelled(cancellation);
 
       final provider = selection.provider;
-      if (_fingerprint(provider) !=
-          _fingerprint(
-            await database.aiProviderDao.getById(provider.id) ??
-                (throw const TranscriptionException('invalid_config')),
-          )) {
-        throw const TranscriptionException('invalid_config');
-      }
       Uri? sourceUrl;
       if (model.requiresSourceUrl) {
         final config = await storage.load();
@@ -180,6 +374,8 @@ class TranscriptionService {
           throw const TranscriptionException('object_storage_required');
         }
         final digest = await sha256.bind(file.openRead()).first;
+        await access.verify(preview);
+        _checkCancelled(cancellation);
         final upload = await storage.upload(
           config,
           forcePresigned: true,
@@ -196,38 +392,53 @@ class TranscriptionService {
         sourceUrl = upload.url;
       }
       _checkCancelled(cancellation);
+      await access.verify(preview);
+      _checkCancelled(cancellation);
       final taskId = const Uuid().v4();
       final request = TranscriptionGenerationRequest(
         modelId: model.id,
         assetId: assetId,
         nodeId: nodeId,
+        canvasId: target.canvasId,
+        episodeId: nodeId == null ? null : target.episodeId,
+        assetVersion: target.resource.version,
         audioOffsetUs: prepared == null ? 0 : sourceInfo.audioOffsetUs,
         channelFingerprint: _fingerprint(provider),
       );
-      await database.generationTaskDao.create(
-        GenerationTasksCompanion.insert(
-          id: taskId,
-          kind: GenerationKind.transcription,
-          novelId: canvas.novelId,
-          sourceType: 'transcription',
-          sourceId: nodeId ?? assetId,
-          providerId: provider.id,
-          providerType: provider.type,
-          modelId: model.id,
-          status: GenerationTaskStatus.submitting,
-          requestJson: request,
-        ),
-      );
+      _active.add(taskId);
+      try {
+        await database.generationTaskDao.create(
+          GenerationTasksCompanion.insert(
+            id: taskId,
+            kind: GenerationKind.transcription,
+            novelId: canvas.novelId,
+            sourceType: 'transcription',
+            sourceId: nodeId ?? assetId,
+            providerId: provider.id,
+            providerType: provider.type,
+            modelId: model.id,
+            status: GenerationTaskStatus.submitting,
+            requestJson: request,
+          ),
+        );
+      } catch (_) {
+        _active.remove(taskId);
+        rethrow;
+      }
       id = taskId;
       onTask?.call(taskId);
+      await access.verify(preview);
+      _checkCancelled(cancellation);
       final abort = Completer<void>();
       final unlinkHttp = cancellation.onCancel(() {
         if (!abort.isCompleted) {
           abort.complete();
         }
       });
-      final httpClient = _transport(provider);
+      http.Client? httpClient;
       try {
+        httpClient = _transport(provider);
+        submitting = true;
         final receipt = await TranscriptionClient(
           httpClient,
           provider,
@@ -263,13 +474,23 @@ class TranscriptionService {
         );
       } finally {
         unlinkHttp();
-        httpClient.close();
+        httpClient?.close();
       }
     } catch (error, stack) {
-      final failure = await _fail(id, error, stack, cancellation);
+      final failure = await _fail(
+        id,
+        error,
+        stack,
+        cancellation,
+        submissionAttempted: submitting,
+      );
       throw failure;
     } finally {
+      if (id != null) {
+        _active.remove(id);
+      }
       unlink();
+      await handle?.release();
       await _disposeTemporary(prepared);
     }
   }
@@ -362,6 +583,32 @@ class TranscriptionService {
     '$id.json',
   );
 
+  /// 转写可能耗时数小时，交付只核对登记和归属，不要求再次打开输入文件。
+  Future<AssetRow> _deliveryAsset(
+    ProductionCanvasService canvas,
+    String id,
+    GenerationTaskStatus status,
+    TranscriptionGenerationRequest request,
+  ) async {
+    final task = await database.generationTaskDao.getById(id);
+    if (task == null ||
+        task.status != status ||
+        task.novelId != canvas.novelId ||
+        !_validTask(task)) {
+      throw const TranscriptionException('invalid_task_state');
+    }
+    final asset = await database.assetDao.getAsset(request.assetId);
+    if (asset == null ||
+        (asset.novelId != null && asset.novelId != canvas.novelId) ||
+        (asset.type != 'audio' && asset.type != 'video') ||
+        (request.assetVersion != null &&
+            libraryAssetFromRow(asset, localSource).resource.version !=
+                request.assetVersion)) {
+      throw const StoryboardException('invalid_asset');
+    }
+    return asset;
+  }
+
   Future<TranscriptionOutput> _save(
     ProductionCanvasService canvas,
     String id,
@@ -369,12 +616,14 @@ class TranscriptionService {
     Transcript transcript, {
     required GenerationTaskStatus from,
   }) async {
+    await _deliveryAsset(canvas, id, from, request);
     final relative = _resultPath(canvas.novelId, id);
     final files = SessionFiles(
       root: library.root.path,
       novelId: canvas.novelId,
     );
     await CommandPaths(files).checkRelative(relative);
+    await CommandPaths(files).checkRelative('$relative.partial');
     final file = File(library.resolvePath(relative));
     await file.parent.create(recursive: true);
     final temp = File('${file.path}.partial');
@@ -405,13 +654,21 @@ class TranscriptionService {
     Transcript transcript,
   ) async {
     final sourceNodeId = request.nodeId;
-    final source = await database.assetDao.getAsset(request.assetId);
+    final source = await _deliveryAsset(
+      canvas,
+      id,
+      GenerationTaskStatus.saving,
+      request,
+    );
     final node = sourceNodeId == null
         ? null
         : await canvas.addTranscription(
             sourceNodeId,
             taskId: id,
-            title: source?.name ?? request.assetId,
+            title: source.name,
+            expectedCanvasId: request.canvasId,
+            expectedEpisodeId: request.episodeId,
+            expectedAssetId: request.assetId,
             content: transcript.toMarkdown(),
           );
     if (!await database.generationTaskDao.completeTranscription(
@@ -433,8 +690,9 @@ class TranscriptionService {
     String? id,
     Object error,
     StackTrace stack,
-    AgentCancellationToken cancellation,
-  ) async {
+    AgentCancellationToken cancellation, {
+    bool submissionAttempted = true,
+  }) async {
     _log.error(
       'transcription failed task=${id ?? ""} type=${error.runtimeType}',
       error: error,
@@ -462,13 +720,15 @@ class TranscriptionService {
       return failure;
     }
     if ((task.status == GenerationTaskStatus.saving &&
-            error is! StoryboardException) ||
+            error is! StoryboardException &&
+            !{'invalid_task_state', 'work_mismatch'}.contains(failure.code)) ||
         (task.status == GenerationTaskStatus.running &&
             cancellation == _recoveryCancellation.token &&
             cancellation.isCancellationRequested)) {
       return failure;
     }
     final unknown =
+        submissionAttempted &&
         task.status == GenerationTaskStatus.submitting &&
         {
           'submission_unknown',
@@ -495,16 +755,18 @@ class TranscriptionService {
         : failure;
   }
 
+  @override
   Future<void> recover() async {
     for (final task in await database.generationTaskDao.recoverable(
       kind: GenerationKind.transcription,
     )) {
       if ({
-        GenerationTaskStatus.submitting,
-        GenerationTaskStatus.running,
-        GenerationTaskStatus.saving,
-      }.contains(task.status)) {
-        unawaited(_recover(task));
+            GenerationTaskStatus.submitting,
+            GenerationTaskStatus.running,
+            GenerationTaskStatus.saving,
+          }.contains(task.status) &&
+          _active.add(task.id)) {
+        unawaited(_recover(task).whenComplete(() => _active.remove(task.id)));
       }
     }
   }
@@ -513,7 +775,19 @@ class TranscriptionService {
     final cancellation = _recoveryCancellation.token;
     try {
       _checkCancelled(cancellation);
+      if (!_validTask(task)) {
+        throw const TranscriptionException('invalid_task_state');
+      }
+      SessionFiles.validateId(task.id);
       final relative = _resultPath(task.novelId, task.id);
+      if (task.path != null && task.path != relative) {
+        throw const TranscriptionException('invalid_task_state');
+      }
+      final files = SessionFiles(
+        root: library.root.path,
+        novelId: task.novelId,
+      );
+      await CommandPaths(files).checkRelative(relative);
       final file = File(library.resolvePath(relative));
       final hasResult = await file.exists();
       if (task.status == GenerationTaskStatus.submitting && !hasResult) {
@@ -529,15 +803,14 @@ class TranscriptionService {
       }
       final request = task.requestJson as TranscriptionGenerationRequest;
       final canvas = await canvasForWork(task.novelId);
+      _checkWork(localWorkRef(task.novelId), canvas);
+      _checkCancelled(cancellation);
       if (hasResult || task.status == GenerationTaskStatus.saving) {
-        final files = SessionFiles(
-          root: library.root.path,
-          novelId: task.novelId,
-        );
         final result = await files.resolve(relative);
         final transcript = Transcript.fromJson(
           jsonDecode(await result.readAsString()) as Map<String, dynamic>,
         );
+        _checkCancelled(cancellation);
         if (task.status != GenerationTaskStatus.saving) {
           await _move(
             task.id,
@@ -551,8 +824,10 @@ class TranscriptionService {
         await _deliver(canvas, task.id, request, relative, transcript);
         return;
       }
+      await _deliveryAsset(canvas, task.id, task.status, request);
       final provider = await database.aiProviderDao.getById(task.providerId);
       if (provider == null ||
+          provider.type != task.providerType ||
           _fingerprint(provider) != request.channelFingerprint) {
         throw const TranscriptionException('invalid_config');
       }

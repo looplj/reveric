@@ -321,16 +321,21 @@ class ProductionNodeBar extends HookConsumerWidget {
       });
       return null;
     }, [menuRequest?.n, menuReady]);
-    final VideoToolSource? videoSource = sourceVideo?.path == null
+    final mediaResource = useMemoized(() {
+      if (libraryAsset == null ||
+          (libraryAsset.type != 'audio' && libraryAsset.type != 'video')) {
+        return null;
+      }
+      return libraryAssetFromRow(libraryAsset, target.work.source).resource;
+    }, [libraryAsset, target.work.source]);
+    final VideoToolSource? videoSource =
+        sourceVideo?.path == null || mediaResource == null
         ? null
         : (
             canvas: target,
             nodeId: node.id,
             clipId: node.clipId,
-            resource: libraryAssetFromRow(
-              sourceVideo!,
-              target.work.source,
-            ).resource,
+            resource: mediaResource,
           );
     // 探测不出来时不预先禁用，交给处理时报错。
     final hasAudio =
@@ -682,13 +687,13 @@ class ProductionNodeBar extends HookConsumerWidget {
                   node: node,
                   assetId: libraryAsset?.id,
                 ),
-              if (libraryAsset != null &&
-                  {'audio', 'video'}.contains(libraryAsset.type))
+              if (mediaResource != null)
                 ProductionTranscriptionAction(
-                  key: ValueKey(node.id),
+                  key: ValueKey((target, node.id, mediaResource)),
                   canvas: service,
+                  target: target,
                   nodeId: node.id,
-                  assetId: libraryAsset.id,
+                  resource: mediaResource,
                   hasAudio: sourceVideo == null || hasAudio,
                 ),
               if (videoSource != null) ...[

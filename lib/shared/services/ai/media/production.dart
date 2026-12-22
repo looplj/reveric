@@ -121,7 +121,7 @@ class ProductionToolHost {
   final Future<VideoTaskService> Function() video;
   final ProductionResultService results;
   final EditingSessions? editingSessions;
-  final TranscriptionService? transcription;
+  final TranscriptionRuntime? transcription;
 
   /// 渠道私域素材认证；宿主不提供时 `assets certify` 返回 unavailable。
   final ProviderAssetService? assets;
@@ -495,8 +495,7 @@ class ProductionToolHost {
       );
     }
     return runTranscriptionCommand(
-      service: service,
-      canvas: canvas,
+      access: service.forWork(localWorkRef(canvas.novelId), canvas),
       context: context,
       operations: operations,
       callId: callId,
@@ -521,19 +520,35 @@ class ProductionToolHost {
             operation['error_code'] != 'polling_interrupted')) {
       return operation;
     }
-    final task = await database.generationTaskDao.getById(id);
+    final access = transcription?.forWork(localWorkRef(canvas.novelId), canvas);
+    final task = await access?.queries.task(id);
     final request = task?.requestJson;
-    if (task == null ||
-        task.novelId != canvas.novelId ||
-        request is! app.TranscriptionGenerationRequest) {
+    if (task == null || request is! app.TranscriptionGenerationRequest) {
       return operation;
+    }
+    final sourceNodeId = request.nodeId;
+    final target = operation['target_path'];
+    if (target is! String) {
+      return operation;
+    }
+    if (sourceNodeId == null) {
+      if (operation['kind'] != 'assets.transcribe' ||
+          target != '/assets/${request.assetId}') {
+        return operation;
+      }
+    } else {
+      final episode = request.episodeId ?? operation['episode_id'];
+      if (operation['kind'] != 'production.transcribe' ||
+          episode is! String ||
+          target != productionNodePath(episode, sourceNodeId)) {
+        return operation;
+      }
     }
     final result = {...operation}
       ..remove('error')
       ..remove('error_code');
     if (task.status == app.GenerationTaskStatus.completed) {
       final nodeId = task.providerState?['node_id'] as String?;
-      final target = operation['target_path'] as String;
       final nodePath = nodeId == null
           ? null
           : target.replaceRange(target.lastIndexOf('/') + 1, null, nodeId);
