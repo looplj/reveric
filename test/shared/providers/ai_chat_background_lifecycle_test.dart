@@ -6,8 +6,11 @@
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:reveric/shared/agent/fake_agent.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
@@ -487,6 +490,163 @@ void main() {
         expect(
           container.read(spawnAgentActiveRunProvider('child_call').exists),
           isFalse,
+        );
+      },
+    );
+
+    test(
+      'active sub-agent consumes its own operation completion and does not wake parent prematurely',
+      () async {
+        final runtime = container.read(provider.notifier);
+        final deliveredTurns = <String>[];
+        runtime.configureCompletionDelivery((sourceTurnId) async {
+          deliveredTurns.add(sourceTurnId);
+          return true;
+        });
+
+        final releaseRound1 = Completer<void>();
+        final seenCompletion = Completer<String>();
+        var round = 0;
+        final child = fixture.child(
+          operations: runtime.operations,
+          responder: (request) async {
+            round++;
+            if (round == 1) {
+              await releaseRound1.future;
+              return FakeProviderClientResponse.text('first pass');
+            }
+            final reminder = request.messages
+                .where(
+                  (m) => m.content.contains(
+                    '<system-remind type="operation_completed">',
+                  ),
+                )
+                .map((m) => m.content)
+                .last;
+            seenCompletion.complete(reminder);
+            return FakeProviderClientResponse.text('verified after completion');
+          },
+        );
+        final run = start(runtime, child, background: false);
+        await child.requestEntered.future;
+
+        final opFinish = Completer<Map<String, dynamic>>();
+        final receipt = await runtime.operations.start(
+          context: ToolExecutionContext(
+            sessionId: run.subSessionId,
+            sourceSessionId: 'parent',
+            sourceTurnId: 'turn_1',
+            sourceAgentName: 'Writer',
+            sourceTaskName: 'Writer One',
+            operationOwnerSessionId: 'parent',
+          ),
+          callId: 'sub_op_call',
+          workId: 'novel',
+          kind: 'production.generate_video',
+          targetPath: '/clips/one',
+          toolName: 'Run',
+          background: true,
+          execute: (_) => opFinish.future,
+          verifyTarget: () async {},
+        );
+        final opId = receipt['run_id'] as String;
+        final opTerminal = runtime.operations.registry.changes.firstWhere(
+          (r) => r.runId == opId && r.terminal,
+        );
+        opFinish.complete({'ok': true, 'asset_id': 'asset_1'});
+        await opTerminal;
+        await container.pump();
+
+        // While the sub-agent is active, parent must NOT be woken up for it.
+        expect(deliveredTurns, isEmpty);
+        expect(runtime.operations.state.pending, hasLength(1));
+
+        releaseRound1.complete();
+        final reminder = await seenCompletion.future;
+        expect(reminder, contains('Run: $opId'));
+        expect(reminder, isNot(contains('Sub-agent:')));
+
+        final result = await run.result;
+        expect(result['output'], 'verified after completion');
+        await runtime.subAgents.waitForRun(run.runId);
+        await container.pump();
+
+        // Operation was consumed by the sub-agent, so parent still gets nothing.
+        expect(deliveredTurns, isEmpty);
+        expect(runtime.operations.state.pending, isEmpty);
+
+        // Persisted sub-agent history records the completion as system_remind.
+        final saved = await fixture.persistence.loadSessionMessages(
+          sessionId: run.subSessionId,
+          novelDatabase: fixture.novelDb,
+        );
+        expect(
+          saved.messages.any(
+            (m) =>
+                m.type == AiMessageType.system_remind &&
+                m.content.contains('Run: $opId'),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'unconsumed sub-agent operation wakes parent with sub-agent context only after sub-agent exits',
+      () async {
+        final runtime = container.read(provider.notifier);
+        final delivered = Completer<String>();
+        final deliveredTurns = <String>[];
+        runtime.configureCompletionDelivery((sourceTurnId) async {
+          deliveredTurns.add(sourceTurnId);
+          if (!delivered.isCompleted) {
+            delivered.complete(sourceTurnId);
+          }
+          return true;
+        });
+
+        final child = fixture.child(operations: runtime.operations);
+        final run = start(runtime, child, background: false);
+        await child.requestEntered.future;
+
+        final opFinish = Completer<Map<String, dynamic>>();
+        final receipt = await runtime.operations.start(
+          context: ToolExecutionContext(
+            sessionId: run.subSessionId,
+            sourceSessionId: 'parent',
+            sourceTurnId: 'turn_1',
+            sourceAgentName: 'Writer',
+            sourceTaskName: 'Writer One',
+            operationOwnerSessionId: 'parent',
+          ),
+          callId: 'sub_op_handover',
+          workId: 'novel',
+          kind: 'production.generate_video',
+          targetPath: '/clips/two',
+          toolName: 'Run',
+          background: true,
+          execute: (_) => opFinish.future,
+          verifyTarget: () async {},
+        );
+        final opId = receipt['run_id'] as String;
+
+        // Sub-agent finishes while the operation is still running.
+        child.finish('handed over $opId');
+        expect((await run.result)['output'], 'handed over $opId');
+        await runtime.subAgents.waitForRun(run.runId);
+        await container.pump();
+        expect(deliveredTurns, isEmpty);
+
+        // Once the operation completes after sub-agent exit, parent is woken up.
+        opFinish.complete({'ok': true, 'asset_id': 'asset_2'});
+        expect(await delivered.future, 'turn_1');
+        final notice = runtime.operations.takeCompletion(opId);
+        expect(notice, isNotNull);
+        expect(notice!.reminder, contains('Run: $opId'));
+        expect(notice.reminder, contains('Sub-agent: Writer (Writer One)'));
+        expect(
+          notice.reminder,
+          contains('Sub-agent session_id: ${run.subSessionId}'),
         );
       },
     );

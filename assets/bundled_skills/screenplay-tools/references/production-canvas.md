@@ -84,7 +84,7 @@
 
 两个 `transcribe` 命令都必须在 options 中同时传入已启用的渠道 ID `provider_id` 和该渠道配置的转录模型 ID `model_id`。用 `Run providers models` 按 `provider_id` 和 `kind=asr` 查询，取 `available=true` 的条目，其 `id` 即 `model_id`。
 
-用 `Run operations read/wait` 跟踪返回的 `run_id`。转录开始执行后不能取消；尚未向渠道提交、仍在等待审批时可以取消。成功的转录结果含 `transcript_path` 和 `segment_count`。用 `Run files read-text` 读取 `transcript_path`，需要时按其分页参数继续读取。画布命令还会返回结果的 `node_id` 和 `node_path`。
+后台返回 `run_id` 后，按「媒体处理与剪辑」的后台任务附件等待完成通知或查询状态，不重复提交。转录开始执行后不能取消；尚未向渠道提交、仍在等待审批时可以取消。成功的转录结果含 `transcript_path` 和 `segment_count`。用 `Run files read-text` 读取 `transcript_path`，需要时按其分页参数继续读取。画布命令还会返回结果的 `node_id` 和 `node_path`。
 
 ## 视频节点操作
 
@@ -103,7 +103,7 @@
 {"command":"production","subcommand":"capture-frame","options":{"node_id":"{node_id}","position":"last"}}
 ```
 
-后台返回 run_id 后，使用 `Run operations read/wait/cancel` 跟踪同一次操作，不重复提交来查询。最终 result 含 source_node_id、source_asset_id、outputs；每项含 node_id、node_path、type、asset_id、file_path 及可用的 width/height/duration_ms，node_path 与画布读取结果中的节点路径一致。以最终 ok 和状态判断成功；取消等待媒体执行退出，已完成输出仍保留并返回。若资产登记后节点挂接失败，registered_assets 保留已登记的资产身份，不能把它当作已完成节点或盲目重试。
+后台返回 `run_id` 后，按「媒体处理与剪辑」的后台任务附件等待完成通知、查询或取消同一次操作，不重复提交来查询。最终 result 含 source_node_id、source_asset_id、outputs；每项含 node_id、node_path、type、asset_id、file_path 及可用的 width/height/duration_ms，node_path 与画布读取结果中的节点路径一致。以最终 ok 和状态判断成功；取消等待媒体执行退出，已完成输出仍保留并返回。若资产登记后节点挂接失败，registered_assets 保留已登记的资产身份，不能把它当作已完成节点或盲目重试。
 
 已知位置用 `Run videos frames`，未知时先用 `Run videos visualize` 找到候选区间，再用 `Run videos watch` 复查连续画面。检查拼图仅供核对。需要从前段视频取衔接帧时：确认源视频实际采用结果 → 挑选动作完整、画面清晰的出点时刻（末帧干净用 `capture-frame position=last`，末帧糊、切黑或多余收势时先抽帧定位再用 `position=at` + `at_ms`）→ 等待最终图片节点与资产。若下段同机位续拍，直接将该节点作为 `first_frame` 写入 `inputs` 并对齐起始提示词；若下段需换机位、换景别或切画风，先以该帧配合布局参考经图片生成或 `derive-view` 产出并验收目标首帧，再将新关键帧绑为下段 `first_frame`。派生来源边本身不等于下一段的生成输入；取帧与绑定不会自动提交生成。
 

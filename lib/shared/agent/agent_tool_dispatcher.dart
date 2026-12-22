@@ -84,6 +84,8 @@ class ToolExecutionContext {
     this.sessionId,
     this.sourceSessionId,
     this.sourceTurnId,
+    this.sourceAgentName,
+    this.sourceTaskName,
     this.cancellationToken,
     this.parentToolCallId,
     this.operationOwnerSessionId,
@@ -97,6 +99,8 @@ class ToolExecutionContext {
   final String? sessionId;
   final String? sourceSessionId;
   String? sourceTurnId;
+  final String? sourceAgentName;
+  final String? sourceTaskName;
   AgentCancellationToken? cancellationToken;
 
   /// Present only for a host-created nested call; never inferred from IDs.

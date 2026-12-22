@@ -55,6 +55,8 @@ class ToolOperationRecord {
     this.episodeId,
     this.capability,
     this.targetLabel,
+    this.sourceAgentName,
+    this.sourceTaskName,
     this.progress,
     this.result,
     this.diagnostic,
@@ -79,6 +81,10 @@ class ToolOperationRecord {
 
   /// Human-readable target for activity rows; [targetPath] stays the identity.
   final String? targetLabel;
+
+  /// Sub-agent metadata for parent completion notices when [sourceSessionId] != [ownerSessionId].
+  final String? sourceAgentName;
+  final String? sourceTaskName;
 
   /// True once the run waited for a user decision; only these leave a receipt.
   bool approvalRequested;
@@ -107,17 +113,19 @@ class ToolOperationRecord {
     'display_call_id': ?displayCallId,
     'episode_id': ?episodeId,
     'capability': ?capability,
+    'source_agent_name': ?sourceAgentName,
+    'source_task_name': ?sourceTaskName,
     'work_id': workId,
     'result': ?result,
     'diagnostic': ?diagnostic,
     if (approvalRequested) 'approval_requested': true,
   };
-  Map<String, dynamic> response() => {
+  Map<String, dynamic> response({String? backgroundHint}) => {
     'ok': result?['ok'] != false,
     ...toJson(),
     if (status == ToolOperationStatus.cancelled) 'cancelled': true,
     if (background && !terminal)
-      'hint': 'Use Run operations with run_id="$runId".',
+      'hint': backgroundHint ?? 'Use Run operations with run_id="$runId".',
     for (final key in ['error_code', 'error', 'hint'])
       if (result?[key] != null) key: result![key],
   };
@@ -134,6 +142,8 @@ class ToolOperationRecord {
         episodeId: json['episode_id'] as String?,
         capability: json['capability'] as String?,
         targetLabel: json['target_label'] as String?,
+        sourceAgentName: json['source_agent_name'] as String?,
+        sourceTaskName: json['source_task_name'] as String?,
         workId: json['work_id'] as String,
         kind: json['kind'] as String,
         targetPath: json['target_path'] as String,
@@ -156,8 +166,24 @@ class ToolOperationCompletion {
   final ToolOperationRecord record;
   final String messageId;
   List<MessageBlock> modelMedia = const [];
-  String get reminder =>
-      '<system-remind type="operation_completed">\nRun: ${record.runId}\nKind: ${record.kind}\nTarget: ${record.targetPath}\nStatus: ${record.status.name}\nResult: ${jsonEncode(record.result)}\n</system-remind>';
+  String get reminder => reminderFor(record.ownerSessionId);
+  String reminderFor(String recipientSessionId) {
+    final fromSubAgent =
+        record.sourceSessionId != record.ownerSessionId &&
+        recipientSessionId != record.sourceSessionId;
+    final subAgentHeader = !fromSubAgent
+        ? ''
+        : '${record.sourceAgentName != null && record.sourceAgentName!.isNotEmpty ? 'Sub-agent: ${record.sourceAgentName}${record.sourceTaskName != null && record.sourceTaskName!.isNotEmpty ? ' (${record.sourceTaskName})' : ''}\n' : ''}'
+              'Sub-agent session_id: ${record.sourceSessionId}\n';
+    return '<system-remind type="operation_completed">\n'
+        'Run: ${record.runId}\n'
+        '$subAgentHeader'
+        'Kind: ${record.kind}\n'
+        'Target: ${record.targetPath}\n'
+        'Status: ${record.status.name}\n'
+        'Result: ${jsonEncode(record.result)}\n'
+        '</system-remind>';
+  }
 }
 
 class ToolOperationState {
@@ -320,6 +346,7 @@ class ToolOperationManager {
     required this.onRecord,
     this.onFinished,
     this.cancelTimeout = const Duration(seconds: 30),
+    this.autoNotifyCompletions = false,
   });
   final String ownerSessionId;
   final ToolOperationRegistry registry;
@@ -327,6 +354,7 @@ class ToolOperationManager {
   final void Function(ToolOperationState state) onChanged;
   final void Function(ToolOperationRecord record) onRecord;
   final Duration cancelTimeout;
+  final bool autoNotifyCompletions;
   final Future<void> Function(ToolOperationRecord record)? onFinished;
   final _active = <String, _ActiveOperation>{};
   final _records = <String, ToolOperationRecord>{};
@@ -446,6 +474,8 @@ class ToolOperationManager {
       episodeId: permission?.context.episodeId,
       capability: permission?.action,
       targetLabel: permission?.targetLabel ?? targetLabel,
+      sourceAgentName: context.sourceAgentName,
+      sourceTaskName: context.sourceTaskName,
       workId: workId,
       kind: kind,
       targetPath: targetPath,
@@ -661,7 +691,9 @@ class ToolOperationManager {
         active.done.complete(response);
       }),
     );
-    return background ? Future.value(record.response()) : active.done.future;
+    return background
+        ? Future.value(_response(record, context))
+        : active.done.future;
   }
 
   Map<String, dynamic> list(
@@ -696,7 +728,7 @@ class ToolOperationManager {
   }
 
   Map<String, dynamic> read(String id, ToolExecutionContext context) =>
-      _require(id, context).response();
+      _response(_require(id, context), context);
 
   Future<Map<String, dynamic>> wait(
     String id,
@@ -715,13 +747,13 @@ class ToolOperationManager {
       return record.response();
     }
     if (record.status == ToolOperationStatus.waiting_approval) {
-      return _awaitingApproval(record);
+      return _awaitingApproval(record, context);
     }
     final done = Completer<Map<String, dynamic>>();
     active!.waiters.add(done);
     final timer = Timer(Duration(milliseconds: timeoutMs), () {
       if (!done.isCompleted) {
-        done.complete({...record.response(), 'timed_out': true});
+        done.complete(_timedOut(record, context));
       }
     });
     final unlink = context.cancellationToken?.onCancel(() {
@@ -737,7 +769,7 @@ class ToolOperationManager {
         )
         .listen((r) {
           if (!done.isCompleted) {
-            done.complete(_awaitingApproval(r));
+            done.complete(_awaitingApproval(r, context));
           }
         });
     try {
@@ -750,12 +782,108 @@ class ToolOperationManager {
     }
   }
 
-  Map<String, dynamic> _awaitingApproval(ToolOperationRecord record) => {
+  bool _willAutoNotify(
+    ToolOperationRecord record,
+    ToolExecutionContext context,
+  ) =>
+      autoNotifyCompletions &&
+      record.background &&
+      record.sourceSessionId == ownerSessionId &&
+      _caller(context) == ownerSessionId;
+
+  bool _isAutoNotifySubAgent(
+    ToolOperationRecord record,
+    ToolExecutionContext context,
+  ) =>
+      autoNotifyCompletions &&
+      record.background &&
+      record.sourceSessionId != ownerSessionId &&
+      _caller(context) == record.sourceSessionId;
+
+  Map<String, dynamic> _response(
+    ToolOperationRecord record,
+    ToolExecutionContext context,
+  ) {
+    if (!record.background || record.terminal) {
+      return record.response();
+    }
+    if (record.status == ToolOperationStatus.waiting_approval) {
+      return _awaitingApproval(record, context);
+    }
+    if (_willAutoNotify(record, context)) {
+      return record.response(
+        backgroundHint:
+            'Running in the background. You will be notified automatically '
+            'when it completes or fails. Continue independent work or end '
+            'your turn to wait for the notification—do not poll or loop '
+            'Run operations wait. Use Run operations with '
+            'run_id="${record.runId}" only if you need to check, cancel, '
+            'or do a single short wait.',
+      );
+    }
+    if (_isAutoNotifySubAgent(record, context)) {
+      return record.response(
+        backgroundHint:
+            'Running in the background. If it finishes while this sub-agent '
+            'is still active, you will be notified between rounds; if this '
+            'sub-agent finishes first, the completion notification will be '
+            'delivered to the parent session—include run_id="${record.runId}" '
+            'in your report. Avoid looping Run operations wait on long tasks.',
+      );
+    }
+    return record.response();
+  }
+
+  Map<String, dynamic> _timedOut(
+    ToolOperationRecord record,
+    ToolExecutionContext context,
+  ) {
+    if (_willAutoNotify(record, context)) {
+      return {
+        ...record.response(
+          backgroundHint:
+              'Still running in the background; timing out does not cancel '
+              'it. You will be notified automatically when it completes or '
+              'fails. Do not call Run operations wait again—continue '
+              'independent work or end your turn to wait for the '
+              'notification.',
+        ),
+        'timed_out': true,
+      };
+    }
+    if (_isAutoNotifySubAgent(record, context)) {
+      return {
+        ...record.response(
+          backgroundHint:
+              'Still running in the background; timing out does not cancel '
+              'it. Do not loop Run operations wait—continue other work, or '
+              'finish and report run_id="${record.runId}" so the parent '
+              'session receives the automatic completion notification.',
+        ),
+        'timed_out': true,
+      };
+    }
+    return {...record.response(), 'timed_out': true};
+  }
+
+  Map<String, dynamic> _awaitingApproval(
+    ToolOperationRecord record,
+    ToolExecutionContext context,
+  ) => {
     ...record.response(),
-    'hint':
-        'The operation is waiting for the user to approve it in the app. '
-        'Ask the user to respond, then use Run operations wait with '
-        'run_id="${record.runId}" again.',
+    'hint': _willAutoNotify(record, context)
+        ? 'The operation is waiting for the user to approve it in the app. '
+              'Ask the user to approve it and end your turn—you will be '
+              'notified automatically after the user responds and the '
+              'operation finishes. Do not loop Run operations wait.'
+        : _isAutoNotifySubAgent(record, context)
+        ? 'The operation is waiting for the user to approve it in the app. '
+              'Do not loop Run operations wait—finish and report '
+              'run_id="${record.runId}" so the parent session can ask the '
+              'user to approve it and receive the completion notification.'
+        : 'The operation is waiting for the user to approve it in the app. '
+              'Ask the user to respond, then use Run operations wait with '
+              'run_id="${record.runId}" again.',
   };
 
   Map<String, dynamic> cancel(String id, ToolExecutionContext context) {

@@ -35,7 +35,7 @@
 
 1. 用 `Run providers list` 和 `Run providers models`（`kind=audio`、`view=full`）核对可用音频模型（`available=true`）：排除纯音乐模型以及 `requires_instructions=true`、`requires_audio_reference=true` 或 `requires_voice=true` 且 `defaults.voice` 为空的模型（当前工具无单独的 `voice`/`instructions` 写入字段）。优先选能通过提示词描述声线的音频生成模型（`speech=false` 且 `requires_voice=false`）；若仅剩 `defaults.voice` 非空的语音合成模型，生成固定使用该默认音色，提示词只写试音台词（多角色需区分声线时可改由用户补充模型、在界面选择音色或改用内置音色）。没有可用模型时，先与用户确认是增加或配置模型，还是改用系统已有音色。
 2. 按上文方式创建独立音频片段（`kind="audio"`），写入 `provider_id`、`model_id` 与提示词。
-3. 调用 `Run production generate-audio` 等待完成并回读片段，确认采用的 `adopted_asset_id`；用 `Run audios listen` 试听验收，不合格则调整提示词或模型重试。
+3. 调用 `Run production generate-audio` 提交生成，完成后回读片段确认采用的 `adopted_asset_id`；用 `Run audios listen` 试听验收，不合格则调整提示词或模型重试。
 4. 读取角色后用 `Write /characters/{id}` 保留原有 `voices` 条目并追加 `{"asset_id":"<adopted_asset_id>","name":"<可读名称>"}`；角色图片输入的 `voice_asset_id` 即可选用该音色。
 
 改用系统已有音色时，用 `Run assets list`（`type="audio"`）取内置音色的 `id`，按相同结构写入角色 `voices`，不再额外生成或导入。
@@ -124,7 +124,7 @@
 
 普通生成和草稿生成使用已保存配置，不在 options 中临时塞入 prompt、模型或输入。查询进度用返回的 `run_id` 或生成记录，不要为查进度调用生成命令。再次调用生成命令会发起新尝试；同一片段仍在准备、上传、提交、运行或保存时，系统会拒绝新尝试。
 
-返回后台回执后，用「媒体处理与剪辑」的后台任务附件读取、等待或取消对应 `run_id`。片段的 `generations` 列表返回状态、模型、创建时间、结果文件及 `result_applied` 等摘要；核对生成时的提示词和参考输入时，沿列表返回的记录 `path` 读取单条详情中的 `request`，也可读取该路径下的 `/request`。请求快照只在详情中返回；生成记录的 ID 不能当作运行 ID。
+返回后台回执后，主会话会在完成或失败时自动通知，无需循环等待；需要查询、取消或短时等待时，按「媒体处理与剪辑」的后台任务附件使用对应 `run_id`。片段的 `generations` 列表返回状态、模型、创建时间、结果文件及 `result_applied` 等摘要；核对生成时的提示词和参考输入时，沿列表返回的记录 `path` 读取单条详情中的 `request`，也可读取该路径下的 `/request`。请求快照只在详情中返回；生成记录的 ID 不能当作运行 ID。
 
 遇到 `action_required`、`submission_unknown` 或 `reconciliation_required` 时，先查原任务记录（`status`、`error_code`、是否已有产物）并向用户说明状态：
 

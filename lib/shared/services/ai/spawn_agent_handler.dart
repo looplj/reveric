@@ -54,6 +54,7 @@ import 'prompts/prompt_fragments.dart';
 import 'prompts/use_cases/agent_prompt_use_case.dart';
 import 'session_persistence.dart';
 import 'tool_error_normalize.dart';
+import 'tool_operations.dart';
 import 'tools.dart';
 import 'builtin_agent_tools.dart';
 import 'host_tool_policy.dart';
@@ -91,6 +92,7 @@ class SpawnAgentHandler {
     this.defaultAllowedToolNames = defaultSubAgentToolNames,
     this.onSessionStarted,
     this.onSubAgentEvent,
+    this.operations,
     required this.contextSupplementForSession,
   });
 
@@ -113,6 +115,7 @@ class SpawnAgentHandler {
   final List<String> Function() defaultAllowedToolNames;
   final SpawnAgentSessionStartedCallback? onSessionStarted;
   final SpawnAgentEventCallback? onSubAgentEvent;
+  final ToolOperationManager? operations;
 
   /// 按子会话 id 派生每轮结构化上下文。
   final Future<List<AgentMessage>> Function(String sessionId)
@@ -439,13 +442,48 @@ class SpawnAgentHandler {
         sessionId: subSessionId,
         sourceSessionId: execution.sourceSessionId,
         sourceTurnId: execution.sourceTurnId,
+        sourceAgentName: execution.agentName,
+        sourceTaskName: execution.name,
         cancellationToken: cancellationToken,
       );
+      final operationManager =
+          operations ??
+          (innerTools is AiToolManager
+              ? innerTools.operationHost?.operations
+              : null);
+      Iterable<AgentMessage> takeSubAgentCompletions() sync* {
+        if (operationManager == null) {
+          return;
+        }
+        for (final notice in operationManager.state.pending) {
+          if (cancellationToken.isCancellationRequested) {
+            return;
+          }
+          if (notice.record.sourceSessionId != subSessionId) {
+            continue;
+          }
+          final consumed = operationManager.takeCompletion(
+            notice.record.runId,
+          );
+          if (consumed != null) {
+            yield AgentMessage(
+              id: consumed.messageId,
+              role: AgentMessageRole.user,
+              content: consumed.reminderFor(subSessionId),
+              blocks: consumed.modelMedia,
+            );
+          }
+        }
+      }
+
       execution._markStarted();
       await for (final event in subAgent.process(
         task,
         toolExecutionContext: subToolContext,
         inbox: execution._inbox,
+        takeCompletionMessages: operationManager == null
+            ? null
+            : takeSubAgentCompletions,
       )) {
         _notifySubAgentEvent(execution: execution, event: event);
         switch (event) {

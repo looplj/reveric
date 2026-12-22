@@ -651,4 +651,174 @@ void main() {
       expect(manager.state.pending, hasLength(1));
     },
   );
+
+  test(
+    'auto-notifying owner session receives anti-polling hints across start, read, timeout, and approval',
+    () async {
+      final autoManager = ToolOperationManager(
+        ownerSessionId: 'session',
+        registry: registry,
+        gate: () => gate,
+        onChanged: (_) {},
+        onRecord: (_) {},
+        autoNotifyCompletions: true,
+      );
+      addTearDown(autoManager.dispose);
+
+      final finish = Completer<Map<String, dynamic>>();
+      final receipt = await autoManager.start(
+        context: owner(),
+        callId: 'call_auto',
+        workId: 'work',
+        kind: 'production.generate_video',
+        targetPath: '/clips/one',
+        toolName: 'Run',
+        background: true,
+        execute: (_) => finish.future,
+        verifyTarget: () async {},
+      );
+      final id = receipt['run_id'] as String;
+      expect(receipt['hint'], contains('notified automatically'));
+      expect(receipt['hint'], contains('do not poll or loop'));
+
+      final reading = autoManager.read(id, owner());
+      expect(reading['hint'], contains('notified automatically'));
+
+      final timedOut = await autoManager.wait(id, owner(), timeoutMs: 1);
+      expect(timedOut['timed_out'], true);
+      expect(timedOut['hint'], contains('notified automatically'));
+      expect(timedOut['hint'], contains('Do not call Run operations wait again'));
+
+      finish.complete({'ok': true});
+      expect((await autoManager.wait(id, owner()))['status'], 'completed');
+
+      final permission = ToolActionRequest(
+        action: 'generation.video',
+        context: const ToolPermissionContext(
+          workId: 'work',
+          sessionId: 'session',
+        ),
+        targetPath: '/clips/two',
+        summary: const {'model': 'frozen'},
+      );
+      final approvalWaiting = broker.stream.firstWhere((rows) => rows.isNotEmpty);
+      final gated = await autoManager.start(
+        context: owner(),
+        callId: 'call_approval',
+        workId: 'work',
+        kind: 'production.generate_video',
+        targetPath: '/clips/two',
+        toolName: 'Run',
+        background: true,
+        permission: permission,
+        execute: (_) async => {'ok': true},
+        verifyTarget: () async {},
+      );
+      await approvalWaiting;
+      final gatedId = gated['run_id'] as String;
+      final awaitingRead = autoManager.read(gatedId, owner());
+      expect(awaitingRead['status'], 'waiting_approval');
+      expect(awaitingRead['hint'], contains('approve'));
+      expect(awaitingRead['hint'], contains('notified automatically'));
+      expect(awaitingRead['hint'], contains('Do not loop Run operations wait'));
+
+      final awaitingWait = await autoManager.wait(
+        gatedId,
+        owner(),
+        timeoutMs: 60000,
+      );
+      expect(awaitingWait['hint'], contains('notified automatically'));
+      expect(autoManager.cancel(gatedId, owner())['accepted'], true);
+
+      final childContext = ToolExecutionContext(
+        sessionId: 'child',
+        sourceSessionId: 'session',
+        sourceTurnId: 'turn',
+        sourceAgentName: '制片审查',
+        sourceTaskName: '鲁迅',
+        operationOwnerSessionId: 'session',
+      );
+      final childFinish = Completer<Map<String, dynamic>>();
+      final childReceipt = await autoManager.start(
+        context: childContext,
+        callId: 'call_child',
+        workId: 'work',
+        kind: 'production.generate_video',
+        targetPath: '/clips/three',
+        toolName: 'Run',
+        background: true,
+        execute: (_) => childFinish.future,
+        verifyTarget: () async {},
+      );
+      final childId = childReceipt['run_id'] as String;
+      expect(childReceipt['hint'], contains('between rounds'));
+      expect(childReceipt['hint'], contains('parent session'));
+      final childTimedOut = await autoManager.wait(
+        childId,
+        childContext,
+        timeoutMs: 1,
+      );
+      expect(childTimedOut['timed_out'], true);
+      expect(childTimedOut['hint'], contains('Do not loop Run operations wait'));
+      expect(childTimedOut['hint'], contains('parent session'));
+      childFinish.complete({'ok': true, 'clip': 'three'});
+      final childTerminal = registry.changes.firstWhere(
+        (r) => r.runId == childId && r.terminal,
+      );
+      await childTerminal;
+      final childNotice = autoManager.takeCompletion(childId);
+      expect(childNotice, isNotNull);
+      expect(childNotice!.reminder, contains('Sub-agent: 制片审查 (鲁迅)'));
+      expect(childNotice.reminder, contains('Sub-agent session_id: child'));
+      expect(
+        childNotice.reminderFor('child'),
+        isNot(contains('Sub-agent:')),
+      );
+      final roundTripped = ToolOperationRecord.fromJson(
+        childNotice.record.toJson(),
+      );
+      expect(roundTripped.sourceAgentName, '制片审查');
+      expect(roundTripped.sourceTaskName, '鲁迅');
+
+      final childApprovalPermission = ToolActionRequest(
+        action: 'generation.video',
+        context: const ToolPermissionContext(
+          workId: 'work',
+          sessionId: 'session',
+        ),
+        targetPath: '/clips/four',
+        summary: const {'model': 'frozen'},
+      );
+      final childApprovalWaiting = broker.stream.firstWhere(
+        (rows) => rows.isNotEmpty,
+      );
+      final childGated = await autoManager.start(
+        context: childContext,
+        callId: 'call_child_approval',
+        workId: 'work',
+        kind: 'production.generate_video',
+        targetPath: '/clips/four',
+        toolName: 'Run',
+        background: true,
+        permission: childApprovalPermission,
+        execute: (_) async => {'ok': true},
+        verifyTarget: () async {},
+      );
+      await childApprovalWaiting;
+      final childGatedId = childGated['run_id'] as String;
+      final childAwaiting = autoManager.read(childGatedId, childContext);
+      expect(childAwaiting['hint'], contains('approve'));
+      expect(childAwaiting['hint'], contains('parent session'));
+      expect(childAwaiting['hint'], contains('Do not loop Run operations wait'));
+      expect(autoManager.cancel(childGatedId, childContext)['accepted'], true);
+
+      // Default manager (autoNotifyCompletions: false, e.g. MCP) keeps generic hint.
+      final mcpFinish = Completer<Map<String, dynamic>>();
+      final mcpReceipt = await start((_) => mcpFinish.future);
+      final mcpId = mcpReceipt['run_id'] as String;
+      expect(mcpReceipt['hint'], 'Use Run operations with run_id="$mcpId".');
+      mcpFinish.complete({'ok': true});
+      expect((await manager.wait(mcpId, owner()))['status'], 'completed');
+    },
+  );
 }

@@ -283,7 +283,11 @@ AiMessage convertAgentMessageToAiMessage(AgentMessage message) {
     type: switch (message.type) {
       AgentMessageType.tool_result => AiMessageType.tool_result,
       AgentMessageType.compact_summary => AiMessageType.compact_summary,
-      AgentMessageType.text => AiMessageType.text,
+      AgentMessageType.text =>
+        message.role == AgentMessageRole.user &&
+                content.trimLeft().startsWith('<system-remind')
+            ? AiMessageType.system_remind
+            : AiMessageType.text,
     },
     content: content,
     timestamp: DateTime.now(),

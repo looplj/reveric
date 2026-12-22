@@ -1784,10 +1784,19 @@ class ChatTurnRunner {
           );
         }
       }
+      final activeSubSessionIds = {
+        for (final run
+            in container.read(aiChatRuntimeProvider(sessionId)).subAgents.runs)
+          run.subSessionId,
+      };
       final operationNotices = runtime.operations.state.pending;
       for (final notice in operationNotices) {
         if (runtime.cancelledRequestIds.contains(requestId)) {
           return;
+        }
+        // 子代理存活期间由其自己在轮间消费后台操作通知，不抢先投递给父会话。
+        if (activeSubSessionIds.contains(notice.record.sourceSessionId)) {
+          continue;
         }
         final turnId = notice.record.sourceTurnId;
         final originExists = container

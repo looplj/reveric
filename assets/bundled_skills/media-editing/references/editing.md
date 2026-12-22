@@ -130,7 +130,7 @@ frames 必须包含 1..16 个整数帧号，范围是 0 到 total_frames - 1，�
 {"command":"editing","subcommand":"preview","options":{"editing_id":"{editing_id}","expected_revision":0}}
 ```
 
-按后台任务附件保留 run_id、等待终态，检查 result.files 中实际返回的 file_path。按[媒体检查](media.md)核对预览。`videos metadata` 仅返回视频元数据，要用 `videos frames` 在开头、末帧之前的有效位置、切点前后和字幕出现位置提帧，观察返回拼图中的构图、衔接与字幕是否符合预期。按发现的问题重新读取时间线、修改并再次预览；不能凭文件名、时长或渲染成功宣称已经看过视频。
+按[后台任务](operations.md)保留 run_id 并获取终态，检查 result.files 中实际返回的 file_path。按[媒体检查](media.md)核对预览。`videos metadata` 仅返回视频元数据，要用 `videos frames` 在开头、末帧之前的有效位置、切点前后和字幕出现位置提帧，观察返回拼图中的构图、衔接与字幕是否符合预期。按发现的问题重新读取时间线、修改并再次预览；不能凭文件名、时长或渲染成功宣称已经看过视频。
 
 每轮检查结束后，主动用该预览任务返回的 run_id 调用 cleanup，并核对清理结果；无需等待用户另行要求。检查失败或放弃后也要清理已生成的预览。正在读取或提帧时先等待使用者完成，再清理；需要继续检查时重新生成预览。
 
@@ -140,7 +140,7 @@ frames 必须包含 1..16 个整数帧号，范围是 0 到 total_frames - 1，�
 
 cleanup 只删除该已结束预览任务记录的会话视频及其副本；不接受任意文件路径，不删除原素材、已采用资产、其他任务的输出或时间线。重复清理安全，removed 列出本次删除的文件，missing 列出已不存在的文件；失败时如实说明并重试清理，不声称文件已删除。
 
-需要把成片留在画布继续使用时，用 `Run editing export`，传剪辑工程的 `editing_id` 和最新 `expected_revision`。可选 `resolution` 为 `480p`、`720p`（默认）、`1080p`、`1440p`（2K）或 `2160p`（4K）。分辨率指定短边像素数，画幅沿用剪辑工程，字幕烧录进视频。读取本附件的后台任务流程，用返回的 `run_id` 等待完成，并用终态 `result.output.node_id` 或 `result.output.node_path` 引用新节点。从剪辑编辑界面可以另存本地文件。
+需要把成片留在画布继续使用时，用 `Run editing export`，传剪辑工程的 `editing_id` 和最新 `expected_revision`。可选 `resolution` 为 `480p`、`720p`（默认）、`1080p`、`1440p`（2K）或 `2160p`（4K）。分辨率指定短边像素数，画幅沿用剪辑工程，字幕烧录进视频。按[后台任务](operations.md)跟踪返回的 `run_id`（完成会自动通知，无需循环 `wait`），并用终态 `result.output.node_id` 或 `result.output.node_path` 引用新节点。从剪辑编辑界面可以另存本地文件。
 
 ### 添加水印
 

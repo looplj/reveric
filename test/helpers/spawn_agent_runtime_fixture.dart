@@ -19,6 +19,7 @@ import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/session_persistence.dart';
 import 'package:reveric/shared/services/ai/codemode/scheduler.dart';
 import 'package:reveric/shared/services/ai/spawn_agent_handler.dart';
+import 'package:reveric/shared/services/ai/tool_operations.dart';
 
 class SpawnAgentRuntimeFixture {
   final codemodeScheduler = CodemodeScheduler(maxActive: 1);
@@ -49,12 +50,17 @@ class SpawnAgentRuntimeFixture {
     bool blockInitialization = false,
     bool blockSave = false,
     bool failInitialization = false,
+    ToolOperationManager? operations,
+    Future<FakeProviderClientResponse> Function(FakeProviderClientRequest)?
+    responder,
   }) => ControlledSubAgent(
     this,
     parentSessionId: parentSessionId,
     blockInitialization: blockInitialization,
     blockSave: blockSave,
     failInitialization: failInitialization,
+    operations: operations,
+    responder: responder,
   );
 
   Future<void> dispose() async {
@@ -71,11 +77,17 @@ class ControlledSubAgent {
     required bool blockInitialization,
     required bool blockSave,
     required bool failInitialization,
+    ToolOperationManager? operations,
+    Future<FakeProviderClientResponse> Function(FakeProviderClientRequest)?
+    responder,
   }) {
     client = FakeProviderClient(
-      responder: (_) async {
+      responder: (request) async {
         if (!requestEntered.isCompleted) {
           requestEntered.complete();
+        }
+        if (responder != null) {
+          return responder(request);
         }
         return response.future;
       },
@@ -112,6 +124,7 @@ class ControlledSubAgent {
       parentSessionId: parentSessionId,
       persistence: persistence,
       novelDatabase: fixture.novelDb,
+      operations: operations,
       resourcesResolver:
           ({
             required providerId,

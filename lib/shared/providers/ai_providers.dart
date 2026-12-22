@@ -455,14 +455,26 @@ class AiChatRuntime extends _$AiChatRuntime {
     _scheduleCompletionDelivery();
   }
 
+  Set<String> get _activeSubSessionIds => {
+    for (final run in state.subAgents.runs) run.subSessionId,
+  };
+
+  /// 子代理存活期间由其自己在轮间消费后台操作通知，结束后才交给父会话。
+  Iterable<ToolOperationCompletion> get _deliverableOperations {
+    final activeSubs = _activeSubSessionIds;
+    return state.operations.pending.where(
+      (notice) => !activeSubs.contains(notice.record.sourceSessionId),
+    );
+  }
+
   bool get hasPendingCompletions =>
-      state.subAgents.pending.isNotEmpty || state.operations.pending.isNotEmpty;
+      state.subAgents.pending.isNotEmpty || _deliverableOperations.isNotEmpty;
   (String, String)? get _nextCompletion {
     final child = state.subAgents.pending.firstOrNull;
     if (child != null) {
       return (child.run.runId, child.run.sourceTurnId!);
     }
-    final operation = state.operations.pending.firstOrNull;
+    final operation = _deliverableOperations.firstOrNull;
     if (operation != null) {
       return (operation.record.runId, operation.record.sourceTurnId);
     }
@@ -519,7 +531,7 @@ class AiChatRuntime extends _$AiChatRuntime {
               (!state.subAgents.pending.any(
                     (notice) => notice.run.runId == first.$1,
                   ) &&
-                  !state.operations.pending.any(
+                  !_deliverableOperations.any(
                     (notice) => notice.record.runId == first.$1,
                   ))) {
             _scheduleCompletionDelivery();
@@ -629,6 +641,7 @@ class AiChatRuntime extends _$AiChatRuntime {
         runRef.read(toolPermissionServiceProvider),
         approvals,
       ),
+      autoNotifyCompletions: true,
       onChanged: (next) {
         if (!runRef.mounted) {
           return;

@@ -1,6 +1,6 @@
 # 后台任务查询、等待与取消
 
-生成、FFmpeg、预览或导出返回 `run_id` 后，保留它并继续跟踪。需要找回当前会话的任务时使用 `Run operations list`。
+生成、FFmpeg、预览或导出返回 `run_id` 后，保留它用于后续核对或取消。主会话中，后台任务完成或失败后会自动推送完成通知（含结果与错误），图片/视频/音频生成、长视频导出等耗时任务提交后无需反复等待——有其他独立工作可先继续，无其他工作时直接结束本轮回复等待通知。需要找回当前会话的任务时使用 `Run operations list`。
 
 调用格式为 `{"command":"operations","subcommand":"操作名","options":{...}}`。
 
@@ -21,7 +21,7 @@ status 可选 waiting_approval、queued、running、cancelling、completed、fai
 {"command":"operations","subcommand":"cancel","options":{"run_id":"{run_id}"}}
 ```
 
-wait 单次最多 60000 毫秒；超时仅结束等待，不会取消任务，也不构成重新提交的理由。cancel 的 accepted=true 只表示已接收取消请求，要继续核对状态。上游可能继续执行时，如实说明，不声称费用或远程生成已撤回。
+`wait` 单次最多 60000 毫秒，仅适合预计很快完成的短操作，或无自动通知的外部调用。超时仅结束等待，不会取消任务，也不构成重新提交的理由；主会话中若 `wait` 超时，不要再次循环调用 `wait`，改为继续独立工作或结束本轮等待通知。子代理发起的后台任务若在子代理运行期间完成，会在子代理轮间收到通知；若子代理先结束，后续完成通知会转交主会话（请在子代理汇报中写明 `run_id`，避免对长耗时任务循环 `wait`）。状态为 `waiting_approval` 时，请提示用户在应用内审批并结束本轮，审批与执行完成后会自动通知。cancel 的 accepted=true 只表示已接收取消请求，要继续核对状态。上游可能继续执行时，如实说明，不声称费用或远程生成已撤回。
 
 根据返回的状态、`result` 和错误判断实际结果；不能只看到外层 ok 或 run_id 就宣布成功。返回 files 的生成或导出操作，还要核对条目的 delivered、file_path 及错误；保存在会话中但目标交付失败时，说明可用副本和未完成的交付。ffmpeg execute 按 result.exit_code、status 和 log 判断执行结果。
 
