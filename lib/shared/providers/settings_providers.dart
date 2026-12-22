@@ -2120,23 +2120,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     await _setAiSettings(newAiSettings);
   }
 
-  Future<void> setDefaultAiModelForRole(AiModelRole role, String? optionId) =>
-      _serializeAiSettings(() => _setDefaultAiModelForRole(role, optionId));
-
-  Future<void> _setDefaultAiModelForRole(
-    AiModelRole role,
-    String? optionId,
-  ) async {
-    final currentState = await _requireCurrentState(
-      'SET_DEFAULT_AI_MODEL_ROLE',
-    );
-    final newAiSettings = currentState.aiSettings.setDefaultOptionIdForRole(
-      role,
-      optionId,
-    );
-    await _setAiSettings(newAiSettings);
-  }
-
   Future<String> addPluginProvider(
     AiProvider config, {
     required Map<String, Object?> settings,
@@ -2872,7 +2855,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
   Future<void> applyOnboardingDefaults({
     required AppTheme theme,
     required AppThemeMode themeMode,
-    Map<AiModelRole, String>? defaultModelsForRoles,
     Map<AiModelKind, String>? defaultModelsForKinds,
   }) async {
     final currentState = await _requireCurrentState(
@@ -2886,14 +2868,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     );
     var nextAiSettings = nextState.aiSettings;
 
-    if (defaultModelsForRoles != null) {
-      for (final entry in defaultModelsForRoles.entries) {
-        nextAiSettings = nextAiSettings.setDefaultOptionIdForRole(
-          entry.key,
-          entry.value,
-        );
-      }
-    }
     if (defaultModelsForKinds != null) {
       for (final entry in defaultModelsForKinds.entries) {
         nextAiSettings = nextAiSettings.setDefaultOptionId(
@@ -3398,22 +3372,6 @@ String? defaultAiModelOptionId(Ref ref, AiModelKind kind) {
 }
 
 @riverpod
-String? defaultAiModelOptionIdForRole(Ref ref, AiModelRole role) {
-  final settings = ref.watch(aiSettingsProvider);
-  return settings.defaultOptionIdForRole(role);
-}
-
-@riverpod
-String? resolvedAiModelOptionIdForRole(
-  Ref ref, {
-  required AiModelRole role,
-  String? databasePath,
-}) {
-  // databasePath 已废弃：小说级 AI 模型设置已移除，统一使用全局设置。
-  return ref.watch(aiSettingsProvider).defaultOptionIdForRole(role);
-}
-
-@riverpod
 String? resolvedAiModelOptionIdForKind(
   Ref ref, {
   required AiModelKind kind,
@@ -3448,27 +3406,6 @@ AiProvider? currentAiConfig(Ref ref, {String? providerId, String? model}) {
     model: preferredOption.model,
   );
   return preferred;
-}
-
-@riverpod
-AiModelOption? resolvedAiModelOptionForRole(
-  Ref ref, {
-  required AiModelRole role,
-  String? databasePath,
-}) {
-  final options = ref.watch(
-    availableAiModelOptionsByKindProvider(AiModelKind.chat),
-  );
-  if (options.isEmpty) {
-    return null;
-  }
-  final optionId = ref.watch(
-    resolvedAiModelOptionIdForRoleProvider(role: role),
-  );
-  return resolveSelectableModelOption(
-    options: options,
-    preferredOptionId: optionId,
-  );
 }
 
 @riverpod

@@ -202,7 +202,6 @@ class _Settings extends AppSettingsNotifier {
   Future<void> applyOnboardingDefaults({
     required AppTheme theme,
     required AppThemeMode themeMode,
-    Map<AiModelRole, String>? defaultModelsForRoles,
     Map<AiModelKind, String>? defaultModelsForKinds,
   }) async {}
 }

@@ -256,27 +256,6 @@ class AiChatSessionState {
 
 const _sentinel = Object();
 
-typedef _AiServiceSessionConfig = ({
-  String? providerId,
-  String? model,
-  String? reasoningEffort,
-});
-
-_AiServiceSessionConfig _watchAiServiceSessionConfig(
-  Ref ref,
-  String? sessionId,
-) {
-  return ref.watch(
-    aiChatSessionProvider(sessionId).select(
-      (session) => (
-        providerId: session.providerId,
-        model: session.model,
-        reasoningEffort: session.reasoningEffort,
-      ),
-    ),
-  );
-}
-
 class AiChatRuntimeState {
   const AiChatRuntimeState({
     this.isRequestInFlight = false,
@@ -2229,140 +2208,54 @@ AiHttpClientRegistry aiHttpClientRegistry(Ref ref) => AiHttpClientRegistry();
 
 /// AI 服务 Provider
 @riverpod
-AiClient? aiService(Ref ref, String? sessionId) {
-  final sessionConfig = _watchAiServiceSessionConfig(ref, sessionId);
-  final writerConfig = ref.watch(
-    currentAiConfigProvider(
-      providerId: sessionConfig.providerId,
-      model: sessionConfig.model,
-    ),
-  );
-  final context = ref.watch(aiSessionContextNotifierProvider);
-  final novelContentPath = context.databasePath;
-  final currentWorkId = context.workId?.trim();
-  final writerOption = ref.watch(
-    resolvedAiModelOptionForRoleProvider(
-      role: AiModelRole.writer,
-      databasePath: novelContentPath,
-    ),
-  );
-  final config =
-      writerConfig ??
-      (writerOption == null
-          ? null
-          : ref.watch(
-              currentAiConfigProvider(
-                providerId: writerOption.providerId,
-                model: writerOption.model,
-              ),
-            ));
-  if (config == null || !config.isValid) return null;
-  final chatModel = writerOption?.model ?? sessionConfig.model;
-  if (chatModel == null) return null;
-  final contentService =
-      novelContentPath == null ||
-          novelContentPath.isEmpty ||
-          currentWorkId == null
-      ? null
-      : ref.watch(
-          workContentServiceProvider((
-            path: novelContentPath,
-            novelId: currentWorkId,
-          )),
-        );
-  final workingOverlay =
-      novelContentPath == null ||
-          novelContentPath.isEmpty ||
-          currentWorkId == null
-      ? null
-      : ref.watch(
-          workOverlayServiceProvider((
-            path: novelContentPath,
-            novelId: currentWorkId,
-          )),
-        );
-  final imageCallback = currentWorkId == null || currentWorkId.isEmpty
-      ? null
-      : ref.watch(imageGenerationCallbackProvider(currentWorkId));
-  final lease = ref.read(aiHttpClientRegistryProvider).acquire(config);
-  ref.onDispose(lease.release);
-  final httpClient = lease.client;
-  // 只订阅 trace 头所需的字段：流式期间 messages 每 100ms 合帧通知一次，
-  // 若 watch 整个 session state，每次通知都会重建 AiClient / AiToolManager。
-  final sessionTrace = ref.watch(
-    aiChatSessionProvider(
-      sessionId,
-    ).select((s) => (sessionId: s.sessionId, sessionMode: s.sessionMode)),
-  );
-  final service = AiClient(
-    config,
-    chatModel: chatModel,
-    reasoningEffort: sessionConfig.reasoningEffort,
-    novelContentService: contentService,
-    workingOverlayService: workingOverlay,
-    providerReader: () async =>
-        (await ref.read(appSettingsProvider.future)).aiSettings.providers,
-    crossWorkAccess:
-        contentService == null ||
-            novelContentPath == null ||
-            currentWorkId == null ||
-            currentWorkId.isEmpty
-        ? null
-        : CrossWorkResolver(
-            appDatabase: ref.watch(appDatabaseProvider),
-            currentContentService: contentService,
-            currentWorkId: currentWorkId,
-          ),
-    sessionContext: context,
-    imageGenerationCallback: imageCallback,
-
-    httpClient: httpClient,
-    traceHeadersProvider: () => buildTraceSessionHeaders(
-      sessionId: sessionTrace.sessionId ?? sessionId,
-      sessionMode: sessionTrace.sessionMode.value,
-    ),
-    createLocationCallback: contentService == null || workingOverlay == null
-        ? null
-        : bindLocationCreation(contentService, workingOverlay),
-    canvasActivityReporter: (work, activity) =>
-        ref.read(canvasAiActivityProvider(work).notifier).report(activity),
-  );
-  ref.onDispose(service.dispose);
-  return service;
-}
+AiClient? aiService(Ref ref, String? sessionId) =>
+    _createChatClient(ref, sessionId);
 
 /// AI 服务异步 Provider（用于执行 AI 操作）
 @riverpod
 Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
-  final sessionConfig = _watchAiServiceSessionConfig(ref, sessionId);
-  final writerConfig = ref.watch(
-    currentAiConfigProvider(
-      providerId: sessionConfig.providerId,
-      model: sessionConfig.model,
+  final service = _createChatClient(ref, sessionId);
+  if (service != null) {
+    await service.initialize();
+  }
+  return service;
+}
+
+AiClient? _createChatClient(Ref ref, String? sessionId) {
+  var (:providerId, model: chatModel, :reasoningEffort) = ref.watch(
+    aiChatSessionProvider(sessionId).select(
+      (session) => (
+        providerId: session.providerId,
+        model: session.model,
+        reasoningEffort: session.reasoningEffort,
+      ),
     ),
   );
+  if (providerId == null || chatModel == null) {
+    final option = ref.watch(
+      resolvedAiModelOptionForKindProvider(kind: AiModelKind.chat),
+    );
+    if (option == null) {
+      return null;
+    }
+    providerId = option.providerId;
+    chatModel = option.model;
+    reasoningEffort = reasoningEffortForOption(
+      option,
+      option.isDefault
+          ? ref.watch(aiSettingsProvider).defaultChatReasoningEffort
+          : null,
+    );
+  }
+  final config = ref.watch(
+    currentAiConfigProvider(providerId: providerId, model: chatModel),
+  );
+  if (config == null || !config.isValid) {
+    return null;
+  }
   final context = ref.watch(aiSessionContextNotifierProvider);
   final novelContentPath = context.databasePath;
   final currentWorkId = context.workId?.trim();
-  final writerOption = ref.watch(
-    resolvedAiModelOptionForRoleProvider(
-      role: AiModelRole.writer,
-      databasePath: novelContentPath,
-    ),
-  );
-  final config =
-      writerConfig ??
-      (writerOption == null
-          ? null
-          : ref.watch(
-              currentAiConfigProvider(
-                providerId: writerOption.providerId,
-                model: writerOption.model,
-              ),
-            ));
-  if (config == null || !config.isValid) return null;
-  final chatModel = writerOption?.model ?? sessionConfig.model;
-  if (chatModel == null) return null;
   final contentService =
       novelContentPath == null ||
           novelContentPath.isEmpty ||
@@ -2401,7 +2294,7 @@ Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
   final service = AiClient(
     config,
     chatModel: chatModel,
-    reasoningEffort: sessionConfig.reasoningEffort,
+    reasoningEffort: reasoningEffort,
     novelContentService: contentService,
     workingOverlayService: workingOverlay,
     providerReader: () async =>
@@ -2432,7 +2325,6 @@ Future<AiClient?> aiServiceAsync(Ref ref, String? sessionId) async {
         ref.read(canvasAiActivityProvider(work).notifier).report(activity),
   );
   ref.onDispose(service.dispose);
-  await service.initialize();
   return service;
 }
 

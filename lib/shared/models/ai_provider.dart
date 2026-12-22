@@ -79,8 +79,6 @@ enum ReasoningEffort { none, low, medium, high }
 
 enum AiModelKind { chat, image, video, audio, asr }
 
-enum AiModelRole { planner, writer }
-
 /// 渠道上的型号 ID 由谁决定。
 enum ModelIdSource {
   /// 官方或聚合平台目录：渠道表即完整清单，只按精确 ID 查找能力。
@@ -1345,8 +1343,6 @@ class AiSettings {
   final String? defaultChatModelId;
   final String? defaultChatReasoningEffort;
   final String? defaultImageModelId;
-  final String? defaultPlannerModelId;
-  final String? defaultWriterModelId;
 
   /// 插件模型名的显示语言，仅运行时使用，不持久化。
   final Locale? modelNameLocale;
@@ -1356,8 +1352,6 @@ class AiSettings {
     this.defaultChatModelId,
     this.defaultChatReasoningEffort,
     this.defaultImageModelId,
-    this.defaultPlannerModelId,
-    this.defaultWriterModelId,
     this.modelNameLocale,
   });
 
@@ -1382,8 +1376,6 @@ class AiSettings {
       defaultChatModelId: json['defaultChatModelId'] as String?,
       defaultChatReasoningEffort: json['defaultChatReasoningEffort'] as String?,
       defaultImageModelId: json['defaultImageModelId'] as String?,
-      defaultPlannerModelId: json['defaultPlannerModelId'] as String?,
-      defaultWriterModelId: json['defaultWriterModelId'] as String?,
     );
   }
 
@@ -1392,10 +1384,6 @@ class AiSettings {
     if (defaultChatReasoningEffort != null)
       'defaultChatReasoningEffort': defaultChatReasoningEffort,
     if (defaultImageModelId != null) 'defaultImageModelId': defaultImageModelId,
-    if (defaultPlannerModelId != null)
-      'defaultPlannerModelId': defaultPlannerModelId,
-    if (defaultWriterModelId != null)
-      'defaultWriterModelId': defaultWriterModelId,
   };
 
   AiSettings copyWith({
@@ -1403,8 +1391,6 @@ class AiSettings {
     Object? defaultChatModelId = _sentinel,
     Object? defaultChatReasoningEffort = _sentinel,
     Object? defaultImageModelId = _sentinel,
-    Object? defaultPlannerModelId = _sentinel,
-    Object? defaultWriterModelId = _sentinel,
     Locale? modelNameLocale,
   }) {
     return AiSettings(
@@ -1419,12 +1405,6 @@ class AiSettings {
       defaultImageModelId: defaultImageModelId == _sentinel
           ? this.defaultImageModelId
           : defaultImageModelId as String?,
-      defaultPlannerModelId: defaultPlannerModelId == _sentinel
-          ? this.defaultPlannerModelId
-          : defaultPlannerModelId as String?,
-      defaultWriterModelId: defaultWriterModelId == _sentinel
-          ? this.defaultWriterModelId
-          : defaultWriterModelId as String?,
     );
   }
 
@@ -1567,11 +1547,6 @@ class AiSettings {
     AiModelKind.video || AiModelKind.audio || AiModelKind.asr => null,
   };
 
-  String? defaultOptionIdForRole(AiModelRole role) => switch (role) {
-    AiModelRole.planner => defaultPlannerModelId,
-    AiModelRole.writer => defaultWriterModelId,
-  };
-
   AiSettings setDefaultOptionId(AiModelKind kind, String? optionId) {
     _validateDefaultSelection(kind, optionId);
     return switch (kind) {
@@ -1592,14 +1567,6 @@ class AiSettings {
       AiModelKind.asr => throw UnsupportedError(
         '${kind.name} requests choose their model explicitly',
       ),
-    };
-  }
-
-  AiSettings setDefaultOptionIdForRole(AiModelRole role, String? optionId) {
-    _validateDefaultSelection(AiModelKind.chat, optionId);
-    return switch (role) {
-      AiModelRole.planner => copyWith(defaultPlannerModelId: optionId),
-      AiModelRole.writer => copyWith(defaultWriterModelId: optionId),
     };
   }
 
@@ -1624,8 +1591,6 @@ class AiSettings {
           ? defaultChatReasoningEffort
           : null,
       defaultImageModelId: keep(AiModelKind.image, defaultImageModelId),
-      defaultPlannerModelId: keep(AiModelKind.chat, defaultPlannerModelId),
-      defaultWriterModelId: keep(AiModelKind.chat, defaultWriterModelId),
     );
   }
 

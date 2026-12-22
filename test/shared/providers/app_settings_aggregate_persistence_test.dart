@@ -108,13 +108,14 @@ void main() {
         enabled: true,
         apiKey: 'test-key',
         models: ['saved-model'],
+        imageModels: ['saved-image'],
       );
       await database.aiProviderDao.upsert(unknown);
       final stored = await database.aiProviderDao.getById(unknown.id);
       final saved = AiSettings(
         defaultChatModelId: '${unknown.id}::saved-model',
         defaultChatReasoningEffort: 'high',
-        defaultWriterModelId: '${unknown.id}::saved-model',
+        defaultImageModelId: '${unknown.id}::saved-image',
       );
       await database.appSettingsDao.set(
         key: 'ai_settings',

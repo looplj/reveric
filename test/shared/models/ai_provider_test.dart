@@ -111,8 +111,19 @@ void main() {
       defaultChatModelId: 'custom::chat',
       defaultChatReasoningEffort: 'high',
       defaultImageModelId: 'custom::image',
-      defaultPlannerModelId: 'custom::chat',
-      defaultWriterModelId: 'custom::keep',
+    );
+
+    test(
+      'legacy role defaults are ignored without losing chat or image defaults',
+      () {
+        final current = settingsFor(provider).toJson();
+        final loaded = AiSettings.fromJson({
+          ...current,
+          'defaultPlannerModelId': 'custom::chat',
+          'defaultWriterModelId': 'custom::keep',
+        });
+        expect(loaded.toJson(), current);
+      },
     );
 
     test('loading and copying preserve unsupported provider selections', () {
@@ -165,8 +176,6 @@ void main() {
       );
       expect(updated.defaultChatModelId, isNull);
       expect(updated.defaultChatReasoningEffort, isNull);
-      expect(updated.defaultPlannerModelId, isNull);
-      expect(updated.defaultWriterModelId, 'custom::keep');
       expect(updated.defaultImageModelId, 'custom::image');
       final mediaRemoved = original.updateConfig(
         provider.copyWith(imageModels: []),
@@ -179,14 +188,12 @@ void main() {
     test('deleting an unsupported provider clears only its references', () {
       final original = settingsFor(
         provider.copyWith(type: 'test_xxx'),
-      ).copyWith(defaultWriterModelId: 'other::chat');
+      ).copyWith(defaultImageModelId: 'other::image');
       final removed = original.removeConfig('custom');
       expect(removed.providers, isEmpty);
       expect(removed.defaultChatModelId, isNull);
       expect(removed.defaultChatReasoningEffort, isNull);
-      expect(removed.defaultImageModelId, isNull);
-      expect(removed.defaultPlannerModelId, isNull);
-      expect(removed.defaultWriterModelId, 'other::chat');
+      expect(removed.defaultImageModelId, 'other::image');
     });
 
     test('explicit selection validates the requested model', () {
@@ -205,13 +212,6 @@ void main() {
       );
       expect(
         () => settings.setDefaultOptionId(AiModelKind.chat, 'custom::missing'),
-        throwsArgumentError,
-      );
-      expect(
-        () => settings.setDefaultOptionIdForRole(
-          AiModelRole.writer,
-          'custom::missing',
-        ),
         throwsArgumentError,
       );
     });
@@ -376,14 +376,10 @@ void main() {
         providers: [preset],
         defaultChatModelId: 'deepseek::chat',
         defaultImageModelId: 'deepseek::image',
-        defaultPlannerModelId: 'deepseek::chat',
-        defaultWriterModelId: 'deepseek::chat',
       );
       final removed = settings.removeConfig('deepseek');
       expect(removed.defaultChatModelId, isNull);
       expect(removed.defaultImageModelId, isNull);
-      expect(removed.defaultPlannerModelId, isNull);
-      expect(removed.defaultWriterModelId, isNull);
       expect(
         removed
             .updateConfig(aiProviderBuiltinById('openai')!)

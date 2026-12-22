@@ -1,4 +1,4 @@
-// 职责: aiService / aiServiceAsync 回归测试 — streaming 合帧通知不得导致 AiClient 重建
+// 职责: 验证 AI 客户端沿用聊天选模，流式消息合帧通知不触发重建。
 // 关联文件:
 //   lib/shared/providers/ai_providers.dart
 //   lib/shared/services/ai/chat.dart
@@ -58,17 +58,20 @@ void main() {
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(appDb),
-        currentAiConfigProvider(
-          providerId: fakeProvider.id,
-          model: fakeModel,
-        ).overrideWithValue(fakeProvider),
         imageGenerationCallbackProvider.overrideWith((ref, workId) => null),
-        aiSettingsProvider.overrideWithValue(AiSettings.defaults()),
-
-        // fakeProvider 是自定义供应商，会撞上专业版门禁：AiProviderInitializer
-        // 抛 AiProviderAccessDeniedException，aiServiceAsyncProvider 反复重建、
-        // 一直停在 AsyncLoading，`.future` 永远不 settle（表现为整个测试 30s 超时）。
-        // 这里只关心「流式合帧不重建 AiClient」，把门禁放开。
+        aiSettingsProvider.overrideWithValue(
+          AiSettings(
+            providers: [
+              fakeProvider,
+              fakeProvider.copyWith(
+                id: 'default_provider',
+                models: ['custom-chat'],
+              ),
+            ],
+            defaultChatModelId: 'default_provider::custom-chat',
+            defaultChatReasoningEffort: 'high',
+          ),
+        ),
       ],
     );
     container
@@ -78,6 +81,7 @@ void main() {
           title: 'Stream rebuild test',
           providerId: fakeProvider.id,
           model: fakeModel,
+          reasoningEffort: 'low',
           sessionMode: AiSessionMode.chat,
           agentSlug: builtinAgentSlugOrchestrator,
         );
@@ -99,13 +103,26 @@ void main() {
     notifier.endStreamingMessage();
   }
 
+  test(
+    'the name assistant uses the default chat selection without a bound session',
+    () async {
+      final client = await container.read(aiServiceAsyncProvider(null).future);
+      expect(client?.providerId, 'default_provider');
+      expect(client?.chatModel, 'custom-chat');
+      expect(client?.agentConfig.reasoningEffort, 'high');
+    },
+  );
+
   test('streaming deltas do not rebuild aiServiceProvider', () async {
     var emissions = 0;
     final sub = container.listen(aiServiceProvider(sessionId), (_, _) {
       emissions++;
     });
     addTearDown(sub.close);
-    expect(container.read(aiServiceProvider(sessionId)), isNotNull);
+    final client = container.read(aiServiceProvider(sessionId));
+    expect(client?.providerId, fakeProvider.id);
+    expect(client?.chatModel, fakeModel);
+    expect(client?.agentConfig.reasoningEffort, 'low');
     final baseline = emissions;
 
     await driveStreamingDeltas();
@@ -122,7 +139,9 @@ void main() {
     final client = await container.read(
       aiServiceAsyncProvider(sessionId).future,
     );
-    expect(client, isNotNull);
+    expect(client?.providerId, fakeProvider.id);
+    expect(client?.chatModel, fakeModel);
+    expect(client?.agentConfig.reasoningEffort, 'low');
     final baseline = emissions;
 
     await driveStreamingDeltas();
