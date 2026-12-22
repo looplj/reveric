@@ -9,6 +9,8 @@ import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -240,75 +242,84 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  test(
-    'Android canvas chat creates a reference image clip and discovers production tools',
-    () async {
-      tools.operationHost = ToolOperationHost.forChat(
-        operations,
-        android: true,
-        mediaSupported: true,
-        contentKind: contentKindCanvas,
-        production: tools.operationHost!.production,
-        openSettings: (_) {},
-      );
-      final help = (await run('help', '', {}))['output'] as String;
-      for (final command in [
-        'production',
-        'styles',
-        'assets',
-        'stagings',
-        'editing',
-      ]) {
-        expect(help, contains('\n  $command '));
-      }
-      expect((await run('styles', 'list', {}))['entries'], isNotEmpty);
-      expect((await run('assets', 'list', {}))['ok'], isTrue);
-      final notes = await call('Create', 'production/canvas/nodes', {
-        'type': 'text',
-        'title': 'Design',
-        'content': 'Costume notes',
-      });
-      final result = await call('Create', 'production/clips', {
-        'kind': 'image',
-        'title': 'Character',
-        'prompt': 'Portrait',
-        'inputs': [
-          {
-            'id': 'notes',
-            'ref_type': 'node',
-            'ref_id': notes['id'],
-            'role': 'prompt',
-          },
-        ],
-      });
-      expect(result['ok'], true, reason: '$result');
-      final clip = await canvas.shots.getShot(result['id'] as String);
-      expect(clip!.inputs.single.refId, notes['id']);
-      final scriptHelp = await tools.executeTool(
-        name: 'Run',
-        input: {'command': 'help'},
-        context: ToolExecutionContext(
-          sessionId: 'session',
-          parentToolCallId: 'script',
-        ),
-      );
-      final output = scriptHelp['output'] as String;
-      expect(output, contains('generate-image'));
-      expect(output, contains('generate-video'));
-      expect(output, contains('generate-audio'));
-      expect(output, contains('ffmpeg: capabilities, probe, execute'));
-      expect(output, contains('audios: metadata, inspect'));
-      expect(output, contains('videos: metadata, inspect'));
-      final invalid = await run('ffmpeg', 'execute', {});
-      expect(invalid['error'], contains('args must contain'));
-      final outside = await run('audios', 'inspect', {
-        'path': '/external/audio.wav',
-        'start_ms': 0,
-        'end_ms': 100,
-      });
-      expect(outside['error_code'], 'permission_denied');
-    },
-  );
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.macOS,
+  ]) {
+    test(
+      '$platform canvas chat creates a reference image clip and discovers production tools',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tools.operationHost = ToolOperationHost.forChat(
+          operations,
+          production: tools.operationHost!.production,
+          openSettings: (_) {},
+        );
+        final help = (await run('help', '', {}))['output'] as String;
+        for (final command in [
+          'production',
+          'styles',
+          'assets',
+          'stagings',
+          'editing',
+        ]) {
+          expect(help, contains('\n  $command '));
+        }
+        expect((await run('styles', 'list', {}))['entries'], isNotEmpty);
+        expect((await run('assets', 'list', {}))['ok'], isTrue);
+        final notes = await call('Create', 'production/canvas/nodes', {
+          'type': 'text',
+          'title': 'Design',
+          'content': 'Costume notes',
+        });
+        final result = await call('Create', 'production/clips', {
+          'kind': 'image',
+          'title': 'Character',
+          'prompt': 'Portrait',
+          'inputs': [
+            {
+              'id': 'notes',
+              'ref_type': 'node',
+              'ref_id': notes['id'],
+              'role': 'prompt',
+            },
+          ],
+        });
+        expect(result['ok'], true, reason: '$result');
+        final clip = await canvas.shots.getShot(result['id'] as String);
+        expect(clip!.inputs.single.refId, notes['id']);
+        final scriptHelp = await tools.executeTool(
+          name: 'Run',
+          input: {'command': 'help'},
+          context: ToolExecutionContext(
+            sessionId: 'session',
+            parentToolCallId: 'script',
+          ),
+        );
+        final output = scriptHelp['output'] as String;
+        expect(output, contains('generate-image'));
+        expect(output, contains('generate-video'));
+        expect(output, contains('generate-audio'));
+        expect(output, contains('ffmpeg: capabilities, probe, execute'));
+        expect(output, contains('audios: metadata, inspect'));
+        expect(output, contains('videos: metadata, inspect'));
+        final invalid = await run('ffmpeg', 'execute', {});
+        expect(invalid['error'], contains('args must contain'));
+        if (platform == TargetPlatform.macOS) {
+          expect(tools.operationHost!.restrictFfmpegToWork, isFalse);
+          return;
+        }
+        final outside = await run('audios', 'inspect', {
+          'path': '/external/audio.wav',
+          'start_ms': 0,
+          'end_ms': 100,
+        });
+        expect(outside['error_code'], 'permission_denied');
+      },
+    );
+  }
 
   test(
     'assets resolve-path returns only visible, existing media files',

@@ -8,7 +8,7 @@
 
 ## 支持平台
 
-当前支持的平台为 **Windows、macOS、Linux、Android**。Windows、macOS、Linux 为桌面端，Android 为移动端。平台适配、构建、测试与验收以这四个平台为范围。
+暂时不支持 Web。
 
 ## 插件仓库与维护入口
 

@@ -46,7 +46,7 @@
 
 ## 跨平台与验证
 
-- 修改任何文件选择/导入/导出代码后，必须逐一检查 Windows、macOS、Linux、Android 的调用方和平台实现；不能只改当前看到的页面。
+- 修改任何文件选择/导入/导出代码后，必须按 `AGENTS.md` 的支持平台范围，逐一检查各平台的调用方和实现，不能只改当前看到的页面。
 - 用 `rg` 全仓扫描同类 API：`getDirectoryPath`、`openFile(s)`、`File(`、`Directory(`、`XFile.path`、`ACTION_OPEN_DOCUMENT_TREE`。每个命中点要明确是普通路径、URI、App 私有路径还是临时副本。
 - 至少覆盖：取消选择、单文件、嵌套目录、中文名、`.txt/.md/.csv`、不支持扩展名、隐藏项、空文件、权限/Provider 失败、部分文件读取失败和临时目录清理。
 - Flutter 测试必须串行并使用 FVM；涉及原生桥接时，除了 Dart MethodChannel 单测，还必须运行 Android Debug/Release 编译，并在真实 Android 设备或等价 SAF 环境手工验证 `Downloads`、主存储、外部存储/云盘等 Provider。
@@ -54,6 +54,6 @@
 
 ## 当前已知使用点
 
-- `lib/mobile/services/android_saf_directory_import.dart` 是文档目录导入的 Android SAF 适配入口；新的移动端目录导入优先复用它，除非文件布局或写入语义不同。
-- `lib/mobile/features/agent_skills/novel_agent_skill_manage_page.dart` 的 Agent Skill 目录导入/导出必须复用 Android SAF 适配入口；导出不得把选择器返回值当作普通目录路径写入。
+- `lib/mobile/services/android_saf_directory_import.dart` 是文档目录导入的 Android SAF 适配入口。新的 Android 目录导入优先复用它，除非文件布局或写入语义不同。
+- `lib/mobile/features/agent_skills/novel_agent_skill_manage_page.dart` 的 Agent Skill 目录导入/导出在 Android 上必须复用 SAF 适配入口。移动端导出不得把选择器返回值当作普通目录路径写入。
 - `lib/shared/widgets/settings/backup_settings_section.dart` 的移动端自定义备份目录必须保持禁用；备份通过临时文件和系统导出面板完成。

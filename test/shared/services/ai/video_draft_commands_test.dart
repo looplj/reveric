@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -281,38 +283,45 @@ void main() {
     input: {'path': '/clips/${clip.id}/generations/$id'},
   );
 
-  test(
-    'Android screenplay chat requires approval before generating and adopting video',
-    () async {
-      tools.operationHost = ToolOperationHost.forChat(
-        operations,
-        android: true,
-        mediaSupported: true,
-        contentKind: 'screenplay',
-        production: tools.operationHost!.production,
-        openSettings: (_) {},
-      );
-      await permissions.setRule(
-        'generation.video',
-        const ToolPermissionScope.global(),
-        ToolPermissionDecision.ask,
-      );
-      final waiting = approvals.stream.firstWhere((items) => items.isNotEmpty);
-      final receipt = await generate({});
-      expect(receipt['run_id'], isA<String>(), reason: '$receipt');
-      final approval = (await waiting).single;
-      expect(approval.action, 'generation.video');
-      expect(bodies, isEmpty);
-      await approvals.resolve(approval, allow: true);
-      final result = await finish(receipt);
-      expect(bodies, hasLength(1));
-      expect(result['result_applied'], isTrue);
-      expect(
-        (await readTask(result['task_id'] as String))['status'],
-        'completed',
-      );
-    },
-  );
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.macOS,
+  ]) {
+    test(
+      '$platform screenplay chat requires approval before generating and adopting video',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tools.operationHost = ToolOperationHost.forChat(
+          operations,
+          production: tools.operationHost!.production,
+          openSettings: (_) {},
+        );
+        await permissions.setRule(
+          'generation.video',
+          const ToolPermissionScope.global(),
+          ToolPermissionDecision.ask,
+        );
+        final waiting = approvals.stream.firstWhere(
+          (items) => items.isNotEmpty,
+        );
+        final receipt = await generate({});
+        expect(receipt['run_id'], isA<String>(), reason: '$receipt');
+        final approval = (await waiting).single;
+        expect(approval.action, 'generation.video');
+        expect(bodies, isEmpty);
+        await approvals.resolve(approval, allow: true);
+        final result = await finish(receipt);
+        expect(bodies, hasLength(1));
+        expect(result['result_applied'], isTrue);
+        expect(
+          (await readTask(result['task_id'] as String))['status'],
+          'completed',
+        );
+      },
+    );
+  }
 
   test(
     'Agent discovers supported drafts, generates one, and reads its completion eligibility',

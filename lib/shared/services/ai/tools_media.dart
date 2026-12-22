@@ -37,11 +37,11 @@ extension _MediaCommands on _AiToolManagerRunMixin {
     }
     if (!assetInput) {
       final path = _productionCommandText(options, 'path');
-      if ((_audioOnly || operationHost?.restrictFfmpegToWork == true) &&
+      if (operationHost?.restrictFfmpegToWork == true &&
           CommandPaths.isAbsolute(path)) {
         throw const ToolPermissionException(
           'permission_denied',
-          'On Android, use a work-relative path.',
+          'Use a work-relative path on mobile.',
         );
       }
       return fileRead
@@ -49,9 +49,7 @@ extension _MediaCommands on _AiToolManagerRunMixin {
           : _runFfmpegCommand(spec, options);
     }
     final id = _productionCommandText(options, 'asset_id');
-    final build = audio
-        ? operationHost?.audioProduction
-        : operationHost?.production;
+    final build = operationHost?.production;
     final session = _currentToolExecutionContext?.sessionId ?? sessionId;
     if (build == null || session == null) {
       throw const ToolOperationException(

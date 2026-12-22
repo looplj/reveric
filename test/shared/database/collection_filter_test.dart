@@ -62,38 +62,39 @@ void main() {
         CollectionFilter.fromRoot(condition),
         contentKind: 'novel',
       )).map((n) => n.id).toSet();
-  test('explicit canvas collections work on Android and desktop', () async {
-    await db.novelDao.create(
-      id: 'canvas',
-      title: 'Canvas',
-      description: '',
-      contentKind: 'canvas',
-    );
-    final filter = CollectionFilter.fromRoot(
-      const CollectionCompare('novel.word_count', 'gte', 0),
-    );
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
-    expect(
-      (await db.novelCollectionDao.preview(filter)).map((row) => row.id),
-      isNot(contains('canvas')),
-    );
-    expect(
-      (await db.novelCollectionDao.preview(
-        filter,
+  test(
+    'mixed and explicit canvas collections include canvases on all platforms',
+    () async {
+      await db.novelDao.create(
+        id: 'canvas',
+        title: 'Canvas',
+        description: '',
         contentKind: 'canvas',
-      )).single.id,
-      'canvas',
-    );
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    expect(
-      (await db.novelCollectionDao.preview(
-        filter,
-        contentKind: 'canvas',
-      )).single.id,
-      'canvas',
-    );
-  });
+      );
+      final filter = CollectionFilter.fromRoot(
+        const CollectionCompare('novel.word_count', 'gte', 0),
+      );
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.windows,
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(
+          (await db.novelCollectionDao.preview(filter)).map((row) => row.id),
+          contains('canvas'),
+        );
+        expect(
+          (await db.novelCollectionDao.preview(
+            filter,
+            contentKind: 'canvas',
+          )).single.id,
+          'canvas',
+        );
+      }
+    },
+  );
 
   test('case-sensitive literal text and exact JSON array elements', () async {
     expect(

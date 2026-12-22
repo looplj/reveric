@@ -19,6 +19,7 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
+import '../../utils/platform.dart';
 import 'aspect.dart';
 import 'strings.dart';
 
@@ -75,7 +76,7 @@ class DirectorHeader extends StatelessWidget {
         ? barExtent
         : RevericSizes.directorHeaderHeight;
     if (onInspect == null &&
-        Theme.of(context).platform == TargetPlatform.android &&
+        isMobilePlatform(Theme.of(context).platform) &&
         compact) {
       return DecoratedBox(
         decoration: BoxDecoration(

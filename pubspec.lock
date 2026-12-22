@@ -2154,6 +2154,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "2.13.0"
+  video_player_avfoundation:
+    dependency: transitive
+    description:
+      name: video_player_avfoundation
+      sha256: "9338f3ec22774f88146b22f13273a446719b1da010fd200c4d1d97802156ac58"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.9.7"
   video_player_platform_interface:
     dependency: transitive
     description:

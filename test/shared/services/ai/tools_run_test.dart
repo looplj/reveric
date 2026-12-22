@@ -2519,17 +2519,21 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
             expect(directed['output'], contains('unknown command: $command'));
           }
         }
-        toolManager.operationHost = ToolOperationHost(
+        toolManager.operationHost = ToolOperationHost.forChat(
           operations,
-          media: false,
-          audioOnlyProduction: () => throw StateError('No access expected'),
+          production: null,
+          openSettings: (_) {},
         );
         final limited = await run({'command': 'help'});
         expect(limited['output'], contains('Read video metadata only'));
         expect(limited['output'], isNot(contains('extract frames')));
+        expect(limited['output'], isNot(contains('  production ')));
+        toolManager.operationHost = ToolOperationHost.forChat(
+          operations,
+          production: () => throw StateError('No access expected'),
+          openSettings: (_) {},
+        );
         for (final command in ['audios', 'editing']) {
-          final help = await run({'command': 'help', 'subcommand': command});
-          expect(help['output'], contains('媒体处理与剪辑'));
           for (final action in ['visualize', 'listen']) {
             final blocked = await run({
               'command': command,
@@ -2544,20 +2548,6 @@ bash -c 'printf "%s\n" "$$" > timed-out.pid; exec sleep 20' | cat
             );
           }
         }
-        for (final command in ['assets', 'ffmpeg', 'editing', 'videos']) {
-          final hidden = await run({'command': command, 'subcommand': 'watch'});
-          expect(hidden['error'], 'unknown command: $command');
-        }
-        final outside = await run({
-          'command': 'audios',
-          'subcommand': 'inspect',
-          'options': {
-            'path': '/external/input.wav',
-            'start_ms': 0,
-            'end_ms': 10,
-          },
-        });
-        expect(outside['error_code'], 'permission_denied', reason: '$outside');
         toolManager.operationHost = ToolOperationHost(operations);
         final listed = await run({'command': 'help'});
         for (final command in commands) {

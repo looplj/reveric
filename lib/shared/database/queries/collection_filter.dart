@@ -4,8 +4,6 @@
 //   lib/shared/models/collections/fields.dart
 //   lib/shared/database/daos/novel_collection_dao.dart
 import 'package:drift/drift.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import '../../models/collections/filter.dart';
 import '../../models/collections/fields.dart';
 import '../../models/content_kind.dart';
@@ -88,8 +86,6 @@ class CollectionFilterCompiler {
     var sql = 'n.deleted_at = 0 AND n.draft = 0';
     if (contentKind != null) {
       sql += ' AND n.content_kind = ${bind(contentKind)}';
-    } else if (defaultTargetPlatform == TargetPlatform.android) {
-      sql += ' AND n.content_kind <> ${bind(contentKindCanvas)}';
     }
     if (manualId != null) {
       sql +=

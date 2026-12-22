@@ -424,7 +424,7 @@ void main() {
   tearDown(() => support.delete(recursive: true));
 
   test(
-    'Android FFmpeg accepts work inputs and blocks external dependencies before access',
+    'Mobile FFmpeg accepts work inputs and blocks external dependencies before access',
     () async {
       final runner = _InputCaptureRunner();
       final command = FfmpegCommand(files, runner);
@@ -444,7 +444,7 @@ void main() {
         args,
         workRelativeOnly: true,
         authorizeExternal: (_) async =>
-            fail('Outside files cannot be approved on Android'),
+            fail('Outside files cannot be approved on mobile'),
       );
       final plan = await inspect(concat);
       await plan.verify();

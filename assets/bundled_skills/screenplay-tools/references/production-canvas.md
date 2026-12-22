@@ -124,7 +124,7 @@ image-preset 的 method 为现有非 free 枚举：upscale、blocking_storyboard
 
 cells 是从0开始按行优先的原图格号，禁止重复或越界；省略或空数组表示全部。返回按原格号排序，不按传入 cells 的先后重新编号。高清必须显式选择格子，不能在纯裁切失败后自动转收费生成。除各行列出的字段外不接收其他参数。
 
-作品内节点的本地图片处理无需 files.read 审批。只有派生生成和宫格高清申请 generation.image，审批展示节点、动作及调用参数中的模型；生成批准前不裁切、上传或生成。image-preset 只写元数据草稿。每次执行组装好请求后使用该请求，后续编辑不会改写已经开始的任务。图片处理使用共享离屏服务，不因界面位于桌面端而禁止 Android；实际平台能力失败会返回诊断，不把源码可调用当作三端实机验收。
+作品内节点的本地图片处理无需 files.read 审批。只有派生生成和宫格高清申请 generation.image，审批展示节点、动作及调用参数中的模型；生成批准前不裁切、上传或生成。image-preset 只写元数据草稿。每次执行组装好请求后使用该请求，后续编辑不会改写已经开始的任务。
 
 最终 result 沿用 source_node_id、source_asset_id、outputs。生成项带 clip_id、generated、真实 task_id、result_applied；成功时另有资产及可用规格。宫格另含 group_node_id、members 的 cell→node_id 映射，每个 output 的 cell 保留原格号。资产已登记但建组失败时 registered_assets 保留已登记身份，不把它说成已完成节点。
 
@@ -151,4 +151,4 @@ options 只接受 `node_id`、`views`。views 必填1..4项，每项只接受必
 
 最终result沿用source_node_id/source_asset_id/outputs；每个输出带view_index及归一化view、node_id/node_path、asset_id/file_path与规格，views数组保存所有请求视角与已完成节点的对应。title可重复，身份与失败始终按从0开始的view_index区分。部分失败返回ok=false、已完成outputs和逐视角failures（阶段、错误码、实际诊断）；资产已登记但挂接失败时保留registered_assets。取消等待当前离屏渲染释放资源后返回，保留已完成截图，不继续渲染剩余视角。
 
-通过Run operations查询已有run_id，不重发整组来查询或重试；只重试未完成视角。查看全景和打开结果面板属于界面导航，本命令只生成业务资产。Windows/macOS/Android共用离屏处理路径，具体运行能力失败会返回诊断；离屏测试通过不代表三端实机已经验收。
+通过Run operations查询已有run_id，不重发整组来查询或重试；只重试未完成视角。查看全景和打开结果面板属于界面导航，本命令只生成业务资产。

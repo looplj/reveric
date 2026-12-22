@@ -13,7 +13,8 @@ import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:easy_localization/easy_localization.dart';
 import '../../../localization/locale_keys.dart';
-import '../../../models/content_kind.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import '../../../utils/platform.dart';
 import '../../../models/work_ref.dart';
 import '../../../models/video/task_result.dart';
 import '../assets/certification.dart';
@@ -64,30 +65,20 @@ class ToolOperationHost {
     this.media = true,
     this.externalAssetAccess = false,
     this.production,
-    this.audioOnlyProduction,
     this.restrictFfmpegToWork = false,
     this.openSettings,
-  }) : assert(media ? audioOnlyProduction == null : production == null);
+  }) : assert(media || production == null);
 
   factory ToolOperationHost.forChat(
     ToolOperationManager operations, {
-    required bool mediaSupported,
-    required bool android,
-    required String contentKind,
     required Future<ProductionToolHost> Function()? production,
     required void Function(String section) openSettings,
   }) {
-    final productionWork =
-        contentKind == contentKindCanvas ||
-        contentKind == contentKindScreenplay;
-    final media =
-        mediaSupported && (!android || (productionWork && production != null));
     return ToolOperationHost(
       operations,
-      media: media,
-      production: media ? production : null,
-      audioOnlyProduction: android && !media ? production : null,
-      restrictFfmpegToWork: android,
+      media: production != null,
+      production: production,
+      restrictFfmpegToWork: isMobilePlatform(defaultTargetPlatform),
       openSettings: openSettings,
     );
   }
@@ -98,7 +89,7 @@ class ToolOperationHost {
   /// The host provides production, editing and asset commands.
   final bool media;
 
-  /// Android 的 FFmpeg 输入及其依赖仅接受当前作品内的相对路径。
+  /// 移动端的 FFmpeg 输入及其依赖仅接受当前作品内的相对路径。
   final bool restrictFfmpegToWork;
 
   /// 外部客户端可查询小说生成素材，分享操作限定在本次明确指定的作品。
@@ -106,11 +97,6 @@ class ToolOperationHost {
 
   /// Absent when the session has no work content database.
   final Future<ProductionToolHost> Function()? production;
-
-  /// 普通小说会话可检查音频，但不提供制片服务给其他命令。
-  final Future<ProductionToolHost> Function()? audioOnlyProduction;
-  Future<ProductionToolHost> Function()? get audioProduction =>
-      production ?? audioOnlyProduction;
 }
 
 class ProductionToolHost {

@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../components/reveric_icon_button.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
+import '../../utils/platform.dart';
 import 'strings.dart';
 
 class DirectorTimelineBar extends StatelessWidget {
@@ -41,8 +42,7 @@ class DirectorTimelineBar extends StatelessWidget {
     final typo = RevericTheme.typographyOf(context);
     final document = session.history.document;
     final open = session.history.timelineVisible;
-    final touch =
-        touchLayout || Theme.of(context).platform == TargetPlatform.android;
+    final touch = touchLayout || isMobilePlatform(Theme.of(context).platform);
     final compactControls = compact || touchLayout;
     final showNavigation = !compact || touchLayout;
     void toggleTimeline() {

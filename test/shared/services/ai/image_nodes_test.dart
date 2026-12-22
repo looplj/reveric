@@ -12,6 +12,8 @@ import 'package:reveric/shared/models/video/request.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:reveric/shared/widgets/production/grid/group_bar.dart';
@@ -378,33 +380,46 @@ void main() {
     },
   );
 
-  test(
-    'saved generate-image continues to use the shared generation execution',
-    () async {
-      final clip = (await canvas.shots.getShot(node.clipId!))!;
-      await canvas.shots.apply(clip.id, {
-        ...canvas.shots.snapshot(clip),
-        ...model,
-        'prompt': 'Existing image request',
-      });
-      final response = await tools
-          .executeTool(
-            name: 'Run',
-            callId: 'saved',
-            context: context,
-            input: {
-              'command': 'production',
-              'subcommand': 'generate-image',
-              'options': {'clip_id': node.clipId},
-            },
-          )
-          .then((r) => operations.wait(r['run_id'] as String, context));
-      expect(response['ok'], true, reason: '$response');
-      expect(response['result']['task_id'], isNotNull);
-      expect(response['result']['result_applied'], true);
-      expect(requests.single.prompt, contains('Existing image request'));
-    },
-  );
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.iOS,
+    TargetPlatform.macOS,
+  ]) {
+    test(
+      '$platform saved generate-image continues to use the shared generation execution',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        tools.operationHost = ToolOperationHost.forChat(
+          operations,
+          production: tools.operationHost!.production,
+          openSettings: (_) {},
+        );
+        final clip = (await canvas.shots.getShot(node.clipId!))!;
+        await canvas.shots.apply(clip.id, {
+          ...canvas.shots.snapshot(clip),
+          ...model,
+          'prompt': 'Existing image request',
+        });
+        final response = await tools
+            .executeTool(
+              name: 'Run',
+              callId: 'saved',
+              context: context,
+              input: {
+                'command': 'production',
+                'subcommand': 'generate-image',
+                'options': {'clip_id': node.clipId},
+              },
+            )
+            .then((r) => operations.wait(r['run_id'] as String, context));
+        expect(response['ok'], true, reason: '$response');
+        expect(response['result']['task_id'], isNotNull);
+        expect(response['result']['result_applied'], true);
+        expect(requests.single.prompt, contains('Existing image request'));
+      },
+    );
+  }
 
   test(
     'invalid fields are rejected before draft, crop, or task creation',

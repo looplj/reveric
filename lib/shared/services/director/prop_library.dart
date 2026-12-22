@@ -169,6 +169,8 @@ class PropImportOrchestrator {
       acceptedTypeGroups: [
         XTypeGroup(
           label: 'GLB',
+          // iOS 选择器只识别 UTI。导入前仍校验 GLB 扩展名和文件内容。
+          uniformTypeIdentifiers: Platform.isIOS ? const ['public.data'] : null,
           extensions: Platform.isLinux
               ? const ['glb', 'glB', 'gLb', 'gLB', 'Glb', 'GlB', 'GLb', 'GLB']
               : const ['glb'],

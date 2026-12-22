@@ -162,14 +162,10 @@ const _approvalFolderLimit = 20;
 mixin _AiToolManagerRunMixin
     on _AiToolManagerImageMixin, _AiToolManagerAgentRulesRunMixin {
   bool get _mediaOperations => operationHost?.media == true;
-  bool get _audioOnly => operationHost?.audioOnlyProduction != null;
   bool _mediaAvailable(String command, String action) =>
       _mediaOperations ||
       command == 'images' ||
-      action == 'metadata' && _mediaCommands.contains(command) ||
-      _audioOnly &&
-          (command == 'audios' ||
-              command == 'editing' && _audioAccess.containsKey(action));
+      action == 'metadata' && _mediaCommands.contains(command);
 
   _RunCommandDefinition _mediaReader(Map<String, _RunCodemodeAccess> actions) =>
       _RunCommandDefinition(
@@ -869,17 +865,10 @@ mixin _AiToolManagerRunMixin
     if (_currentToolExecutionContext?.parentToolCallId == null) {
       if (_sessionOperations &&
           !_mediaOperations &&
-          (command == 'videos' || command == 'audios' && !_audioOnly)) {
+          (command == 'videos' || command == 'audios')) {
         return 'Only metadata is available. ${_bundledSkillCommandGuidance(command!, contentKind: contentKind)}';
       }
-      if (_audioOnly && command == 'editing') {
-        return 'Only inspect_audio, visualize_audio and listen_audio are available. '
-            '${_bundledSkillCommandGuidance('editing', contentKind: contentKind)}';
-      }
-      final audioHelp = _audioOnly && command == null
-          ? '\n  editing         Only inspect_audio, visualize_audio and listen_audio. Load AgentSkill "${bundledControlRunCommandToCallName['editing']}".'
-          : '';
-      return '${mcpRunHandler != null && mcpAllowed?.call() == true && (command == null || command.isEmpty) ? 'mcp: discover and call enabled MCP tools. Use Run help mcp.\n' : ''}${_helpFor(command, audioOnly: _audioOnly, operations: _mediaOperations, sessionOperations: _sessionOperations, contentKind: contentKind)}$audioHelp';
+      return '${mcpRunHandler != null && mcpAllowed?.call() == true && (command == null || command.isEmpty) ? 'mcp: discover and call enabled MCP tools. Use Run help mcp.\n' : ''}${_helpFor(command, operations: _mediaOperations, sessionOperations: _sessionOperations, contentKind: contentKind)}';
     }
     final lines = <String>[];
     for (final entry in _runCommands.entries) {
@@ -902,11 +891,7 @@ mixin _AiToolManagerRunMixin
       lines.add('${entry.key}: ${actions.join(', ')}');
       if (command != null) {
         // Script help must not suggest direct-only actions.
-        if (_audioOnly && entry.key == 'editing') {
-          lines.add(
-            'inspect_audio options={editing_id, expected_revision, start_frame, end_frame, clip_id?}.',
-          );
-        } else if (_mediaCommands.contains(entry.key)) {
+        if (_mediaCommands.contains(entry.key)) {
           lines.add('Use exactly one of asset_id or path.');
           if (entry.key != 'images' && actions.contains('inspect')) {
             lines.add(
@@ -941,9 +926,7 @@ mixin _AiToolManagerRunMixin
     String subcommand,
     Map<String, dynamic> options,
   ) async {
-    final build = _audioAccess.containsKey(subcommand)
-            ? operationHost?.audioProduction
-            : operationHost?.production,
+    final build = operationHost?.production,
         manager = operationHost?.operations,
         context = _currentToolExecutionContext;
     if (build == null || manager == null || context == null) {
@@ -1035,7 +1018,7 @@ mixin _AiToolManagerRunMixin
       throw const FormatException('Unsupported FFmpeg option');
     }
     final source = fileInput ? _productionCommandText(options, 'path') : null;
-    final workOnly = _audioOnly || operationHost?.restrictFfmpegToWork == true;
+    final workOnly = operationHost?.restrictFfmpegToWork == true;
     final parsed = FfmpegArguments.parse(
       fileInput ? [source!] : options['args'],
       probe: fileInput || subcommand == 'probe',
@@ -2532,12 +2515,10 @@ String _helpFor(
   String? command, {
   String contentKind = contentKindNovel,
   required bool operations,
-  bool audioOnly = false,
   required bool sessionOperations,
 }) {
   if (command == null || command.isEmpty) {
     return _runHelpText(
-      audioOnly: audioOnly,
       contentKind: contentKind,
       operations: operations,
       sessionOperations: sessionOperations,
@@ -2603,11 +2584,11 @@ String _operationHelpLines(String contentKind) =>
   ffmpeg          Inspect or process local media with explicit input/output arguments. Load AgentSkill "${bundledControlRunCommandToCallName['ffmpeg']}".
 ''';
 
-String _sessionHelpLines({required bool audio, required bool video}) =>
+String _sessionHelpLines({required bool media}) =>
     '''  settings        Open application settings for the user. Load AgentSkill "系统管理".
   images          Inspect dimensions or view images by asset_id or path. Load AgentSkill "${bundledControlRunCommandToCallName['images']}".
-  audios          ${audio ? 'Read metadata, measure, visualize or listen to audio' : 'Read audio metadata only'} by asset_id or path. Load AgentSkill "${bundledControlRunCommandToCallName['audios']}".
-  videos          ${video ? 'Read metadata, inspect changes, visualize, watch or extract frames' : 'Read video metadata only'} by asset_id or path. Load AgentSkill "${bundledControlRunCommandToCallName['videos']}".
+  audios          ${media ? 'Read metadata, measure, visualize or listen to audio' : 'Read audio metadata only'} by asset_id or path. Load AgentSkill "${bundledControlRunCommandToCallName['audios']}".
+  videos          ${media ? 'Read metadata, inspect changes, visualize, watch or extract frames' : 'Read video metadata only'} by asset_id or path. Load AgentSkill "${bundledControlRunCommandToCallName['videos']}".
   files           Read or search local files; list or remove managed files with glob patterns. Load AgentSkill "${bundledControlRunCommandToCallName['files']}".
   operations      List, read, wait for, or cancel session operations. Load AgentSkill "${bundledControlRunCommandToCallName['operations']}".
 ''';
@@ -2615,11 +2596,10 @@ String _sessionHelpLines({required bool audio, required bool video}) =>
 String _runHelpText({
   String contentKind = contentKindNovel,
   required bool operations,
-  bool audioOnly = false,
   required bool sessionOperations,
 }) {
   return '''Available commands:
-${operations ? _operationHelpLines(contentKind) : ''}${sessionOperations ? _sessionHelpLines(audio: operations || audioOnly, video: operations) : ''}  providers       List configured providers and inspect their models.
+${operations ? _operationHelpLines(contentKind) : ''}${sessionOperations ? _sessionHelpLines(media: operations) : ''}  providers       List configured providers and inspect their models.
   ui              Show read-only work cards and charts. Load AgentSkill "${bundledControlRunCommandToCallName['ui']}".
   debug           Read or filter the application's logs with Run debug log when troubleshooting an app issue.
   sessions        List, read, and search saved AI conversations.

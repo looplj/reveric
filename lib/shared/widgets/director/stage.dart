@@ -21,6 +21,7 @@ import '../../components/reveric_select.dart';
 import '../../models/director/document.dart';
 import '../../services/director/session.dart';
 import '../../theme/theme.dart';
+import '../../utils/platform.dart';
 import 'brush.dart';
 import 'camera_preview.dart';
 import 'caption.dart';
@@ -72,8 +73,7 @@ class DirectorStage extends HookWidget {
     final historyOpen = useState(false);
     final measured = useRef<(DirectorSession, Size)?>(null);
     final colors = RevericTheme.colorsOf(context);
-    final touch =
-        touchLayout || Theme.of(context).platform == TargetPlatform.android;
+    final touch = touchLayout || isMobilePlatform(Theme.of(context).platform);
     Widget stage(Size size) => ColoredBox(
       color: colors.canvas,
       child: Stack(

@@ -55,7 +55,6 @@ import 'mobile/pages/onboarding_page.dart';
 import 'shared/database/app_database.dart' hide AppSettings;
 import 'shared/localization/i18n_form_messages.dart';
 import 'shared/localization/merging_asset_loader.dart';
-import 'shared/providers/tool_operations.dart';
 import 'shared/providers/video_tasks.dart';
 import 'shared/providers/production_images.dart';
 import 'shared/providers/transcription.dart';
@@ -103,7 +102,6 @@ final _launchStopwatch = Stopwatch();
 const _kStartupShowDelay = Duration(milliseconds: 800);
 bool get _isDesktopPlatform =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;
-bool get _supportsProduction => _isDesktopPlatform || Platform.isAndroid;
 
 Future<void> main() async {
   _launchStopwatch.start();
@@ -248,10 +246,6 @@ Future<void> _startApplication() async {
               },
               loading: const _StartupLoadingApp(),
               child: ProviderScope(
-                overrides: [
-                  if (_supportsProduction)
-                    mediaOperationsSupportedProvider.overrideWithValue(true),
-                ],
                 observers: [if (kDebugMode) _AsyncProviderTransitionObserver()],
                 child: const _EagerInitialization(child: MyApp()),
               ),
@@ -492,15 +486,13 @@ class MyApp extends ConsumerWidget {
     // Keep automatic backups scheduled for the app lifetime.
     ref.watch(autoBackupSchedulerProvider);
 
-    if (_supportsProduction) {
-      ref.watch(videoTaskServiceProvider);
-      ref.watch(providerAssetServiceProvider);
-      ref.watch(imageTaskRecoveryProvider);
-      ref.watch(audioTaskRecoveryProvider);
-      ref.watch(transcriptionRecoveryProvider);
-      if (Platform.isMacOS || Platform.isWindows) {
-        ref.watch(depthTaskProvider);
-      }
+    ref.watch(videoTaskServiceProvider);
+    ref.watch(providerAssetServiceProvider);
+    ref.watch(imageTaskRecoveryProvider);
+    ref.watch(audioTaskRecoveryProvider);
+    ref.watch(transcriptionRecoveryProvider);
+    if (Platform.isMacOS || Platform.isWindows) {
+      ref.watch(depthTaskProvider);
     }
 
     _log.info(
@@ -841,13 +833,11 @@ class _AppLifecycleWatcherState extends ConsumerState<AppLifecycleWatcher>
         (Platform.isMacOS || Platform.isWindows)) {
       unawaited(ref.read(depthTaskProvider).stop());
     }
-    if (_supportsProduction) {
-      ref
-          .read(videoTaskServiceProvider)
-          .asData
-          ?.value
-          .setForeground(state == AppLifecycleState.resumed);
-    }
+    ref
+        .read(videoTaskServiceProvider)
+        .asData
+        ?.value
+        .setForeground(state == AppLifecycleState.resumed);
     ref
         .read(aiModeProcessingTrackerProvider.notifier)
         .setAppForeground(

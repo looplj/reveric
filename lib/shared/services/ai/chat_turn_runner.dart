@@ -26,7 +26,6 @@ import '../../providers/mcp_providers.dart';
 import 'mcp/agent_dispatcher.dart';
 import 'package:reveric/shared/utils/ai_error.dart';
 import 'dart:async';
-import 'dart:io' show Platform;
 import '../../providers/plugin_providers.dart';
 import '../plugins/agent_dispatcher.dart';
 import 'dart:math';
@@ -67,7 +66,6 @@ import '../../models/subagent.dart';
 import '../../models/work_ref.dart';
 import '../../heuristic/chat_next_action.dart';
 import '../../providers/ai_providers.dart';
-import '../../providers/tool_operations.dart';
 import '../../providers/codemode_provider.dart';
 import '../../providers/ai_mode_processing.dart';
 import '../system_notification_service.dart';
@@ -637,15 +635,11 @@ class ChatTurnRunner {
             container.read(mediaLibraryServiceProvider),
             novel.id,
           );
-    final media = container.read(mediaOperationsSupportedProvider);
     Future<ProductionToolHost> buildProduction() async => container
         .productionToolHost(await toolManager.productionStyleServiceBuilder!());
     toolManager.operationHost = ToolOperationHost.forChat(
       operationRuntime.operations,
       openSettings: container.read(settingsNavigationProvider).open,
-      mediaSupported: media,
-      android: Platform.isAndroid,
-      contentKind: novel.contentKind,
       production: operationDatabasePath == null ? null : buildProduction,
     );
     if (operationDatabasePath != null) {

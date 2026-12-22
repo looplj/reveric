@@ -5,6 +5,7 @@
 //   lib/shared/widgets/director/prop_content.dart
 //   lib/shared/widgets/director/inspector/attachment.dart
 //   test/desktop/director/harness.dart
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_scene/scene.dart' show Node;
@@ -116,7 +117,7 @@ void main() {
     await tester.pumpWidget(
       directorTestApp(
         SizedBox(
-          width: platform == TargetPlatform.android ? 306 : 199,
+          width: platform == TargetPlatform.windows ? 199 : 306,
           height: 316,
           child: ListenableBuilder(
             listenable: session,
@@ -222,7 +223,7 @@ void main() {
   testWidgets(
     'mobile category selects a brush and the first stroke undoes as one edit',
     (tester) async {
-      final session = await open(tester, TargetPlatform.android);
+      final session = await open(tester, defaultTargetPlatform);
       final category = find.byKey(const ValueKey('director-prop-group:brush'));
       await tester.ensureVisible(category);
       await tester.tap(category);
@@ -249,6 +250,10 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
     timeout: const Timeout(Duration(seconds: 45)),
   );
 

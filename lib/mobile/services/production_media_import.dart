@@ -1,4 +1,4 @@
-// 职责: 从 Android 文件选择器导入制片素材，并清理选择器的缓存副本。
+// 职责: 从移动端文件选择器导入制片素材，并清理 Android 选择器的缓存副本。
 // 关联文件:
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/mobile/features/editing/page.dart

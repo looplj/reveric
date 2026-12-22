@@ -21,6 +21,7 @@ import '../../../shared/models/director/sampling.dart';
 import '../../../shared/services/director/session.dart';
 import '../../../shared/services/director/scene_builder.dart';
 import '../../../shared/theme/theme.dart';
+import '../../utils/platform.dart';
 import '../../../shared/components/reveric_segmented_control.dart';
 import 'viewport.dart';
 import 'view_actions.dart';
@@ -259,7 +260,7 @@ class DirectorWorkspace extends HookWidget {
               bounds.maxWidth > bounds.maxHeight &&
               bounds.maxHeight < RevericSizes.mobileSideSheetViewportHeight;
           final compact = bounds.maxWidth < 900;
-          final android = Theme.of(context).platform == TargetPlatform.android;
+          final mobile = isMobilePlatform(Theme.of(context).platform);
           final selector = DirectorViewModeSelect(session: session, view: view);
           final viewMode = landscape
               ? SizedBox(height: RevericSizes.touchTargetSize, child: selector)
@@ -359,7 +360,7 @@ class DirectorWorkspace extends HookWidget {
                             RevericSizes.directorTimelineRulerHeight -
                             2,
                       )
-                    : android
+                    : mobile
                     ? math.min(
                         RevericSizes.directorTimelineMaxHeight,
                         bounds.maxHeight * .24,
@@ -374,7 +375,7 @@ class DirectorWorkspace extends HookWidget {
           }
           return SingleChildScrollView(
             child: SizedBox(
-              height: math.max(android ? 460.0 : 620.0, bounds.maxHeight),
+              height: math.max(mobile ? 460.0 : 620.0, bounds.maxHeight),
               child: content,
             ),
           );

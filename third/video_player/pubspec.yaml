@@ -17,12 +17,15 @@ dependencies:
   material_ui: ^1.12.0
   video_player_platform_interface: ^6.9.0
   video_player_android: 2.13.0
+  video_player_avfoundation: 2.9.7
 
 flutter:
   plugin:
     platforms:
       android:
         default_package: video_player_android
+      ios:
+        default_package: video_player_avfoundation
 
 dev_dependencies:
   flutter_test:

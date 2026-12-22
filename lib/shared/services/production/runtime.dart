@@ -44,7 +44,7 @@ const _windowsPlaybackSymbols = {
 Future<void> initializeMediaRuntime() => _initialization ??= _initialize();
 
 Future<void> _initialize() async {
-  if (Platform.isAndroid) {
+  if (Platform.isAndroid || Platform.isIOS) {
     await _startFfmpegKit();
     return;
   }
@@ -54,7 +54,7 @@ Future<void> _initialize() async {
   }
   if (!Platform.isMacOS && !Platform.isWindows) {
     throw UnsupportedError(
-      'Production playback requires Android, Windows, macOS, or Linux',
+      'Unsupported media runtime: ${Platform.operatingSystem}',
     );
   }
   final directory = p.dirname(Platform.resolvedExecutable);

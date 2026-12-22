@@ -25,6 +25,7 @@ import '../../../models/director/document.dart';
 import '../../../models/director/presets.dart';
 import '../../../services/director/session.dart';
 import '../../../theme/theme.dart';
+import '../../../utils/platform.dart';
 import '../strings.dart';
 import 'common.dart';
 import 'local_props.dart';
@@ -60,7 +61,7 @@ class DirectorPropsPanel extends HookWidget {
       'brush': tr(context, 'world_brush'),
       for (final id in _orderedGroups) id: tr(context, 'props_$id'),
     };
-    final mobile = Theme.of(context).platform == TargetPlatform.android;
+    final mobile = isMobilePlatform(Theme.of(context).platform);
     void changeGroup(String next) {
       if (next == group.value) {
         return;

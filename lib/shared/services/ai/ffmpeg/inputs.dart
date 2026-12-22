@@ -56,7 +56,7 @@ class FfmpegInputs {
     if (_workRelativeOnly) {
       throw const ToolPermissionException(
         'permission_denied',
-        'Use work-relative paths for all FFmpeg inputs and dependencies on Android.',
+        'Use work-relative paths for all FFmpeg inputs and dependencies on mobile.',
       );
     }
     final before = {

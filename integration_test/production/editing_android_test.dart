@@ -1,4 +1,4 @@
-// 职责: 在 Android 上验证 APK 内的 FFmpeg 能导入、预览并合成 H.264/AAC 剪辑。
+// 职责: 验证移动端应用内的 FFmpeg 能导入、预览并合成 H.264/AAC 剪辑。
 // 关联文件:
 //   lib/shared/services/production/runtime.dart
 //   lib/shared/services/editing/render_service.dart
@@ -36,12 +36,12 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'Android imports, plays and exports a trimmed timeline',
+    'Mobile imports, plays and exports a trimmed timeline',
     (tester) async {
       await tester.runAsync(() async {
         await RevericPaths.initialize();
         final directory = await Directory.systemTemp.createTemp(
-          'editing_android_',
+          'editing_mobile_',
         );
         final app = AppDatabase.forTest(NativeDatabase.memory());
         final database = NovelContentDatabase.forTest(NativeDatabase.memory());
@@ -83,7 +83,7 @@ void main() {
           final asset = await projects.library.importFile(
             sourceFile,
             name: 'source.mp4',
-            novelId: 'android-editing-test',
+            novelId: 'mobile-editing-test',
             purpose: AssetPurpose.editing_upload,
             cancellation: MediaCancellation(),
           );
@@ -113,7 +113,9 @@ void main() {
           var position = Duration.zero;
           for (var check = 0; check < 20; check++) {
             position = await playback.player.position ?? Duration.zero;
-            if (position > const Duration(milliseconds: 300)) break;
+            if (position > const Duration(milliseconds: 300)) {
+              break;
+            }
             await Future<void>.delayed(const Duration(milliseconds: 100));
           }
           expect(position.inMilliseconds, greaterThan(300));
@@ -138,17 +140,17 @@ void main() {
         }
       });
     },
-    skip: !Platform.isAndroid,
+    skip: !Platform.isAndroid && !Platform.isIOS,
     timeout: const Timeout(Duration(minutes: 3)),
   );
   testWidgets(
-    'Android director publishes GPU still and preview to the editing library',
+    'Mobile director publishes GPU still and preview to the editing library',
     (tester) async {
       await tester.runAsync(() async {
         await RevericPaths.initialize();
         await Scene.initializeStaticResources();
         final directory = await Directory.systemTemp.createTemp(
-          'director_android_',
+          'director_mobile_',
         );
         final app = AppDatabase.forTest(NativeDatabase.memory());
         final database = NovelContentDatabase.forTest(NativeDatabase.memory());
@@ -165,7 +167,7 @@ void main() {
           contentKind: contentKindCanvas,
         );
         final novelId =
-            'android-director-${directory.uri.pathSegments.where((part) => part.isNotEmpty).last}';
+            'mobile-director-${directory.uri.pathSegments.where((part) => part.isNotEmpty).last}';
         final canvas = ProductionCanvasService(storyboard, library, novelId);
         final history = CommandHistory(DirectorDocument.blank('Director shot'));
         EncodedMedia? output;
@@ -225,7 +227,7 @@ void main() {
         }
       });
     },
-    skip: !Platform.isAndroid,
+    skip: !Platform.isAndroid && !Platform.isIOS,
     timeout: const Timeout(Duration(minutes: 3)),
   );
 }
