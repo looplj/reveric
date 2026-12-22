@@ -44,9 +44,11 @@ import '../../models/video/request.dart';
 import '../../models/audio/request.dart';
 import '../../models/audio/channels.dart';
 import '../../models/production/panorama.dart';
+import '../../models/work_ref.dart';
 import '../../providers/production_media.dart';
 import '../../providers/production_panorama.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/storyboard/service.dart' show StoryboardException;
 import '../../services/production/generate_orchestrator.dart';
 import '../../services/production/tidy_layout.dart';
 import '../../theme/theme.dart';
@@ -853,21 +855,19 @@ class ProductionBoard extends HookConsumerWidget {
             productionRun(context, () async {
               try {
                 if (panorama != null) {
-                  final asset = await service.workAssets.get(assetId);
-                  if (asset?.path != null && context.mounted) {
-                    final panoramaController = ref.read(
-                      productionPanoramaProvider((
-                        service: service,
-                        nodeId: row.id,
-                        readOnly: readOnly,
-                      )),
-                    );
-                    panoramaController.restore(panorama);
-                    await showPanoramaFullscreen(
-                      context,
-                      service.library.resolve(asset!),
-                      panoramaController,
-                    );
+                  final source = await ref
+                      .read(productionPanoramaServiceProvider(service))
+                      .source(localWorkRef(service.novelId), row.id);
+                  if (source.target.canvas.canvasId != row.canvasId ||
+                      source.target.resource.asset.assetId != assetId) {
+                    throw const StoryboardException('request_conflict');
+                  }
+                  if (context.mounted) {
+                    await showProductionPanoramaFullscreen(context, (
+                      service: service,
+                      target: source.target,
+                      readOnly: readOnly,
+                    ), panorama);
                   }
                   return;
                 }

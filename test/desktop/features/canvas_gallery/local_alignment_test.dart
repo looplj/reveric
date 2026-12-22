@@ -37,6 +37,8 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/panorama.dart';
 import 'package:reveric/shared/providers/production_panorama.dart';
+import 'package:reveric/shared/services/production/panorama_service.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -168,7 +170,11 @@ void main() {
         final controller = container.read(
           productionPanoramaProvider((
             service: env.service,
-            nodeId: node.id,
+            target: panoramaTarget(
+              localWorkRef('gallery-work'),
+              node,
+              (await env.mainDb.assetDao.getAsset(assetId))!,
+            ),
             readOnly: true,
           )),
         );

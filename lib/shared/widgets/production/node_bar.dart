@@ -484,7 +484,7 @@ class ProductionNodeBar extends HookConsumerWidget {
           ProductionPanoramaActions(
             service: service,
             node: node,
-            assetId: libraryAsset.id,
+            asset: libraryAsset,
           )
         else
           for (final (index, group) in [

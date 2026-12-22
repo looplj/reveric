@@ -771,7 +771,8 @@ class ProductionAdoptedFrame extends HookWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final radius = BorderRadius.circular(borderRadius);
-    final filePath = useProductionAsset(service, assetId)?.path;
+    final asset = useProductionAsset(service, assetId);
+    final filePath = asset?.path;
     if (filePath == null) {
       final empty = _EmptyFrame(
         service: service,
@@ -801,7 +802,7 @@ class ProductionAdoptedFrame extends HookWidget {
             ProductionPanoramaNode(
               service: service,
               node: node!,
-              path: filePath,
+              asset: asset!,
               selected: playing ?? false,
               readOnly: readOnly,
             )
@@ -1113,7 +1114,7 @@ class _MediaBody extends HookWidget {
       return ProductionPanoramaNode(
         service: service,
         node: node,
-        path: asset.path!,
+        asset: asset,
         selected: selected,
         readOnly: readOnly,
       );

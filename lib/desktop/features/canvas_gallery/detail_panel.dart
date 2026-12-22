@@ -439,7 +439,7 @@ class GallerySelectedNodeBar extends HookWidget {
           ProductionPanoramaActions(
             service: service,
             node: node,
-            assetId: asset.id,
+            asset: asset,
             readOnly: true,
           ),
         );

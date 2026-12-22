@@ -26,13 +26,13 @@ final _log = AppLogger.forModule('Panorama');
 class PanoramaViewer extends HookWidget {
   const PanoramaViewer({
     super.key,
-    required this.path,
+    required this.load,
     required this.controller,
     this.interactive = true,
     this.fullscreen = false,
     this.outputWidth = 1920,
   });
-  final String path;
+  final Future<PanoramaTexture> Function() load;
   final PanoramaController controller;
   final bool interactive, fullscreen;
   final double outputWidth;
@@ -41,7 +41,7 @@ class PanoramaViewer extends HookWidget {
     useListenable(controller);
     final focus = useFocusNode();
     final pending = useMemoized(() async {
-      final texture = await PanoramaTextures.acquire(path);
+      final texture = await load();
       try {
         return (
           texture: texture,
@@ -51,8 +51,8 @@ class PanoramaViewer extends HookWidget {
         texture.dispose();
         rethrow;
       }
-    }, [path]);
-    // 路径切换会释放旧资源，等待新文件时不能继续绘制旧快照。
+    }, [load]);
+    // 来源或版本切换会释放旧资源，等待新文件时不能继续绘制旧快照。
     final loaded = useFuture(pending, preserveState: false);
     useEffect(() {
       return () {

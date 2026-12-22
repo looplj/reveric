@@ -24,6 +24,10 @@ import '../../../models/production/panorama.dart';
 import '../../../models/video/request.dart';
 import '../../../providers/settings_providers.dart';
 import '../../../services/production/canvas_service.dart';
+import '../../../services/production/inputs.dart';
+import '../../../services/production/panorama_service.dart';
+import '../../../models/work_ref.dart';
+import '../../../providers/production_panorama.dart';
 import '../../../services/production/view_derive_orchestrator.dart';
 import '../../../theme/theme.dart';
 import '../support.dart';
@@ -77,11 +81,13 @@ class ProductionViewActions extends HookConsumerWidget {
     );
     final asset = useFuture(
       useMemoized(
-        () => service.inputAsset(
+        () => service.inputQueries.asset(
           ProductionInput.node(node.id, VideoInputRole.reference_image),
+          canvasId: node.canvasId,
         ),
-        [service, node.id, assetId],
+        [service, node.id, node.canvasId, assetId],
       ),
+      preserveState: false,
     );
     final busy = useState(false);
     final session = ProductionViewSession.of(context);
@@ -175,10 +181,16 @@ class ProductionViewActions extends HookConsumerWidget {
                 ? null
                 : () => productionRun(context, () async {
                     session.value = null;
-                    await service.setPanoramaView(
-                      node.id,
-                      const PanoramaView(),
-                    );
+                    await ref
+                        .read(productionPanoramaServiceProvider(service))
+                        .setView(
+                          panoramaTarget(
+                            localWorkRef(service.novelId),
+                            node,
+                            asset.data!,
+                          ),
+                          const PanoramaView(),
+                        );
                   }),
           ),
         ),

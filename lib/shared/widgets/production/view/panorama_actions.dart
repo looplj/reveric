@@ -14,11 +14,12 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../components/reveric_icon_button.dart';
 import '../../../components/dialog_feedback.dart';
 import '../../../services/production/panorama_service.dart';
+import '../../../database/app_database.dart' show AssetRow;
+import '../../../models/work_ref.dart';
 import '../../../database/novel_content_database.dart';
 import '../../../models/production/panorama.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
-import '../../../models/video/request.dart';
 import '../../../providers/production_panorama.dart';
 import '../../../services/production/canvas_service.dart';
 import '../../../theme/theme.dart';
@@ -30,25 +31,24 @@ class ProductionPanoramaActions extends HookConsumerWidget {
     super.key,
     required this.service,
     required this.node,
-    required this.assetId,
+    required this.asset,
     this.readOnly = false,
   });
   final ProductionCanvasService service;
   final CanvasNode node;
-  final String? assetId;
+  final AssetRow asset;
   final bool readOnly;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.watch(
-      productionPanoramaProvider((
-        service: service,
-        nodeId: node.id,
-        readOnly: readOnly,
-      )),
+    final target = useMemoized(
+      () => panoramaTarget(localWorkRef(service.novelId), node, asset),
+      [service, node.id, node.canvasId, node.clipId, asset],
     );
+    final key = (service: service, target: target, readOnly: readOnly);
+    final controller = ref.watch(productionPanoramaProvider(key));
+    final access = ref.watch(productionPanoramaServiceProvider(service));
     useListenable(controller);
     final capturing = useState(false);
-    final captures = ref.watch(productionPanoramaServiceProvider(service));
     final persisted = PanoramaView.fromStyle(node.style)!;
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -58,14 +58,6 @@ class ProductionPanoramaActions extends HookConsumerWidget {
       });
       return null;
     }, [controller, persisted]);
-    final asset = useFuture(
-      useMemoized(
-        () => service.inputAsset(
-          ProductionInput.node(node.id, VideoInputRole.reference_image),
-        ),
-        [service, node.id, assetId],
-      ),
-    );
     void capture(bool four) => productionRun(context, () async {
       capturing.value = true;
       final view = controller.view;
@@ -88,7 +80,7 @@ class ProductionPanoramaActions extends HookConsumerWidget {
           ),
       ];
       try {
-        final result = await captures.capture(node.id, requests);
+        final result = await access.capture(target, requests);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -137,12 +129,12 @@ class ProductionPanoramaActions extends HookConsumerWidget {
           action(
             RevericIcons.image_outlined,
             LocaleKeys.productionViewPanoramaCaptureCurrent,
-            asset.hasData && !capturing.value ? () => capture(false) : null,
+            () => capture(false),
           ),
           action(
             RevericIcons.space_dashboard_outlined,
             LocaleKeys.productionViewPanoramaCaptureFour,
-            asset.hasData && !capturing.value ? () => capture(true) : null,
+            () => capture(true),
           ),
         ],
         action(
@@ -158,13 +150,7 @@ class ProductionPanoramaActions extends HookConsumerWidget {
         action(
           RevericIcons.arrows_out,
           LocaleKeys.productionViewPanoramaFullscreen,
-          asset.hasData
-              ? () => showPanoramaFullscreen(
-                  context,
-                  service.library.resolve(asset.data!),
-                  controller,
-                )
-              : null,
+          () => showProductionPanoramaFullscreen(context, key, controller.view),
         ),
         Tooltip(
           message: context.t(LocaleKeys.productionViewPanoramaKeys),
@@ -179,7 +165,7 @@ class ProductionPanoramaActions extends HookConsumerWidget {
             LocaleKeys.productionViewPanoramaExit,
             () => productionRun(context, () async {
               await controller.stopSaving();
-              await service.setPanoramaView(node.id, null);
+              await access.setView(target, null);
             }),
           ),
       ],

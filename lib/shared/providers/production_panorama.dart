@@ -11,26 +11,23 @@ import '../widgets/production/panorama/controller.dart';
 
 typedef ProductionPanoramaKey = ({
   ProductionCanvasService service,
-  String nodeId,
+  PanoramaTarget target,
   bool readOnly,
 });
 final productionPanoramaProvider = Provider.autoDispose
     .family<PanoramaController, ProductionPanoramaKey>((ref, key) {
+      final access = ref.watch(productionPanoramaServiceProvider(key.service));
       final controller = PanoramaController(
         initial: const PanoramaView(),
         save: key.readOnly
             ? (_) async {}
-            : (view) => key.service.setPanoramaView(
-                key.nodeId,
-                view,
-                onlyIfActive: true,
-              ),
+            : (view) => access.setView(key.target, view, onlyIfActive: true),
       );
       ref.onDispose(controller.dispose);
       return controller;
     });
 
 final productionPanoramaServiceProvider = Provider.autoDispose
-    .family<PanoramaService, ProductionCanvasService>(
+    .family<PanoramaAccess, ProductionCanvasService>(
       (ref, service) => PanoramaService(service),
     );

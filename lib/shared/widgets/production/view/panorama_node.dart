@@ -8,10 +8,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../../database/app_database.dart' show AssetRow;
+import '../../../models/work_ref.dart';
 import '../../../database/novel_content_database.dart';
 import '../../../models/production/panorama.dart';
 import '../../../providers/production_panorama.dart';
 import '../../../services/production/canvas_service.dart';
+import '../../../services/production/panorama_service.dart';
 import '../panorama/viewer.dart';
 
 class ProductionPanoramaNode extends HookConsumerWidget {
@@ -19,24 +22,24 @@ class ProductionPanoramaNode extends HookConsumerWidget {
     super.key,
     required this.service,
     required this.node,
-    required this.path,
+    required this.asset,
     required this.selected,
     this.readOnly = false,
   });
   final ProductionCanvasService service;
   final CanvasNode node;
-  final String path;
+  final AssetRow asset;
   final bool selected;
   final bool readOnly;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.watch(
-      productionPanoramaProvider((
-        service: service,
-        nodeId: node.id,
-        readOnly: readOnly,
-      )),
+    final target = useMemoized(
+      () => panoramaTarget(localWorkRef(service.novelId), node, asset),
+      [service, node.id, node.canvasId, node.clipId, asset],
     );
+    final key = (service: service, target: target, readOnly: readOnly);
+    final controller = ref.watch(productionPanoramaProvider(key));
+    final access = ref.watch(productionPanoramaServiceProvider(service));
     final persisted = PanoramaView.fromStyle(node.style)!;
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -47,7 +50,11 @@ class ProductionPanoramaNode extends HookConsumerWidget {
       return null;
     }, [controller, persisted]);
     return PanoramaViewer(
-      path: service.library.resolvePath(path),
+      load: useMemoized(
+        () =>
+            () => access.texture(target),
+        [access, target],
+      ),
       controller: controller,
       interactive: selected,
     );

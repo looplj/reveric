@@ -16,6 +16,7 @@ import 'package:reveric/shared/models/production/panorama.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/panorama_service.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
@@ -149,7 +150,11 @@ void main() {
               return png;
             },
           );
-          final result = await service.capture(source.id, [
+          final target = (await service.source(
+            localWorkRef('work'),
+            source.id,
+          )).target;
+          final result = await service.capture(target, [
             for (var i = 0; i < 4; i++)
               (
                 view: PanoramaView(yaw: i * 90, pitch: 25, fov: 65),
@@ -200,7 +205,7 @@ void main() {
             paths.add(asset!.path!);
             expect(await File(canvas.library.resolve(asset)).exists(), true);
           }
-          final current = await service.capture(source.id, [
+          final current = await service.capture(target, [
             (
               view: const PanoramaView(yaw: 33, pitch: -15, fov: 55),
               name: 'Current',

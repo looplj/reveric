@@ -113,7 +113,7 @@ class ProductionToolHost {
     this.editingSessions,
     this.transcription,
     this.assets,
-    PanoramaService? panorama,
+    PanoramaAccess? panorama,
   }) : panorama = panorama ?? PanoramaService(canvas);
   final ProductionCanvasService canvas;
   final ImageTaskService images;
@@ -125,7 +125,7 @@ class ProductionToolHost {
 
   /// 渠道私域素材认证；宿主不提供时 `assets certify` 返回 unavailable。
   final ProviderAssetService? assets;
-  final PanoramaService panorama;
+  final PanoramaAccess panorama;
   app.AppDatabase get database => canvas.library.database;
 
   NovelQueries get workQueries => LocalNovelQueries(database);

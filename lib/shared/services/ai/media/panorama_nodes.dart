@@ -2,18 +2,14 @@
 // 关联文件:
 //   lib/shared/services/ai/media/production.dart
 //   lib/shared/services/production/panorama_service.dart
-//   lib/shared/services/production/node_source.dart
-//   lib/shared/services/production/derived_placement.dart
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show Size;
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../models/tool_permission.dart';
 import '../../../models/production/panorama.dart';
 import '../../../models/production/media.dart';
-import '../../production/derived_placement.dart';
+import '../../../models/work_ref.dart';
 import '../../production/ffmpeg_runner.dart';
-import '../../production/node_source.dart';
 import '../../production/panorama_service.dart';
 import '../../storyboard/service.dart';
 import '../tool_operations.dart';
@@ -92,10 +88,11 @@ class ProductionPanoramaCommands {
         );
       }
     }
-    late ProductionNodeSource source;
+    final work = localWorkRef(host.canvas.novelId);
+    late PanoramaSource source;
     Future<void> resolveSource() async {
       try {
-        source = await ProductionNodeSource.image(host.canvas, nodeId);
+        source = await host.panorama.source(work, nodeId);
         if (!isProductionPanoramaSource(source.node)) {
           throw const StoryboardException('invalid_reference');
         }
@@ -113,6 +110,7 @@ class ProductionPanoramaCommands {
     }
 
     await resolveSource();
+    final target = source.target;
 
     final requests = [
       for (final (index, view) in views.indexed)
@@ -130,9 +128,18 @@ class ProductionPanoramaCommands {
       toolName: 'Run',
       background: true,
       input: options,
-      // 全景取景只读取作品内节点；执行时检查当前来源，无文件审批或来源快照比较。
+      // 执行时使用当前采用的图，但不可把任务转到另一张画布。
       targetLabel: source.node.title,
-      verifyTarget: resolveSource,
+      verifyTarget: () async {
+        await resolveSource();
+        if (source.target.canvas != target.canvas ||
+            source.target.clipId != target.clipId) {
+          throw const ToolOperationException(
+            'conflict',
+            'Panorama node changed.',
+          );
+        }
+      },
       execute: (operation) async {
         final token = MediaCancellation();
         final unlink = operation.cancellation.onCancel(
@@ -143,17 +150,11 @@ class ProductionPanoramaCommands {
         final failures = <Map<String, dynamic>>[];
         try {
           operation.checkCancelled();
-          final placement = await defaultProductionDerivedPlacement(
-            host.canvas,
-            nodeId,
-            Size(views.length == 1 ? 300 : 640, views.length <= 2 ? 300 : 640),
-          );
           captured = await host.panorama.capture(
-            nodeId,
+            source.target,
             requests,
-            inputSource: source,
             cancellation: token,
-            placement: placement,
+            arrangeSiblings: true,
           );
           for (final entry in captured.byView.entries) {
             try {
@@ -197,7 +198,7 @@ class ProductionPanoramaCommands {
         return {
           'ok': failures.isEmpty && !cancelled,
           'source_node_id': nodeId,
-          'source_asset_id': source.asset.id,
+          'source_asset_id': source.target.resource.asset.assetId,
           'outputs': outputs,
           'views': [
             for (final (index, view) in views.indexed)

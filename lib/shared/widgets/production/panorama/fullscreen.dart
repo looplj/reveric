@@ -12,12 +12,39 @@ import '../../../components/reveric_button.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../theme/theme.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import '../../../models/production/panorama.dart';
+import '../../../providers/production_panorama.dart';
+import 'texture.dart';
 import 'controller.dart';
 import 'viewer.dart';
 
+/// 节点可能在全屏期间移出视口。弹窗独立持有会话，等视角保存后再释放。
+Future<void> showProductionPanoramaFullscreen(
+  BuildContext context,
+  ProductionPanoramaKey key,
+  PanoramaView initial,
+) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final session = container.listen(productionPanoramaProvider(key), (_, _) {});
+  try {
+    final controller = session.read()..restore(initial);
+    final access = container.read(
+      productionPanoramaServiceProvider(key.service),
+    );
+    await showPanoramaFullscreen(
+      context,
+      () => access.texture(key.target),
+      controller,
+    );
+  } finally {
+    session.close();
+  }
+}
+
 Future<void> showPanoramaFullscreen(
   BuildContext context,
-  String path,
+  Future<PanoramaTexture> Function() load,
   PanoramaController controller,
 ) => showDialog<void>(
   context: context,
@@ -26,7 +53,7 @@ Future<void> showPanoramaFullscreen(
       children: [
         Positioned.fill(
           child: PanoramaViewer(
-            path: path,
+            load: load,
             controller: controller,
             fullscreen: true,
           ),

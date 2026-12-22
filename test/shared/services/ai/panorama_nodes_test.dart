@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/services/ai/media/panorama_nodes.dart
 //   lib/shared/services/production/panorama_service.dart
-//   lib/shared/services/production/node_source.dart
+//   lib/shared/widgets/production/panorama/texture.dart
 import 'dart:async';
 import 'dart:io';
 import 'package:drift/drift.dart' show Value;
@@ -15,6 +15,7 @@ import 'package:reveric/shared/database/app_database.dart' as app;
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/models/production/panorama.dart';
 import 'package:reveric/shared/services/ai/media/production.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
@@ -333,6 +334,159 @@ void main() {
         ),
       );
       expect((await run([view(0)]))['ok'], true);
+    },
+  );
+
+  test(
+    'panorama access rejects other sources and works with matching node ids',
+    () async {
+      final access = PanoramaService(canvas);
+      for (final work in [
+        localWorkRef('other'),
+        (source: (sourceId: 'remote'), workId: 'work'),
+      ]) {
+        await expectLater(access.source(work, node.id), throwsStateError);
+        final target = panoramaTarget(
+          work,
+          node,
+          await canvas.requireAsset(sourceAsset),
+        );
+        await expectLater(access.setView(target, null), throwsStateError);
+        await expectLater(access.texture(target), throwsStateError);
+        await expectLater(
+          access.capture(target, [(view: const PanoramaView(), name: 'A')]),
+          throwsStateError,
+        );
+      }
+      expect(
+        PanoramaView.fromStyle((await canvas.requireNode(node.id)).style)?.yaw,
+        33,
+      );
+    },
+  );
+
+  test(
+    'a stale view cannot update another canvas or restore exited panorama mode',
+    () async {
+      final access = PanoramaService(canvas);
+      final target = (await access.source(
+        localWorkRef('work'),
+        node.id,
+      )).target;
+      await access.setView(target, null);
+      await access.setView(target, const PanoramaView(), onlyIfActive: true);
+      expect(
+        PanoramaView.fromStyle((await canvas.requireNode(node.id)).style),
+        isNull,
+      );
+      await access.setView(target, const PanoramaView(yaw: 42));
+      final otherEpisode = await ScreenplayService(db).createEpisode(
+        seasonId: (await db.screenplayDao.getEpisode(episode))!.seasonId,
+      );
+      final other = await canvas.ensureCanvas(otherEpisode);
+      await db.canvasDao.updateActiveNodeFields(
+        node.id,
+        CanvasNodesCompanion(canvasId: Value(other.id)),
+      );
+      await expectLater(
+        access.setView(target, const PanoramaView(), onlyIfActive: true),
+        throwsA(
+          isA<StoryboardException>().having(
+            (e) => e.code,
+            'code',
+            'request_conflict',
+          ),
+        ),
+      );
+      expect(
+        PanoramaView.fromStyle((await canvas.requireNode(node.id)).style)?.yaw,
+        42,
+      );
+    },
+  );
+
+  test(
+    'new versions of the same path cannot reuse a stale panorama or accept its edits',
+    () async {
+      final access = PanoramaService(canvas);
+      final work = localWorkRef('work');
+      final original = (await access.source(work, node.id)).target;
+      final first = await access.texture(original);
+      try {
+        final asset = await canvas.requireAsset(sourceAsset);
+        final replacement = img.encodePng(img.Image(width: 128, height: 64));
+        await File(canvas.library.resolve(asset)).writeAsBytes(replacement);
+        await (appDb.update(
+          appDb.assets,
+        )..where((row) => row.id.equals(sourceAsset))).write(
+          const app.AssetsCompanion(sha256: Value('replacement-version')),
+        );
+        await expectLater(
+          access.setView(original, null),
+          throwsA(isA<StoryboardException>()),
+        );
+        await expectLater(
+          access.texture(original),
+          throwsA(isA<StoryboardException>()),
+        );
+        await expectLater(
+          access.capture(original, [(view: const PanoramaView(), name: 'A')]),
+          throwsA(isA<StoryboardException>()),
+        );
+        final current = (await access.source(work, node.id)).target;
+        final second = await access.texture(current);
+        try {
+          expect(first.image.width, 64);
+          expect(second.image.width, 128);
+        } finally {
+          second.dispose();
+        }
+      } finally {
+        first.dispose();
+      }
+    },
+  );
+
+  test(
+    'loss of ownership mid-render preserves earlier captures and blocks new imports',
+    () async {
+      render = (_, _, _) async {
+        if (seen.length == 2) {
+          await (appDb.update(appDb.assets)
+                ..where((row) => row.id.equals(sourceAsset)))
+              .write(const app.AssetsCompanion(novelId: Value('other')));
+        }
+        return png;
+      };
+      final response = await run([view(0), view(90)]);
+      expect(response['ok'], false);
+      expect(response['result']['outputs'], hasLength(1));
+      expect(response['result']['failures'][0]['stage'], 'register');
+      expect(await appDb.select(appDb.assets).get(), hasLength(2));
+      expect(await db.select(db.canvasEdges).get(), hasLength(1));
+    },
+  );
+
+  test(
+    'moving a panorama during capture cannot redirect its derived node',
+    () async {
+      final otherEpisode = await ScreenplayService(db).createEpisode(
+        seasonId: (await db.screenplayDao.getEpisode(episode))!.seasonId,
+      );
+      final other = await canvas.ensureCanvas(otherEpisode);
+      render = (_, _, _) async {
+        await db.canvasDao.updateActiveNodeFields(
+          node.id,
+          CanvasNodesCompanion(canvasId: Value(other.id)),
+        );
+        return png;
+      };
+      final response = await run([view(0)]);
+      expect(response['ok'], false);
+      expect(response['result']['registered_assets'], hasLength(1));
+      expect(response['result']['failures'][0]['stage'], 'placement');
+      expect(await db.select(db.canvasEdges).get(), isEmpty);
+      expect(await db.canvasDao.getNodesByCanvas(other.id), hasLength(1));
     },
   );
 

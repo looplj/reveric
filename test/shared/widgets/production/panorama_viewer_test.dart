@@ -59,7 +59,10 @@ void main() {
           SizedBox(
             width: 300,
             height: 200,
-            child: PanoramaViewer(path: path, controller: controller),
+            child: PanoramaViewer(
+              load: () => PanoramaTextures.acquire(path),
+              controller: controller,
+            ),
           ),
         ),
       );
@@ -78,7 +81,7 @@ void main() {
       expect(controller.view.yaw, 25);
       final full = showPanoramaFullscreen(
         tester.element(find.byType(PanoramaViewer)),
-        path,
+        () => PanoramaTextures.acquire(path),
         controller,
       );
       await settleImage();
@@ -99,7 +102,11 @@ void main() {
       final reloaded = PanoramaController(initial: saved, save: (_) async {});
       await tester.pumpWidget(
         directorTestApp(
-          PanoramaViewer(path: path, controller: reloaded, fullscreen: true),
+          PanoramaViewer(
+            load: () => PanoramaTextures.acquire(path),
+            controller: reloaded,
+            fullscreen: true,
+          ),
         ),
       );
       await settleImage();
@@ -165,7 +172,10 @@ void main() {
             builder: (_, value, _) => SizedBox(
               width: 300,
               height: 200,
-              child: PanoramaViewer(path: value, controller: controller),
+              child: PanoramaViewer(
+                load: () => PanoramaTextures.acquire(value),
+                controller: controller,
+              ),
             ),
           ),
         ),

@@ -541,13 +541,14 @@ class ProductionCanvasService {
     return node;
   });
 
+  Future<String?> _currentMediaAssetId(CanvasNode node) async =>
+      node.mediaAssetId ??
+      (node.clipId == null
+          ? null
+          : (await shots.getShot(node.clipId!))?.adoptedAssetId);
+
   Future<AssetRow> currentMediaAsset(String nodeId) async {
-    final node = await requireNode(nodeId);
-    final assetId =
-        node.mediaAssetId ??
-        (node.clipId == null
-            ? null
-            : (await shots.getShot(node.clipId!))?.adoptedAssetId);
+    final assetId = await _currentMediaAssetId(await requireNode(nodeId));
     if (assetId == null) {
       throw const StoryboardException('invalid_reference');
     }
@@ -833,8 +834,15 @@ class ProductionCanvasService {
     String nodeId,
     PanoramaView? view, {
     bool onlyIfActive = false,
+    String? expectedCanvasId,
+    String? expectedAssetId,
   }) => write(nodeId, () async {
     final node = await requireNode(nodeId);
+    if ((expectedCanvasId != null && node.canvasId != expectedCanvasId) ||
+        (expectedAssetId != null &&
+            await _currentMediaAssetId(node) != expectedAssetId)) {
+      throw const StoryboardException('request_conflict');
+    }
     if (node.type == canvasNodeTypeMedia) {
       await requireAsset(node.mediaAssetId!, type: 'image');
     } else if (node.type != canvasNodeTypeImage) {
