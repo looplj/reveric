@@ -9,12 +9,15 @@
 //   lib/shared/database/novel_content_daos/novel_state_snapshot_dao.dart
 //   lib/shared/database/app_database.dart
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+
 import '../../../../database/app_database.dart' show Novel;
 import '../../../../models/agent_skill.dart';
 import '../../../../models/ai_chat_models.dart' show AiSessionContext;
 import '../../../../models/ai_session_mode.dart';
 import '../../../../models/content_kind.dart';
 import '../../../../models/subagent.dart';
+import '../../../../utils/platform.dart';
 import '../../prompt_template.dart';
 import '../prompt_composer.dart';
 import '../prompt_fragments.dart';
@@ -36,6 +39,7 @@ class ChatPanelPromptInput {
     this.soulPrompt,
     this.variableOverrides = const {},
     this.novelOnboardingEligible = false,
+    this.isMobile,
   });
 
   AiSessionContext get workContext {
@@ -63,6 +67,9 @@ class ChatPanelPromptInput {
   /// 是否应展示 setup_phase 引导。由调用方读取 NovelStates 表 key=`novel_onboarding`
   /// 的 status 是否为 `eligible` 后传入。默认 `false`，仅正常新建小说路径会写入该状态。
   final bool novelOnboardingEligible;
+
+  /// 是否运行在移动端全屏对话界面；未显式传入时按当前目标平台判断。
+  final bool? isMobile;
 }
 
 class ChatPromptUseCase {
@@ -249,6 +256,8 @@ class ChatPromptUseCase {
       'workspace_content': '',
     };
     variables['canvas_workspace'] = context.contentKind == contentKindCanvas;
+    variables['mobile_workspace'] =
+        input.isMobile ?? isMobilePlatform(defaultTargetPlatform);
     if (context.contentKind == contentKindScreenplay) {
       variables['screenplay_workspace'] = true;
     }

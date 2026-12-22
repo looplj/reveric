@@ -84,9 +84,9 @@ dependencies:
   freezed_annotation: ^3.1.0
   gpt_markdown: ^1.4.1
   # A2UI 协议层（0.x 频繁变更，锁定版本，只在 lib/shared/widgets/a2ui/ 内使用）
-  a2ui_core: 0.11.0
-  a2ui_flutter: 0.7.0
-  a2ui_agent: 0.7.0
+  a2ui_core: 0.12.0
+  a2ui_flutter: 0.8.0
+  a2ui_agent: 0.8.0
   json_schema_builder: ^0.1.7
   intl: ">=0.19.0 <1.0.0"
   meta: ^1.16.0

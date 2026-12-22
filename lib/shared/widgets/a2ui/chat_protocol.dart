@@ -12,6 +12,9 @@ import 'package:a2ui_core/a2ui_core.dart' show CreateSurfaceMessage;
 
 import 'chat_catalog.dart';
 import 'components/chart.dart';
+import 'components/heatmap.dart';
+import 'components/stat.dart';
+import 'components/timeline.dart';
 import 'session.dart';
 
 const _limits = A2uiLimits(
@@ -70,19 +73,24 @@ A2uiSurfaceSession loadChatComponents(Object? components) {
     if (!chatA2uiCatalog.components.containsKey(type)) {
       throw FormatException('Unsupported chat component: $type');
     }
-    // 此目录只接受字面量和一维数组，排除动态模板、绑定、表达式与动作。
+    // 此目录只接受静态字面量与一维数组；仅 Chart.series 与 Heatmap.values 放开受控的静态数据表，
+    // 排除动态模板、绑定、表达式与动作。
     for (final entry in item.entries) {
       final value = entry.value;
       if (entry.key.startsWith('@') ||
-          !(_literal(value) ||
-              (value is List &&
-                  value.length <= _limits.maxComponents &&
-                  value.every(_literal)))) {
+          !_isAllowedStaticProperty(type, entry.key, value)) {
         throw FormatException('Invalid static property: ${entry.key}');
       }
     }
-    if (type == 'Chart') {
-      validateChatChart(item);
+    switch (type) {
+      case 'Chart':
+        validateChatChart(item);
+      case 'Stat':
+        validateChatStat(item);
+      case 'Timeline':
+        validateChatTimeline(item);
+      case 'Heatmap':
+        validateChatHeatmap(item);
     }
     final refs = switch (type) {
       'Card' => [item['child']],
@@ -126,6 +134,40 @@ A2uiSurfaceSession loadChatComponents(Object? components) {
     throw FormatException(error.message);
   }
   return session;
+}
+
+bool _isAllowedStaticProperty(String type, String key, Object? value) {
+  if (_literal(value)) {
+    return true;
+  }
+  if (value is List &&
+      value.length <= _limits.maxComponents &&
+      value.every(_literal)) {
+    return true;
+  }
+  if (type == 'Chart' && key == 'series' && value is List && value.length <= 5) {
+    return value.every(
+      (entry) =>
+          entry is Map<String, Object?> &&
+          entry.length == 2 &&
+          entry['name'] is String &&
+          entry['values'] is List &&
+          (entry['values'] as List).length <= _limits.maxComponents &&
+          (entry['values'] as List).every((v) => v is num && v.isFinite),
+    );
+  }
+  if (type == 'Heatmap' &&
+      key == 'values' &&
+      value is List &&
+      value.length <= 10) {
+    return value.every(
+      (row) =>
+          row is List &&
+          row.length <= 12 &&
+          row.every((v) => v is num && v.isFinite),
+    );
+  }
+  return false;
 }
 
 bool _literal(Object? value) =>

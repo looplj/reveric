@@ -12,6 +12,9 @@ import '../../theme/theme.dart';
 import 'catalog.dart';
 import 'component.dart';
 import 'components/chart.dart';
+import 'components/heatmap.dart';
+import 'components/stat.dart';
+import 'components/timeline.dart';
 import 'components/work_card.dart';
 
 final A2uiCatalog chatA2uiCatalog = A2uiCatalog(
@@ -81,6 +84,9 @@ final A2uiCatalog chatA2uiCatalog = A2uiCatalog(
       },
     ),
     chatChartComponent,
+    chatStatComponent,
+    chatTimelineComponent,
+    chatHeatmapComponent,
     for (final kind in ChatResourceKind.values) _resourceComponent(kind),
   ],
 );

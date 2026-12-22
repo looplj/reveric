@@ -38,6 +38,9 @@ import 'package:reveric/shared/providers/workspace_navigation_provider.dart';
 import 'package:reveric/shared/widgets/a2ui/chat_catalog.dart';
 import 'package:reveric/shared/widgets/a2ui/chat_surface.dart';
 import 'package:reveric/shared/widgets/a2ui/components/chart.dart';
+import 'package:reveric/shared/widgets/a2ui/components/heatmap.dart';
+import 'package:reveric/shared/widgets/a2ui/components/stat.dart';
+import 'package:reveric/shared/widgets/a2ui/components/timeline.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/a2ui/preview/samples.dart';
 import 'package:reveric/shared/widgets/a2ui/session.dart';
@@ -190,7 +193,287 @@ void main() {
       'kind': 'bar',
       'values': [-10],
     });
+    validateChatChart({
+      'kind': 'hbar',
+      'title': 'Shots',
+      'labels': ['A', 'B'],
+      'values': [4, 8],
+      'target': 6,
+    });
+    validateChatChart({
+      'kind': 'radar',
+      'title': 'Profile',
+      'labels': ['A', 'B', 'C'],
+      'series': [
+        {
+          'name': 'Lead',
+          'values': [80, 90, 70],
+        },
+      ],
+      'target': 100,
+    });
+    validateChatChart({
+      'kind': 'stacked_bar',
+      'title': 'Mix',
+      'labels': ['Ep1', 'Ep2'],
+      'series': [
+        {
+          'name': 'Done',
+          'values': [4, 2],
+        },
+        {
+          'name': 'Todo',
+          'values': [2, 5],
+        },
+      ],
+    });
+    validateChatStat({
+      'label': 'Completion',
+      'value': '8 / 12',
+      'detail': '4 remaining',
+      'progress': 67,
+      'tone': 'positive',
+    });
+    validateChatTimeline({
+      'title': 'Foreshadowing',
+      'labels': ['Jade', 'Letter'],
+      'starts': [1, 5],
+      'ends': [12, 5],
+      'unit': 'ch',
+      'statuses': ['done', 'active'],
+    });
+    validateChatHeatmap({
+      'title': 'Presence',
+      'rows': ['Lin', 'Shen'],
+      'columns': ['C1', 'C2', 'C3'],
+      'values': [
+        [2, 0, 3],
+        [1, 4, 2],
+      ],
+      'unit': 'scenes',
+    });
+    expect(
+      () => validateChatChart({
+        'kind': 'stacked_bar',
+        'title': 'Negative stack',
+        'labels': ['A'],
+        'series': [
+          {
+            'name': 'S1',
+            'values': [-1],
+          },
+          {
+            'name': 'S2',
+            'values': [2],
+          },
+        ],
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => validateChatStat({'label': 'Bad', 'value': '1', 'progress': -5}),
+      throwsFormatException,
+    );
+    expect(
+      () => validateChatTimeline({
+        'title': 'Bad',
+        'labels': ['A'],
+        'starts': [5],
+        'ends': [3],
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => validateChatHeatmap({
+        'title': 'Bad',
+        'rows': ['R1'],
+        'columns': ['C1'],
+        'values': [
+          [double.nan],
+        ],
+      }),
+      throwsFormatException,
+    );
   });
+
+  testWidgets(
+    'expanded chart kinds, Stat, Timeline and Heatmap render and interact across narrow and wide layouts',
+    (tester) async {
+      final surface = chat([
+        {
+          'id': 'root',
+          'component': 'Column',
+          'children': [
+            'stats',
+            'hbar',
+            'radar',
+            'stacked',
+            'multiline',
+            'timeline',
+            'heatmap',
+          ],
+        },
+        {
+          'id': 'stats',
+          'component': 'Row',
+          'children': ['s1', 's2'],
+        },
+        {
+          'id': 's1',
+          'component': 'Stat',
+          'label': 'Word count',
+          'value': '31,240',
+          'detail': 'Avg 2,628',
+          'progress': 65,
+          'tone': 'positive',
+        },
+        {
+          'id': 's2',
+          'component': 'Stat',
+          'label': 'Open clues',
+          'value': '3',
+          'tone': 'warning',
+        },
+        {
+          'id': 'hbar',
+          'component': 'Chart',
+          'kind': 'hbar',
+          'title': 'Shot durations',
+          'labels': ['Rain chase long label', 'Close-up'],
+          'values': [8, 4],
+          'unit': 's',
+          'target': 6,
+        },
+        {
+          'id': 'radar',
+          'component': 'Chart',
+          'kind': 'radar',
+          'title': 'Character traits',
+          'labels': ['Power', 'Wit', 'Charm', 'Arc'],
+          'unit': 'pt',
+          'target': 100,
+          'series': [
+            {
+              'name': 'Lin',
+              'values': [82, 90, 74, 92],
+            },
+            {
+              'name': 'Shen',
+              'values': [70, 95, 88, 86],
+            },
+          ],
+        },
+        {
+          'id': 'stacked',
+          'component': 'Chart',
+          'kind': 'stacked_bar',
+          'title': 'Scene mix',
+          'labels': ['Act 1', 'Act 2'],
+          'unit': 'scenes',
+          'series': [
+            {
+              'name': 'Lead',
+              'values': [4, 5],
+            },
+            {
+              'name': 'Rival',
+              'values': [2, 3],
+            },
+          ],
+        },
+        {
+          'id': 'multiline',
+          'component': 'Chart',
+          'kind': 'line',
+          'title': 'Tension curves',
+          'labels': ['Ch1', 'Ch2', 'Ch3'],
+          'target': 7,
+          'series': [
+            {
+              'name': 'Main',
+              'values': [5, 7, 9],
+            },
+            {
+              'name': 'Sub',
+              'values': [3, 6, 4],
+            },
+          ],
+        },
+        {
+          'id': 'timeline',
+          'component': 'Timeline',
+          'title': 'Clue spans',
+          'labels': ['Jade pendant', 'Secret note'],
+          'starts': [1, 5],
+          'ends': [12, 5],
+          'unit': 'ch',
+          'statuses': ['done', 'active'],
+        },
+        {
+          'id': 'heatmap',
+          'component': 'Heatmap',
+          'title': 'Character presence',
+          'rows': ['Lin', 'Shen'],
+          'columns': ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'],
+          'values': [
+            [3, 2, 0, 4, 1, 2],
+            [1, 3, 2, 0, 2, 1],
+          ],
+          'unit': 'scenes',
+        },
+      ]);
+      expect(surface.error.value, isNull);
+
+      for (final (width, theme) in [
+        (180.0, RevericThemeData.reveric),
+        (580.0, RevericThemeData.revericDark),
+      ]) {
+        await tester.pumpWidget(
+          _wrap(
+            Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: width,
+                child: RevericTheme(
+                  data: theme,
+                  child: ChatA2uiSurface(
+                    session: surface,
+                    work: localWorkRef('book'),
+                  ),
+                ),
+              ),
+            ),
+            boundedHeight: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        for (final text in [
+          'Word count',
+          '31,240',
+          'Shot durations',
+          'Rain chase long label',
+          'Character traits',
+          'Scene mix',
+          'Tension curves',
+          'Clue spans',
+          '1–12 ch',
+          '5 ch',
+          'Character presence',
+        ]) {
+          expect(find.text(text), findsOneWidget, reason: '$width $text');
+        }
+        // Tap a series chip and a timeline row to verify interactive state.
+        await tester.ensureVisible(find.text('Jade pendant'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Jade pendant'));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'Express and JSON charts keep exact values, labels and units on narrow and wide layouts',

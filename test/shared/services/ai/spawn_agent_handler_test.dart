@@ -1283,6 +1283,7 @@ void main() {
               allowedToolNames: () => tools ? ['Read'] : [],
               availableSkills: const [
                 AgentSkillSummary(name: '我的写法', description: '用户选定方法'),
+                AgentSkillSummary(name: '可视化展示', description: '只读业务卡片与图表'),
               ],
             );
             final first = await handler(
@@ -1320,6 +1321,7 @@ void main() {
               expect(system, contains('当前作品工作路径：/works/$novelId'));
               expect(system, isNot(contains('<work_context>')));
               expect(system, contains('<name>我的写法</name>'));
+              expect(system, isNot(contains('<name>可视化展示</name>')));
               expect(system.contains('路径语法：'), tools);
               for (final rule in [
                 'Read /_schema/{collection}',

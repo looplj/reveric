@@ -876,6 +876,7 @@ abstract final class LocaleKeys {
   static const a2uiViewInCanvas = 'a2ui.view_in_canvas';
   static const a2uiNotGenerated = 'a2ui.not_generated';
   static const a2uiChartTotal = 'a2ui.chart_total';
+  static const a2uiChartTarget = 'a2ui.chart_target';
 
   // ── account ────────────────────────────────────────
   static const accountUsageCached = 'account.usage_cached';

@@ -42,17 +42,30 @@ void main() {
   );
 
   test('a single Express block composes read-only work references', () {
-    loadChatExpress('''
+      loadChatExpress('''
 root = Column([
   CharacterCard("c"), ChapterCard("ch"), OutlineCard("o"), LoreCard("l"),
   ForeshadowingCard("f"), CanvasCard("p"), CanvasNodeCard("p", "n"),
-  MediaCard("m"), Card(Text("Summary")), Divider()
+  MediaCard("m"),
+  Stat("Progress", "8 / 12", "67%", 67, "positive"),
+  Chart("hbar", "Ranking", ["Alpha", "Beta"], [12, 8], "pts", target=10),
+  Chart("radar", "Traits", ["A", "B", "C"], [80, 60, 90], target=100),
+  Chart("stacked_bar", "Mix", ["S1", "S2"], unit="shots", series=[{name: "A", values: [2, 3]}, {name: "B", values: [1, 4]}]),
+  Timeline("Arcs", ["Hint 1", "Hint 2"], [1, 4], [10, 4], "ch", ["done", "active"]),
+  Heatmap("Density", ["Lin", "Shen"], ["C1", "C2"], [[2, 0], [1, 3]], "scenes"),
+  Card(Text("Summary")), Divider()
 ])
 ''').dispose();
     for (final source in [
       'root = Button(Text("write"))',
       'root = Column([',
       'root = Chart("pie","Words",["a","b"],[1])',
+      'root = Chart("pie","Words",["a"],[1],target=2)',
+      'root = Chart("radar","Stats",["a","b"],[1,2])',
+      'root = Chart("stacked_bar","Mix",["a"],[1])',
+      'root = Stat("Progress", "50%", progress=120)',
+      'root = Timeline("Bad", ["A"], [5], [2])',
+      'root = Heatmap("Bad", ["R1", "R2"], ["C1", "C2"], [[1, 2]])',
       r'$/name = "name"'
           '\n'
           r'root = Text($/name)',
@@ -120,6 +133,70 @@ root = Column([
           'title': 'Word count',
           'labels': ['a'],
           'values': [-1],
+        },
+      ],
+      [
+        {
+          'id': 'root',
+          'component': 'Chart',
+          'kind': 'bar',
+          'title': 'Both values and series',
+          'labels': ['a'],
+          'values': [1],
+          'series': [
+            {
+              'name': 's1',
+              'values': [1],
+            },
+          ],
+        },
+      ],
+      [
+        {
+          'id': 'root',
+          'component': 'Chart',
+          'kind': 'line',
+          'title': 'Injected action in series',
+          'labels': ['a'],
+          'series': [
+            {
+              'name': 's1',
+              'values': [1],
+              'action': 'save',
+            },
+          ],
+        },
+      ],
+      [
+        {
+          'id': 'root',
+          'component': 'Stat',
+          'label': 'Rate',
+          'value': '50%',
+          'tone': 'invalid',
+        },
+      ],
+      [
+        {
+          'id': 'root',
+          'component': 'Timeline',
+          'title': 'Arcs',
+          'labels': ['A'],
+          'starts': [1],
+          'ends': [3],
+          'statuses': ['unknown'],
+        },
+      ],
+      [
+        {
+          'id': 'root',
+          'component': 'Heatmap',
+          'title': 'Grid',
+          'rows': ['R1'],
+          'columns': ['C1', 'C2'],
+          'values': [
+            [1],
+          ],
         },
       ],
       [

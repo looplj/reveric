@@ -17,5 +17,6 @@
   "a2ui.preview_no_submissions": "Nothing saved yet",
   "a2ui.view_in_canvas": "View in canvas",
   "a2ui.not_generated": "Not generated",
-  "a2ui.chart_total": "Total"
+  "a2ui.chart_total": "Total",
+  "a2ui.chart_target": "Target"
 }

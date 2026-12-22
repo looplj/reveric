@@ -13,26 +13,26 @@ packages:
     dependency: "direct main"
     description:
       name: a2ui_agent
-      sha256: "8e0e685d6e054d5446e7d9f785b0a1970e5d5673e93cd28d46d52c392d9fa1c8"
+      sha256: a6150f2df35fc8da786b29cff31975b4f3572f1e8d4203756145d52103227711
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.7.0"
+    version: "0.8.0"
   a2ui_core:
     dependency: "direct main"
     description:
       name: a2ui_core
-      sha256: "1c9a39716dedc8e964f6e5e792894e28166985737fe93621499953f8a40467bc"
+      sha256: "13aa13087acf85692da3e0a3ed1318cb12571dc9cff2f54e96b4c068e194955d"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.11.0"
+    version: "0.12.0"
   a2ui_flutter:
     dependency: "direct main"
     description:
       name: a2ui_flutter
-      sha256: f1cd1fb27eb677603a26e3a47cf4599b146247d94c220acc086cbdd835e31124
+      sha256: d8dae6dbcd40d8dc5e8a051017e96a09d80b8abe40c8fffb6167044fca507997
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "0.7.0"
+    version: "0.8.0"
   adb:
     dependency: transitive
     description:

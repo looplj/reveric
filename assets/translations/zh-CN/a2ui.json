@@ -17,5 +17,6 @@
   "a2ui.preview_no_submissions": "还没有保存过",
   "a2ui.view_in_canvas": "在画布中查看",
   "a2ui.not_generated": "未生成",
-  "a2ui.chart_total": "合计"
+  "a2ui.chart_total": "合计",
+  "a2ui.chart_target": "目标"
 }
