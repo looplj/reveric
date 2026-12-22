@@ -17,6 +17,7 @@ import 'package:reveric/shared/services/ai/files/session_files.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/services/production/image_service.dart';
+import 'package:reveric/shared/services/production/inputs.dart';
 import 'package:reveric/shared/services/production/audio_service.dart';
 import 'dart:convert';
 import 'package:reveric/shared/models/ai_provider.dart';
@@ -1846,6 +1847,16 @@ void main() {
           (await service.draftInputs(target.id)).single,
         )).path,
         'file_workspaces/work/image-input.png',
+      );
+      final preview = await service.inputQueries.generation(target.id);
+      await service.unadopt(image.id);
+      final frozen = preview.media(preview.inputs.single);
+      expect(frozen.id, image.clipId);
+      expect((await service.inputQueries.asset(frozen)).id, 'image-input');
+      final latest = await service.inputQueries.generation(target.id);
+      expect(
+        () => latest.media(latest.inputs.single),
+        throwsA(isA<StoryboardException>()),
       );
       await expectLater(
         service.save(

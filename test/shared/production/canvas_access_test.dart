@@ -28,6 +28,8 @@ import 'package:reveric/shared/services/production/canvas_service.dart';
 import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
 import 'package:reveric/shared/services/production/graph_commands.dart';
 import 'package:reveric/shared/services/production/library_service.dart';
+import 'package:reveric/shared/services/production/inputs.dart';
+import 'package:reveric/shared/services/storyboard/edit_orchestrator.dart';
 import 'package:reveric/shared/services/production/media_service.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -344,6 +346,87 @@ void main() {
   );
 
   test(
+    'generation drafts reject another source, work, canvas, clip or overlay',
+    () async {
+      final overlay = WorkingOverlayService(
+        db,
+        NovelContentService(db, novelId: work.workId),
+        novelId: work.workId,
+        novelWriteService: buildNovelWriteService(appDb),
+        readNovel: appDb.novelDao.get,
+      );
+      final image = await service.addImage(target.canvasId);
+      final original = service.inputTarget(image);
+      final queries = service.inputQueries;
+      final writes = service.inputCommands(overlay);
+      expect(
+        () => LocalProductionInputQueries(service, remote),
+        throwsStateError,
+      );
+      expect(
+        () => service.inputCommands(overlay.forNovel('other')),
+        throwsStateError,
+      );
+      for (final invalid in [
+        (
+          canvas: (work: remote, canvasId: target.canvasId),
+          nodeId: image.id,
+          clipId: original.clipId,
+        ),
+        (
+          canvas: (work: localWorkRef('other'), canvasId: target.canvasId),
+          nodeId: image.id,
+          clipId: original.clipId,
+        ),
+        (
+          canvas: service.canvasRef('other'),
+          nodeId: image.id,
+          clipId: original.clipId,
+        ),
+        (canvas: target, nodeId: image.id, clipId: 'other'),
+      ]) {
+        final failure = invalid.canvas.work != work
+            ? throwsStateError
+            : throwsA(isA<StoryboardException>());
+        await expectLater(queries.draft(invalid), failure);
+        await expectLater(
+          writes.saveDraft(
+            invalid,
+            values: {'prompt': 'wrong'},
+            inputs: const [],
+            origin: const ShotEditOrigin.manual(),
+          ),
+          failure,
+        );
+      }
+      final other = await ScreenplayService(
+        db,
+      ).createEpisode(seasonId: seasonId);
+      final outside = await service.addText(
+        (await service.ensureCanvas(other)).id,
+        content: 'foreign',
+      );
+      final inputs = [ProductionInput.text(outside.id)];
+      await expectLater(
+        queries.texts(inputs, canvasId: target.canvasId),
+        throwsA(isA<StoryboardException>()),
+      );
+      await expectLater(
+        writes.saveDraft(
+          original,
+          values: {'prompt': 'wrong'},
+          inputs: inputs,
+          origin: const ShotEditOrigin.manual(),
+        ),
+        throwsA(isA<StoryboardException>()),
+      );
+      final saved = await queries.draft(original);
+      expect(saved.prompt, isNot('wrong'));
+      expect(saved.inputs, isEmpty);
+    },
+  );
+
+  test(
     'input commands and the clip share one snapshot and only remove the requested edge',
     () async {
       final overlay = WorkingOverlayService(
@@ -361,7 +444,15 @@ void main() {
       final initial = await service.canvasQueries.snapshot(target);
       final inputId = initial.edges.single.inputId!;
       await links.connect(next.id, image.id);
+      final frozen = await service.inputQueries.generation(image.id);
+      expect(frozen.inputs.map((input) => input.refId), [first.id, next.id]);
+      expect(frozen.texts[inputId], 'first');
       await links.disconnect(image.id, inputId);
+      expect(frozen.inputs, hasLength(2));
+      expect(
+        (await service.inputQueries.generation(image.id)).inputs.single.refId,
+        next.id,
+      );
       final result = await service.canvasQueries.watchSnapshot(target).first;
       final clip = result.clips[image.clipId]!;
       expect(clip.inputs.single.refId, next.id);

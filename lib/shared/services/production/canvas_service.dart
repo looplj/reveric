@@ -709,11 +709,15 @@ class ProductionCanvasService {
     );
   });
 
-  Future<Map<String, String>> promptTexts(List<ProductionInput> inputs) async {
+  Future<Map<String, String>> promptTexts(
+    List<ProductionInput> inputs, {
+    String? canvasId,
+  }) async {
     final text = <String, String>{};
     for (final input in inputs.where((input) => input.isPrompt)) {
       final node = await requireNode(input.refId);
-      if (node.type != canvasNodeTypeText) {
+      if (node.type != canvasNodeTypeText ||
+          (canvasId != null && node.canvasId != canvasId)) {
         throw const StoryboardException('invalid_reference');
       }
       text[input.id] = node.content;
@@ -1855,7 +1859,7 @@ class ProductionCanvasService {
     );
   }
 
-  Future<AssetRow> inputAsset(ProductionInput input) async {
+  Future<AssetRow> inputAsset(ProductionInput input, {String? canvasId}) async {
     if (input.isPrompt) {
       throw const StoryboardException('invalid_reference');
     }
@@ -1863,6 +1867,9 @@ class ProductionCanvasService {
       return requireAsset(input.refId, type: input.role.kind.name);
     }
     final source = await requireNode(input.refId);
+    if (canvasId != null && source.canvasId != canvasId) {
+      throw const StoryboardException('invalid_reference');
+    }
     final assetId =
         source.mediaAssetId ??
         (source.clipId == null
@@ -1880,14 +1887,14 @@ class ProductionCanvasService {
   }
 
   /// 同时响应资产软删除、来源节点删除和生成片段采用结果的变化。
-  Stream<AssetRow> watchInputAsset(ProductionInput input) =>
+  Stream<AssetRow> watchInputAsset(ProductionInput input, {String? canvasId}) =>
       Stream.multi((events) {
         var revision = 0;
         var cancelled = false;
         Future<void> refresh() async {
           final current = ++revision;
           try {
-            final asset = await inputAsset(input);
+            final asset = await inputAsset(input, canvasId: canvasId);
             if (!cancelled && current == revision) {
               events.add(asset);
             }
@@ -1915,13 +1922,20 @@ class ProductionCanvasService {
         };
       });
 
-  Future<String> inputName(ProductionInput input) async {
+  Future<String> inputName(ProductionInput input, {String? canvasId}) async {
     if (input.refType == ProductionInputType.node) {
-      final title = (await db.canvasDao.getNodeById(input.refId))?.title;
+      final node = await db.canvasDao.getNodeById(input.refId);
+      if (canvasId != null && node != null && node.canvasId != canvasId) {
+        throw const StoryboardException('invalid_reference');
+      }
+      final title = node?.title;
       return title == null || title.trim().isEmpty ? input.refId : title;
     }
-    return (await library.database.assetDao.getAsset(input.refId))?.name ??
-        input.refId;
+    final asset = await library.database.assetDao.getAsset(input.refId);
+    if (asset?.novelId != null && asset!.novelId != novelId) {
+      throw const StoryboardException('invalid_asset');
+    }
+    return asset?.name ?? input.refId;
   }
 
   Future<void> requireAcyclic(
@@ -1929,9 +1943,15 @@ class ProductionCanvasService {
     String targetId,
     String canvasId,
   ) async {
-    final edges = (await content(
-      canvasId,
-    )).edges.where((e) => e.type == canvasEdgeTypeInput);
+    checkAcyclic(sourceId, targetId, await content(canvasId));
+  }
+
+  void checkAcyclic(
+    String sourceId,
+    String targetId,
+    ProductionCanvasSnapshot graph,
+  ) {
+    final edges = graph.edges.where((e) => e.type == canvasEdgeTypeInput);
     final pending = [targetId];
     final visited = <String>{};
     while (pending.isNotEmpty) {

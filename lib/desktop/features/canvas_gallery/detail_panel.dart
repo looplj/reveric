@@ -22,6 +22,7 @@
 //   .agents/rules/icons.md
 //   .agents/rules/widget-decomposition.md
 
+import '../../../shared/services/production/inputs.dart';
 import '../../../shared/providers/production_canvas.dart';
 import 'dart:io';
 
@@ -532,10 +533,7 @@ class GalleryReadOnlyComposer extends HookWidget {
     final expanded = useState(false);
     final copied = useState(false);
 
-    final loadedInputs = useFuture(
-      useMemoized(() => service.draftInputs(node.id), [service, node.id]),
-    );
-    final inputs = loadedInputs.data ?? const <ProductionInput>[];
+    final inputs = clip?.inputs ?? const <ProductionInput>[];
 
     final promptSource = clip?.prompt ?? '';
     final prompt = useMemoized(() => ProductionPromptController(promptSource), [
@@ -560,7 +558,10 @@ class GalleryReadOnlyComposer extends HookWidget {
         }
         return;
       }
-      final asset = await service.inputAsset(input);
+      final asset = await service.inputQueries.asset(
+        input,
+        canvasId: node.canvasId,
+      );
       if (context.mounted) {
         await previewProductionAsset(context, service, asset.id);
       }
@@ -780,6 +781,7 @@ class GalleryReadOnlyComposer extends HookWidget {
                             ),
                           ),
                           ProductionInputTile(
+                            canvasId: node.canvasId,
                             service: service,
                             input: inputs[i],
                             valid: true,
@@ -793,6 +795,7 @@ class GalleryReadOnlyComposer extends HookWidget {
                       )
                     else
                       ProductionInputTile(
+                        canvasId: node.canvasId,
                         service: service,
                         input: inputs[i],
                         valid: true,

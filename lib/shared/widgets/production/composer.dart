@@ -16,7 +16,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
-import '../../providers/storyboard.dart';
+import '../../services/production/inputs.dart';
 import '../../services/production/result_service.dart';
 import '../../models/provider_model.dart';
 import '../../models/ai_provider.dart';
@@ -165,18 +165,19 @@ class ProductionComposer extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final loaded = useFuture(
       useMemoized(() async {
-        final shot = node.clipId == null
-            ? null
-            : await service.clipQueries.getClip(service.clipRef(node.clipId!));
+        final shot = await service.inputQueries.draft(
+          service.inputTarget(node),
+        );
         return (
-          clip: shot!,
+          clip: shot,
           title: shot.title,
           episodeId: shot.episodeId,
           request: shotVideoRequest(shot),
           provider: shot.providerId,
-          inputs: await service.draftInputs(node.id),
+          inputs: shot.inputs,
         );
-      }, [node.id]),
+      }, [service, node.canvasId, node.id, node.clipId]),
+      preserveState: false,
     );
     // 本次提交是否出样片：只在输入框里生效，换节点即复位，不写进片段配置。
     final sample = useValueNotifier(false, [node.id]);
@@ -307,7 +308,9 @@ class _ComposerForm extends HookConsumerWidget {
     final sourceBusy = active != null;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final overlay = ref.watch(workingOverlayServiceProvider(path));
+    final overlay = ref.watch(
+      workOverlayServiceProvider((path: path, novelId: service.novelId)),
+    );
     String value(ShotField field) => form.getValue<String>(field) ?? '';
     String signature() =>
         '${value(ShotField.title)}|${prompt.source}|${inputs.value.map((i) => '${i.identity}:${i.roleName}:${i.sourceNodeId}:${i.voiceAssetId}').join('|')}|${form.getValue<(String, String)>(ShotField.model)}|${value(ShotField.mode)}|${value(ShotField.ratio)}|${value(ShotField.resolution)}|${value(ShotField.duration)}|${form.getValue<bool>(ShotField.generateAudio)}';
@@ -320,7 +323,10 @@ class _ComposerForm extends HookConsumerWidget {
       if (input.isPrompt) {
         return;
       }
-      final asset = await service.inputAsset(input);
+      final asset = await service.inputQueries.asset(
+        input,
+        canvasId: node.canvasId,
+      );
       if (context.mounted) {
         await previewProductionAsset(
           context,
@@ -356,17 +362,18 @@ class _ComposerForm extends HookConsumerWidget {
       final model = form.getValue<(String, String)>(ShotField.model)!;
       final signed = signature();
       try {
-        await service.save(
-          nodeId: node.id,
-          title: value(ShotField.title),
-          providerId: model.$1.isEmpty ? null : model.$1,
-          request: draftRequest(model.$2),
-          inputs: inputs.value,
-          overlay: overlay,
-        );
+        await service
+            .inputCommands(overlay)
+            .saveVideo(
+              service.inputTarget(node),
+              title: value(ShotField.title),
+              providerId: model.$1.isEmpty ? null : model.$1,
+              request: draftRequest(model.$2),
+              inputs: inputs.value,
+            );
         saved.value = signed;
         external.sync(
-          (await service.clipQueries.getClip(service.clipRef(node.clipId!)))!,
+          await service.inputQueries.draft(service.inputTarget(node)),
         );
         if (context.mounted) {
           error.value = null;
@@ -555,7 +562,10 @@ class _ComposerForm extends HookConsumerWidget {
           .toList();
       final labels = <String, String>{};
       for (final input in candidates) {
-        labels[input.identity] = await service.inputName(input);
+        labels[input.identity] = await service.inputQueries.name(
+          input,
+          canvasId: node.canvasId,
+        );
       }
       if (!context.mounted) {
         return;
@@ -643,8 +653,8 @@ class _ComposerForm extends HookConsumerWidget {
     final editAsset = useStream<AssetRow?>(
       useMemoized(
         () => editSources.length == 1
-            ? service
-                  .watchInputAsset(editSources.single)
+            ? service.inputQueries
+                  .watchAsset(editSources.single, canvasId: node.canvasId)
                   .map<AssetRow?>((asset) => asset)
             : const Stream<AssetRow?>.empty(),
         [
@@ -962,6 +972,7 @@ class _ComposerForm extends HookConsumerWidget {
                         draftRequest(modelSelection!.$2),
                         inputs.value,
                         selectedProvider,
+                        canvasId: node.canvasId,
                       ),
                     ),
                   ],
@@ -992,6 +1003,7 @@ class _ComposerForm extends HookConsumerWidget {
                             },
                           ),
                           child: ProductionInputTile(
+                            canvasId: node.canvasId,
                             service: service,
                             input: displayInputs[i],
                             mode: mode,

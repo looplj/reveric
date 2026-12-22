@@ -80,6 +80,7 @@ import '../../models/map_agent.dart';
 import '../../models/screenplay.dart';
 import '../../models/production/settings.dart';
 import '../production/canvas_service.dart';
+import '../production/inputs.dart';
 import '../production/canvas_commands.dart';
 import '../production/canvas_queries.dart';
 import '../production/graph_commands.dart';

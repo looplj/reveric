@@ -18,6 +18,7 @@ import '../ai/media_diagnostics.dart';
 import '../ai/video/task_service.dart';
 import '../storyboard/service.dart';
 import 'canvas_service.dart';
+import 'inputs.dart';
 import 'voices.dart';
 
 final _log = AppLogger.forModule('ProductionVideo');
@@ -388,11 +389,10 @@ class ProductionGenerateOrchestrator {
     String nodeId, {
     bool draft = false,
   }) async {
-    final node = await service.requireNode(nodeId);
-    final shot = node.clipId == null
-        ? null
-        : await service.shots.getShot(node.clipId!);
-    if (shot == null || shot.kind != 'video') {
+    final snapshot = await service.inputQueries.generation(nodeId);
+    final node = snapshot.node;
+    final shot = snapshot.clip;
+    if (shot.kind != 'video') {
       throw const StoryboardException(
         'invalid_config',
         'Only video clips can generate video.',
@@ -453,8 +453,8 @@ class ProductionGenerateOrchestrator {
         field: 'draft',
       );
     }
-    final allInputs = await service.inputs(nodeId);
-    final textInputs = await service.promptTexts(allInputs);
+    final allInputs = snapshot.inputs;
+    final textInputs = snapshot.texts;
     final savedInputs = allInputs.where((input) => !input.isPrompt).toList();
     for (final input in savedInputs.where((i) => i.voiceAssetId != null)) {
       if (productionUsesFrames(raw.mode)) {
@@ -470,14 +470,7 @@ class ProductionGenerateOrchestrator {
     final references = <VideoReference>[];
     for (final input in productionVideoInputs(provider, raw, savedInputs)) {
       final role = productionSubmitRole(raw.mode, input.role);
-      if (input.sourceNodeId != null) {
-        await service.requireAcyclic(
-          input.sourceNodeId!,
-          node.id,
-          node.canvasId,
-        );
-      }
-      final asset = await service.inputAsset(input);
+      final asset = await service.inputQueries.asset(snapshot.media(input));
       final media = await service.requireFile(
         asset.path!,
         type: input.role.kind.name,

@@ -23,6 +23,7 @@ import '../ai/media_diagnostics.dart';
 import '../storyboard/service.dart';
 import 'audio_service.dart';
 import 'canvas_service.dart';
+import 'inputs.dart';
 import 'library_service.dart';
 
 final _log = AppLogger.forModule('AudioTasks');
@@ -97,7 +98,8 @@ class ProductionAudioGenerateOrchestrator {
     ProductionCanvasService service,
     String nodeId,
   ) async {
-    final node = await service.requireNode(nodeId);
+    final snapshot = await service.inputQueries.generation(nodeId);
+    final node = snapshot.node;
     if (node.type != canvasNodeTypeAudio || node.clipId == null) {
       _log.warning(
         'Audio preview rejected nodeId=$nodeId '
@@ -105,7 +107,7 @@ class ProductionAudioGenerateOrchestrator {
       );
       throw const StoryboardException('invalid_config');
     }
-    final clip = (await service.shots.getShot(node.clipId!))!;
+    final clip = snapshot.clip;
     final provider = clip.providerId == null
         ? null
         : await service.library.database.aiProviderDao.getById(
@@ -134,19 +136,16 @@ class ProductionAudioGenerateOrchestrator {
       );
       throw const StoryboardException('invalid_config');
     }
-    final allInputs = await service.draftInputs(node.id);
-    final textInputs = await service.promptTexts(allInputs);
-    final inputs = allInputs.where((input) => !input.isPrompt).toList();
-    for (final input in inputs) {
-      if (input.sourceNodeId != null) {
-        await service.requireAcyclic(
-          input.sourceNodeId!,
-          node.id,
-          node.canvasId,
-        );
-      }
-    }
-    final references = await _readAudioReferences(service, inputs);
+    final textInputs = snapshot.texts;
+    final inputs = snapshot.inputs
+        .where((input) => !input.isPrompt)
+        .map(snapshot.media)
+        .toList();
+    final references = await _readAudioReferences(
+      service,
+      inputs,
+      canvasId: node.canvasId,
+    );
     final capability = AudioCapabilities.forProvider(modelId, provider);
     final prompt = compileAudioPrompt(
       clip.prompt,
@@ -304,8 +303,9 @@ Future<List<AudioReference>> resolveAudioReferences(
 
 Future<List<AudioReference>> _readAudioReferences(
   ProductionCanvasService service,
-  List<ProductionInput> inputs,
-) async {
+  List<ProductionInput> inputs, {
+  String? canvasId,
+}) async {
   final mediaInputs = inputs.where((input) => !input.isPrompt);
   if (inputs.map((r) => r.identity).toSet().length != inputs.length) {
     throw const AudioException('invalid_reference');
@@ -315,7 +315,10 @@ Future<List<AudioReference>> _readAudioReferences(
     if (!{'reference_audio', 'reference_image'}.contains(input.role.name)) {
       throw const AudioException('audio_reference_format');
     }
-    final sourceAsset = await service.inputAsset(input);
+    final sourceAsset = await service.inputQueries.asset(
+      input,
+      canvasId: canvasId,
+    );
     final asset = await service.requireFile(
       sourceAsset.path!,
       type: input.role.kind.name,

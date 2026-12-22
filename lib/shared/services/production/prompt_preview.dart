@@ -21,6 +21,7 @@ import '../ai/new_api.dart' show usesGeminiAudio;
 import '../storyboard/service.dart';
 import 'audio_generate_orchestrator.dart';
 import 'canvas_service.dart';
+import 'inputs.dart';
 import 'generate_orchestrator.dart';
 import 'image_generate_orchestrator.dart';
 
@@ -42,8 +43,9 @@ Future<String> previewImagePrompt(
   String clipId,
   ProductionImageDraft draft,
   List<ProductionInput> inputs,
-  AiProvider? provider,
-) async {
+  AiProvider? provider, {
+  String? canvasId,
+}) async {
   final preset = draft.preset ?? const ImageGenerationPreset();
   final imageIds = [
     for (final input in inputs)
@@ -59,7 +61,7 @@ Future<String> previewImagePrompt(
     draft.prompt,
     preset,
     imageIds,
-    await service.promptTexts(inputs),
+    await service.inputQueries.texts(inputs, canvasId: canvasId),
   );
   final prompt = await _withStyle(service, clipId, compiled.prompt);
   if (provider == null || provider.isPluginProvider) {
@@ -88,9 +90,13 @@ Future<String> previewVideoPrompt(
   String clipId,
   VideoRequest raw,
   List<ProductionInput> inputs,
-  AiProvider? provider,
-) async {
-  final textInputs = await service.promptTexts(inputs);
+  AiProvider? provider, {
+  String? canvasId,
+}) async {
+  final textInputs = await service.inputQueries.texts(
+    inputs,
+    canvasId: canvasId,
+  );
   // 纯文本不需要渠道编号，尚未选模型时也能查看。
   if (inputs.every((input) => input.isPrompt)) {
     final text = StoryboardPrompt.parse(raw.prompt).render(
@@ -120,6 +126,7 @@ Future<String> previewAudioPrompt(
   List<ProductionInput> inputs,
   AudioCapabilities? capability, {
   String? instructions,
+  String? canvasId,
 }) async {
   final references = [
     for (final input in inputs)
@@ -132,7 +139,7 @@ Future<String> previewAudioPrompt(
     source,
     references,
     placeholders: capability?.model.supportsAudioReferencePlaceholders == true,
-    textInputs: await service.promptTexts(inputs),
+    textInputs: await service.inputQueries.texts(inputs, canvasId: canvasId),
   );
   final type = capability?.providerType;
   if (capability == null || type == null) {

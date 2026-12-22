@@ -15,7 +15,7 @@
 //   .agents/rules/form.md
 //   .agents/rules/text-input-ime.md
 //   .agents/rules/design-system.md
-import '../../providers/storyboard.dart';
+import '../../services/production/inputs.dart';
 import '../../hooks/use_ai_providers.dart';
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
@@ -75,15 +75,13 @@ class ProductionAudioComposer extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final loaded = useFuture(
-      useMemoized(
-        () async => (
-          clip: (await service.clipQueries.getClip(
-            service.clipRef(node.clipId!),
-          ))!,
-          inputs: await service.draftInputs(node.id),
-        ),
-        [service, node.id],
-      ),
+      useMemoized(() async {
+        final shot = await service.inputQueries.draft(
+          service.inputTarget(node),
+        );
+        return (clip: shot, inputs: shot.inputs);
+      }, [service, node.canvasId, node.id, node.clipId]),
+      preserveState: false,
     );
     if (loaded.hasError) {
       return Text(context.t(LocaleKeys.productionFailed));
@@ -221,7 +219,9 @@ class _AudioForm extends HookConsumerWidget {
     final pending = useRef<Timer?>(null);
     final writing = useRef<Future<bool>?>(null);
     final error = useState<Object?>(null);
-    final overlay = ref.watch(workingOverlayServiceProvider(path));
+    final overlay = ref.watch(
+      workOverlayServiceProvider((path: path, novelId: service.novelId)),
+    );
     String value(ShotField key) => form.getValue<String>(key) ?? '';
     String signature() =>
         '${value(ShotField.audioVoice)}|${value(ShotField.audioInstructions)}|${prompt.source}|${value(ShotField.title)}|${form.getValue<(String, String)>(ShotField.model)}|${value(ShotField.ratio)}|${value(ShotField.resolution)}|${inputs.value.map((r) => '${r.identity}:${r.sourceNodeId}').join(',')}';
@@ -241,30 +241,31 @@ class _AudioForm extends HookConsumerWidget {
       final version = signature();
       try {
         final selection = form.getValue<(String, String)>(ShotField.model)!;
-        await service.saveAudio(
-          nodeId: node.id,
-          prompt: prompt.source,
-          providerId: selection.$1.isEmpty ? null : selection.$1,
-          modelId: selection.$2.isEmpty ? null : selection.$2,
-          inputs: inputs.value,
-          parameters: AudioRequestDefaults(
-            voice: ConfigValue(
-              inputs.value.every((input) => input.isPrompt) &&
-                      value(ShotField.audioVoice).trim().isNotEmpty
-                  ? value(ShotField.audioVoice).trim()
-                  : null,
-            ),
-            instructions: ConfigValue(
-              value(ShotField.audioInstructions).trim().isNotEmpty
-                  ? value(ShotField.audioInstructions).trim()
-                  : null,
-            ),
-          ),
-          overlay: overlay,
-        );
+        await service
+            .inputCommands(overlay)
+            .saveAudio(
+              service.inputTarget(node),
+              prompt: prompt.source,
+              providerId: selection.$1.isEmpty ? null : selection.$1,
+              modelId: selection.$2.isEmpty ? null : selection.$2,
+              inputs: inputs.value,
+              parameters: AudioRequestDefaults(
+                voice: ConfigValue(
+                  inputs.value.every((input) => input.isPrompt) &&
+                          value(ShotField.audioVoice).trim().isNotEmpty
+                      ? value(ShotField.audioVoice).trim()
+                      : null,
+                ),
+                instructions: ConfigValue(
+                  value(ShotField.audioInstructions).trim().isNotEmpty
+                      ? value(ShotField.audioInstructions).trim()
+                      : null,
+                ),
+              ),
+            );
         saved.value = version;
         external.sync(
-          (await service.clipQueries.getClip(service.clipRef(node.clipId!)))!,
+          await service.inputQueries.draft(service.inputTarget(node)),
         );
         if (context.mounted) {
           error.value = null;
@@ -326,7 +327,10 @@ class _AudioForm extends HookConsumerWidget {
     prompt.inputIds = inputs.value.map((i) => i.id).toSet();
     prompt.onPreview = (id) => productionRun(context, () async {
       final input = inputs.value.firstWhere((i) => i.id == id);
-      final asset = await service.inputAsset(input);
+      final asset = await service.inputQueries.asset(
+        input,
+        canvasId: node.canvasId,
+      );
       if (context.mounted) {
         await previewProductionAsset(
           context,
@@ -402,7 +406,10 @@ class _AudioForm extends HookConsumerWidget {
                 capability?.model.supportsAudioReferencePlaceholders == true &&
                 i.role == VideoInputRole.reference_audio),
       )) {
-        names[input.identity] = await service.inputName(input);
+        names[input.identity] = await service.inputQueries.name(
+          input,
+          canvasId: node.canvasId,
+        );
       }
       if (!context.mounted) {
         return;
@@ -483,6 +490,7 @@ class _AudioForm extends HookConsumerWidget {
                       inputs.value,
                       capability,
                       instructions: instructions,
+                      canvasId: node.canvasId,
                     ),
                   ),
                 ],
@@ -510,6 +518,7 @@ class _AudioForm extends HookConsumerWidget {
                               ),
                             ),
                           ProductionInputTile(
+                            canvasId: node.canvasId,
                             service: service,
                             input: inputs.value[i],
                             valid: capability?.accepts(inputKinds) ?? false,

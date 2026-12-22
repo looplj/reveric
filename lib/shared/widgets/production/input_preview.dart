@@ -17,6 +17,7 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/video/request.dart';
 import '../../services/production/canvas_service.dart';
+import '../../services/production/inputs.dart';
 import '../../services/production/generate_orchestrator.dart';
 import '../../theme/theme.dart';
 import 'node_card.dart';
@@ -33,6 +34,7 @@ class ProductionInputTile extends HookWidget {
     super.key,
     required this.service,
     required this.input,
+    this.canvasId,
     required this.valid,
     this.mode,
     this.supportsMiddleFrames = false,
@@ -45,6 +47,7 @@ class ProductionInputTile extends HookWidget {
   });
   final ProductionCanvasService service;
   final ProductionInput input;
+  final String? canvasId;
 
   /// 用途在当前生成方式下可用。
   final bool valid;
@@ -64,9 +67,17 @@ class ProductionInputTile extends HookWidget {
       useMemoized(
         () => input.isPrompt
             ? const Stream<AssetRow>.empty()
-            : service.watchInputAsset(input),
-        [service, input.id, input.refType, input.refId, input.roleName],
+            : service.inputQueries.watchAsset(input, canvasId: canvasId),
+        [
+          service,
+          canvasId,
+          input.id,
+          input.refType,
+          input.refId,
+          input.roleName,
+        ],
       ),
+      preserveState: false,
     );
     final assetId = asset.hasError ? null : asset.data?.id;
     final colors = RevericTheme.colorsOf(context);
@@ -77,6 +88,7 @@ class ProductionInputTile extends HookWidget {
     final hovered = useState(false);
     if (input.isPrompt) {
       return ProductionTextInputTile(
+        canvasId: canvasId,
         service: service,
         input: input,
         onMove: onMove,

@@ -27,6 +27,7 @@ class ProductionTextInputTile extends HookWidget {
     super.key,
     required this.service,
     required this.input,
+    this.canvasId,
     required this.onMove,
     required this.onRemove,
     this.readOnly = false,
@@ -34,6 +35,7 @@ class ProductionTextInputTile extends HookWidget {
   });
   final ProductionCanvasService service;
   final ProductionInput input;
+  final String? canvasId;
   final ValueChanged<int>? onMove;
   final VoidCallback? onRemove;
   final bool readOnly;
@@ -50,7 +52,9 @@ class ProductionTextInputTile extends HookWidget {
     );
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final data = node.data;
+    final data = canvasId == null || node.data?.canvasId == canvasId
+        ? node.data
+        : null;
     return Tooltip(
       message: data?.title ?? input.refId,
       child: Material(

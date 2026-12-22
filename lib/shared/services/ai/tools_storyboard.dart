@@ -219,14 +219,15 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
             .toList();
         if (inputs.isNotEmpty) {
           final host = await productionHost();
-          final row = await host.canvas.createClipWithInputs(
-            overlay: workingOverlayService,
-            sceneId: sceneId,
-            episodeId: episodeId,
-            values: values,
-            inputs: inputs,
-            origin: origin,
-          );
+          final row = await host.canvas
+              .inputCommands(workingOverlayService)
+              .createClipWithInputs(
+                sceneId: sceneId,
+                episodeId: episodeId,
+                values: values,
+                inputs: inputs,
+                origin: origin,
+              );
           return changeSummary(row, 'created', fields);
         }
         final row = await commands.create(
@@ -297,14 +298,16 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
           final referencedIds = prompt.references
               .map((ref) => ref.inputId)
               .toSet();
-          await host.canvas.validateInputs(
-            node: await host.nodeForClip(row.id),
-            values: {...service.snapshot(row), ...values},
-            inputs: row.inputs
-                .where((input) => referencedIds.contains(input.id))
-                .toList(),
-            origin: origin,
-          );
+          await host.canvas
+              .inputCommands(workingOverlayService)
+              .validate(
+                host.canvas.inputTarget(await host.nodeForClip(row.id)),
+                values: {...service.snapshot(row), ...values},
+                inputs: row.inputs
+                    .where((input) => referencedIds.contains(input.id))
+                    .toList(),
+                origin: origin,
+              );
         }
       }
       Future<ProductionClipRow> update() {
@@ -336,13 +339,14 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
             }
             final selected = values.remove('adopted_asset_id');
             final hasSelected = fields.containsKey('adopted_asset_id');
-            await host.canvas.saveDraft(
-              nodeId: node.id,
-              values: values,
-              inputs: inputs,
-              overlay: workingOverlayService,
-              origin: origin,
-            );
+            await host.canvas
+                .inputCommands(workingOverlayService)
+                .saveDraft(
+                  host.canvas.inputTarget(node),
+                  values: values,
+                  inputs: inputs,
+                  origin: origin,
+                );
             if (hasSelected) {
               await host.adopt(row.id, selected as String?);
             }
