@@ -254,7 +254,7 @@ class _ComposerForm extends HookConsumerWidget {
       form,
       () => form.getValue<(String, String)>(ShotField.model),
     );
-    final providers = useAiProviders(service.library.database);
+    final providers = useGenerationProviders(service);
     final selectedProvider = providers.data
         ?.where((p) => p.id == modelSelection?.$1)
         .firstOrNull;

@@ -9,15 +9,28 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import '../database/app_database.dart';
+import '../services/production/canvas_service.dart';
+import '../services/production/inputs.dart';
 import '../models/openrouter_media.dart';
 import '../models/plugin/provider_registry.dart';
 import '../services/ai/purefox_media.dart';
 
-AsyncSnapshot<List<AiProvider>> useAiProviders(AppDatabase database) {
+AsyncSnapshot<List<AiProvider>> useAiProviders(AppDatabase database) =>
+    _useProviders(
+      useMemoized(() => database.aiProviderDao.watchAll(), [database]),
+    );
+
+AsyncSnapshot<List<AiProvider>> useGenerationProviders(
+  ProductionCanvasService service,
+) => _useProviders(
+  useMemoized(() => service.inputQueries.watchProviders(), [service]),
+);
+
+AsyncSnapshot<List<AiProvider>> _useProviders(
+  Stream<List<AiProvider>> providers,
+) {
   useListenable(pluginProviderModels);
   useListenable(openRouterMediaModelRevision);
   useListenable(purefoxMediaModelRevision);
-  return useStream(
-    useMemoized(() => database.aiProviderDao.watchAll(), [database]),
-  );
+  return useStream(providers, preserveState: false);
 }

@@ -4,7 +4,15 @@
 //   lib/shared/database/daos/ai_provider_dao.dart
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
+import 'dart:io';
 import 'package:drift/native.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
+import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/production/ffmpeg_runner.dart';
+import 'package:reveric/shared/services/production/library_service.dart';
+import 'package:reveric/shared/services/production/media_service.dart';
+import 'package:reveric/shared/services/storyboard/service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,11 +21,11 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/hooks/use_ai_providers.dart';
 
 class _Editor extends HookWidget {
-  const _Editor(this.database);
-  final AppDatabase database;
+  const _Editor(this.service);
+  final ProductionCanvasService service;
   @override
   Widget build(BuildContext context) {
-    final providers = useAiProviders(database);
+    final providers = useGenerationProviders(service);
     final draft = useTextEditingController(text: 'keep my draft');
     return Column(
       children: [
@@ -35,6 +43,16 @@ void main() {
     'live provider changes update choices without remounting the editor',
     (tester) async {
       final db = AppDatabase.forTest(NativeDatabase.memory());
+      final content = NovelContentDatabase.forTest(NativeDatabase.memory());
+      final service = ProductionCanvasService(
+        StoryboardService(content),
+        MediaLibraryService(
+          db,
+          MediaService(FfmpegRunner()),
+          Directory.systemTemp,
+        ),
+        'work',
+      );
       var provider = aiProviderBuiltinById('openai')!.copyWith(
         id: 'p',
         type: 'openrouter',
@@ -50,7 +68,9 @@ void main() {
 
       try {
         await db.aiProviderDao.upsert(provider);
-        await tester.pumpWidget(MaterialApp(home: Scaffold(body: _Editor(db))));
+        await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: _Editor(service))),
+        );
         await settle();
         expect(find.text('bytedance-seed/seed-audio-1-0'), findsNothing);
         await tester.enterText(find.byType(TextField), 'edited draft');
@@ -71,6 +91,7 @@ void main() {
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
+        await content.close();
         await db.close();
       }
     },

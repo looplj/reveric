@@ -99,9 +99,7 @@ class ProductionImageGenerateOrchestrator {
     final clip = snapshot.clip;
     final provider = clip.providerId == null
         ? null
-        : await service.library.database.aiProviderDao.getById(
-            clip.providerId!,
-          );
+        : await service.inputQueries.provider(clip.providerId!);
     final modelId = clip.modelId;
     if (provider == null || modelId == null) {
       final reason = switch (provider) {

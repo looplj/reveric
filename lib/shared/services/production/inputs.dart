@@ -5,7 +5,7 @@
 //   lib/shared/services/ai/tools_storyboard.dart
 //   lib/shared/widgets/production/composer.dart
 
-import '../../database/app_database.dart' show AssetRow;
+import '../../database/app_database.dart' show AiProvider, AssetRow;
 import '../../database/novel_content_database.dart';
 import '../../models/audio/request.dart';
 import '../../models/production/image_request.dart';
@@ -50,6 +50,9 @@ extension FrozenProductionInputs on ProductionInputSnapshot {
 }
 
 abstract interface class ProductionInputQueries {
+  Stream<List<AiProvider>> watchProviders();
+  Future<AiProvider?> provider(String id);
+  Future<String> mediaType(String assetId);
   Future<ProductionClipRow> draft(ProductionInputTarget target);
   Future<ProductionInputSnapshot> generation(String nodeId);
   Future<AssetRow> asset(ProductionInput input, {String? canvasId});
@@ -86,6 +89,18 @@ final class LocalProductionInputQueries implements ProductionInputQueries {
     _check(_service, work);
   }
   final ProductionCanvasService _service;
+
+  @override
+  Stream<List<AiProvider>> watchProviders() =>
+      _service.library.database.aiProviderDao.watchAll();
+
+  @override
+  Future<AiProvider?> provider(String id) =>
+      _service.library.database.aiProviderDao.getById(id);
+
+  @override
+  Future<String> mediaType(String assetId) async =>
+      (await _service.requireAsset(assetId)).type;
 
   @override
   Future<ProductionClipRow> draft(ProductionInputTarget target) =>
@@ -326,7 +341,7 @@ extension ProductionInputAccess on ProductionCanvasService {
   ProductionInputTarget inputTarget(CanvasNode node) => (
     canvas: (work: localWorkRef(novelId), canvasId: node.canvasId),
     nodeId: node.id,
-    clipId: node.clipId!,
+    clipId: node.clipId ?? (throw const StoryboardException('source_missing')),
   );
   ProductionInputQueries get inputQueries =>
       LocalProductionInputQueries(this, localWorkRef(novelId));

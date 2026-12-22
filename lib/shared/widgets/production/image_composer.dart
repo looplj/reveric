@@ -156,7 +156,7 @@ class _ImageForm extends HookConsumerWidget {
       form,
       () => form.getValue<ImageGenerationPreset>(ShotField.imagePreset)!,
     );
-    final providers = useAiProviders(service.library.database);
+    final providers = useGenerationProviders(service);
     final provider = providers.data?.where((p) => p.id == model.$1).firstOrNull;
     final capability = provider == null
         ? null

@@ -115,9 +115,7 @@ class ProductionAudioGenerateOrchestrator {
     final clip = snapshot.clip;
     final provider = clip.providerId == null
         ? null
-        : await service.library.database.aiProviderDao.getById(
-            clip.providerId!,
-          );
+        : await service.inputQueries.provider(clip.providerId!);
     final modelId = clip.modelId ?? '';
     final configurationFailure = switch (provider) {
       null when clip.providerId == null => 'provider_not_selected',
@@ -299,7 +297,7 @@ Future<List<AudioReference>> resolveAudioReferences(
 }) async {
   final provider = providerId == null
       ? null
-      : await service.library.database.aiProviderDao.getById(providerId);
+      : await service.inputQueries.provider(providerId);
   if (provider == null) {
     throw const AudioException('invalid_config');
   }

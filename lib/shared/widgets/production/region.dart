@@ -15,6 +15,7 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/file-access.md
 import '../../services/production/generation_tasks.dart';
+import '../../services/production/inputs.dart';
 import '../../services/production/image_generation.dart';
 import '../../services/production/audio_generation.dart';
 import '../../services/production/video_generation.dart';
@@ -918,33 +919,26 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         await attach();
         return;
       }
-      final shot = target.clipId == null
-          ? null
-          : await service.clipQueries.getClip(service.clipRef(target.clipId!));
-      final request = shotVideoRequest(shot!);
-      final audioProvider =
-          target.type == canvasNodeTypeAudio && shot.providerId != null
-          ? await service.library.database.aiProviderDao.getById(
-              shot.providerId!,
+      final queries = service.inputQueries;
+      final shot = await queries.draft(service.inputTarget(target));
+      final request = shotVideoRequest(shot);
+      final provider =
+          target.type != canvasNodeTypeImage && shot.providerId != null
+          ? await queries.provider(shot.providerId!)
+          : null;
+      final audioChannel = target.type == canvasNodeTypeAudio
+          ? audioModelOptions(
+              provider?.type ?? '',
+              shot.modelId,
+              providerId: provider?.id,
             )
           : null;
-      final audioChannel = audioModelOptions(
-        audioProvider?.type ?? '',
-        shot.modelId,
-        providerId: audioProvider?.id,
-      );
-      final asset = source.clipId == null
-          ? await service.requireAsset(source.mediaAssetId!)
+      final sourceType = source.clipId == null
+          ? await queries.mediaType(source.mediaAssetId!)
+          : source.type;
+      final videoModel = target.type == canvasNodeTypeVideo && provider != null
+          ? resolveVideoModel(provider, shot.modelId)
           : null;
-      final videoProvider =
-          target.type == canvasNodeTypeVideo && shot.providerId != null
-          ? await service.library.database.aiProviderDao.getById(
-              shot.providerId!,
-            )
-          : null;
-      final videoModel = videoProvider == null
-          ? null
-          : resolveVideoModel(videoProvider, shot.modelId);
       final supportsMiddleFrames =
           !productionUsesFrames(request.mode) ||
           (videoModel?.capabilities.maxMiddleFrames ?? 0) > 0;
@@ -973,7 +967,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                     ))
               .where(
                 (r) =>
-                    r.kind.name == (asset?.type ?? source.type) &&
+                    r.kind.name == sourceType &&
                     (r != VideoInputRole.middle_frame || supportsMiddleFrames),
               )
               .toList();

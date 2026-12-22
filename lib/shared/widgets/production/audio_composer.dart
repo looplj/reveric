@@ -160,7 +160,7 @@ class _AudioForm extends HookConsumerWidget {
       form,
       () => form.getValue<(String, String)>(ShotField.model)!,
     );
-    final providers = useAiProviders(service.library.database);
+    final providers = useGenerationProviders(service);
     final provider = providers.data?.where((p) => p.id == model.$1).firstOrNull;
     final capability =
         provider == null || !provider.availableAudioModels.contains(model.$2)

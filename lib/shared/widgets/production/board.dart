@@ -334,7 +334,7 @@ class ProductionBoard extends HookConsumerWidget {
       )),
     );
     final modes = clipInfo;
-    final providers = useAiProviders(service.library.database).data;
+    final providers = useGenerationProviders(service).data;
     final providersById = {
       for (final provider in providers ?? []) provider.id: provider,
     };

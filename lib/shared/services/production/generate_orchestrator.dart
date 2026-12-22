@@ -424,9 +424,7 @@ class ProductionGenerateOrchestrator {
             '(4 s = 4000); current value: $durationMs.',
       );
     }
-    final provider = await service.library.database.aiProviderDao.getById(
-      providerId,
-    );
+    final provider = await service.inputQueries.provider(providerId);
     final configurationFailure = switch (provider) {
       null => 'provider_not_found',
       AiProvider(enabled: false) => 'provider_disabled',
