@@ -3275,6 +3275,7 @@ abstract final class LocaleKeys {
   static const libraryDuplicateName = 'library.duplicate_name';
   static const libraryCustomRules = 'library.custom_rules';
   static const libraryDatabaseLoadFailed = 'library.database_load_failed';
+  static const libraryDisconnected = 'library.disconnected';
   static const libraryDeleteNovelConfirm = 'library.delete_novel_confirm';
   static const libraryDeleteNovelFailed = 'library.delete_novel_failed';
   static const libraryDeleteNovelSuccess = 'library.delete_novel_success';

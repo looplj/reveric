@@ -18,6 +18,7 @@ import '../../models/novel_collection.dart';
 import '../../models/work_ref.dart';
 import '../../models/novel.dart';
 import '../../providers/novel_collection_providers.dart';
+import '../../providers/workspace_capabilities.dart';
 import '../../theme/theme.dart';
 
 class CollectionLocation {
@@ -26,6 +27,7 @@ class CollectionLocation {
     required this.mobile,
     required this.collections,
     required this.current,
+    this.access = WorkspaceCapabilities.local,
     required this.works,
     required this.counts,
     required this.onOpen,
@@ -36,6 +38,7 @@ class CollectionLocation {
   final String contentKind;
   final bool mobile;
   final AsyncValue<List<LibraryCollection>> collections;
+  final WorkspaceCapabilities access;
   final LibraryCollection? current;
   final AsyncValue<List<Novel>> works;
   final AsyncValue<Map<String, int?>> counts;
@@ -132,6 +135,7 @@ class LibraryCollectionRegion extends HookConsumerWidget {
         mobile: mobile,
         collections: collections,
         current: current,
+        access: ref.watch(shelfCapabilitiesProvider(source)),
         works: watchedWorks,
         counts: counts,
         onOpen: (id) {

@@ -159,7 +159,7 @@ final class NovelCollectionCommandsProvider
 }
 
 String _$novelCollectionCommandsHash() =>
-    r'c9abadbd3332b13fde01e79e55bb53545448f4ee';
+    r'2eb87c209f411703ef143aeef66cbf8d79ac5a74';
 
 final class NovelCollectionCommandsFamily extends $Family
     with $FunctionalFamilyOverride<NovelCollectionCommands, SourceRef> {

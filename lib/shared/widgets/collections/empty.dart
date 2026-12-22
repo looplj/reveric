@@ -33,17 +33,19 @@ class CollectionEmpty extends StatelessWidget {
           location.works.hasError && location.current?.unavailableReason != null
           ? context.t(LocaleKeys.libraryCollectionUnsupportedHint)
           : null,
-      action: location.current?.manual != true
+      action: !location.access.canEdit || location.current?.manual != true
           ? null
           : RevericButton.primary(
               label: context.t(LocaleKeys.libraryCollectionAddWorks),
-              onPressed: () => showCollectionWorkPicker(
-                context,
-                mobile: location.mobile,
-                source: location.current!.source,
-                collectionId: location.current!.id,
-                contentKind: location.contentKind,
-              ),
+              onPressed: !location.access.online
+                  ? null
+                  : () => showCollectionWorkPicker(
+                      context,
+                      mobile: location.mobile,
+                      source: location.current!.source,
+                      collectionId: location.current!.id,
+                      contentKind: location.contentKind,
+                    ),
             ),
     ),
   );

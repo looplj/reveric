@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/media_asset_image.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -31,15 +32,21 @@ Color _tintForTitle(String title) {
 
 /// 移动端封面块。[fontSize] 控制标题字号，封面尺寸由外层约束（多用 AspectRatio / SizedBox）。
 class MobileNovelCover extends ConsumerWidget {
-  const MobileNovelCover({super.key, required this.novel, this.fontSize = 15});
+  const MobileNovelCover({
+    super.key,
+    this.source = localSource,
+    required this.novel,
+    this.fontSize = 15,
+  });
 
+  final SourceRef source;
   final Novel novel;
   final double fontSize;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final typo = RevericTheme.typographyOf(context);
-    final resolvedCoverPath = watchWorkCoverFile(ref, novel);
+    final resolvedCoverPath = watchWorkCoverFile(ref, novel, source: source);
     final coverFile = resolvedCoverPath == null
         ? null
         : File(resolvedCoverPath);

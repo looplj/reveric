@@ -23,15 +23,20 @@ import '../../../shared/theme/theme.dart';
 /// 剧本没有字数，网格卡把小说的「万字」那一行换成季 / 集 / 场。
 /// 只订阅统计投影，书架不用为每一季加载包含大纲的分集列表。
 class MobileScreenplayMetaLabel extends ConsumerWidget {
-  const MobileScreenplayMetaLabel({super.key, required this.novel});
+  const MobileScreenplayMetaLabel({
+    super.key,
+    this.source = localSource,
+    required this.novel,
+  });
 
+  final SourceRef source;
   final Novel novel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final work = localWorkRef(novel.id);
+    final work = (source: source, workId: novel.id);
     final root = ref.watch(screenplayRootProvider(work));
     final screenplay = root.value;
     var meta = '';

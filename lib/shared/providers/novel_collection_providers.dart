@@ -12,6 +12,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../models/novel.dart';
 import '../models/novel_collection.dart';
 import '../models/work_ref.dart';
+import 'workspace_capabilities.dart';
 import '../services/collection_order.dart';
 import '../services/novel_collection_commands.dart';
 import '../services/novel_collection_queries.dart';
@@ -31,7 +32,8 @@ NovelCollectionQueries novelCollectionQueries(Ref ref, SourceRef source) {
 
 @riverpod
 NovelCollectionCommands novelCollectionCommands(Ref ref, SourceRef source) {
-  if (source != localSource) {
+  final access = ref.watch(shelfCapabilitiesProvider(source));
+  if (!access.canEdit || !access.online) {
     throw StateError('workspace.read_only');
   }
   return LocalNovelCollectionCommands(

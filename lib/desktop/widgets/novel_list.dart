@@ -26,6 +26,8 @@ import '../../shared/database/app_database.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/content_kind.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/models/content_status.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/utf16_safe_text.dart';
@@ -51,6 +53,8 @@ class NovelLibrarySliver extends StatelessWidget {
   const NovelLibrarySliver({
     super.key,
     required this.novels,
+    required this.access,
+    required this.source,
     required this.contentKind,
     this.showCreateCard = true,
     required this.onCreateNovel,
@@ -63,6 +67,8 @@ class NovelLibrarySliver extends StatelessWidget {
   });
 
   final List<Novel> novels;
+  final WorkspaceCapabilities access;
+  final SourceRef source;
 
   /// 当前库的作品类型 — 只用于新建卡片的文案，条目自己按 `novel.contentKind` 渲染。
   final String contentKind;
@@ -102,13 +108,15 @@ class NovelLibrarySliver extends StatelessWidget {
         delegate: SliverChildBuilderDelegate((context, index) {
           if (showCreateCard && index == novels.length) {
             return _CreateNovelCard(
-              onTap: onCreateNovel,
+              onTap: access.online ? onCreateNovel : null,
               contentKind: contentKind,
             );
           }
           final novel = novels[index];
           return _NovelCard(
             novel: novel,
+            access: access,
+            source: source,
             onTap: () => onOpenNovel(novel),
             onRead: () => onReadNovel(novel),
             onDelete: () => onDeleteNovel(novel),
@@ -124,7 +132,7 @@ class NovelLibrarySliver extends StatelessWidget {
 
 class _CreateNovelCard extends StatelessWidget {
   const _CreateNovelCard({required this.onTap, required this.contentKind});
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String contentKind;
 
   @override
@@ -199,6 +207,8 @@ void _showNovelActionsMenu({
   required BuildContext context,
   required Novel novel,
   required Offset position,
+  required WorkspaceCapabilities access,
+  required SourceRef source,
   required VoidCallback onRead,
   required VoidCallback onEdit,
   required VoidCallback onAdapt,
@@ -217,42 +227,45 @@ void _showNovelActionsMenu({
     context: context,
     position: position,
     entries: [
-      RevericMenuItem(
-        icon: RevericIcons.edit_outlined,
-        iconColor: colors.textSecondary,
-        labelColor: colors.textSecondary,
-        label: context.t(LocaleKeys.commonEdit),
-        onTap: onEdit,
-      ),
-      if (novel.contentKind == contentKindNovel)
+      if (access.canEdit) ...[
         RevericMenuItem(
-          icon: RevericIcons.menu_book_outlined,
+          icon: RevericIcons.edit_outlined,
           iconColor: colors.textSecondary,
           labelColor: colors.textSecondary,
-          label: context.t(LocaleKeys.libraryActionRead),
-          onTap: onRead,
+          label: context.t(LocaleKeys.commonEdit),
+          onTap: onEdit,
         ),
-      // 改编只从书架上的小说出发 —— 草稿不在来源小说下拉里，选不回来。
-      if (novel.contentKind == contentKindNovel && !novel.draft)
+        if (novel.contentKind == contentKindNovel)
+          RevericMenuItem(
+            icon: RevericIcons.menu_book_outlined,
+            iconColor: colors.textSecondary,
+            labelColor: colors.textSecondary,
+            label: context.t(LocaleKeys.libraryActionRead),
+            onTap: onRead,
+          ),
+        // 改编只从书架上的小说出发 —— 草稿不在来源小说下拉里，选不回来。
+        if (novel.contentKind == contentKindNovel && !novel.draft)
+          RevericMenuItem(
+            icon: RevericIcons.movie_outlined,
+            iconColor: colors.textSecondary,
+            labelColor: colors.textSecondary,
+            label: context.t(LocaleKeys.libraryActionAdapt),
+            onTap: onAdapt,
+          ),
+      ],
+      if (access.canExport)
         RevericMenuItem(
-          icon: RevericIcons.movie_outlined,
+          icon: RevericIcons.download,
           iconColor: colors.textSecondary,
           labelColor: colors.textSecondary,
-          label: context.t(LocaleKeys.libraryActionAdapt),
-          onTap: onAdapt,
+          label: context.t(
+            isCanvas ? LocaleKeys.commonExport : LocaleKeys.libraryExportNovel,
+          ),
+          onTap: () => isCanvas
+              ? exportCanvasFromShelf(context, novel, source: source)
+              : showNovelExportDialog(context, novel, source: source),
         ),
-      RevericMenuItem(
-        icon: RevericIcons.download,
-        iconColor: colors.textSecondary,
-        labelColor: colors.textSecondary,
-        label: context.t(
-          isCanvas ? LocaleKeys.commonExport : LocaleKeys.libraryExportNovel,
-        ),
-        onTap: () => isCanvas
-            ? exportCanvasFromShelf(context, novel)
-            : showNovelExportDialog(context, novel),
-      ),
-      if (isCanvas)
+      if (access.canExport && isCanvas)
         RevericMenuItem(
           icon: RevericIcons.share_outlined,
           iconColor: colors.textSecondary,
@@ -260,48 +273,50 @@ void _showNovelActionsMenu({
           label: context.t(LocaleKeys.productionGalleryPublish),
           onTap: () => publishCanvasFromShelf(context, novel),
         ),
-      ...collectionWorkMenuItems(context, novel, position: position),
-      const RevericMenuDivider(),
-      if (isActive) ...[
-        if (!isCanvas)
+      if (access.canEdit) ...[
+        ...collectionWorkMenuItems(context, novel, position: position),
+        const RevericMenuDivider(),
+        if (isActive) ...[
+          if (!isCanvas)
+            RevericMenuItem(
+              icon: RevericIcons.check_circle_outline,
+              iconColor: colors.accent,
+              labelColor: colors.textSecondary,
+              label: context.t(LocaleKeys.libraryActionFinish),
+              onTap: () => onUpdateStatus(contentStatusFinished),
+            ),
           RevericMenuItem(
-            icon: RevericIcons.check_circle_outline,
+            icon: RevericIcons.archive_outlined,
+            iconColor: colors.accentAmber,
+            labelColor: colors.textSecondary,
+            label: context.t(LocaleKeys.libraryActionArchive),
+            onTap: () => onUpdateStatus(contentStatusArchived),
+          ),
+          RevericMenuItem(
+            icon: RevericIcons.block_outlined,
+            iconColor: colors.textMuted,
+            labelColor: colors.textSecondary,
+            label: context.t(LocaleKeys.libraryActionAbandon),
+            onTap: () => onUpdateStatus(contentStatusAbandoned),
+          ),
+        ] else ...[
+          RevericMenuItem(
+            icon: RevericIcons.play_circle_outline,
             iconColor: colors.accent,
             labelColor: colors.textSecondary,
-            label: context.t(LocaleKeys.libraryActionFinish),
-            onTap: () => onUpdateStatus(contentStatusFinished),
+            label: context.t(LocaleKeys.libraryActionResume),
+            onTap: () => onUpdateStatus(contentStatusInProgress),
           ),
+        ],
+        const RevericMenuDivider(),
         RevericMenuItem(
-          icon: RevericIcons.archive_outlined,
-          iconColor: colors.accentAmber,
-          labelColor: colors.textSecondary,
-          label: context.t(LocaleKeys.libraryActionArchive),
-          onTap: () => onUpdateStatus(contentStatusArchived),
-        ),
-        RevericMenuItem(
-          icon: RevericIcons.block_outlined,
-          iconColor: colors.textMuted,
-          labelColor: colors.textSecondary,
-          label: context.t(LocaleKeys.libraryActionAbandon),
-          onTap: () => onUpdateStatus(contentStatusAbandoned),
-        ),
-      ] else ...[
-        RevericMenuItem(
-          icon: RevericIcons.play_circle_outline,
-          iconColor: colors.accent,
-          labelColor: colors.textSecondary,
-          label: context.t(LocaleKeys.libraryActionResume),
-          onTap: () => onUpdateStatus(contentStatusInProgress),
+          icon: RevericIcons.delete_outline,
+          iconColor: colors.deletionBorder,
+          labelColor: colors.deletionBorder,
+          label: context.t(LocaleKeys.commonDelete),
+          onTap: onDelete,
         ),
       ],
-      const RevericMenuDivider(),
-      RevericMenuItem(
-        icon: RevericIcons.delete_outline,
-        iconColor: colors.deletionBorder,
-        labelColor: colors.deletionBorder,
-        label: context.t(LocaleKeys.commonDelete),
-        onTap: onDelete,
-      ),
     ],
   );
 }
@@ -309,6 +324,8 @@ void _showNovelActionsMenu({
 class _NovelCard extends HookConsumerWidget {
   const _NovelCard({
     required this.novel,
+    required this.source,
+    required this.access,
     required this.onTap,
     required this.onRead,
     required this.onDelete,
@@ -318,6 +335,8 @@ class _NovelCard extends HookConsumerWidget {
   });
 
   final Novel novel;
+  final SourceRef source;
+  final WorkspaceCapabilities access;
   final VoidCallback onTap;
   final VoidCallback onRead;
   final VoidCallback onDelete;
@@ -381,6 +400,8 @@ class _NovelCard extends HookConsumerWidget {
       context: context,
       novel: novel,
       position: position,
+      source: source,
+      access: access,
       onRead: onRead,
       onEdit: onEdit,
       onAdapt: onAdapt,
@@ -393,7 +414,7 @@ class _NovelCard extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final resolvedCoverPath = watchWorkCoverFile(ref, novel);
+    final resolvedCoverPath = watchWorkCoverFile(ref, novel, source: source);
     final coverFile = resolvedCoverPath == null
         ? null
         : File(resolvedCoverPath);
@@ -415,7 +436,7 @@ class _NovelCard extends HookConsumerWidget {
         borderRadius: BorderRadius.circular(RevericRadius.large),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: access.online && access.canEdit ? onTap : null,
           borderRadius: BorderRadius.circular(RevericRadius.large),
           hoverColor: colors.hover,
           child: Container(
@@ -467,56 +488,62 @@ class _NovelCard extends HookConsumerWidget {
                         left: RevericSpacing.sm,
                         child: HomeNovelStatusBadge(novel: novel),
                       ),
-                      Positioned(
-                        top: RevericSpacing.sm,
-                        right: RevericSpacing.sm,
-                        child: AnimatedOpacity(
-                          opacity: isHovering.value ? 1.0 : 0.0,
-                          duration: const Duration(milliseconds: 150),
-                          child: Material(
-                            color: colors.canvas.withValues(alpha: 0.9),
-                            borderRadius: BorderRadius.circular(
-                              RevericRadius.small,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // 改编直接露在悬停操作里，不用先找右键菜单；
-                                // 条件与菜单项一致，草稿选不回原著。
-                                if (novel.contentKind == contentKindNovel &&
-                                    !novel.draft)
-                                  RevericIconButton(
-                                    icon: RevericIcons.movie_outlined,
-                                    tooltip: context.t(
-                                      LocaleKeys.libraryActionAdapt,
-                                    ),
-                                    onPressed: onAdapt,
-                                  ),
-                                RevericIconButton(
-                                  icon: RevericIcons.more_horiz,
-                                  tooltip: context.t(
-                                    LocaleKeys.commonMoreActions,
-                                  ),
-                                  onPressed: () {
-                                    final renderBox =
-                                        context.findRenderObject() as RenderBox;
-                                    final position = renderBox.localToGlobal(
-                                      Offset.zero,
-                                    );
-                                    _showMoreActionsMenu(
-                                      context,
-                                      Offset(
-                                        position.dx + renderBox.size.width - 16,
-                                        position.dy + 48,
+                      if (access.canEdit || access.canExport)
+                        Positioned(
+                          top: RevericSpacing.sm,
+                          right: RevericSpacing.sm,
+                          child: AnimatedOpacity(
+                            opacity: isHovering.value ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 150),
+                            child: Material(
+                              color: colors.canvas.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(
+                                RevericRadius.small,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  // 改编直接露在悬停操作里，不用先找右键菜单；
+                                  // 条件与菜单项一致，草稿选不回原著。
+                                  if (access.canEdit &&
+                                      novel.contentKind == contentKindNovel &&
+                                      !novel.draft)
+                                    RevericIconButton(
+                                      icon: RevericIcons.movie_outlined,
+                                      tooltip: context.t(
+                                        LocaleKeys.libraryActionAdapt,
                                       ),
-                                    );
-                                  },
-                                ),
-                              ],
+                                      onPressed: access.online ? onAdapt : null,
+                                    ),
+                                  RevericIconButton(
+                                    icon: RevericIcons.more_horiz,
+                                    tooltip: context.t(
+                                      LocaleKeys.commonMoreActions,
+                                    ),
+                                    onPressed: !access.online
+                                        ? null
+                                        : () {
+                                            final renderBox =
+                                                context.findRenderObject()
+                                                    as RenderBox;
+                                            final position = renderBox
+                                                .localToGlobal(Offset.zero);
+                                            _showMoreActionsMenu(
+                                              context,
+                                              Offset(
+                                                position.dx +
+                                                    renderBox.size.width -
+                                                    16,
+                                                position.dy + 48,
+                                              ),
+                                            );
+                                          },
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),

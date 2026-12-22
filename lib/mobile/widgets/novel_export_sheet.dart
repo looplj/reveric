@@ -17,11 +17,25 @@ import '../../shared/components/dialog_feedback.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/providers/workspace_capabilities.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/novel_export_form.dart';
 import 'sheet.dart';
 
-Future<void> showNovelExportSheet(BuildContext context, Novel novel) {
+Future<void> showNovelExportSheet(
+  BuildContext context,
+  Novel novel, {
+  SourceRef source = localSource,
+}) {
+  final access = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(shelfCapabilitiesProvider(source));
+  if (!access.canExport || !access.online) {
+    return Future.value();
+  }
   final theme = RevericTheme.of(context);
   return showMobileSheet<void>(
     context: context,

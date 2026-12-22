@@ -61,6 +61,7 @@ import '../../shared/models/novel_cover_input.dart';
 import '../../shared/models/optional.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
 import '../../shared/providers/production_media.dart';
 import '../../shared/services/novel_import.dart';
@@ -268,12 +269,19 @@ Widget _buildGlobalSkillEditor({
 }
 
 class NovelHomePage extends HookConsumerWidget {
-  const NovelHomePage({super.key});
+  const NovelHomePage({super.key, this.librarySource = localSource});
+
+  final SourceRef librarySource;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final novelsAsync = ref.watch(novelsProvider(localSource));
+    final novelsAsync = ref.watch(novelsProvider(librarySource));
+    bool mayImport() {
+      final access = ref.read(shelfCapabilitiesProvider(librarySource));
+      return access.canImport && access.online;
+    }
+
     final selection = useState<_HomeContentSelection>(
       const _HomeStartSelection(),
     );
@@ -389,12 +397,12 @@ class NovelHomePage extends HookConsumerWidget {
         return;
       }
 
-      final actions = ref.read(novelCommandsProvider(localSource));
+      final actions = ref.read(novelCommandsProvider(librarySource));
       final messenger = ScaffoldMessenger.of(context);
       isDeletingNovel.value = true;
 
       try {
-        await actions.deleteNovel(localWorkRef(novel.id));
+        await actions.deleteNovel((source: librarySource, workId: novel.id));
         if (!context.mounted) {
           return;
         }
@@ -442,11 +450,13 @@ class NovelHomePage extends HookConsumerWidget {
                   required removeCover,
                   required tags,
                 }) async {
-                  final actions = ref.read(novelCommandsProvider(localSource));
+                  final actions = ref.read(
+                    novelCommandsProvider(librarySource),
+                  );
                   final messenger = ScaffoldMessenger.of(dialogContext);
                   try {
                     await actions.updateNovel(
-                      work: localWorkRef(novel.id),
+                      work: (source: librarySource, workId: novel.id),
                       title: Optional.present(title),
                       authorName: Optional.present(authorName),
                       description: Optional.present(description),
@@ -507,7 +517,7 @@ class NovelHomePage extends HookConsumerWidget {
       queueWorkCreate(context, contentKindCanvas);
       try {
         final id = await ref
-            .read(novelCommandsProvider(localSource))
+            .read(novelCommandsProvider(librarySource))
             .createCanvas(
               defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
             );
@@ -567,8 +577,11 @@ class NovelHomePage extends HookConsumerWidget {
 
     // 导入剧本：以文件名建剧本并把原文存为资料，进编辑器后由 AI 按提示词分段读取改编。
     Future<void> importScreenplay() async {
+      if (!mayImport()) {
+        return;
+      }
       final request = await showScreenplayImport(context, mobile: false);
-      if (!context.mounted || request == null) {
+      if (!context.mounted || request == null || !mayImport()) {
         return;
       }
       final novelWriteService = ref.read(novelWriteServiceProvider);
@@ -619,6 +632,9 @@ class NovelHomePage extends HookConsumerWidget {
     }
 
     Future<void> openImportNovelDialog({bool distill = false}) async {
+      if (!mayImport()) {
+        return;
+      }
       final file = await openFile(
         acceptedTypeGroups: [
           const XTypeGroup(label: 'text', extensions: ['txt']),
@@ -638,7 +654,7 @@ class NovelHomePage extends HookConsumerWidget {
       final NovelImportResult? importResult;
       try {
         final parsed = await importService.parseTxtFile(filePath);
-        if (!context.mounted) {
+        if (!context.mounted || !mayImport()) {
           return;
         }
         if (parsed.chapters.isEmpty) {
@@ -666,8 +682,11 @@ class NovelHomePage extends HookConsumerWidget {
                         required type,
                         required tags,
                       }) {
-                        return importService.importTxt(
-                          filePath: filePath,
+                        if (!context.mounted || !mayImport()) {
+                          throw StateError('workspace.read_only');
+                        }
+                        return importService.importParsed(
+                          parsed,
                           title: title,
                           description: description,
                           category: category,
@@ -724,12 +743,12 @@ class NovelHomePage extends HookConsumerWidget {
     }
 
     Future<void> updateNovelStatus(Novel novel, String status) async {
-      final actions = ref.read(novelCommandsProvider(localSource));
+      final actions = ref.read(novelCommandsProvider(librarySource));
       final messenger = ScaffoldMessenger.of(context);
 
       try {
         await actions.updateNovelStatus(
-          work: localWorkRef(novel.id),
+          work: (source: librarySource, workId: novel.id),
           status: status,
         );
         if (!context.mounted) return;
@@ -1045,14 +1064,15 @@ class NovelHomePage extends HookConsumerWidget {
 
     HomeLibraryPanel buildLibraryPanel(String contentKind) {
       return HomeLibraryPanel(
-        key: ValueKey(contentKind),
+        key: ValueKey((librarySource, contentKind)),
+        source: librarySource,
         contentKind: contentKind,
         novelsAsync: novelsAsync,
         headerGestureExclusionKey: greetingHeaderKeys[contentKind]!,
         onDistill: () => openImportNovelDialog(distill: true),
         onCreateNovel: () => openCreateNovelDialog(contentKind),
         onImportNovel: contentKind == contentKindCanvas
-            ? () => importCanvasFromShelf(context)
+            ? () => importCanvasFromShelf(context, source: librarySource)
             : openImportNovelDialog,
         onOpenCanvasGallery: contentKind == contentKindCanvas
             ? () => Navigator.of(context).push(
@@ -1103,7 +1123,7 @@ class NovelHomePage extends HookConsumerWidget {
 
     final mainContent = switch (contentSelection) {
       _HomeStartSelection() => HomeStartPanel(
-        novelsAsync: novelsAsync,
+        novelsAsync: ref.watch(novelsProvider(localSource)),
         onStartCreate: startCreationFromHome,
         onOpenNovel: (novel) {
           Navigator.of(context).push(

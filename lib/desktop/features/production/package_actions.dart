@@ -26,6 +26,7 @@ import '../../../shared/logger/app_logger.dart';
 import '../../../shared/models/novel.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
+import '../../../shared/providers/workspace_capabilities.dart';
 import '../../../shared/providers/production_media.dart';
 import '../../../shared/providers/production_canvas.dart';
 import '../../../shared/services/production/canvas_package.dart';
@@ -35,7 +36,17 @@ import 'canvas_package_file.dart';
 
 final _log = AppLogger.forModule('ProductionCanvasPackageActions');
 
-Future<void> importCanvasFromShelf(BuildContext context) async {
+Future<void> importCanvasFromShelf(
+  BuildContext context, {
+  required SourceRef source,
+}) async {
+  final access = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(shelfCapabilitiesProvider(source));
+  if (!access.canImport || !access.online) {
+    return;
+  }
   final path = await pickProductionCanvasPackage();
   if (path == null || !context.mounted) {
     return;
@@ -146,7 +157,18 @@ Future<void> _runCanvasImport(
   messenger.showSnackBar(SnackBar(content: Text(message)));
 }
 
-Future<void> exportCanvasFromShelf(BuildContext context, Novel novel) async {
+Future<void> exportCanvasFromShelf(
+  BuildContext context,
+  Novel novel, {
+  required SourceRef source,
+}) async {
+  final access = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(shelfCapabilitiesProvider(source));
+  if (!access.canExport || !access.online) {
+    return;
+  }
   final messenger = ScaffoldMessenger.of(context);
   final title = novel.title.trim().isEmpty
       ? context.t(LocaleKeys.libraryDefaultCanvasTitle)

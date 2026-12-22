@@ -12,6 +12,7 @@
   "library.delete_novel_confirm": "Delete \"{title}\"? It will be moved to the trash, where you can restore it from Settings › Trash during the retention period.",
   "library.delete_novel_success": "Moved \"{title}\" to the trash",
   "library.delete_novel_failed": "Failed to delete novel.",
+  "library.disconnected": "Disconnected. Reconnect to use library actions.",
   "library.database_load_failed": "Failed to load database",
   "library.novel_name": "Novel Name",
   "library.author_name": "Author",

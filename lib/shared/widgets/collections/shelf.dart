@@ -341,7 +341,9 @@ class _AddButton extends StatelessWidget {
       message: context.t(LocaleKeys.commonCreate),
       child: InkWell(
         borderRadius: BorderRadius.circular(RevericRadius.medium),
-        onTap: () => createCollection(context, location),
+        onTap: location.access.online
+            ? () => createCollection(context, location)
+            : null,
         child: SizedBox.square(
           dimension: size,
           child: Center(
@@ -397,7 +399,8 @@ class _DesktopTabs extends HookWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final widths = [for (final c in all) tabWidth(c)];
-        final available = constraints.maxWidth - _addWidth;
+        final available =
+            constraints.maxWidth - (location.access.canEdit ? _addWidth : 0);
         final total =
             widths.fold<double>(0, (a, b) => a + b) +
             _tabGap * math.max(0, widths.length - 1);
@@ -547,7 +550,8 @@ class _DesktopTabs extends HookWidget {
                   ),
                 ),
               ],
-              _AddButton(location: location, size: 28),
+              if (location.access.canEdit)
+                _AddButton(location: location, size: 28),
             ],
           ),
         );
@@ -582,13 +586,16 @@ class _DesktopTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = collection.id == location.current?.id;
     final label = collectionLabel(context, collection);
+    final editable = location.access.canEdit && location.access.online;
     final tab = GestureDetector(
-      onSecondaryTapUp: (details) => showCollectionMenu(
-        context,
-        location,
-        collection,
-        position: details.globalPosition,
-      ),
+      onSecondaryTapUp: !editable
+          ? null
+          : (details) => showCollectionMenu(
+              context,
+              location,
+              collection,
+              position: details.globalPosition,
+            ),
       child: InkWell(
         onTap: () => location.open(collection.id),
         child: _Tab(
@@ -600,6 +607,9 @@ class _DesktopTab extends StatelessWidget {
         ),
       ),
     );
+    if (!editable) {
+      return tab;
+    }
     final target = DragTarget<String>(
       onWillAcceptWithDetails: (details) => details.data != collection.id,
       onMove: (details) {
@@ -667,8 +677,9 @@ class _MobileTabs extends HookWidget {
               key: ValueKey('collection-${collection.id}'),
               onTap: () => location.open(collection.id),
               // 全部也要接住长按，否则松手会被当成一次点击。
-              onLongPress: () =>
-                  showCollectionMenu(context, location, collection),
+              onLongPress: !location.access.canEdit || !location.access.online
+                  ? null
+                  : () => showCollectionMenu(context, location, collection),
               child: KeyedSubtree(
                 key: collection.id == currentId ? currentKey : null,
                 child: _Tab(
@@ -680,7 +691,8 @@ class _MobileTabs extends HookWidget {
                 ),
               ),
             ),
-          _AddButton(location: location, size: _tabHeight),
+          if (location.access.canEdit)
+            _AddButton(location: location, size: _tabHeight),
         ],
       ),
     );

@@ -49,6 +49,7 @@ import '../features/screenplay/library_meta.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/widgets/novel/screenplay_kind_mark.dart';
 import '../../shared/services/novel_import.dart';
@@ -112,12 +113,14 @@ class MobileLibraryPage extends HookConsumerWidget {
   const MobileLibraryPage({
     super.key,
     required this.contentKind,
+    this.source = localSource,
     this.collectionId,
     this.embedded = false,
   });
 
   /// 当前 Tab 呈现的作品类型。
   final String contentKind;
+  final SourceRef source;
 
   /// 旧的集合路由落到书架并选中该集合。
   final String? collectionId;
@@ -128,7 +131,12 @@ class MobileLibraryPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final novelsAsync = ref.watch(novelsProvider(localSource));
+    final novelsAsync = ref.watch(novelsProvider(source));
+    final access = ref.watch(shelfCapabilitiesProvider(source));
+    bool mayImport() {
+      final current = ref.read(shelfCapabilitiesProvider(source));
+      return current.canImport && current.online;
+    }
 
     final searchController = useTextEditingController();
     final searchValue = useValueListenable(searchController);
@@ -148,15 +156,15 @@ class MobileLibraryPage extends HookConsumerWidget {
       if (isCreatingCanvas.value) {
         return;
       }
-      final actions = ref.read(novelCommandsProvider(localSource));
-      final queries = ref.read(novelQueriesProvider(localSource));
+      final actions = ref.read(novelCommandsProvider(source));
+      final queries = ref.read(novelQueriesProvider(source));
       isCreatingCanvas.value = true;
       queueWorkCreate(context, contentKindCanvas);
       try {
         final id = await actions.createCanvas(
           defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
         );
-        final work = await queries.getWork(localWorkRef(id));
+        final work = await queries.getWork((source: source, workId: id));
         if (work == null) {
           throw StateError('Created canvas is unavailable');
         }
@@ -187,11 +195,11 @@ class MobileLibraryPage extends HookConsumerWidget {
       if (!context.mounted || !shouldDelete) {
         return;
       }
-      final actions = ref.read(novelCommandsProvider(localSource));
+      final actions = ref.read(novelCommandsProvider(source));
       final messenger = ScaffoldMessenger.of(context);
       isDeleting.value = true;
       try {
-        await actions.deleteNovel(localWorkRef(novel.id));
+        await actions.deleteNovel((source: source, workId: novel.id));
         if (!context.mounted) {
           return;
         }
@@ -228,6 +236,9 @@ class MobileLibraryPage extends HookConsumerWidget {
     }
 
     Future<void> openImportNovel({bool distill = false}) async {
+      if (!mayImport()) {
+        return;
+      }
       final file = await openFile(
         acceptedTypeGroups: [mobileTextDocumentImportTypeGroup],
       );
@@ -237,7 +248,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       final filePath = file.path;
 
       final novelWriteService = ref.read(novelWriteServiceProvider);
-      final queries = ref.read(novelQueriesProvider(localSource));
+      final queries = ref.read(novelQueriesProvider(source));
       final importService = NovelImportService(
         novelWriteService: novelWriteService,
       );
@@ -245,7 +256,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       final NovelImportResult? importResult;
       try {
         final parsed = await importService.parseTxtFile(filePath);
-        if (!context.mounted) {
+        if (!context.mounted || !mayImport()) {
           return;
         }
         if (parsed.chapters.isEmpty) {
@@ -273,8 +284,11 @@ class MobileLibraryPage extends HookConsumerWidget {
                           required type,
                           required tags,
                         }) {
-                          return importService.importTxt(
-                            filePath: filePath,
+                          if (!context.mounted || !mayImport()) {
+                            throw StateError('workspace.read_only');
+                          }
+                          return importService.importParsed(
+                            parsed,
                             title: title,
                             description: description,
                             category: category,
@@ -313,7 +327,10 @@ class MobileLibraryPage extends HookConsumerWidget {
         ),
       );
 
-      final novel = await queries.getWork(localWorkRef(importResult.novelId));
+      final novel = await queries.getWork((
+        source: source,
+        workId: importResult.novelId,
+      ));
       if (!context.mounted || novel == null) {
         return;
       }
@@ -337,12 +354,15 @@ class MobileLibraryPage extends HookConsumerWidget {
 
     // 导入剧本：以文件名建剧本并把原文存为资料，进编辑器后由 AI 按提示词分段读取改编。
     Future<void> importScreenplay() async {
+      if (!mayImport()) {
+        return;
+      }
       final request = await showScreenplayImport(context, mobile: true);
-      if (!context.mounted || request == null) {
+      if (!context.mounted || request == null || !mayImport()) {
         return;
       }
       final novelWriteService = ref.read(novelWriteServiceProvider);
-      final queries = ref.read(novelQueriesProvider(localSource));
+      final queries = ref.read(novelQueriesProvider(source));
       final messenger = ScaffoldMessenger.of(context);
       final navigator = Navigator.of(context);
       final kickoffTitle = context.t(LocaleKeys.libraryImportScreenplay);
@@ -355,7 +375,7 @@ class MobileLibraryPage extends HookConsumerWidget {
           title: title,
           sourceContent: request.source.content,
         );
-        final created = await queries.getWork(localWorkRef(id));
+        final created = await queries.getWork((source: source, workId: id));
         if (!context.mounted) {
           return;
         }
@@ -398,11 +418,11 @@ class MobileLibraryPage extends HookConsumerWidget {
     }
 
     Future<void> updateStatus(Novel novel, String status) async {
-      final actions = ref.read(novelCommandsProvider(localSource));
+      final actions = ref.read(novelCommandsProvider(source));
       final messenger = ScaffoldMessenger.of(context);
       try {
         await actions.updateNovelStatus(
-          work: localWorkRef(novel.id),
+          work: (source: source, workId: novel.id),
           status: status,
         );
         if (!context.mounted) {
@@ -425,6 +445,8 @@ class MobileLibraryPage extends HookConsumerWidget {
       _showNovelActionsSheet(
         context: actionContext,
         novel: novel,
+        source: source,
+        access: access,
         onRead: () => _openReader(context, novel),
         onEdit: () => openEditNovel(novel),
         onAdapt: () => openNovelAdaptation(context, novel),
@@ -457,12 +479,18 @@ class MobileLibraryPage extends HookConsumerWidget {
       createLabelKey: isScreenplay
           ? LocaleKeys.libraryCreateScreenplay
           : LocaleKeys.libraryCreateNovel,
-      onCreate: () => _openCreate(context, contentKind),
-      onDistill: isScreenplay ? null : () => openImportNovel(distill: true),
+      onCreate: access.canEdit ? () => _openCreate(context, contentKind) : null,
+      onDistill: isScreenplay || !access.canImport
+          ? null
+          : () => openImportNovel(distill: true),
       importLabelKey: isScreenplay
           ? LocaleKeys.libraryImportScreenplay
           : LocaleKeys.libraryImportTxt,
-      onImport: isScreenplay ? importScreenplay : openImportNovel,
+      onImport: !access.canImport
+          ? null
+          : isScreenplay
+          ? importScreenplay
+          : openImportNovel,
     );
 
     return Scaffold(
@@ -483,11 +511,14 @@ class MobileLibraryPage extends HookConsumerWidget {
             final recent = allNovels.shelfVisible.sortedForShelf(
               LibrarySortOrder.updated,
             );
-            final showTop = rawQuery.trim().isEmpty && recent.isNotEmpty;
+            final showTop =
+                access.canEdit && rawQuery.trim().isEmpty && recent.isNotEmpty;
             return Column(
               children: [
                 _Header(
-                  hasDrafts: allNovels.drafts.isNotEmpty,
+                  hasDrafts: access.canEdit && allNovels.drafts.isNotEmpty,
+                  online: access.online,
+                  showCreate: access.canEdit || (!isCanvas && access.canImport),
                   onOpenDrafts: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -501,14 +532,18 @@ class MobileLibraryPage extends HookConsumerWidget {
                         ? LocaleKeys.libraryCreateCanvas
                         : LocaleKeys.commonCreate,
                   ),
-                  onCreate: isCreatingCanvas.value
+                  onCreate: !access.online || isCreatingCanvas.value
                       ? null
                       : isCanvas
                       ? createCanvas
                       : showCreateSheet,
                 ),
+                if (!access.online)
+                  Text(context.t(LocaleKeys.libraryDisconnected)),
                 Expanded(
                   child: LibraryCollectionRegion(
+                    source: source,
+                    key: ValueKey(source),
                     contentKind: contentKind,
                     mobile: true,
                     initialCollectionId: collectionId,
@@ -558,14 +593,18 @@ class MobileLibraryPage extends HookConsumerWidget {
                             if (showTop)
                               SliverToBoxAdapter(
                                 key: const ValueKey('library-top'),
-                                child: _LibraryTop(
-                                  recent: recent,
-                                  onContinue: continueWriting,
+                                child: AbsorbPointer(
+                                  absorbing: !access.online,
+                                  child: _LibraryTop(
+                                    recent: recent,
+                                    onContinue: continueWriting,
+                                  ),
                                 ),
                               ),
-                            const SliverToBoxAdapter(
-                              child: MobilePluginPageShelf(),
-                            ),
+                            if (access.canEdit)
+                              const SliverToBoxAdapter(
+                                child: MobilePluginPageShelf(),
+                              ),
                             if (showTop)
                               SliverToBoxAdapter(
                                 child: _SectionLabel(
@@ -645,14 +684,18 @@ class MobileLibraryPage extends HookConsumerWidget {
                                       description: context.t(
                                         LocaleKeys.homeCreateCanvasCardSubtitle,
                                       ),
-                                      action: RevericButton.primary(
-                                        label: context.t(
-                                          LocaleKeys.libraryCreateCanvas,
-                                        ),
-                                        onPressed: isCreatingCanvas.value
-                                            ? null
-                                            : createCanvas,
-                                      ),
+                                      action: !access.canEdit
+                                          ? null
+                                          : RevericButton.primary(
+                                              label: context.t(
+                                                LocaleKeys.libraryCreateCanvas,
+                                              ),
+                                              onPressed:
+                                                  !access.online ||
+                                                      isCreatingCanvas.value
+                                                  ? null
+                                                  : createCanvas,
+                                            ),
                                     ),
                                   ),
                                   contentKindScreenplay => Center(
@@ -684,8 +727,22 @@ class MobileLibraryPage extends HookConsumerWidget {
                                   delegate: SliverChildBuilderDelegate(
                                     (context, index) => _NovelGridItem(
                                       novel: filtered[index],
-                                      onLongPress: () =>
-                                          showActions(context, filtered[index]),
+                                      source: source,
+                                      onTap: access.canEdit && access.online
+                                          ? () => _openEditor(
+                                              context,
+                                              filtered[index],
+                                            )
+                                          : null,
+                                      onLongPress:
+                                          !access.online ||
+                                              !(access.canEdit ||
+                                                  access.canExport && !isCanvas)
+                                          ? null
+                                          : () => showActions(
+                                              context,
+                                              filtered[index],
+                                            ),
                                     ),
                                     childCount: filtered.length,
                                   ),
@@ -773,10 +830,10 @@ class _SectionLabel extends StatelessWidget {
 void _showCreateSheet({
   required BuildContext context,
   required String createLabelKey,
-  required VoidCallback onCreate,
+  required VoidCallback? onCreate,
   required VoidCallback? onDistill,
   required String importLabelKey,
-  required VoidCallback onImport,
+  required VoidCallback? onImport,
 }) {
   final colors = RevericTheme.colorsOf(context);
   showMobileSheet<void>(
@@ -798,8 +855,10 @@ void _showCreateSheet({
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            item(RevericIcons.add, createLabelKey, onCreate),
-            item(RevericIcons.upload, importLabelKey, onImport),
+            if (onCreate != null)
+              item(RevericIcons.add, createLabelKey, onCreate),
+            if (onImport != null)
+              item(RevericIcons.upload, importLabelKey, onImport),
             if (onDistill != null)
               item(
                 RevericIcons.auto_awesome,
@@ -844,12 +903,14 @@ String _dateLabel(BuildContext context, DateTime now) {
 class _Header extends ConsumerWidget {
   const _Header({
     required this.hasDrafts,
+    required this.showCreate,
+    required this.online,
     required this.onOpenDrafts,
     required this.createLabel,
     required this.onCreate,
   });
 
-  final bool hasDrafts;
+  final bool hasDrafts, showCreate, online;
   final VoidCallback onOpenDrafts;
   final String createLabel;
   final VoidCallback? onCreate;
@@ -900,22 +961,23 @@ class _Header extends ConsumerWidget {
             RevericIconButton(
               icon: RevericIcons.inbox_outlined,
               tooltip: context.t(LocaleKeys.libraryDrafts),
-              onPressed: onOpenDrafts,
+              onPressed: online ? onOpenDrafts : null,
             ),
           const SizedBox(width: RevericSpacing.xs),
-          IconButton.filled(
-            tooltip: createLabel,
-            style: IconButton.styleFrom(
-              backgroundColor: colors.accent,
-              foregroundColor: colors.onAccent,
+          if (showCreate)
+            IconButton.filled(
+              tooltip: createLabel,
+              style: IconButton.styleFrom(
+                backgroundColor: colors.accent,
+                foregroundColor: colors.onAccent,
+              ),
+              onPressed: onCreate,
+              icon: RevericIcon(
+                RevericIcons.add,
+                size: 22,
+                color: colors.onAccent,
+              ),
             ),
-            onPressed: onCreate,
-            icon: RevericIcon(
-              RevericIcons.add,
-              size: 22,
-              color: colors.onAccent,
-            ),
-          ),
         ],
       ),
     );
@@ -923,10 +985,16 @@ class _Header extends ConsumerWidget {
 }
 
 class _NovelGridItem extends StatelessWidget {
-  const _NovelGridItem({required this.novel, required this.onLongPress});
+  const _NovelGridItem({
+    required this.novel,
+    required this.source,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   final Novel novel;
-  final VoidCallback onLongPress;
+  final SourceRef source;
+  final VoidCallback? onTap, onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -935,7 +1003,7 @@ class _NovelGridItem extends StatelessWidget {
     final isCanvas = novel.contentKind == contentKindCanvas;
 
     return InkWell(
-      onTap: () => _openEditor(context, novel),
+      onTap: onTap,
       onLongPress: onLongPress,
       borderRadius: BorderRadius.circular(RevericRadius.large),
       child: Column(
@@ -945,13 +1013,17 @@ class _NovelGridItem extends StatelessWidget {
           if (isCanvas)
             AspectRatio(
               aspectRatio: _canvasCoverAspectRatio,
-              child: CollectionWorkCover(work: novel),
+              child: CollectionWorkCover(work: novel, source: source),
             )
           else
             Expanded(
               child: SizedBox(
                 width: double.infinity,
-                child: MobileNovelCover(novel: novel, fontSize: 16),
+                child: MobileNovelCover(
+                  novel: novel,
+                  source: source,
+                  fontSize: 16,
+                ),
               ),
             ),
           const SizedBox(height: RevericSpacing.sm),
@@ -968,7 +1040,12 @@ class _NovelGridItem extends StatelessWidget {
               children: [
                 const Flexible(child: ScreenplayKindMark()),
                 const SizedBox(width: RevericSpacing.xs),
-                Expanded(child: MobileScreenplayMetaLabel(novel: novel)),
+                Expanded(
+                  child: MobileScreenplayMetaLabel(
+                    novel: novel,
+                    source: source,
+                  ),
+                ),
               ],
             )
           else if (!isCanvas)
@@ -1115,6 +1192,8 @@ class _NoMatchState extends StatelessWidget {
 void _showNovelActionsSheet({
   required BuildContext context,
   required Novel novel,
+  required SourceRef source,
+  required WorkspaceCapabilities access,
   required VoidCallback onRead,
   required VoidCallback onEdit,
   required VoidCallback onAdapt,
@@ -1152,108 +1231,112 @@ void _showNovelActionsSheet({
               shrinkWrap: true,
               padding: const EdgeInsets.only(bottom: RevericSpacing.x5l),
               children: [
-                _SheetItem(
-                  icon: RevericIcons.edit_outlined,
-                  iconColor: colors.textSecondary,
-                  label: sheetContext.t(LocaleKeys.commonEdit),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    onEdit();
-                  },
-                ),
-                if (novel.contentKind == contentKindNovel)
+                if (access.canEdit) ...[
                   _SheetItem(
-                    icon: RevericIcons.menu_book_outlined,
+                    icon: RevericIcons.edit_outlined,
                     iconColor: colors.textSecondary,
-                    label: sheetContext.t(LocaleKeys.libraryActionRead),
+                    label: sheetContext.t(LocaleKeys.commonEdit),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      onRead();
+                      onEdit();
                     },
                   ),
-                // 改编只从书架上的小说出发 —— 草稿不在来源小说下拉里，选不回来。
-                if (novel.contentKind == contentKindNovel && !novel.draft)
-                  _SheetItem(
-                    icon: RevericIcons.movie_outlined,
-                    iconColor: colors.textSecondary,
-                    label: sheetContext.t(LocaleKeys.libraryActionAdapt),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      onAdapt();
-                    },
-                  ),
-                if (!isCanvas)
+                  if (novel.contentKind == contentKindNovel)
+                    _SheetItem(
+                      icon: RevericIcons.menu_book_outlined,
+                      iconColor: colors.textSecondary,
+                      label: sheetContext.t(LocaleKeys.libraryActionRead),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onRead();
+                      },
+                    ),
+                  // 改编只从书架上的小说出发 —— 草稿不在来源小说下拉里，选不回来。
+                  if (novel.contentKind == contentKindNovel && !novel.draft)
+                    _SheetItem(
+                      icon: RevericIcons.movie_outlined,
+                      iconColor: colors.textSecondary,
+                      label: sheetContext.t(LocaleKeys.libraryActionAdapt),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onAdapt();
+                      },
+                    ),
+                ],
+                if (access.canExport && !isCanvas)
                   _SheetItem(
                     icon: RevericIcons.download,
                     iconColor: colors.textSecondary,
                     label: sheetContext.t(LocaleKeys.libraryExportNovel),
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      showNovelExportSheet(context, novel);
+                      showNovelExportSheet(context, novel, source: source);
                     },
                   ),
-                ...collectionWorkMenuItems(context, novel, mobile: true).map(
-                  (item) => _SheetItem(
-                    icon: item.icon!,
-                    iconColor: colors.textSecondary,
-                    label: item.label,
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      item.onTap!();
-                    },
-                  ),
-                ),
-                Divider(height: 1, color: colors.borderSubtle),
-                if (isActive) ...[
-                  if (!isCanvas)
-                    _SheetItem(
-                      icon: RevericIcons.check_circle_outline,
-                      iconColor: colors.accent,
-                      label: sheetContext.t(LocaleKeys.libraryActionFinish),
+                if (access.canEdit) ...[
+                  ...collectionWorkMenuItems(context, novel, mobile: true).map(
+                    (item) => _SheetItem(
+                      icon: item.icon!,
+                      iconColor: colors.textSecondary,
+                      label: item.label,
                       onTap: () {
                         Navigator.of(sheetContext).pop();
-                        onUpdateStatus(contentStatusFinished);
+                        item.onTap!();
                       },
                     ),
+                  ),
+                  Divider(height: 1, color: colors.borderSubtle),
+                  if (isActive) ...[
+                    if (!isCanvas)
+                      _SheetItem(
+                        icon: RevericIcons.check_circle_outline,
+                        iconColor: colors.accent,
+                        label: sheetContext.t(LocaleKeys.libraryActionFinish),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          onUpdateStatus(contentStatusFinished);
+                        },
+                      ),
+                    _SheetItem(
+                      icon: RevericIcons.archive_outlined,
+                      iconColor: colors.accentAmber,
+                      label: sheetContext.t(LocaleKeys.libraryActionArchive),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onUpdateStatus(contentStatusArchived);
+                      },
+                    ),
+                    _SheetItem(
+                      icon: RevericIcons.block_outlined,
+                      iconColor: colors.textMuted,
+                      label: sheetContext.t(LocaleKeys.libraryActionAbandon),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onUpdateStatus(contentStatusAbandoned);
+                      },
+                    ),
+                  ] else
+                    _SheetItem(
+                      icon: RevericIcons.play_circle_outline,
+                      iconColor: colors.accent,
+                      label: sheetContext.t(LocaleKeys.libraryActionResume),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        onUpdateStatus(contentStatusInProgress);
+                      },
+                    ),
+                  Divider(height: 1, color: colors.borderSubtle),
                   _SheetItem(
-                    icon: RevericIcons.archive_outlined,
-                    iconColor: colors.accentAmber,
-                    label: sheetContext.t(LocaleKeys.libraryActionArchive),
+                    icon: RevericIcons.delete_outline,
+                    iconColor: colors.deletionBorder,
+                    label: sheetContext.t(LocaleKeys.commonDelete),
+                    isDestructive: true,
                     onTap: () {
                       Navigator.of(sheetContext).pop();
-                      onUpdateStatus(contentStatusArchived);
+                      onDelete();
                     },
                   ),
-                  _SheetItem(
-                    icon: RevericIcons.block_outlined,
-                    iconColor: colors.textMuted,
-                    label: sheetContext.t(LocaleKeys.libraryActionAbandon),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      onUpdateStatus(contentStatusAbandoned);
-                    },
-                  ),
-                ] else
-                  _SheetItem(
-                    icon: RevericIcons.play_circle_outline,
-                    iconColor: colors.accent,
-                    label: sheetContext.t(LocaleKeys.libraryActionResume),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      onUpdateStatus(contentStatusInProgress);
-                    },
-                  ),
-                Divider(height: 1, color: colors.borderSubtle),
-                _SheetItem(
-                  icon: RevericIcons.delete_outline,
-                  iconColor: colors.deletionBorder,
-                  label: sheetContext.t(LocaleKeys.commonDelete),
-                  isDestructive: true,
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    onDelete();
-                  },
-                ),
+                ],
               ],
             ),
           ),

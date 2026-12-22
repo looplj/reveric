@@ -36,6 +36,7 @@ class GreetingHeader extends StatelessWidget {
   const GreetingHeader({
     super.key,
     this.onDistill,
+    this.enabled = true,
     required this.onCreateNovel,
     required this.createLabel,
     required this.onImport,
@@ -48,7 +49,8 @@ class GreetingHeader extends StatelessWidget {
   });
 
   final VoidCallback? onDistill;
-  final VoidCallback onCreateNovel;
+  final bool enabled;
+  final VoidCallback? onCreateNovel;
   final String createLabel;
 
   /// 小说库导入 TXT，剧本库导入后交给 AI 改编。
@@ -138,26 +140,27 @@ class GreetingHeader extends StatelessWidget {
                     child: RevericButton.secondary(
                       label: context.t(LocaleKeys.productionCanvasGallery),
                       icon: RevericIcons.public,
-                      onPressed: openGallery,
+                      onPressed: enabled ? openGallery : null,
                     ),
                   ),
                 if (onImport != null)
                   OutlinedButton.icon(
-                    onPressed: onImport,
+                    onPressed: enabled ? onImport : null,
                     icon: const RevericIcon(RevericIcons.upload, size: 16),
                     label: Text(importLabel),
                   ),
                 if (onDistill case final distill?)
                   OutlinedButton(
-                    onPressed: distill,
+                    onPressed: enabled ? distill : null,
                     child: Text(context.t(LocaleKeys.libraryDistill)),
                   ),
-                RevericButton.primary(
-                  onPressed: onCreateNovel,
-                  icon: RevericIcons.add,
-                  label: createLabel,
-                  size: RevericButtonSize.prominent,
-                ),
+                if (onCreateNovel != null)
+                  RevericButton.primary(
+                    onPressed: enabled ? onCreateNovel : null,
+                    icon: RevericIcons.add,
+                    label: createLabel,
+                    size: RevericButtonSize.prominent,
+                  ),
               ],
             ),
           ),

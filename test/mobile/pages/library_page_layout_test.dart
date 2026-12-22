@@ -20,6 +20,9 @@
 
 import 'package:drift/native.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/services/novel_collection_queries.dart';
+import 'package:reveric/shared/services/novel_queries.dart';
+import 'package:reveric/shared/providers/workspace_capabilities.dart';
 import 'package:reveric/shared/services/initialization/collection_seeds.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +50,92 @@ void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
+  });
+
+  testWidgets(
+    'switching shelves does not open or edit the local work with the same ID',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const remote = (sourceId: 'computer');
+      final db = await _libraryDatabase(_novel());
+      final computer = await _libraryDatabase(_novel(title: 'Computer novel'));
+      addTearDown(db.close);
+      addTearDown(computer.close);
+      final source = ValueNotifier(localSource);
+      addTearDown(source.dispose);
+      await tester.pumpWidget(
+        _wrap(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              novelQueriesProvider(
+                remote,
+              ).overrideWithValue(LocalNovelQueries(computer, source: remote)),
+              novelCollectionQueriesProvider(remote).overrideWithValue(
+                LocalNovelCollectionQueries(computer.novelCollectionDao),
+              ),
+            ],
+            child: ValueListenableBuilder(
+              valueListenable: source,
+              builder: (_, value, _) => MobileLibraryPage(
+                contentKind: contentKindNovel,
+                source: value,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('New'), findsWidgets);
+      source.value = remote;
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('New'), findsNothing);
+      expect(find.text('Compact test novel'), findsNothing);
+      final work = find.text('Computer novel').last;
+      expect(work, findsOneWidget);
+      await tester.longPress(work);
+      await tester.tap(work);
+      await tester.pumpAndSettle();
+      expect(work, findsOneWidget);
+      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Export'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('offline shelf keeps its actions visible and disabled', (
+    tester,
+  ) async {
+    final db = await _libraryDatabase(_novel());
+    addTearDown(db.close);
+    await tester.pumpWidget(
+      _wrap(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            workspaceCapabilitiesProvider(localSource).overrideWithValue(
+              const WorkspaceCapabilities(
+                online: false,
+                canEdit: true,
+                canImport: true,
+              ),
+            ),
+          ],
+          child: const MobileLibraryPage(contentKind: contentKindNovel),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Disconnected'), findsOneWidget);
+    final create = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'New',
+    );
+    expect(tester.widget<IconButton>(create).onPressed, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets(

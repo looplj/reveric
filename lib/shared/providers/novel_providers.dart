@@ -17,6 +17,7 @@ import '../database/app_database.dart';
 import '../database/novel_content_database.dart';
 import '../models/ai_session_mode.dart';
 import '../models/work_ref.dart';
+import 'workspace_capabilities.dart';
 import '../services/ai/session_persistence.dart';
 import '../services/change_history.dart';
 import '../services/novel_content.dart';
@@ -115,7 +116,8 @@ Stream<Novel?> novel(Ref ref, WorkRef work) {
 /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
 @riverpod
 NovelCommands novelCommands(Ref ref, SourceRef source) {
-  if (source != localSource) {
+  final access = ref.watch(shelfCapabilitiesProvider(source));
+  if (!access.canEdit || !access.online) {
     throw StateError('workspace.read_only');
   }
   return LocalNovelCommands(ref.watch(novelWriteServiceProvider));

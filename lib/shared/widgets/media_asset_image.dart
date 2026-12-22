@@ -28,10 +28,16 @@ final mediaAssetFileProvider = Provider.autoDispose
     }, dependencies: [libraryAssetProvider, assetFileProvider]);
 
 /// 已有封面和编辑器使用当前设备的可读文件，读取租约随订阅释放。
-String? watchMediaAssetFile(WidgetRef ref, String? assetId) =>
-    assetId == null || assetId.isEmpty
+String? watchMediaAssetFile(
+  WidgetRef ref,
+  String? assetId, {
+  SourceRef source = localSource,
+}) => assetId == null || assetId.isEmpty
     ? null
-    : ref.watch(mediaAssetFileProvider(localAssetRef(assetId)))?.file.path;
+    : ref
+          .watch(mediaAssetFileProvider((source: source, assetId: assetId)))
+          ?.file
+          .path;
 
 final latestWorkImageFileProvider = StreamProvider.autoDispose
     .family<AssetRef?, WorkRef>(
@@ -43,15 +49,25 @@ final latestWorkImageFileProvider = StreamProvider.autoDispose
     );
 
 /// 作品封面文件；画布没设封面时退到画布里最近的一张图，作为内容预览。
-String? watchWorkCoverFile(WidgetRef ref, Novel work) =>
-    watchMediaAssetFile(ref, work.coverAssetId) ??
+String? watchWorkCoverFile(
+  WidgetRef ref,
+  Novel work, {
+  SourceRef source = localSource,
+}) =>
+    watchMediaAssetFile(ref, work.coverAssetId, source: source) ??
     (work.contentKind == contentKindCanvas
         ? watchMediaAssetFile(
             ref,
             ref
-                .watch(latestWorkImageFileProvider(localWorkRef(work.id)))
+                .watch(
+                  latestWorkImageFileProvider((
+                    source: source,
+                    workId: work.id,
+                  )),
+                )
                 .value
                 ?.assetId,
+            source: source,
           )
         : null);
 

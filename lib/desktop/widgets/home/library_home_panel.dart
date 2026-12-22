@@ -9,6 +9,8 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/library.json
 //   assets/translations/zh-CN/library.json
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/home.json
 //   assets/translations/zh-CN/home.json
 // 遵循的 Rules:
@@ -20,6 +22,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel.dart';
+import '../../../shared/models/work_ref.dart';
+import '../../../shared/providers/workspace_capabilities.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/providers/settings_providers.dart';
@@ -38,6 +42,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
   const HomeLibraryPanel({
     super.key,
     required this.contentKind,
+    this.source = localSource,
     required this.novelsAsync,
     required this.headerGestureExclusionKey,
     this.onDistill,
@@ -57,6 +62,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
 
   /// 本库呈现的作品类型（[contentKindNovel] / [contentKindScreenplay]），继续写、草稿和作品区都只看这一类。
   final String contentKind;
+  final SourceRef source;
   final AsyncValue<List<Novel>> novelsAsync;
   final GlobalKey headerGestureExclusionKey;
   final VoidCallback? onDistill;
@@ -78,6 +84,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
+    final access = ref.watch(shelfCapabilitiesProvider(source));
     final showDrafts = useState(false);
     final selectedCategory = useState<String?>(null);
     final sortOrder = useState(LibrarySortOrder.updated);
@@ -97,6 +104,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
 
     return novelsAsync.when(
       data: (everything) => LibraryCollectionRegion(
+        source: source,
         contentKind: contentKind,
         // 切集合清掉临时分类筛选，搜索保留、继续在新集合里搜。
         onChange: () {
@@ -140,6 +148,12 @@ class HomeLibraryPanel extends HookConsumerWidget {
             collection: location.current,
             child: CustomScrollView(
               slivers: [
+                if (!access.online)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: Text(context.t(LocaleKeys.libraryDisconnected)),
+                    ),
+                  ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(
                     RevericSpacing.x6l,
@@ -149,10 +163,12 @@ class HomeLibraryPanel extends HookConsumerWidget {
                   ),
                   sliver: SliverToBoxAdapter(
                     child: GreetingHeader(
-                      onDistill: contentKind == contentKindNovel
+                      enabled: access.online,
+                      onDistill:
+                          access.canImport && contentKind == contentKindNovel
                           ? onDistill
                           : null,
-                      onCreateNovel: onCreateNovel,
+                      onCreateNovel: access.canEdit ? onCreateNovel : null,
                       createLabel: context.t(
                         isCanvas
                             ? LocaleKeys.libraryCreateCanvas
@@ -160,7 +176,9 @@ class HomeLibraryPanel extends HookConsumerWidget {
                             ? LocaleKeys.libraryCreateScreenplay
                             : LocaleKeys.libraryCreateNovel,
                       ),
-                      onImport: isScreenplay
+                      onImport: !access.canImport
+                          ? null
+                          : isScreenplay
                           ? onImportScreenplay
                           : onImportNovel,
                       importLabel: context.t(
@@ -170,7 +188,9 @@ class HomeLibraryPanel extends HookConsumerWidget {
                             ? LocaleKeys.libraryImportScreenplay
                             : LocaleKeys.libraryImportTxt,
                       ),
-                      onOpenCanvasGallery: onOpenCanvasGallery,
+                      onOpenCanvasGallery: access.canImport
+                          ? onOpenCanvasGallery
+                          : null,
                       galleryGuideKey: galleryGuideKey,
                       username: username,
                       featuredTitle: recent.firstOrNull?.title,
@@ -178,7 +198,7 @@ class HomeLibraryPanel extends HookConsumerWidget {
                     ),
                   ),
                 ),
-                if (recent.isNotEmpty)
+                if (access.canEdit && recent.isNotEmpty)
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(
                       RevericSpacing.x6l,
@@ -187,10 +207,13 @@ class HomeLibraryPanel extends HookConsumerWidget {
                       RevericSpacing.x6l,
                     ),
                     sliver: SliverToBoxAdapter(
-                      child: ResumeSection(
-                        works: recent,
-                        onOpenNovel: onOpenNovel,
-                        onMore: onEditNovel,
+                      child: AbsorbPointer(
+                        absorbing: !access.online,
+                        child: ResumeSection(
+                          works: recent,
+                          onOpenNovel: onOpenNovel,
+                          onMore: onEditNovel,
+                        ),
                       ),
                     ),
                   ),
@@ -241,7 +264,19 @@ class HomeLibraryPanel extends HookConsumerWidget {
                 else if (!isDraftFilter && novels.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
-                    child: isCanvas
+                    child: !access.canEdit && !access.canImport
+                        ? Center(
+                            child: Text(
+                              context.t(
+                                isCanvas
+                                    ? LocaleKeys.commonReadOnly
+                                    : isScreenplay
+                                    ? LocaleKeys.libraryNoScreenplays
+                                    : LocaleKeys.libraryNoNovels,
+                              ),
+                            ),
+                          )
+                        : isCanvas
                         ? RevericPlaceholder.empty(
                             icon: RevericIcons.flow_arrow,
                             title: context.t(LocaleKeys.libraryCreateCanvas),
@@ -251,34 +286,42 @@ class HomeLibraryPanel extends HookConsumerWidget {
                             action: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                RevericButton.primary(
-                                  label: context.t(
-                                    LocaleKeys.libraryCreateCanvas,
+                                if (access.canEdit)
+                                  RevericButton.primary(
+                                    label: context.t(
+                                      LocaleKeys.libraryCreateCanvas,
+                                    ),
+                                    onPressed: access.online
+                                        ? onCreateNovel
+                                        : null,
                                   ),
-                                  onPressed: onCreateNovel,
-                                ),
                                 const SizedBox(height: RevericSpacing.sm),
-                                OutlinedButton.icon(
-                                  onPressed: onImportNovel,
-                                  icon: const RevericIcon(
-                                    RevericIcons.upload,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    context.t(
-                                      LocaleKeys.productionImportCanvas,
+                                if (access.canImport)
+                                  OutlinedButton.icon(
+                                    onPressed: access.online
+                                        ? onImportNovel
+                                        : null,
+                                    icon: const RevericIcon(
+                                      RevericIcons.upload,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      context.t(
+                                        LocaleKeys.productionImportCanvas,
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           )
                         : isScreenplay
                         ? EmptyScreenplayState(
+                            access: access,
                             onCreate: onCreateNovel,
                             onImport: onImportScreenplay,
                           )
                         : EmptyLibraryState(
+                            access: access,
                             onCreate: onCreateNovel,
                             onImport: onImportNovel,
                             onCreateDemo: onCreateDemoNovel,
@@ -308,10 +351,14 @@ class HomeLibraryPanel extends HookConsumerWidget {
                   )
                 else
                   NovelLibrarySliver(
+                    access: access,
+                    source: source,
                     novels: visible,
                     contentKind: contentKind,
                     showCreateCard:
-                        !isDraftFilter && location.current?.builtin == true,
+                        access.canEdit &&
+                        !isDraftFilter &&
+                        location.current?.builtin == true,
                     onCreateNovel: onCreateNovel,
                     onDeleteNovel: onDeleteNovel,
                     onAdaptNovel: onAdaptNovel,
@@ -374,11 +421,13 @@ class EmptyDraftsState extends StatelessWidget {
 class EmptyLibraryState extends StatelessWidget {
   const EmptyLibraryState({
     super.key,
+    this.access = WorkspaceCapabilities.local,
     required this.onCreate,
     required this.onImport,
     required this.onCreateDemo,
   });
 
+  final WorkspaceCapabilities access;
   final VoidCallback onCreate;
   final VoidCallback onImport;
   final VoidCallback onCreateDemo;
@@ -410,28 +459,32 @@ class EmptyLibraryState extends StatelessWidget {
               style: typo.ui.copyWith(color: colors.textMuted),
             ),
             const SizedBox(height: RevericSpacing.x2l),
-            FilledButton(
-              onPressed: onCreate,
-              child: Text(context.t(LocaleKeys.libraryCreateNovel)),
-            ),
+            if (access.canEdit)
+              FilledButton(
+                onPressed: access.online ? onCreate : null,
+                child: Text(context.t(LocaleKeys.libraryCreateNovel)),
+              ),
             const SizedBox(height: RevericSpacing.sm),
-            OutlinedButton.icon(
-              onPressed: onImport,
-              icon: const RevericIcon(RevericIcons.upload, size: 16),
-              label: Text(context.t(LocaleKeys.libraryImportTxt)),
-            ),
+            if (access.canImport)
+              OutlinedButton.icon(
+                onPressed: access.online ? onImport : null,
+                icon: const RevericIcon(RevericIcons.upload, size: 16),
+                label: Text(context.t(LocaleKeys.libraryImportTxt)),
+              ),
             const SizedBox(height: RevericSpacing.lg),
-            OutlinedButton.icon(
-              onPressed: onCreateDemo,
-              icon: const RevericIcon(RevericIcons.auto_awesome, size: 16),
-              label: Text(context.t(LocaleKeys.libraryCreateDemoNovel)),
-            ),
-            const SizedBox(height: RevericSpacing.sm),
-            Text(
-              context.t(LocaleKeys.libraryCreateDemoNovelDesc),
-              style: typo.uiSmall.copyWith(color: colors.textMuted),
-              textAlign: TextAlign.center,
-            ),
+            if (access.canEdit) ...[
+              OutlinedButton.icon(
+                onPressed: access.online ? onCreateDemo : null,
+                icon: const RevericIcon(RevericIcons.auto_awesome, size: 16),
+                label: Text(context.t(LocaleKeys.libraryCreateDemoNovel)),
+              ),
+              const SizedBox(height: RevericSpacing.sm),
+              Text(
+                context.t(LocaleKeys.libraryCreateDemoNovelDesc),
+                style: typo.uiSmall.copyWith(color: colors.textMuted),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ],
         ),
       ),
@@ -442,10 +495,12 @@ class EmptyLibraryState extends StatelessWidget {
 class EmptyScreenplayState extends StatelessWidget {
   const EmptyScreenplayState({
     super.key,
+    this.access = WorkspaceCapabilities.local,
     required this.onCreate,
     required this.onImport,
   });
 
+  final WorkspaceCapabilities access;
   final VoidCallback onCreate;
   final VoidCallback onImport;
 
@@ -471,16 +526,18 @@ class EmptyScreenplayState extends StatelessWidget {
               style: typo.uiSemibold.copyWith(color: colors.textPrimary),
             ),
             const SizedBox(height: RevericSpacing.x2l),
-            FilledButton(
-              onPressed: onCreate,
-              child: Text(context.t(LocaleKeys.libraryCreateScreenplay)),
-            ),
+            if (access.canEdit)
+              FilledButton(
+                onPressed: access.online ? onCreate : null,
+                child: Text(context.t(LocaleKeys.libraryCreateScreenplay)),
+              ),
             const SizedBox(height: RevericSpacing.lg),
-            OutlinedButton.icon(
-              onPressed: onImport,
-              icon: const RevericIcon(RevericIcons.upload, size: 16),
-              label: Text(context.t(LocaleKeys.libraryImportScreenplay)),
-            ),
+            if (access.canImport)
+              OutlinedButton.icon(
+                onPressed: access.online ? onImport : null,
+                icon: const RevericIcon(RevericIcons.upload, size: 16),
+                label: Text(context.t(LocaleKeys.libraryImportScreenplay)),
+              ),
           ],
         ),
       ),

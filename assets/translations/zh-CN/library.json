@@ -12,6 +12,7 @@
   "library.delete_novel_confirm": "确定要删除《{title}》吗？作品会移到回收站，保留期内可在「设置 › 回收站」中恢复。",
   "library.delete_novel_success": "已将《{title}》移到回收站",
   "library.delete_novel_failed": "删除作品失败。",
+  "library.disconnected": "连接已断开，重新连接后可操作书架。",
   "library.database_load_failed": "数据库加载失败",
   "library.novel_name": "作品名称",
   "library.author_name": "作者名",

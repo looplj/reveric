@@ -12,6 +12,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/workspace_capabilities.dart';
 import 'package:reveric/shared/services/novel_write.dart';
 
 import '../../helpers/novel_write_fixture.dart';
@@ -140,6 +141,22 @@ void main() {
       expect(stored.status, isNot('completed'));
     },
   );
+
+  test('a denied edit cannot acquire commands even outside the shelf', () {
+    final readOnly = ProviderContainer.test(
+      overrides: [
+        workspaceCapabilitiesProvider(
+          localSource,
+        ).overrideWithValue(const WorkspaceCapabilities(canReadModels: true)),
+      ],
+    );
+    expect(
+      () => readOnly.read(novelCommandsProvider(localSource)),
+      throwsA(
+        predicate((error) => error.toString().contains('workspace.read_only')),
+      ),
+    );
+  });
 
   test('a non-local source has no write entry', () {
     expect(
