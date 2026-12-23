@@ -280,6 +280,7 @@ class EntityGraphWidget extends HookConsumerWidget {
                                 left: hoverCardOffset.dx,
                                 top: hoverCardOffset.dy,
                                 child: _EntityNodeHoverCard(
+                                  source: work.source,
                                   node: hoveredNode,
                                   detail: hoveredNodeDetail,
                                   colors: colors,
@@ -383,6 +384,7 @@ class EntityGraphWidget extends HookConsumerWidget {
       child: Opacity(
         opacity: dimmed ? 0.2 : 1.0,
         child: _NodeWidget(
+          source: work.source,
           node: node,
           isSelected: isSelected,
           isCenter: isCenter,
@@ -537,6 +539,7 @@ class EntityGraphWidget extends HookConsumerWidget {
 
 class _NodeWidget extends StatelessWidget {
   const _NodeWidget({
+    required this.source,
     required this.node,
     required this.isSelected,
     required this.colors,
@@ -549,6 +552,7 @@ class _NodeWidget extends StatelessWidget {
     this.showLabel = true,
   });
 
+  final SourceRef source;
   final EntityNodeData node;
   final bool isSelected;
   final bool isCenter;
@@ -629,6 +633,7 @@ class _NodeWidget extends StatelessWidget {
                   padding: const EdgeInsets.all(2),
                   child: node.entityType == 'character'
                       ? CharacterAvatar(
+                          source: source,
                           avatarAssetId: node.avatarAssetId,
                           fallbackName: node.name,
                           fallbackMaxChars: kEntityGraphAvatarFallbackMaxChars,
@@ -924,12 +929,14 @@ class _DotGridPainter extends CustomPainter {
 
 class _EntityNodeHoverCard extends StatelessWidget {
   const _EntityNodeHoverCard({
+    required this.source,
     required this.node,
     required this.detail,
     required this.colors,
     required this.typo,
   });
 
+  final SourceRef source;
   final EntityNodeData node;
   final AsyncValue<EntityGraphNodeDetail?> detail;
   final RevericColors colors;
@@ -954,12 +961,14 @@ class _EntityNodeHoverCard extends StatelessWidget {
         ),
         child: detail.when(
           loading: () => _EntityNodeHoverCardLoading(
+            source: source,
             node: node,
             ringColor: ringColor,
             colors: colors,
             typo: typo,
           ),
           error: (_, _) => _EntityNodeHoverCardContent(
+            source: source,
             node: node,
             title: node.name,
             typeName: node.typeName,
@@ -969,6 +978,7 @@ class _EntityNodeHoverCard extends StatelessWidget {
             typo: typo,
           ),
           data: (detail) => _EntityNodeHoverCardContent(
+            source: source,
             node: node,
             title: _emptyToFallback(detail?.title, node.name),
             typeName: node.typeName,
@@ -989,12 +999,14 @@ class _EntityNodeHoverCard extends StatelessWidget {
 
 class _EntityNodeHoverCardLoading extends StatelessWidget {
   const _EntityNodeHoverCardLoading({
+    required this.source,
     required this.node,
     required this.ringColor,
     required this.colors,
     required this.typo,
   });
 
+  final SourceRef source;
   final EntityNodeData node;
   final Color ringColor;
   final RevericColors colors;
@@ -1004,7 +1016,11 @@ class _EntityNodeHoverCardLoading extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _EntityNodeHoverAvatar(node: node, ringColor: ringColor),
+        _EntityNodeHoverAvatar(
+          source: source,
+          node: node,
+          ringColor: ringColor,
+        ),
         const SizedBox(width: RevericSpacing.sm),
         Expanded(
           child: Text(
@@ -1030,6 +1046,7 @@ class _EntityNodeHoverCardLoading extends StatelessWidget {
 
 class _EntityNodeHoverCardContent extends StatelessWidget {
   const _EntityNodeHoverCardContent({
+    required this.source,
     required this.node,
     required this.title,
     required this.typeName,
@@ -1041,6 +1058,7 @@ class _EntityNodeHoverCardContent extends StatelessWidget {
     this.metaValue,
   });
 
+  final SourceRef source;
   final EntityNodeData node;
   final String title;
   final String? typeName;
@@ -1059,7 +1077,11 @@ class _EntityNodeHoverCardContent extends StatelessWidget {
       children: [
         Row(
           children: [
-            _EntityNodeHoverAvatar(node: node, ringColor: ringColor),
+            _EntityNodeHoverAvatar(
+              source: source,
+              node: node,
+              ringColor: ringColor,
+            ),
             const SizedBox(width: RevericSpacing.sm),
             Expanded(
               child: Column(
@@ -1120,8 +1142,13 @@ class _EntityNodeHoverCardContent extends StatelessWidget {
 }
 
 class _EntityNodeHoverAvatar extends StatelessWidget {
-  const _EntityNodeHoverAvatar({required this.node, required this.ringColor});
+  const _EntityNodeHoverAvatar({
+    required this.source,
+    required this.node,
+    required this.ringColor,
+  });
 
+  final SourceRef source;
   final EntityNodeData node;
   final Color ringColor;
 
@@ -1132,6 +1159,7 @@ class _EntityNodeHoverAvatar extends StatelessWidget {
       height: 34,
       child: node.entityType == 'character'
           ? CharacterAvatar(
+              source: source,
               avatarAssetId: node.avatarAssetId,
               fallbackName: node.name,
               fallbackMaxChars: kEntityGraphAvatarFallbackMaxChars,

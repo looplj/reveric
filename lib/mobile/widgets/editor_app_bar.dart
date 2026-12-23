@@ -41,6 +41,16 @@ class MobileEditorAppBar extends StatelessWidget {
     this.backButtonKey,
   });
 
+  const MobileEditorAppBar.readOnly({
+    super.key,
+    required this.title,
+    required this.onBack,
+    this.subtitle,
+  }) : saving = false,
+       savedAt = null,
+       undoController = null,
+       backButtonKey = null;
+
   /// 主标题（通常为实体名称）。
   final String title;
 
@@ -49,7 +59,7 @@ class MobileEditorAppBar extends StatelessWidget {
   final bool saving;
   final DateTime? savedAt;
   final VoidCallback onBack;
-  final UndoHistoryController undoController;
+  final UndoHistoryController? undoController;
 
   /// 返回按钮的可选 Key（如测试定位需要）。
   final Key? backButtonKey;
@@ -58,7 +68,10 @@ class MobileEditorAppBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final saveStatus = saving
+    final undoController = this.undoController;
+    final saveStatus = undoController == null
+        ? context.t(LocaleKeys.commonReadOnly)
+        : saving
         ? context.t(LocaleKeys.mobileEditorSaving)
         : (savedAt != null ? context.t(LocaleKeys.commonSaved) : '');
     final subtitleParts = [
@@ -106,30 +119,33 @@ class MobileEditorAppBar extends StatelessWidget {
             ),
           ),
           // redo/undo 作用于当前焦点字段；可用性跟随共享 controller 状态。
-          AnimatedBuilder(
-            animation: undoController,
-            builder: (context, _) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RevericIconButton(
-                    icon: RevericIcons.arrow_counter_clockwise,
-                    tooltip: context.t(LocaleKeys.workspaceUndo),
-                    onPressed: undoController.value.canUndo
-                        ? undoController.undo
-                        : null,
-                  ),
-                  RevericIconButton(
-                    icon: RevericIcons.arrow_clockwise,
-                    tooltip: context.t(LocaleKeys.workspaceRedo),
-                    onPressed: undoController.value.canRedo
-                        ? undoController.redo
-                        : null,
-                  ),
-                ],
-              );
-            },
-          ),
+          if (undoController == null)
+            const SizedBox(width: RevericSizes.touchTargetSize)
+          else
+            AnimatedBuilder(
+              animation: undoController,
+              builder: (context, _) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RevericIconButton(
+                      icon: RevericIcons.arrow_counter_clockwise,
+                      tooltip: context.t(LocaleKeys.workspaceUndo),
+                      onPressed: undoController.value.canUndo
+                          ? undoController.undo
+                          : null,
+                    ),
+                    RevericIconButton(
+                      icon: RevericIcons.arrow_clockwise,
+                      tooltip: context.t(LocaleKeys.workspaceRedo),
+                      onPressed: undoController.value.canRedo
+                          ? undoController.redo
+                          : null,
+                    ),
+                  ],
+                );
+              },
+            ),
         ],
       ),
     );

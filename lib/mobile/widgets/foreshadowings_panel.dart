@@ -20,6 +20,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/foreshadowing.dart';
@@ -34,21 +35,28 @@ import 'section_scaffold.dart';
 class MobileForeshadowingsPanel extends ConsumerWidget {
   const MobileForeshadowingsPanel({
     super.key,
-    required this.novelId,
+    required this.work,
     required this.databasePath,
     required this.onCreate,
+    this.onRead,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
+  final String? databasePath;
 
   /// 新建入口由标题栏右上角承载；空状态引导按钮复用同一回调。
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
+  final ValueChanged<Foreshadowing>? onRead;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(foreshadowingsProvider(localWorkRef(novelId)));
-    final foreshadowings = async.asData?.value ?? const <Foreshadowing>[];
+    final async = ref.watch(foreshadowingsProvider(work));
+    if (async.hasError && !async.hasValue) {
+      return RevericPlaceholder.error(
+        title: context.t(LocaleKeys.commonLoadFailed),
+      );
+    }
+    final foreshadowings = async.value ?? const <Foreshadowing>[];
     final enabled = foreshadowings.enabled.sorted;
 
     if (async.isLoading && foreshadowings.isEmpty) {
@@ -59,8 +67,8 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileForeshadowingEditorPage(
-            novelId: novelId,
-            databasePath: databasePath,
+            novelId: work.workId,
+            databasePath: databasePath!,
             foreshadowingId: f.id,
           ),
         ),
@@ -72,7 +80,6 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
       if (!confirmed) {
         return;
       }
-      final work = localWorkRef(novelId);
       final commands = await ref.read(
         foreshadowingCommandsProvider(work).future,
       );
@@ -85,8 +92,7 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
       for (final target in watchForeshadowingPositionTargets(
         context,
         ref,
-        localWorkRef(novelId),
-        databasePath,
+        work,
       ).options)
         target.id: target.shortLabel,
     };
@@ -103,8 +109,8 @@ class MobileForeshadowingsPanel extends ConsumerWidget {
       itemBuilder: (_, index) => _ForeshadowingCard(
         f: enabled[index],
         positions: positions,
-        onTap: openEditor,
-        onDelete: deleteEntry,
+        onTap: onRead ?? openEditor,
+        onDelete: onRead == null ? deleteEntry : null,
       ),
     );
   }
@@ -123,7 +129,7 @@ class _ForeshadowingCard extends StatelessWidget {
   /// 位置 ID → 短标签，小说是章节标题，剧本是「第 N 集 · 第 M 场」。
   final Map<String, String> positions;
   final ValueChanged<Foreshadowing> onTap;
-  final ValueChanged<Foreshadowing> onDelete;
+  final ValueChanged<Foreshadowing>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +154,7 @@ class _ForeshadowingCard extends StatelessWidget {
 
     return MobileSectionCard(
       onTap: () => onTap(f),
-      onDelete: () => onDelete(f),
+      onDelete: onDelete == null ? null : () => onDelete!(f),
       deleteLabel: context.t(LocaleKeys.commonDelete),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

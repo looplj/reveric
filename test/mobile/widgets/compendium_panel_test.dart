@@ -8,7 +8,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:reveric/mobile/features/reading/work_references.dart';
 import 'package:reveric/mobile/pages/entry_editor_page.dart';
+import 'package:reveric/mobile/widgets/section_scaffold.dart';
+import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:reveric/mobile/widgets/compendium_panel.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -24,6 +28,35 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
   setUp(() => rootBundle.clear());
+
+  testWidgets(
+    'remote compendium uses the same filters and opens a read-only detail',
+    (tester) async {
+      const work = (source: (sourceId: 'pc'), workId: 'work');
+      await tester.pumpWidget(_wrap(work: work));
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileCompendiumPanel), findsOneWidget);
+      await tester.tap(find.text('生物 1'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<MobileSectionCard>(find.byType(MobileSectionCard))
+            .onDelete,
+        isNull,
+      );
+      await tester.tap(find.text('entry-creature'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileEntryEditorPage), findsNothing);
+      expect(
+        tester
+            .widget<RevericMarkdownPreview>(find.byType(RevericMarkdownPreview))
+            .data,
+        'Long preview text ' * 15,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('375px groups, filters, searches and clears without overflow', (
     tester,
@@ -74,12 +107,12 @@ void main() {
   });
 }
 
-Widget _wrap() {
+Widget _wrap({WorkRef work = const (source: localSource, workId: 'work')}) {
   final now = DateTime.utc(2026);
   return ProviderScope(
     overrides: [
       for (final type in ['faction', 'creature', 'item', 'skill'])
-        itemsProvider((work: localWorkRef('work'), type: type)).overrideWith(
+        itemsProvider((work: work, type: type)).overrideWith(
           (ref) => Stream.value([
             Item(
               id: type,
@@ -108,14 +141,18 @@ Widget _wrap() {
           supportedLocales: context.supportedLocales,
           locale: context.locale,
           theme: RevericThemeData.reveric.toThemeData(),
-          home: RevericTheme(
-            data: RevericThemeData.reveric,
-            child: Scaffold(
-              body: MobileCompendiumPanel(
-                novelId: 'work',
-                onCreate: (MobileEditorSection section) {},
-              ),
-            ),
+          builder: (_, child) =>
+              RevericTheme(data: RevericThemeData.reveric, child: child!),
+          home: Scaffold(
+            body: work.source == localSource
+                ? MobileCompendiumPanel(
+                    work: work,
+                    onCreate: (MobileEditorSection section) {},
+                  )
+                : MobileWorkReferences(
+                    work: work,
+                    section: NovelWorkspaceSection.items,
+                  ),
           ),
         ),
       ),

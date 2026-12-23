@@ -29,6 +29,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/database/novel_content_database.dart';
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/character_profile.dart';
@@ -43,16 +44,18 @@ import 'section_scaffold.dart';
 class MobileCharactersPanel extends ConsumerWidget {
   const MobileCharactersPanel({
     super.key,
-    required this.novelId,
+    required this.work,
     required this.onCreate,
+    this.onRead,
     this.onOpenGraph,
     this.isScreenplay = false,
   });
 
-  final String novelId;
+  final WorkRef work;
 
   /// 新建入口由标题栏右上角承载；空状态引导按钮复用同一回调。
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
+  final ValueChanged<CharacterProfile>? onRead;
 
   /// 人物档案「关系网络」分组跳转关系图；由 page 层切分区实现。
   final VoidCallback? onOpenGraph;
@@ -62,8 +65,13 @@ class MobileCharactersPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(characterProfilesProvider(localWorkRef(novelId)));
-    final characters = async.asData?.value ?? const <CharacterProfile>[];
+    final async = ref.watch(characterProfilesProvider(work));
+    if (async.hasError && !async.hasValue) {
+      return RevericPlaceholder.error(
+        title: context.t(LocaleKeys.commonLoadFailed),
+      );
+    }
+    final characters = async.value ?? const <CharacterProfile>[];
     final enabled = characters.enabled.sorted;
 
     if (async.isLoading && characters.isEmpty) {
@@ -74,7 +82,7 @@ class MobileCharactersPanel extends ConsumerWidget {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileCharacterEditorPage(
-            novelId: novelId,
+            novelId: work.workId,
             characterId: c.id,
             onOpenGraph: onOpenGraph,
             isScreenplay: isScreenplay,
@@ -84,7 +92,6 @@ class MobileCharactersPanel extends ConsumerWidget {
     }
 
     Future<void> deleteEntry(CharacterProfile c) async {
-      final work = localWorkRef(novelId);
       final confirmed = await showMobileDeleteConfirm(
         context,
         title: c.name,
@@ -117,8 +124,9 @@ class MobileCharactersPanel extends ConsumerWidget {
       itemCount: enabled.length,
       itemBuilder: (_, index) => _CharacterCard(
         c: enabled[index],
-        onTap: openEditor,
-        onDelete: deleteEntry,
+        source: work.source,
+        onTap: onRead ?? openEditor,
+        onDelete: onRead == null ? deleteEntry : null,
       ),
     );
   }
@@ -127,13 +135,15 @@ class MobileCharactersPanel extends ConsumerWidget {
 class _CharacterCard extends StatelessWidget {
   const _CharacterCard({
     required this.c,
+    required this.source,
     required this.onTap,
     required this.onDelete,
   });
 
   final CharacterProfile c;
+  final SourceRef source;
   final ValueChanged<CharacterProfile> onTap;
-  final ValueChanged<CharacterProfile> onDelete;
+  final ValueChanged<CharacterProfile>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -148,13 +158,14 @@ class _CharacterCard extends StatelessWidget {
 
     return MobileSectionCard(
       onTap: () => onTap(c),
-      onDelete: () => onDelete(c),
+      onDelete: onDelete == null ? null : () => onDelete!(c),
       deleteLabel: context.t(LocaleKeys.commonDelete),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           CharacterAvatar(
             character: c,
+            source: source,
             size: 46,
             backgroundColor: colors.accent.withValues(alpha: 0.2),
             textColor: colors.accent,

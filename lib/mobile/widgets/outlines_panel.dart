@@ -38,14 +38,16 @@ class MobileOutlinesPanel extends ConsumerWidget {
     super.key,
     required this.work,
     required this.onCreate,
+    this.onRead,
     required this.onImport,
   });
 
   final WorkRef work;
 
   /// 新建入口由标题栏右上角承载；空状态引导按钮复用同一回调。
-  final VoidCallback onCreate;
-  final VoidCallback onImport;
+  final VoidCallback? onCreate;
+  final ValueChanged<OutlineDraft>? onRead;
+  final VoidCallback? onImport;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,18 +90,20 @@ class MobileOutlinesPanel extends ConsumerWidget {
       createLabel: context.t(LocaleKeys.workspaceNewOutline),
       onCreate: onCreate,
       showCreateBar: false,
-      bottomAction: MobileSectionBottomAction(
-        label: context.t(LocaleKeys.workspaceImportFile),
-        onTap: onImport,
-      ),
+      bottomAction: onImport == null
+          ? null
+          : MobileSectionBottomAction(
+              label: context.t(LocaleKeys.workspaceImportFile),
+              onTap: onImport!,
+            ),
       emptyIcon: RevericIcons.timeline_outlined,
       emptySectionLabel: context.t(LocaleKeys.workspaceOutlines),
       emptyHint: context.t(LocaleKeys.workspaceOutlinesHint),
       itemCount: enabled.length,
       itemBuilder: (_, index) => _OutlineCard(
         d: enabled[index],
-        onTap: openEditor,
-        onDelete: deleteEntry,
+        onTap: onRead ?? openEditor,
+        onDelete: onRead == null ? deleteEntry : null,
       ),
     );
   }
@@ -114,7 +118,7 @@ class _OutlineCard extends StatelessWidget {
 
   final OutlineDraft d;
   final ValueChanged<OutlineDraft> onTap;
-  final ValueChanged<OutlineDraft> onDelete;
+  final ValueChanged<OutlineDraft>? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -129,7 +133,7 @@ class _OutlineCard extends StatelessWidget {
 
     return MobileSectionCard(
       onTap: () => onTap(d),
-      onDelete: () => onDelete(d),
+      onDelete: onDelete == null ? null : () => onDelete!(d),
       deleteLabel: context.t(LocaleKeys.commonDelete),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

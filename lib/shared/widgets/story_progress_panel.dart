@@ -50,6 +50,7 @@ class StoryProgressPanel extends HookConsumerWidget {
   const StoryProgressPanel({
     super.key,
     required this.work,
+    this.readOnly = false,
     this.padding = const EdgeInsets.fromLTRB(
       RevericSpacing.x6l,
       RevericSpacing.x4l,
@@ -59,6 +60,7 @@ class StoryProgressPanel extends HookConsumerWidget {
   });
 
   final WorkRef work;
+  final bool readOnly;
 
   /// 外层滚动区内边距；移动端传入更紧的边距。
   final EdgeInsetsGeometry padding;
@@ -96,7 +98,8 @@ class StoryProgressPanel extends HookConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _StoryProgressHeader(
-            onEdit: snapshot == null || baseline != null || unavailable
+            onEdit:
+                readOnly || snapshot == null || baseline != null || unavailable
                 ? null
                 : () => editing.value = snapshot,
           ),

@@ -337,6 +337,7 @@ class _EntityListSectionState extends ConsumerState<EntityListSection> {
               subtitle: subtitleOf(entry),
               entityType: entityType,
               typeKey: typeKeyOf?.call(entry),
+              source: widget.work?.source ?? localSource,
               avatarAssetId: avatarOf?.call(entry),
               selected:
                   widget.selectedEntityKey == '${entityType}_${idOf(entry)}',
@@ -379,6 +380,7 @@ class _EntityListRow extends StatelessWidget {
     required this.colors,
     required this.typo,
     required this.onTap,
+    required this.source,
     this.avatarAssetId,
     this.typeKey,
   });
@@ -391,6 +393,7 @@ class _EntityListRow extends StatelessWidget {
   final RevericColors colors;
   final RevericTypography typo;
   final VoidCallback onTap;
+  final SourceRef source;
   final String? avatarAssetId;
 
   @override
@@ -414,6 +417,7 @@ class _EntityListRow extends StatelessWidget {
           child: Row(
             children: [
               CharacterAvatar(
+                source: source,
                 avatarAssetId: avatarAssetId,
                 fallbackName: name,
                 size: 30,

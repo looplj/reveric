@@ -37,11 +37,15 @@ class LocationPhotos extends HookConsumerWidget {
     super.key,
     required this.novelId,
     required this.location,
+    this.source = localSource,
+    this.onPreview,
     required this.pickImages,
   });
 
   final String novelId;
   final Location location;
+  final SourceRef source;
+  final ValueChanged<String>? onPreview;
 
   /// 平台选图入口，返回 `dart:io` 可读的图片路径；取消时返回空列表。
   final Future<List<String>> Function() pickImages;
@@ -56,7 +60,8 @@ class LocationPhotos extends HookConsumerWidget {
     };
     final tileSize = mobile ? 80.0 : 76.0;
     final container = ProviderScope.containerOf(context, listen: false);
-    final work = localWorkRef(novelId);
+    final work = (source: source, workId: novelId);
+    final readOnly = source != localSource;
     final target = (work: work, locationId: location.id);
 
     void showFailure() {
@@ -121,33 +126,53 @@ class LocationPhotos extends HookConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final photo in photos) ...[
-            SizedBox(
-              key: ValueKey('location_photo_${photo.assetId}'),
-              width: tileSize,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PhotoThumbnail(
-                    assetId: photo.assetId,
-                    size: tileSize,
-                    onRemove: () => remove(photo.assetId),
-                  ),
-                  SubjectPhotoName(
-                    photo: photo,
-                    onRename: (name) async {
-                      final commands = await container.read(
-                        mapCommandsProvider(work).future,
-                      );
-                      await commands.renamePhoto(target, photo.assetId, name);
-                    },
-                  ),
-                ],
+          for (final photo in photos)
+            if (photo.assetId.trim().isNotEmpty) ...[
+              SizedBox(
+                key: ValueKey('location_photo_${photo.assetId}'),
+                width: tileSize,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      onTap: onPreview == null
+                          ? null
+                          : () => onPreview!(photo.assetId),
+                      child: _PhotoThumbnail(
+                        source: source,
+                        assetId: photo.assetId,
+                        size: tileSize,
+                        onRemove: () => remove(photo.assetId),
+                      ),
+                    ),
+                    if (readOnly)
+                      Text(
+                        photo.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: RevericTheme.typographyOf(context).uiSmall,
+                      )
+                    else
+                      SubjectPhotoName(
+                        photo: photo,
+                        onRename: (name) async {
+                          final commands = await container.read(
+                            mapCommandsProvider(work).future,
+                          );
+                          await commands.renamePhoto(
+                            target,
+                            photo.assetId,
+                            name,
+                          );
+                        },
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: RevericSpacing.sm),
-          ],
-          _AddPhotoTile(size: tileSize, adding: adding.value, onTap: add),
+              const SizedBox(width: RevericSpacing.sm),
+            ],
+          if (!readOnly)
+            _AddPhotoTile(size: tileSize, adding: adding.value, onTap: add),
         ],
       ),
     );
@@ -156,11 +181,13 @@ class LocationPhotos extends HookConsumerWidget {
 
 class _PhotoThumbnail extends StatelessWidget {
   const _PhotoThumbnail({
+    required this.source,
     required this.assetId,
     required this.size,
     required this.onRemove,
   });
 
+  final SourceRef source;
   final String assetId;
   final double size;
   final VoidCallback onRemove;
@@ -177,6 +204,7 @@ class _PhotoThumbnail extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(RevericRadius.large),
             child: MediaAssetImage(
+              source: source,
               assetId: assetId,
               placeholder: ColoredBox(
                 color: colors.surfaceDim,
@@ -190,29 +218,30 @@ class _PhotoThumbnail extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            top: RevericSpacing.xxs,
-            right: RevericSpacing.xxs,
-            child: Tooltip(
-              message: context.t(LocaleKeys.commonRemove),
-              child: Material(
-                color: colors.surface.withValues(alpha: 0.92),
-                shape: const CircleBorder(),
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: onRemove,
-                  child: Padding(
-                    padding: const EdgeInsets.all(RevericSpacing.xxs),
-                    child: RevericIcon(
-                      RevericIcons.close,
-                      size: 14,
-                      color: colors.error,
+          if (source == localSource)
+            Positioned(
+              top: RevericSpacing.xxs,
+              right: RevericSpacing.xxs,
+              child: Tooltip(
+                message: context.t(LocaleKeys.commonRemove),
+                child: Material(
+                  color: colors.surface.withValues(alpha: 0.92),
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onRemove,
+                    child: Padding(
+                      padding: const EdgeInsets.all(RevericSpacing.xxs),
+                      child: RevericIcon(
+                        RevericIcons.close,
+                        size: 14,
+                        color: colors.error,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -75,6 +75,7 @@ class MediaAssetImage extends ConsumerWidget {
   const MediaAssetImage({
     super.key,
     required this.assetId,
+    this.source = localSource,
     this.fit = BoxFit.cover,
     this.width,
     this.height,
@@ -83,6 +84,7 @@ class MediaAssetImage extends ConsumerWidget {
   });
 
   final String? assetId;
+  final SourceRef source;
   final BoxFit fit;
   final double? width;
   final double? height;
@@ -96,7 +98,7 @@ class MediaAssetImage extends ConsumerWidget {
     final id = assetId;
     final image = id == null || id.isEmpty
         ? null
-        : ref.watch(mediaAssetFileProvider(localAssetRef(id)));
+        : ref.watch(mediaAssetFileProvider((source: source, assetId: id)));
     if (image == null) {
       return placeholder;
     }

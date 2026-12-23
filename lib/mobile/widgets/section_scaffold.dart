@@ -207,7 +207,7 @@ class MobileSectionEmptyState extends StatelessWidget {
   final String sectionLabel;
   final String hint;
   final String actionLabel;
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
 
   /// 可选：透传到新建按钮，便于测试定位。
   final Key? actionKey;
@@ -219,11 +219,13 @@ class MobileSectionEmptyState extends StatelessWidget {
         icon: icon,
         title: sectionLabel,
         description: hint,
-        action: RevericButton.primary(
-          key: actionKey,
-          label: actionLabel,
-          onPressed: onCreate,
-        ),
+        action: onCreate == null
+            ? null
+            : RevericButton.primary(
+                key: actionKey,
+                label: actionLabel,
+                onPressed: onCreate,
+              ),
       ),
     );
   }
@@ -514,7 +516,7 @@ class MobileSectionListScaffold extends StatelessWidget {
   });
 
   final String createLabel;
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
   final String emptyIcon;
   final String emptySectionLabel;
   final String emptyHint;
@@ -533,8 +535,8 @@ class MobileSectionListScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        if (showCreateBar)
-          MobileSectionCreateBar(label: createLabel, onTap: onCreate),
+        if (showCreateBar && onCreate != null)
+          MobileSectionCreateBar(label: createLabel, onTap: onCreate!),
         ?header,
         Expanded(
           child: itemCount == 0

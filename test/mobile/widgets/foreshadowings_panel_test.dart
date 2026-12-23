@@ -72,7 +72,7 @@ void main() {
                 data: RevericThemeData.reveric,
                 child: Scaffold(
                   body: MobileForeshadowingsPanel(
-                    novelId: 'work',
+                    work: localWorkRef('work'),
                     databasePath: 'test',
                     onCreate: () {},
                   ),

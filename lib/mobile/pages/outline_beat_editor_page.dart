@@ -28,7 +28,13 @@ import '../../shared/widgets/md/reveric_markdown_editor.dart';
 
 /// 编辑单个节奏点，pop 时返回更新后的 [OutlineBeatDraft]；用户取消返回 null。
 class MobileOutlineBeatEditorPage extends HookWidget {
-  const MobileOutlineBeatEditorPage({super.key, this.beat});
+  const MobileOutlineBeatEditorPage({
+    super.key,
+    this.beat,
+    this.readOnly = false,
+  });
+
+  final bool readOnly;
 
   final OutlineBeatDraft? beat;
 
@@ -73,7 +79,7 @@ class MobileOutlineBeatEditorPage extends HookWidget {
             _BeatHeader(
               isNew: current == null,
               onBack: () => Navigator.of(context).maybePop(),
-              onSave: submit,
+              onSave: readOnly ? null : submit,
             ),
             Expanded(
               child: Padding(
@@ -87,6 +93,7 @@ class MobileOutlineBeatEditorPage extends HookWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     TextField(
+                      readOnly: readOnly,
                       controller: titleController,
                       maxLines: 1,
                       textInputAction: TextInputAction.next,
@@ -109,6 +116,7 @@ class MobileOutlineBeatEditorPage extends HookWidget {
                       children: [
                         Expanded(
                           child: RevericSelect<String>(
+                            enabled: !readOnly,
                             value: status.value,
                             label: context.t(LocaleKeys.commonStatus),
                             items: [
@@ -127,7 +135,9 @@ class MobileOutlineBeatEditorPage extends HookWidget {
                         const SizedBox(width: RevericSpacing.lg),
                         _ChapterCountStepper(
                           count: chapterCount.value,
-                          onChanged: (v) => chapterCount.value = v,
+                          onChanged: readOnly
+                              ? null
+                              : (v) => chapterCount.value = v,
                         ),
                       ],
                     ),
@@ -141,37 +151,40 @@ class MobileOutlineBeatEditorPage extends HookWidget {
                           ),
                         ),
                         const Spacer(),
-                        TextButton.icon(
-                          onPressed: () {
-                            final template = context.t(
-                              LocaleKeys.workspaceOutlineBeatContentTemplate,
-                            );
-                            final existing = contentController.text.trim();
-                            contentController.text = existing.isEmpty
-                                ? template
-                                : '$existing\n\n$template';
-                            contentFocusNode.requestFocus();
-                            contentController.selection =
-                                TextSelection.collapsed(
-                                  offset: contentController.text.length,
-                                );
-                          },
-                          icon: RevericIcon(
-                            RevericIcons.format_list_bulleted,
-                            size: 16,
-                            color: colors.accent,
-                          ),
-                          label: Text(
-                            context.t(
-                              LocaleKeys.workspaceOutlineBeatInsertTemplate,
+                        if (!readOnly)
+                          TextButton.icon(
+                            onPressed: () {
+                              final template = context.t(
+                                LocaleKeys.workspaceOutlineBeatContentTemplate,
+                              );
+                              final existing = contentController.text.trim();
+                              contentController.text = existing.isEmpty
+                                  ? template
+                                  : '$existing\n\n$template';
+                              contentFocusNode.requestFocus();
+                              contentController.selection =
+                                  TextSelection.collapsed(
+                                    offset: contentController.text.length,
+                                  );
+                            },
+                            icon: RevericIcon(
+                              RevericIcons.format_list_bulleted,
+                              size: 16,
+                              color: colors.accent,
+                            ),
+                            label: Text(
+                              context.t(
+                                LocaleKeys.workspaceOutlineBeatInsertTemplate,
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: RevericSpacing.sm),
                     Expanded(
                       child: RevericMarkdownEditor(
+                        disabled: readOnly,
+                        showToolbar: !readOnly,
                         controller: contentController,
                         focusNode: contentFocusNode,
                         hintText: context.t(
@@ -199,7 +212,7 @@ class _BeatHeader extends StatelessWidget {
 
   final bool isNew;
   final VoidCallback onBack;
-  final VoidCallback onSave;
+  final VoidCallback? onSave;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +230,9 @@ class _BeatHeader extends StatelessWidget {
           _HeaderIconButton(icon: RevericIcons.arrow_back, onTap: onBack),
           Expanded(
             child: Text(
-              isNew
+              onSave == null
+                  ? context.t(LocaleKeys.commonReadOnly)
+                  : isNew
                   ? context.t(LocaleKeys.workspaceOutlineAddBeat)
                   : context.t(LocaleKeys.commonEdit),
               maxLines: 1,
@@ -225,7 +240,8 @@ class _BeatHeader extends StatelessWidget {
               style: typo.uiSemibold.copyWith(color: colors.textPrimary),
             ),
           ),
-          _HeaderIconButton(icon: RevericIcons.check, onTap: onSave),
+          if (onSave case final save?)
+            _HeaderIconButton(icon: RevericIcons.check, onTap: save),
         ],
       ),
     );
@@ -256,7 +272,7 @@ class _ChapterCountStepper extends StatelessWidget {
   const _ChapterCountStepper({required this.count, required this.onChanged});
 
   final int count;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -283,10 +299,11 @@ class _ChapterCountStepper extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _StepperButton(
-                icon: RevericIcons.remove,
-                onPressed: count > 1 ? () => onChanged(count - 1) : null,
-              ),
+              if (onChanged != null)
+                _StepperButton(
+                  icon: RevericIcons.remove,
+                  onPressed: count > 1 ? () => onChanged!(count - 1) : null,
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: RevericSpacing.sm,
@@ -296,10 +313,11 @@ class _ChapterCountStepper extends StatelessWidget {
                   style: typo.uiSemibold.copyWith(color: colors.textPrimary),
                 ),
               ),
-              _StepperButton(
-                icon: RevericIcons.add,
-                onPressed: count < 999 ? () => onChanged(count + 1) : null,
-              ),
+              if (onChanged != null)
+                _StepperButton(
+                  icon: RevericIcons.add,
+                  onPressed: count < 999 ? () => onChanged!(count + 1) : null,
+                ),
             ],
           ),
         ),

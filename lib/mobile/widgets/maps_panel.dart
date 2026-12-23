@@ -1,5 +1,5 @@
 // 职责: 移动端地图分区列表 — 每个世界一张卡片（已出图显示缩略图，未出图显示占位），
-//       点击进入地图工作台，左滑删除，新建世界。地点树在工作台的地点抽屉里管理。
+//       编辑时进入地图工作台；只读时可查看地图、子地图与地点详情。
 // 关联文件:
 //   lib/mobile/features/map/studio_page.dart
 //   lib/mobile/widgets/section_scaffold.dart
@@ -22,6 +22,7 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 // 遵循的 Rules:
+//   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
@@ -29,6 +30,7 @@
 //   .agents/rules/file-access.md
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../shared/providers/screenplay_providers.dart';
 import '../../shared/models/work_ref.dart';
@@ -44,48 +46,41 @@ import '../../shared/widgets/screenplay/labels.dart';
 import '../features/map/studio_page.dart';
 import 'delete_confirm.dart';
 import 'section_scaffold.dart';
+import 'section_chips.dart';
 
-class MobileMapsPanel extends ConsumerWidget {
+class MobileMapsPanel extends HookConsumerWidget {
   const MobileMapsPanel({
     super.key,
-    required this.novelId,
+    required this.work,
+    required this.onReadMap,
+    required this.onReadLocation,
     required this.databasePath,
     required this.onCreate,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef work;
+  final String? databasePath;
+  final ValueChanged<NovelMap>? onReadMap;
+  final ValueChanged<Location>? onReadLocation;
 
   /// 新建世界入口由标题栏右上角承载；空状态引导按钮复用同一回调。
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novelId);
+    final tab = useState(0);
     final locationsAsync = ref.watch(locationsProvider(work));
-    final locations = locationsAsync.asData?.value ?? const <Location>[];
+    final locations = locationsAsync.value ?? const <Location>[];
     final mapsAsync = ref.watch(mapsProvider(work));
-    final maps = mapsAsync.asData?.value ?? const <NovelMap>[];
-    if (locationsAsync.hasError || mapsAsync.hasError) {
+    final maps = mapsAsync.value ?? const <NovelMap>[];
+    if ((locationsAsync.hasError && !locationsAsync.hasValue) ||
+        (mapsAsync.hasError && !mapsAsync.hasValue)) {
       return Center(child: Text(context.t(LocaleKeys.mapEditorLoadFailed)));
     }
 
     if ((locationsAsync.isLoading && locations.isEmpty) ||
         (mapsAsync.isLoading && maps.isEmpty)) {
       return const Center(child: CircularProgressIndicator());
-    }
-
-    final worlds = [...mapWorldsOf(locations)]
-      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
-    if (worlds.isEmpty) {
-      return MobileSectionEmptyState(
-        icon: RevericIcons.public,
-        sectionLabel: context.t(LocaleKeys.workspaceMaps),
-        hint: context.t(LocaleKeys.workspaceMapsHint),
-        actionLabel: context.t(LocaleKeys.mapEditorCreateWorldTitle),
-        onCreate: onCreate,
-        actionKey: const ValueKey('mobile_maps_empty_create_button'),
-      );
     }
 
     final locationById = {
@@ -114,54 +109,126 @@ class MobileMapsPanel extends ConsumerWidget {
       await commands.deleteLocation((work: work, locationId: world.id));
     }
 
-    return ListView(
-      padding: mobileSectionListPadding,
-      children: [
-        for (final world in worlds)
-          Padding(
-            padding: const EdgeInsets.only(bottom: RevericSpacing.md),
-            child: _WorldCard(
-              world: world,
-              work: work,
-              map: maps.where((map) => map.locationId == world.id).firstOrNull,
-              placeCount: locations
-                  .where(
-                    (location) => mapLocationAncestors(
-                      location.id,
-                      locationById,
-                    ).any((item) => item.id == world.id),
-                  )
-                  .length,
-              onTap: () => openMobileMapStudioPage(
-                context,
-                novelId: novelId,
-                databasePath: databasePath,
-                worldId: world.id,
-              ),
-              onDelete: () => deleteWorld(world),
+    // 编辑器按世界进入工作台；只读模式也列出子地图，直接打开对应预览。
+    final readMap = onReadMap;
+    final worlds = [...mapWorldsOf(locations)]
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final mapByOwner = <String?, NovelMap>{
+      for (final map in maps.reversed) map.locationId: map,
+    };
+    final counts = <String, int>{};
+    for (final location in locations) {
+      for (final parent in mapLocationAncestors(location.id, locationById)) {
+        counts[parent.id] = (counts[parent.id] ?? 0) + 1;
+      }
+    }
+    final readLocation = onReadLocation;
+    final showLocations = readLocation != null && tab.value == 1;
+    if (readMap == null && worlds.isEmpty) {
+      return MobileSectionEmptyState(
+        icon: RevericIcons.public,
+        sectionLabel: context.t(LocaleKeys.workspaceMaps),
+        hint: context.t(LocaleKeys.workspaceMapsHint),
+        actionLabel: context.t(LocaleKeys.mapEditorCreateWorldTitle),
+        onCreate: onCreate,
+        actionKey: const ValueKey('mobile_maps_empty_create_button'),
+      );
+    }
+    return MobileSectionListScaffold(
+      header: readLocation == null
+          ? null
+          : MobileSectionChips(
+              labels: [
+                context.t(LocaleKeys.workspaceMaps),
+                context.t(LocaleKeys.screenplayLocations),
+              ],
+              selectedIndex: tab.value,
+              onSelect: (index) => tab.value = index,
             ),
+      createLabel: context.t(LocaleKeys.mapEditorCreateWorldTitle),
+      onCreate: onCreate,
+      showCreateBar: false,
+      emptyIcon: RevericIcons.public,
+      emptySectionLabel: context.t(
+        showLocations
+            ? LocaleKeys.screenplayLocations
+            : LocaleKeys.workspaceMaps,
+      ),
+      emptyHint: context.t(LocaleKeys.commonNone),
+      itemCount: showLocations
+          ? locations.length
+          : readMap != null
+          ? maps.length
+          : worlds.length,
+      itemBuilder: (context, index) {
+        if (showLocations) {
+          final place = locations[index];
+          return MobileSectionCard(
+            onTap: () => readLocation(place),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  place.name,
+                  style: RevericTheme.typographyOf(context).uiSemibold,
+                ),
+                if (place.description.trim().isNotEmpty)
+                  MobileSectionPreviewText(
+                    preview: place.description,
+                    emptyPlaceholder: context.t(LocaleKeys.commonNone),
+                  ),
+              ],
+            ),
+          );
+        }
+        if (readMap != null) {
+          final map = maps[index];
+          return _WorldCard(
+            key: ValueKey(map.id),
+            title: map.name,
+            work: work,
+            map: map,
+            placeCount: counts[map.locationId] ?? 0,
+            onTap: () => readMap(map),
+          );
+        }
+        final world = worlds[index];
+        return _WorldCard(
+          key: ValueKey('mobile_maps_world_${world.id}'),
+          title: world.name,
+          work: work,
+          map: mapByOwner[world.id],
+          placeCount: counts[world.id] ?? 0,
+          onTap: () => openMobileMapStudioPage(
+            context,
+            novelId: work.workId,
+            databasePath: databasePath!,
+            worldId: world.id,
           ),
-      ],
+          onDelete: () => deleteWorld(world),
+        );
+      },
     );
   }
 }
 
 class _WorldCard extends StatelessWidget {
   const _WorldCard({
-    required this.world,
+    required this.title,
+    super.key,
     required this.work,
     required this.map,
     required this.placeCount,
     required this.onTap,
-    required this.onDelete,
+    this.onDelete,
   });
 
-  final Location world;
+  final String title;
   final WorkRef work;
   final NovelMap? map;
   final int placeCount;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -170,7 +237,6 @@ class _WorldCard extends StatelessWidget {
     final map = this.map;
     final settings = MapStudioSettings.fromMap(map?.settings);
     return MobileSectionCard(
-      cardKey: ValueKey('mobile_maps_world_${world.id}'),
       onTap: onTap,
       onDelete: onDelete,
       deleteLabel: context.t(LocaleKeys.commonDelete),
@@ -204,7 +270,7 @@ class _WorldCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        world.name,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: typo.uiSemibold.copyWith(

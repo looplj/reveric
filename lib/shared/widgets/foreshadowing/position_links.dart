@@ -57,7 +57,6 @@ watchForeshadowingPositionTargets(
   BuildContext context,
   WidgetRef ref,
   WorkRef work,
-  String databasePath,
 ) {
   final root = ref.watch(screenplayRootProvider(work));
   final screenplay = root.value;
@@ -189,9 +188,9 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
     this.rowBuilder,
   });
   final WorkRef work;
-  final String databasePath;
+  final String? databasePath;
   final ForeshadowingPositionIds value;
-  final ValueChanged<ForeshadowingPositionIds> onChanged;
+  final ValueChanged<ForeshadowingPositionIds>? onChanged;
   final bool mobile;
   final ValueChanged<ForeshadowingPositionTarget>? onNavigate;
 
@@ -207,12 +206,7 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
         useRef<({WorkRef work, List<ForeshadowingPositionTarget> options})?>(
           null,
         );
-    final resolved = watchForeshadowingPositionTargets(
-      context,
-      ref,
-      work,
-      databasePath,
-    );
+    final resolved = watchForeshadowingPositionTargets(context, ref, work);
     final ready = resolved.ready;
     if (ready) {
       retainedOptions.value = (work: work, options: resolved.options);
@@ -229,7 +223,7 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
         RevericSelectItem(value: option.id, label: option.label),
     ];
 
-    void change(String position, String? id) => onChanged(
+    void change(String position, String? id) => onChanged?.call(
       _withPosition(
         value,
         setup: position == 'setup',
@@ -300,7 +294,7 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
                         ? LocaleKeys.commonNone
                         : LocaleKeys.workspaceForeshadowPositionUnavailable,
                   );
-              final enabled = ready;
+              final enabled = ready && onChanged != null;
               final field = Row(
                 children: [
                   Expanded(
@@ -309,6 +303,8 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
                             behavior: HitTestBehavior.opaque,
                             onTap: enabled
                                 ? () => pickOnMobile(position, id)
+                                : ready && target != null && onNavigate != null
+                                ? () => onNavigate!(target)
                                 : null,
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.end,
@@ -326,11 +322,12 @@ class ForeshadowingPositionLinks extends HookConsumerWidget {
                                   ),
                                 ),
                                 const SizedBox(width: RevericSpacing.xxs),
-                                RevericIcon(
-                                  RevericIcons.expand_more,
-                                  size: 11,
-                                  color: colors.textSubtle,
-                                ),
+                                if (onChanged != null)
+                                  RevericIcon(
+                                    RevericIcons.expand_more,
+                                    size: 11,
+                                    color: colors.textSubtle,
+                                  ),
                               ],
                             ),
                           )

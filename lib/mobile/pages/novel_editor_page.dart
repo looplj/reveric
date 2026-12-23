@@ -856,7 +856,7 @@ class _EditorBody extends HookConsumerWidget {
       }
       return switch (index) {
         _sectionCompendium => MobileCompendiumPanel(
-          novelId: novel.id,
+          work: localWorkRef(novel.id),
           onCreate: createSimpleEntry,
         ),
         _sectionOverview => MobileOverviewPanel(
@@ -931,7 +931,7 @@ class _EditorBody extends HookConsumerWidget {
           onDeleteVolume: deleteVolume,
         ),
         _sectionCharacters => MobileCharactersPanel(
-          novelId: novel.id,
+          work: localWorkRef(novel.id),
           onCreate: sectionOnCreate,
           onOpenGraph: openEntityGraphSection,
         ),
@@ -941,12 +941,14 @@ class _EditorBody extends HookConsumerWidget {
           onImport: importOutline,
         ),
         _sectionForeshadowings => MobileForeshadowingsPanel(
-          novelId: novel.id,
+          work: localWorkRef(novel.id),
           databasePath: databasePath,
           onCreate: sectionOnCreate,
         ),
         _sectionMaps => MobileMapsPanel(
-          novelId: novel.id,
+          work: localWorkRef(novel.id),
+          onReadMap: null,
+          onReadLocation: null,
           databasePath: databasePath,
           onCreate: sectionOnCreate,
         ),

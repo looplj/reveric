@@ -6,6 +6,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/character_profile.dart';
+import '../models/work_ref.dart';
 import 'media_asset_image.dart';
 
 class CharacterAvatar extends StatelessWidget {
@@ -13,6 +14,7 @@ class CharacterAvatar extends StatelessWidget {
     super.key,
     this.character,
     this.avatarAssetId,
+    this.source = localSource,
     this.fallbackName,
     this.fallbackMaxChars = 1,
     this.size = 32,
@@ -22,6 +24,7 @@ class CharacterAvatar extends StatelessWidget {
 
   final CharacterProfile? character;
   final String? avatarAssetId;
+  final SourceRef source;
   final String? fallbackName;
   final int fallbackMaxChars;
   final double size;
@@ -55,6 +58,7 @@ class CharacterAvatar extends StatelessWidget {
       child: ClipOval(
         child: MediaAssetImage(
           assetId: assetId,
+          source: source,
           cacheWidth: (size * 2).toInt(),
           placeholder: fallback,
         ),

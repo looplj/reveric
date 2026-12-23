@@ -41,7 +41,6 @@ import '../../shared/models/outline_edit.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/services/outline_commands.dart';
-import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/utils/text_input_composing.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
@@ -70,15 +69,7 @@ class MobileOutlineEditorPage extends ConsumerWidget {
     final async = ref.watch(outlineProvider(target));
     final draft = async.value;
     if (draft == null) {
-      return Scaffold(
-        body: Center(
-          child: async.isLoading
-              ? const CircularProgressIndicator()
-              : RevericPlaceholder.error(
-                  title: context.t(LocaleKeys.commonLoadFailed),
-                ),
-        ),
-      );
+      return MobileDetailPlaceholder(loading: async.isLoading);
     }
     return _OutlineEditorBody(key: ValueKey(target), work: work, draft: draft);
   }
@@ -96,6 +87,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final readOnly = work.source != localSource;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
@@ -108,8 +100,9 @@ class _OutlineEditorBody extends HookConsumerWidget {
     final undoController = useMemoized(UndoHistoryController.new);
     useEffect(() => undoController.dispose, const []);
     final status = useState<String>(draft.status);
-    final startChapterNum = useState<int>(
-      draft.startChapterNum < 1 ? 1 : draft.startChapterNum,
+    final startChapterNum = useRef(math.max(1, draft.startChapterNum));
+    final startChapterController = useTextEditingController(
+      text: '${startChapterNum.value}',
     );
     // 本地节拍列表保留未提交的编辑和排序。
     final beats = useState<List<OutlineBeatDraft>>(draft.beats.toList());
@@ -141,9 +134,12 @@ class _OutlineEditorBody extends HookConsumerWidget {
           contentController.text = next.content;
         }
         status.value = next.status;
-        startChapterNum.value = next.startChapterNum < 1
-            ? 1
-            : next.startChapterNum;
+        startChapterNum.value = math.max(1, next.startChapterNum);
+        final number = '${startChapterNum.value}';
+        if (startChapterController.text != number &&
+            !isTextInputComposing(startChapterController)) {
+          startChapterController.text = number;
+        }
         beats.value = next.beats;
         pendingDraft.value = next;
         session.value = OutlineEditSession(work, next);
@@ -163,7 +159,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
 
     Future<void> persist({bool notify = true}) {
       autoSaveTimer.value?.cancel();
-      if (!dirty.value) {
+      if (readOnly || !dirty.value) {
         return saveChain.value;
       }
       final snapshot = pendingDraft.value;
@@ -204,7 +200,8 @@ class _OutlineEditorBody extends HookConsumerWidget {
     }
 
     void scheduleSave() {
-      if (syncing.value ||
+      if (readOnly ||
+          syncing.value ||
           isTextInputComposing(titleController) ||
           isTextInputComposing(contentController)) {
         return;
@@ -277,10 +274,11 @@ class _OutlineEditorBody extends HookConsumerWidget {
     Future<void> openBeatEditor([OutlineBeatDraft? existing]) async {
       final result = await Navigator.of(context).push<OutlineBeatDraft>(
         MaterialPageRoute<OutlineBeatDraft>(
-          builder: (_) => MobileOutlineBeatEditorPage(beat: existing),
+          builder: (_) =>
+              MobileOutlineBeatEditorPage(beat: existing, readOnly: readOnly),
         ),
       );
-      if (!context.mounted || result == null) {
+      if (readOnly || !context.mounted || result == null) {
         return;
       }
       final next = [...beats.value];
@@ -344,7 +342,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
                   Navigator.of(context).pop();
                 }
               },
-              undoController: undoController,
+              undoController: readOnly ? null : undoController,
             ),
             Expanded(
               child: CustomScrollView(
@@ -361,6 +359,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
                       child: Column(
                         children: [
                           MobileDetailTitleField(
+                            readOnly: readOnly,
                             controller: titleController,
                             undoController: undoController,
                             hintText: context.t(LocaleKeys.workspaceOutlines),
@@ -371,6 +370,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
                               MobileDetailFieldRow(
                                 label: context.t(LocaleKeys.commonStatus),
                                 child: MobileDetailSelect<String>(
+                                  readOnly: readOnly,
                                   value: status.value,
                                   items: [
                                     for (final s in outlineStatuses)
@@ -393,10 +393,11 @@ class _OutlineEditorBody extends HookConsumerWidget {
                                 child: SizedBox(
                                   width: 96,
                                   child: TextFormField(
+                                    readOnly: readOnly,
                                     key: ValueKey(
                                       'outline-start-chapter-${draft.documentId}',
                                     ),
-                                    initialValue: '${startChapterNum.value}',
+                                    controller: startChapterController,
                                     keyboardType: TextInputType.number,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.digitsOnly,
@@ -476,6 +477,8 @@ class _OutlineEditorBody extends HookConsumerWidget {
                                     ],
                                     children: [
                                       RevericMarkdownEditor(
+                                        disabled: readOnly,
+                                        showToolbar: !readOnly,
                                         controller: contentController,
                                         focusNode: contentFocusNode,
                                         undoController: undoController,
@@ -485,6 +488,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
                                         ),
                                       ),
                                       _BeatsList(
+                                        readOnly: readOnly,
                                         beats: beats.value,
                                         onAdd: () => openBeatEditor(),
                                         onEdit: (index) =>
@@ -514,6 +518,7 @@ class _OutlineEditorBody extends HookConsumerWidget {
 
 class _BeatsList extends StatelessWidget {
   const _BeatsList({
+    required this.readOnly,
     required this.beats,
     required this.onAdd,
     required this.onEdit,
@@ -521,6 +526,7 @@ class _BeatsList extends StatelessWidget {
     required this.onReorder,
   });
 
+  final bool readOnly;
   final List<OutlineBeatDraft> beats;
   final VoidCallback onAdd;
   final ValueChanged<int> onEdit;
@@ -556,17 +562,36 @@ class _BeatsList extends StatelessWidget {
                 style: typo.uiSmall.copyWith(color: colors.textMuted),
               ),
               const SizedBox(height: RevericSpacing.x2l),
-              FilledButton.icon(
-                onPressed: onAdd,
-                icon: RevericIcon(RevericIcons.add, size: 16),
-                label: Text(context.t(LocaleKeys.workspaceOutlineAddBeat)),
-              ),
+              if (!readOnly)
+                FilledButton.icon(
+                  onPressed: onAdd,
+                  icon: RevericIcon(RevericIcons.add, size: 16),
+                  label: Text(context.t(LocaleKeys.workspaceOutlineAddBeat)),
+                ),
             ],
           ),
         ),
       );
     }
 
+    Widget buildCard(BuildContext context, int index) {
+      final beat = beats[index];
+      return _BeatCard(
+        key: ValueKey(beat.id),
+        index: index,
+        beat: beat,
+        onEdit: () => onEdit(index),
+        onDelete: readOnly ? null : () => onDelete(index),
+      );
+    }
+
+    if (readOnly) {
+      return ListView.builder(
+        itemCount: beats.length,
+        padding: const EdgeInsets.only(bottom: RevericSpacing.x5l),
+        itemBuilder: buildCard,
+      );
+    }
     return Column(
       children: [
         Align(
@@ -612,16 +637,7 @@ class _BeatsList extends StatelessWidget {
             itemCount: beats.length,
             onReorderItem: onReorder,
             padding: const EdgeInsets.only(bottom: RevericSpacing.x5l),
-            itemBuilder: (context, index) {
-              final beat = beats[index];
-              return _BeatCard(
-                key: ValueKey(beat.id),
-                index: index,
-                beat: beat,
-                onEdit: () => onEdit(index),
-                onDelete: () => onDelete(index),
-              );
-            },
+            itemBuilder: buildCard,
           ),
         ),
       ],
@@ -635,13 +651,13 @@ class _BeatCard extends StatelessWidget {
     required this.index,
     required this.beat,
     required this.onEdit,
-    required this.onDelete,
+    this.onDelete,
   });
 
   final int index;
   final OutlineBeatDraft beat;
   final VoidCallback onEdit;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -653,111 +669,114 @@ class _BeatCard extends StatelessWidget {
     final statusColor = _statusColor(beat.status, colors);
     final preview = beat.content.trim();
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
-      child: RevericSlidableDelete(
-        borderRadius: BorderRadius.circular(RevericRadius.large),
-        deleteLabel: context.t(LocaleKeys.commonDelete),
-        onDelete: onDelete,
-        childBuilder: (context, borderRadius) => Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onEdit,
+    Widget card(BuildContext context, BorderRadius borderRadius) => Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onEdit,
+        borderRadius: borderRadius,
+        child: Container(
+          padding: const EdgeInsets.all(RevericSpacing.lg),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainer,
             borderRadius: borderRadius,
-            child: Container(
-              padding: const EdgeInsets.all(RevericSpacing.lg),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainer,
-                borderRadius: borderRadius,
-                border: Border.all(color: colors.border),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ReorderableDragStartListener(
-                    index: index,
-                    child: Padding(
-                      padding: const EdgeInsets.only(
-                        top: 2,
-                        right: RevericSpacing.sm,
-                      ),
-                      child: RevericIcon(
-                        RevericIcons.swap_horiz_rounded,
-                        size: 18,
-                        color: colors.textSubtle,
-                      ),
+            border: Border.all(color: colors.border),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (onDelete != null)
+                ReorderableDragStartListener(
+                  index: index,
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      top: 2,
+                      right: RevericSpacing.sm,
+                    ),
+                    child: RevericIcon(
+                      RevericIcons.swap_horiz_rounded,
+                      size: 18,
+                      color: colors.textSubtle,
                     ),
                   ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              '${index + 1}.',
-                              style: typo.uiSmallSemibold.copyWith(
-                                color: colors.textSubtle,
-                              ),
-                            ),
-                            const SizedBox(width: RevericSpacing.xs),
-                            Expanded(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: typo.uiSemibold.copyWith(
-                                  color: colors.textPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          '${index + 1}.',
+                          style: typo.uiSmallSemibold.copyWith(
+                            color: colors.textSubtle,
+                          ),
                         ),
-                        const SizedBox(height: RevericSpacing.xxs),
-                        Row(
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: statusColor,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: RevericSpacing.xs),
-                            Text(
-                              context.t(
-                                LocaleKeys
-                                    .workspaceOutlineBeatChapterCountValue,
-                                namedArgs: {'count': '${beat.chapterCount}'},
-                              ),
-                              style: typo.uiTiny.copyWith(
-                                color: colors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (preview.isNotEmpty) ...[
-                          const SizedBox(height: RevericSpacing.xs),
-                          Text(
-                            preview,
-                            maxLines: 2,
+                        const SizedBox(width: RevericSpacing.xs),
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: typo.uiSmall.copyWith(
-                              color: colors.textMuted,
-                              height: 1.45,
+                            style: typo.uiSemibold.copyWith(
+                              color: colors.textPrimary,
                             ),
                           ),
-                        ],
+                        ),
                       ],
                     ),
-                  ),
-                ],
+                    const SizedBox(height: RevericSpacing.xxs),
+                    Row(
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: RevericSpacing.xs),
+                        Text(
+                          context.t(
+                            LocaleKeys.workspaceOutlineBeatChapterCountValue,
+                            namedArgs: {'count': '${beat.chapterCount}'},
+                          ),
+                          style: typo.uiTiny.copyWith(color: colors.textMuted),
+                        ),
+                      ],
+                    ),
+                    if (preview.isNotEmpty) ...[
+                      const SizedBox(height: RevericSpacing.xs),
+                      Text(
+                        preview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.uiSmall.copyWith(
+                          color: colors.textMuted,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
+    );
+    final border = BorderRadius.circular(RevericRadius.large);
+    final delete = onDelete;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
+      child: delete == null
+          ? card(context, border)
+          : RevericSlidableDelete(
+              borderRadius: border,
+              deleteLabel: context.t(LocaleKeys.commonDelete),
+              onDelete: delete,
+              childBuilder: card,
+            ),
     );
   }
 }

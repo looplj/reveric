@@ -75,12 +75,14 @@ Future<MobileEditorSection?> showMobileCompendiumCreateSheet(
 class MobileCompendiumPanel extends HookConsumerWidget {
   const MobileCompendiumPanel({
     super.key,
-    required this.novelId,
+    required this.work,
+    this.onRead,
     required this.onCreate,
   });
 
-  final String novelId;
-  final ValueChanged<MobileEditorSection> onCreate;
+  final WorkRef work;
+  final ValueChanged<Item>? onRead;
+  final ValueChanged<MobileEditorSection>? onCreate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -93,7 +95,7 @@ class MobileCompendiumPanel extends HookConsumerWidget {
     final states = {
       for (final section in _sections)
         section: ref.watch(
-          itemsProvider((work: localWorkRef(novelId), type: section.typeValue)),
+          itemsProvider((work: work, type: section.typeValue)),
         ),
     };
     final entries = {
@@ -126,7 +128,7 @@ class MobileCompendiumPanel extends HookConsumerWidget {
       final section =
           filter.value ?? await showMobileCompendiumCreateSheet(context);
       if (section != null && context.mounted) {
-        onCreate(section);
+        onCreate!(section);
       }
     }
 
@@ -211,7 +213,7 @@ class MobileCompendiumPanel extends HookConsumerWidget {
                               for (final section in _sections) {
                                 ref.invalidate(
                                   itemsProvider((
-                                    work: localWorkRef(novelId),
+                                    work: work,
                                     type: section.typeValue,
                                   )),
                                 );
@@ -242,7 +244,8 @@ class MobileCompendiumPanel extends HookConsumerWidget {
                       final entry = row.item;
                       if (entry != null) {
                         return CompendiumEntryRow(
-                          novelId: novelId,
+                          work: work,
+                          onRead: onRead,
                           key: ValueKey(entry.id),
                           section: row.section,
                           entry: entry,
@@ -293,7 +296,7 @@ class MobileCompendiumPanel extends HookConsumerWidget {
                     },
                   ),
           ),
-          if (!unavailable && total == 0 && !search.active)
+          if (onCreate != null && !unavailable && total == 0 && !search.active)
             TextButton(
               onPressed: create,
               child: Text(context.t(LocaleKeys.workspaceNewCompendiumEntry)),

@@ -4,12 +4,18 @@
 //   lib/mobile/widgets/section_scaffold.dart
 //   lib/shared/components/reveric_select.dart
 //   lib/shared/theme/theme.dart
+//   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/icons.md
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/components/reveric_select.dart';
+import '../../shared/localization/app_localization.dart';
+import '../../shared/localization/locale_keys.dart';
 import '../../shared/theme/theme.dart';
 
 /// 详情页正文区内边距（对齐 mock viewport padding 8–20 / 28）。
@@ -19,6 +25,25 @@ const EdgeInsets mobileDetailBodyPadding = EdgeInsets.fromLTRB(
   RevericSpacing.x4l,
   RevericSpacing.x5l,
 );
+
+/// 详情尚未就绪或条目已失效时，保留与正常页面相同的返回路径。
+class MobileDetailPlaceholder extends StatelessWidget {
+  const MobileDetailPlaceholder({super.key, required this.loading});
+
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: Center(
+      child: loading
+          ? const CircularProgressIndicator()
+          : RevericPlaceholder.error(
+              title: context.t(LocaleKeys.commonLoadFailed),
+            ),
+    ),
+  );
+}
 
 /// slist 容器：surface 底 + 圆角 + 行间分隔线（对齐 mock `.slist`）。
 class MobileDetailFieldList extends StatelessWidget {
@@ -176,8 +201,10 @@ class MobileDetailSelect<T> extends StatelessWidget {
     required this.value,
     required this.items,
     required this.onChanged,
+    this.readOnly = false,
   });
 
+  final bool readOnly;
   final T? value;
   final List<RevericSelectItem<T>> items;
   final ValueChanged<T> onChanged;
@@ -186,6 +213,7 @@ class MobileDetailSelect<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final typo = RevericTheme.typographyOf(context);
     return RevericSelect<T>(
+      enabled: !readOnly,
       value: value,
       items: items,
       onChanged: onChanged,
@@ -227,6 +255,7 @@ class MobileDetailTitleField extends StatelessWidget {
     this.onChanged,
     this.errorText,
     this.textAlign = TextAlign.start,
+    this.readOnly = false,
     this.undoController,
   });
 
@@ -234,6 +263,7 @@ class MobileDetailTitleField extends StatelessWidget {
   final String hintText;
   final ValueChanged<String>? onChanged;
   final String? errorText;
+  final bool readOnly;
   final TextAlign textAlign;
   final UndoHistoryController? undoController;
 
@@ -242,6 +272,7 @@ class MobileDetailTitleField extends StatelessWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     return TextField(
+      readOnly: readOnly,
       controller: controller,
       undoController: undoController,
       onChanged: onChanged,

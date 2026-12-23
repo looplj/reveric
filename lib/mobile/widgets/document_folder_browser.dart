@@ -112,7 +112,19 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
     required this.novelId,
     required this.section,
     this.onRegisterCreate,
-  });
+  }) : source = localSource,
+       onRead = null;
+
+  const MobileDocumentFolderBrowser.readOnly({
+    super.key,
+    required this.novelId,
+    required this.source,
+    required this.section,
+    required ValueChanged<Document> this.onRead,
+  }) : onRegisterCreate = null;
+
+  final SourceRef source;
+  final ValueChanged<Document>? onRead;
 
   final String novelId;
   final MobileEditorSection section;
@@ -120,7 +132,8 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novelId);
+    final work = (source: source, workId: novelId);
+    final readOnly = onRead != null;
     final currentFolderId = useState<String?>(null);
     final currentFolderIdRef = useRef<String?>(null);
     currentFolderIdRef.value = currentFolderId.value;
@@ -410,18 +423,20 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
 
     return MobileSectionListScaffold(
       createLabel: defaultTitle,
-      onCreate: showCreateChoice,
+      onCreate: readOnly ? null : showCreateChoice,
       showCreateBar: false,
       header: crumbs.isEmpty
           ? null
           : _FolderBreadcrumb(crumbs: crumbs, onSelect: selectFolder),
-      bottomAction: MobileSectionBottomAction(
-        label: context.t(_importLabelKeyFor(section)),
-        onTap: importInFolder,
-      ),
+      bottomAction: readOnly
+          ? null
+          : MobileSectionBottomAction(
+              label: context.t(_importLabelKeyFor(section)),
+              onTap: importInFolder,
+            ),
       emptyIcon: section.listIcon,
       emptySectionLabel: context.t(section.labelKey),
-      emptyHint: context.t(section.hintKey),
+      emptyHint: context.t(readOnly ? LocaleKeys.commonNone : section.hintKey),
       itemCount: entries.length,
       itemBuilder: (_, index) {
         final entry = entries[index];
@@ -429,14 +444,14 @@ class MobileDocumentFolderBrowser extends HookConsumerWidget {
           return _FolderCard(
             document: entry,
             onTap: () => openFolder(entry.id),
-            onDelete: () => deleteEntry(entry),
+            onDelete: readOnly ? null : () => deleteEntry(entry),
           );
         }
         return _DocumentCard(
           section: section,
           document: entry,
-          onTap: () => openDocument(entry),
-          onDelete: () => deleteEntry(entry),
+          onTap: readOnly ? () => onRead!(entry) : () => openDocument(entry),
+          onDelete: readOnly ? null : () => deleteEntry(entry),
         );
       },
     );
@@ -761,7 +776,7 @@ class _FolderCard extends StatelessWidget {
 
   final Document document;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -810,7 +825,7 @@ class _DocumentCard extends StatelessWidget {
   final MobileEditorSection section;
   final Document document;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {

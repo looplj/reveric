@@ -16,12 +16,17 @@ import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/features/map/studio_page.dart';
+import 'package:reveric/mobile/features/reading/work_references.dart';
+import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
+import 'package:reveric/shared/widgets/media_asset_image.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/map_agent.dart';
@@ -46,7 +51,89 @@ void main() {
     await EasyLocalization.ensureInitialized();
   });
 
-  // 同一文件里第二个 testWidgets 重包 EasyLocalization 会拿到空子树，全部状态放在一个用例里连续 pump。
+  testWidgets(
+    'read-only map keeps its description and filters blank photo IDs',
+    (tester) async {
+      const work = (source: (sourceId: 'desktop'), workId: 'work');
+      final map = _map(
+        id: 'map',
+        locationId: 'world',
+      ).copyWith(description: 'Guide');
+      final places = [
+        _location(id: 'a', name: 'Harbor').copyWith(description: 'Quay'),
+        _location(id: 'b', name: 'Tower').copyWith(
+          description: '  ',
+          photos: const Value([
+            SubjectPhoto(assetId: ''),
+            SubjectPhoto(assetId: '  '),
+            SubjectPhoto(assetId: 'photo'),
+          ]),
+        ),
+      ];
+      final markers = [
+        for (final place in places)
+          MapLocation(
+            id: place.id,
+            mapId: map.id,
+            locationId: place.id,
+            x: 0,
+            y: 0,
+            sortOrder: 0,
+            createdAt: place.createdAt,
+            updatedAt: place.updatedAt,
+            deletedAt: notDeletedSentinel,
+          ),
+      ];
+      final requests = <AssetRef>[];
+      final container = ProviderContainer.test(
+        overrides: [
+          mapsProvider(work).overrideWith((_) => Stream.value([map])),
+          locationsProvider(work).overrideWith((_) => Stream.value(places)),
+          mapLocationsProvider((
+            work: work,
+            mapId: map.id,
+          )).overrideWith((_) => Stream.value(markers)),
+          mediaAssetFileProvider.overrideWith((_, asset) {
+            requests.add(asset);
+            return null;
+          }),
+        ],
+      );
+      await tester.pumpWidget(
+        _wrap(
+          container: container,
+          child: const MobileWorkReferences(
+            work: work,
+            section: NovelWorkspaceSection.maps,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('World map'));
+      await tester.pumpAndSettle();
+      final preview = find.byType(RevericMarkdownPreview);
+      final guide = tester.widget(preview);
+      await tester.tap(find.text('Harbor'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quay'), findsOneWidget);
+      await tester.tap(find.text('Tower'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quay'), findsNothing);
+      expect(tester.widget(preview), same(guide));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Locations'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tower'));
+      await tester.pumpAndSettle();
+      expect(requests, [(source: work.source, assetId: 'photo')]);
+      expect(preview, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   testWidgets('pending canvas, sheets, sub-map navigation and generating', (
     tester,
   ) async {

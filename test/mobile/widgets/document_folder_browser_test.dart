@@ -10,6 +10,11 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/services.dart';
+import 'package:reveric/mobile/features/reading/work_references.dart';
+import 'package:reveric/mobile/widgets/section_scaffold.dart';
+import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -25,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
 void main() {
+  setUp(() => rootBundle.clear());
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
@@ -108,6 +114,59 @@ void main() {
       resolvedDocumentFolderId(documents: documents, folderId: null),
       isNull,
     );
+  });
+
+  testWidgets('remote document folders show full text without editor actions', (
+    tester,
+  ) async {
+    const work = (source: (sourceId: 'desktop'), workId: 'work');
+    final documents = [
+      _document(id: 'folder', title: 'Worlds', isFolder: true),
+      _document(
+        id: 'item',
+        title: 'Mars',
+        parentId: 'folder',
+      ).copyWith(content: 'Full document from desktop'),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          documentsProvider((
+            work: work,
+            type: documentTypeLore,
+          )).overrideWith((_) => Stream.value(documents)),
+        ],
+        child: _wrap(
+          const MobileWorkReferences(
+            work: work,
+            section: NovelWorkspaceSection.lore,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileSectionBottomAction), findsNothing);
+    expect(
+      tester.widget<MobileSectionCard>(find.byType(MobileSectionCard)).onDelete,
+      isNull,
+    );
+    await tester.tap(find.text('Worlds'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<MobileSectionCard>(find.byType(MobileSectionCard)).onDelete,
+      isNull,
+    );
+    await tester.tap(find.text('Mars'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileEntryEditorPage), findsNothing);
+    expect(
+      tester
+          .widget<RevericMarkdownPreview>(find.byType(RevericMarkdownPreview))
+          .data,
+      'Full document from desktop',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
   });
 
   testWidgets(

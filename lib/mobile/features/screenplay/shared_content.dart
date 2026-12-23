@@ -236,24 +236,26 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
     }
     return switch (section) {
       ScreenplayWorkspaceSection.foreshadowings => MobileForeshadowingsPanel(
-        novelId: novel.id,
+        work: localWorkRef(novel.id),
         databasePath: path,
         onCreate: create,
       ),
       ScreenplayWorkspaceSection.characters => MobileCharactersPanel(
-        novelId: novel.id,
+        work: localWorkRef(novel.id),
         onCreate: create,
         onOpenGraph: openGraph,
         isScreenplay: true,
       ),
       ScreenplayWorkspaceSection.compendium => MobileCompendiumPanel(
-        novelId: novel.id,
+        work: localWorkRef(novel.id),
         onCreate: (entrySection) {
           unawaited(create(compendiumSection: entrySection));
         },
       ),
       ScreenplayWorkspaceSection.maps => MobileMapsPanel(
-        novelId: novel.id,
+        work: localWorkRef(novel.id),
+        onReadMap: null,
+        onReadLocation: null,
         databasePath: path,
         onCreate: create,
       ),

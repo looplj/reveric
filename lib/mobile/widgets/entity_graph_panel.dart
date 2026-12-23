@@ -38,6 +38,8 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/character_avatar.dart';
+import '../../shared/widgets/relation/support.dart';
+import 'sheet.dart';
 import 'section_scaffold.dart';
 import 'relation_panel.dart';
 
@@ -53,7 +55,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
   final WorkRef work;
 
   /// 新建关系入口由标题栏右上角承载；空状态引导按钮复用同一回调。
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -102,6 +104,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
       items: items,
       creatures: creatures,
     );
+    final readOnly = onCreate == null;
     final avatarMap = buildEntityGraphAvatarMap(characters: characters);
     final typeNameMap = buildEntityGraphTypeNameMap(
       characters: characters,
@@ -241,7 +244,7 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
             },
           ),
           selectedEntityTypes: selectedEntityTypes,
-          canExport: graphNodes.isNotEmpty,
+          canExport: !readOnly && graphNodes.isNotEmpty,
           isExporting: isExporting.value,
           onExport: exportPng,
           onReset: () {
@@ -311,13 +314,15 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
             entityName: nameMap[selectedKey] ?? selectedKey,
             entityType: _entityTypeOfKey(selectedKey),
             typeKey: typeNameMap[selectedKey],
+            source: work.source,
             avatarAssetId: avatarMap[selectedKey],
             relationCount: selectedRelations
                 .where((r) => r.status == 'active')
                 .length,
             onClose: () => selectedEntityKey.value = null,
-            onViewRelations: () =>
-                showRelationListSheet(context, work, selectedKey, nameMap),
+            onViewRelations: () => readOnly
+                ? _showRelations(context, selectedRelations, nameMap)
+                : showRelationListSheet(context, work, selectedKey, nameMap),
           ),
       ],
     );
@@ -522,6 +527,7 @@ class _SelectedEntityBar extends StatelessWidget {
     required this.entityName,
     required this.entityType,
     required this.typeKey,
+    required this.source,
     required this.avatarAssetId,
     required this.relationCount,
     required this.onClose,
@@ -531,6 +537,7 @@ class _SelectedEntityBar extends StatelessWidget {
   final String entityName;
   final String entityType;
   final String? typeKey;
+  final SourceRef source;
   final String? avatarAssetId;
   final int relationCount;
   final VoidCallback onClose;
@@ -565,6 +572,7 @@ class _SelectedEntityBar extends StatelessWidget {
               _EntityAvatar(
                 entityType: entityType,
                 name: entityName,
+                source: source,
                 avatarAssetId: avatarAssetId,
                 ringColor: ringColor,
                 size: 34,
@@ -637,6 +645,7 @@ class _EntityAvatar extends StatelessWidget {
   const _EntityAvatar({
     required this.entityType,
     required this.name,
+    required this.source,
     required this.avatarAssetId,
     required this.ringColor,
     required this.size,
@@ -644,6 +653,7 @@ class _EntityAvatar extends StatelessWidget {
 
   final String entityType;
   final String name;
+  final SourceRef source;
   final String? avatarAssetId;
   final Color ringColor;
   final double size;
@@ -652,6 +662,7 @@ class _EntityAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (entityType == entityTypeCharacter) {
       return CharacterAvatar(
+        source: source,
         avatarAssetId: avatarAssetId,
         fallbackName: name,
         size: size,
@@ -675,4 +686,47 @@ class _EntityAvatar extends StatelessWidget {
       ),
     );
   }
+}
+
+void _showRelations(
+  BuildContext context,
+  List<RelationSummary> rows,
+  Map<String, String> names,
+) {
+  String name(String type, String id) =>
+      names[entityGraphEntityKey(type, id)] ??
+      context.t(LocaleKeys.commonUntitled);
+  showMobileSheet<void>(
+    context: context,
+    builder: (context) => MobileSheetScaffold(
+      header: MobileSheetHeader.closable(
+        title: context.t(LocaleKeys.workspaceEntityGraph),
+        onClose: () => Navigator.of(context).pop(),
+      ),
+      child: ListView.builder(
+        shrinkWrap: true,
+        itemCount: rows.length,
+        itemBuilder: (_, index) {
+          final row = rows[index];
+          final label = relationLabel(
+            context,
+            row.relationType,
+            row.sourceType,
+            row.targetType,
+          );
+          return ListTile(
+            title: Text(
+              '${name(row.sourceType, row.sourceId)} → ${name(row.targetType, row.targetId)}',
+            ),
+            subtitle: Text(
+              [
+                '$label · ${relationStatusLabel(context, row.status)}',
+                if (row.proof.isNotEmpty) row.proof,
+              ].join('\n'),
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }

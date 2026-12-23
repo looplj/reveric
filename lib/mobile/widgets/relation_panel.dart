@@ -24,6 +24,7 @@ import '../../shared/logger/app_logger.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/screenplay_providers.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/relation/detail.dart';
 import '../../shared/widgets/relation/list_region.dart';
@@ -70,6 +71,8 @@ class _EntityPickerContent extends ConsumerWidget {
   final ValueChanged<String> onSelected;
   @override
   Widget build(BuildContext context, WidgetRef ref) => EntityListSection(
+    work: work,
+    edges: const [],
     characters: ref.watch(characterProfilesProvider(work)).value ?? const [],
     factions:
         ref.watch(itemsProvider((work: work, type: 'faction'))).value ??
@@ -159,7 +162,7 @@ Future<void> _openEvidence(
 ) async {
   Widget? page;
   try {
-    if (work.source != localSource) {
+    if (!ref.read(workspaceCapabilitiesProvider(work.source)).canEdit) {
       throw StateError('workspace.source_unavailable');
     }
     final novel = await ref

@@ -26,12 +26,14 @@ import 'section_scaffold.dart';
 class CompendiumEntryRow extends ConsumerWidget {
   const CompendiumEntryRow({
     super.key,
-    required this.novelId,
+    required this.work,
+    required this.onRead,
     required this.section,
     required this.entry,
   });
 
-  final String novelId;
+  final WorkRef work;
+  final ValueChanged<Item>? onRead;
   final MobileEditorSection section;
   final Item entry;
 
@@ -43,25 +45,33 @@ class CompendiumEntryRow extends ConsumerWidget {
         ? context.t(LocaleKeys.commonUntitled)
         : entry.title;
     return MobileSectionCard(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => MobileEntryEditorPage(
-            novelId: novelId,
-            section: section,
-            entryId: entry.id,
-          ),
-        ),
-      ),
+      onTap: onRead != null
+          ? () => onRead!(entry)
+          : () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MobileEntryEditorPage(
+                  novelId: work.workId,
+                  section: section,
+                  entryId: entry.id,
+                ),
+              ),
+            ),
       deleteLabel: context.t(LocaleKeys.commonDelete),
-      onDelete: () async {
-        final confirmed = await showMobileDeleteConfirm(context, title: title);
-        if (!confirmed || !context.mounted) {
-          return;
-        }
-        final work = localWorkRef(novelId);
-        final commands = await ref.read(itemCommandsProvider(work).future);
-        await commands.deleteItem((work: work, itemId: entry.id));
-      },
+      onDelete: onRead != null
+          ? null
+          : () async {
+              final confirmed = await showMobileDeleteConfirm(
+                context,
+                title: title,
+              );
+              if (!confirmed || !context.mounted) {
+                return;
+              }
+              final commands = await ref.read(
+                itemCommandsProvider(work).future,
+              );
+              await commands.deleteItem((work: work, itemId: entry.id));
+            },
       child: Row(
         children: [
           Container(
