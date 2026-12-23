@@ -18,6 +18,7 @@
 //   .agents/rules/performance.md
 import 'dart:async';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -29,8 +30,8 @@ import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../logger/app_logger.dart';
 import '../../../models/ai_chat_models.dart';
-import '../../../providers/ai_providers.dart';
-import '../../../providers/spawn_agent_run_providers.dart';
+import '../../../providers/session_tools.dart';
+import '../../../services/ai/session_tools.dart';
 import '../../../services/ai/spawn_agent_handler.dart';
 import '../../../theme/theme.dart';
 import '../tools/spawn_agent_identity.dart';
@@ -67,10 +68,10 @@ class _BackgroundReceipt {
 }
 
 /// 列表和卡片共用一份 run 身份，这样头像和详情入口都能复用工具卡组件。
-AiToolCallBlock _blockForRun(SpawnAgentRunRecord run) {
+AiToolCallBlock _blockForRun(SessionBackgroundRun run) {
   return AiToolCallBlock(
     id: run.runId,
-    callId: run.callId!,
+    callId: run.callId,
     toolName: 'SpawnAgent',
     arguments: {'agent': run.agentName, 'name': run.name, 'task': run.task},
     status: AiToolCallStatus.running,
@@ -111,16 +112,9 @@ EdgeInsets backgroundStripRowPadding(BuildContext context) {
 }
 
 class BackgroundAgents extends HookConsumerWidget {
-  const BackgroundAgents({
-    super.key,
-    required this.sessionId,
-    this.novelId,
-    this.databasePath,
-  });
+  const BackgroundAgents({super.key, required this.target});
 
-  final String? sessionId;
-  final String? novelId;
-  final String? databasePath;
+  final SessionRef target;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -128,15 +122,12 @@ class BackgroundAgents extends HookConsumerWidget {
     final stoppingAll = useState(false);
     final error = useState<String?>(null);
     final receipts = useState<List<_BackgroundReceipt>>(const []);
-    final tracked = useRef(<String, SpawnAgentRunRecord>{});
+    final tracked = useRef(<String, SessionBackgroundRun>{});
     final timers = useRef(<Timer>[]);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final stopFailure = context.t(LocaleKeys.aiBackgroundStopFailed);
-    final subAgents = ref.watch(
-      aiChatRuntimeProvider(sessionId).select((value) => value.subAgents),
-    );
-    final runs = subAgents.runs.where((run) => run.background).toList();
+    final runs = ref.watch(sessionBackgroundRunsProvider(target));
 
     // run 一结束就从 runtime 列表消失，所以回执按「消失」判定；结果读已落库的
     // 卡片 metadata，因此自然完成、失败和 stopAll 取消能区分开。
@@ -171,7 +162,7 @@ class BackgroundAgents extends HookConsumerWidget {
         }
       });
       return null;
-    }, [subAgents]);
+    }, [runs]);
 
     useEffect(() {
       return () {
@@ -207,17 +198,18 @@ class BackgroundAgents extends HookConsumerWidget {
             );
     }
 
-    Future<void> stopAll() async {
-      stoppingAll.value = true;
+    Future<void> stop([String? runId]) async {
+      if (runId == null) {
+        stoppingAll.value = true;
+      }
       error.value = null;
       try {
         await ref
-            .read(aiChatRuntimeProvider(sessionId).notifier)
-            .subAgents
-            .stopBackground(source: AiChatCancelSource.stopButton.code);
+            .read(sessionToolsProvider(target.work))
+            .stopBackground(target.sessionId, runId: runId);
       } catch (exception, stackTrace) {
         _log.error(
-          'Stop all failed sessionId=$sessionId',
+          'Stop failed sessionId=${target.sessionId} runId=$runId',
           error: exception,
           stackTrace: stackTrace,
         );
@@ -225,7 +217,7 @@ class BackgroundAgents extends HookConsumerWidget {
           error.value = stopFailure;
         }
       } finally {
-        if (context.mounted) {
+        if (runId == null && context.mounted) {
           stoppingAll.value = false;
         }
       }
@@ -236,17 +228,15 @@ class BackgroundAgents extends HookConsumerWidget {
         _RunRow(
           key: ValueKey(run.runId),
           run: run,
-          sessionId: sessionId,
-          novelId: novelId,
-          databasePath: databasePath,
+          onStop: () => stop(run.runId),
+          target: target,
           clock: clock,
         ),
       for (final receipt in receipts.value)
         _ReceiptRow(
           key: ValueKey('receipt_${receipt.runId}'),
           receipt: receipt,
-          novelId: novelId,
-          databasePath: databasePath,
+          target: target,
         ),
     ];
     // 一个任务也出汇总行：折叠入口不随任务数出现或消失，交互只有一种。
@@ -279,7 +269,7 @@ class BackgroundAgents extends HookConsumerWidget {
             ],
             stoppingAll: stoppingAll.value,
             onToggle: () => expanded.value = !expanded.value,
-            onStopAll: stoppingAll.value ? null : stopAll,
+            onStopAll: stoppingAll.value ? null : stop,
           ),
           if (error.value != null)
             Padding(
@@ -308,8 +298,10 @@ class BackgroundAgents extends HookConsumerWidget {
     );
   }
 
-  _BackgroundReceipt _receiptFor(WidgetRef ref, SpawnAgentRunRecord run) {
-    final result = _settledResult(ref, run);
+  _BackgroundReceipt _receiptFor(WidgetRef ref, SessionBackgroundRun run) {
+    final result = ref
+        .read(sessionToolsProvider(target.work))
+        .settledResult(target.sessionId, run);
     // 读不到结果时按最后已知状态兜底：停止中收尾的按已取消，其余按已完成。
     final cancelled = result == null
         ? run.status == SpawnAgentRunStatus.stopping
@@ -322,23 +314,6 @@ class BackgroundAgents extends HookConsumerWidget {
       cancelled: cancelled,
       failed: !cancelled && result != null && result['ok'] != true,
     );
-  }
-
-  Map<String, dynamic>? _settledResult(WidgetRef ref, SpawnAgentRunRecord run) {
-    final callId = run.callId;
-    if (callId == null) {
-      return null;
-    }
-    final block = ref
-        .read(aiChatSessionProvider(sessionId).notifier)
-        .findToolCallByCallId(callId)
-        ?.$2;
-    final display = block?.metadata?['background_run'];
-    if (display is! Map || display['run_id'] != run.runId) {
-      return null;
-    }
-    final result = display['result'];
-    return result is Map ? Map<String, dynamic>.from(result) : null;
   }
 }
 
@@ -475,24 +450,22 @@ class _LiveIndicator extends StatelessWidget {
 }
 
 /// 在跑的任务：头像 + 名字 + agent + 时长 + 详情 + 停止，单行。
-class _RunRow extends ConsumerWidget {
+class _RunRow extends StatelessWidget {
   const _RunRow({
     super.key,
     required this.run,
-    required this.sessionId,
-    required this.novelId,
-    required this.databasePath,
+    required this.onStop,
+    required this.target,
     required this.clock,
   });
 
-  final SpawnAgentRunRecord run;
-  final String? sessionId;
-  final String? novelId;
-  final String? databasePath;
+  final SessionBackgroundRun run;
+  final VoidCallback onStop;
+  final SessionRef target;
   final ValueNotifier<DateTime> clock;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final stopping = run.status == SpawnAgentRunStatus.stopping;
@@ -505,7 +478,7 @@ class _RunRow extends ConsumerWidget {
           SpawnAgentAvatar(
             block: block,
             status: AiToolCallStatus.pending,
-            novelId: novelId,
+            work: target.work,
           ),
           const SizedBox(width: RevericSpacing.sm),
           // 名字和 agent 合占唯一一个 Expanded：行内只留一个弹性槽，剩余宽度才会
@@ -550,8 +523,7 @@ class _RunRow extends ConsumerWidget {
           _ElapsedText(clock: clock, since: run.createdAt),
           SpawnAgentDetailButton(
             block: block,
-            novelId: novelId,
-            databasePath: databasePath,
+            work: target.work,
             iconOnly: true,
           ),
           // 停止而非暂停：cancelRun 不可恢复，图标和文案都不该说「暂停」。
@@ -562,12 +534,7 @@ class _RunRow extends ConsumerWidget {
             tooltip: stopping
                 ? context.t(LocaleKeys.aiBackgroundStopping)
                 : context.t(LocaleKeys.commonStop),
-            onPressed: stopping
-                ? null
-                : () => ref
-                      .read(aiChatRuntimeProvider(sessionId).notifier)
-                      .subAgents
-                      .cancelRun(run.runId),
+            onPressed: stopping ? null : onStop,
           ),
         ],
       ),
@@ -577,16 +544,10 @@ class _RunRow extends ConsumerWidget {
 
 /// 结束回执：不再有时长和停止入口，只留结果去向。
 class _ReceiptRow extends StatelessWidget {
-  const _ReceiptRow({
-    super.key,
-    required this.receipt,
-    required this.novelId,
-    required this.databasePath,
-  });
+  const _ReceiptRow({super.key, required this.receipt, required this.target});
 
   final _BackgroundReceipt receipt;
-  final String? novelId;
-  final String? databasePath;
+  final SessionRef target;
 
   @override
   Widget build(BuildContext context) {
@@ -612,7 +573,7 @@ class _ReceiptRow extends StatelessWidget {
             status: receipt.failed
                 ? AiToolCallStatus.error
                 : AiToolCallStatus.success,
-            novelId: novelId,
+            work: target.work,
           ),
           const SizedBox(width: RevericSpacing.sm),
           // 与任务行同构：名字只封顶不弹性，右侧控件在两种行里落在同一竖线上。
@@ -639,8 +600,7 @@ class _ReceiptRow extends StatelessWidget {
           ),
           SpawnAgentDetailButton(
             block: receipt.block,
-            novelId: novelId,
-            databasePath: databasePath,
+            work: target.work,
             iconOnly: true,
           ),
           // 停止键撤掉后留等宽空槽，详情键不横向跳位；移动端按 48 的点击区留。

@@ -191,7 +191,10 @@ void main() {
         addTearDown(container.dispose);
 
         const sessionId = 'session_stream_isolation';
-        const key = (sessionId: sessionId, excludeSystem: false);
+        final key = (
+          session: aiChatSessionProvider(sessionId),
+          excludeSystem: false,
+        );
         // 保活 autoDispose 会话 provider，模拟面板挂载期间的真实订阅。
         final keepAlive = container.listen(
           aiChatSessionProvider(sessionId),

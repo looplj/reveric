@@ -164,7 +164,7 @@ void main() {
       find.byType(MobileNovelChatPage),
     );
     expect(chat.novelId, work.id);
-    expect(chat.databasePath, work.contentDatabasePath);
+    expect(chat.work, localWorkRef(work.id));
     expect(chat.existingSessionId, isNull);
     expect(chat.handoff, same(handoff));
     expect(chat.handoff!.autoSend, isFalse);

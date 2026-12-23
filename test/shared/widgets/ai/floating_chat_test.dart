@@ -141,8 +141,7 @@ void main() {
                     sessionId: session.value,
                     mobileWorkspace: true,
                     panel: MobileNovelChatPanel(
-                      novelId: workId,
-                      databasePath: databasePath,
+                      work: localWorkRef(workId),
                       visible: open.value,
                       onCollapse: () => open.value = false,
                       onSessionIdChanged: (value) {

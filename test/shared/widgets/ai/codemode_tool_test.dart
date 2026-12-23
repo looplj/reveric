@@ -22,6 +22,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/widgets/ai/agent_round_detail_dialog.dart';
 import 'package:reveric/shared/widgets/ai/tool_activity_group.dart';
 import 'package:reveric/shared/widgets/ai/chat/typing_indicator.dart';
@@ -684,9 +685,8 @@ void main() {
       await tester.pumpWidget(
         _wrap(
           AiToolActivityGroup(
-            blocks: [_block()],
-            databasePath: '/tmp/novel.db',
-            novelId: 'work',
+            blocks: [_block(count: 0)],
+            work: localWorkRef('work'),
           ),
           debugMode: debugMode,
         ),

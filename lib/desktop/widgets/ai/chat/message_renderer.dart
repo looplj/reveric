@@ -38,11 +38,12 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
         persistedSessionId != null &&
         !isTemporaryAiChatSessionId(persistedSessionId);
 
+    final id = persistedSessionId ?? activeSessionId;
     return ChatMessageView(
       key: ValueKey(message.id),
       message: message,
       activeSessionId: activeSessionId,
-      databasePath: databasePath,
+      target: id == null ? null : (work: localWorkRef(novelId), sessionId: id),
       novelId: novelId,
       onOpenResource: (request) {
         if (request.work == localWorkRef(novelId)) {
@@ -84,8 +85,7 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
         context: context,
         ref: ref,
         sessionState: ref.read(aiChatSessionProvider(activeSessionId)),
-        novelId: novelId,
-        databasePath: databasePath,
+        work: localWorkRef(novelId),
       ),
       onFork: canFork
           ? () => host.panel._forkFromMessage(

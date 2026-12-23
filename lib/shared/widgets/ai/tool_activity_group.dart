@@ -17,6 +17,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
@@ -41,8 +42,8 @@ class AiToolActivityGroup extends ConsumerStatefulWidget {
   const AiToolActivityGroup({
     super.key,
     required this.blocks,
-    this.databasePath,
-    this.novelId,
+    this.work,
+    this.live = true,
     this.isStreamingTail = false,
     this.isCompactingContext = false,
   });
@@ -50,8 +51,8 @@ class AiToolActivityGroup extends ConsumerStatefulWidget {
   /// 连续的 thinking 与 tool call 块。thinking 与 tool call 同属一个活动组，
   /// 仅当 LLM 返回 text 时才会在外层切组（见 chat_message_view）。
   final List<AiMessageBlock> blocks;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
+  final bool live;
 
   /// 该组是否位于仍在 streaming 的消息尾部（组后无 text）。用于驱动尾部
   /// thinking 的 running 态与 tool 全部成功后的「继续思考」指示。
@@ -158,8 +159,8 @@ class _AiToolActivityGroupState extends ConsumerState<AiToolActivityGroup> {
               ),
               child: AiToolStepList(
                 blocks: visibleBlocks,
-                databasePath: widget.databasePath,
-                novelId: widget.novelId,
+                work: widget.live ? widget.work : null,
+                live: widget.live,
                 isStreamingTail: widget.isStreamingTail,
                 isCompactingContext: widget.isCompactingContext,
               ),
@@ -238,8 +239,8 @@ class AiToolStepList extends ConsumerWidget {
   const AiToolStepList({
     super.key,
     required this.blocks,
-    this.databasePath,
-    this.novelId,
+    this.work,
+    this.live = true,
     this.isStreamingTail = false,
     this.isCompactingContext = false,
   }) : _nestedCalls = const [],
@@ -249,8 +250,8 @@ class AiToolStepList extends ConsumerWidget {
   AiToolStepList.codemode({
     super.key,
     required AiToolCallBlock block,
-    this.databasePath,
-    this.novelId,
+    this.work,
+    this.live = true,
     this.scrollController,
     this.footer,
   }) : blocks = codemodeNestedBlocks(block),
@@ -264,8 +265,8 @@ class AiToolStepList extends ConsumerWidget {
   final Widget? footer;
   final List<AiNestedToolCall> _nestedCalls;
   final List<AiMessageBlock> blocks;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
+  final bool live;
   final bool isStreamingTail;
   final bool isCompactingContext;
 
@@ -400,8 +401,8 @@ class AiToolStepList extends ConsumerWidget {
     if (block is AiToolCallBlock) {
       return _ToolStepRow(
         block: block,
-        databasePath: databasePath,
-        novelId: novelId,
+        work: work,
+        live: live,
         nestedCall: nestedCall,
       );
     }
@@ -414,15 +415,15 @@ class AiToolStepList extends ConsumerWidget {
 class _ToolStepRow extends ConsumerStatefulWidget {
   const _ToolStepRow({
     required this.block,
-    required this.databasePath,
-    required this.novelId,
+    required this.work,
+    required this.live,
     this.nestedCall,
   });
 
   final AiNestedToolCall? nestedCall;
   final AiToolCallBlock block;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
+  final bool live;
 
   @override
   ConsumerState<_ToolStepRow> createState() => _ToolStepRowState();
@@ -483,10 +484,14 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
   @override
   Widget build(BuildContext context) {
     final block = aiToolOperationDisplayBlock(
-      spawnAgentDisplayBlock(ref, _expandedBlock ?? widget.block),
+      spawnAgentDisplayBlock(
+        ref,
+        _expandedBlock ?? widget.block,
+        work: widget.work,
+        live: widget.live,
+      ),
     );
-    final databasePath = widget.databasePath;
-    final novelId = widget.novelId;
+    final work = widget.work;
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final awaitingRunSubcommand =
@@ -497,37 +502,19 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
     final isIncompleteToolCall = isIncompleteAiToolCall(block);
     final showStatus = !isUntrackedBackgroundSpawn(block);
     final path = toolPrimaryPath(block);
-    final resourceAsync =
-        novelId == null ||
-            novelId.isEmpty ||
-            databasePath == null ||
-            databasePath.isEmpty ||
-            path == null ||
-            path.isEmpty
+    final resourceAsync = work == null || path == null || path.isEmpty
         ? const AsyncValue<AiToolResolvedResource?>.data(null)
-        : ref.watch(
-            toolResolvedResourceProvider((
-              novelId: novelId,
-              databasePath: databasePath,
-              path: path,
-            )),
-          );
+        : ref.watch(toolResolvedResourceProvider((work: work, path: path)));
     // 见 tool_call_card：.value 保留上一帧，避免树重发时标签闪烁。
     final resource = resourceAsync.value;
     final effectiveResource = shouldUseResolvedResourceForToolCard(block)
         ? resource
         : null;
-    final relationEndpoints =
-        isRelationCreateBlock(block) &&
-            novelId != null &&
-            novelId.isNotEmpty &&
-            databasePath != null &&
-            databasePath.isNotEmpty
+    final relationEndpoints = isRelationCreateBlock(block) && work != null
         ? ref
               .watch(
                 toolRelationEndpointLabelsProvider((
-                  novelId: novelId,
-                  databasePath: databasePath,
+                  work: work,
                   sourceType: relationCreateArg(block, 'source_type'),
                   sourceId: relationCreateArg(block, 'source_id'),
                   targetType: relationCreateArg(block, 'target_type'),
@@ -572,8 +559,8 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
               ? () => showCodemodeDetail(
                   context,
                   block: block,
-                  databasePath: databasePath,
-                  novelId: novelId,
+                  work: work,
+                  live: widget.live,
                 )
               : _toggleExpanded,
           child: Padding(
@@ -586,7 +573,8 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
                     child: SpawnAgentAvatar(
                       block: block,
                       status: displayStatus,
-                      novelId: novelId,
+                      work: work,
+                      live: widget.live,
                     ),
                   )
                 else if (showStatus)
@@ -652,11 +640,7 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
           ),
         ),
         if (block.toolName == 'SpawnAgent')
-          SpawnAgentActivityLine(
-            block: block,
-            databasePath: databasePath,
-            novelId: novelId,
-          ),
+          SpawnAgentActivityLine(block: block, work: work, live: widget.live),
         if (isIncompleteToolCall && !_expanded)
           Padding(
             padding: const EdgeInsets.only(left: 26, bottom: RevericSpacing.sm),
@@ -681,25 +665,16 @@ class _ToolStepRowState extends ConsumerState<_ToolStepRow> {
                       else
                         const SizedBox(height: 18),
                       const Spacer(),
-                      if (spawnAgentCanOpenDetail(
-                        block: block,
-                        novelId: novelId,
-                        databasePath: databasePath,
-                      ))
+                      if (spawnAgentCanOpenDetail(block: block, work: work))
                         SpawnAgentDetailButton(
                           block: block,
-                          novelId: novelId,
-                          databasePath: databasePath,
+                          work: work,
                           compact: true,
                         ),
                     ],
                   ),
                 ),
-                AiToolDetailBody(
-                  block: block,
-                  databasePath: databasePath,
-                  novelId: novelId,
-                ),
+                AiToolDetailBody(block: block, live: widget.live, work: work),
               ],
             ),
           ),

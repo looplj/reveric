@@ -12,6 +12,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/components/reveric_spinner.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/models/subagent.dart';
@@ -75,13 +76,15 @@ class SpawnAgentAvatar extends ConsumerWidget {
     super.key,
     required this.block,
     required this.status,
-    this.novelId,
+    this.work,
+    this.live = true,
     this.size = 18,
   });
 
   final AiToolCallBlock block;
   final AiToolCallStatus status;
-  final String? novelId;
+  final WorkRef? work;
+  final bool live;
   final double size;
 
   @override
@@ -89,10 +92,9 @@ class SpawnAgentAvatar extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final identity = spawnAgentIdentity(block);
     // 子 Agent 列表首帧可能还没就绪，此时 AgentAvatar 落到 emoji 兜底再自行重建。
-    final agent = _matchByName(
-      ref.watch(mergedSubAgentsProvider),
-      identity.typeName,
-    );
+    final agent = live && (work == null || work!.source == localSource)
+        ? _matchByName(ref.watch(mergedSubAgentsProvider), identity.typeName)
+        : null;
     final ringColor = _ringColor(colors, status);
     final isRunning = status == AiToolCallStatus.running;
 

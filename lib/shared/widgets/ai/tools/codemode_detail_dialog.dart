@@ -13,6 +13,7 @@
 //   .agents/rules/i18n.md
 import 'dart:convert';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -22,6 +23,7 @@ import '../../../components/reveric_button.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../models/ai_message_block.dart';
+import '../../../providers/workspace_capabilities.dart';
 import '../../../providers/canvas_providers.dart';
 import '../../../providers/codemode_provider.dart';
 import '../../../providers/novel_providers.dart';
@@ -36,8 +38,8 @@ import 'codemode_row_summary.dart';
 Future<void> showCodemodeDetail(
   BuildContext context, {
   required AiToolCallBlock block,
-  String? databasePath,
-  String? novelId,
+  WorkRef? work,
+  bool live = true,
 }) => AgentRoundDetailDialog.show(
   context,
   runState: AgentRunState(
@@ -50,18 +52,13 @@ Future<void> showCodemodeDetail(
         block.status != AiToolCallStatus.running,
   ),
   title: localizedToolName(context, block.toolName),
-  databasePath: databasePath,
-  novelId: novelId,
+  work: work,
   scrollContentBuilder: (controller) => AiToolStepList.codemode(
     block: block,
-    databasePath: databasePath,
-    novelId: novelId,
+    work: work,
+    live: live,
     scrollController: controller,
-    footer: _CodemodeScript(
-      block: block,
-      databasePath: databasePath,
-      novelId: novelId,
-    ),
+    footer: _CodemodeScript(block: block, work: work),
   ),
 );
 
@@ -118,10 +115,9 @@ Map<String, dynamic>? _decode(String preview) {
 }
 
 class _CodemodeScript extends HookConsumerWidget {
-  const _CodemodeScript({required this.block, this.databasePath, this.novelId});
+  const _CodemodeScript({required this.block, this.work});
   final AiToolCallBlock block;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -131,12 +127,11 @@ class _CodemodeScript extends HookConsumerWidget {
         ? block.errorMessage ?? codemodeFailureSummary(context, block)
         : null;
     final code = block.arguments['code'];
-    final path = databasePath;
-    final workId = novelId;
+    final work = this.work;
     final canReplay =
         debugMode &&
-        path != null &&
-        workId != null &&
+        work != null &&
+        ref.watch(shelfCapabilitiesProvider(work.source)).canEdit &&
         code is String &&
         code.isNotEmpty &&
         block.status != AiToolCallStatus.pending &&
@@ -214,12 +209,7 @@ class _CodemodeScript extends HookConsumerWidget {
               label: context.t(LocaleKeys.aiCodemodeRerun),
               icon: RevericIcons.arrow_clockwise,
               size: RevericButtonSize.compact,
-              onPressed: () => _replay(
-                context,
-                databasePath: path,
-                novelId: workId,
-                code: code,
-              ),
+              onPressed: () => _replay(context, work: work, code: code),
             ),
           ),
         if (expanded.value) ...[
@@ -245,8 +235,7 @@ class _CodemodeScript extends HookConsumerWidget {
 /// 跑完再释放；同名资源已存在等冲突按脚本自身的失败处理，不做清理。
 Future<void> _replay(
   BuildContext context, {
-  required String databasePath,
-  required String novelId,
+  required WorkRef work,
   required String code,
 }) async {
   final container = ProviderScope.containerOf(context);
@@ -256,18 +245,18 @@ Future<void> _replay(
   Navigator.of(context).pop();
 
   final contentLease = container.listen(
-    workContentServiceProvider((path: databasePath, novelId: novelId)),
+    resolvedWorkContentProvider(work).future,
     (_, _) {},
   );
   final overlayLease = container.listen(
-    workOverlayServiceProvider((path: databasePath, novelId: novelId)),
+    resolvedWorkOverlayProvider(work).future,
     (_, _) {},
   );
   try {
     final result = await CodemodeReplayOrchestrator().run(
       code: code,
-      contentService: contentLease.read(),
-      workingOverlayService: overlayLease.read(),
+      contentService: await contentLease.read(),
+      workingOverlayService: await overlayLease.read(),
       scheduler: container.read(codemodeSchedulerProvider),
       providerReader: () async => (await container.read(
         appSettingsProvider.future,

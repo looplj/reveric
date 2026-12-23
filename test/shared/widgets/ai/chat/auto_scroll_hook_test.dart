@@ -209,7 +209,10 @@ class _SessionAutoScrollHarness extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     onListBuild();
-    final uiKey = (sessionId: sessionId, excludeSystem: false);
+    final uiKey = (
+      session: aiChatSessionProvider(sessionId),
+      excludeSystem: false,
+    );
     final itemCount = ref.watch(
       chatUiMessagesProvider(uiKey).select((list) => list.length),
     );

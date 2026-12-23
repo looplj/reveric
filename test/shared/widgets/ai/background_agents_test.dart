@@ -7,6 +7,10 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/session_tools.dart';
+import 'package:reveric/shared/services/ai/session_tools.dart';
+import 'package:reveric/shared/agent/agent_run_state.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -44,12 +48,134 @@ import 'package:reveric/shared/localization/app_localization.dart';
 import '../../../helpers/spawn_agent_runtime_fixture.dart';
 import '../../../helpers/novel_fixture.dart';
 
+class _DesktopTasks implements SessionTools {
+  final stops = <(String, String?)>[];
+
+  final _runs = Provider.family<List<SessionBackgroundRun>, String>(
+    (ref, sessionId) => [
+      (
+        runId: 'run',
+        subSessionId: 'child',
+        callId: 'same',
+        agentName: 'Writer',
+        name: 'Desktop writer',
+        task: 'Write',
+        status: SpawnAgentRunStatus.running,
+        createdAt: DateTime(2026),
+      ),
+    ],
+  );
+
+  final _activeRun = Provider.family<AgentRunState?, String>(
+    (ref, callId) => const AgentRunState(
+      agentId: 'run',
+      agentName: 'Writer',
+      round: 1,
+      accumulatedText: 'Remote progress',
+    ),
+  );
+
+  @override
+  Provider<List<SessionBackgroundRun>> runs(String sessionId) =>
+      _runs(sessionId);
+  @override
+  Provider<AgentRunState?> activeRun(String callId) => _activeRun(callId);
+
+  @override
+  Future<void> stopBackground(String sessionId, {String? runId}) async {
+    stops.add((sessionId, runId));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
   setUp(() => rootBundle.clear());
+
+  testWidgets('read-only tool groups never attach to a local run', (
+    tester,
+  ) async {
+    const work = (source: localSource, workId: 'novel');
+    final container = ProviderContainer.test(
+      overrides: [appDebugModeProvider.overrideWithValue(false)],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        container,
+        const Locale('en'),
+        const AiToolActivityGroup(
+          work: work,
+          live: false,
+          blocks: [
+            AiToolCallBlock(
+              id: 'saved',
+              callId: 'same',
+              toolName: 'SpawnAgent',
+              arguments: {'agent': 'Writer'},
+              result: {
+                'run_id': 'run',
+                'session_id': 'child',
+                'status': 'running',
+              },
+              status: AiToolCallStatus.success,
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Not running'), findsOneWidget);
+    expect(container.read(spawnAgentActiveRunProvider('same').exists), isFalse);
+    expect(container.read(sessionToolsProvider(work).exists), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('background controls and live details follow their work source', (
+    tester,
+  ) async {
+    const work = (source: (sourceId: 'desktop'), workId: 'novel');
+    final tasks = _DesktopTasks();
+    final container = ProviderContainer.test(
+      overrides: [
+        sessionToolsProvider(work).overrideWithValue(tasks),
+        appDebugModeProvider.overrideWithValue(false),
+      ],
+    );
+    final local = container.read(spawnAgentActiveRunProvider('same').notifier);
+    local.begin('run');
+    local.apply(const AgentTextDelta('Local progress'), runId: 'run');
+    await tester.pumpWidget(
+      _wrap(
+        container,
+        const Locale('en'),
+        const BackgroundAgents(target: (work: work, sessionId: 'parent')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Desktop writer'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('background_agent_stop_run')));
+    await tester.pump();
+    expect(tasks.stops, [('parent', 'run')]);
+    expect(container.read(aiChatRuntimeProvider('parent').exists), isFalse);
+    await tester.tap(find.byTooltip('Details'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Remote progress', findRichText: true),
+      findsWidgets,
+    );
+    expect(
+      find.textContaining('Local progress', findRichText: true),
+      findsNothing,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 
   for (final locale in [const Locale('en'), const Locale('zh', 'CN')]) {
     testWidgets(
@@ -156,7 +282,12 @@ void main() {
             _wrap(
               container,
               locale,
-              const BackgroundAgents(sessionId: 'parent'),
+              const BackgroundAgents(
+                target: (
+                  work: (source: localSource, workId: 'novel'),
+                  sessionId: 'parent',
+                ),
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -169,6 +300,12 @@ void main() {
           expect(background.client.cancelCallCount, 1);
           expect(synchronous.client.cancelCallCount, 0);
           expect(parentClient.cancelCallCount, 0);
+          final tasks = sessionBackgroundRunsProvider((
+            work: localWorkRef('novel'),
+            sessionId: 'parent',
+          ));
+          final stopping = container.read(tasks);
+          expect(stopping.first.status, SpawnAgentRunStatus.stopping);
           expect(
             container.read(aiChatRuntimeProvider('parent')).isRequestInFlight,
             isTrue,
@@ -185,6 +322,7 @@ void main() {
             await background.saveEntered.future;
           });
           // 主回复已经完成，后台取消仍等待各自的初始化和持久化收尾。
+          expect(container.read(tasks), same(stopping));
           expect(background.releases, 0);
           expect(backgroundRun.status, SpawnAgentRunStatus.stopping);
           await tester.runAsync(() async {
@@ -196,6 +334,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(backgroundRun.status, SpawnAgentRunStatus.cancelled);
           expect(initializingRun.status, SpawnAgentRunStatus.cancelled);
+          expect(container.read(tasks), isEmpty);
           expect(background.releases, 1);
           expect(initializing.releases, 1);
           expect(initializing.client.capturedStreamRequests, isEmpty);
@@ -289,9 +428,10 @@ void main() {
             container,
             locale,
             const BackgroundAgents(
-              sessionId: 'parent',
-              novelId: 'novel',
-              databasePath: 'test',
+              target: (
+                work: (source: localSource, workId: 'novel'),
+                sessionId: 'parent',
+              ),
             ),
           ),
         );
@@ -613,8 +753,7 @@ void main() {
               status: AiToolCallStatus.running,
               result: {'session_id': 'child'},
             ),
-            novelId: 'novel',
-            databasePath: 'memory',
+            work: (source: localSource, workId: 'novel'),
           ),
         ),
       );

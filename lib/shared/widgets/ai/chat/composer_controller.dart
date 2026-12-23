@@ -37,6 +37,7 @@ class ComposerFileDrag {
 /// Each attachment occupies one UTF-16 unit, so native selection, IME and
 /// deletion keep their standard offsets. Private-use characters never go on wire.
 class ChatComposerController extends TextEditingController {
+  static final _attachmentToken = RegExp(r'[\uE000-\uF8FF]');
   final _attachments = <String, ChatDraftAttachment>{};
   int _nextToken = 0xe000;
   int _nextImageNumber = 1;
@@ -83,6 +84,20 @@ class ChatComposerController extends TextEditingController {
     return ChatDraft(body, {
       for (final entry in _attachments.entries)
         if (body.contains(entry.key)) entry.key: entry.value,
+    });
+  }
+
+  /// 排队草稿恢复到当前输入框时，重新登记附件并保留图片编号。
+  String encodeDraft(ChatDraft draft) {
+    if (draft.attachments.isEmpty) {
+      return draft.text;
+    }
+    return draft.text.replaceAllMapped(_attachmentToken, (match) {
+      final token = match[0]!;
+      final attachment = draft.attachments[token];
+      return attachment == null
+          ? token
+          : register(attachment, preserveImageNumber: true);
     });
   }
 

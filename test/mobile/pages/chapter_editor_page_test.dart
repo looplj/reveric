@@ -132,7 +132,6 @@ void main() {
           ],
           child: MobileChapterEditorPage(
             novel: _novel(_databasePath),
-            databasePath: _databasePath,
             initialChapterId: chapterId,
           ),
         ),

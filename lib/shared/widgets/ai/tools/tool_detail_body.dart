@@ -13,6 +13,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
@@ -49,11 +50,14 @@ Widget? aiToolBodyFor(
   BuildContext context,
   AiToolCallBlock block, {
   AiToolResolvedResource? resource,
-  String? novelId,
-  String? databasePath,
+  WorkRef? work,
+  bool live = true,
 }) {
   if (isPluginToolBlock(block)) {
-    return PluginToolCardBody(block: block);
+    return PluginToolCardBody(
+      block: block,
+      allowView: live && (work == null || work.source == localSource),
+    );
   }
   if (_isMcpTool(block)) {
     return McpToolCardBody(block: block);
@@ -99,11 +103,7 @@ Widget? aiToolBodyFor(
     return SkillToolCardBody(block: block);
   }
   if (toolName == 'SpawnAgent') {
-    return SpawnAgentToolCardBody(
-      block: block,
-      novelId: novelId,
-      databasePath: databasePath,
-    );
+    return SpawnAgentToolCardBody(block: block, work: work);
   }
   if (toolName == 'Run') {
     if (!isRunToolCallReadyForDisplay(block)) {
@@ -118,14 +118,14 @@ class AiToolDetailBody extends ConsumerWidget {
   const AiToolDetailBody({
     super.key,
     required this.block,
-    this.databasePath,
-    this.novelId,
+    this.work,
+    this.live = true,
     this.showDiff = true,
   });
 
   final AiToolCallBlock block;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
+  final bool live;
   final bool showDiff;
 
   @override
@@ -157,22 +157,11 @@ class AiToolDetailBody extends ConsumerWidget {
             aiToolOperationResult(block) != null);
     final isRejected = block.status == AiToolCallStatus.rejected;
     final isCancelled = block.status == AiToolCallStatus.cancelled;
+    final work = this.work;
     final path = toolPrimaryPath(block);
-    final resourceAsync =
-        novelId == null ||
-            novelId!.isEmpty ||
-            databasePath == null ||
-            databasePath!.isEmpty ||
-            path == null ||
-            path.isEmpty
+    final resourceAsync = work == null || path == null || path.isEmpty
         ? const AsyncValue<AiToolResolvedResource?>.data(null)
-        : ref.watch(
-            toolResolvedResourceProvider((
-              novelId: novelId!,
-              databasePath: databasePath!,
-              path: path,
-            )),
-          );
+        : ref.watch(toolResolvedResourceProvider((work: work, path: path)));
     // .value（而非 asData?.value）保留上一帧，避免树重发时标签闪烁。
     final resource = resourceAsync.value;
     final effectiveResource = shouldUseResolvedResourceForToolCard(block)
@@ -182,8 +171,8 @@ class AiToolDetailBody extends ConsumerWidget {
       context,
       block,
       resource: effectiveResource,
-      novelId: novelId,
-      databasePath: databasePath,
+      live: live,
+      work: work,
     );
 
     return Column(

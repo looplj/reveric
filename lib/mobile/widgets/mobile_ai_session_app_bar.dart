@@ -39,6 +39,7 @@ AppBar buildMobileAiSessionAppBar(
   String? historyTooltip,
   String? newSessionTooltip,
   bool showHistory = true,
+  bool showModes = true,
   bool showNew = true,
   ValueChanged<AiSessionMode>? onModeSelected,
   VoidCallback? onPermissions,
@@ -121,15 +122,19 @@ AppBar buildMobileAiSessionAppBar(
           onPressed: onNew,
         ),
     ],
-    bottom: PreferredSize(
-      preferredSize: const Size.fromHeight(kMobileAiSessionAppBarBottomHeight),
-      child: Column(
-        children: [
-          modes,
-          Divider(height: 1, thickness: 1, color: colors.borderSubtle),
-        ],
-      ),
-    ),
+    bottom: !showModes
+        ? null
+        : PreferredSize(
+            preferredSize: const Size.fromHeight(
+              kMobileAiSessionAppBarBottomHeight,
+            ),
+            child: Column(
+              children: [
+                modes,
+                Divider(height: 1, thickness: 1, color: colors.borderSubtle),
+              ],
+            ),
+          ),
   );
 }
 
@@ -157,6 +162,7 @@ class MobileAiSessionScaffold extends StatelessWidget {
     this.historyTooltip,
     this.newSessionTooltip,
     this.showHistory = true,
+    this.showModes = true,
     this.showNew = true,
     this.onModeSelected,
     this.onPermissions,
@@ -176,6 +182,7 @@ class MobileAiSessionScaffold extends StatelessWidget {
   final String? historyTooltip;
   final String? newSessionTooltip;
   final bool showHistory;
+  final bool showModes;
   final bool showNew;
   final ValueChanged<AiSessionMode>? onModeSelected;
 
@@ -202,6 +209,7 @@ class MobileAiSessionScaffold extends StatelessWidget {
         historyTooltip: historyTooltip,
         newSessionTooltip: newSessionTooltip,
         showHistory: showHistory,
+        showModes: showModes,
         showNew: showNew,
         onModeSelected: onModeSelected,
         onPermissions: onPermissions,

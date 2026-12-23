@@ -7,6 +7,12 @@
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
 
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
+import '../../../helpers/novel_fixture.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +28,16 @@ import 'package:reveric/shared/widgets/ai/tool_permission_controls.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
+const _target = (work: (source: localSource, workId: 'w'), sessionId: 's');
+
+Future<AppDatabase> _database() async {
+  final db = AppDatabase.forTest(NativeDatabase.memory());
+  addTearDown(db.close);
+  await db.into(db.novels).insert(buildTestNovel(id: 'w'));
+  await db.aiChatSessionDao.upsert(id: 's', novelId: 'w', title: 'chat');
+  return db;
+}
+
 void main() {
   setUp(() => rootBundle.clear());
   setUpAll(() async {
@@ -30,6 +46,7 @@ void main() {
   });
 
   testWidgets('allowing once from details keeps the host page', (tester) async {
+    final db = await _database();
     final controller = AiToolApprovalController();
     final request = AiToolApprovalRequest(
       ownerSessionId: 's',
@@ -51,6 +68,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           aiToolApprovalControllerProvider.overrideWithValue(controller),
         ],
         child: EasyLocalization(
@@ -74,7 +92,12 @@ void main() {
                         body: Column(
                           children: [
                             const Text('host page'),
-                            ToolApprovalCard(request: request),
+                            ToolApprovalCard(
+                              request: SessionApproval.fromRequest(
+                                _target,
+                                request,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -109,6 +132,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final db = await _database();
     final controller = AiToolApprovalController();
     addTearDown(controller.dispose);
     final request = AiToolApprovalRequest(
@@ -131,6 +155,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          appDatabaseProvider.overrideWithValue(db),
           aiToolApprovalControllerProvider.overrideWithValue(controller),
         ],
         child: EasyLocalization(
@@ -151,7 +176,9 @@ void main() {
               home: Scaffold(
                 body: Padding(
                   padding: const EdgeInsets.all(20),
-                  child: ToolApprovalCard(request: request),
+                  child: ToolApprovalCard(
+                    request: SessionApproval.fromRequest(_target, request),
+                  ),
                 ),
               ),
             ),

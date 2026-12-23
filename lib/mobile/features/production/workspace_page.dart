@@ -153,8 +153,7 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
         MaterialPageRoute(
           builder: (_) => ScaffoldMessenger(
             child: MobileNovelChatPage(
-              novelId: novel.id,
-              databasePath: path!,
+              work: localWorkRef(novel.id),
               currentSeasonId: seasonId,
               currentEpisodeId: currentEpisodeId,
               hasMultipleSeasons: hasMultipleSeasons,

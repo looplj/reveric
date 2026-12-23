@@ -5,6 +5,7 @@
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../../models/ai_chat_models.dart';
 import '../../../providers/ai_providers.dart';
@@ -88,17 +89,21 @@ class UIMessage {
 /// 会话消息分组缓存键。
 ///
 /// 移动端过滤 `AiMessageRole.system`，桌面端仅过滤 `system_remind`。
-typedef ChatUiMessagesKey = ({String? sessionId, bool excludeSystem});
+typedef ChatUiMessagesKey = ({
+  ProviderListenable<AiChatSessionState?> session,
+  bool excludeSystem,
+});
 
 /// 缓存指定会话分组后的 [UIMessage] 列表，供聊天列表按行 `select` 订阅，
 /// 避免流式更新尾部消息时重建视口内所有历史消息。
 final chatUiMessagesProvider = Provider.autoDispose
     .family<List<UIMessage>, ChatUiMessagesKey>((ref, key) {
       final rawMessages = ref.watch(
-        aiChatSessionProvider(
-          key.sessionId,
-        ).select((session) => session.messages),
+        key.session.select((session) => session?.messages),
       );
+      if (rawMessages == null) {
+        return const [];
+      }
       if (!key.excludeSystem) {
         return groupMessagesForUi(rawMessages);
       }

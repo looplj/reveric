@@ -1469,21 +1469,21 @@ class AiChatPanel extends HookConsumerWidget {
                 // composer 正上方。无建议时 NextActionBar 自己返回
                 // SizedBox.shrink()，这里不留占位。
                 SessionNextActionBar(
-                  sessionId: activeSessionId,
+                  session: aiChatSessionProvider(activeSessionId),
                   enabled: suggestionsEnabled && _supportsNextActionSuggestions,
                   showFeatureActions: onOpenFeature != null,
                   onPick: handleNextAction,
                 ),
-                ToolOperationStrip(
-                  key: ValueKey('tool_operations_$runtimeSessionId'),
-                  sessionId: runtimeSessionId,
-                ),
-                BackgroundAgents(
-                  key: ValueKey('background_agents_$runtimeSessionId'),
-                  sessionId: runtimeSessionId,
-                  novelId: novelId,
-                  databasePath: databasePath,
-                ),
+                if (runtimeSessionId != null)
+                  ToolOperationStrip(
+                    key: ValueKey('tool_operations_$runtimeSessionId'),
+                    target: (work: work, sessionId: runtimeSessionId),
+                  ),
+                if (runtimeSessionId != null)
+                  BackgroundAgents(
+                    key: ValueKey('background_agents_$runtimeSessionId'),
+                    target: (work: work, sessionId: runtimeSessionId),
+                  ),
                 // composer 外面、和后台任务条同级：放进 composer 会多吃一层
                 // 水平内边距，两张卡的左右边缘对不齐。
                 // 展开模式由右侧面板展示；agent turn 未完成时（请求在途或工具
@@ -1497,7 +1497,7 @@ class AiChatPanel extends HookConsumerWidget {
                   ),
                 // 点「新对话」后的一次性提议，5 秒后自动隐藏。
                 ContinueSessionOfferBar(
-                  novelId: novelId,
+                  work: work,
                   onAccept: (sourceId) =>
                       unawaited(_continueSession(context, ref, s, sourceId)),
                 ),
@@ -1675,7 +1675,10 @@ class _ChatMessageListArea extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final uiMessagesKey = (sessionId: activeSessionId, excludeSystem: false);
+    final uiMessagesKey = (
+      session: aiChatSessionProvider(activeSessionId),
+      excludeSystem: false,
+    );
     final itemCount = ref.watch(
       chatUiMessagesProvider(uiMessagesKey).select((list) => list.length),
     );
@@ -1688,7 +1691,16 @@ class _ChatMessageListArea extends HookConsumerWidget {
       sessionId: runtimeSessionId,
     );
     final revealSlot = useApprovalReveal(
-      locator: ref.watch(toolApprovalLocatorProvider),
+      locator: ref.watch(
+        toolApprovalLocatorProvider(
+          runtimeSessionId == null
+              ? null
+              : (
+                  work: localWorkRef(host.panel.novelId),
+                  sessionId: runtimeSessionId!,
+                ),
+        ),
+      ),
       controller: scrollController,
       readUiMessages: () => ref.read(chatUiMessagesProvider(uiMessagesKey)),
     );
@@ -1756,17 +1768,15 @@ class _ChatMessageListItem extends ConsumerWidget {
       ).select((list) => index == list.length - 1),
     );
     final persistedSessionId = ref.watch(
-      aiChatSessionProvider(
-        uiMessagesKey.sessionId,
-      ).select((session) => session.sessionId),
+      uiMessagesKey.session.select((session) => session?.sessionId),
     );
     final trailing = isLast
         ? ref.watch(
-            aiChatSessionProvider(uiMessagesKey.sessionId).select(
+            uiMessagesKey.session.select(
               (session) => (
-                isCompacting: session.isCompactingContext,
-                isWaitingForResponse: session.isWaitingForResponse,
-                retryProgress: session.retryProgress,
+                isCompacting: session?.isCompactingContext ?? false,
+                isWaitingForResponse: session?.isWaitingForResponse ?? false,
+                retryProgress: session?.retryProgress ?? '',
               ),
             ),
           )

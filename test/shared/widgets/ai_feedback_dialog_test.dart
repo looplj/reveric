@@ -87,8 +87,7 @@ void main() {
                           sessionState: AiChatSessionState(
                             title: 'test session',
                           ),
-                          novelId: null,
-                          databasePath: null,
+                          work: null,
                         ),
                         child: const Text('open'),
                       ),

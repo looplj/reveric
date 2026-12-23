@@ -16,11 +16,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/agent/agent_run_state.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
-import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
+import 'package:reveric/shared/providers/session_tools.dart';
 import 'package:reveric/shared/services/ai/tool_result_payloads.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/utils/utf16_safe_text.dart';
@@ -36,14 +37,14 @@ class SpawnAgentActivityLine extends ConsumerWidget {
   const SpawnAgentActivityLine({
     super.key,
     required this.block,
-    this.databasePath,
-    this.novelId,
+    this.work,
+    this.live = true,
     this.inline = false,
   });
 
   final AiToolCallBlock block;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
+  final bool live;
 
   /// true 时只返回文本，由调用方排版；后台任务条把它放在同一行的名字右侧。
   final bool inline;
@@ -57,8 +58,10 @@ class SpawnAgentActivityLine extends ConsumerWidget {
         !(block.status == AiToolCallStatus.pending &&
             block.result?['status'] == 'running');
     // 只有运行中才订阅实时状态，历史消息不会因为子 Agent provider 变化而重建。
-    final liveRun = isActive
-        ? ref.watch(spawnAgentActiveRunProvider(block.callId))
+    final liveRun = live && isActive
+        ? ref.watch(
+            sessionActiveRunProvider((work: work, callId: block.callId)),
+          )
         : null;
     final stopping =
         block.metadata?['background_run'] is Map &&
@@ -125,28 +128,16 @@ class SpawnAgentActivityLine extends ConsumerWidget {
     WidgetRef ref,
     AiToolCallBlock toolBlock,
   ) {
-    final workId = novelId;
-    final dbPath = databasePath;
+    final work = this.work;
     final path = toolPrimaryPath(toolBlock);
-    if (workId == null ||
-        workId.isEmpty ||
-        dbPath == null ||
-        dbPath.isEmpty ||
-        path == null ||
-        path.isEmpty) {
+    if (work == null || path == null || path.isEmpty) {
       return null;
     }
     if (!shouldUseResolvedResourceForToolCard(toolBlock)) {
       return null;
     }
     return ref
-        .watch(
-          toolResolvedResourceProvider((
-            novelId: workId,
-            databasePath: dbPath,
-            path: path,
-          )),
-        )
+        .watch(toolResolvedResourceProvider((work: work, path: path)))
         .value;
   }
 

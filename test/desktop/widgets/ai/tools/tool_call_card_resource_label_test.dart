@@ -44,6 +44,8 @@ import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 
+import '../../../../helpers/novel_fixture.dart';
+
 void main() {
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -63,6 +65,30 @@ void main() {
     await db.close();
   });
 
+  test('cross-work labels keep the originating source', () async {
+    const source = (sourceId: 'desktop');
+    const work = (source: source, workId: 'remote');
+    final container = ProviderContainer.test(
+      overrides: [
+        novelProvider((source: source, workId: 'other')).overrideWith(
+          (ref) => Stream.value(buildTestNovel(id: 'other', title: 'Desktop')),
+        ),
+      ],
+    );
+    final provider = toolResolvedResourceProvider((
+      work: work,
+      path: '/works/other/chapters?chapter_num=20',
+    ));
+    final subscription = container.listen(provider, (_, _) {});
+    addTearDown(subscription.close);
+    final resource = await container.read(provider.future);
+    expect(resource?.workTitle, 'Desktop');
+    expect(
+      container.read(novelProvider(localWorkRef('other')).exists),
+      isFalse,
+    );
+  });
+
   test('chapter collection labels do not subscribe to the tree', () async {
     var treeReads = 0;
     final container = ProviderContainer.test(
@@ -76,8 +102,7 @@ void main() {
     );
     for (final path in ['chapters', 'volumes']) {
       final provider = toolResolvedResourceProvider((
-        novelId: 'work',
-        databasePath: 'labels',
+        work: localWorkRef('work'),
         path: path,
       ));
       final subscription = container.listen(provider, (_, _) {});
@@ -104,8 +129,7 @@ void main() {
         ],
       );
       final provider = toolResolvedResourceProvider((
-        novelId: 'work',
-        databasePath: 'labels',
+        work: localWorkRef('work'),
         path: 'chapters/chapter',
       ));
       var changes = 0;
@@ -175,8 +199,7 @@ void main() {
         addTearDown(container.dispose);
         Future<AiToolResolvedResource?> resolve(String path) => container.read(
           toolResolvedResourceProvider((
-            novelId: 'current-work',
-            databasePath: databasePath,
+            work: localWorkRef('current-work'),
             path: path,
           )).future,
         );
@@ -190,8 +213,7 @@ void main() {
         );
         container.invalidate(
           toolResolvedResourceProvider((
-            novelId: 'current-work',
-            databasePath: databasePath,
+            work: localWorkRef('current-work'),
             path: '${entry.key}/$id/content',
           )),
         );
@@ -212,7 +234,6 @@ void main() {
   test(
     'shared labels distinguish an outline named beats from its beats',
     () async {
-      const databasePath = 'reserved-outline-label-test';
       await _seedOutline(
         contentService,
         title: 'beats',
@@ -231,8 +252,7 @@ void main() {
       addTearDown(container.dispose);
       Future<AiToolResolvedResource?> resolve(String path) => container.read(
         toolResolvedResourceProvider((
-          novelId: 'current-work',
-          databasePath: databasePath,
+          work: localWorkRef('current-work'),
           path: path,
         )).future,
       );
@@ -250,7 +270,6 @@ void main() {
   test(
     'shared title resolver uses work ID despite a different stored database path',
     () async {
-      const databasePath = 'absolute-resource-label-test';
       final app = AppDatabase.forTest(NativeDatabase.memory());
       addTearDown(app.close);
       await app.novelDao.create(
@@ -282,8 +301,7 @@ void main() {
       addTearDown(container.dispose);
       Future<AiToolResolvedResource?> resolve(String path) {
         final provider = toolResolvedResourceProvider((
-          novelId: 'current-work',
-          databasePath: databasePath,
+          work: localWorkRef('current-work'),
           path: path,
         ));
         final subscription = container.listen(provider, (_, _) {});
@@ -304,8 +322,7 @@ void main() {
       expect(foreign.resourceTitle, isEmpty);
       expect(foreign.isUnavailableWork, isFalse);
       final otherContextProvider = toolResolvedResourceProvider((
-        novelId: 'another-work',
-        databasePath: databasePath,
+        work: localWorkRef('another-work'),
         path: '/works/current-work/$path',
       ));
       final otherSubscription = container.listen(
@@ -330,7 +347,6 @@ void main() {
   );
 
   test('outline beat path resolves beat title', () async {
-    const databasePath = 'tool-card-resource-label-title-test';
     await _seedOutline(
       contentService,
       beats: [OutlineBeatDraft(id: 'beat_1', title: '关键转折', content: '旧内容')],
@@ -348,8 +364,7 @@ void main() {
 
     final resource = await container.read(
       toolResolvedResourceProvider((
-        novelId: 'current-work',
-        databasePath: databasePath,
+        work: localWorkRef('current-work'),
         path: '/outlines/主线/beats/beat_1/content',
       )).future,
     );
@@ -364,7 +379,6 @@ void main() {
   test(
     'missing outline beat keeps its ID label without guessing order',
     () async {
-      const databasePath = 'tool-card-resource-label-index-test';
       await _seedOutline(contentService, beats: const []);
 
       final container = ProviderContainer(
@@ -379,8 +393,7 @@ void main() {
 
       final resource = await container.read(
         toolResolvedResourceProvider((
-          novelId: 'current-work',
-          databasePath: databasePath,
+          work: localWorkRef('current-work'),
           path: '/outlines/主线/beats/beat_1/content',
         )).future,
       );
@@ -396,7 +409,6 @@ void main() {
   test(
     'chapter query path resolves localized chapter number and title',
     () async {
-      const databasePath = 'tool-card-resource-label-chapter-query-test';
       for (var i = 1; i <= 13; i++) {
         await contentService.createChapter(
           siblingOrder: i,
@@ -414,8 +426,7 @@ void main() {
         ],
       );
       final resourceProvider = toolResolvedResourceProvider((
-        novelId: 'current-work',
-        databasePath: databasePath,
+        work: localWorkRef('current-work'),
         path: '/chapters?chapter_num=13',
       ));
       final subscription = container.listen(resourceProvider, (_, _) {});
@@ -559,8 +570,7 @@ void main() {
             for (final path in labels.keys)
               path: await container.read(
                 toolResolvedResourceProvider((
-                  novelId: 'current-work',
-                  databasePath: 'relation-label-test',
+                  work: localWorkRef('current-work'),
                   path: path,
                 )).future,
               ),
@@ -701,7 +711,6 @@ void main() {
   testWidgets('production paths localize canvas, clips and settings', (
     tester,
   ) async {
-    const databasePath = 'production-path-labels';
     final initial = await ScreenplayService(db).createInitialStructure();
     final container = ProviderContainer(
       overrides: [
@@ -714,8 +723,7 @@ void main() {
 
     Future<AiToolResolvedResource?> readPath(String path) async {
       final provider = toolResolvedResourceProvider((
-        novelId: 'current-work',
-        databasePath: databasePath,
+        work: localWorkRef('current-work'),
         path: path,
       ));
       final subscription = container.listen(provider, (_, _) {});
@@ -848,8 +856,7 @@ void main() {
       ]) {
         final resource = await container.read(
           toolResolvedResourceProvider((
-            novelId: 'current-work',
-            databasePath: databasePath,
+            work: localWorkRef('current-work'),
             path: path,
           )).future,
         );
@@ -960,8 +967,7 @@ void main() {
       );
       addTearDown(container.dispose);
       final provider = toolResolvedResourceProvider((
-        novelId: 'current-work',
-        databasePath: 'must-not-open-current-work',
+        work: localWorkRef('current-work'),
         path: '/works/work_1/chapters?chapter_num=20',
       ));
       final subscription = container.listen(provider, (_, _) {});
@@ -977,7 +983,6 @@ void main() {
   test(
     'screenplay labels resolve real ordinals and preserve query scope',
     () async {
-      const databasePath = 'screenplay-resource-labels';
       final service = ScreenplayService(db);
       final initial = await service.createInitialStructure();
       final root = (await db.screenplayDao.getRoot())!;
@@ -1006,8 +1011,7 @@ void main() {
         '/seasons/${initial.seasonId}',
       ]) {
         final provider = toolResolvedResourceProvider((
-          novelId: 'current-work',
-          databasePath: databasePath,
+          work: localWorkRef('current-work'),
           path: path,
         ));
         final subscription = container.listen(provider, (_, _) {});
@@ -1037,8 +1041,7 @@ void main() {
         subscription.close();
       }
       final episodeProvider = toolResolvedResourceProvider((
-        novelId: 'current-work',
-        databasePath: databasePath,
+        work: localWorkRef('current-work'),
         path: '/episodes/${initial.episodeId}',
       ));
       final updated = Completer<void>();
@@ -1056,8 +1059,7 @@ void main() {
       subscription.close();
       final missing = await container.read(
         toolResolvedResourceProvider((
-          novelId: 'current-work',
-          databasePath: databasePath,
+          work: localWorkRef('current-work'),
           path: '/scenes/missing',
         )).future,
       );

@@ -42,13 +42,11 @@ final _log = AppLogger.forModule('MobileCharacterImages');
 class MobileCharacterImageActions extends HookConsumerWidget {
   const MobileCharacterImageActions({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.characterId,
     required this.prepareCharacter,
   });
 
-  final String databasePath;
   final String novelId;
   final String characterId;
   final Future<bool> Function() prepareCharacter;
@@ -118,8 +116,7 @@ class MobileCharacterImageActions extends HookConsumerWidget {
         await Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => MobileNovelChatPage(
-              novelId: novel.id,
-              databasePath: databasePath,
+              work: localWorkRef(novel.id),
               handoff: PendingChatHandoff(
                 label: label,
                 content: prompt,

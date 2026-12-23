@@ -347,14 +347,10 @@ Future<void> startAssistantChat(
     return;
   }
 
-  final databasePath = chosen.contentDatabasePath;
-  if (databasePath == null || databasePath.isEmpty) {
-    return;
-  }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) =>
-          MobileNovelChatPage(novelId: chosen.id, databasePath: databasePath),
+          MobileNovelChatPage(work: localWorkRef(chosen.id)),
     ),
   );
 }

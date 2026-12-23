@@ -9,12 +9,14 @@
 //   assets/translations/en/tool.json
 //   assets/translations/zh-CN/ai.json
 //   assets/translations/zh-CN/tool.json
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/logger/app_logger.dart';
+import 'package:reveric/shared/services/ai/session_tools.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:reveric/shared/agent/agent_run_state.dart';
-import 'package:reveric/shared/providers/novel_providers.dart';
-import 'package:reveric/shared/providers/spawn_agent_run_providers.dart';
+import 'package:reveric/shared/providers/session_tools.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
 import 'package:reveric/shared/components/reveric_icon_button.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -26,17 +28,13 @@ import '../agent_round_detail_dialog.dart';
 import 'spawn_agent_identity.dart';
 import 'tool_card_common.dart';
 
+final _log = AppLogger.forModule('SpawnAgentDetail');
+
 class SpawnAgentToolCardBody extends ConsumerWidget {
-  const SpawnAgentToolCardBody({
-    super.key,
-    required this.block,
-    this.novelId,
-    this.databasePath,
-  });
+  const SpawnAgentToolCardBody({super.key, required this.block, this.work});
 
   final AiToolCallBlock block;
-  final String? novelId;
-  final String? databasePath;
+  final WorkRef? work;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -62,19 +60,11 @@ class SpawnAgentToolCardBody extends ConsumerWidget {
             maxLines: 6,
           ),
         ],
-        if (spawnAgentCanOpenDetail(
-          block: block,
-          novelId: novelId,
-          databasePath: databasePath,
-        )) ...[
+        if (spawnAgentCanOpenDetail(block: block, work: work)) ...[
           const SizedBox(height: RevericSpacing.sm),
           Align(
             alignment: Alignment.centerLeft,
-            child: SpawnAgentDetailButton(
-              block: block,
-              novelId: novelId,
-              databasePath: databasePath,
-            ),
+            child: SpawnAgentDetailButton(block: block, work: work),
           ),
         ],
       ],
@@ -86,15 +76,13 @@ class SpawnAgentDetailButton extends ConsumerWidget {
   const SpawnAgentDetailButton({
     super.key,
     required this.block,
-    this.novelId,
-    this.databasePath,
+    this.work,
     this.compact = false,
     this.iconOnly = false,
   });
 
   final AiToolCallBlock block;
-  final String? novelId;
-  final String? databasePath;
+  final WorkRef? work;
   final bool compact;
 
   /// true 时只留图标；后台任务条一行放不下「详情」二字。
@@ -103,11 +91,7 @@ class SpawnAgentDetailButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final subSessionId = _subSessionIdForBlock(block);
-    if (!spawnAgentCanOpenDetail(
-      block: block,
-      novelId: novelId,
-      databasePath: databasePath,
-    )) {
+    if (!spawnAgentCanOpenDetail(block: block, work: work)) {
       return const SizedBox.shrink();
     }
     if (iconOnly) {
@@ -137,43 +121,47 @@ class SpawnAgentDetailButton extends ConsumerWidget {
     WidgetRef ref,
     String subSessionId,
   ) async {
-    final nid = novelId;
-    final dbPath = databasePath;
-    if (nid == null || nid.isEmpty || dbPath == null || dbPath.isEmpty) {
-      return;
-    }
-    final live = ref.read(spawnAgentActiveRunProvider(block.callId));
+    final work = this.work!;
+    final tools = ref.read(sessionToolsProvider(work));
+    final live = ref.read(tools.activeRun(block.callId));
     if (live != null) {
       await AgentRoundDetailDialog.show(
         context,
         runState: live,
         title: _agentName(context),
-        databasePath: dbPath,
-        novelId: nid,
+        work: work,
       );
       return;
     }
-    final persistence = ref.read(
-      aiSessionPersistenceServiceProvider(novelId: nid, databasePath: dbPath),
-    );
-    final novelDb = ref.read(novelContentDatabaseProvider(dbPath));
-    final session = await persistence.getSession(subSessionId);
-    final persisted = await persistence.loadSessionMessages(
-      sessionId: subSessionId,
-      novelDatabase: novelDb,
-    );
+    final ChildTranscript persisted;
+    try {
+      persisted = await tools.childTranscript(subSessionId);
+    } catch (error, stackTrace) {
+      _log.error(
+        'Open child session failed id=$subSessionId',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.t(LocaleKeys.aiChatSessionUnavailable)),
+          ),
+        );
+      }
+      return;
+    }
     if (!context.mounted) {
       return;
     }
     await AgentRoundDetailDialog.show(
       context,
       runState: _toRunState(
-        agentName: session?.title ?? _agentName(context),
+        agentName: persisted.title ?? _agentName(context),
         messages: persisted.messages,
       ),
-      title: session?.title ?? _agentName(context),
-      databasePath: dbPath,
-      novelId: nid,
+      title: persisted.title ?? _agentName(context),
+      work: work,
     );
   }
 
@@ -314,17 +302,13 @@ class SpawnAgentDetailButton extends ConsumerWidget {
 /// 运行中读取实时快照，结束后读取已保存子会话；建立身份后即可打开详情。
 bool spawnAgentCanOpenDetail({
   required AiToolCallBlock block,
-  required String? novelId,
-  required String? databasePath,
+  required WorkRef? work,
 }) {
   // 只有 SpawnAgent 持有子运行的实时快照；传话、停止等回执也带 session_id，
   // 但运行中子会话尚未落库，从它们打开只会是空白详情。
   return block.toolName == 'SpawnAgent' &&
       _subSessionIdForBlock(block).isNotEmpty &&
-      novelId != null &&
-      novelId.isNotEmpty &&
-      databasePath != null &&
-      databasePath.isNotEmpty;
+      work != null;
 }
 
 String _subSessionIdForBlock(AiToolCallBlock block) {

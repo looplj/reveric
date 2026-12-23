@@ -225,8 +225,7 @@ class MobileNovelEditorPage extends HookConsumerWidget {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => MobileNovelChatPage(
-              novelId: novel.id,
-              databasePath: path,
+              work: localWorkRef(novel.id),
               handoff:
                   initialChatHandoff ??
                   (hasKickoff
@@ -305,7 +304,6 @@ class _EditorBody extends HookConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileChapterEditorPage(
             novel: novel,
-            databasePath: databasePath,
             initialChapterId: chapterId,
           ),
         ),
@@ -595,7 +593,6 @@ class _EditorBody extends HookConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileCharacterEditorPage(
             novelId: novel.id,
-            databasePath: databasePath,
             characterId: id,
           ),
         ),
@@ -869,8 +866,7 @@ class _EditorBody extends HookConsumerWidget {
           onContinueWriting: (prompt) => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => MobileNovelChatPage(
-                novelId: novel.id,
-                databasePath: databasePath,
+                work: localWorkRef(novel.id),
                 handoff: PendingChatHandoff(
                   label: prompt,
                   content: prompt,
@@ -883,16 +879,14 @@ class _EditorBody extends HookConsumerWidget {
           onOpenChat: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => MobileNovelChatPage(
-                novelId: novel.id,
-                databasePath: databasePath,
+                work: localWorkRef(novel.id),
               ),
             ),
           ),
           onOpenChatWithPrompt: (prompt) => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => MobileNovelChatPage(
-                novelId: novel.id,
-                databasePath: databasePath,
+                work: localWorkRef(novel.id),
                 handoff: PendingChatHandoff(
                   label: prompt,
                   content: prompt,
@@ -938,7 +932,6 @@ class _EditorBody extends HookConsumerWidget {
         ),
         _sectionCharacters => MobileCharactersPanel(
           novelId: novel.id,
-          databasePath: databasePath,
           onCreate: sectionOnCreate,
           onOpenGraph: openEntityGraphSection,
         ),

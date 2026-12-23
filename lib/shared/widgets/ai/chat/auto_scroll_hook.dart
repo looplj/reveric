@@ -15,7 +15,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../models/ai_message_block.dart';
-import '../../../providers/ai_providers.dart';
 import '../tool_approval_card.dart';
 import 'ui_message.dart';
 
@@ -70,8 +69,9 @@ ScrollController useSessionChatAutoScroll({
   final core = _useChatAutoScrollCore(
     readUiMessages: () => ref.read(chatUiMessagesProvider(uiMessagesKey)),
     readHasTrailingActivity: () {
-      final session = ref.read(aiChatSessionProvider(uiMessagesKey.sessionId));
-      return session.isCompactingContext || session.isWaitingForResponse;
+      final session = ref.read(uiMessagesKey.session);
+      return session?.isCompactingContext == true ||
+          session?.isWaitingForResponse == true;
     },
     userScrolledUp: userScrolledUp,
     sessionId: sessionId,
@@ -89,9 +89,10 @@ ScrollController useSessionChatAutoScroll({
       fireImmediately: true,
     );
     final subTrailing = ref.listenManual(
-      aiChatSessionProvider(uiMessagesKey.sessionId).select(
+      uiMessagesKey.session.select(
         (session) =>
-            session.isCompactingContext || session.isWaitingForResponse,
+            session?.isCompactingContext == true ||
+            session?.isWaitingForResponse == true,
       ),
       (previous, next) {
         if (previous == next) {

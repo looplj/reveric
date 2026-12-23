@@ -359,8 +359,7 @@ class _TheaterLineCard extends StatelessWidget {
         context,
         runState: detailRun,
         title: participant.name,
-        databasePath: databasePath,
-        novelId: novelId,
+        work: novelId == null || databasePath == null ? null : localWorkRef(novelId!),
       ),
       trailing: menu.hasEntries ? menu : null,
       body: TheaterLineBody(

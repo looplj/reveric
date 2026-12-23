@@ -15,6 +15,8 @@ import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/todo.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
+import '../../../models/work_ref.dart';
+import '../../../providers/session_access.dart';
 import 'package:reveric/shared/components/reveric_surfaces.dart';
 import 'package:reveric/shared/theme/theme.dart';
 
@@ -24,6 +26,7 @@ class TodoPanel extends HookConsumerWidget {
     super.key,
     this.initialExpanded = false,
     this.sessionId,
+    this.work,
     this.maxListHeight,
   });
 
@@ -33,6 +36,7 @@ class TodoPanel extends HookConsumerWidget {
 
   final bool initialExpanded;
   final String? sessionId;
+  final WorkRef? work;
 
   /// 展开列表的最大高度，超出部分在列表内滚动；null 表示不额外限制。
   final double? maxListHeight;
@@ -41,7 +45,12 @@ class TodoPanel extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final todosAsync = ref.watch(sessionTodosProvider(sessionId));
+    final todosAsync = switch ((work, sessionId)) {
+      (final work?, final id?) => ref.watch(
+        chatPanelTodosProvider((work: work, sessionId: id)),
+      ),
+      _ => ref.watch(sessionTodosProvider(sessionId)),
+    };
 
     return todosAsync.when(
       data: (todos) {

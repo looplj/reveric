@@ -1,8 +1,8 @@
 // 职责: 在聊天输入区上方列出本会话发起的工具运行，提供定位审批卡与取消入口。
 // 关联文件:
 //   lib/shared/services/ai/tool_operations.dart
-//   lib/shared/providers/ai_providers.dart
-//   lib/shared/providers/tool_permissions.dart
+//   lib/shared/providers/session_access.dart
+//   lib/shared/services/ai/session_queries.dart
 //   lib/shared/widgets/ai/tool_approval_card.dart
 //   lib/shared/widgets/ai/chat/background_agents.dart
 //   lib/shared/localization/locale_keys.dart
@@ -20,13 +20,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../../agent/agent_tool_dispatcher.dart';
+import '../../../models/work_ref.dart';
+import '../../../logger/app_logger.dart';
 import '../../../components/reveric_icon_button.dart';
 import '../../../components/reveric_surfaces.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
-import '../../../providers/ai_providers.dart';
-import '../../../providers/tool_permissions.dart';
+import '../../../providers/session_access.dart';
+import '../../../services/ai/session_queries.dart';
 import '../../../services/ai/tool_operations.dart';
 import '../../../theme/theme.dart';
 import '../tool_approval_card.dart';
@@ -36,11 +37,12 @@ import 'background_agents.dart';
 const _receiptRetention = Duration(seconds: 6);
 const _maxVisibleRows = 4;
 const _dotSize = 20.0;
+final _log = AppLogger.forModule('ToolOperationStrip');
 
 class ToolOperationStrip extends HookConsumerWidget {
-  const ToolOperationStrip({super.key, required this.sessionId});
+  const ToolOperationStrip({super.key, required this.target});
 
-  final String? sessionId;
+  final SessionRef target;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -50,25 +52,18 @@ class ToolOperationStrip extends HookConsumerWidget {
     final timers = useRef(<Timer>[]);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final id = sessionId;
-    final runs = ref.watch(
-      aiChatRuntimeProvider(id).select((value) => value.operations.runs),
-    );
-    // 审批 id → 审批卡挂靠的工具调用 id（与 ToolOperationActivity 的匹配口径一致）。
-    final pending = id == null
-        ? const <String, String>{}
-        : {
-            for (final request
-                in ref.watch(pendingToolApprovalsProvider(id)).value ??
-                    const [])
-              request.approvalId: request.displayCallId ?? request.callId,
-          };
+    final runtime = ref.watch(chatPanelRuntimeProvider(target)).value;
+    final runs = runtime?.operations ?? const <SessionOperation>[];
+    final pending = {
+      for (final request in runtime?.approvals ?? const <SessionApproval>[])
+        request.approvalId: request.callId,
+    };
 
     // 只为本次挂载期间见过的运行留回执：历史里恢复的终态运行不上条。
     useEffect(() {
       final live = {
         for (final run in runs)
-          if (!run.terminal) run.runId,
+          if (!toolOperationTerminal(run.status)) run.runId,
       };
       final finished = seenLive.value.difference(live);
       seenLive.value = live;
@@ -101,15 +96,19 @@ class ToolOperationStrip extends HookConsumerWidget {
 
     final shown = [
       for (final run in runs)
-        if (!run.terminal || settled.value.contains(run.runId)) run,
+        if (!toolOperationTerminal(run.status) ||
+            settled.value.contains(run.runId))
+          run,
     ];
-    if (id == null || shown.isEmpty) {
+    if (shown.isEmpty) {
       return const SizedBox.shrink();
     }
     final waiting = shown
         .where((run) => run.status == ToolOperationStatus.waiting_approval)
         .length;
-    final live = shown.where((run) => !run.terminal).length;
+    final live = shown
+        .where((run) => !toolOperationTerminal(run.status))
+        .length;
     final multi = shown.length > 1;
     final controlSize = backgroundStripControlSize(context);
     final horizontalMargin = switch (Theme.of(context).platform) {
@@ -117,17 +116,18 @@ class ToolOperationStrip extends HookConsumerWidget {
       _ => RevericSpacing.x2l,
     };
 
-    void cancel(ToolOperationRecord run) {
-      ref
-          .read(aiChatRuntimeProvider(run.ownerSessionId).notifier)
-          .operations
-          .cancel(
-            run.runId,
-            ToolExecutionContext(
-              sessionId: run.ownerSessionId,
-              operationOwnerSessionId: run.ownerSessionId,
-            ),
-          );
+    Future<void> cancel(SessionOperation run) async {
+      try {
+        await ref
+            .read(sessionCommandsProvider(target.work))
+            .cancelOperation(target, run.runId);
+      } catch (error, stackTrace) {
+        _log.error(
+          'Cancel operation failed run=${run.runId}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
 
     Widget buildRow(BuildContext context, int index) {
@@ -138,11 +138,13 @@ class ToolOperationStrip extends HookConsumerWidget {
         onLocate: switch (pending[run.runId]) {
           final hostCallId? =>
             () => ref
-                .read(toolApprovalLocatorProvider)
+                .read(toolApprovalLocatorProvider(target))
                 .locate(run.runId, hostCallId: hostCallId),
           null => null,
         },
-        onCancel: run.terminal || run.status == ToolOperationStatus.cancelling
+        onCancel:
+            toolOperationTerminal(run.status) ||
+                run.status == ToolOperationStatus.cancelling
             ? null
             : () => cancel(run),
       );
@@ -261,7 +263,7 @@ class _RunRow extends StatelessWidget {
     required this.onCancel,
   });
 
-  final ToolOperationRecord run;
+  final SessionOperation run;
   final VoidCallback? onLocate;
   final VoidCallback? onCancel;
 
@@ -272,7 +274,7 @@ class _RunRow extends StatelessWidget {
     final view = describeToolOperation(context, (
       capability: run.capability,
       kind: run.kind,
-      target: run.targetLabel ?? run.targetPath,
+      target: run.target,
       status: run.status.name,
       result: run.result,
     ));

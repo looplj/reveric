@@ -463,11 +463,8 @@ class MobileLibraryPage extends HookConsumerWidget {
       }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MobileChapterEditorPage(
-            novel: work,
-            databasePath: path,
-            initialChapterId: chapterId,
-          ),
+          builder: (_) =>
+              MobileChapterEditorPage(novel: work, initialChapterId: chapterId),
         ),
       );
     }

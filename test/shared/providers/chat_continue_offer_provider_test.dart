@@ -61,7 +61,7 @@ void main() {
 
     final offer = container.read(chatContinueOfferProvider);
     expect(offer?.sourceSessionId, 'previous-session');
-    expect(offer?.novelId, 'work');
+    expect(offer?.work.workId, 'work');
     expect(offer?.title, 'Previous conversation');
   });
 

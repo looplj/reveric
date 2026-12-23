@@ -140,7 +140,6 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
           )).createCharacterProfile(defaultName: defaultName);
           editor = MobileCharacterEditorPage(
             novelId: novel.id,
-            databasePath: path,
             characterId: id,
             onOpenGraph: openGraph,
             isScreenplay: true,
@@ -243,7 +242,6 @@ class MobileScreenplaySharedContent extends HookConsumerWidget {
       ),
       ScreenplayWorkspaceSection.characters => MobileCharactersPanel(
         novelId: novel.id,
-        databasePath: path,
         onCreate: create,
         onOpenGraph: openGraph,
         isScreenplay: true,

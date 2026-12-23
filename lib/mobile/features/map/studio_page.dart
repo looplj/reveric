@@ -339,8 +339,7 @@ class _OwnerStudio extends HookConsumerWidget {
       final draftTarget = await Navigator.of(context).push(
         MaterialPageRoute<String>(
           builder: (_) => MobileNovelChatPage(
-            novelId: novelId,
-            databasePath: databasePath,
+            work: localWorkRef(novelId),
             returnMapDraftTarget: true,
             handoff: PendingChatHandoff(
               label: label,

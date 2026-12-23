@@ -241,7 +241,6 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
           builder: (_) => target.scene == null
               ? MobileChapterEditorPage(
                   novel: novel,
-                  databasePath: databasePath,
                   initialChapterId: target.id,
                 )
               : MobileScreenplaySceneEditorPage(

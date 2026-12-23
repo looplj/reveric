@@ -3,17 +3,23 @@
 //   lib/shared/providers/spawn_agent_run_providers.dart
 //   lib/shared/providers/ai_providers.dart
 //   lib/shared/widgets/ai/tool_activity_group.dart
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../models/ai_message_block.dart';
-import '../../../providers/spawn_agent_run_providers.dart';
+import '../../../providers/session_tools.dart';
 
 bool isUntrackedBackgroundSpawn(AiToolCallBlock block) =>
     block.toolName == 'SpawnAgent' &&
     block.result?['status'] == 'running' &&
     block.status == AiToolCallStatus.pending;
 
-AiToolCallBlock spawnAgentDisplayBlock(WidgetRef ref, AiToolCallBlock block) {
+AiToolCallBlock spawnAgentDisplayBlock(
+  WidgetRef ref,
+  AiToolCallBlock block, {
+  WorkRef? work,
+  bool live = true,
+}) {
   if (block.toolName != 'SpawnAgent') {
     return block;
   }
@@ -23,9 +29,14 @@ AiToolCallBlock spawnAgentDisplayBlock(WidgetRef ref, AiToolCallBlock block) {
       display is! Map) {
     return block;
   }
-  final activeId = ref.watch(
-    spawnAgentActiveRunProvider(block.callId).select((run) => run?.agentId),
-  );
+  final activeId = !live
+      ? null
+      : ref.watch(
+          sessionActiveRunProvider((
+            work: work,
+            callId: block.callId,
+          )).select((run) => run?.agentId),
+        );
   final runId =
       block.result?['run_id'] ??
       (display is Map ? display['run_id'] : null) ??

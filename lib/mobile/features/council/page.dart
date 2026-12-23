@@ -163,7 +163,7 @@ class MobileCouncilPage extends HookConsumerWidget {
     Future<void> startNewDiscussion() async {
       await run.startNew();
       ref
-          .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
+          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
           .clear(AiSessionMode.council);
     }
 
@@ -199,7 +199,7 @@ class MobileCouncilPage extends HookConsumerWidget {
       if (picked == null || !context.mounted) return;
       if (picked.id == run.sessionId) return;
       ref
-          .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
+          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
           .remember(AiSessionMode.council, picked.id);
       await run.restore(picked.id);
     }
@@ -210,8 +210,7 @@ class MobileCouncilPage extends HookConsumerWidget {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileNovelChatPage(
-            novelId: novelId,
-            databasePath: databasePath,
+            work: localWorkRef(novelId),
             existingSessionId: handoff.targetSessionId,
           ),
         ),
@@ -236,8 +235,7 @@ class MobileCouncilPage extends HookConsumerWidget {
                     isComplete: true,
                   ),
               title: title,
-              databasePath: databasePath,
-              novelId: novelId,
+              work: localWorkRef(novelId),
             );
           },
         ),
@@ -247,7 +245,6 @@ class MobileCouncilPage extends HookConsumerWidget {
     final novelContext = MobileAiNovelContext(
       novelId: novelId,
       novelName: novelName,
-      databasePath: databasePath,
       novelDescription: novelDescription,
       chapterTitle: chapterTitle,
       workspaceContent: workspaceContent,

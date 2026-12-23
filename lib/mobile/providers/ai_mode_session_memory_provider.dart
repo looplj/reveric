@@ -1,4 +1,4 @@
-// 职责: 移动端作品内 AI 五模式 tab 切换时的进程内会话记忆（novelId → mode → sessionId）。
+// 职责: 移动端作品内 AI 五模式 tab 切换时的进程内会话记忆（WorkRef → mode → sessionId）。
 // 关联文件:
 //   lib/mobile/widgets/mobile_ai_mode.dart
 //   lib/mobile/widgets/mobile_ai_mode_switch_strip.dart
@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/models/ai_chat_session_id.dart';
 import '../../shared/models/ai_session_mode.dart';
+import '../../shared/models/work_ref.dart';
 
 /// 可写入模式记忆的真实会话 id（排除未落库的临时 draft）。
 bool isRememberableAiModeSessionId(String? sessionId) {
@@ -23,9 +24,7 @@ bool isRememberableAiModeSessionId(String? sessionId) {
 
 /// 单作品下各 AI 模式上次停留的会话 id（仅进程内，不持久化）。
 class MobileAiModeSessionMemory extends Notifier<Map<AiSessionMode, String>> {
-  MobileAiModeSessionMemory(this.novelId);
-
-  final String novelId;
+  MobileAiModeSessionMemory(WorkRef work);
 
   @override
   Map<AiSessionMode, String> build() => const {};
@@ -59,5 +58,5 @@ final mobileAiModeSessionMemoryProvider =
     NotifierProvider.family<
       MobileAiModeSessionMemory,
       Map<AiSessionMode, String>,
-      String
+      WorkRef
     >(MobileAiModeSessionMemory.new);

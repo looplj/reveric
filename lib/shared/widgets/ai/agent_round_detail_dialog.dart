@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/agent/agent_run_state.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
@@ -25,8 +26,7 @@ import 'tool_activity_group.dart';
 class AgentRoundDetailDialog extends ConsumerStatefulWidget {
   final AgentRunState runState;
   final String? title;
-  final String? databasePath;
-  final String? novelId;
+  final WorkRef? work;
 
   /// 内容自持滚动时复用对话框的滚动条与控制器。
   final Widget Function(ScrollController controller)? scrollContentBuilder;
@@ -35,8 +35,7 @@ class AgentRoundDetailDialog extends ConsumerStatefulWidget {
     super.key,
     required this.runState,
     this.title,
-    this.databasePath,
-    this.novelId,
+    this.work,
     this.scrollContentBuilder,
   });
 
@@ -44,8 +43,7 @@ class AgentRoundDetailDialog extends ConsumerStatefulWidget {
     BuildContext context, {
     required AgentRunState runState,
     String? title,
-    String? databasePath,
-    String? novelId,
+    WorkRef? work,
     Widget Function(ScrollController controller)? scrollContentBuilder,
   }) {
     return showDialog(
@@ -53,8 +51,7 @@ class AgentRoundDetailDialog extends ConsumerStatefulWidget {
       builder: (_) => AgentRoundDetailDialog(
         runState: runState,
         title: title,
-        databasePath: databasePath,
-        novelId: novelId,
+        work: work,
         scrollContentBuilder: scrollContentBuilder,
       ),
     );
@@ -132,8 +129,7 @@ class _AgentRoundDetailDialogState
                           // 与主对话「执行过程」同一套步骤行，推理与工具按时序交错。
                           AiToolStepList(
                             blocks: processBlocks,
-                            databasePath: widget.databasePath,
-                            novelId: widget.novelId,
+                            work: widget.work,
                             isStreamingTail: !widget.runState.isComplete,
                           ),
                         if (hasOutput) ...[

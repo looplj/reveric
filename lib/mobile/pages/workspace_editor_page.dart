@@ -16,6 +16,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 
 import '../../shared/database/app_database.dart';
 import '../../shared/models/content_kind.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/models/queued_chat_message.dart';
 import '../features/screenplay/editor_page.dart';
 import 'novel_editor_page.dart';
@@ -28,6 +29,7 @@ class MobileWorkspaceEditorPage extends HookWidget {
   const MobileWorkspaceEditorPage({
     super.key,
     required this.novel,
+    this.source = localSource,
     this.initialChatKickoffPrompt,
     this.initialChatKickoffTitle,
     this.initialChatHandoff,
@@ -35,6 +37,8 @@ class MobileWorkspaceEditorPage extends HookWidget {
   });
 
   final Novel novel;
+  final SourceRef source;
+  WorkRef get work => (source: source, workId: novel.id);
   final String? initialChatKickoffPrompt;
 
   /// 开场会话的标题。
@@ -51,6 +55,7 @@ class MobileWorkspaceEditorPage extends HookWidget {
     final hasKickoff = kickoffPrompt != null && kickoffPrompt.isNotEmpty;
     // 小说聊天由 MobileNovelEditorPage 打开，这里只处理剧本入口。
     final shouldOpenChat =
+        source == localSource &&
         isScreenplay &&
         (initialChatHandoff != null || openChatOnEntry || hasKickoff);
     useEffect(() {
@@ -64,8 +69,7 @@ class MobileWorkspaceEditorPage extends HookWidget {
         Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => MobileNovelChatPage(
-              novelId: novel.id,
-              databasePath: path,
+              work: work,
               handoff:
                   initialChatHandoff ??
                   (hasKickoff
@@ -95,8 +99,7 @@ class MobileWorkspaceEditorPage extends HookWidget {
         );
       }
       return MobileNovelChatPage(
-        novelId: novel.id,
-        databasePath: path,
+        work: work,
         restorePreferred:
             !openChatOnEntry && initialChatHandoff == null && !hasKickoff,
         handoff:

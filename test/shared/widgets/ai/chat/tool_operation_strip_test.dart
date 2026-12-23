@@ -21,6 +21,9 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/ai/tool_operations.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -29,6 +32,11 @@ import 'package:reveric/shared/widgets/ai/tool_approval_card.dart';
 import 'package:reveric/shared/widgets/app_background.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const _target = (
+  work: (source: localSource, workId: 'work'),
+  sessionId: 'owner',
+);
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -62,9 +70,19 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             appBackgroundActiveProvider.overrideWithValue(false),
-            aiChatRuntimeProvider('owner').overrideWithValue(
-              AiChatRuntimeState(operations: ToolOperationState(runs: runs)),
-            ),
+            sessionRuntimeProvider(_target).overrideWith((ref) {
+              final broker = ref.watch(aiToolApprovalControllerProvider);
+              return Stream.value(
+                SessionRuntimeSnapshot(
+                  phase: SessionPhase.running,
+                  operations: runs.map(describeSessionOperation).toList(),
+                  approvals: [
+                    for (final request in broker.pending)
+                      SessionApproval.fromRequest(_target, request),
+                  ],
+                ),
+              );
+            }),
           ],
         );
         addTearDown(container.dispose);
@@ -90,14 +108,16 @@ void main() {
           );
         }
         (String, String)? revealed;
-        final locator = container.read(toolApprovalLocatorProvider);
+        final locator = container
+            .listen(toolApprovalLocatorProvider(_target), (_, _) {})
+            .read();
         locator.addRevealer((id, host) async {
           revealed = (id, host);
         });
         await tester.pumpWidget(
           _wrap(
             container,
-            const ToolOperationStrip(sessionId: 'owner'),
+            const ToolOperationStrip(target: _target),
             platform: platform,
           ),
         );
@@ -149,6 +169,7 @@ void main() {
           .insert(
             NovelsCompanion.insert(id: 'work', title: 'Work', description: ''),
           );
+      await db.aiChatSessionDao.upsert(id: 'owner', novelId: 'work', title: 'owner');
       for (final action in ['generation.video', 'files.read']) {
         await db.toolPermissionDao.setRule(
           action,
@@ -193,7 +214,7 @@ void main() {
         );
       }
       await tester.pumpWidget(
-        _wrap(container, const ToolOperationStrip(sessionId: 'owner')),
+        _wrap(container, const ToolOperationStrip(target: _target)),
       );
       await tester.pumpAndSettle();
       expect(find.text('2 tasks'), findsOneWidget);

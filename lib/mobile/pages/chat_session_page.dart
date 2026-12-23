@@ -143,7 +143,6 @@ class MobileChatSessionPage extends HookConsumerWidget {
                           characterId: characterId,
                           itemId: itemId,
                         ),
-              databasePath: databasePath,
               novelId: session.novelId,
             ),
           );

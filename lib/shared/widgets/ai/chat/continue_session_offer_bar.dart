@@ -19,6 +19,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../providers/chat_continue_offer_provider.dart';
+import '../../../models/work_ref.dart';
 import '../../../theme/theme.dart';
 
 /// 提议条自动隐藏的等待时间。鼠标移入时取消，移出后重新计时。
@@ -34,11 +35,11 @@ const _enterDuration = Duration(milliseconds: 180);
 class ContinueSessionOfferBar extends HookConsumerWidget {
   const ContinueSessionOfferBar({
     super.key,
-    required this.novelId,
+    required this.work,
     required this.onAccept,
   });
 
-  final String novelId;
+  final WorkRef work;
 
   /// 参数是来源会话 id。
   final ValueChanged<String> onAccept;
@@ -48,7 +49,7 @@ class ContinueSessionOfferBar extends HookConsumerWidget {
     final offer = ref.watch(chatContinueOfferProvider);
     final notifier = ref.read(chatContinueOfferProvider.notifier);
     // 提议可能是在别的作品里挂上的（桌面端切作品不重建面板），只认本作品的。
-    final visible = offer != null && offer.novelId == novelId;
+    final visible = offer != null && offer.work == work;
 
     final hideTimer = useRef<Timer?>(null);
     void cancelHide() {
@@ -67,7 +68,7 @@ class ContinueSessionOfferBar extends HookConsumerWidget {
       }
       scheduleHide();
       return cancelHide;
-    }, [visible, offer?.sourceSessionId]);
+    }, [visible, offer]);
 
     // 验收硬要求：在最外层就返回，外面不能再包 Padding，否则会留下莫名空白。
     if (!visible) {

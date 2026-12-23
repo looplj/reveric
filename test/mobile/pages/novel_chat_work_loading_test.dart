@@ -16,6 +16,8 @@
 
 import 'dart:async';
 
+import '../../helpers/novel_fixture.dart';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -93,7 +95,6 @@ void main() {
       novel: const MobileAiNovelContext(
         novelId: 'work_1',
         novelName: 'Screenplay',
-        databasePath: '/unused/content.sqlite',
         contentKind: contentKindScreenplay,
         currentSeasonId: 'season_2',
         currentEpisodeId: 'episode_3',
@@ -115,8 +116,7 @@ void main() {
 
   for (final page in [
     const MobileNovelChatPage(
-      novelId: 'work_1',
-      databasePath: '/unused/content.sqlite',
+      work: (source: localSource, workId: 'work_1'),
     ),
     const MobileCouncilPage(
       novelId: 'work_1',
@@ -177,6 +177,13 @@ void main() {
         expect(find.byType(TextButton), findsOneWidget);
         expect(tester.takeException(), isNull);
 
+        if (page is MobileNovelChatPage) {
+          work.add(buildTestNovel(id: 'work_1'));
+          await tester.pumpAndSettle();
+          expect(find.byType(MobileChatComposer), findsNothing);
+          expect(find.byType(TextButton), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
         work.add(null);
         await tester.pumpAndSettle();
         expect(find.byType(MobileChatComposer), findsNothing);

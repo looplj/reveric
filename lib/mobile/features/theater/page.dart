@@ -139,7 +139,7 @@ class MobileTheaterPage extends HookConsumerWidget {
     Future<void> startNewScene() async {
       await run.startNew();
       ref
-          .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
+          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
           .clear(AiSessionMode.theater);
     }
 
@@ -175,7 +175,7 @@ class MobileTheaterPage extends HookConsumerWidget {
       if (picked == null || !context.mounted) return;
       if (picked.id == run.sessionId) return;
       ref
-          .read(mobileAiModeSessionMemoryProvider(novelId).notifier)
+          .read(mobileAiModeSessionMemoryProvider(localWorkRef(novelId)).notifier)
           .remember(AiSessionMode.theater, picked.id);
       await run.restore(picked.id);
     }
@@ -190,8 +190,7 @@ class MobileTheaterPage extends HookConsumerWidget {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileNovelChatPage(
-            novelId: novelId,
-            databasePath: databasePath,
+            work: localWorkRef(novelId),
             existingSessionId: targetSessionId,
             handoff: instruction == null
                 ? null
@@ -225,8 +224,7 @@ class MobileTheaterPage extends HookConsumerWidget {
                       isComplete: true,
                     ),
                 title: title,
-                databasePath: databasePath,
-                novelId: novelId,
+                work: localWorkRef(novelId),
               );
             },
           );
@@ -241,7 +239,6 @@ class MobileTheaterPage extends HookConsumerWidget {
     final novelContext = MobileAiNovelContext(
       novelId: novelId,
       novelName: novelName,
-      databasePath: databasePath,
       novelDescription: novelDescription,
       chapterTitle: chapterTitle,
       workspaceContent: workspaceContent,

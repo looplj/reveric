@@ -650,8 +650,7 @@ void main() {
             ],
             child: directorTestApp(
               MobileNovelChatPage(
-                novelId: id,
-                databasePath: path,
+                work: localWorkRef(id),
                 workspaceSection: NovelWorkspaceSection.storyboard,
                 currentSeasonId: episode.seasonId,
                 currentEpisodeId: episode.episodeId,

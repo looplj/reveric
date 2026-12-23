@@ -47,6 +47,7 @@ import '../../shared/models/subagent.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_agent_skill_providers.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/session_access.dart';
 import '../../shared/providers/subagent_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../providers/chat_providers.dart';
@@ -324,13 +325,9 @@ class _SessionCard extends ConsumerWidget {
       if (!confirmed) {
         return;
       }
-      final service = ref.read(
-        aiSessionPersistenceServiceProvider(
-          novelId: session.novelId,
-          databasePath: databasePath,
-        ),
-      );
-      await service.deleteSession(session.id);
+      await ref
+          .read(sessionHistoryActionsProvider(localWorkRef(session.novelId)))
+          .delete(session.id);
     }
 
     return MobileSectionCard(
@@ -365,8 +362,7 @@ class _SessionCard extends ConsumerWidget {
               );
             }
             return MobileNovelChatPage(
-              novelId: session.novelId,
-              databasePath: databasePath,
+              work: localWorkRef(session.novelId),
               existingSessionId: session.id,
             );
           },

@@ -48,7 +48,7 @@ void main() {
             ),
           ],
           child: SessionNextActionBar(
-            sessionId: 'draft-signal',
+            session: aiChatSessionProvider('draft-signal'),
             enabled: enabled,
             onPick: picked.add,
           ),

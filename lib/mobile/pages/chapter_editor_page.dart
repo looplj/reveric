@@ -273,12 +273,10 @@ class MobileChapterEditorPage extends HookConsumerWidget {
   const MobileChapterEditorPage({
     super.key,
     required this.novel,
-    required this.databasePath,
     required this.initialChapterId,
   });
 
   final Novel novel;
-  final String databasePath;
   final String initialChapterId;
 
   @override
@@ -565,8 +563,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileNovelChatPage(
-            novelId: novel.id,
-            databasePath: databasePath,
+            work: localWorkRef(novel.id),
             chapterId: activeChapter?.id,
             chapterTitle: activeChapter?.title,
             chapterNumber: activeChapterNumber,
@@ -622,7 +619,6 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                   ref: ref,
                   position: position,
                   novel: novel,
-                  databasePath: databasePath,
                   chapter: chapter,
                   chapters: chapters,
                   title: titleController.text,
@@ -758,7 +754,6 @@ Future<void> _showChapterMoreMenu({
   required WidgetRef ref,
   required Offset position,
   required Novel novel,
-  required String databasePath,
   required Chapter chapter,
   required List<Chapter> chapters,
   required String title,
@@ -826,7 +821,6 @@ Future<void> _showChapterMoreMenu({
           context,
           ref: ref,
           novel: novel,
-          databasePath: databasePath,
           chapter: chapter,
           chapters: chapters,
           content: content,
@@ -935,7 +929,6 @@ void _confirmPublishChapter(
   BuildContext context, {
   required WidgetRef ref,
   required Novel novel,
-  required String databasePath,
   required Chapter chapter,
   required List<Chapter> chapters,
   required String content,
@@ -1009,7 +1002,6 @@ void _confirmPublishChapter(
                     context,
                     ref: ref,
                     novel: novel,
-                    databasePath: databasePath,
                     chapter: chapter,
                     chapters: chapters,
                     useChronicler: canRunChronicler && useChronicler,
@@ -1029,7 +1021,6 @@ Future<void> _publishChapter(
   BuildContext context, {
   required WidgetRef ref,
   required Novel novel,
-  required String databasePath,
   required Chapter chapter,
   required List<Chapter> chapters,
   required bool useChronicler,
@@ -1057,8 +1048,7 @@ Future<void> _publishChapter(
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => MobileNovelChatPage(
-        novelId: novel.id,
-        databasePath: databasePath,
+        work: localWorkRef(novel.id),
         chapterId: chapter.id,
         chapterTitle: chapter.title,
         chapterNumber: _resolveActiveChapterNumber(chapter, chapters),

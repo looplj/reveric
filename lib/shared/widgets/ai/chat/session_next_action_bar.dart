@@ -5,6 +5,7 @@
 //   lib/shared/widgets/ai/chat/next_action_bar.dart
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../heuristic/chat_next_action.dart';
@@ -14,13 +15,13 @@ import 'next_action_bar.dart';
 class SessionNextActionBar extends ConsumerWidget {
   const SessionNextActionBar({
     super.key,
-    required this.sessionId,
+    required this.session,
     required this.enabled,
     required this.onPick,
     this.showFeatureActions = true,
   });
 
-  final String? sessionId;
+  final ProviderListenable<AiChatSessionState?> session;
   final bool enabled;
   final bool showFeatureActions;
   final ValueChanged<ChatNextAction> onPick;
@@ -31,10 +32,12 @@ class SessionNextActionBar extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final selection = ref.watch(
-      aiChatSessionProvider(sessionId).select(
+      session.select(
         (session) => (
-          sessionId: session.sessionId,
-          turn: latestSuggestNextActionTurn(session.messages),
+          sessionId: session?.sessionId,
+          turn: session == null
+              ? null
+              : latestSuggestNextActionTurn(session.messages),
         ),
       ),
     );

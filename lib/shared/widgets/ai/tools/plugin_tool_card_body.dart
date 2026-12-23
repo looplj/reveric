@@ -17,7 +17,12 @@ import 'plugin_result_card.dart';
 import 'tool_card_common.dart';
 
 class PluginToolCardBody extends StatelessWidget {
-  const PluginToolCardBody({super.key, required this.block});
+  const PluginToolCardBody({
+    super.key,
+    required this.block,
+    this.allowView = true,
+  });
+  final bool allowView;
   final AiToolCallBlock block;
   @override
   Widget build(BuildContext context) {
@@ -42,7 +47,8 @@ class PluginToolCardBody extends StatelessWidget {
         ],
       ],
     );
-    return block.metadata?['plugin_id'] is String &&
+    return allowView &&
+            block.metadata?['plugin_id'] is String &&
             pluginToolDisplay(block)['view'] is Map
         ? PluginResultCard(block: block, fallback: fallback)
         : fallback;

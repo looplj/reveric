@@ -13,6 +13,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/directory-structure.md
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -119,8 +120,7 @@ class RoleplayPanel extends HookConsumerWidget {
                     isComplete: true,
                   ),
               title: title,
-              databasePath: databasePath,
-              novelId: novelId,
+              work: novelId == null || databasePath == null ? null : localWorkRef(novelId!),
             );
           },
         ),

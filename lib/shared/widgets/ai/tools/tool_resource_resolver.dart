@@ -187,12 +187,15 @@ class _ParsedToolPath {
 final toolResolvedResourceProvider =
     FutureProvider.family<
       AiToolResolvedResource?,
-      ({String novelId, String databasePath, String path})
+      ({WorkRef work, String path})
     >((ref, params) async {
       final target = parseAiToolPath(params.path);
-      if (target.workId != null && params.novelId != target.workId) {
+      if (target.workId != null && params.work.workId != target.workId) {
         final targetWork = await ref.watch(
-          novelProvider(localWorkRef(target.workId!)).future,
+          novelProvider((
+            source: params.work.source,
+            workId: target.workId!,
+          )).future,
         );
         return _crossWorkResolvedResource(target, targetWork?.title);
       }
@@ -226,11 +229,7 @@ final toolResolvedResourceProvider =
           (parsed.collection == 'clips' &&
               parsed.target.resourceSegment == 'clips' &&
               parsed.target.isResourceListing)) {
-        return _resolveScreenplayResource(
-          ref,
-          localWorkRef(params.novelId),
-          parsed.target,
-        );
+        return _resolveScreenplayResource(ref, params.work, parsed.target);
       }
 
       if (parsed.collection == 'canvas') {
@@ -281,9 +280,7 @@ final toolResolvedResourceProvider =
           return fallback();
         }
         return ref.watch(
-          chapterTreeProvider(localWorkRef(params.novelId)).selectAsync((
-            nodes,
-          ) {
+          chapterTreeProvider(params.work).selectAsync((nodes) {
             if (parsed.collection == 'chapters') {
               if (idOrName != null) {
                 final chapter = _findNodeById(nodes, idOrName);
@@ -309,7 +306,7 @@ final toolResolvedResourceProvider =
       }
 
       if (parsed.collection == 'clips' && idOrName != null) {
-        final work = localWorkRef(params.novelId);
+        final work = params.work;
         final queries = await ref.watch(storyboardQueriesProvider(work).future);
         final shot = await queries.getClip((work: work, clipId: idOrName));
         if (shot != null) {
@@ -323,7 +320,7 @@ final toolResolvedResourceProvider =
       if (parsed.collection == 'characters' && idOrName != null) {
         final character = await ref.watch(
           characterProfileProvider((
-            work: localWorkRef(params.novelId),
+            work: params.work,
             characterId: idOrName,
           )).future,
         );
@@ -340,7 +337,7 @@ final toolResolvedResourceProvider =
       if (parsed.collection == 'foreshadowing' && idOrName != null) {
         final foreshadowing = await ref.watch(
           foreshadowingProvider((
-            work: localWorkRef(params.novelId),
+            work: params.work,
             foreshadowingId: idOrName,
           )).future,
         );
@@ -355,7 +352,7 @@ final toolResolvedResourceProvider =
       }
 
       if (parsed.collection == 'locations' && idOrName != null) {
-        final work = localWorkRef(params.novelId);
+        final work = params.work;
         final queries = await ref.watch(mapQueriesProvider(work).future);
         final location = await queries.getLocationById((
           work: work,
@@ -389,7 +386,7 @@ final toolResolvedResourceProvider =
       if (itemTypeByCollection.containsKey(parsed.collection) &&
           idOrName != null) {
         final itemType = itemTypeByCollection[parsed.collection]!;
-        final work = localWorkRef(params.novelId);
+        final work = params.work;
         final queries = await ref.watch(itemQueriesProvider(work).future);
         final item = await queries.getItem((work: work, itemId: idOrName));
         if (item != null && item.type == itemType) {
@@ -403,7 +400,7 @@ final toolResolvedResourceProvider =
       }
 
       if (parsed.collection == 'outlines' && idOrName != null) {
-        final work = localWorkRef(params.novelId);
+        final work = params.work;
         final queries = await ref.watch(outlineQueriesProvider(work).future);
         final outline =
             await queries.get((work: work, documentId: idOrName)) ??
@@ -540,8 +537,7 @@ final toolRelationEndpointLabelsProvider =
     FutureProvider.family<
       ToolRelationEndpointLabels?,
       ({
-        String novelId,
-        String databasePath,
+        WorkRef work,
         String sourceType,
         String sourceId,
         String targetType,
@@ -560,7 +556,7 @@ final toolRelationEndpointLabelsProvider =
           ? null
           : await resolveEntityDisplayName(
               ref,
-              params.novelId,
+              params.work,
               sourceType,
               sourceId,
             );
@@ -568,7 +564,7 @@ final toolRelationEndpointLabelsProvider =
           ? null
           : await resolveEntityDisplayName(
               ref,
-              params.novelId,
+              params.work,
               targetType,
               targetId,
             );
@@ -836,7 +832,7 @@ String localizeGlobPattern(BuildContext context, String pattern) {
 
 Future<String?> resolveEntityDisplayName(
   Ref ref,
-  String novelId,
+  WorkRef work,
   String entityType,
   String entityId,
 ) async {
@@ -848,17 +844,11 @@ Future<String?> resolveEntityDisplayName(
   switch (entityType) {
     case entityTypeCharacter:
       return (await ref.watch(
-        characterProfileProvider((
-          work: localWorkRef(novelId),
-          characterId: trimmedId,
-        )).future,
+        characterProfileProvider((work: work, characterId: trimmedId)).future,
       ))?.name;
     case entityTypeChapter:
       final chapter = await ref.watch(
-        chapterByIdProvider((
-          work: localWorkRef(novelId),
-          chapterId: trimmedId,
-        )).future,
+        chapterByIdProvider((work: work, chapterId: trimmedId)).future,
       );
       if (chapter == null || !chapter.isChapter) {
         return null;
@@ -867,13 +857,9 @@ Future<String?> resolveEntityDisplayName(
       return chapterTitle.isNotEmpty ? chapterTitle : trimmedId;
     case entityTypeForeshadowing:
       return (await ref.watch(
-        foreshadowingProvider((
-          work: localWorkRef(novelId),
-          foreshadowingId: trimmedId,
-        )).future,
+        foreshadowingProvider((work: work, foreshadowingId: trimmedId)).future,
       ))?.title;
     case entityTypeLocation:
-      final work = localWorkRef(novelId);
       final queries = await ref.watch(mapQueriesProvider(work).future);
       return (await queries.getLocationById((
         work: work,
@@ -883,7 +869,6 @@ Future<String?> resolveEntityDisplayName(
     case entityTypeSkill:
     case entityTypeItem:
     case entityTypeCreature:
-      final work = localWorkRef(novelId);
       final queries = await ref.watch(itemQueriesProvider(work).future);
       final item = await queries.getItem((work: work, itemId: trimmedId));
       return item?.type == entityType ? item?.title : null;

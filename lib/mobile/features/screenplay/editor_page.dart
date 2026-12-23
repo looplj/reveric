@@ -178,8 +178,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
                 await Navigator.of(context).push<void>(
                   MaterialPageRoute(
                     builder: (_) => MobileNovelChatPage(
-                      novelId: novel.id,
-                      databasePath: path,
+                      work: localWorkRef(novel.id),
                       currentSeasonId: season?.id,
                       currentEpisodeId: episode?.id,
                       hasMultipleSeasons: seasons.length > 1,

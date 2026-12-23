@@ -8,6 +8,8 @@
 //   assets/translations/zh-CN/ai.json
 // 遵循的 Rules:
 //   .agents/rules/testing.md
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/services/tool_permissions.dart';
@@ -23,11 +25,75 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/models/ask_user_models.dart';
+import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/services/ai/session_commands.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
+import 'package:reveric/shared/widgets/ai/chat/chat_message_view.dart';
+import 'package:reveric/shared/widgets/ai/chat/ui_message.dart';
+import '../../../helpers/novel_fixture.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/tool_operation_activity.dart';
+import 'package:reveric/shared/widgets/ai/tool_approval_card.dart';
 import 'package:reveric/shared/widgets/ai/tool_permission_controls.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const _work = (source: localSource, workId: 'work');
+
+Future<ProviderContainer> _approvalContainer(
+  AiToolApprovalController broker,
+) async {
+  final db = AppDatabase.forTest(NativeDatabase.memory());
+  addTearDown(db.close);
+  await db.into(db.novels).insert(buildTestNovel(id: _work.workId));
+  for (final id in ['owner', 'other']) {
+    await db.aiChatSessionDao.upsert(id: id, novelId: _work.workId, title: id);
+  }
+  return ProviderContainer(
+    overrides: [
+      appDatabaseProvider.overrideWithValue(db),
+      aiToolApprovalControllerProvider.overrideWithValue(broker),
+    ],
+  );
+}
+
+class _Decisions implements SessionCommands {
+  DecisionOutcome Function() respond = () => DecisionOutcome.applied;
+  final approvals = <SessionApprovalRef>[];
+  final answers = <SessionQuestionRef>[];
+  final cancelled = <SessionQuestionRef>[];
+
+  @override
+  Future<DecisionOutcome> approve(
+    SessionApprovalRef approval, {
+    required bool allow,
+    ToolPermissionScope? scope,
+  }) async {
+    approvals.add(approval);
+    return DecisionOutcome.applied;
+  }
+
+  @override
+  Future<DecisionOutcome> answer(
+    SessionQuestionRef question,
+    List<AskUserAnswer> values,
+  ) async {
+    answers.add(question);
+    return respond();
+  }
+
+  @override
+  Future<DecisionOutcome> cancelQuestion(SessionQuestionRef question) async {
+    cancelled.add(question);
+    return respond();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -35,6 +101,165 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+  testWidgets('only a matching live session can answer, cancel or approve', (
+    tester,
+  ) async {
+    const remote = (
+      work: (source: (sourceId: 'pc'), workId: 'work'),
+      sessionId: 'owner',
+    );
+    const question = (
+      session: remote,
+      runId: 1,
+      callId: 'call',
+      instanceId: 'instance',
+    );
+    const approval = (session: remote, approvalId: 'run');
+    const prompt = AskUserQuestion(id: 'q', question: 'Why?');
+    final commands = _Decisions();
+    final container = ProviderContainer(
+      overrides: [
+        sessionCommandsProvider(remote.work).overrideWithValue(commands),
+        isImageGenerationConfiguredProvider.overrideWithValue(false),
+        sessionRuntimeProvider(remote).overrideWith(
+          (ref) => Stream.value(
+            SessionRuntimeSnapshot(
+              phase: SessionPhase.running,
+              questions: [
+                (
+                  ref: question,
+                  blockId: 'active',
+                  questions: [prompt],
+                  startedAt: DateTime(2026),
+                ),
+              ],
+              approvals: const [
+                SessionApproval(
+                  ref: approval,
+                  callId: 'host',
+                  action: 'files.read',
+                  toolName: 'Run',
+                  permissionContext: ToolPermissionContext(workId: 'work'),
+                  targetPath: 'remote-file',
+                  arguments: {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    Widget message(String id, {bool readOnly = false}) => ChatMessageView(
+      target: remote,
+      activeSessionId: 'owner',
+      readOnly: readOnly,
+      message: UIMessage(
+        id: id,
+        role: AiMessageRole.assistant,
+        type: AiMessageType.text,
+        content: '',
+        blocks: [
+          AiAskUserBlock(id: id, callId: 'call', questions: [prompt.toJson()]),
+        ],
+        isStreaming: false,
+        isStreamingTail: false,
+        sourceIds: [id],
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(
+        container,
+        TargetPlatform.android,
+        Column(
+          children: [
+            const ToolOperationActivity(
+              target: remote,
+              blocks: [AiImageBlock(id: 'img_host', prompt: 'request')],
+            ),
+            message('active'),
+            message('active', readOnly: true),
+            message('old'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('remote-file'), findsOneWidget);
+    await tester.tap(find.text('Allow'));
+    await tester.enterText(find.byType(TextField), 'reason');
+    await tester.ensureVisible(find.text('Confirm'));
+    await tester.tap(find.text('Confirm'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(commands.approvals, [approval]);
+    expect(commands.answers, [question]);
+    expect(commands.cancelled, [question]);
+    expect(container.read(aiChatRuntimeProvider('owner').exists), isFalse);
+    expect(find.byType(SnackBar), findsNothing);
+
+    commands.respond = () => DecisionOutcome.expired;
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('This question is no longer active.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    commands.respond = () => throw StateError('offline');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not update this question. Try again.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('approval details wait for a successful runtime snapshot', (
+    tester,
+  ) async {
+    const target = (work: _work, sessionId: 'owner');
+    const approval = SessionApproval(
+      ref: (session: target, approvalId: 'run'),
+      callId: 'host',
+      action: 'files.read',
+      toolName: 'Run',
+      permissionContext: ToolPermissionContext(workId: 'work'),
+      targetPath: 'file',
+      arguments: {'model': 'test-model'},
+    );
+    final updates = StreamController<SessionRuntimeSnapshot>.broadcast();
+    addTearDown(updates.close);
+    final container = ProviderContainer.test(
+      overrides: [
+        sessionCommandsProvider(_work).overrideWithValue(_Decisions()),
+        sessionRuntimeProvider(target).overrideWith((ref) => updates.stream),
+      ],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        container,
+        TargetPlatform.windows,
+        const ToolApprovalCard(request: approval),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    updates.addError(StateError('offline'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(Dialog), findsOneWidget);
+    updates.add(const SessionRuntimeSnapshot(phase: SessionPhase.idle));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byType(ToolApprovalCard), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.macOS,
@@ -48,11 +273,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final broker = AiToolApprovalController();
-        final container = ProviderContainer(
-          overrides: [
-            aiToolApprovalControllerProvider.overrideWithValue(broker),
-          ],
-        );
+        final container = await _approvalContainer(broker);
         addTearDown(container.dispose);
         addTearDown(broker.dispose);
         ToolPermissionScope? savedScope;
@@ -85,7 +306,7 @@ void main() {
         final decision = broker.request(request);
         input['model'] = 'changed';
         Widget activity(String session) => ToolOperationActivity(
-          sessionId: session,
+          target: (work: _work, sessionId: session),
           blocks: const [
             AiToolCallBlock(
               id: 'block',
@@ -147,9 +368,7 @@ void main() {
     'removal details list folder counts and allow from the dialog',
     (tester) async {
       final broker = AiToolApprovalController();
-      final container = ProviderContainer(
-        overrides: [aiToolApprovalControllerProvider.overrideWithValue(broker)],
-      );
+      final container = await _approvalContainer(broker);
       addTearDown(container.dispose);
       addTearDown(broker.dispose);
       final request = AiToolApprovalRequest(
@@ -177,7 +396,7 @@ void main() {
           container,
           TargetPlatform.windows,
           const ToolOperationActivity(
-            sessionId: 'owner',
+            target: (work: _work, sessionId: 'owner'),
             blocks: [
               AiToolCallBlock(
                 id: 'block',
@@ -298,9 +517,7 @@ void main() {
     'failed scoped save remains pending and never reports approval',
     (tester) async {
       final broker = AiToolApprovalController();
-      final container = ProviderContainer(
-        overrides: [aiToolApprovalControllerProvider.overrideWithValue(broker)],
-      );
+      final container = await _approvalContainer(broker);
       addTearDown(container.dispose);
       addTearDown(broker.dispose);
       final request = AiToolApprovalRequest(
@@ -320,7 +537,7 @@ void main() {
           container,
           TargetPlatform.windows,
           const ToolOperationActivity(
-            sessionId: 'owner',
+            target: (work: _work, sessionId: 'owner'),
             blocks: [
               AiToolCallBlock(
                 id: 'block',
@@ -361,9 +578,7 @@ void main() {
     'subject image approval renders under its image card',
     (tester) async {
       final broker = AiToolApprovalController();
-      final container = ProviderContainer(
-        overrides: [aiToolApprovalControllerProvider.overrideWithValue(broker)],
-      );
+      final container = await _approvalContainer(broker);
       addTearDown(container.dispose);
       addTearDown(broker.dispose);
       final decision = broker.request(
@@ -385,7 +600,7 @@ void main() {
           container,
           TargetPlatform.macOS,
           const ToolOperationActivity(
-            sessionId: 'owner',
+            target: (work: _work, sessionId: 'owner'),
             blocks: [AiImageBlock(id: 'img_avatar-call', prompt: 'mage')],
           ),
         ),
@@ -393,6 +608,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Generate images'), findsOneWidget);
       expect(find.text('Mage'), findsOneWidget);
+      final card = tester.widget<ToolApprovalCard>(
+        find.byType(ToolApprovalCard),
+      );
+      final runtime = container.read(aiChatRuntimeProvider('owner').notifier);
+      runtime.reserveQueuedInput('next');
+      await tester.pumpAndSettle();
+      expect(tester.widget(find.byType(ToolApprovalCard)), same(card));
+      runtime.releaseQueuedInput('next');
       await tester.tap(find.text('Deny'));
       await tester.pumpAndSettle();
       expect(await decision, ToolApprovalOutcome.denied);

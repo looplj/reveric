@@ -111,6 +111,18 @@ void main() {
 
   XFile file(String name) =>
       NamedChatFile.data(Uint8List.fromList([1]), name: name);
+
+  test('restoring a queued draft preserves text and image numbers', () {
+    final controller = ChatComposerController();
+    addTearDown(controller.dispose);
+    controller.insertFiles([file('first.png'), file('second.png')]);
+    final draft = controller.snapshot('🌳𠮷${controller.text[1]}\uF000尾');
+    controller.clear();
+    final restored = controller.snapshot(controller.encodeDraft(draft));
+    expect(controller.readableText(restored), '🌳𠮷Image #2\uF000尾');
+    expect(restored.attachments.values.single.name, 'second.png');
+  });
+
   test('audio file picks and desktop drops use inline attachments', () {
     for (final allowPaths in [false, true]) {
       final controller = ChatComposerController();

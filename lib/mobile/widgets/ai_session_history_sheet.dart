@@ -32,8 +32,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/components/reveric_search_field.dart';
 import '../../shared/components/reveric_spinner.dart';
 import '../../shared/logger/app_logger.dart';
-import '../../shared/providers/ai_providers.dart' show aiChatRuntimeProvider;
-import '../../shared/providers/novel_providers.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/providers/session_access.dart';
 import '../../shared/database/app_database.dart' show AiChatSession;
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
@@ -63,7 +63,7 @@ Future<AiChatSession?> showAiSessionHistorySheet(
   required String modeLabel,
   Future<void> Function(AiChatSession session)? onDelete,
   Future<void> Function(AiChatSession session)? onContinue,
-  String? databasePath,
+  WorkRef? work,
   bool useMobileSheet = false,
 }) {
   Widget buildSheet(BuildContext context) => _AiSessionHistorySheet(
@@ -73,7 +73,7 @@ Future<AiChatSession?> showAiSessionHistorySheet(
     modeLabel: modeLabel,
     onDelete: onDelete,
     onContinue: onContinue,
-    databasePath: databasePath,
+    work: work,
   );
   if (useMobileSheet) {
     return showMobileSheet<AiChatSession>(
@@ -107,7 +107,7 @@ class _AiSessionHistorySheet extends HookWidget {
     required this.modeLabel,
     this.onDelete,
     this.onContinue,
-    this.databasePath,
+    this.work,
   });
 
   final List<AiChatSession> sessions;
@@ -116,7 +116,7 @@ class _AiSessionHistorySheet extends HookWidget {
   final String modeLabel;
   final Future<void> Function(AiChatSession session)? onDelete;
   final Future<void> Function(AiChatSession session)? onContinue;
-  final String? databasePath;
+  final WorkRef? work;
 
   @override
   Widget build(BuildContext context) {
@@ -275,7 +275,7 @@ class _AiSessionHistorySheet extends HookWidget {
                       isCurrent: session.id == currentSessionId,
                       defaultTitle: defaultTitle,
                       onTap: () => Navigator.of(context).pop(session),
-                      databasePath: databasePath,
+                      work: work,
                       onContinue: onContinue == null
                           ? null
                           : () {
@@ -306,7 +306,7 @@ class _SessionHistoryRow extends ConsumerStatefulWidget {
     required this.onTap,
     this.onDelete,
     this.onContinue,
-    this.databasePath,
+    this.work,
     this.deleteLabel,
   });
 
@@ -319,7 +319,7 @@ class _SessionHistoryRow extends ConsumerStatefulWidget {
   /// 启用左滑删除（与 [MobileSectionCard] 一致）。
   final VoidCallback? onDelete;
   final VoidCallback? onContinue;
-  final String? databasePath;
+  final WorkRef? work;
   final String? deleteLabel;
 
   @override
@@ -361,17 +361,19 @@ class _SessionHistoryRowState extends ConsumerState<_SessionHistoryRow>
     BuildContext context, {
     required String title,
   }) async {
-    final databasePath = widget.databasePath;
+    final work = widget.work;
     final onContinue = widget.onContinue;
-    if (databasePath == null || onContinue == null) {
+    if (work == null || onContinue == null) {
       return;
     }
     bool hasSavedMessages;
+    bool busy;
     try {
-      hasSavedMessages = await ref
-          .read(novelContentDatabaseProvider(databasePath))
-          .aiChatMessageDao
-          .hasSavedMessages(widget.session.id);
+      final status = await ref
+          .read(sessionHistoryActionsProvider(work))
+          .continuationStatus(widget.session.id);
+      hasSavedMessages = status.hasMessages;
+      busy = status.busy;
     } catch (error, stackTrace) {
       _log.error(
         '[DB] table=ai_chat_messages operation=SELECT '
@@ -385,8 +387,6 @@ class _SessionHistoryRowState extends ConsumerState<_SessionHistoryRow>
       return;
     }
 
-    final runtime = ref.read(aiChatRuntimeProvider(widget.session.id));
-    final busy = runtime.isRequestInFlight || runtime.isSessionMutationInFlight;
     final confirmed = await showMobileSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -456,7 +456,7 @@ class _SessionHistoryRowState extends ConsumerState<_SessionHistoryRow>
         borderRadius: borderRadius,
         onTap: widget.onTap,
         // 次要操作走长按 sheet（删除仍在左滑里），对齐桌面端的行右键菜单。
-        onLongPress: widget.onContinue == null || widget.databasePath == null
+        onLongPress: widget.onContinue == null || widget.work == null
             ? null
             : () => unawaited(_showRowActions(context, title: title)),
         child: Padding(

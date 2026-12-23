@@ -1,7 +1,7 @@
 // 职责: 展示冻结工具请求摘要与详情弹窗，按用户选择批准一次或保存作用域规则，并供运行条定位到卡片。
 // 关联文件:
-//   lib/shared/agent/tool_approval.dart
-//   lib/shared/providers/ai_providers.dart
+//   lib/shared/services/ai/session_queries.dart
+//   lib/shared/providers/session_access.dart
 //   lib/shared/widgets/ai/tool_permission_controls.dart
 //   lib/shared/widgets/ai/tool_operation_activity.dart
 //   lib/shared/localization/locale_keys.dart
@@ -15,7 +15,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../agent/tool_approval.dart';
+import '../../models/work_ref.dart';
+import '../../services/ai/session_queries.dart';
 import '../../logger/app_logger.dart';
 import '../../components/reveric_button.dart';
 import '../../components/reveric_dialog.dart';
@@ -24,7 +25,7 @@ import '../../components/reveric_select.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/tool_permission.dart' show shellExecutePermission;
-import '../../providers/ai_providers.dart';
+import '../../providers/session_access.dart';
 import '../../theme/theme.dart';
 import 'tools/tool_card_descriptor.dart';
 import 'tool_permission_controls.dart';
@@ -102,33 +103,35 @@ class ToolApprovalLocator {
   }
 }
 
-final toolApprovalLocatorProvider = Provider<ToolApprovalLocator>((ref) {
-  final locator = ToolApprovalLocator();
-  ref.onDispose(locator.dispose);
-  return locator;
-});
+final toolApprovalLocatorProvider = Provider.autoDispose
+    .family<ToolApprovalLocator, SessionRef?>((ref, target) {
+      final locator = ToolApprovalLocator();
+      ref.onDispose(locator.dispose);
+      return locator;
+    });
 
 class ToolApprovalCard extends HookConsumerWidget {
   const ToolApprovalCard({super.key, required this.request});
-  final AiToolApprovalRequest request;
+  final SessionApproval request;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selection = useState(-1);
     final typography = RevericTheme.typographyOf(context);
     final colors = RevericTheme.colorsOf(context);
-    final controller = ref.watch(aiToolApprovalControllerProvider);
-    final locator = ref.watch(toolApprovalLocatorProvider);
+    final target = request.ref.session;
+    final commands = ref.watch(sessionCommandsProvider(target.work));
+    final locator = ref.watch(toolApprovalLocatorProvider(target));
     final focused = useValueListenable(locator.focused) == request.approvalId;
     final anchor = useMemoized(GlobalKey.new);
     useEffect(() {
       locator.register(request.approvalId, anchor);
       return () => locator.release(request.approvalId, anchor);
-    }, [request.approvalId]);
+    }, [locator, request.approvalId]);
     Future<void> resolve(bool allow) async {
       final scopes = request.permissionContext.scopes;
       try {
-        await controller.resolve(
-          request,
+        await commands.approve(
+          request.ref,
           allow: allow,
           scope: allow && selection.value >= 0 ? scopes[selection.value] : null,
         );
@@ -363,7 +366,7 @@ class _DecisionBar extends StatelessWidget {
     required this.danger,
     required this.onDecide,
   });
-  final AiToolApprovalRequest request;
+  final SessionApproval request;
   final ValueNotifier<int> selection;
   final bool busy, danger;
   final ValueChanged<bool> onDecide;
@@ -444,35 +447,38 @@ class _DecisionBar extends StatelessWidget {
 
 /// 冻结请求的完整事实。弹窗只负责查看和选择，返回 true / false 由卡片执行决定；
 /// 请求在别处被处理或取消时自行关闭。
-class _ToolApprovalDetailsDialog extends HookWidget {
+class _ToolApprovalDetailsDialog extends HookConsumerWidget {
   const _ToolApprovalDetailsDialog({
     required this.request,
     required this.facts,
     required this.selection,
   });
-  final AiToolApprovalRequest request;
+  final SessionApproval request;
   final List<_Fact> facts;
   final ValueNotifier<int> selection;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typography = RevericTheme.typographyOf(context);
+    final approval = request.ref;
+    final runtime = ref.watch(chatPanelRuntimeProvider(approval.session));
+    final current = runtime.value?.approvals
+        .where((item) => item.ref == approval)
+        .firstOrNull;
+    final resolved =
+        runtime.asData != null && !runtime.isLoading && current == null;
     useEffect(() {
-      var live = true;
-      unawaited(
-        request.decision.then((_) {
-          // 弹窗自己按下允许/拒绝后仍在退出动画中，此时已不是栈顶；
-          // 再 pop 会关掉下面的页面。
-          if (live &&
-              context.mounted &&
-              ModalRoute.of(context)?.isCurrent == true) {
+      if (resolved) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          // 用户刚点击允许或拒绝时，弹窗仍在退出动画中，不再弹出下层页面。
+          if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
             Navigator.of(context).pop();
           }
-        }),
-      );
-      return () => live = false;
-    }, [request]);
+        });
+      }
+      return null;
+    }, [resolved]);
     // 列表与长文本占整宽独立成节，短值留在顶部按行对齐。
     bool isSection(_Fact fact) => fact.value is List || _isLongText(fact.value);
     final scalars = [
@@ -597,7 +603,7 @@ class _ToolApprovalDetailsDialog extends HookWidget {
                     const SizedBox(height: RevericSpacing.lg),
                     Text(context.t(key), style: muted),
                   ],
-                  if (request.saveFailed) ...[
+                  if (current?.saveFailed == true) ...[
                     const SizedBox(height: RevericSpacing.sm),
                     const _SaveFailedNotice(),
                   ],
@@ -611,7 +617,7 @@ class _ToolApprovalDetailsDialog extends HookWidget {
           _DecisionBar(
             request: request,
             selection: selection,
-            busy: false,
+            busy: current == null || current.resolving,
             danger: danger,
             onDecide: (allow) => Navigator.of(context).pop(allow),
           ),
@@ -758,7 +764,7 @@ List<_Fact> _facts(BuildContext context, Map<String, dynamic> arguments) => [
 
 /// 一行摘要：短文本原样，数字带上字段名，开启的开关只写字段名；列表和未登记的
 /// 数字、开关只在详情里看。与对象重复的文本不再出现。
-String _brief(List<_Fact> facts, AiToolApprovalRequest request) => facts
+String _brief(List<_Fact> facts, SessionApproval request) => facts
     .map(
       (fact) => switch (fact.value) {
         final String text

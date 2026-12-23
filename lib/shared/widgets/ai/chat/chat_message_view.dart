@@ -7,7 +7,7 @@
 //   lib/shared/widgets/ai/tool_activity_group.dart
 //   lib/shared/widgets/ai/tools/ask_user_card.dart
 //   lib/shared/models/ai_chat_models.dart
-//   lib/shared/providers/ai_providers.dart
+//   lib/shared/providers/session_access.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
@@ -28,9 +28,13 @@ import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
 import 'package:reveric/shared/models/ask_user_models.dart';
 import 'package:reveric/shared/models/queued_chat_message.dart';
-import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/providers/ai_providers.dart'
+    show isImageGenerationConfiguredProvider;
+import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/logger/app_logger.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
-import 'package:reveric/shared/services/ai/pending_ask_user.dart';
+import 'package:reveric/shared/services/ai/session_commands.dart'
+    show DecisionOutcome;
 import 'package:reveric/shared/services/ai/tools.dart'
     show suggestNextActionToolName;
 import 'package:reveric/shared/theme/theme.dart';
@@ -53,6 +57,8 @@ import 'message_surface.dart';
 import 'typing_indicator.dart';
 import 'ui_message.dart';
 
+final _log = AppLogger.forModule('ChatMessageView');
+
 /// 对侧头像占用的水平沟槽（头像 + 与气泡间距），与用户/AI 行内沟槽对称。
 const _kChatOppositeAvatarGutter = RevericSizes.aiAvatarMd + RevericSpacing.md;
 
@@ -63,7 +69,7 @@ class ChatMessageView extends ConsumerWidget {
     super.key,
     required this.message,
     required this.activeSessionId,
-    this.databasePath,
+    this.target,
     this.novelId,
     this.onRetry,
     this.onFeedback,
@@ -84,21 +90,21 @@ class ChatMessageView extends ConsumerWidget {
 
   final UIMessage message;
 
-  /// 当前会话 id — 用于 AskUser completer 查找(`aiChatRuntimeProvider`,family 接受 null)。
+  /// 只有交互式会话提供完整身份。历史回放仅凭消息内容渲染。
+  final SessionRef? target;
   final String? activeSessionId;
-  final String? databasePath;
   final String? novelId;
   final bool readOnly;
 
-  /// 仅本机作品聊天宿主提供该能力。外部只读回放不得读取当前设备上的作品。
+  /// 资源卡可独立展示；仅支持打开编辑器时提供跳转。
   final ValueChanged<WorkspaceNavigationRequest>? onOpenResource;
   final ChatOpenCanvasCallback? onOpenCanvas;
   final ValueChanged<String>? onOpenMedia;
 
   WorkRef? get _surfaceWork {
-    final id = novelId;
+    final id = target?.work.workId ?? novelId;
     if (readOnly ||
-        onOpenResource == null ||
+        (target == null && onOpenResource == null) ||
         id == null ||
         id.trim().isEmpty ||
         message.role != AiMessageRole.assistant ||
@@ -108,7 +114,7 @@ class ChatMessageView extends ConsumerWidget {
         onRetry != null) {
       return null;
     }
-    return localWorkRef(id);
+    return target?.work ?? localWorkRef(id);
   }
 
   ChatImageScope? get _imageScope {
@@ -488,6 +494,7 @@ class ChatMessageView extends ConsumerWidget {
         !isCompactingContext &&
         isStreaming &&
         _shouldShowStreamingIndicator(message);
+    final session = readOnly ? null : target;
     final isImageGenConfigured =
         !readOnly && ref.watch(isImageGenerationConfiguredProvider);
 
@@ -510,16 +517,14 @@ class ChatMessageView extends ConsumerWidget {
       children.add(
         AiToolActivityGroup(
           blocks: runBlocks,
-          databasePath: databasePath,
-          novelId: novelId,
+          work: session?.work,
+          live: session != null,
           isStreamingTail: isStreamingTail,
           isCompactingContext: isCompactingActivityTail,
         ),
       );
-      if (activeSessionId != null) {
-        children.add(
-          ToolOperationActivity(sessionId: activeSessionId!, blocks: runBlocks),
-        );
+      if (session != null) {
+        children.add(ToolOperationActivity(target: session, blocks: runBlocks));
       }
       if (isCompactingActivityTail) {
         compactionRenderedInActivityGroup = true;
@@ -582,7 +587,7 @@ class ChatMessageView extends ConsumerWidget {
             MessageSurface.components(
               key: ValueKey(block.id),
               work: work,
-              onOpenResource: onOpenResource!,
+              onOpenResource: onOpenResource,
               onOpenCanvas: onOpenCanvas,
               onOpenMedia: onOpenMedia,
               components: options is Map ? options['components'] : null,
@@ -645,12 +650,9 @@ class ChatMessageView extends ConsumerWidget {
             ),
           );
           // 人物 / 物品生图的审批卡挂在图片卡下面，原工具卡已被图片卡替换。
-          if (activeSessionId != null) {
+          if (session != null) {
             children.add(
-              ToolOperationActivity(
-                sessionId: activeSessionId!,
-                blocks: [block],
-              ),
+              ToolOperationActivity(target: session, blocks: [block]),
             );
           }
         }
@@ -659,39 +661,61 @@ class ChatMessageView extends ConsumerWidget {
         children.add(ChatAttachmentBody(blocks: [block], readOnly: true));
       } else if (block is AiAskUserBlock) {
         flushActivities();
-        PendingAskUser? findLiveRequest() {
-          final provider = aiChatRuntimeProvider(activeSessionId);
-          // 历史 pending 卡片可能没有运行时；只查询已有实例，避免渲染创建它。
-          if (readOnly || !block.isPending || !ref.read(provider.exists)) {
-            return null;
+        final question = session == null || !block.isPending
+            ? null
+            : ref.watch(
+                chatPanelRuntimeProvider(session).select(
+                  (state) => state.value?.questions
+                      .where(
+                        (item) =>
+                            item.blockId == block.id &&
+                            item.ref.callId == block.callId,
+                      )
+                      .firstOrNull
+                      ?.ref,
+                ),
+              );
+
+        Future<void> respond(AskUserResult? result) async {
+          if (question == null) {
+            return;
           }
-          final pending = ref
-              .read(provider.notifier)
-              .pendingAskUserRequests[block.callId];
-          return pending != null &&
-                  pending.blockId == block.id &&
-                  !pending.isCompleted
-              ? pending
-              : null;
+          String notice;
+          try {
+            final commands = ref.read(
+              sessionCommandsProvider(question.session.work),
+            );
+            final outcome = result == null
+                ? await commands.cancelQuestion(question)
+                : await commands.answer(question, result.answers!);
+            if (outcome == DecisionOutcome.applied) {
+              return;
+            }
+            notice = outcome == DecisionOutcome.already_resolved
+                ? LocaleKeys.aiAskUserAlreadyResolved
+                : LocaleKeys.aiAskUserInactive;
+          } catch (error, stackTrace) {
+            _log.error(
+              'AskUser decision failed call=${block.callId}',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            notice = LocaleKeys.aiAskUserDecisionFailed;
+          }
+          if (context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(context.t(notice))));
+          }
         }
 
         children.add(
           AskUserCard(
-            key: ValueKey(block.id),
+            key: ValueKey((session, block.id)),
             block: block,
-            isLive: () => findLiveRequest() != null,
-            canSubmit: () {
-              final pending = findLiveRequest();
-              if (pending == null) {
-                return false;
-              }
-              pending.checkDeadline();
-              return !pending.isCompleted;
-            },
-            onSubmit: (result) => findLiveRequest()?.complete(result),
-            onCancel: () => findLiveRequest()?.complete(
-              const AskUserResult(ok: false, cancelled: true),
-            ),
+            isLive: () => question != null,
+            onSubmit: respond,
+            onCancel: () => respond(null),
           ),
         );
       }
@@ -854,7 +878,7 @@ class ChatMessageView extends ConsumerWidget {
         if (part.express)
           MessageSurface.express(
             work: work,
-            onOpenResource: onOpenResource!,
+            onOpenResource: onOpenResource,
             onOpenCanvas: onOpenCanvas,
             onOpenMedia: onOpenMedia,
             source: part.text,

@@ -9,6 +9,8 @@
 //   lib/mobile/widgets/mobile_ai_mode_switch_strip.dart
 //   lib/shared/models/ai_session_mode.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
 //   .agents/rules/state-management.md
@@ -23,7 +25,12 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/ai_session_mode.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel_workspace.dart';
+import '../../shared/models/work_ref.dart';
+import '../../shared/providers/session_access.dart';
+import '../../shared/providers/async_read.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/workspace_capabilities.dart';
+import '../../shared/logger/app_logger.dart';
 import '../../shared/theme/theme.dart';
 import '../features/council/page.dart';
 import '../features/monologue/page.dart';
@@ -33,12 +40,14 @@ import '../features/roleplay/page.dart';
 import '../features/theater/page.dart';
 import '../providers/ai_mode_session_memory_provider.dart';
 
+final _log = AppLogger.forModule('MobileAiMode');
+
 /// 作品内 AI 页共享上下文，供模式切换条跨页 [pushReplacementMobileAiModePage] 使用。
 class MobileAiNovelContext {
   const MobileAiNovelContext({
     required this.novelId,
+    this.source = localSource,
     required this.novelName,
-    required this.databasePath,
     this.novelDescription,
     this.novelDraft = false,
     this.chapterId,
@@ -53,8 +62,9 @@ class MobileAiNovelContext {
   });
 
   final String novelId;
+  final SourceRef source;
+  WorkRef get work => (source: source, workId: novelId);
   final String novelName;
-  final String databasePath;
   final String? novelDescription;
 
   /// 「快速开书」草稿(未收入书库)。仅 chat 模式据此注入 novel_draft remind。
@@ -176,7 +186,7 @@ String? resolveMobileAiModeTargetSessionId({
 /// seed 语义是角色名（入口是「和谁演」而不是「演什么」），由目标页解析成角色卡。
 ///
 /// 切走前把 [currentSessionId] 写入进程内记忆；进入时优先恢复目标模式记忆的
-/// 会话，chat 无记忆时再回落 [getPreferredSession]。显式「新建」应传
+/// 会话，chat 无记忆时再恢复首选会话。显式「新建」应传
 /// `restoreRemembered: false` 与 `useChatPreferredFallback: false`，并先 clear 记忆。
 Future<void> pushReplacementMobileAiModePage(
   BuildContext context, {
@@ -196,8 +206,36 @@ Future<void> pushReplacementMobileAiModePage(
   }
 
   final container = ProviderScope.containerOf(context, listen: false);
+  // 其他模式仍在本机执行；只在进入时使用当前作品已持有的内容库。
+  String? localPath;
+  if (mode != AiSessionMode.chat) {
+    if (!container.read(shelfCapabilitiesProvider(novel.source)).canEdit) {
+      return;
+    }
+    try {
+      final record = await container.readFuture(
+        novelProvider(novel.work).future,
+      );
+      localPath = record?.contentDatabasePath;
+    } catch (error, stack) {
+      _log.error(
+        'Open AI mode failed work=${novel.novelId}',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+    if (!context.mounted) {
+      return;
+    }
+    if (localPath == null || localPath.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t(LocaleKeys.commonLoadFailed))),
+      );
+      return;
+    }
+  }
   final memory = container.read(
-    mobileAiModeSessionMemoryProvider(novel.novelId).notifier,
+    mobileAiModeSessionMemoryProvider(novel.work).notifier,
   );
 
   if (rememberCurrent && currentMode != null) {
@@ -214,39 +252,19 @@ Future<void> pushReplacementMobileAiModePage(
 
   if (targetSessionId == null &&
       useChatPreferredFallback &&
-      mode == AiSessionMode.chat &&
-      novel.databasePath.isNotEmpty) {
+      mode == AiSessionMode.chat) {
     try {
-      final persistence = container.read(
-        aiSessionPersistenceServiceProvider(
-          novelId: novel.novelId,
-          databasePath: novel.databasePath,
-        ),
-      );
-      final preferred = await persistence.getPreferredSession();
-      targetSessionId = resolveMobileAiModeTargetSessionId(
-        targetMode: mode,
-        preferredChatSessionId: preferred?.id,
-        restoreRemembered: false,
-        useChatPreferredFallback: true,
-      );
+      targetSessionId = await container
+          .read(sessionHistoryActionsProvider(novel.work))
+          .preferredId();
     } catch (_) {
       // preferred 读取失败时退回空草稿，不阻断模式切换。
     }
-  }
-
-  if (targetSessionId != null &&
-      novel.databasePath.isNotEmpty &&
-      existingSessionId == null) {
+  } else if (targetSessionId != null && existingSessionId == null) {
     try {
-      final persistence = container.read(
-        aiSessionPersistenceServiceProvider(
-          novelId: novel.novelId,
-          databasePath: novel.databasePath,
-        ),
-      );
-      final session = await persistence.getSession(targetSessionId);
-      if (session == null) {
+      if (!await container
+          .read(sessionHistoryActionsProvider(novel.work))
+          .exists(targetSessionId)) {
         memory.clear(mode);
         targetSessionId = null;
       }
@@ -261,6 +279,7 @@ Future<void> pushReplacementMobileAiModePage(
   }
 
   final page = _mobileAiModePage(
+    localPath: localPath,
     mode: mode,
     novel: novel,
     sessionId: targetSessionId,
@@ -277,6 +296,7 @@ Future<void> pushReplacementMobileAiModePage(
 }
 
 Widget _mobileAiModePage({
+  required String? localPath,
   required AiSessionMode mode,
   required MobileAiNovelContext novel,
   String? sessionId,
@@ -284,8 +304,7 @@ Widget _mobileAiModePage({
 }) {
   return switch (mode) {
     AiSessionMode.chat => MobileNovelChatPage(
-      novelId: novel.novelId,
-      databasePath: novel.databasePath,
+      work: novel.work,
       chapterId: novel.chapterId,
       chapterTitle: novel.chapterTitle,
       chapterNumber: novel.chapterNumber,
@@ -298,7 +317,7 @@ Widget _mobileAiModePage({
     AiSessionMode.council => MobileCouncilPage(
       novelId: novel.novelId,
       novelName: novel.novelName,
-      databasePath: novel.databasePath,
+      databasePath: localPath!,
       novelDescription: novel.novelDescription,
       chapterTitle: novel.chapterTitle,
       workspaceContent: novel.workspaceContent,
@@ -308,7 +327,7 @@ Widget _mobileAiModePage({
     AiSessionMode.monologue => MobileMonologuePage(
       novelId: novel.novelId,
       novelName: novel.novelName,
-      databasePath: novel.databasePath,
+      databasePath: localPath!,
       novelDescription: novel.novelDescription,
       chapterTitle: novel.chapterTitle,
       workspaceContent: novel.workspaceContent,
@@ -317,7 +336,7 @@ Widget _mobileAiModePage({
     AiSessionMode.theater => MobileTheaterPage(
       novelId: novel.novelId,
       novelName: novel.novelName,
-      databasePath: novel.databasePath,
+      databasePath: localPath!,
       novelDescription: novel.novelDescription,
       chapterTitle: novel.chapterTitle,
       workspaceContent: novel.workspaceContent,
@@ -327,7 +346,7 @@ Widget _mobileAiModePage({
     AiSessionMode.roleplay => MobileRoleplayPage(
       novelId: novel.novelId,
       novelName: novel.novelName,
-      databasePath: novel.databasePath,
+      databasePath: localPath!,
       novelDescription: novel.novelDescription,
       chapterTitle: novel.chapterTitle,
       workspaceContent: novel.workspaceContent,

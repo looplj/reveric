@@ -43,14 +43,12 @@ import 'section_scaffold.dart';
 class MobileCharactersPanel extends ConsumerWidget {
   const MobileCharactersPanel({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.onCreate,
     this.onOpenGraph,
     this.isScreenplay = false,
   });
 
-  final String databasePath;
   final String novelId;
 
   /// 新建入口由标题栏右上角承载；空状态引导按钮复用同一回调。
@@ -77,7 +75,6 @@ class MobileCharactersPanel extends ConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileCharacterEditorPage(
             novelId: novelId,
-            databasePath: databasePath,
             characterId: c.id,
             onOpenGraph: onOpenGraph,
             isScreenplay: isScreenplay,

@@ -3,7 +3,7 @@
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
 //   lib/shared/providers/ai_providers.dart
-//   lib/shared/providers/novel_providers.dart
+//   lib/shared/providers/session_tools.dart
 //   lib/shared/providers/upload_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
@@ -20,12 +20,13 @@ import '../../../providers/upload_providers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/app_config.dart' show appVersion;
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/logger/app_logger.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
-import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/providers/session_tools.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import '../../../components/dialog_feedback.dart';
 import '../../../components/reveric_dialog.dart';
@@ -38,8 +39,7 @@ Future<void> showAiChatFeedbackDialog({
   required BuildContext context,
   required WidgetRef ref,
   required AiChatSessionState sessionState,
-  required String? novelId,
-  required String? databasePath,
+  required WorkRef? work,
 }) async {
   final uploaded = await showRevericDialog<bool>(
     context: context,
@@ -49,8 +49,7 @@ Future<void> showAiChatFeedbackDialog({
         loadContext: () => _loadFeedbackContext(
           ref: ref,
           sessionState: sessionState,
-          novelId: novelId,
-          databasePath: databasePath,
+          work: work,
         ),
         ref: ref,
       );
@@ -211,8 +210,7 @@ class _AiChatFeedbackDialogState extends State<_AiChatFeedbackDialog> {
 Future<Map<String, dynamic>> _loadFeedbackContext({
   required WidgetRef ref,
   required AiChatSessionState sessionState,
-  required String? novelId,
-  required String? databasePath,
+  required WorkRef? work,
 }) async {
   final sessionId = sessionState.sessionId;
   if (sessionId == null ||
@@ -234,21 +232,8 @@ Future<Map<String, dynamic>> _loadFeedbackContext({
       'total_message_count': sessionState.messages.length,
     };
   }
-  if (novelId == null ||
-      novelId.isEmpty ||
-      databasePath == null ||
-      databasePath.isEmpty) {
-    throw StateError('Persisted feedback requires a work and database.');
+  if (work == null) {
+    throw StateError('Persisted feedback requires a work.');
   }
-  final persistence = ref.read(
-    aiSessionPersistenceServiceProvider(
-      novelId: novelId,
-      databasePath: databasePath,
-    ),
-  );
-  final novelDatabase = ref.read(novelContentDatabaseProvider(databasePath));
-  return persistence.loadFeedbackContext(
-    sessionId: sessionId,
-    novelDatabase: novelDatabase,
-  );
+  return ref.read(sessionToolsProvider(work)).feedback(sessionId);
 }

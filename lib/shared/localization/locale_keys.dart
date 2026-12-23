@@ -1358,6 +1358,9 @@ abstract final class LocaleKeys {
   static const aiAskUserAutomaticAnswer = 'ai.ask_user.automatic_answer';
   static const aiAskUserUnanswered = 'ai.ask_user.unanswered';
   static const aiAskUserInterrupted = 'ai.ask_user.interrupted';
+  static const aiAskUserAlreadyResolved = 'ai.ask_user.already_resolved';
+  static const aiAskUserInactive = 'ai.ask_user.inactive';
+  static const aiAskUserDecisionFailed = 'ai.ask_user.decision_failed';
   static const aiAskUserTitle = 'ai.ask_user.title';
   static const aiAskUserYourAnswer = 'ai.ask_user.your_answer';
   static const aiAssistantQuickOutlineSubtitle =

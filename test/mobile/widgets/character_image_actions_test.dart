@@ -132,7 +132,6 @@ void main() {
                 home: Scaffold(
                   body: MobileCharacterImageActions(
                     novelId: buildTestNovel().id,
-                    databasePath: _path,
                     characterId: characterId,
                     prepareCharacter: () async {
                       preparations++;
@@ -206,8 +205,7 @@ void main() {
       await tester.pumpAndSettle();
       final page = observer.destinations.single as MobileNovelChatPage;
       expect(preparations, 1);
-      expect(page.databasePath, _path);
-      expect(page.novelId, buildTestNovel().id);
+      expect(page.work, localWorkRef(buildTestNovel().id));
       final handoff = page.handoff!;
       expect(handoff.autoSend, isTrue);
       expect(handoff.initialText, handoff.content);

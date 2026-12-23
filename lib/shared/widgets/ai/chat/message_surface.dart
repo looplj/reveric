@@ -151,7 +151,7 @@ class MessageSurface extends HookWidget {
   }) : _source = null;
 
   final WorkRef work;
-  final ValueChanged<WorkspaceNavigationRequest> onOpenResource;
+  final ValueChanged<WorkspaceNavigationRequest>? onOpenResource;
   final ChatOpenCanvasCallback? onOpenCanvas;
   final ValueChanged<String>? onOpenMedia;
   final String? _source;

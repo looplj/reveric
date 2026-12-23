@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/providers/ai_mode_session_memory_provider.dart';
 import 'package:reveric/mobile/widgets/mobile_ai_mode.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 
 void main() {
   group('isRememberableAiModeSessionId', () {
@@ -29,12 +30,19 @@ void main() {
       addTearDown(container.dispose);
 
       final novelA = container.read(
-        mobileAiModeSessionMemoryProvider('novel-a').notifier,
+        mobileAiModeSessionMemoryProvider(localWorkRef('novel-a')).notifier,
       );
       final novelB = container.read(
-        mobileAiModeSessionMemoryProvider('novel-b').notifier,
+        mobileAiModeSessionMemoryProvider(localWorkRef('novel-b')).notifier,
       );
 
+      final desktop = container.read(
+        mobileAiModeSessionMemoryProvider((
+          source: (sourceId: 'pc'),
+          workId: 'novel-a',
+        )).notifier,
+      );
+      desktop.remember(AiSessionMode.chat, 'desktop-chat');
       novelA.remember(AiSessionMode.chat, 'chat-a');
       novelA.remember(AiSessionMode.council, 'council-a');
       novelB.remember(AiSessionMode.chat, 'chat-b');
@@ -48,6 +56,7 @@ void main() {
       expect(novelA.sessionIdFor(AiSessionMode.chat), isNull);
       expect(novelA.sessionIdFor(AiSessionMode.council), 'council-a');
 
+      expect(desktop.sessionIdFor(AiSessionMode.chat), 'desktop-chat');
       novelA.clear(AiSessionMode.council);
       expect(novelA.sessionIdFor(AiSessionMode.council), isNull);
     });

@@ -70,14 +70,12 @@ final _log = AppLogger.forModule('MobileCharacterEditor');
 class MobileCharacterEditorPage extends ConsumerWidget {
   const MobileCharacterEditorPage({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.characterId,
     this.onOpenGraph,
     this.isScreenplay = false,
   });
 
-  final String databasePath;
   final String novelId;
   final String characterId;
 
@@ -103,7 +101,6 @@ class MobileCharacterEditorPage extends ConsumerWidget {
     return _CharacterEditorBody(
       key: ValueKey((novelId, character.id)),
       novelId: novelId,
-      databasePath: databasePath,
       character: character,
       onOpenGraph: onOpenGraph,
       isScreenplay: isScreenplay,
@@ -114,14 +111,12 @@ class MobileCharacterEditorPage extends ConsumerWidget {
 class _CharacterEditorBody extends HookConsumerWidget {
   const _CharacterEditorBody({
     super.key,
-    required this.databasePath,
     required this.novelId,
     required this.character,
     required this.onOpenGraph,
     required this.isScreenplay,
   });
 
-  final String databasePath;
   final String novelId;
   final CharacterProfile character;
   final VoidCallback? onOpenGraph;
@@ -641,7 +636,6 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                 const SizedBox(height: RevericSpacing.x3l),
                                 MobileCharacterImageActions(
                                   novelId: novelId,
-                                  databasePath: databasePath,
                                   characterId: character.id,
                                   prepareCharacter: () async {
                                     await persist();

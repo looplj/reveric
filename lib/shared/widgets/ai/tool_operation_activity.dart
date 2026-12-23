@@ -2,16 +2,17 @@
 // 关联文件:
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/tool_approval_card.dart
-//   lib/shared/providers/tool_permissions.dart
+//   lib/shared/providers/session_access.dart
 //   lib/shared/services/ai/tool_operations.dart
 // 遵循的 Rules:
-//   .agents/rules/hooks.md
+//   .agents/rules/state-management.md
+import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../models/ai_message_block.dart';
-import '../../providers/tool_operations.dart';
-import '../../providers/tool_permissions.dart';
+import '../../models/work_ref.dart';
+import '../../providers/session_access.dart';
+import '../../services/ai/session_queries.dart';
 import '../../services/ai/tool_operations.dart';
 import '../../theme/theme.dart';
 import 'tool_approval_card.dart';
@@ -19,13 +20,30 @@ import 'tool_approval_card.dart';
 /// 图片生成卡替换了原工具卡，按 `img_<callId>` 找回调用身份。
 const _imageBlockPrefix = 'img_';
 
-class ToolOperationActivity extends HookConsumerWidget {
+// 审批内容在创建时冻结；回执只展示状态、目标和错误类型。
+final _sameApprovals = ListEquality<SessionApproval>(
+  EqualityBy((a) => (a.ref, a.resolving, a.saveFailed)),
+);
+final _sameReceipts = ListEquality<SessionOperation>(
+  EqualityBy(
+    (op) => (
+      op.runId,
+      op.kind,
+      op.capability,
+      op.target,
+      op.status,
+      op.result?['error_code'],
+    ),
+  ),
+);
+
+class ToolOperationActivity extends ConsumerWidget {
   const ToolOperationActivity({
     super.key,
-    required this.sessionId,
+    required this.target,
     required this.blocks,
   });
-  final String sessionId;
+  final SessionRef target;
   final List<AiMessageBlock> blocks;
 
   @override
@@ -38,42 +56,34 @@ class ToolOperationActivity extends HookConsumerWidget {
             block.id.startsWith(_imageBlockPrefix))
           block.id.substring(_imageBlockPrefix.length),
     };
-    final idsRef = useRef(ids);
-    idsRef.value = ids;
-    final hasIds = ids.isNotEmpty;
-    final revision = useState(0);
-    final registry = ref.watch(toolOperationRegistryProvider);
-
-    // 复用单条 stream 订阅：避免 build 中每次 `.where(...)` 构造新 Stream 导致
-    // StreamBuilder 在父级 rebuild 时反复退订和重订阅。
-    useEffect(() {
-      if (!hasIds) {
-        return null;
-      }
-      final subscription = registry.changes.listen((record) {
-        if (record.ownerSessionId == sessionId &&
-            idsRef.value.contains(record.displayCallId ?? record.callId)) {
-          revision.value++;
-        }
-      });
-      return subscription.cancel;
-    }, [registry, sessionId, hasIds]);
-
-    if (!hasIds) {
+    if (ids.isEmpty) {
       return const SizedBox.shrink();
     }
-    // 读取 revision 建立响应式依赖（仅在匹配到本组工具调用的操作变更时重建）。
-    revision.value;
 
-    final pending =
-        (ref.watch(pendingToolApprovalsProvider(sessionId)).value ?? const [])
-            .where(
-              (request) =>
-                  ids.contains(request.displayCallId ?? request.callId),
-            )
-            .toList(growable: false);
-
-    final records = <String, ToolOperationRecord>{};
+    // 只在本组展示内容发生变化时给 select 返回新的列表。
+    var approvals = const <SessionApproval>[];
+    var receiptsForGroup = const <SessionOperation>[];
+    final (pending, live) = ref.watch(
+      chatPanelRuntimeProvider(target).select((value) {
+        final snapshot = value.value;
+        final requests = [
+          for (final a in snapshot?.approvals ?? const <SessionApproval>[])
+            if (ids.contains(a.callId)) a,
+        ];
+        final operations = [
+          for (final op in snapshot?.operations ?? const <SessionOperation>[])
+            if (op.approvalRequested && ids.contains(op.callId)) op,
+        ];
+        if (!_sameApprovals.equals(approvals, requests)) {
+          approvals = requests;
+        }
+        if (!_sameReceipts.equals(receiptsForGroup, operations)) {
+          receiptsForGroup = operations;
+        }
+        return (approvals, receiptsForGroup);
+      }),
+    );
+    final records = <String, SessionOperation>{};
     for (final block in blocks) {
       if (block is! AiToolCallBlock) {
         continue;
@@ -86,14 +96,11 @@ class ToolOperationActivity extends HookConsumerWidget {
         final record = ToolOperationRecord.fromJson(
           Map<String, dynamic>.from(snapshot as Map),
         );
-        records[record.runId] = record;
+        records[record.runId] = describeSessionOperation(record);
       }
     }
-    for (final record in registry.records.values) {
-      if (record.ownerSessionId == sessionId &&
-          ids.contains(record.displayCallId ?? record.callId)) {
-        records[record.runId] = record;
-      }
+    for (final record in live) {
+      records[record.runId] = record;
     }
     final waiting = {for (final request in pending) request.approvalId};
     // 待批准的运行由审批卡代表；只有真正弹过审批的运行才出回执。
@@ -117,16 +124,16 @@ class ToolOperationActivity extends HookConsumerWidget {
             ),
           ),
         for (final request in pending)
-          ToolApprovalCard(key: ValueKey(request), request: request),
+          ToolApprovalCard(key: ValueKey(request.ref), request: request),
       ],
     );
   }
 
-  Widget _receipt(BuildContext context, ToolOperationRecord record) {
+  Widget _receipt(BuildContext context, SessionOperation record) {
     final view = describeToolOperation(context, (
       capability: record.capability,
       kind: record.kind,
-      target: record.targetLabel ?? record.targetPath,
+      target: record.target,
       status: record.status.name,
       result: record.result,
     ));

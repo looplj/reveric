@@ -184,7 +184,6 @@ Future<void> _openEvidence(
       if (chapter?.isChapter == true) {
         page = MobileChapterEditorPage(
           novel: novel,
-          databasePath: path,
           initialChapterId: id,
         );
       }

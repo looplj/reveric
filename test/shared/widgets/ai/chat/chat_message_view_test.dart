@@ -20,6 +20,8 @@ import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/widgets/a2ui/surface_view.dart';
+import 'package:reveric/shared/widgets/a2ui/chat_surface.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/widgets/ai/tool_activity_group.dart';
 import 'package:reveric/shared/widgets/ai/chat/message_surface.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_message_parts.dart';
@@ -310,12 +312,16 @@ Future<void> _checkChatSurfaces(
     List<AiMessageBlock> blocks = const [],
     bool streaming = false,
     bool readOnly = false,
+    SessionRef? target,
     AiMessageRole role = AiMessageRole.assistant,
   }) async {
     extra.value = ChatMessageView(
       novelId: 'book',
       activeSessionId: 'session_1',
-      onOpenResource: (_) => fail('Rendering must not open resources.'),
+      target: target,
+      onOpenResource: target != null
+          ? null
+          : (_) => fail('Rendering must not open resources.'),
       readOnly: readOnly,
       message: UIMessage(
         id: 'surface',
@@ -330,6 +336,16 @@ Future<void> _checkChatSurfaces(
     );
     await tester.pumpAndSettle();
   }
+
+  const remote = (
+    work: (source: (sourceId: 'pc'), workId: 'book'),
+    sessionId: 'session_1',
+  );
+  await render(content: first, target: remote);
+  final card = tester.widget<ChatA2uiSurface>(find.byType(ChatA2uiSurface));
+  expect(card.work, remote.work);
+  expect(card.onOpenResource, isNull);
+  expect(find.text('first card'), findsOneWidget);
 
   await render(content: first, readOnly: true);
   expect(find.byType(A2uiSurfaceView), findsNothing);

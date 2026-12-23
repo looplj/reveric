@@ -67,7 +67,6 @@ void main() {
           novelContext: const MobileAiNovelContext(
             novelId: 'test',
             novelName: title,
-            databasePath: '',
           ),
           historyTooltip: 'History',
           newSessionTooltip: 'New',
@@ -123,7 +122,6 @@ void main() {
           novelContext: const MobileAiNovelContext(
             novelId: 'canvas-1',
             novelName: title,
-            databasePath: '',
           ),
           historyTooltip: 'History',
           newSessionTooltip: 'New',

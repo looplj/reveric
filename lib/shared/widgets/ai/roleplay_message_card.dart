@@ -9,6 +9,7 @@
 //   assets/translations/zh-CN/council.json
 import 'dart:io';
 
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../agent/agent_run_state.dart';
@@ -73,8 +74,7 @@ class RoleplayMessageCard extends StatelessWidget {
         context,
         runState: detailRun,
         title: message.speakerName,
-        databasePath: databasePath,
-        novelId: novelId,
+        work: novelId == null || databasePath == null ? null : localWorkRef(novelId!),
       ),
       body: SelectionArea(
         child: Text(

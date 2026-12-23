@@ -8,6 +8,7 @@
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/council.json
 //   assets/translations/zh-CN/council.json
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../agent/agent_run_state.dart';
@@ -91,8 +92,7 @@ class CouncilMessageCard extends StatelessWidget {
         context,
         runState: detailRun,
         title: name,
-        databasePath: databasePath,
-        novelId: novelId,
+        work: novelId == null || databasePath == null ? null : localWorkRef(novelId!),
       ),
       trailing: actions,
       body: AiMarkdownText(
