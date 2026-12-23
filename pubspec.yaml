@@ -119,6 +119,9 @@ dependencies:
   socks5_proxy: ^2.1.1
   mcp_dart: 2.4.3
   app_links: 7.2.1
+  bonsoir: ^7.1.5
+  flutter_zxing: ^4.2.0
+  device_info_plus: ^13.3.0
 dev_dependencies:
   integration_test:
     sdk: flutter
