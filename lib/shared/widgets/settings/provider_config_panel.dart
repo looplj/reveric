@@ -65,6 +65,7 @@ import '../../agent/client/codex_client.dart';
 import '../../services/ai/codex/credentials.dart';
 import '../../providers/settings_providers.dart';
 import '../../theme/theme.dart';
+import '../../utils/platform.dart';
 import '../../utils/text_input_composing.dart';
 import 'ai_providers_section.dart';
 import 'provider_actions.dart';
@@ -389,10 +390,9 @@ class ProviderConfigForm extends HookWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (!config.isBuiltin) ...[
-          _buildTextField(
-            context: context,
+          RevericTextField(
             label: context.t(LocaleKeys.providerNameLabel),
-            hint: context.t(LocaleKeys.providerNameHint),
+            hintText: context.t(LocaleKeys.providerNameHint),
             controller: nameController,
           ),
           const SizedBox(height: RevericSpacing.lg),
@@ -479,16 +479,20 @@ class ProviderConfigForm extends HookWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: _buildTextField(
-                        context: context,
+                      child: RevericTextField(
                         label: context.t(
                           config.isComfy
                               ? LocaleKeys.providerComfyKey
                               : LocaleKeys.settingsAiApiKey,
                         ),
-                        hint: context.t(LocaleKeys.settingsAiApiKeyHint),
+                        hintText: context.t(LocaleKeys.settingsAiApiKeyHint),
                         controller: apiKeyController,
                         obscureText: true,
+                        // 触屏点到框外时先失焦，避免关闭模型选择弹层后恢复密钥输入。
+                        onTapOutside: isMobilePlatform(defaultTargetPlatform)
+                            ? (_) =>
+                                  FocusManager.instance.primaryFocus?.unfocus()
+                            : null,
                       ),
                     ),
                   ],
@@ -742,21 +746,6 @@ class ProviderConfigForm extends HookWidget {
                 onChanged(selected.toList());
               }
             },
-    );
-  }
-
-  Widget _buildTextField({
-    required BuildContext context,
-    required String label,
-    required String hint,
-    required TextEditingController controller,
-    bool obscureText = false,
-  }) {
-    return RevericTextField(
-      label: label,
-      hintText: hint,
-      controller: controller,
-      obscureText: obscureText,
     );
   }
 

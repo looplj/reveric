@@ -7,6 +7,7 @@
 //   assets/translations/zh-CN/settings.json
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import 'package:reveric/shared/components/reveric_search_field.dart';
 import 'package:reveric/shared/components/reveric_segmented_control.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
 import 'package:reveric/shared/components/reveric_text_field.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/audio/channels.dart';
@@ -458,6 +460,79 @@ void main() {
       timeout: const Timeout(Duration(minutes: 1)),
     );
   }
+  testWidgets(
+    'mobile model selection leaves the API key unfocused until tapped again',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      var config = aiProviderBuiltinById(
+        'openai',
+      )!.copyWith(type: 'minimax', apiKey: '', models: const []);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appSettingsDatabaseProvider.overrideWithValue(db)],
+          child: _wrap(
+            StatefulBuilder(
+              builder: (context, setState) => ProviderConfigForm(
+                config: config,
+                onChanged: (next) async => setState(() => config = next),
+                badge: const SizedBox.shrink(),
+                headerActions: const [],
+              ),
+            ),
+            false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final keyField = find.descendant(
+        of: find.widgetWithText(RevericTextField, 'API Key'),
+        matching: find.byType(EditableText),
+      );
+      bool keyHasFocus() =>
+          tester.widget<EditableText>(keyField).focusNode.hasFocus;
+      expect(keyHasFocus(), isFalse);
+      await tester.enterText(keyField, 'test-key');
+      await tester.pumpAndSettle();
+      expect(keyHasFocus(), isTrue);
+
+      await tester.tap(find.text('Fetch models').first);
+      await tester.pumpAndSettle();
+      final model = minimaxPresetChatModels.first;
+      await tester.tap(find.text(model));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RevericButton, 'Confirm'));
+      await tester.pumpAndSettle();
+      expect(config.models, [model]);
+      expect(config.apiKey, 'test-key');
+      expect(keyHasFocus(), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(keyField);
+      await tester.pumpAndSettle();
+      expect(keyHasFocus(), isTrue);
+      await tester.tap(find.text('Fetch models').first);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(RevericSearchField), 'MiniMax');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(RevericButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      expect(keyHasFocus(), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(config.apiKey, 'test-key');
+      expect(config.models, [model]);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.macOS,
