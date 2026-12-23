@@ -41,6 +41,7 @@ void main() {
 
   testWidgets(
     'installed skills retain transfer actions without account uploads',
+    timeout: const Timeout(Duration(seconds: 30)),
     (tester) async {
       const skill = NovelAgentSkillModel(
         id: 'upload_skill',
@@ -145,6 +146,16 @@ void main() {
         find.text(tr(LocaleKeys.agentSkillImportSelectFile)),
         findsOneWidget,
       );
+      Navigator.of(
+        tester.element(find.byType(AgentSkillImportSourceForm)),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(tr(LocaleKeys.agentSkillExportAction)));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text(tr(LocaleKeys.agentSkillExport)), findsOneWidget);
     },
   );
 }
@@ -178,7 +189,9 @@ Widget _wrap(Widget child) {
             localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,
-            theme: RevericThemeData.reveric.toThemeData(),
+            theme: RevericThemeData.reveric.toThemeData().copyWith(
+              platform: TargetPlatform.iOS,
+            ),
             home: child,
           ),
         );
