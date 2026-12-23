@@ -10,12 +10,17 @@
 //   assets/translations/zh-CN/library.json
 // 遵循的 Rules:
 //   .agents/rules/design-system.md
+//   .agents/rules/hooks.md
+//   .agents/rules/state-management.md
 //   .agents/rules/icons.md
 //   .agents/rules/i18n.md
 
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/components/reveric_select.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/content_kind.dart';
@@ -41,7 +46,7 @@ const List<({String kind, String icon, String labelKey})> _worksSubTabs = [
   ),
 ];
 
-class MobileWorksPage extends ConsumerWidget {
+class MobileWorksPage extends HookConsumerWidget {
   const MobileWorksPage({super.key, this.subTabKeys});
 
   /// 供新手引导按 contentKind 高亮对应子 Tab。
@@ -51,11 +56,23 @@ class MobileWorksPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final selectedKind = ref.watch(mobileWorksKindProvider);
+    final devices = ref.watch(mobileWorkSourcesProvider);
+    final selected = useState(localSource);
+    final source = devices.containsKey(selected.value)
+        ? selected.value
+        : localSource;
+    ref.listen(mobileWorkSourcesProvider, (_, next) {
+      if (selected.value != localSource && !next.containsKey(selected.value)) {
+        selected.value = localSource;
+      }
+    });
     final selectedIndex = switch (selectedKind) {
       contentKindScreenplay => 1,
       contentKindCanvas => 2,
       _ => 0,
     };
+    // 仅保留当前设备访问过的书架，切换分类时沿用各自的搜索和滚动状态。
+    final visited = useMemoized(() => <int>{}, [source])..add(selectedIndex);
 
     return Scaffold(
       backgroundColor: colors.canvas,
@@ -63,6 +80,26 @@ class MobileWorksPage extends ConsumerWidget {
         bottom: false,
         child: Column(
           children: [
+            if (devices.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RevericSpacing.x3l,
+                  vertical: RevericSpacing.sm,
+                ),
+                child: RevericSelect<SourceRef>(
+                  key: const ValueKey('mobile_works_source'),
+                  value: source,
+                  items: [
+                    RevericSelectItem(
+                      value: localSource,
+                      label: context.t(LocaleKeys.mobileThisDevice),
+                    ),
+                    for (final entry in devices.entries)
+                      RevericSelectItem(value: entry.key, label: entry.value),
+                  ],
+                  onChanged: (value) => selected.value = value,
+                ),
+              ),
             _WorksSubTabBar(
               selectedKind: selectedKind,
               subTabKeys: subTabKeys,
@@ -72,22 +109,17 @@ class MobileWorksPage extends ConsumerWidget {
             Expanded(
               child: IndexedStack(
                 index: selectedIndex,
-                children: const [
-                  MobileLibraryPage(
-                    key: ValueKey(contentKindNovel),
-                    contentKind: contentKindNovel,
-                    embedded: true,
-                  ),
-                  MobileLibraryPage(
-                    key: ValueKey(contentKindScreenplay),
-                    contentKind: contentKindScreenplay,
-                    embedded: true,
-                  ),
-                  MobileLibraryPage(
-                    key: ValueKey(contentKindCanvas),
-                    contentKind: contentKindCanvas,
-                    embedded: true,
-                  ),
+                children: [
+                  for (final (index, tab) in _worksSubTabs.indexed)
+                    if (visited.contains(index))
+                      MobileLibraryPage(
+                        key: ValueKey((source, tab.kind)),
+                        source: source,
+                        contentKind: tab.kind,
+                        embedded: true,
+                      )
+                    else
+                      const SizedBox.shrink(),
                 ],
               ),
             ),

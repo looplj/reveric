@@ -12,6 +12,8 @@ import '../models/work_ref.dart';
 final class WorkspaceCapabilities {
   const WorkspaceCapabilities({
     this.online = true,
+    this.canOpen = false,
+    this.canCreate = false,
     this.canEdit = false,
     this.canImport = false,
     this.canExport = false,
@@ -20,6 +22,8 @@ final class WorkspaceCapabilities {
   });
 
   static const local = WorkspaceCapabilities(
+    canOpen: true,
+    canCreate: true,
     canEdit: true,
     canImport: true,
     canExport: true,
@@ -28,6 +32,7 @@ final class WorkspaceCapabilities {
   );
 
   final bool online;
+  final bool canOpen, canCreate;
   final bool canEdit, canImport, canExport;
   final bool canReadModels, canSelectModel;
 }
@@ -39,11 +44,15 @@ final workspaceCapabilitiesProvider = Provider.autoDispose
           : const WorkspaceCapabilities(),
     );
 
-/// 当前书架写入、文件选择器和编辑路由只接了本机实现。
+/// 打开和新建空作品分别授权，编辑、文件操作仍由本机书架提供。
 final shelfCapabilitiesProvider = Provider.autoDispose
     .family<WorkspaceCapabilities, SourceRef>((ref, source) {
       final capabilities = ref.watch(workspaceCapabilitiesProvider(source));
       return source == localSource
           ? capabilities
-          : WorkspaceCapabilities(online: capabilities.online);
+          : WorkspaceCapabilities(
+              online: capabilities.online,
+              canOpen: capabilities.canOpen,
+              canCreate: capabilities.canCreate,
+            );
     });

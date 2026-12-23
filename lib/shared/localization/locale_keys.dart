@@ -3739,6 +3739,7 @@ abstract final class LocaleKeys {
   static const mobileAssistantPromptsTitle = 'mobile.assistant_prompts_title';
   static const mobileAssistantEnableHint = 'mobile.assistant_enable_hint';
   static const mobileTabAssistant = 'mobile.tab_assistant';
+  static const mobileThisDevice = 'mobile.this_device';
   static const mobileTabNovels = 'mobile.tab_novels';
   static const mobileTabScreenplays = 'mobile.tab_screenplays';
   static const mobileTabSettings = 'mobile.tab_settings';

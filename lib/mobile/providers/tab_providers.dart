@@ -7,6 +7,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/models/content_kind.dart';
+import '../../shared/models/work_ref.dart';
 
 /// 底部 Tab 索引常量（与 [MobileApp] 的 PageView 顺序一致）。
 abstract final class MobileTab {
@@ -40,3 +41,8 @@ final mobileWorksKindProvider =
     NotifierProvider<_MobileWorksKindNotifier, String>(
       _MobileWorksKindNotifier.new,
     );
+
+/// 已连接或仍可重连的设备。本机由作品页提供，不注册占位设备。
+final mobileWorkSourcesProvider = Provider<Map<SourceRef, String>>(
+  (ref) => const {},
+);

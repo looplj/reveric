@@ -79,9 +79,14 @@ class LibraryCollectionRegion extends HookConsumerWidget {
       initialCollectionId,
     ]);
     final selected = useValueListenable(selectedId);
-    final collections = ref
-        .watch(orderedCollectionsProvider(source))
-        .whenData((all) => all.where((c) => c.visibleIn(contentKind)).toList());
+    final definitions = mobile && source != localSource
+        ? ref
+              .watch(novelCollectionsProvider(source))
+              .whenData((rows) => orderCollections(rows, null))
+        : ref.watch(orderedCollectionsProvider(source));
+    final collections = definitions.whenData(
+      (all) => all.where((c) => c.visibleIn(contentKind)).toList(),
+    );
     final counts = ref.watch(collectionCountsProvider(source, contentKind));
     final builtin = collections.value
         ?.where((c) => c.builtin && c.unavailableReason == null)

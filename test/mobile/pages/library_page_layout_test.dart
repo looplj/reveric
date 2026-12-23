@@ -1,4 +1,4 @@
-// 职责: 测试移动端作品操作 sheet、阅读页顶部栏与四项底部导航在紧凑视口下不会溢出。
+// 职责: 验证移动端书架、阅读与聊天的来源传递和紧凑视口布局。
 // 关联文件:
 //   lib/mobile/pages/library_page.dart
 //   lib/mobile/features/reading/reading_page.dart
@@ -18,11 +18,32 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:reveric/mobile/widgets/mobile_ai_session_app_bar.dart';
+import 'package:reveric/mobile/widgets/chat_composer.dart';
+import 'package:reveric/shared/models/ai_chat_models.dart';
+import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/providers/ai_providers.dart'
+    show AiChatSessionState, aiChatRuntimeProvider, aiChatSessionProvider;
+import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/providers/session_tools.dart';
+import 'package:reveric/shared/services/ai/session_commands.dart';
+import 'package:reveric/shared/services/ai/session_history_actions.dart';
+import 'package:reveric/shared/services/ai/session_history_queries.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
+import 'package:reveric/shared/services/ai/session_tools.dart';
+import 'package:reveric/shared/widgets/reading/reading_content_view.dart';
+import 'package:reveric/mobile/features/library/empty_work_sheet.dart';
+import 'package:reveric/mobile/pages/works_page.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
+import 'package:reveric/mobile/providers/tab_providers.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/screenplay_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/services/novel_commands.dart';
 import 'package:reveric/shared/services/novel_collection_queries.dart';
 import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:reveric/shared/providers/workspace_capabilities.dart';
@@ -37,7 +58,7 @@ import 'package:reveric/mobile/pages/library_page.dart';
 import 'package:reveric/mobile/widgets/novel_cover.dart';
 import 'package:reveric/mobile/widgets/section_chips.dart';
 import 'package:reveric/shared/database/novel_content_database.dart'
-    show NovelContentDatabase;
+    show NovelContentDatabase, documentTypeLore;
 import 'package:reveric/mobile/widgets/tab_bar.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
@@ -131,9 +152,9 @@ void main() {
       addTearDown(tester.view.reset);
       const remote = (sourceId: 'computer');
       final db = await _libraryDatabase(_novel());
-      final computer = await _libraryDatabase(_novel(title: 'Computer novel'));
+      final computer = _ComputerShelf();
       addTearDown(db.close);
-      addTearDown(computer.close);
+
       final source = ValueNotifier(localSource);
       addTearDown(source.dispose);
       await tester.pumpWidget(
@@ -141,11 +162,13 @@ void main() {
           ProviderScope(
             overrides: [
               appDatabaseProvider.overrideWithValue(db),
-              novelQueriesProvider(
-                remote,
-              ).overrideWithValue(LocalNovelQueries(computer, source: remote)),
+              appSettingsDatabaseProvider.overrideWithValue(db),
+              novelQueriesProvider(remote).overrideWithValue(computer),
               novelCollectionQueriesProvider(remote).overrideWithValue(
-                LocalNovelCollectionQueries(computer.novelCollectionDao),
+                _ComputerCollections(
+                  computer,
+                  await db.select(db.novelCollections).get(),
+                ),
               ),
             ],
             child: ValueListenableBuilder(
@@ -177,6 +200,267 @@ void main() {
     },
   );
 
+  testWidgets('the three shelves open and create on the selected device', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 750);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const computer = (sourceId: 'computer');
+    final local = await _libraryDatabase(_novel());
+    const work = (source: computer, workId: 'novel_test');
+    final desktop = _ComputerShelf();
+    final chat = _ComputerChat();
+    const session = (work: work, sessionId: 'same-id');
+    await local.aiChatSessionDao.upsert(
+      id: session.sessionId,
+      novelId: work.workId,
+      title: 'Phone only',
+    );
+    final second = _chapter(
+      id: 'second',
+      title: 'Chapter two',
+      content: 'Second text',
+    );
+    addTearDown(local.close);
+
+    final devices = ValueNotifier(<SourceRef, String>{computer: 'Office'});
+    addTearDown(devices.dispose);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(local),
+        appSettingsDatabaseProvider.overrideWithValue(local),
+        mobileWorkSourcesProvider.overrideWith((ref) {
+          final refresh = ref.invalidateSelf;
+          ref.onDispose(() => devices.removeListener(refresh));
+          devices.addListener(refresh);
+          return devices.value;
+        }),
+        workspaceCapabilitiesProvider(computer).overrideWithValue(
+          const WorkspaceCapabilities(canOpen: true, canCreate: true),
+        ),
+        novelQueriesProvider(computer).overrideWithValue(desktop),
+        novelCollectionQueriesProvider(computer).overrideWithValue(
+          _ComputerCollections(
+            desktop,
+            await local.select(local.novelCollections).get(),
+          ),
+        ),
+        novelCommandsProvider(computer).overrideWithValue(desktop),
+        mobileReadingModeProvider.overrideWithValue(
+          MobileReadingMode.horizontal_page,
+        ),
+        characterProfilesProvider(work).overrideWith((_) => Stream.value([])),
+        foreshadowingsProvider(work).overrideWith((_) => Stream.value([])),
+        documentsProvider((
+          work: work,
+          type: documentTypeLore,
+        )).overrideWith((_) => Stream.value([])),
+        chapterTreeProvider(
+          work,
+        ).overrideWith((_) => Stream.value([_chapter(), second])),
+        chapterContentByIdProvider((
+          work: work,
+          chapterId: 'second',
+        )).overrideWith((_) => Stream.value(second)),
+        sessionCommandsProvider(work).overrideWithValue(chat),
+        sessionHistoryActionsProvider(work).overrideWithValue(chat),
+        sessionHistoryQueriesProvider(computer).overrideWithValue(chat),
+        sessionQueriesProvider(work).overrideWithValue(chat),
+        sessionToolsProvider(work).overrideWithValue(chat),
+        screenplayRootProvider((
+          source: computer,
+          workId: contentKindScreenplay,
+        )).overrideWith((_) => Stream.value(null)),
+        // Observe navigation independently of the content and chat adapters.
+        for (final id in [
+          contentKindNovel,
+          contentKindScreenplay,
+          contentKindCanvas,
+        ])
+          novelProvider((
+            source: computer,
+            workId: id,
+          )).overrideWith((_) => Stream.value(null)),
+      ],
+    );
+    addTearDown(container.dispose);
+    Set<String> watchedKinds(SourceRef source) => {
+      for (final kind in contentKinds)
+        if (container.read(collectionCountsProvider(source, kind).exists)) kind,
+    };
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _wrap(const MobileWorksPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(watchedKinds(localSource), {contentKindNovel});
+    await tester.enterText(find.byType(TextField).first, 'filter');
+    await tester.pumpAndSettle();
+    container.read(mobileWorksKindProvider.notifier).set(contentKindScreenplay);
+    await tester.pumpAndSettle();
+    expect(watchedKinds(localSource), {
+      contentKindNovel,
+      contentKindScreenplay,
+    });
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_works_tab_$contentKindNovel')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('filter'), findsOneWidget);
+    await tester.tap(find.text('This device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Office'));
+    await tester.pumpAndSettle();
+    expect(watchedKinds(computer), {contentKindNovel});
+    expect(find.text('filter'), findsNothing);
+    expect(find.text('Compact test novel'), findsNothing);
+    expect(find.text('Computer novel'), findsWidgets);
+    Future<void> verifyWorkspace(String id) async {
+      await tester.pumpAndSettle();
+      final page = tester.widget<MobileWorkspaceEditorPage>(
+        find.byType(MobileWorkspaceEditorPage),
+      );
+      expect(page.work, (source: computer, workId: id));
+      Navigator.of(
+        tester.element(find.byType(MobileWorkspaceEditorPage)),
+      ).pop();
+      await tester.pumpAndSettle();
+    }
+
+    final card = tester.widget<InkWell>(
+      find
+          .ancestor(
+            of: find.text('Computer novel').last,
+            matching: find.byType(InkWell),
+          )
+          .first,
+    );
+    expect(card.onLongPress, isNull);
+    await tester.tap(find.text('Computer novel').last);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MobileSectionChips),
+        matching: find.text('Chapters'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chapter two'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ReadingContentView>(find.byType(ReadingContentView))
+          .chapterBody,
+      contains('Second text'),
+    );
+    await tester.tap(find.byTooltip('AI Assistant'));
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(MobileChatComposer),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'Discuss chapter two');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    final (target, input) = chat.sent.single;
+    expect(target.work, work);
+    expect(target.sessionId, startsWith('__new__'));
+    expect(input.draft.text, 'Discuss chapter two');
+    expect(input.workspace.section, NovelWorkspaceSection.chapters);
+    expect(input.workspace.chapterId, second.id);
+    expect(input.workspace.chapterTitle, second.title);
+    await tester.enterText(field, 'Next draft');
+    await tester.pump();
+    expect(chat.sent, hasLength(1));
+    chat.started.complete(SubmitStarted('turn', sessionId: session.sessionId));
+    await tester.pumpAndSettle();
+    expect(chat.transcripts, [session]);
+    expect(
+      tester
+          .widget<MobileAiSessionScaffold>(find.byType(MobileAiSessionScaffold))
+          .currentSessionId,
+      session.sessionId,
+    );
+    expect(find.text('Reply from desktop', findRichText: true), findsOneWidget);
+    expect(tester.widget<EditableText>(field).controller.text, 'Next draft');
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(chat.sent.last.$1, session);
+    expect(chat.sent.last.$2.draft.text, 'Next draft');
+    expect(
+      container.read(aiChatRuntimeProvider(session.sessionId).exists),
+      isFalse,
+    );
+    expect(
+      container.read(aiChatSessionProvider(session.sessionId).exists),
+      isFalse,
+    );
+    expect(
+      (await local.aiChatSessionDao.getById(session.sessionId))?.title,
+      'Phone only',
+    );
+    Navigator.of(tester.element(field)).popUntil((route) => route.isFirst);
+    await tester.pumpAndSettle();
+    final visited = <String>{};
+    for (final kind in [
+      contentKindNovel,
+      contentKindScreenplay,
+      contentKindCanvas,
+    ]) {
+      await tester.tap(find.byKey(ValueKey('mobile_works_tab_$kind')));
+      await tester.pumpAndSettle();
+      visited.add(kind);
+      expect(watchedKinds(computer), visited);
+      await tester.tap(
+        find.byTooltip(kind == contentKindCanvas ? 'New canvas' : 'New'),
+      );
+      if (kind != contentKindCanvas) {
+        await tester.pumpAndSettle();
+        final sheet = find.byType(EmptyWorkSheet);
+        expect(find.text('Import'), findsNothing);
+        await tester.enterText(
+          find.descendant(of: sheet, matching: find.byType(TextField)),
+          'New $kind',
+        );
+        await tester.pump();
+        final creating = desktop.pendingCreate = Completer<void>();
+        await tester.tap(
+          find.descendant(of: sheet, matching: find.text('New')),
+        );
+        await tester.pump();
+        await tester.dragFrom(
+          tester.getTopLeft(sheet) + const Offset(60, 20),
+          const Offset(0, 400),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(sheet, findsOneWidget);
+        creating.complete();
+      }
+      await verifyWorkspace(kind);
+      final created = desktop.works[kind];
+      expect(created?.contentKind, kind);
+      expect(created?.draft, isFalse);
+      expect(await local.novelDao.get(kind), isNull);
+    }
+    devices.value = {};
+    await tester.pumpAndSettle();
+    expect(watchedKinds(localSource), {contentKindCanvas});
+    expect(find.byKey(const ValueKey('mobile_works_source')), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('mobile_works_tab_$contentKindNovel')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Compact test novel'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('offline shelf keeps its actions visible and disabled', (
     tester,
   ) async {
@@ -187,9 +471,12 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
             workspaceCapabilitiesProvider(localSource).overrideWithValue(
               const WorkspaceCapabilities(
                 online: false,
+                canOpen: true,
+                canCreate: true,
                 canEdit: true,
                 canImport: true,
               ),
@@ -224,6 +511,7 @@ void main() {
           ProviderScope(
             overrides: [
               appDatabaseProvider.overrideWithValue(db),
+              appSettingsDatabaseProvider.overrideWithValue(db),
               novelsProvider(
                 localSource,
               ).overrideWith((ref) => Stream.value([_novel()])),
@@ -266,6 +554,7 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
             novelsProvider(
               localSource,
             ).overrideWith((ref) => Stream.value([_novel(wordCount: 37000)])),
@@ -301,7 +590,10 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         ProviderScope(
-          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
+          ],
           child: const MobileLibraryPage(contentKind: contentKindNovel),
         ),
       ),
@@ -339,8 +631,16 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final db = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
     await tester.pumpWidget(
-      _wrap(ProviderScope(child: MobileTabBar(currentIndex: 0, onTap: (_) {}))),
+      _wrap(ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          appSettingsDatabaseProvider.overrideWithValue(db),
+        ],
+        child: MobileTabBar(currentIndex: 0, onTap: (_) {}),
+      )),
     );
     await tester.pumpAndSettle();
 
@@ -348,6 +648,8 @@ void main() {
   });
 
   testWidgets('reader builds within a narrow available width', (tester) async {
+    final db = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
     tester.view.physicalSize = const Size(178, 480);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -357,9 +659,8 @@ void main() {
       _wrap(
         ProviderScope(
           overrides: [
-            novelCollectionsProvider(
-              localSource,
-            ).overrideWith((ref) => Stream.value([])),
+            appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
             chapterTreeProvider(
               localWorkRef('reading_test_novel'),
             ).overrideWith((ref) => Stream.value([_chapter()])),
@@ -405,14 +706,18 @@ Novel _novel({
   );
 }
 
-Chapter _chapter() {
+Chapter _chapter({
+  String id = 'chapter_test',
+  String title = 'Chapter one',
+  String content = 'Reader content',
+}) {
   final now = DateTime(2026);
   return Chapter(
-    id: 'chapter_test',
+    id: id,
     type: nodeTypeChapter,
     siblingOrder: 0,
-    title: 'Chapter one',
-    content: 'Reader content',
+    title: title,
+    content: content,
     createdAt: now,
     updatedAt: now,
     deletedAt: notDeletedSentinel,
@@ -451,4 +756,123 @@ Future<AppDatabase> _libraryDatabase(Novel novel) async {
   );
   await db.into(db.novels).insert(novel.toCompanion(true));
   return db;
+}
+
+class _ComputerShelf extends Fake implements NovelCommands, NovelQueries {
+  final works = {'novel_test': _novel(title: 'Computer novel')};
+  Completer<void>? pendingCreate;
+
+  @override
+  Stream<List<Novel>> watchWorks(SourceRef source) =>
+      Stream.value(works.values.toList());
+
+  @override
+  Stream<Novel?> watchWork(WorkRef work) => Stream.value(works[work.workId]);
+
+  @override
+  Future<Novel?> getWork(WorkRef work) async => works[work.workId];
+
+  @override
+  Future<String> createNovel({
+    required String title,
+    required String description,
+    String? authorName,
+    String? coverSourcePath,
+    List<String>? tags,
+    String? category,
+    String? type,
+    String contentKind = contentKindNovel,
+    String? sourceNovelId,
+    int? plannedEpisodeCount,
+    bool setNovelOnboardingEligible = true,
+    bool draft = false,
+  }) async {
+    expect(coverSourcePath, isNull);
+    expect(description, isEmpty);
+    expect(draft, isFalse);
+    await pendingCreate?.future;
+    works[contentKind] = _novel(
+      id: contentKind,
+      title: title,
+    ).copyWith(contentKind: contentKind);
+    return contentKind;
+  }
+
+  @override
+  Future<String> createCanvas({required String defaultTitle}) => createNovel(
+    title: defaultTitle,
+    description: '',
+    contentKind: contentKindCanvas,
+  );
+}
+
+class _ComputerCollections extends Fake implements NovelCollectionQueries {
+  _ComputerCollections(this.shelf, this.definitions);
+
+  final _ComputerShelf shelf;
+  final List<NovelCollection> definitions;
+  @override
+  Stream<List<NovelCollection>> watchDefinitions() => Stream.value(definitions);
+
+  @override
+  Stream<Map<String, int?>> watchCounts({String? contentKind}) =>
+      Stream.value({});
+
+  @override
+  Stream<List<Novel>> watchWorks(String id, {String? contentKind}) =>
+      Stream.value(
+        shelf.works.values
+            .where((work) => work.contentKind == contentKind)
+            .toList(),
+      );
+}
+
+class _ComputerChat extends Fake
+    implements
+        SessionCommands,
+        SessionQueries,
+        SessionHistoryActions,
+        SessionHistoryQueries,
+        SessionTools {
+  final started = Completer<SubmitOutcome>();
+  final sent = <(SessionRef, SessionInput)>[];
+  final transcripts = <SessionRef>[];
+  @override
+  Future<SubmitOutcome> submit(SessionRef target, SessionInput input) {
+    sent.add((target, input));
+    return sent.length == 1
+        ? started.future
+        : Future.value(SubmitStarted('second', sessionId: target.sessionId));
+  }
+
+  @override
+  Future<String?> preferredId() async => null;
+
+  @override
+  void Function() bind(String id, {required bool activate}) => () {};
+
+  @override
+  Stream<List<AiChatSession>> watchSessions(WorkRef work) => Stream.value([]);
+
+  @override
+  Stream<SessionRuntimeSnapshot> watchRuntime(SessionRef target) =>
+      Stream.value(const SessionRuntimeSnapshot(phase: SessionPhase.idle));
+
+  @override
+  Provider<List<SessionBackgroundRun>> runs(String sessionId) =>
+      Provider((_) => const []);
+
+  @override
+  Stream<AiChatSessionState> watchTranscript(SessionRef target) {
+    transcripts.add(target);
+    return Stream.value(
+      AiChatSessionState(
+        sessionId: target.sessionId,
+        isLoaded: true,
+        messages: [
+          AiMessage.assistant(id: 'reply', content: 'Reply from desktop'),
+        ],
+      ),
+    );
+  }
 }

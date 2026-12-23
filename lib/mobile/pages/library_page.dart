@@ -41,12 +41,14 @@ import '../../shared/widgets/screenplay/import_dialog.dart';
 import '../../shared/models/content_status.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/widgets/home/home_activity.dart';
+import '../features/library/empty_work_sheet.dart';
 import '../features/library/filters.dart';
 import '../features/library/resume.dart';
 import '../features/library/shelf_options_sheet.dart';
 import '../features/screenplay/library_meta.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/work_ref.dart';
+import '../../shared/providers/async_read.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/providers/settings_providers.dart';
@@ -83,10 +85,10 @@ void _openCreate(BuildContext context, String contentKind) {
   );
 }
 
-void _openEditor(BuildContext context, Novel novel) {
+void _openEditor(BuildContext context, Novel novel, SourceRef source) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => MobileWorkspaceEditorPage(novel: novel),
+      builder: (_) => MobileWorkspaceEditorPage(novel: novel, source: source),
     ),
   );
 }
@@ -149,39 +151,72 @@ class MobileLibraryPage extends HookConsumerWidget {
     final isScreenplay = contentKind == contentKindScreenplay;
     final isCanvas = contentKind == contentKindCanvas;
     final isDeleting = useState(false);
-    final isCreatingCanvas = useState(false);
+    final creating = useState(false);
 
-    Future<void> createCanvas() async {
-      if (isCreatingCanvas.value) {
+    Future<void> createEmptyWork() async {
+      if (creating.value) {
         return;
       }
-      final actions = ref.read(novelCommandsProvider(source));
-      final queries = ref.read(novelQueriesProvider(source));
-      isCreatingCanvas.value = true;
-      queueWorkCreate(context, contentKindCanvas);
+      final container = ProviderScope.containerOf(context, listen: false);
+      creating.value = true;
+      WorkRef? created;
       try {
-        final id = await actions.createCanvas(
-          defaultTitle: context.t(LocaleKeys.libraryDefaultCanvasTitle),
+        if (isCanvas) {
+          if (access.canEdit) {
+            queueWorkCreate(context, contentKindCanvas);
+          }
+          final label = context.t(LocaleKeys.libraryDefaultCanvasTitle);
+          final id = await container.withProvider(
+            novelCommandsProvider(source),
+            (commands) => commands.createCanvas(defaultTitle: label),
+          );
+          created = (source: source, workId: id);
+        } else {
+          created = await showMobileSheet<WorkRef>(
+            context: context,
+            enableDrag: false,
+            builder: (_) => UncontrolledProviderScope(
+              container: container,
+              child: EmptyWorkSheet(source: source, contentKind: contentKind),
+            ),
+          );
+        }
+        final target = created;
+        if (target == null || !context.mounted || !access.canOpen) {
+          return;
+        }
+        final work = await container.withProvider(
+          novelQueriesProvider(target.source),
+          (queries) => queries.getWork(target),
         );
-        final work = await queries.getWork((source: source, workId: id));
         if (work == null) {
-          throw StateError('Created canvas is unavailable');
+          throw StateError('Created work is unavailable');
         }
         if (context.mounted) {
-          _openEditor(context, work);
+          _openEditor(context, work, target.source);
         }
       } catch (error, stack) {
-        _log.error('Create canvas failed', error: error, stackTrace: stack);
+        _log.error(
+          'Create or open work failed kind=$contentKind',
+          error: error,
+          stackTrace: stack,
+        );
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(context.t(LocaleKeys.editorSaveNovelFailed)),
+              content: Text(
+                context.t(
+                  created == null
+                      ? LocaleKeys.libraryCreateWorkFailed
+                      : LocaleKeys.libraryWorkspaceLoadFailed,
+                ),
+              ),
             ),
           );
         }
       } finally {
         if (context.mounted) {
-          isCreatingCanvas.value = false;
+          creating.value = false;
         }
       }
     }
@@ -458,7 +493,7 @@ class MobileLibraryPage extends HookConsumerWidget {
     void continueWriting(Novel work, String? chapterId) {
       final path = work.contentDatabasePath;
       if (chapterId == null || path == null) {
-        _openEditor(context, work);
+        _openEditor(context, work, source);
         return;
       }
       Navigator.of(context).push(
@@ -475,7 +510,9 @@ class MobileLibraryPage extends HookConsumerWidget {
       createLabelKey: isScreenplay
           ? LocaleKeys.libraryCreateScreenplay
           : LocaleKeys.libraryCreateNovel,
-      onCreate: access.canEdit ? () => _openCreate(context, contentKind) : null,
+      onCreate: access.canCreate
+          ? () => _openCreate(context, contentKind)
+          : null,
       onDistill: isScreenplay || !access.canImport
           ? null
           : () => openImportNovel(distill: true),
@@ -512,9 +549,11 @@ class MobileLibraryPage extends HookConsumerWidget {
             return Column(
               children: [
                 _Header(
+                  personal: source == localSource,
                   hasDrafts: access.canEdit && allNovels.drafts.isNotEmpty,
                   online: access.online,
-                  showCreate: access.canEdit || (!isCanvas && access.canImport),
+                  showCreate:
+                      access.canCreate || (!isCanvas && access.canImport),
                   onOpenDrafts: () {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -528,10 +567,10 @@ class MobileLibraryPage extends HookConsumerWidget {
                         ? LocaleKeys.libraryCreateCanvas
                         : LocaleKeys.commonCreate,
                   ),
-                  onCreate: !access.online || isCreatingCanvas.value
+                  onCreate: !access.online || creating.value
                       ? null
-                      : isCanvas
-                      ? createCanvas
+                      : isCanvas || (access.canCreate && !access.canEdit)
+                      ? createEmptyWork
                       : showCreateSheet,
                 ),
                 if (!access.online)
@@ -582,7 +621,7 @@ class MobileLibraryPage extends HookConsumerWidget {
                       return CurrentCollectionScope(
                         collection: location.current,
                         child: CustomScrollView(
-                          key: PageStorageKey('mobile-library-$contentKind'),
+                          key: PageStorageKey((source, contentKind)),
                           primary: false,
                           slivers: [
                             // 收起顶部时靠 key 对齐，搜索框不会被重建而丢焦点。
@@ -676,7 +715,7 @@ class MobileLibraryPage extends HookConsumerWidget {
                                       description: context.t(
                                         LocaleKeys.homeCreateCanvasCardSubtitle,
                                       ),
-                                      action: !access.canEdit
+                                      action: !access.canCreate
                                           ? null
                                           : RevericButton.primary(
                                               label: context.t(
@@ -684,9 +723,9 @@ class MobileLibraryPage extends HookConsumerWidget {
                                               ),
                                               onPressed:
                                                   !access.online ||
-                                                      isCreatingCanvas.value
+                                                      creating.value
                                                   ? null
-                                                  : createCanvas,
+                                                  : createEmptyWork,
                                             ),
                                     ),
                                   ),
@@ -720,10 +759,11 @@ class MobileLibraryPage extends HookConsumerWidget {
                                     (context, index) => _NovelGridItem(
                                       novel: filtered[index],
                                       source: source,
-                                      onTap: access.canEdit && access.online
+                                      onTap: access.canOpen && access.online
                                           ? () => _openEditor(
                                               context,
                                               filtered[index],
+                                              source,
                                             )
                                           : null,
                                       onLongPress:
@@ -786,7 +826,7 @@ class _LibraryTop extends StatelessWidget {
           _SectionLabel(text: context.t(LocaleKeys.homeResumeRecent)),
           MobileRecentStrip(
             works: others,
-            onOpen: (work) => _openEditor(context, work),
+            onOpen: (work) => _openEditor(context, work, localSource),
           ),
           const SizedBox(height: RevericSpacing.x3l),
         ],
@@ -894,6 +934,7 @@ String _dateLabel(BuildContext context, DateTime now) {
 
 class _Header extends ConsumerWidget {
   const _Header({
+    required this.personal,
     required this.hasDrafts,
     required this.showCreate,
     required this.online,
@@ -902,7 +943,7 @@ class _Header extends ConsumerWidget {
     required this.onCreate,
   });
 
-  final bool hasDrafts, showCreate, online;
+  final bool personal, hasDrafts, showCreate, online;
   final VoidCallback onOpenDrafts;
   final String createLabel;
   final VoidCallback? onCreate;
@@ -912,9 +953,11 @@ class _Header extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final now = DateTime.now();
-    final username = ref.watch(
-      appSettingsProvider.select((s) => s.asData?.value.username ?? ''),
-    );
+    final username = personal
+        ? ref.watch(
+            appSettingsProvider.select((s) => s.asData?.value.username ?? ''),
+          )
+        : '';
     final greeting = context.t(_greetingShortKey(now.hour));
 
     return Padding(
