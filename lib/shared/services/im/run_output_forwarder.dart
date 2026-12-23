@@ -2,12 +2,12 @@
 //       turn 结束（true→false）时把最新 assistant 文本转发到 IM chat；若 turn 结束但
 //       未产生新 assistant 消息（疑似崩溃）则写 assistant_inbox 并转发错误文案。
 // 关联文件:
-//   lib/shared/services/remote/remote_bridge_service.dart
+//   lib/shared/services/im/bridge_service.dart
 //   lib/shared/providers/ai_providers.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/models/ai_chat_models.dart
 //   lib/shared/database/daos/assistant_inbox_dao.dart
-//   lib/shared/providers/remote_bridge_providers.dart
+//   lib/shared/providers/im_bridge_providers.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 //   .agents/rules/service-naming.md
@@ -20,7 +20,7 @@ import '../../logger/app_logger.dart';
 import '../../models/ai_chat_models.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/novel_providers.dart';
-import 'remote_bridge_service.dart';
+import 'bridge_service.dart';
 
 final _log = AppLogger.forModule('RunOutputForwarder');
 
@@ -77,7 +77,7 @@ class _SessionSubscription {
 /// - **来源标签**：每条消息前缀 `【<run 标题>】`，让用户区分多个并行 run。
 ///
 /// 生命周期：
-/// - [register] 在远程 run 启动时（startRun 回调）或 app 重启恢复订阅时调用。
+/// - [register] 在 IM 任务 启动时（startRun 回调）或 app 重启恢复订阅时调用。
 /// - [unregister] 在 session 清理时调用（V1 暂不自动调用）。
 /// - [dispose] 在 forwarder 所在 provider 销毁时调用。
 class RunOutputForwarder {
@@ -86,7 +86,7 @@ class RunOutputForwarder {
   /// 所在 provider 的 [Ref]，用于订阅 `aiChatRuntimeProvider` 与读取 appDatabase。
   /// forwarder provider 为单例（非 autoDispose），故 [ref] 生命周期 = app 生命周期。
   final Ref ref;
-  final RemoteBridgeService bridge;
+  final ImBridgeService bridge;
 
   final Map<String, _SessionSubscription> _subscriptions = {};
 

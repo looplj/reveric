@@ -880,7 +880,7 @@ String? _runRowTarget(BuildContext context, AiToolCallBlock block) {
       'backup' => LocaleKeys.settingsBackup,
       'trash' => LocaleKeys.settingsTrash,
       'about' => LocaleKeys.settingsAbout,
-      'remote' => LocaleKeys.settingsRemote,
+      'im' => LocaleKeys.settingsIm,
       'storage' => LocaleKeys.settingsStorage,
       _ => LocaleKeys.settingsTitle,
     };

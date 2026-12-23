@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/shared/database/app_database.dart
 //   lib/shared/services/ai/tools_run.dart
-//   lib/shared/services/remote/run_output_forwarder.dart
+//   lib/shared/services/im/run_output_forwarder.dart
 //   lib/shared/services/ai/assistant/turn_runner.dart
 // 遵循的 Rules:
 //   .agents/rules/db-migration.md

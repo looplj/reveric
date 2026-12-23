@@ -1,7 +1,7 @@
 // 职责: WeChat iLink Bot adapter — 实现 BaseChannelAdapter，封装 QR 登录、长轮询收消息、发消息、typing
 // 关联文件:
-//   lib/shared/services/remote/channel_adapter.dart
-//   lib/shared/services/remote/wechat_api.dart
+//   lib/shared/services/im/channel_adapter.dart
+//   lib/shared/services/im/wechat_api.dart
 //   lib/shared/logger/app_logger.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md

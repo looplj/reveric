@@ -2,28 +2,28 @@
 //   lib/shared/agent/agent_tool_dispatcher.dart
 //   lib/shared/services/ai/headless_session_turn.dart
 //   lib/shared/services/ai/chat_turn_runner.dart
-//   lib/shared/services/remote/run_output_forwarder.dart
+//   lib/shared/services/im/run_output_forwarder.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 
 import '../../../agent/agent_tool_dispatcher.dart';
 import '../../../logger/app_logger.dart';
 
-/// 远程 / home page Assistant 查询小说列表的回调。
+/// IM 与首页助手查询小说列表的回调。
 typedef AiListNovelsCallback = Future<List<Map<String, dynamic>>> Function();
 
-/// 远程 / home page Assistant 启动后台 Job 的回调。
+/// IM 与首页助手启动后台 Job 的回调。
 ///
 /// chatId / channelType 由 coordinator 从 inbound 上下文注入到业务回调实现，
 /// 不在此 dispatcher 层回调签名内（LLM 不可知 chat 上下文）。
 typedef AiStartJobCallback =
     Future<Map<String, dynamic>> Function(String novelId, String seed);
 
-/// 远程 / home page Assistant 查询 Job 状态的回调。
+/// IM 与首页助手查询 Job 状态的回调。
 typedef AiJobStatusCallback =
     Future<Map<String, dynamic>> Function(String jobId);
 
-/// 远程 / home page Assistant 把用户消息转达给 Job 的回调。
+/// IM 与首页助手把用户消息转达给 Job 的回调。
 typedef AiSendToJobCallback =
     Future<Map<String, dynamic>> Function(String jobId, String text);
 
@@ -326,7 +326,7 @@ class AssistantToolDispatcher implements AgentToolDispatcher {
       }
     } catch (error, stackTrace) {
       _log.error(
-        'remote assistant tool failed name=$name error=$error',
+        'IM assistant tool failed name=$name error=$error',
         error: error,
         stackTrace: stackTrace,
       );

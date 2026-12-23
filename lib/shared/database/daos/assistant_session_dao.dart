@@ -1,4 +1,4 @@
-// 职责: Remote / home page Assistant 会话与消息的数据访问对象 — 跨重启保留 Assistant 对话历史。
+// 职责: IM 与首页助手会话与消息的数据访问对象 — 跨重启保留 Assistant 对话历史。
 // 关联文件:
 //   lib/shared/database/app_database.dart
 //   lib/shared/models/ai_chat_models.dart

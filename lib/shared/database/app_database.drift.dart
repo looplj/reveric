@@ -14473,10 +14473,10 @@ class SessionSubscription extends DataClass
   final String sessionId;
   final String subscriberType;
 
-  /// remote_chat → chatId（如 wxid）；task_comments → taskId。
+  /// im_chat → chatId（如 wxid）；task_comments → taskId。
   final String targetId;
 
-  /// 仅 remote_chat 用：IM channel 类型（如 'wechat'）；task_comments 为 null。
+  /// 仅 im_chat 用：IM channel 类型（如 'wechat'）；task_comments 为 null。
   final String? channelType;
   final DateTime createdAt;
   const SessionSubscription({

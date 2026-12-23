@@ -39,7 +39,7 @@ import '../../../shared/widgets/settings/reading_settings_section.dart';
 import '../../../shared/widgets/settings/general_settings_section.dart';
 import '../../../shared/widgets/settings/leave_guard.dart';
 import '../../../shared/widgets/settings/backup_settings_section.dart';
-import '../../../shared/widgets/settings/remote_bridge_settings_section.dart';
+import '../../../shared/widgets/settings/im_bridge_settings_section.dart';
 import '../../../shared/widgets/settings/trash_settings_section.dart';
 import '../../../shared/widgets/unsaved_changes_dialog.dart';
 import '../../pages/home_management_lists.dart';
@@ -52,7 +52,7 @@ import 'settings_storage_section.dart';
 
 part 'settings_general_section.dart';
 part 'settings_appearance_section.dart';
-part 'settings_remote_section.dart';
+part 'settings_im_section.dart';
 part 'settings_editor_section.dart';
 part 'settings_reading_section.dart';
 part 'settings_shortcuts_section.dart';
@@ -155,9 +155,9 @@ class SettingsRegion extends HookConsumerWidget {
       icon: RevericIcons.rocket_launch_outlined,
     ),
     _SettingsNavItem(
-      id: 'remote',
-      labelKey: LocaleKeys.settingsRemote,
-      icon: RevericIcons.qr_code,
+      id: 'im',
+      labelKey: LocaleKeys.settingsIm,
+      icon: RevericIcons.chat_outlined,
     ),
     _SettingsNavItem(
       id: 'storage',
@@ -348,7 +348,7 @@ class SettingsRegion extends HookConsumerWidget {
     return switch (selectedId) {
       'general' => const _GeneralSettingsSection(),
       'appearance' => const _AppearanceSettingsSection(),
-      'remote' => _RemoteSettingsSection(),
+      'im' => _ImSettingsSection(),
       'editor' => const _EditorSettingsSection(),
       'reading' => const _ReadingSettingsSection(),
       'shortcuts' => const _ShortcutsSettingsSection(),

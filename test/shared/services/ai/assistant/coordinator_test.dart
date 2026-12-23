@@ -1,7 +1,7 @@
 // 职责: 验证 AssistantCoordinator 端到端编排 — handler 注册、入站分发、兜底文案路径
 // 关联文件:
 //   lib/shared/services/ai/assistant/coordinator.dart
-//   lib/shared/services/remote/remote_bridge_service.dart
+//   lib/shared/services/im/bridge_service.dart
 //   lib/shared/database/daos/assistant_session_dao.dart
 //   lib/shared/services/ai/prompts/ai_prompt_service.dart
 //
@@ -16,8 +16,8 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/services/ai/assistant/coordinator.dart';
 import 'package:reveric/shared/services/ai/usage_service.dart';
 import 'package:reveric/shared/services/ai/prompts/ai_prompt_service.dart';
-import 'package:reveric/shared/services/remote/channel_adapter.dart';
-import 'package:reveric/shared/services/remote/remote_bridge_service.dart';
+import 'package:reveric/shared/services/im/channel_adapter.dart';
+import 'package:reveric/shared/services/im/bridge_service.dart';
 
 const _testChannelType = 'wechat';
 const _testChatId = 'wxid_alice';
@@ -63,8 +63,8 @@ InboundMessage _inbound({
   );
 }
 
-/// 重写 [RemoteBridgeService] 的出站/通知方法，记录调用而不触达 adapter。
-class _RecordingBridge extends RemoteBridgeService {
+/// 重写 [ImBridgeService] 的出站/通知方法，记录调用而不触达 adapter。
+class _RecordingBridge extends ImBridgeService {
   _RecordingBridge();
 
   final List<(String chatId, String text)> sentMessages = [];

@@ -66,7 +66,7 @@ import 'shared/providers/community_group_providers.dart';
 import 'shared/providers/device_id_providers.dart';
 import 'shared/services/app_activity_reporter.dart';
 import 'shared/providers/purefox_media_providers.dart';
-import 'shared/providers/remote_bridge_providers.dart';
+import 'shared/providers/im_bridge_providers.dart';
 import 'shared/providers/settings_providers.dart';
 import 'shared/services/ai/prompt_template.dart';
 import 'shared/services/app_initialization.dart';
@@ -725,8 +725,8 @@ class _EagerInitialization extends ConsumerWidget {
     ref.watch(officialSkillSyncProvider);
     ref.watch(mediaModelCatalogsProvider);
     ref.watch(communityGroupsProvider.select((_) => null));
-    // 预热远程桥接：coordinator 会级联实例化 bridge/forwarder 并触发
-    // remoteBridgeAutoRestoreProvider（免扫码恢复 + 重挂 run 订阅 + 孤儿 run 对账 +
+    // 预热 IM 桥接：coordinator 会级联实例化 bridge/forwarder 并触发
+    // imBridgeAutoRestoreProvider（免扫码恢复 + 重挂 run 订阅 + 孤儿 run 对账 +
     // 仅桌面端：headless run 宿主与 bridge 都只存在于桌面端。
     if (_isDesktopPlatform) {
       ref.watch(assistantCoordinatorProvider);

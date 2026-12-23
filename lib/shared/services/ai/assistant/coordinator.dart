@@ -1,7 +1,7 @@
-// 职责: Assistant 桥接协调器 — 把 RemoteBridgeService.onInboundMessage
+// 职责: Assistant 桥接协调器 — 把 ImBridgeService.onInboundMessage
 //       接到 AssistantTurnRunner，按 chatId 串行执行 turn 并回发 Assistant 结果。
 // 关联文件:
-//   lib/shared/services/remote/remote_bridge_service.dart
+//   lib/shared/services/im/bridge_service.dart
 //   lib/shared/services/ai/assistant/turn_runner.dart
 //   lib/shared/services/ai/assistant/tool_dispatcher.dart
 //   lib/shared/services/ai/prompts/ai_prompt_service.dart
@@ -20,8 +20,8 @@ import '../../../database/daos/assistant_session_dao.dart';
 import '../../../database/daos/assistant_inbox_dao.dart';
 import '../../../logger/app_logger.dart';
 import '../../../models/ai_provider.dart';
-import '../../remote/channel_adapter.dart';
-import '../../remote/remote_bridge_service.dart';
+import '../../im/channel_adapter.dart';
+import '../../im/bridge_service.dart';
 import '../usage_service.dart';
 import '../prompts/ai_prompt_service.dart';
 import 'tool_dispatcher.dart';
@@ -32,7 +32,7 @@ final _log = AppLogger.forModule('AssistantCoordinator');
 /// Coordinator 层的 startJob 回调签名。
 ///
 /// 与 [AiStartJobCallback] 的差异：coordinator 从 inbound 上下文注入
-/// chatId / channelType，用于写订阅行（remote_chat → chatId）。
+/// chatId / channelType，用于写订阅行（im_chat → chatId）。
 typedef AssistantStartJobCallback =
     Future<Map<String, dynamic>> Function(
       String novelId,
@@ -77,7 +77,7 @@ typedef AssistantEditNovelCallback =
 typedef AssistantListChaptersCallback =
     Future<Map<String, dynamic>> Function(String novelId);
 
-/// 把 [RemoteBridgeService] 的入站消息接到 [AssistantTurnRunner]。
+/// 把 [ImBridgeService] 的入站消息接到 [AssistantTurnRunner]。
 ///
 /// PR-3 范围：完成 bridge → turn runner 的端到端编排。
 /// - 同 chatId 串行（由 bridge 自身的 _sessionLocks 保证）
@@ -102,7 +102,7 @@ class AssistantCoordinator {
     this.onUsageChanged,
   });
 
-  final RemoteBridgeService bridge;
+  final ImBridgeService bridge;
   final AssistantSessionDao dao;
   final AssistantInboxDao inboxDao;
   final AiPromptService aiPromptService;

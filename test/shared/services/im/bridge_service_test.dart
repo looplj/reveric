@@ -1,17 +1,17 @@
-// 职责: 验证 RemoteBridgeService 生命周期、登录状态、会话锁、出站发送
+// 职责: 验证 ImBridgeService 生命周期、登录状态、会话锁、出站发送
 // 关联文件:
-//   lib/shared/services/remote/remote_bridge_service.dart
-//   lib/shared/services/remote/wechat_adapter.dart
-//   lib/shared/services/remote/wechat_api.dart
+//   lib/shared/services/im/bridge_service.dart
+//   lib/shared/services/im/wechat_adapter.dart
+//   lib/shared/services/im/wechat_api.dart
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:reveric/shared/services/remote/remote_bridge_service.dart';
-import 'package:reveric/shared/services/remote/wechat_adapter.dart';
-import 'package:reveric/shared/services/remote/wechat_api.dart';
+import 'package:reveric/shared/services/im/bridge_service.dart';
+import 'package:reveric/shared/services/im/wechat_adapter.dart';
+import 'package:reveric/shared/services/im/wechat_api.dart';
 
 http.Response _jsonResponse(Map<String, Object?> body, {int status = 200}) =>
     http.Response(jsonEncode(body), status);
@@ -88,7 +88,7 @@ http.Client _mockClient({
 
 /// 等待 service 进入指定登录阶段。
 Future<void> _waitForPhase(
-  RemoteBridgeService service,
+  ImBridgeService service,
   BridgeLoginPhase phase, {
   Duration timeout = const Duration(seconds: 5),
 }) async {
@@ -102,9 +102,9 @@ Future<void> _waitForPhase(
 }
 
 void main() {
-  group('RemoteBridgeService initial state', () {
+  group('ImBridgeService initial state', () {
     test('offline + idle + not logged in', () {
-      final service = RemoteBridgeService();
+      final service = ImBridgeService();
       expect(service.loginPhase, BridgeLoginPhase.idle);
       expect(service.isRunning, isFalse);
       expect(service.isLoggedIn, isFalse);
@@ -115,15 +115,15 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService.start without login', () {
+  group('ImBridgeService.start without login', () {
     test('throws StateError', () async {
-      final service = RemoteBridgeService();
+      final service = ImBridgeService();
       expect(() => service.start(), throwsStateError);
       service.dispose();
     });
   });
 
-  group('RemoteBridgeService.startLogin', () {
+  group('ImBridgeService.startLogin', () {
     test('drives login phase: showingQr → confirmed', () async {
       final client = _mockClient(
         updatesHandler: (_) async {
@@ -132,7 +132,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       final phases = <BridgeLoginPhase>[];
       service.addListener(() => phases.add(service.loginPhase));
@@ -157,7 +157,7 @@ void main() {
           },
         );
         final adapter = WechatAdapter(config: _fastConfig(), client: client);
-        final service = RemoteBridgeService(adapter: adapter);
+        final service = ImBridgeService(adapter: adapter);
         service.onLoginConfirmed = (_) => service.start();
 
         await service.startLogin();
@@ -183,7 +183,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       // 在另一个 zone 中轮询，捕获 showingQr 阶段的 qrImageUrl
       String? capturedQr;
@@ -206,9 +206,9 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService.cancelLogin', () {
+  group('ImBridgeService.cancelLogin', () {
     test('resets phase to idle when no login in progress', () async {
-      final service = RemoteBridgeService();
+      final service = ImBridgeService();
       await service.cancelLogin();
       expect(service.loginPhase, BridgeLoginPhase.idle);
       service.dispose();
@@ -227,7 +227,7 @@ void main() {
         return _jsonResponse({});
       });
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       // 启动登录但不 await — 让它在后台轮询
       unawaited(service.startLogin());
@@ -240,7 +240,7 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService.start + stop', () {
+  group('ImBridgeService.start + stop', () {
     test('start sets isRunning; stop clears it', () async {
       final client = _mockClient(
         updatesHandler: (_) async {
@@ -249,7 +249,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       await service.startLogin();
       expect(service.isLoggedIn, isTrue);
@@ -270,7 +270,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       await service.startLogin();
       await service.start();
@@ -284,14 +284,14 @@ void main() {
     });
 
     test('stop is no-op when not running', () async {
-      final service = RemoteBridgeService();
+      final service = ImBridgeService();
       await service.stop(); // should not throw
       expect(service.isRunning, isFalse);
       service.dispose();
     });
   });
 
-  group('RemoteBridgeService.logout', () {
+  group('ImBridgeService.logout', () {
     test(
       'stops bridge, clears credentials, resets phase, fires onCredentialsCleared',
       () async {
@@ -302,7 +302,7 @@ void main() {
           },
         );
         final adapter = WechatAdapter(config: _fastConfig(), client: client);
-        final service = RemoteBridgeService(adapter: adapter);
+        final service = ImBridgeService(adapter: adapter);
 
         var credentialsCleared = false;
         service.onCredentialsCleared = () async {
@@ -339,7 +339,7 @@ void main() {
     );
 
     test('logout is no-op when not logged in', () async {
-      final service = RemoteBridgeService();
+      final service = ImBridgeService();
       var credentialsCleared = false;
       service.onCredentialsCleared = () async {
         credentialsCleared = true;
@@ -358,9 +358,9 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService.sendToUser', () {
+  group('ImBridgeService.sendToUser', () {
     test('returns false when not logged in', () async {
-      final service = RemoteBridgeService();
+      final service = ImBridgeService();
       final ok = await service.sendToUser('wxid_user', 'hi');
       expect(ok, isFalse);
       service.dispose();
@@ -375,7 +375,7 @@ void main() {
         sendHandler: (_) async => _jsonResponse({'ret': 0}),
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       await service.startLogin();
       // 先用一条入站消息让 adapter 缓存 context_token
@@ -387,7 +387,7 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService session lock', () {
+  group('ImBridgeService session lock', () {
     test('same chatId messages are processed serially', () async {
       int updatesCalls = 0;
       final client = _mockClient(
@@ -408,7 +408,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       await service.startLogin();
       await service.start();
@@ -461,7 +461,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       await service.startLogin();
       await service.start();
@@ -516,7 +516,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
       // 不设 onInboundMessage
 
       await service.startLogin();
@@ -548,7 +548,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       service.onInboundMessage = (message) async {
         throw StateError('handler boom: ${message.text}');
@@ -570,7 +570,7 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService.restoreAndStart', () {
+  group('ImBridgeService.restoreAndStart', () {
     test('autoStart:false restores credentials without consuming', () async {
       final client = _mockClient(
         updatesHandler: (_) async {
@@ -579,7 +579,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       final ok = await service.restoreAndStart(
         credentials: const WechatCredentials(
@@ -607,7 +607,7 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService session expiry (-14)', () {
+  group('ImBridgeService session expiry (-14)', () {
     test('resets phase to idle so the re-scan entry is reachable', () async {
       final client = _mockClient(
         updatesHandler: (_) async {
@@ -616,7 +616,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       var credentialsCleared = false;
       service.onCredentialsCleared = () async {
@@ -646,7 +646,7 @@ void main() {
     });
   });
 
-  group('RemoteBridgeService.status', () {
+  group('ImBridgeService.status', () {
     test('reports running + startedAt when started', () async {
       final client = _mockClient(
         updatesHandler: (_) async {
@@ -655,7 +655,7 @@ void main() {
         },
       );
       final adapter = WechatAdapter(config: _fastConfig(), client: client);
-      final service = RemoteBridgeService(adapter: adapter);
+      final service = ImBridgeService(adapter: adapter);
 
       await service.startLogin();
       await service.start();

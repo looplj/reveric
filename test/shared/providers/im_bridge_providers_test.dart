@@ -1,6 +1,6 @@
-// 职责: 验证远程 Assistant 的作品列表和编辑回调。
+// 职责: 验证 IM 助手 的作品列表和编辑回调。
 // 关联文件:
-//   lib/shared/providers/remote_bridge_providers.dart
+//   lib/shared/providers/im_bridge_providers.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/database/daos/novel_dao.dart
 //   lib/shared/models/novel.dart
@@ -12,7 +12,7 @@ import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/services/novel_queries.dart';
-import 'package:reveric/shared/providers/remote_bridge_providers.dart';
+import 'package:reveric/shared/providers/im_bridge_providers.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 
 void main() {

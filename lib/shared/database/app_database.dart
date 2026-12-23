@@ -661,14 +661,14 @@ class AiChatSessions extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-const String sessionSubscriberRemoteChat = 'remote_chat';
+const String sessionSubscriberImChat = 'im_chat';
 const String sessionSubscriberTaskComments = 'task_comments';
 const String sessionChannelWechat = 'wechat';
 
 /// Session 订阅关系表（app DB，cross-novel）— 记录某 session 的下行输出订阅者。
 /// session 行在本库 ai_chat_sessions（软删除语义），消息在各 novel content DB；
 /// 仅字符串引用 session_id，不设外键。
-/// 已知两类订阅者：remote_chat（转发到 IM chat）、task_comments（落 task comment，
+/// 已知两类订阅者：im_chat（转发到 IM chat）、task_comments（落 task comment，
 /// 接线另立方案）。表一次建好两类 subscriber_type（§5.2）。
 class SessionSubscriptions extends Table {
   @override
@@ -680,10 +680,10 @@ class SessionSubscriptions extends Table {
 
   TextColumn get subscriberType => text()();
 
-  /// remote_chat → chatId（如 wxid）；task_comments → taskId。
+  /// im_chat → chatId（如 wxid）；task_comments → taskId。
   TextColumn get targetId => text()();
 
-  /// 仅 remote_chat 用：IM channel 类型（如 'wechat'）；task_comments 为 null。
+  /// 仅 im_chat 用：IM channel 类型（如 'wechat'）；task_comments 为 null。
   TextColumn get channelType => text().nullable()();
 
   DateTimeColumn get createdAt =>
@@ -698,7 +698,7 @@ class SessionSubscriptions extends Table {
   ];
 }
 
-/// Remote / home page Assistant 会话表（app DB，cross-novel）。
+/// IM 与首页助手会话表（app DB，cross-novel）。
 /// V1 仅 channel_type='wechat'；未来可扩展本地 Assistant 入口。
 class AssistantSessions extends Table {
   @override
@@ -731,7 +731,7 @@ class AssistantSessions extends Table {
   ];
 }
 
-/// Remote / home page Assistant 消息表（app DB）。
+/// IM 与首页助手消息表（app DB）。
 /// 字段语义与 novel content DB 的 ai_chat_messages 对齐，复用同一序列化/反序列化路径。
 class AssistantMessages extends Table {
   @override

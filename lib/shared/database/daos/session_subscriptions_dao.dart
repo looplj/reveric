@@ -1,7 +1,7 @@
 // 职责: Session 订阅关系数据访问对象 — 跨库 session 下行订阅者的增删查（幂等写入、按 session/target 级联清理）
 // 关联文件:
 //   lib/shared/database/app_database.dart
-//   lib/shared/services/remote/run_output_forwarder.dart
+//   lib/shared/services/im/run_output_forwarder.dart
 // 遵循的 Rules:
 //   .agents/rules/db-migration.md
 //   .agents/rules/error-handling.md

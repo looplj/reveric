@@ -1,12 +1,12 @@
 // 职责: 验证 WeChat iLink Bot HTTP API 客户端 — 协议类型解析、纯函数、MockClient 驱动的端点调用
 // 关联文件:
-//   lib/shared/services/remote/wechat_api.dart
+//   lib/shared/services/im/wechat_api.dart
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:reveric/shared/services/remote/wechat_api.dart';
+import 'package:reveric/shared/services/im/wechat_api.dart';
 
 http.Response _jsonResponse(Map<String, Object?> body, {int status = 200}) =>
     http.Response(jsonEncode(body), status);

@@ -1,6 +1,6 @@
 // 职责: Assistant 独立 turn runner — 编排一轮对话，不依赖 novel content DB
 // 关联文件:
-//   lib/shared/services/remote/remote_bridge_service.dart
+//   lib/shared/services/im/bridge_service.dart
 //   lib/shared/services/ai/assistant/tool_dispatcher.dart
 //   lib/shared/database/daos/assistant_session_dao.dart
 //   lib/shared/database/daos/assistant_inbox_dao.dart
@@ -51,7 +51,7 @@ typedef AiClientFactory =
       required String sessionId,
     });
 
-/// Remote Assistant 单轮 turn 的执行结果。
+/// IM 助手单轮对话的执行结果。
 class AssistantTurnOutcome {
   const AssistantTurnOutcome({
     required this.sessionId,
@@ -66,7 +66,7 @@ class AssistantTurnOutcome {
   final String? error;
 }
 
-/// 跑一轮 Remote Assistant turn：编排 ProviderClient、Agent、tool dispatcher，
+/// 执行一轮 IM 助手对话：编排 ProviderClient、Agent、tool dispatcher，
 /// 消费事件流并落库到 [AssistantSessionDao]。
 ///
 /// 与 novel-scoped `ChatTurnRunner` 完全独立：

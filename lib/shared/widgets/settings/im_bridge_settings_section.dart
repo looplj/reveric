@@ -1,12 +1,12 @@
-// 职责: 共享远程桥接设置区 — WeChat QR 登录、桥接开关、状态指示
+// 职责: 共享 IM 桥接设置区 — WeChat QR 登录、桥接开关、状态指示
 // 关联文件:
-//   lib/shared/services/remote/remote_bridge_service.dart
-//   lib/shared/providers/remote_bridge_providers.dart
+//   lib/shared/services/im/bridge_service.dart
+//   lib/shared/providers/im_bridge_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   lib/shared/theme/theme.dart
 //   lib/shared/widgets/settings/settings_section_widgets.dart
-//   assets/translations/en/remote.json
-//   assets/translations/zh-CN/remote.json
+//   assets/translations/en/im.json
+//   assets/translations/zh-CN/im.json
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
 // 遵循的 Rules:
@@ -25,22 +25,22 @@ import '../../components/reveric_button.dart';
 import '../../components/reveric_switch.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../providers/remote_bridge_providers.dart';
-import '../../services/remote/remote_bridge_service.dart';
+import '../../providers/im_bridge_providers.dart';
+import '../../services/im/bridge_service.dart';
 import '../../theme/theme.dart';
 import 'settings_section_widgets.dart';
 
-/// 远程桥接设置 section。
+/// IM 桥接设置 section。
 ///
-/// 桌面端与移动端共用：按登录态展示 WeChat 登录二维码（未登录）或远程控制开关（已登录）。
-class RemoteBridgeSettingsSection extends HookConsumerWidget {
-  const RemoteBridgeSettingsSection({super.key});
+/// 根据登录状态展示微信登录二维码或桥接开关。
+class ImBridgeSettingsSection extends HookConsumerWidget {
+  const ImBridgeSettingsSection({super.key});
 
   /// 「查看套餐」动作（桌面端切设置导航，移动端 push 套餐页）。
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final service = ref.watch(remoteBridgeServiceProvider);
+    final service = ref.watch(imBridgeServiceProvider);
     // 触发 coordinator 实例化，确保 inbound handler 已注册到 bridge。
     ref.watch(assistantCoordinatorProvider);
     final colors = RevericTheme.colorsOf(context);
@@ -74,7 +74,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
       } else {
         await service.stop();
       }
-      await ref.read(remoteBridgeEnabledWriterProvider)(value);
+      await ref.read(imBridgeEnabledWriterProvider)(value);
     }
 
     final loginPhase = service.loginPhase;
@@ -133,14 +133,14 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
         Row(
           children: [
             Text(
-              context.t(LocaleKeys.settingsRemote),
+              context.t(LocaleKeys.settingsIm),
               style: typo.uiSemibold.copyWith(color: colors.textPrimary),
             ),
           ],
         ),
         const SizedBox(height: RevericSpacing.xs),
         Text(
-          context.t(LocaleKeys.remoteSettingsDescription),
+          context.t(LocaleKeys.imSettingsDescription),
           style: typo.ui.copyWith(color: colors.textMuted),
         ),
       ],
@@ -151,7 +151,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
     required BuildContext context,
     required RevericColors colors,
     required RevericTypography typo,
-    required RemoteBridgeService service,
+    required ImBridgeService service,
     required BridgeLoginPhase loginPhase,
     required String? qrImageUrl,
     required String? loginError,
@@ -205,7 +205,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
     required BuildContext context,
     required RevericColors colors,
     required RevericTypography typo,
-    required RemoteBridgeService service,
+    required ImBridgeService service,
     required String? lastError,
     required VoidCallback onStartLogin,
   }) {
@@ -236,7 +236,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
     required RevericColors colors,
     required RevericTypography typo,
     required String? qrImageUrl,
-    required RemoteBridgeService service,
+    required ImBridgeService service,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -267,7 +267,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
     required BuildContext context,
     required RevericColors colors,
     required RevericTypography typo,
-    required RemoteBridgeService service,
+    required ImBridgeService service,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -289,13 +289,13 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
           const SizedBox(width: RevericSpacing.sm),
           Expanded(
             child: Text(
-              context.t(LocaleKeys.remoteLoginScanned),
+              context.t(LocaleKeys.imLoginScanned),
               style: typo.ui.copyWith(color: colors.textPrimary),
             ),
           ),
           TextButton(
             onPressed: () => service.cancelLogin(),
-            child: Text(context.t(LocaleKeys.remoteLoginCancel)),
+            child: Text(context.t(LocaleKeys.imLoginCancel)),
           ),
         ],
       ),
@@ -324,7 +324,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
           const SizedBox(width: RevericSpacing.sm),
           Expanded(
             child: Text(
-              context.t(LocaleKeys.remoteLoginExpired),
+              context.t(LocaleKeys.imLoginExpired),
               style: typo.ui.copyWith(color: colors.textMuted),
             ),
           ),
@@ -355,7 +355,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
           const SizedBox(width: RevericSpacing.sm),
           Expanded(
             child: Text(
-              context.t(LocaleKeys.remoteConnected),
+              context.t(LocaleKeys.imConnected),
               style: typo.ui.copyWith(color: colors.textPrimary),
             ),
           ),
@@ -369,7 +369,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
     required RevericColors colors,
     required RevericTypography typo,
     required String? loginError,
-    required RemoteBridgeService service,
+    required ImBridgeService service,
     required VoidCallback onStartLogin,
   }) {
     return Container(
@@ -392,7 +392,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
               const SizedBox(width: RevericSpacing.sm),
               Expanded(
                 child: Text(
-                  context.t(LocaleKeys.remoteLoginFailed),
+                  context.t(LocaleKeys.imLoginFailed),
                   style: typo.ui.copyWith(color: colors.textPrimary),
                 ),
               ),
@@ -411,7 +411,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
           RevericButton.primary(
             onPressed: onStartLogin,
             icon: RevericIcons.arrow_clockwise,
-            label: context.t(LocaleKeys.remoteLoginWechat),
+            label: context.t(LocaleKeys.imLoginWechat),
           ),
         ],
       ),
@@ -422,7 +422,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
     required BuildContext context,
     required RevericColors colors,
     required RevericTypography typo,
-    required RemoteBridgeService service,
+    required ImBridgeService service,
     required bool isRunning,
     required String? lastError,
     required Future<void> Function(bool value) onToggle,
@@ -449,7 +449,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
               ),
               child: Text(
                 context.t(
-                  LocaleKeys.remoteLastError,
+                  LocaleKeys.imLastError,
                   namedArgs: {'error': lastError},
                 ),
                 style: typo.uiSmall.copyWith(color: colors.textMuted),
@@ -466,7 +466,7 @@ class RemoteBridgeSettingsSection extends HookConsumerWidget {
                 TextButton(
                   onPressed: () => service.logout(),
                   child: Text(
-                    context.t(LocaleKeys.remoteLogout),
+                    context.t(LocaleKeys.imLogout),
                     style: typo.uiSmall.copyWith(color: colors.textMuted),
                   ),
                 ),
@@ -646,7 +646,7 @@ class _FeatureCardBody extends StatelessWidget {
   final BuildContext context;
   final RevericColors colors;
   final RevericTypography typo;
-  final RemoteBridgeService service;
+  final ImBridgeService service;
   final VoidCallback onStartLogin;
 
   /// 桥接最近错误。被 -14 踢下线后登录阶段回到 idle 落到本卡片，
@@ -666,19 +666,19 @@ class _FeatureCardBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            context.t(LocaleKeys.remoteLoginFeatureTitle),
+            context.t(LocaleKeys.imLoginFeatureTitle),
             style: typo.uiSemibold.copyWith(color: colors.textPrimary),
           ),
           const SizedBox(height: RevericSpacing.xs),
           Text(
-            context.t(LocaleKeys.remoteLoginFeatureDescription),
+            context.t(LocaleKeys.imLoginFeatureDescription),
             style: typo.uiSmall.copyWith(color: colors.textMuted),
           ),
           if (lastError != null) ...[
             const SizedBox(height: RevericSpacing.sm),
             Text(
               context.t(
-                LocaleKeys.remoteLastError,
+                LocaleKeys.imLastError,
                 namedArgs: {'error': lastError!},
               ),
               style: typo.uiSmall.copyWith(color: colors.error),
@@ -690,7 +690,7 @@ class _FeatureCardBody extends StatelessWidget {
           RevericButton.primary(
             onPressed: onStartLogin,
             icon: RevericIcons.qr_code,
-            label: context.t(LocaleKeys.remoteLoginWechat),
+            label: context.t(LocaleKeys.imLoginWechat),
           ),
         ],
       ),
@@ -710,7 +710,7 @@ class _QrLoginInfo extends StatelessWidget {
   final BuildContext context;
   final RevericColors colors;
   final RevericTypography typo;
-  final RemoteBridgeService service;
+  final ImBridgeService service;
 
   @override
   Widget build(BuildContext context) {
@@ -720,7 +720,7 @@ class _QrLoginInfo extends StatelessWidget {
         Row(
           children: [
             Text(
-              context.t(LocaleKeys.remoteLoginQrPrompt),
+              context.t(LocaleKeys.imLoginQrPrompt),
               style: typo.uiSemibold.copyWith(color: colors.textPrimary),
             ),
             const SizedBox(width: RevericSpacing.sm),
@@ -734,7 +734,7 @@ class _QrLoginInfo extends StatelessWidget {
                 borderRadius: BorderRadius.circular(RevericRadius.pill),
               ),
               child: Text(
-                context.t(LocaleKeys.remoteLoginBadge),
+                context.t(LocaleKeys.imLoginBadge),
                 style: typo.uiSmall.copyWith(
                   color: const Color(0xFF07C160),
                   fontWeight: FontWeight.w500,
@@ -746,21 +746,21 @@ class _QrLoginInfo extends StatelessWidget {
         const SizedBox(height: RevericSpacing.lg),
         _LoginStep(
           number: '1',
-          text: context.t(LocaleKeys.remoteLoginStep1),
+          text: context.t(LocaleKeys.imLoginStep1),
           colors: colors,
           typo: typo,
         ),
         const SizedBox(height: RevericSpacing.sm),
         _LoginStep(
           number: '2',
-          text: context.t(LocaleKeys.remoteLoginStep2),
+          text: context.t(LocaleKeys.imLoginStep2),
           colors: colors,
           typo: typo,
         ),
         const SizedBox(height: RevericSpacing.sm),
         _LoginStep(
           number: '3',
-          text: context.t(LocaleKeys.remoteLoginStep3),
+          text: context.t(LocaleKeys.imLoginStep3),
           colors: colors,
           typo: typo,
         ),
@@ -910,7 +910,7 @@ class _ConnectedStatusRowState extends State<_ConnectedStatusRow>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.t(LocaleKeys.remoteConnectedStatus),
+                  context.t(LocaleKeys.imConnectedStatus),
                   style: widget.typo.uiSemibold.copyWith(
                     color: widget.colors.textPrimary,
                   ),
@@ -918,8 +918,8 @@ class _ConnectedStatusRowState extends State<_ConnectedStatusRow>
                 const SizedBox(height: 1),
                 Text(
                   widget.isRunning
-                      ? context.t(LocaleKeys.remoteConnectedSubtitle)
-                      : context.t(LocaleKeys.remoteBridgeStopped),
+                      ? context.t(LocaleKeys.imConnectedSubtitle)
+                      : context.t(LocaleKeys.imBridgeStopped),
                   style: widget.typo.uiSmall.copyWith(
                     color: widget.colors.textMuted,
                   ),

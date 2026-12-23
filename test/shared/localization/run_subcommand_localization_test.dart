@@ -225,7 +225,7 @@ void main() {
           ('plugins', '插件', 'Plugins'),
           ('backup', '备份', 'Backup'),
           ('about', '关于', 'About'),
-          ('remote', '远程控制', 'Remote Control'),
+          ('im', 'IM 连接', 'IM Connection'),
           ('storage', '存储', 'Storage'),
         ]) {
           final block = _run('settings', 'open', options: {'section': section});

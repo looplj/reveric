@@ -144,7 +144,7 @@ void main() {
         ...shared,
         'shortcuts',
         'storage',
-        'remote',
+        'im',
       });
       // 首页独立入口仍可直达，但不出现在桌面设置分区列表中。
       expect(
@@ -226,7 +226,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (final section in ['debug', 'unknown', if (mobile) 'remote']) {
+        for (final section in ['debug', 'unknown', if (mobile) 'im']) {
           expect(
             () => navigation.open(section),
             throwsA(

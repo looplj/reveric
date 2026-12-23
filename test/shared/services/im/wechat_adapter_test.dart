@@ -1,10 +1,10 @@
 // 职责: 验证 WechatAdapter.clearCredentials 清空内存凭证与 context_tokens
 // 关联文件:
-//   lib/shared/services/remote/wechat_adapter.dart
-//   lib/shared/services/remote/wechat_api.dart
+//   lib/shared/services/im/wechat_adapter.dart
+//   lib/shared/services/im/wechat_api.dart
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reveric/shared/services/remote/wechat_adapter.dart';
-import 'package:reveric/shared/services/remote/wechat_api.dart';
+import 'package:reveric/shared/services/im/wechat_adapter.dart';
+import 'package:reveric/shared/services/im/wechat_api.dart';
 
 void main() {
   group('WechatAdapter.clearCredentials', () {

@@ -1,9 +1,9 @@
-// 职责: 远程桥接服务 — 编排 WeChat 适配器生命周期、按 chatId 串行化消息、对外暴露登录与桥接状态
+// 职责: IM 桥接服务 — 编排 WeChat 适配器生命周期、按 chatId 串行化消息、对外暴露登录与桥接状态
 // 关联文件:
-//   lib/shared/services/remote/channel_adapter.dart
-//   lib/shared/services/remote/wechat_adapter.dart
+//   lib/shared/services/im/channel_adapter.dart
+//   lib/shared/services/im/wechat_adapter.dart
 //   lib/shared/logger/app_logger.dart
-//   lib/shared/providers/remote_bridge_providers.dart
+//   lib/shared/providers/im_bridge_providers.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 //   .agents/rules/service-naming.md
@@ -16,7 +16,7 @@ import 'channel_adapter.dart';
 import 'wechat_adapter.dart';
 import 'wechat_api.dart';
 
-final _log = AppLogger.forModule('RemoteBridge');
+final _log = AppLogger.forModule('ImBridge');
 
 /// QR 登录流程的 UI 可观测阶段。
 ///
@@ -26,7 +26,7 @@ final _log = AppLogger.forModule('RemoteBridge');
 /// 失败：任意阶段 → [error]。
 enum BridgeLoginPhase { idle, showingQr, scanned, expired, confirmed, error }
 
-/// 远程桥接服务。
+/// IM 桥接服务。
 ///
 /// 编排 [WechatAdapter] 的 QR 登录、启动/停止、入站消息按 chatId 串行路由，
 /// 并对外暴露可观测状态（登录阶段、二维码图片、桥接是否在线、最近错误）。
@@ -36,8 +36,8 @@ enum BridgeLoginPhase { idle, showingQr, scanned, expired, confirmed, error }
 ///
 /// 凭证与 context_token 经回调持久化到 app_settings（方案 §5.2），重启后调
 /// [restoreAndStart] 免扫码恢复。-14 时清库由 [onCredentialsCleared] 触发。
-class RemoteBridgeService extends ChangeNotifier {
-  RemoteBridgeService({WechatAdapter? adapter})
+class ImBridgeService extends ChangeNotifier {
+  ImBridgeService({WechatAdapter? adapter})
     : _adapter = adapter ?? WechatAdapter() {
     _adapter.onSessionExpired = _onSessionExpired;
     _adapter.onContextTokenChanged = _onContextTokenChanged;
@@ -210,7 +210,7 @@ class RemoteBridgeService extends ChangeNotifier {
     }
     if (!_adapter.isLoggedIn) {
       throw StateError(
-        'RemoteBridgeService.start called before login — call startLogin() first',
+        'ImBridgeService.start called before login — call startLogin() first',
       );
     }
     _started = true;
@@ -285,7 +285,7 @@ class RemoteBridgeService extends ChangeNotifier {
   /// 2. 登录阶段置 confirmed（UI 显示已登录）
   /// 3. [autoStart] 为 true 时 bridge.start（开启长轮询）
   ///
-  /// [autoStart] 为 false 用于「用户关掉了远程桥接开关」：恢复凭证让 UI 显示已连接、
+  /// [autoStart] 为 false 用于「用户关掉了 IM 桥接开关」：恢复凭证让 UI 显示已连接、
   /// 开关可一键打开，但不起消费循环。
   ///
   /// 返回 true 表示恢复成功；false 表示凭证无效或启动失败（调用方应让用户重扫码）。

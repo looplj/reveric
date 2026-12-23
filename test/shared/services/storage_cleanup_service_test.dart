@@ -587,7 +587,7 @@ void main() {
                   SessionSubscriptionsCompanion.insert(
                     id: 'subscription',
                     sessionId: 'child',
-                    subscriberType: 'remote_chat',
+                    subscriberType: sessionSubscriberImChat,
                     targetId: 'target',
                     channelType: const Value('wechat'),
                   ),
@@ -707,7 +707,7 @@ void main() {
                   SessionSubscriptionsCompanion.insert(
                     id: 'sub',
                     sessionId: 'root',
-                    subscriberType: 'remote_chat',
+                    subscriberType: sessionSubscriberImChat,
                     targetId: 'target',
                   ),
                 );

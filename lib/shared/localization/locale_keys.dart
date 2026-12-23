@@ -4491,34 +4491,33 @@ abstract final class LocaleKeys {
   static const relationDialogStatusArchived = 'relation_dialog.status_archived';
   static const relationDialogSubtitleCreate = 'relation_dialog.subtitle_create';
   static const relationDialogSubtitleEdit = 'relation_dialog.subtitle_edit';
-  // ── remote ────────────────────────────────────────
-  static const remoteBridgeRunning = 'remote.bridge_running';
-  static const remoteBridgeStart = 'remote.bridge_start';
-  static const remoteBridgeStop = 'remote.bridge_stop';
-  static const remoteBridgeStopped = 'remote.bridge_stopped';
-  static const remoteConnected = 'remote.connected';
-  static const remoteLastError = 'remote.last_error';
-  static const remoteLoginCancel = 'remote.login_cancel';
-  static const remoteLoginExpired = 'remote.login_expired';
-  static const remoteLoginFailed = 'remote.login_failed';
-  static const remoteLoginQrPrompt = 'remote.login_qr_prompt';
-  static const remoteLoginScanned = 'remote.login_scanned';
-  static const remoteLoginWechat = 'remote.login_wechat';
-  static const remoteLogout = 'remote.logout';
-  static const remoteNoInboundHandler = 'remote.no_inbound_handler';
-  static const remoteSettingsDescription = 'remote.settings_description';
-  static const remoteLoginFeatureTitle = 'remote.login_feature_title';
-  static const remoteLoginFeatureDescription =
-      'remote.login_feature_description';
-  static const remoteLoginStep1 = 'remote.login_step_1';
-  static const remoteLoginStep2 = 'remote.login_step_2';
-  static const remoteLoginStep3 = 'remote.login_step_3';
-  static const remoteLoginBadge = 'remote.login_badge';
-  static const remoteRefreshQr = 'remote.refresh_qr';
-  static const remoteConnectedStatus = 'remote.connected_status';
-  static const remoteConnectedSubtitle = 'remote.connected_subtitle';
-  static const remoteLastSync = 'remote.last_sync';
-  static const remoteDeviceName = 'remote.device_name';
+  // ── im ────────────────────────────────────────────
+  static const imBridgeRunning = 'im.bridge_running';
+  static const imBridgeStart = 'im.bridge_start';
+  static const imBridgeStop = 'im.bridge_stop';
+  static const imBridgeStopped = 'im.bridge_stopped';
+  static const imConnected = 'im.connected';
+  static const imLastError = 'im.last_error';
+  static const imLoginCancel = 'im.login_cancel';
+  static const imLoginExpired = 'im.login_expired';
+  static const imLoginFailed = 'im.login_failed';
+  static const imLoginQrPrompt = 'im.login_qr_prompt';
+  static const imLoginScanned = 'im.login_scanned';
+  static const imLoginWechat = 'im.login_wechat';
+  static const imLogout = 'im.logout';
+  static const imNoInboundHandler = 'im.no_inbound_handler';
+  static const imSettingsDescription = 'im.settings_description';
+  static const imLoginFeatureTitle = 'im.login_feature_title';
+  static const imLoginFeatureDescription = 'im.login_feature_description';
+  static const imLoginStep1 = 'im.login_step_1';
+  static const imLoginStep2 = 'im.login_step_2';
+  static const imLoginStep3 = 'im.login_step_3';
+  static const imLoginBadge = 'im.login_badge';
+  static const imRefreshQr = 'im.refresh_qr';
+  static const imConnectedStatus = 'im.connected_status';
+  static const imConnectedSubtitle = 'im.connected_subtitle';
+  static const imLastSync = 'im.last_sync';
+  static const imDeviceName = 'im.device_name';
   // ── roleplay ────────────────────────────────────────
   static const roleplayDefaultTitle = 'roleplay.default_title';
   static const roleplayInputHint = 'roleplay.input_hint';
@@ -5067,7 +5066,7 @@ abstract final class LocaleKeys {
   static const settingsChineseSimplified = 'settings.chinese_simplified';
   static const settingsDeleteProviderConfirm =
       'settings.delete_provider_confirm';
-  static const settingsRemote = 'settings.remote';
+  static const settingsIm = 'settings.im';
   static const settingsFonts = 'settings.fonts';
   static const settingsFontsSection = 'settings.fonts_section';
   static const settingsFontsDescription = 'settings.fonts_description';

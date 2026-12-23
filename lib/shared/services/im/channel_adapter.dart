@@ -1,7 +1,7 @@
-// 职责: 远程控制通用协议 — 定义 channel adapter 抽象基类、消息类型与 adapter 注册表
+// 职责: IM 渠道通用协议 — 定义 channel adapter 抽象基类、消息类型与 adapter 注册表
 // 关联文件:
-//   lib/shared/services/remote/wechat_adapter.dart
-//   lib/shared/services/remote/wechat_api.dart
+//   lib/shared/services/im/wechat_adapter.dart
+//   lib/shared/services/im/wechat_api.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
 import 'dart:async';
@@ -181,7 +181,7 @@ class PlatformLimits {
 ///
 /// Each adapter (WeChat, Telegram, ...) extends this class to provide
 /// platform-specific message consumption and delivery. The bridge manager
-/// (RemoteBridgeService) drives adapters through this uniform interface so
+/// (ImBridgeService) drives adapters through this uniform interface so
 /// that new channels can be added without modifying the orchestrator.
 ///
 /// Contract:

@@ -2,8 +2,8 @@
 //       并自动挂载 AssistantCoordinator 把入站消息接入 AI turn runner；
 //       提供 start_job / job_status / send_to_job / create_novel / edit_novel /
 // 关联文件:
-//   lib/shared/services/remote/remote_bridge_service.dart
-//   lib/shared/services/remote/run_output_forwarder.dart
+//   lib/shared/services/im/bridge_service.dart
+//   lib/shared/services/im/run_output_forwarder.dart
 //   lib/shared/services/ai/assistant/coordinator.dart
 //   lib/shared/services/ai/headless_session_turn.dart
 //   lib/shared/database/daos/session_subscriptions_dao.dart
@@ -36,16 +36,16 @@ import '../services/ai/ai_service_config.dart';
 import '../services/ai/assistant/coordinator.dart';
 import '../services/ai/chat.dart';
 import '../services/ai/headless_session_turn.dart';
-import '../services/remote/remote_bridge_service.dart';
-import '../services/remote/run_output_forwarder.dart';
-import '../services/remote/wechat_api.dart';
+import '../services/im/bridge_service.dart';
+import '../services/im/run_output_forwarder.dart';
+import '../services/im/wechat_api.dart';
 
-final _log = AppLogger.forModule('RemoteBridge');
+final _log = AppLogger.forModule('ImBridge');
 
 /// Run 标题（来源标签）从 seed 派生的截断长度上限。
 const _runTitleMaxChars = 30;
 
-/// 远程 run seed 前缀指示（方案 §5.3 流程 4）。
+/// IM 任务 seed 前缀指示（方案 §5.3 流程 4）。
 ///
 /// 注入到 seed 文本头部，告知 Orchestrator 它在被远程观察：
 /// - 关键节点调 Run notify progress（写入收件箱供 Assistant 汇总）
@@ -53,7 +53,7 @@ const _runTitleMaxChars = 30;
 /// - 出错时调 Run notify error（即时推送到微信）
 /// - 完成后调 Run notify complete
 /// 仅 prompt 文本，配合 notifyCallback 实现 question/error 即时转发。
-const _remoteRunSeedPrefix =
+const _imRunSeedPrefix =
     '【远程观察模式】'
     '你正在被远程观察（用户通过微信，看不到你的中间思考与正文产出）。'
     '关键节点用 Run notify progress 上报进度（写入收件箱供 Assistant 汇总）；'
@@ -62,66 +62,64 @@ const _remoteRunSeedPrefix =
     '完成后用 Run notify complete。\n\n'
     '任务种子：\n';
 
-/// 读取远程桥接持久化快照（所有渠道的开关 + 凭证 + context_token，同一个
+/// 读取 IM 桥接持久化快照（所有渠道的开关 + 凭证 + context_token，同一个
 /// app_settings key）。
 ///
-/// 键缺失或 JSON 损坏都回落到 [RemoteBridgeSettingsData.defaults]（开关默认开、未登录）：
+/// 键缺失或 JSON 损坏都回落到 [ImBridgeSettingsData.defaults]（开关默认开、未登录）：
 /// 损坏时最坏结果是让用户重扫一次码，不值得因此中断启动。
-Future<RemoteBridgeSettingsData> _readRemoteBridgeSettings(
-  AppDatabase appDb,
-) async {
+Future<ImBridgeSettingsData> _readImBridgeSettings(AppDatabase appDb) async {
   final raw = await appDb.appSettingsDao.get(
-    RemoteBridgeSettingsData.appSettingsKey,
+    ImBridgeSettingsData.appSettingsKey,
   );
   if (raw == null || raw.isEmpty) {
-    return RemoteBridgeSettingsData.defaults;
+    return ImBridgeSettingsData.defaults;
   }
   try {
-    return RemoteBridgeSettingsData.decode(raw);
+    return ImBridgeSettingsData.decode(raw);
   } catch (error, stackTrace) {
     _log.error(
       '[DB] table=app_settings operation=SELECT '
-      'id=${RemoteBridgeSettingsData.appSettingsKey} malformed aggregate',
+      'id=${ImBridgeSettingsData.appSettingsKey} malformed aggregate',
       error: error,
       stackTrace: stackTrace,
     );
-    return RemoteBridgeSettingsData.defaults;
+    return ImBridgeSettingsData.defaults;
   }
 }
 
-/// 远程桥接持久化写入的串行链。
+/// IM 桥接持久化写入的串行链。
 ///
 /// 开关、登录确认、-14 清凭证、上下文 token 四条路径都读-改-写同一个 key，
 /// 并发交错会丢更新（例如关开关时一条在途的 token 写回把 enabled 改回开启，
 /// 下次启动桥接无视用户意图自动运行）。模式同 novel_workspace_state_provider
 /// 的 _writeChain。
-Future<void> _remoteBridgeWriteChain = Future<void>.value();
+Future<void> _imBridgeWriteChain = Future<void>.value();
 
 /// 读-改-写微信渠道条目。开关与三个凭证回调都改同一个 key，必须先读回其余字段，
 /// 否则会互相覆盖（例如持久化上下文 token 时把 credentials 抹掉），
-/// 也会连带抹掉其它渠道的条目。所有写入经 [_remoteBridgeWriteChain] 串行执行。
+/// 也会连带抹掉其它渠道的条目。所有写入经 [_imBridgeWriteChain] 串行执行。
 ///
 /// 失败经返回的 Future 传播给调用方记 [DB] 日志；链自身吞掉错误，
 /// 单次失败不阻塞后续排队写入。
 Future<void> _updateWechatBridgeChannel(
   AppDatabase appDb,
-  RemoteBridgeWechatData Function(RemoteBridgeWechatData current) update,
+  ImBridgeWechatData Function(ImBridgeWechatData current) update,
 ) {
-  final task = _remoteBridgeWriteChain.then((_) async {
-    final current = await _readRemoteBridgeSettings(appDb);
+  final task = _imBridgeWriteChain.then((_) async {
+    final current = await _readImBridgeSettings(appDb);
     await appDb.appSettingsDao.set(
-      key: RemoteBridgeSettingsData.appSettingsKey,
+      key: ImBridgeSettingsData.appSettingsKey,
       value: current.copyWith(wechat: update(current.wechat)).encode(),
     );
   });
-  _remoteBridgeWriteChain = task.catchError((_) {});
+  _imBridgeWriteChain = task.catchError((_) {});
   return task;
 }
 
 /// adapter 凭证 → 持久化形态。
-RemoteBridgeWechatCredentialsData _toCredentialsData(
+ImBridgeWechatCredentialsData _toCredentialsData(
   WechatCredentials credentials,
-) => RemoteBridgeWechatCredentialsData(
+) => ImBridgeWechatCredentialsData(
   token: credentials.token,
   baseUrl: credentials.baseUrl,
   accountId: credentials.accountId,
@@ -129,35 +127,31 @@ RemoteBridgeWechatCredentialsData _toCredentialsData(
 );
 
 /// 持久化形态 → adapter 凭证。
-WechatCredentials _toWechatCredentials(
-  RemoteBridgeWechatCredentialsData data,
-) => WechatCredentials(
-  token: data.token,
-  baseUrl: data.baseUrl,
-  accountId: data.accountId,
-  userId: data.userId,
-);
+WechatCredentials _toWechatCredentials(ImBridgeWechatCredentialsData data) =>
+    WechatCredentials(
+      token: data.token,
+      baseUrl: data.baseUrl,
+      accountId: data.accountId,
+      userId: data.userId,
+    );
 
 /// adapter 的 chatId → token 运行时映射 → 持久化条目列表。
-List<RemoteBridgeWechatChatContextData> _toChatContexts(
+List<ImBridgeWechatChatContextData> _toChatContexts(
   Map<String, String> contextTokens,
-) => <RemoteBridgeWechatChatContextData>[
+) => <ImBridgeWechatChatContextData>[
   for (final entry in contextTokens.entries)
-    RemoteBridgeWechatChatContextData(
-      chatId: entry.key,
-      contextToken: entry.value,
-    ),
+    ImBridgeWechatChatContextData(chatId: entry.key, contextToken: entry.value),
 ];
 
 /// 持久化条目列表 → adapter 的 chatId → token 运行时映射。
 Map<String, String> _toContextTokens(
-  List<RemoteBridgeWechatChatContextData> chatContexts,
+  List<ImBridgeWechatChatContextData> chatContexts,
 ) => <String, String>{
   for (final context in chatContexts) context.chatId: context.contextToken,
 };
 
 /// 持久化微信桥接开关。供设置页开关调用 —— 与凭证同 key，走同一条读-改-写。
-final remoteBridgeEnabledWriterProvider =
+final imBridgeEnabledWriterProvider =
     Provider<Future<void> Function(bool enabled)>((ref) {
       final appDb = ref.watch(appDatabaseProvider);
       return (enabled) async {
@@ -177,21 +171,21 @@ final remoteBridgeEnabledWriterProvider =
       };
     });
 
-/// 远程桥接服务单例 provider。
+/// IM 桥接服务单例 provider。
 ///
 /// 服务为有状态长生命周期（持有 adapter、登录订阅、消费循环），需 keepAlive。
 /// 凭证与 context_token 经回调持久化到 app_settings 的
-/// [RemoteBridgeSettingsData.appSettingsKey]，重启后由
-/// [remoteBridgeAutoRestoreProvider] 自动恢复。
-final remoteBridgeServiceProvider = Provider<RemoteBridgeService>((ref) {
+/// [ImBridgeSettingsData.appSettingsKey]，重启后由
+/// [imBridgeAutoRestoreProvider] 自动恢复。
+final imBridgeServiceProvider = Provider<ImBridgeService>((ref) {
   final appDb = ref.watch(appDatabaseProvider);
-  final service = RemoteBridgeService();
+  final service = ImBridgeService();
 
   // 登录成功 → 持久化 credentials，并按用户开关启动 bridge。
   service.onLoginConfirmed = (credentials) async {
     var enabled = true;
     try {
-      enabled = (await _readRemoteBridgeSettings(appDb)).wechat.enabled;
+      enabled = (await _readImBridgeSettings(appDb)).wechat.enabled;
       await _updateWechatBridgeChannel(
         appDb,
         (current) =>
@@ -213,7 +207,7 @@ final remoteBridgeServiceProvider = Provider<RemoteBridgeService>((ref) {
         await service.start();
       } catch (error, stackTrace) {
         _log.error(
-          '[RemoteBridge] start after login failed userId=${credentials.userId}',
+          '[ImBridge] start after login failed userId=${credentials.userId}',
           error: error,
           stackTrace: stackTrace,
         );
@@ -229,7 +223,7 @@ final remoteBridgeServiceProvider = Provider<RemoteBridgeService>((ref) {
         appDb,
         (current) => current.copyWith(
           credentials: null,
-          chatContexts: const <RemoteBridgeWechatChatContextData>[],
+          chatContexts: const <ImBridgeWechatChatContextData>[],
         ),
       );
       _log.info('[Persist] credentials + chat contexts cleared');
@@ -273,16 +267,16 @@ final remoteBridgeServiceProvider = Provider<RemoteBridgeService>((ref) {
 /// Run 下行转发器单例 provider。
 ///
 /// 非.autoDispose — forwarder 生命周期 = app 生命周期。订阅关系持久化于
-/// `session_subscriptions` 表，跨重启后由 [remoteBridgeAutoRestoreProvider] 重新
+/// `session_subscriptions` 表，跨重启后由 [imBridgeAutoRestoreProvider] 重新
 /// [RunOutputForwarder.register]。
 final runOutputForwarderProvider = Provider<RunOutputForwarder>((ref) {
-  final bridge = ref.watch(remoteBridgeServiceProvider);
+  final bridge = ref.watch(imBridgeServiceProvider);
   final forwarder = RunOutputForwarder(ref: ref, bridge: bridge);
   ref.onDispose(forwarder.dispose);
   return forwarder;
 });
 
-/// app 启动时自动恢复远程桥接（免扫码 + forwarder 重挂）。
+/// app 启动时自动恢复 IM 桥接（免扫码 + forwarder 重挂）。
 ///
 /// 流程（方案 §5.3 流程 1）：
 /// 1. 读 app_settings 中该渠道的 enabled + credentials + context_tokens
@@ -296,15 +290,15 @@ final runOutputForwarderProvider = Provider<RunOutputForwarder>((ref) {
 ///
 /// 返回 true 表示恢复成功（bridge 已启动），false 表示无凭证、开关关闭或恢复失败。
 ///
-/// 调用方应在 app 初始化完成后调 `ref.read(remoteBridgeAutoRestoreProvider)`。
-final remoteBridgeAutoRestoreProvider = FutureProvider<bool>((ref) async {
+/// 调用方应在 app 初始化完成后调 `ref.read(imBridgeAutoRestoreProvider)`。
+final imBridgeAutoRestoreProvider = FutureProvider<bool>((ref) async {
   final appDb = ref.read(appDatabaseProvider);
-  final bridge = ref.read(remoteBridgeServiceProvider);
+  final bridge = ref.read(imBridgeServiceProvider);
   final forwarder = ref.read(runOutputForwarderProvider);
 
   // 1. 读微信渠道的持久化条目（开关 + 凭证 + 上下文 token 同一个 key）。
   // 凭证字段不全时 fromJsonOrNull 已判为 null，这里无需再解析、再兜错。
-  final saved = await _readRemoteBridgeSettings(appDb);
+  final saved = await _readImBridgeSettings(appDb);
   final channel = saved.wechat;
   final enabled = channel.enabled;
   final credentials = channel.credentials;
@@ -330,10 +324,10 @@ final remoteBridgeAutoRestoreProvider = FutureProvider<bool>((ref) async {
     return false;
   }
 
-  // 3. 重挂 forwarder 订阅 — 读 session_subscriptions 中所有 remote_chat 订阅。
+  // 3. 重挂 forwarder 订阅 — 读 session_subscriptions 中所有 im_chat 订阅。
   try {
     final subs = await appDb.sessionSubscriptionsDao.listBySubscriberType(
-      sessionSubscriberRemoteChat,
+      sessionSubscriberImChat,
     );
     for (final sub in subs) {
       // A3: 整个 per-sub 恢复逻辑（getById + getOrCreateByChat + register）
@@ -431,8 +425,7 @@ Future<bool> _isRunOwnedByChat(
 ) async {
   final subs = await appDb.sessionSubscriptionsDao.listBySession(runId);
   return subs.any(
-    (s) =>
-        s.subscriberType == sessionSubscriberRemoteChat && s.targetId == chatId,
+    (s) => s.subscriberType == sessionSubscriberImChat && s.targetId == chatId,
   );
 }
 
@@ -475,11 +468,11 @@ final assistantNovelListCallbackProvider =
 
 /// Assistant 协调器单例 provider。
 ///
-/// 把 [RemoteBridgeService.onInboundMessage] 接到 [AssistantTurnRunner]。
+/// 把 [ImBridgeService.onInboundMessage] 接到 [AssistantTurnRunner]。
 /// 启动时机：bridge 自身的 start() 被调用之前或之后均可（handler 是被动回调）。
-/// 依赖 [remoteBridgeServiceProvider]，因此本 provider 被 read 时会自动实例化 bridge。
+/// 依赖 [imBridgeServiceProvider]，因此本 provider 被 read 时会自动实例化 bridge。
 final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
-  final bridge = ref.watch(remoteBridgeServiceProvider);
+  final bridge = ref.watch(imBridgeServiceProvider);
   final appDb = ref.watch(appDatabaseProvider);
   final promptService = ref.watch(aiPromptServiceProvider);
   final usageService = ref.watch(usageServiceProvider);
@@ -544,7 +537,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
       return {'ok': true, 'novel_id': novelId};
     } catch (error, stackTrace) {
       _log.error(
-        '[RemoteBridge] createNovel failed error=$error',
+        '[ImBridge] createNovel failed error=$error',
         error: error,
         stackTrace: stackTrace,
       );
@@ -581,7 +574,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
         return {'ok': false, 'error': 'novel not found: $novelId'};
       }
       _log.error(
-        '[RemoteBridge] editNovel failed novelId=$novelId error=$error',
+        '[ImBridge] editNovel failed novelId=$novelId error=$error',
         error: error,
         stackTrace: stackTrace,
       );
@@ -622,7 +615,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
       };
     } catch (error, stackTrace) {
       _log.error(
-        '[RemoteBridge] listChapters failed novelId=$novelId error=$error',
+        '[ImBridge] listChapters failed novelId=$novelId error=$error',
         error: error,
         stackTrace: stackTrace,
       );
@@ -645,7 +638,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
       final container = ref.container;
       final runTitle = _runTitleFromSeed(seed);
       // 注入远程观察指示（仅 prompt 文本，让 Orchestrator 调 Run notify 上报进度/提问）。
-      final seededText = '$_remoteRunSeedPrefix$seed';
+      final seededText = '$_imRunSeedPrefix$seed';
       // 解析 Assistant 会话（run agent 的 notify 写入该会话的 inbox）。
       final assistantSession = await appDb.assistantSessionDao
           .getOrCreateByChat(channelType: channelType, chatId: chatId);
@@ -670,7 +663,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
           );
         } catch (error, stackTrace) {
           _log.error(
-            '[RemoteBridge] notify inbox write failed '
+            '[ImBridge] notify inbox write failed '
             'assistantSession=$assistantSessionId action=$action error=$error',
             error: error,
             stackTrace: stackTrace,
@@ -684,7 +677,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
           final ok = await bridge.sendToUser(chatId, labeled);
           if (!ok) {
             _log.warning(
-              '[RemoteBridge] notify forward failed chatId=$chatId '
+              '[ImBridge] notify forward failed chatId=$chatId '
               'action=$action chars=${labeled.length}',
             );
           }
@@ -702,18 +695,18 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
       switch (result.outcome) {
         case HeadlessRunOutcome.started:
           final sessionId = result.sessionId!;
-          // 写订阅行：remote_chat → chatId（兼作 Assistant↔run 归属关联）。
+          // 写订阅行：im_chat → chatId（兼作 Assistant↔run 归属关联）。
           // try-catch：run 已启动，订阅行写入失败不回滚 run，仅记日志（转发不会生效）。
           try {
             await appDb.sessionSubscriptionsDao.add(
               sessionId: sessionId,
-              subscriberType: sessionSubscriberRemoteChat,
+              subscriberType: sessionSubscriberImChat,
               targetId: chatId,
               channelType: channelType,
             );
           } catch (error, stackTrace) {
             _log.error(
-              '[RemoteBridge] startJob subscription write failed '
+              '[ImBridge] startJob subscription write failed '
               'session=$sessionId chatId=$chatId',
               error: error,
               stackTrace: stackTrace,
@@ -734,7 +727,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
                 );
           } catch (error, stackTrace) {
             _log.error(
-              '[RemoteBridge] startJob forwarder register failed '
+              '[ImBridge] startJob forwarder register failed '
               'session=$sessionId chatId=$chatId',
               error: error,
               stackTrace: stackTrace,
@@ -820,14 +813,12 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
           container
               .read(aiChatSessionProvider(jobId).notifier)
               .addUserMessage(text);
-          _log.info(
-            '[RemoteBridge] sendToJob steered jobId=$jobId chatId=$chatId',
-          );
+          _log.info('[ImBridge] sendToJob steered jobId=$jobId chatId=$chatId');
           return {'ok': true, 'status': 'steered'};
         }
         // runtime 说在跑但 agent 为 null — 状态不一致，回退到 idle 续跑路径。
         _log.warning(
-          '[RemoteBridge] sendToJob: isRequestInFlight but agent is null, '
+          '[ImBridge] sendToJob: isRequestInFlight but agent is null, '
           'falling back to idle resume jobId=$jobId',
         );
       }
@@ -862,7 +853,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
           seed: text,
         ).then((outcome) {
           _log.info(
-            '[RemoteBridge] sendToJob idle resume completed '
+            '[ImBridge] sendToJob idle resume completed '
             'jobId=$jobId status=${outcome.status.name}',
           );
         }),
@@ -884,7 +875,7 @@ final assistantCoordinatorProvider = Provider<AssistantCoordinator>((ref) {
   // 触发自动恢复：读 app_settings 中凭证 → 免扫码恢复 bridge + 重挂 forwarder。
   // 非阻塞 — FutureProvider 异步执行，coordinator 不依赖恢复结果即可工作
   // （handler 已注册，bridge 启动后消息自然流入）。
-  ref.read(remoteBridgeAutoRestoreProvider);
+  ref.read(imBridgeAutoRestoreProvider);
 
   return coordinator;
 });

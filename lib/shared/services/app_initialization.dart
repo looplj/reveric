@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import '../logger/app_logger.dart';
 import '../logger/startup_failure_reporter.dart';
 import '../database/app_database.dart';
+import '../models/app_settings_aggregate_data.dart';
 import '../utils/storage_paths.dart';
 import '../widgets/guide/tour.dart';
 import 'agent_skill_file_store.dart';
@@ -38,6 +39,7 @@ Future<void>? _initLock;
 
 List<AppInitializationTask> defaultAppInitializationTasks() {
   return const [
+    AppInitializationTask(id: 'im_bridge_v1', run: _migrateImBridge),
     AppInitializationTask(
       id: AgentSkillFileStore.migrationTaskId,
       run: _migrateInstalledAgentSkills,
@@ -113,6 +115,30 @@ List<AppInitializationTask> defaultAppInitializationTasks() {
     ),
     AppInitializationTask(id: 'demo_works_v1', run: _seedDemoWorks),
   ];
+}
+
+Future<void> _migrateImBridge(AppDatabase database) async {
+  try {
+    await database.transaction(() async {
+      await database.customStatement(
+        'UPDATE app_settings SET key = ? WHERE key = ?',
+        [ImBridgeSettingsData.appSettingsKey, 'remote_bridge_settings'],
+      );
+      await database.customStatement(
+        'UPDATE session_subscriptions SET subscriber_type = ? '
+        'WHERE subscriber_type = ?',
+        [sessionSubscriberImChat, 'remote_chat'],
+      );
+    });
+  } catch (error, stackTrace) {
+    _log.error(
+      '[DB] table=app_settings,session_subscriptions operation=UPDATE '
+      'id=im_bridge_v1 error=$error',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    rethrow;
+  }
 }
 
 Future<void> _migrateInstalledAgentSkills(AppDatabase database) =>

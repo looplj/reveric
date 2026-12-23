@@ -1,7 +1,7 @@
-// 职责: 验证远程桥接持久化快照的编解码与逐字段更新不互相覆盖
+// 职责: 验证 IM 桥接持久化快照的编解码与逐字段更新不互相覆盖
 // 关联文件:
 //   lib/shared/models/app_settings_aggregate_data.dart
-//   lib/shared/providers/remote_bridge_providers.dart
+//   lib/shared/providers/im_bridge_providers.dart
 // 遵循的 Rules:
 //   .agents/rules/json.md
 //   .agents/rules/testing.md
@@ -9,36 +9,36 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/models/app_settings_aggregate_data.dart';
 
-const _credentials = RemoteBridgeWechatCredentialsData(
+const _credentials = ImBridgeWechatCredentialsData(
   token: 'tok',
   baseUrl: 'https://example.test',
   accountId: 'bot',
   userId: 'usr',
 );
 
-const _chatContexts = <RemoteBridgeWechatChatContextData>[
-  RemoteBridgeWechatChatContextData(chatId: 'chat_a', contextToken: 'ctx_a'),
+const _chatContexts = <ImBridgeWechatChatContextData>[
+  ImBridgeWechatChatContextData(chatId: 'chat_a', contextToken: 'ctx_a'),
 ];
 
 void main() {
-  group('RemoteBridgeSettingsData', () {
+  group('ImBridgeSettingsData', () {
     test('defaults to enabled without credentials', () {
-      const data = RemoteBridgeSettingsData.defaults;
+      const data = ImBridgeSettingsData.defaults;
       expect(data.wechat.enabled, isTrue);
       expect(data.wechat.credentials, isNull);
       expect(data.wechat.chatContexts, isEmpty);
     });
 
     test('round-trips through encode/decode', () {
-      const original = RemoteBridgeSettingsData(
-        wechat: RemoteBridgeWechatData(
+      const original = ImBridgeSettingsData(
+        wechat: ImBridgeWechatData(
           enabled: false,
           credentials: _credentials,
           chatContexts: _chatContexts,
         ),
       );
 
-      final decoded = RemoteBridgeSettingsData.decode(original.encode());
+      final decoded = ImBridgeSettingsData.decode(original.encode());
 
       expect(decoded.wechat.enabled, isFalse);
       expect(decoded.wechat.credentials?.token, 'tok');
@@ -52,7 +52,7 @@ void main() {
 
     // 半个凭证无法登录：当作未登录处理，让用户重新扫码，而不是拿残缺凭证去起长轮询。
     test('partial credentials decode to null', () {
-      final decoded = RemoteBridgeSettingsData.decode(
+      final decoded = ImBridgeSettingsData.decode(
         '{"version":1,"wechat":{"enabled":true,'
         '"credentials":{"token":"tok","baseUrl":"https://example.test"}}}',
       );
@@ -61,7 +61,7 @@ void main() {
     });
 
     test('malformed channel entry falls back instead of throwing', () {
-      final decoded = RemoteBridgeSettingsData.decode(
+      final decoded = ImBridgeSettingsData.decode(
         '{"version":1,"wechat":"not-an-object"}',
       );
       expect(decoded.wechat.enabled, isTrue);
@@ -70,7 +70,7 @@ void main() {
     });
 
     test('drops malformed chat context entries', () {
-      final decoded = RemoteBridgeSettingsData.decode(
+      final decoded = ImBridgeSettingsData.decode(
         '{"version":1,"wechat":{"chatContexts":['
         '{"chatId":"chat_a","contextToken":"ctx_a"},'
         '{"chatId":"chat_b"},"garbage"]}}',
@@ -82,7 +82,7 @@ void main() {
     // 开关、凭证、上下文 token 是三条独立的写入路径，共用同一个 key；
     // 任何一条覆盖掉另外两条都会表现为「重启后要重新扫码」或「开关不记忆」。
     test('per-field updates keep the other fields intact', () {
-      var data = RemoteBridgeSettingsData.defaults;
+      var data = ImBridgeSettingsData.defaults;
 
       data = data.copyWith(
         wechat: data.wechat.copyWith(credentials: _credentials),
@@ -98,8 +98,8 @@ void main() {
     });
 
     test('clearing credentials keeps the enabled flag', () {
-      const data = RemoteBridgeSettingsData(
-        wechat: RemoteBridgeWechatData(
+      const data = ImBridgeSettingsData(
+        wechat: ImBridgeWechatData(
           enabled: false,
           credentials: _credentials,
           chatContexts: _chatContexts,
@@ -109,7 +109,7 @@ void main() {
       final cleared = data.copyWith(
         wechat: data.wechat.copyWith(
           credentials: null,
-          chatContexts: const <RemoteBridgeWechatChatContextData>[],
+          chatContexts: const <ImBridgeWechatChatContextData>[],
         ),
       );
 

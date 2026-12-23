@@ -521,8 +521,8 @@ const _unsetCredentials = Object();
 ///
 /// 单独建模而不是存 `WechatCredentials.toJson()` 原文：一来 models 层不必反向依赖
 /// services 层的实现类型，二来读回时缺字段就是无效凭证，能在解析处直接判掉。
-class RemoteBridgeWechatCredentialsData {
-  const RemoteBridgeWechatCredentialsData({
+class ImBridgeWechatCredentialsData {
+  const ImBridgeWechatCredentialsData({
     required this.token,
     required this.baseUrl,
     required this.accountId,
@@ -535,7 +535,7 @@ class RemoteBridgeWechatCredentialsData {
   final String userId;
 
   /// 任一字段缺失或为空都返回 null —— 半个凭证无法登录，等同未登录。
-  static RemoteBridgeWechatCredentialsData? fromJsonOrNull(Object? raw) {
+  static ImBridgeWechatCredentialsData? fromJsonOrNull(Object? raw) {
     if (raw is! Map) {
       return null;
     }
@@ -549,7 +549,7 @@ class RemoteBridgeWechatCredentialsData {
         userId == null) {
       return null;
     }
-    return RemoteBridgeWechatCredentialsData(
+    return ImBridgeWechatCredentialsData(
       token: token,
       baseUrl: baseUrl,
       accountId: accountId,
@@ -566,8 +566,8 @@ class RemoteBridgeWechatCredentialsData {
 }
 
 /// 微信单个会话的上下文 token —— 微信协议特有，其它渠道未必有对应概念。
-class RemoteBridgeWechatChatContextData {
-  const RemoteBridgeWechatChatContextData({
+class ImBridgeWechatChatContextData {
+  const ImBridgeWechatChatContextData({
     required this.chatId,
     required this.contextToken,
   });
@@ -575,7 +575,7 @@ class RemoteBridgeWechatChatContextData {
   final String chatId;
   final String contextToken;
 
-  static RemoteBridgeWechatChatContextData? fromJsonOrNull(Object? raw) {
+  static ImBridgeWechatChatContextData? fromJsonOrNull(Object? raw) {
     if (raw is! Map) {
       return null;
     }
@@ -584,7 +584,7 @@ class RemoteBridgeWechatChatContextData {
     if (chatId == null || contextToken == null) {
       return null;
     }
-    return RemoteBridgeWechatChatContextData(
+    return ImBridgeWechatChatContextData(
       chatId: chatId,
       contextToken: contextToken,
     );
@@ -597,8 +597,8 @@ class RemoteBridgeWechatChatContextData {
 }
 
 /// 微信渠道的桥接持久化条目 — 开关、登录凭证与各会话的上下文 token。
-class RemoteBridgeWechatData {
-  const RemoteBridgeWechatData({
+class ImBridgeWechatData {
+  const ImBridgeWechatData({
     required this.enabled,
     required this.credentials,
     required this.chatContexts,
@@ -608,48 +608,46 @@ class RemoteBridgeWechatData {
   final bool enabled;
 
   /// 登录凭证；未登录或凭证已失效为 null。
-  final RemoteBridgeWechatCredentialsData? credentials;
+  final ImBridgeWechatCredentialsData? credentials;
 
   /// 各会话的上下文 token。
-  final List<RemoteBridgeWechatChatContextData> chatContexts;
+  final List<ImBridgeWechatChatContextData> chatContexts;
 
-  static const defaults = RemoteBridgeWechatData(
+  static const defaults = ImBridgeWechatData(
     enabled: true,
     credentials: null,
-    chatContexts: <RemoteBridgeWechatChatContextData>[],
+    chatContexts: <ImBridgeWechatChatContextData>[],
   );
 
-  factory RemoteBridgeWechatData.fromJson(
+  factory ImBridgeWechatData.fromJson(
     Map<String, dynamic> json, {
-    RemoteBridgeWechatData fallback = defaults,
+    ImBridgeWechatData fallback = defaults,
   }) {
     final rawContexts = json['chatContexts'];
-    return RemoteBridgeWechatData(
+    return ImBridgeWechatData(
       enabled: _boolean(json['enabled'], fallback.enabled),
       credentials:
-          RemoteBridgeWechatCredentialsData.fromJsonOrNull(
-            json['credentials'],
-          ) ??
+          ImBridgeWechatCredentialsData.fromJsonOrNull(json['credentials']) ??
           fallback.credentials,
       chatContexts: rawContexts is List
-          ? <RemoteBridgeWechatChatContextData>[
+          ? <ImBridgeWechatChatContextData>[
               for (final entry in rawContexts)
-                ?RemoteBridgeWechatChatContextData.fromJsonOrNull(entry),
+                ?ImBridgeWechatChatContextData.fromJsonOrNull(entry),
             ]
           : fallback.chatContexts,
     );
   }
 
-  RemoteBridgeWechatData copyWith({
+  ImBridgeWechatData copyWith({
     bool? enabled,
     Object? credentials = _unsetCredentials,
-    List<RemoteBridgeWechatChatContextData>? chatContexts,
+    List<ImBridgeWechatChatContextData>? chatContexts,
   }) {
-    return RemoteBridgeWechatData(
+    return ImBridgeWechatData(
       enabled: enabled ?? this.enabled,
       credentials: identical(credentials, _unsetCredentials)
           ? this.credentials
-          : credentials as RemoteBridgeWechatCredentialsData?,
+          : credentials as ImBridgeWechatCredentialsData?,
       chatContexts: chatContexts ?? this.chatContexts,
     );
   }
@@ -663,46 +661,46 @@ class RemoteBridgeWechatData {
   };
 }
 
-/// 远程桥接持久化快照 — 所有渠道共用一个 app_settings key，每个渠道一个具名字段。
+/// IM 桥接持久化快照 — 所有渠道共用一个 app_settings key，每个渠道一个具名字段。
 ///
-/// 读写在 `remote_bridge_providers.dart` 内完成，不进 [AppSettings] 状态：
+/// 读写在 `im_bridge_providers.dart` 内完成，不进 [AppSettings] 状态：
 /// 上下文 token 每条入站消息都会变，走 AppSettingsNotifier 会让全局设置状态随聊天
 /// 频繁重建。
 ///
 /// 渠道是固定的少数几个，各自的凭证与会话状态结构也不同（新渠道未必有上下文 token），
 /// 所以每个渠道有自己的类型，不抽公共条目：新增渠道 = 加一个字段加一个类型，
 /// key 与 schema 都不动。
-class RemoteBridgeSettingsData {
-  const RemoteBridgeSettingsData({required this.wechat});
+class ImBridgeSettingsData {
+  const ImBridgeSettingsData({required this.wechat});
 
-  static const appSettingsKey = 'remote_bridge_settings';
+  static const appSettingsKey = 'im_bridge_settings';
   static const currentVersion = 1;
 
   /// 微信渠道条目。
-  final RemoteBridgeWechatData wechat;
+  final ImBridgeWechatData wechat;
 
-  static const defaults = RemoteBridgeSettingsData(
-    wechat: RemoteBridgeWechatData.defaults,
+  static const defaults = ImBridgeSettingsData(
+    wechat: ImBridgeWechatData.defaults,
   );
 
-  factory RemoteBridgeSettingsData.decode(
+  factory ImBridgeSettingsData.decode(
     String raw, {
-    RemoteBridgeSettingsData fallback = defaults,
+    ImBridgeSettingsData fallback = defaults,
   }) {
-    return RemoteBridgeSettingsData.fromJson(
+    return ImBridgeSettingsData.fromJson(
       _decodeObject(raw, appSettingsKey),
       fallback: fallback,
     );
   }
 
-  factory RemoteBridgeSettingsData.fromJson(
+  factory ImBridgeSettingsData.fromJson(
     Map<String, dynamic> json, {
-    RemoteBridgeSettingsData fallback = defaults,
+    ImBridgeSettingsData fallback = defaults,
   }) {
     final rawWechat = json['wechat'];
-    return RemoteBridgeSettingsData(
+    return ImBridgeSettingsData(
       wechat: rawWechat is Map
-          ? RemoteBridgeWechatData.fromJson(
+          ? ImBridgeWechatData.fromJson(
               rawWechat.map((key, value) => MapEntry(key.toString(), value)),
               fallback: fallback.wechat,
             )
@@ -710,8 +708,8 @@ class RemoteBridgeSettingsData {
     );
   }
 
-  RemoteBridgeSettingsData copyWith({RemoteBridgeWechatData? wechat}) {
-    return RemoteBridgeSettingsData(wechat: wechat ?? this.wechat);
+  ImBridgeSettingsData copyWith({ImBridgeWechatData? wechat}) {
+    return ImBridgeSettingsData(wechat: wechat ?? this.wechat);
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
