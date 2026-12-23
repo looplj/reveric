@@ -15,12 +15,16 @@ import 'package:http/testing.dart';
 import 'package:reveric/shared/agent/tool_approval.dart';
 import 'package:reveric/shared/database/daos/todo_dao.dart';
 import 'package:reveric/shared/models/ask_user_models.dart';
+import 'package:reveric/shared/models/todo.dart' show createTodo;
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/session_access.dart';
 import 'package:reveric/shared/providers/workspace_capabilities.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
 import 'package:reveric/shared/services/ai/chat_attachments.dart';
+import 'package:reveric/shared/services/ai/chat_panel_commands.dart'
+    show ChatPanelBinding;
+import 'package:reveric/shared/heuristic/chat_next_action.dart';
 import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/services/ai/session_commands.dart'
@@ -46,6 +50,7 @@ import 'package:reveric/shared/providers/trace_providers.dart';
 import 'package:reveric/shared/services/agent_skill_file_store.dart';
 import 'package:reveric/shared/services/agent_skill_transfer.dart';
 import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
+import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/ai/chat_session_controller.dart';
 import 'package:reveric/shared/services/ai/handoff_service.dart';
 import 'package:drift/drift.dart' show Value;
@@ -215,12 +220,10 @@ void main() {
 
   ChatSessionController controller({
     ProviderContainer? scope,
-    SourceRef source = localSource,
   }) => ChatSessionController(
     container: scope ?? container,
     scope: ChatScope(
       activeSessionId: activeId,
-      source: source,
       novel: buildTestNovel(id: novelId, databasePath: databasePath),
       databasePath: databasePath,
     ),
@@ -258,6 +261,34 @@ void main() {
     ),
   );
   final target = (work: localWorkRef(novelId), sessionId: 'source');
+
+  test(
+    'runtime includes saved todos and publishes edits without a turn',
+    () async {
+      final todo = createTodo(content: 'Outline');
+      await appDb.todoDao.saveTodos(target.sessionId, [todo]);
+      final queries = container.read(sessionQueriesProvider(target.work));
+      final snapshots = StreamIterator(queries.watchRuntime(target));
+      addTearDown(snapshots.cancel);
+      expect(await snapshots.moveNext(), isTrue);
+      expect(snapshots.current.todos.single.content, 'Outline');
+
+      await container
+          .read(sessionTodosProvider(target.sessionId).notifier)
+          .updateTodo(todo.copyWith(content: 'Chapter'));
+      expect(await snapshots.moveNext(), isTrue);
+      expect(snapshots.current.todos.single.content, 'Chapter');
+    },
+  );
+
+  test('headless rollback restores the saved user prompt', () async {
+    await PromptTemplateService.loadAll();
+    final commands = container.read(sessionCommandsProvider(target.work));
+    expect(
+      await commands.rollbackTurn(target, 'old-message'),
+      'SECRET OLD HISTORY',
+    );
+  });
 
   test(
     'unsupported audio on the default model fails before session creation or reading the source',
@@ -385,10 +416,19 @@ void main() {
       )!;
       expect(selected.model, 'gpt-5');
       expect(selected.reasoningEffort, 'high');
-      final receipt = await controller(
-        scope: remote,
-        source: source,
-      ).send(composer, pendingModelSelection: selected);
+      final panel = remote.read(
+        chatPanelCommandsProvider((work: work, sessionId: target.sessionId)),
+      );
+      final receipt = await panel.send(
+        (
+          host: controller().host,
+          store: store,
+          workspace: emptyChatWorkspace,
+          nextActions: const ChatNextActionEnvironment(),
+        ),
+        ChatDraft(composer, const {}),
+        model: selected,
+      );
       expect(receipt, isA<SubmitQueued>());
       expect(commands.target, (work: work, sessionId: target.sessionId));
       expect(commands.input.model, same(selected));
@@ -472,12 +512,15 @@ void main() {
           traceReporterServiceProvider.overrideWithValue(
             container.read(traceReporterServiceProvider),
           ),
-          workspaceCapabilitiesProvider(localSource).overrideWithValue(
-            const WorkspaceCapabilities(canReadModels: true),
-          ),
+          workspaceCapabilitiesProvider(
+            localSource,
+          ).overrideWithValue(const WorkspaceCapabilities(canReadModels: true)),
         ],
       );
-      expect(restricted.read(sessionModelsProvider(localSource)).canSelect, isFalse);
+      expect(
+        restricted.read(sessionModelsProvider(localSource)).canSelect,
+        isFalse,
+      );
       final sessionSub = restricted.listen(
         aiChatSessionProvider(activeId),
         (_, _) {},
@@ -585,6 +628,308 @@ void main() {
     expect(store.pendingHandoff?.sourceSessionId, 'source');
     expect(container.read(aiChatSessionProvider(activeId)).model, 'removed');
   });
+
+  test(
+    'panel adopts first send and restores queued drafts on clear and stop',
+    () async {
+      await PromptTemplateService.loadAll();
+      final work = target.work;
+      container.listen(novelProvider(work), (_, _) {});
+      await container.read(novelProvider(work).future);
+      final started = Completer<void>();
+      final reply = Completer<void>();
+      client = FakeProviderClient(
+        responder: (request) async {
+          started.complete();
+          await reply.future;
+          return const FakeProviderClientResponse.text('done');
+        },
+      );
+      agent = FakeAgent.create(
+        client: client,
+        toolManager: FakeAgentToolDispatcher(),
+      );
+      ChatPanelBinding binding() => (
+        host: controller().host,
+        store: store,
+        workspace: (
+          section: NovelWorkspaceSection.chapters,
+          chapterId: 'chapter_1',
+          chapterTitle: 'Chapter 1',
+          seasonId: null,
+          episodeId: null,
+          hasMultipleSeasons: false,
+          embedded: true,
+        ),
+        nextActions: const ChatNextActionEnvironment(),
+      );
+      final draft = (work: work, sessionId: signal);
+      container.listen(chatPanelSessionProvider(draft), (_, _) {});
+      final commands = container.read(chatPanelCommandsProvider(draft));
+      commands.initializeDraft(store.pendingHandoff);
+      commands.activate(binding().workspace);
+      expect(
+        container.read(aiSessionContextNotifierProvider).chapterId,
+        'chapter_1',
+      );
+      final first = commands.send(binding(), ChatDraft(composer, const {}));
+      try {
+        await started.future.timeout(const Duration(seconds: 8));
+        expect(adopted, [activeId]);
+        expect(activeId, isNot(signal));
+        expect(composer, isEmpty);
+        expect(store.pendingHandoff, isNull);
+        final current = (work: work, sessionId: activeId);
+        final active = container.listen(
+          chatPanelCommandsProvider(current),
+          (_, _) {},
+        );
+        final runtime = container.listen(
+          aiChatRuntimeProvider(activeId),
+          (_, _) {},
+        );
+        for (final action in ['clear', 'stop']) {
+          composer = 'queued for $action';
+          final queued = await active.read().send(
+            binding(),
+            ChatDraft(composer, const {}),
+          );
+          expect(queued, isA<SubmitQueued>());
+          expect(runtime.read().queuedMessage?.sessionId, activeId);
+          expect(composer, isEmpty);
+          if (action == 'clear') {
+            await active.read().clearQueue();
+            expect(runtime.read().isRequestInFlight, isTrue);
+          } else {
+            await active.read().stop();
+            expect(runtime.read().isRequestInFlight, isFalse);
+          }
+          expect(composer, 'queued for $action');
+          expect(runtime.read().queuedMessage, isNull);
+        }
+      } finally {
+        reply.complete();
+        expect(await first, isA<SubmitStarted>());
+      }
+    },
+  );
+
+  test(
+    'source panel submits a draft, adopts its ID and restores its own queued input',
+    () async {
+      const work = (source: (sourceId: 'pc'), workId: novelId);
+      final endpoint = _RecordingSessionCommands();
+      final phone = ProviderContainer.test(
+        overrides: [sessionCommandsProvider(work).overrideWithValue(endpoint)],
+      );
+      const workspace = (
+        section: NovelWorkspaceSection.screenplay_script,
+        chapterId: null,
+        chapterTitle: null,
+        seasonId: 'season',
+        episodeId: 'episode',
+        hasMultipleSeasons: true,
+        embedded: true,
+      );
+      final panel = (
+        host: ChatHost(
+          isMounted: () => true,
+          clearComposer: () => composer = '',
+          focusComposer: () {},
+          resetScroll: () {},
+          openModelSelector: () {},
+          onActiveSessionIdChanged: (id) async => activeId = id!,
+          onComposerWarning: warnings.add,
+          restoreComposerText: (text) => composer = text,
+        ),
+        store: store,
+        workspace: workspace,
+        nextActions: const ChatNextActionEnvironment(),
+      );
+      final first = phone.read(
+        chatPanelCommandsProvider((work: work, sessionId: signal)),
+      );
+      final model = PendingChatModelSelection(
+        providerId: 'pc-model',
+        model: 'model',
+      );
+      final broken = await first.send(
+        panel,
+        ChatDraft('\ue000', {
+          '\ue000': ChatDraftAttachment(
+            NamedChatFile.path('$databasePath.missing', name: 'missing.txt'),
+          ),
+        }),
+      );
+      expect(broken, isA<SubmitRejected>());
+      expect(warnings, [LocaleKeys.aiAttachmentReadFailed]);
+      for (final (code, warning) in const [
+        ('session_unavailable', LocaleKeys.aiChatSessionUnavailable),
+        ('model_switch_in_flight', LocaleKeys.aiChatModelSwitchInFlight),
+        ('empty_input', LocaleKeys.aiChatEmptyInput),
+        ('session_mutation', LocaleKeys.aiChatSessionUpdating),
+      ]) {
+        endpoint.receipt = SubmitRejected(code);
+        await first.send(panel, ChatDraft(composer, const {}), model: model);
+        expect(warnings.last, warning);
+      }
+      expect(composer, 'Work on the next scene');
+      expect(store.pendingHandoff?.sourceSessionId, 'source');
+      expect(activeId, signal);
+      endpoint.receipt = const SubmitStarted('turn', sessionId: 'created');
+      await first.send(panel, ChatDraft(composer, const {}), model: model);
+      expect(endpoint.target, (work: work, sessionId: signal));
+      expect(endpoint.input.workspace, workspace);
+      expect(endpoint.input.model, same(model));
+      expect(endpoint.input.handoff?.sourceSessionId, 'source');
+      expect(activeId, 'created');
+      expect(composer, isEmpty);
+      endpoint.receipt = const SubmitQueued('queued');
+      final active = phone.read(
+        chatPanelCommandsProvider((work: work, sessionId: activeId)),
+      );
+      composer = 'next';
+      await active.send(panel, ChatDraft(composer, const {}));
+      expect(endpoint.target.sessionId, activeId);
+      expect(composer, isEmpty);
+      await active.clearQueue(panel);
+      expect(composer, 'next');
+      expect(phone.read(aiChatRuntimeProvider(activeId).exists), isFalse);
+      expect(phone.read(aiChatSessionProvider(activeId).exists), isFalse);
+      expect(phone.read(appDatabaseProvider.exists), isFalse);
+    },
+  );
+
+  test(
+    'cold first send preserves the active desktop chat and runs the queued turn immediately',
+    () async {
+      await PromptTemplateService.loadAll();
+      final db = container.read(novelContentDatabaseProvider(databasePath));
+      await db.novelStateDao.setActiveChatSessionId('source');
+      await db.novelStateDao.upsert(
+        key: 'novel_onboarding',
+        status: 'eligible',
+      );
+      await container.read(appSettingsProvider.notifier).setUsername('Ada');
+      final chapter = await NovelContentService(
+        db,
+      ).createChapter(siblingOrder: 0, title: 'The gate');
+      final workspace = (
+        section: NovelWorkspaceSection.chapters,
+        chapterId: chapter,
+        chapterTitle: 'The gate',
+        seasonId: null,
+        episodeId: null,
+        hasMultipleSeasons: false,
+        embedded: false,
+      );
+      final commands = container.read(sessionCommandsProvider(target.work));
+      final firstBody = Completer<String>();
+      final secondBody = Completer<String>();
+      final release = Completer<void>();
+      final finish = Completer<void>();
+      http.Client clientFactory() => MockClient((request) async {
+        if (!request.url.path.endsWith('/responses')) {
+          return http.Response('{"data":[]}', 200);
+        }
+        if (!firstBody.isCompleted) {
+          firstBody.complete(request.body);
+          await release.future;
+        } else {
+          secondBody.complete(request.body);
+          await finish.future;
+        }
+        return http.Response(
+          'event: response.output_text.delta\n'
+          'data: {"type":"response.output_text.delta","sequence_number":1,'
+          '"item_id":"message_1","output_index":0,"content_index":0,"delta":"Reply"}\n\n'
+          'event: response.completed\n'
+          'data: {"type":"response.completed","sequence_number":2,'
+          '"response":{"id":"response_1","object":"response","status":"completed","output":[]}}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      });
+      try {
+        await http
+            .runWithClient(() async {
+              final input = await SessionInput.freeze(
+                originId: 'phone',
+                draft: ChatDraft('Phone first', const {}),
+                handoff: store.pendingHandoff,
+                model: PendingChatModelSelection(
+                  providerId: _materializationProvider.id,
+                  model: _materializationModel,
+                ),
+                workspace: workspace,
+              );
+              final receipt = await commands.submit((
+                work: target.work,
+                sessionId: signal,
+              ), input);
+              expect(receipt, isA<SubmitStarted>());
+              final id = (receipt as SubmitStarted).sessionId;
+              expect(id, isNot(anyOf('source', signal)));
+              final body = await firstBody.future.timeout(
+                const Duration(seconds: 8),
+              );
+              expect(body, contains('Phone first'));
+              expect(body, contains('Ada 的创意总监'));
+              expect(body, contains('## 初始化设置'));
+              expect(body, contains('/chapters/$chapter'));
+              expect(body, contains('source'));
+              expect(await db.novelStateDao.getActiveChatSessionId(), 'source');
+              final row = await appDb.aiChatSessionDao.getById(id);
+              expect(row?.title, 'Phone first');
+              expect(row?.model, _materializationModel);
+              final current = (work: target.work, sessionId: id);
+              final next = await SessionInput.freeze(
+                originId: 'phone',
+                draft: ChatDraft('Phone next', const {}),
+                workspace: workspace,
+              );
+              final queued =
+                  await commands.submit(current, next) as SubmitQueued;
+              final runtime = container.read(
+                aiChatRuntimeProvider(id).notifier,
+              );
+              final now = commands.sendQueuedNow(current, workspace);
+              await now.timeout(const Duration(seconds: 8));
+              expect(
+                runtime.lastCancellationSource,
+                AiChatCancelSource.sendQueuedMessageNow.code,
+              );
+              release.complete();
+              final nextBody = await secondBody.future.timeout(
+                const Duration(seconds: 8),
+              );
+              expect(nextBody, contains('Phone next'));
+              expect(nextBody, contains('/chapters/$chapter'));
+              final done = runtime.waitForActiveRequests();
+              finish.complete();
+              await done.timeout(const Duration(seconds: 8));
+              final messages = await db.aiChatMessageDao.getBySession(id);
+              expect(
+                messages.where((row) => row.id == receipt.turnId),
+                hasLength(1),
+              );
+              expect(
+                messages.where((row) => row.id == queued.inputId),
+                hasLength(1),
+              );
+              expect(await db.novelStateDao.getActiveChatSessionId(), 'source');
+            }, clientFactory)
+            .timeout(const Duration(seconds: 25));
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+        if (!finish.isCompleted) {
+          finish.complete();
+        }
+      }
+    },
+  );
 
   test('cold submit without a watcher returns before the model replies', () async {
     await PromptTemplateService.loadAll();
@@ -774,6 +1119,7 @@ void main() {
       final question = snapshot.questions.single.ref;
       final approval = snapshot.approvals.single.ref;
       expect(question.instanceId, pending.instanceId);
+      expect(snapshot.questions.single.blockId, pending.blockId);
       final changes = queries
           .watchRuntime(target)
           .firstWhere((s) => s.questions.isEmpty && s.approvals.isEmpty);
@@ -816,6 +1162,20 @@ void main() {
       );
       expect((await pending.future).answers?.single.answer, 'Yes');
       await changes.timeout(const Duration(seconds: 5));
+      final next = runtime.registerAskUser(pending.request);
+      final nextQuestion =
+          (await queries.watchRuntime(target).first).questions.single.ref;
+      expect(
+        await commands.cancelQuestion(question),
+        DecisionOutcome.already_resolved,
+      );
+      expect(next.isCompleted, isFalse);
+      expect(
+        await commands.cancelQuestion(nextQuestion),
+        DecisionOutcome.applied,
+      );
+      expect((await next.future).cancelled, isTrue);
+      expect((await next.future).resolution, isNull);
       expect(await commands.stop(target), isNull);
       expect(
         (await queries.watchRuntime(target).first).phase,
@@ -1103,12 +1463,25 @@ void main() {
 class _RecordingSessionCommands implements SessionCommands {
   late SessionRef target;
   late SessionInput input;
+  SubmitOutcome receipt = const SubmitQueued('queued');
+
+  @override
+  Future<SessionQueuedInput?> clearQueue(SessionRef target) async =>
+      SessionQueuedInput.fromMessage(
+        QueuedChatMessage(
+          text: input.draft.text,
+          agentText: input.draft.text,
+          inputId: 'queued',
+          originId: input.originId,
+          references: input.references,
+        ),
+      );
 
   @override
   Future<SubmitOutcome> submit(SessionRef target, SessionInput input) async {
     this.target = target;
     this.input = input;
-    return const SubmitQueued('queued');
+    return receipt;
   }
 
   @override

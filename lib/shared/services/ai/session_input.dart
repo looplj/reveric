@@ -20,7 +20,9 @@ sealed class SubmitOutcome {
 
 /// 用户消息已进入执行链，turnId 对应会话中的用户消息 ID。
 final class SubmitStarted extends SubmitOutcome {
-  const SubmitStarted(this.turnId);
+  const SubmitStarted(this.turnId, {required this.sessionId});
+
+  final String sessionId;
 
   final String turnId;
 }
@@ -37,9 +39,12 @@ final class SubmitQueueFull extends SubmitOutcome {
 }
 
 final class SubmitRejected extends SubmitOutcome {
-  const SubmitRejected(this.code);
+  const SubmitRejected(this.code, {this.sessionId});
 
   final String code;
+
+  /// 创建后模型或附件准备失败，面板重试仍使用已创建的会话。
+  final String? sessionId;
 }
 
 extension SessionModelBinding on AiChatSessionState {
@@ -79,10 +84,31 @@ final class SessionQueuedInput {
   final bool sendOnNextTurn;
 }
 
+typedef ChatPanelWorkspace = ({
+  NovelWorkspaceSection? section,
+  String? chapterId,
+  String? chapterTitle,
+  String? seasonId,
+  String? episodeId,
+  bool hasMultipleSeasons,
+  bool embedded,
+});
+
+const ChatPanelWorkspace emptyChatWorkspace = (
+  section: null,
+  chapterId: null,
+  chapterTitle: null,
+  seasonId: null,
+  episodeId: null,
+  hasMultipleSeasons: false,
+  embedded: false,
+);
+
 final class SessionInput {
   SessionInput._({
     required this.originId,
     required this.draft,
+    required this.workspace,
     required this.references,
     required this.handoff,
     required this.model,
@@ -90,6 +116,7 @@ final class SessionInput {
 
   final String originId;
   final ChatDraft draft;
+  final ChatPanelWorkspace workspace;
   final List<AiContextReference> references;
   final PendingChatHandoff? handoff;
   final PendingChatModelSelection? model;
@@ -98,6 +125,7 @@ final class SessionInput {
   static Future<SessionInput> freeze({
     required String originId,
     required ChatDraft draft,
+    ChatPanelWorkspace workspace = emptyChatWorkspace,
     List<AiContextReference> references = const [],
     PendingChatHandoff? handoff,
     PendingChatModelSelection? model,
@@ -162,6 +190,7 @@ final class SessionInput {
     }
     return SessionInput._(
       originId: originId,
+      workspace: workspace,
       draft: ChatDraft('$prefix${draft.text}', frozen),
       references: refs,
       handoff: frozenHandoff,

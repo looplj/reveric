@@ -97,6 +97,30 @@ final class ChatComposerOrigin {
   final String id;
   final _sessions = <String?>{};
 
+  // 排队回执仅保留这一份手机草稿，恢复时不能把执行端附件路径当成手机文件。
+  ({String id, SessionInput input})? _submitted;
+  void discardSubmittedDraft() => _submitted = null;
+
+  void restoreSubmittedDraft(
+    String id,
+    ChatHost host,
+    ChatComposerStore store,
+  ) {
+    final saved = _submitted;
+    if (saved == null || saved.id != id) {
+      return;
+    }
+    _submitted = null;
+    final input = saved.input;
+    store.attachedReferences = input.references;
+    store.pendingHandoff ??= input.handoff;
+    final text = host.encodeDraft?.call(input.draft) ?? input.draft.text;
+    if (text.isNotEmpty) {
+      host.restoreComposerText?.call(text);
+    }
+    host.focusComposer();
+  }
+
   void detach(ProviderContainer container) {
     for (final sessionId in _sessions.toList()) {
       if (!container.read(aiChatRuntimeProvider(sessionId).exists)) {
@@ -273,6 +297,7 @@ class ChatScope {
     required this.novel,
     this.source = localSource,
     required this.databasePath,
+    this.fromSessionCommand = false,
     this.workspaceSection,
     this.workspaceItemId,
     this.workspaceTitle,
@@ -282,6 +307,9 @@ class ChatScope {
   final Novel novel;
   final SourceRef source;
   WorkRef get work => (source: source, workId: novel.id);
+
+  /// 无页面提交只创建会话，不改变电脑正在查看的首选会话。
+  final bool fromSessionCommand;
   final String? databasePath;
   final NovelWorkspaceSection? workspaceSection;
   final String? workspaceItemId;
@@ -300,6 +328,7 @@ class ChatHost {
     this.onComposerWarning,
     this.restoreComposerText,
     this.encodeComposerBlocks,
+    this.encodeDraft,
     this.onContextCompacted,
     this.onContextSettled,
   });
@@ -329,6 +358,7 @@ class ChatHost {
   /// 若输入框已有内容则先追加换行。
   final void Function(String text)? restoreComposerText;
   final String Function(List<AiMessageBlock>)? encodeComposerBlocks;
+  final String Function(ChatDraft)? encodeDraft;
 
   /// 每次成功压缩后立即回写上下文，保留同一 turn 内的每条摘要。
   final void Function(Agent agent)? onContextCompacted;
@@ -367,6 +397,98 @@ class DefaultChatComposerStore implements ChatComposerStore {
 
   @override
   DateTime? sendGuardUntil;
+}
+
+String _blockedMessageKey(
+  ChatSendBlock block,
+  bool hasHistory,
+) => switch (block) {
+  ChatSendBlock.session_unavailable => LocaleKeys.aiChatSessionUnavailable,
+  ChatSendBlock.model_not_selected => LocaleKeys.aiChatModelNotSelected,
+  ChatSendBlock.provider_missing => LocaleKeys.aiChatProviderMissing,
+  ChatSendBlock.provider_disabled => LocaleKeys.aiChatProviderDisabled,
+  ChatSendBlock.provider_unsupported => LocaleKeys.aiChatProviderUnsupported,
+  ChatSendBlock.provider_unavailable => LocaleKeys.aiChatProviderUnavailable,
+  ChatSendBlock.api_key_missing => LocaleKeys.aiApiKeyMissing,
+  ChatSendBlock.base_url_missing => LocaleKeys.aiChatProviderBaseUrlMissing,
+  ChatSendBlock.model_unavailable =>
+    hasHistory
+        ? LocaleKeys.aiModelUnavailable
+        : LocaleKeys.aiModelUnavailableReselect,
+};
+
+void reportPanelRejection(ChatHost host, String code, {required bool isDraft}) {
+  if (!host.isMounted()) {
+    return;
+  }
+  final block = ChatSendBlock.values
+      .where((entry) => entry.name == code)
+      .firstOrNull;
+  final key = block != null
+      ? _blockedMessageKey(block, !isDraft)
+      : switch (code) {
+          'image_unsupported' => LocaleKeys.aiAttachmentModelUnsupported,
+          'audio_unsupported' => LocaleKeys.aiAudioInputUnsupported,
+          'attachment_failed' => LocaleKeys.aiAttachmentReadFailed,
+          'queue_full' => LocaleKeys.aiQueuedMessageOccupied,
+          'work_unavailable' ||
+          'work_not_found' => LocaleKeys.aiChatWorkUnavailable,
+          'model_switch_failed' => LocaleKeys.aiChatModelSwitchSaveFailed,
+          'model_switch_in_flight' => LocaleKeys.aiChatModelSwitchInFlight,
+          'empty_input' => LocaleKeys.aiChatEmptyInput,
+          'session_mutation' => LocaleKeys.aiChatSessionUpdating,
+          _ => LocaleKeys.aiChatSessionUnavailable,
+        };
+  host.onComposerWarning?.call(tr(key));
+  if (isDraft && block == ChatSendBlock.model_unavailable) {
+    host.openModelSelector();
+  }
+}
+
+/// 来源返回接收回执后再移交真实会话 ID，并消费这次提交的草稿。
+Future<SubmitOutcome> submitToSource(
+  ProviderContainer container,
+  SessionRef target,
+  SessionInput input,
+  ChatHost host,
+  ChatComposerStore store,
+) async {
+  final draft = isTemporaryAiChatSessionId(target.sessionId);
+  if (draft && host.onActiveSessionIdChanged == null) {
+    return const SubmitRejected('session_unavailable');
+  }
+  final receipt = await container
+      .read(sessionCommandsProvider(target.work))
+      .submit(target, input);
+  if (draft && host.isMounted()) {
+    final id = switch (receipt) {
+      SubmitStarted(:final sessionId) => sessionId,
+      SubmitRejected(:final sessionId) => sessionId,
+      _ => null,
+    };
+    if (id != null) {
+      await host.onActiveSessionIdChanged!(id);
+    }
+  }
+  if (receipt is SubmitRejected || receipt is SubmitQueueFull) {
+    reportPanelRejection(
+      host,
+      receipt is SubmitRejected ? receipt.code : 'queue_full',
+      isDraft: draft,
+    );
+  }
+  if ((receipt is SubmitStarted || receipt is SubmitQueued) &&
+      host.isMounted()) {
+    store.origin._submitted = receipt is SubmitQueued
+        ? (id: receipt.inputId, input: input)
+        : null;
+    store.attachedReferences = [];
+    store.pendingHandoff = null;
+    host.clearComposer();
+    host.focusComposer();
+    host.resetScroll();
+  }
+  return receipt;
 }
 
 /// 架在 [ChatTurnRunner] 之上的共享「发送编排层」。
@@ -492,37 +614,6 @@ class ChatSessionController {
     bool preserveBoundModel = false,
   }) async {
     final sessionId = sessionIdOverride ?? scope.activeSessionId;
-    // 远端只提交给目标作品的会话命令，不能按相同 sessionId 取得本机 runtime。
-    if (scope.source != localSource) {
-      if (sessionId == null || isTemporaryAiChatSessionId(sessionId)) {
-        return const SubmitRejected('session_unavailable');
-      }
-      final input = await SessionInput.freeze(
-        originId: store.origin.id,
-        draft: draft ?? ChatDraft(text, const {}),
-        references: overrideReferences ?? store.attachedReferences,
-        handoff: overrideHandoff ?? store.pendingHandoff,
-        model: pendingModelSelection,
-      );
-      final blocked = _selectionBlock(input.model);
-      if (blocked != null) {
-        return SubmitRejected(blocked.name);
-      }
-      final receipt = await container
-          .read(sessionCommandsProvider(scope.work))
-          .submit((work: scope.work, sessionId: sessionId), input);
-      if (receipt is SubmitStarted) {
-        onStarted?.call(receipt);
-      }
-      if ((receipt is SubmitStarted || receipt is SubmitQueued) &&
-          host.isMounted()) {
-        store.attachedReferences = [];
-        store.pendingHandoff = null;
-        host.clearComposer();
-        host.focusComposer();
-      }
-      return receipt;
-    }
     final runtime = container.read(aiChatRuntimeProvider(sessionId).notifier);
     final release = runtime.retainSessionEntry();
     enableCompletionDelivery(sessionId);
@@ -832,6 +923,7 @@ class ChatSessionController {
     final materialized = await _materializeSessionForSend(
       targetSessionId: targetSessionId,
       draft: currentSession,
+      initialTitle: !scope.fromSessionCommand ? null : trimmedText,
     );
     if (materialized == null) {
       return const SubmitRejected('session_unavailable');
@@ -1039,7 +1131,7 @@ class ChatSessionController {
       }
 
       turnStarted = true;
-      final receipt = SubmitStarted(userMessage.id);
+      final receipt = SubmitStarted(userMessage.id, sessionId: targetSessionId);
       onStarted?.call(receipt);
       final outcome = await runner.runTurn(
         userMessage.content,
@@ -1115,6 +1207,7 @@ class ChatSessionController {
   _materializeSessionForSend({
     required String? targetSessionId,
     required AiChatSessionState draft,
+    required String? initialTitle,
   }) async {
     final currentId = draft.sessionId ?? targetSessionId;
     if (currentId != null && !isTemporaryAiChatSessionId(currentId)) {
@@ -1157,7 +1250,9 @@ class ChatSessionController {
     Future<String> create() async {
       createdByThisCall = true;
       final sessionId = buildRandomId('ai_session');
-      final title = draft.title.trim().isEmpty
+      final title = initialTitle != null && initialTitle.isNotEmpty
+          ? initialTitle.characters.take(20).toString()
+          : draft.title.trim().isEmpty
           ? tr(LocaleKeys.aiSessionTitleDefault)
           : draft.title;
       final persistence = container.read(
@@ -1166,7 +1261,10 @@ class ChatSessionController {
           databasePath: databasePath,
         ),
       );
-      await persistence.createActiveSession(
+      final save = !scope.fromSessionCommand
+          ? persistence.createActiveSession
+          : persistence.upsertSession;
+      await save(
         id: sessionId,
         title: title,
         provider: draft.providerId,
@@ -1683,22 +1781,7 @@ class ChatSessionController {
       return;
     }
     final hasHistory = session.messages.isNotEmpty;
-    final messageKey = switch (block) {
-      ChatSendBlock.session_unavailable => LocaleKeys.aiChatSessionUnavailable,
-      ChatSendBlock.model_not_selected => LocaleKeys.aiChatModelNotSelected,
-      ChatSendBlock.provider_missing => LocaleKeys.aiChatProviderMissing,
-      ChatSendBlock.provider_disabled => LocaleKeys.aiChatProviderDisabled,
-      ChatSendBlock.provider_unsupported =>
-        LocaleKeys.aiChatProviderUnsupported,
-      ChatSendBlock.provider_unavailable =>
-        LocaleKeys.aiChatProviderUnavailable,
-      ChatSendBlock.api_key_missing => LocaleKeys.aiApiKeyMissing,
-      ChatSendBlock.base_url_missing => LocaleKeys.aiChatProviderBaseUrlMissing,
-      ChatSendBlock.model_unavailable =>
-        hasHistory
-            ? LocaleKeys.aiModelUnavailable
-            : LocaleKeys.aiModelUnavailableReselect,
-    };
+    final messageKey = _blockedMessageKey(block, hasHistory);
     host.onComposerWarning?.call(tr(messageKey));
     if (block == ChatSendBlock.model_unavailable && !hasHistory) {
       host.openModelSelector();
@@ -1840,6 +1923,7 @@ class ChatSessionController {
       scope: ChatScope(
         activeSessionId: sessionId,
         source: scope.source,
+        fromSessionCommand: scope.fromSessionCommand,
         novel: scope.novel,
         databasePath: scope.databasePath,
         workspaceSection: scope.workspaceSection,
@@ -2124,7 +2208,8 @@ class ChatSessionController {
       );
     }
     final databasePath = scope.databasePath;
-    if (section == NovelWorkspaceSection.storyboard &&
+    if (!scope.fromSessionCommand &&
+        section == NovelWorkspaceSection.storyboard &&
         (promptContext.contentKind == contentKindScreenplay ||
             promptContext.contentKind == contentKindCanvas)) {
       final stagingId = container

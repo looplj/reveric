@@ -1,18 +1,29 @@
-// 职责: 按作品与会话身份装配本机会话命令、查询和可共享的运行态订阅。
+// 职责: 按作品与会话身份装配会话命令、历史消息与运行态订阅。
 // 关联文件:
 //   lib/shared/models/work_ref.dart
 //   lib/shared/services/ai/session_commands.dart
 //   lib/shared/services/ai/session_queries.dart
+//   lib/shared/services/ai/session_history_queries.dart
 //   lib/shared/providers/novel_providers.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../database/app_database.dart' show AiChatSession;
+import '../models/agent_rule.dart';
+import '../models/ai_chat_models.dart';
 import '../models/ai_provider.dart';
 import '../models/ai_session_mode.dart';
 import '../models/ai_chat_session_id.dart';
 import '../models/work_ref.dart';
+import '../models/todo.dart';
+import 'todo_providers.dart';
+import '../services/ai/chat_panel_commands.dart';
 import '../services/ai/session_commands.dart';
 import '../services/ai/session_queries.dart';
+import '../services/ai/session_history_queries.dart';
+import '../services/ai/session_history_actions.dart';
 import '../services/ai/tools.dart' show CrossWorkResolver;
+import 'agent_rule_providers.dart';
+import 'ai_providers.dart' show AiChatSessionState, aiChatSessionProvider;
 import 'novel_providers.dart';
 import 'settings_providers.dart';
 import 'workspace_capabilities.dart';
@@ -79,20 +90,24 @@ final _sessionOwnerProvider = Provider.autoDispose
         throw StateError('workspace.source_unavailable');
       }
       final database = ref.watch(appDatabaseProvider);
-      return (target) async {
+      return (target, {bool allowDraft = false}) async {
         if (target.work != work || target.sessionId.isEmpty) {
           return null;
         }
-        final session = await database.aiChatSessionDao.getById(
-          target.sessionId,
-          novelId: work.workId,
-        );
-        if (session == null ||
-            session.parentId != null ||
-            session.mode != AiSessionMode.chat.value) {
-          return null;
+        AiChatSession? session;
+        if (!allowDraft || !isTemporaryAiChatSessionId(target.sessionId)) {
+          session = await database.aiChatSessionDao.getById(
+            target.sessionId,
+            novelId: work.workId,
+          );
+          if (session == null ||
+              session.parentId != null ||
+              session.mode != AiSessionMode.chat.value) {
+            return null;
+          }
         }
-        return database.novelDao.get(work.workId);
+        final novel = await database.novelDao.get(work.workId);
+        return novel == null ? null : (novel: novel, session: session);
       };
     });
 
@@ -141,4 +156,105 @@ final chatPanelRuntimeProvider = Provider.autoDispose
       return ref.watch(
         sessionRuntimeProvider((work: target.work, sessionId: id)),
       );
+    });
+
+final sessionHistoryQueriesProvider = Provider.autoDispose
+    .family<SessionHistoryQueries, SourceRef>((ref, source) {
+      if (source != localSource) {
+        throw StateError('workspace.source_unavailable');
+      }
+      return LocalSessionHistoryQueries(
+        ref.container,
+        ref.watch(appDatabaseProvider),
+      );
+    });
+
+final sessionHistoryProvider = StreamProvider.autoDispose
+    .family<List<AiChatSession>, WorkRef>((ref, work) {
+      return ref
+          .watch(sessionHistoryQueriesProvider(work.source))
+          .watchSessions(work);
+    });
+
+final sessionTranscriptProvider = StreamProvider.autoDispose
+    .family<AiChatSessionState, SessionRef>((ref, target) {
+      return ref
+          .watch(sessionHistoryQueriesProvider(target.work.source))
+          .watchTranscript(target);
+    });
+
+/// 草稿尚未创建持久化会话，只有本机编辑态。真实会话按完整身份共享订阅。
+final chatPanelSessionProvider = Provider.autoDispose
+    .family<AiChatSessionState?, SessionRef>((ref, target) {
+      if (isTemporaryAiChatSessionId(target.sessionId)) {
+        // 远端首发前只有面板内的草稿，没有可以向执行端订阅的会话。
+        if (target.work.source != localSource) {
+          return AiChatSessionState(
+            sessionId: target.sessionId,
+            isLoaded: true,
+          );
+        }
+        return ref.watch(aiChatSessionProvider(target.sessionId));
+      }
+      return ref.watch(sessionTranscriptProvider(target)).value;
+    });
+
+/// 作品面板已经持有作品订阅；复用该快照及规则流，不为每次发送重新查库。
+final chatPanelCommandsProvider = Provider.autoDispose
+    .family<ChatPanelCommands, SessionRef>((ref, target) {
+      final work = target.work;
+      if (work.source != localSource) {
+        return RemoteChatPanelCommands(ref.container, target);
+      }
+      final novel = ref.watch(novelProvider(work)).value;
+      final path = novel?.contentDatabasePath;
+      if (novel == null || path == null || path.isEmpty) {
+        throw StateError('workspace.work_unavailable');
+      }
+      final rules =
+          ref.watch(agentRulesStreamProvider(path)).asData?.value ??
+          const <AgentRule>[];
+      final count = ref
+          .watch(
+            novelChatSessionCountProvider(
+              novelId: work.workId,
+              databasePath: path,
+            ),
+          )
+          .asData
+          ?.value;
+      final username = ref.watch(
+        appSettingsProvider.select(
+          (settings) => settings.asData?.value.username,
+        ),
+      );
+      return LocalChatPanelCommands(
+        ref.container,
+        target,
+        novel,
+        AiSessionContext(
+          userRules: rules.formatForPrompt(),
+          username: username ?? '',
+          novelChatSessionCount: count,
+        ),
+      );
+    });
+
+final sessionHistoryActionsProvider = Provider.autoDispose
+    .family<SessionHistoryActions, WorkRef>((ref, work) {
+      if (work.source != localSource) {
+        throw StateError('workspace.source_unavailable');
+      }
+      return LocalSessionHistoryActions(ref.container, work);
+    });
+
+/// 本机沿用已有的待办流，其他来源从会话运行态读取同一份快照。
+final chatPanelTodosProvider = Provider.autoDispose
+    .family<AsyncValue<List<Todo>>, SessionRef>((ref, target) {
+      if (target.work.source == localSource) {
+        return ref.watch(sessionTodosProvider(target.sessionId));
+      }
+      return ref
+          .watch(chatPanelRuntimeProvider(target))
+          .whenData((value) => value.todos);
     });

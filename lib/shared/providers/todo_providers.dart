@@ -6,19 +6,17 @@
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import '../database/app_database.dart';
 import '../database/daos/todo_dao.dart';
 import '../models/todo.dart';
 import 'ai_providers.dart';
+import 'novel_providers.dart' show appDatabaseProvider;
 
 part 'todo_providers.g.dart';
 
 /// TodoDao Provider
 @riverpod
 Future<TodoDao> todoDao(Ref ref) async {
-  final db = AppDatabase();
-  ref.onDispose(db.close);
-  return TodoDao(db);
+  return ref.watch(appDatabaseProvider).todoDao;
 }
 
 /// 当前会话的 Todo 列表 Provider（含增删改操作）

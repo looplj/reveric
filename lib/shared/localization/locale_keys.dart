@@ -1475,6 +1475,9 @@ abstract final class LocaleKeys {
   static const aiChatSessionOpenFailed = 'ai.chat_session_open_failed';
   static const aiChatWorkUnavailable = 'ai.chat_work_unavailable';
   static const aiChatModelSwitchSaveFailed = 'ai.chat_model_switch_save_failed';
+  static const aiChatModelSwitchInFlight = 'ai.chat_model_switch_in_flight';
+  static const aiChatEmptyInput = 'ai.chat_empty_input';
+  static const aiChatSessionUpdating = 'ai.chat_session_updating';
   static const aiChatHistoryInvalid = 'ai.chat_history_invalid';
   static const aiChatModelNotSelected = 'ai.chat_model_not_selected';
   static const aiChatProviderMissing = 'ai.chat_provider_missing';

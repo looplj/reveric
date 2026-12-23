@@ -10,6 +10,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../logger/app_logger.dart';
+import '../models/work_ref.dart';
 import 'novel_providers.dart';
 
 part 'chat_continue_offer_provider.g.dart';
@@ -20,11 +21,14 @@ final _log = AppLogger.forModule('ChatContinueOffer');
 class ChatContinueOffer {
   const ChatContinueOffer({
     required this.novelId,
+    this.source = localSource,
     required this.sourceSessionId,
     required this.title,
   });
 
   final String novelId;
+  final SourceRef source;
+  WorkRef get work => (source: source, workId: novelId);
   final String sourceSessionId;
   final String title;
 }

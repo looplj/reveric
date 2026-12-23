@@ -7,23 +7,28 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:drift/drift.dart' show Value;
 
+import '../../agent/agent_tool_dispatcher.dart' show ToolExecutionContext;
 import '../../agent/tool_approval.dart';
-import '../../database/app_database.dart' show Novel;
+import '../../database/app_database.dart' show Novel, AiChatSession;
+import '../../heuristic/chat_next_action.dart';
 import '../../logger/app_logger.dart';
 import '../../models/agent_rule.dart';
 import '../../models/ai_chat_models.dart';
-import '../../models/ai_session_mode.dart';
 import '../../models/ask_user_models.dart';
 import '../../models/tool_permission.dart';
 import '../../models/work_ref.dart';
-import '../../providers/ai_providers.dart';
+import '../../providers/agent_rule_providers.dart';
+import '../../providers/ai_providers.dart' hide AiChatSession;
+import '../../providers/async_read.dart';
 import '../../providers/novel_providers.dart';
-import '../../providers/prompt_template_provider.dart';
-import '../../providers/subagent_providers.dart';
-import 'chat_prompt_builder.dart';
+import '../../providers/settings_providers.dart';
+import '../../utils/random_id.dart';
+import 'chat_panel_commands.dart' show LocalChatPanelCommands;
 import 'chat_session_controller.dart'
-    show ChatHost, ChatScope, ChatSessionController, DefaultChatComposerStore;
+    show ChatHost, ChatSessionController, DefaultChatComposerStore;
+import 'session_history_queries.dart' show restoreChatHistory;
 import 'session_input.dart';
 import 'tools.dart' show CrossWorkAccess, CrossWorkAccessException;
 
@@ -43,8 +48,13 @@ enum DecisionOutcome { applied, already_resolved, expired, not_found }
 
 abstract interface class SessionCommands {
   Future<SubmitOutcome> submit(SessionRef target, SessionInput input);
+  Future<void> sendQueuedNow(SessionRef target, ChatPanelWorkspace workspace);
+  Future<void> pauseOnExit(SessionRef target);
+  Future<String?> rollbackTurn(SessionRef target, String messageId);
   Future<SessionQueuedInput?> stop(SessionRef target);
   Future<SessionQueuedInput?> clearQueue(SessionRef target);
+  Future<void> cancelOperation(SessionRef target, String runId);
+  Future<DecisionOutcome> cancelQuestion(SessionQuestionRef question);
   Future<DecisionOutcome> approve(
     SessionApprovalRef approval, {
     required bool allow,
@@ -57,7 +67,11 @@ abstract interface class SessionCommands {
 }
 
 /// 在装配层核对活动作品、持久化会话与归属，拒绝对其他来源或其他作品的操作。
-typedef SessionOwnerLookup = Future<Novel?> Function(SessionRef target);
+typedef SessionOwnerLookup =
+    Future<({Novel novel, AiChatSession? session})?> Function(
+      SessionRef target, {
+      bool allowDraft,
+    });
 
 final class LocalSessionCommands implements SessionCommands {
   LocalSessionCommands(
@@ -96,30 +110,44 @@ final class LocalSessionCommands implements SessionCommands {
     SessionInput input,
     Completer<SubmitOutcome> receipt,
   ) async {
+    String? createdId;
     try {
-      final novel = await _owner(target);
-      if (novel == null) {
-        receipt.complete(const SubmitRejected('session_unavailable'));
-        return;
-      }
       if (input.draft.text.trim().isEmpty && input.handoff == null) {
         receipt.complete(const SubmitRejected('empty_input'));
         return;
       }
-      final lease = await _works.acquire(novel.id);
-      try {
-        final result = await _run(
-          target,
-          input,
-          novel,
-          lease.work.databasePath,
-          (started) => receipt.complete(started),
+      final result = await _withController<SubmitOutcome>(
+        target,
+        sendWorkspace: input.workspace,
+        input: input,
+        onCreated: (id) async => createdId = id,
+        action: (controller) async {
+          final model = input.model;
+          final id = controller.scope.activeSessionId;
+          if (model != null &&
+              _container
+                  .read(aiChatRuntimeProvider(id).notifier)
+                  .hasActiveRequest) {
+            final session = _container.read(aiChatSessionProvider(id));
+            if (!model.hasSameModelAs(session) ||
+                model.reasoningEffort != session.reasoningEffort) {
+              return const SubmitRejected('model_switch_in_flight');
+            }
+          }
+          return controller.send(
+            input.draft.text,
+            draft: input.draft,
+            pendingModelSelection: model,
+            onStarted: receipt.complete,
+          );
+        },
+      );
+      if (!receipt.isCompleted) {
+        receipt.complete(
+          result is SubmitRejected && createdId != null
+              ? SubmitRejected(result.code, sessionId: createdId)
+              : result,
         );
-        if (!receipt.isCompleted) {
-          receipt.complete(result);
-        }
-      } finally {
-        await lease.release();
       }
     } catch (error, stack) {
       _log.error(
@@ -133,101 +161,120 @@ final class LocalSessionCommands implements SessionCommands {
             error is CrossWorkAccessException
                 ? error.errorCode
                 : 'session_unavailable',
+            sessionId: createdId,
           ),
         );
       }
     }
   }
 
-  Future<SubmitOutcome> _run(
-    SessionRef target,
-    SessionInput input,
-    Novel novel,
-    String path,
-    void Function(SubmitStarted) started,
-  ) async {
-    final id = target.sessionId;
-    final runtime = _container.read(aiChatRuntimeProvider(id).notifier);
-    final release = runtime.retainSessionEntry();
-    final session = _container.listen(aiChatSessionProvider(id), (_, _) {});
-    try {
-      final persistence = _container.read(
-        aiSessionPersistenceServiceProvider(
-          novelId: novel.id,
+  Future<AiSessionContext> _sendContext(String novelId, String path) async {
+    final (rules, settings, count) = await (
+      _container.readFuture(agentRulesStreamProvider(path).future),
+      _container.readFuture(appSettingsProvider.future),
+      _container.readFuture(
+        novelChatSessionCountProvider(
+          novelId: novelId,
           databasePath: path,
-        ),
-      );
-      final metadata = await persistence.getSession(id);
-      if (metadata == null ||
-          metadata.mode != AiSessionMode.chat.value ||
-          metadata.parentId != null) {
-        return const SubmitRejected('session_unavailable');
-      }
-      final db = _container.read(novelContentDatabaseProvider(path));
-      if (!session.read().isLoaded) {
-        runtime.invalidateAgent();
-        final history = await persistence.loadSessionMessages(
-          sessionId: id,
-          novelDatabase: db,
-        );
-        _container
-            .read(aiChatSessionProvider(id).notifier)
-            .loadSessionIfUnloaded(
-              sessionId: id,
-              title: metadata.title,
-              messages: history.messages,
-              providerId: metadata.provider,
-              model: metadata.model,
-              persistedReasoningEffort: metadata.reasoningEffort,
-              sessionMode: AiSessionMode.chat,
-              agentSlug: metadata.agentSlug,
-            );
-      }
-      final rules = await db.agentRuleDao.getAll();
-      final model = input.model;
-      if (runtime.hasActiveRequest &&
-          model != null &&
-          (!model.hasSameModelAs(session.read()) ||
-              model.reasoningEffort != session.read().reasoningEffort)) {
-        return const SubmitRejected('model_switch_in_flight');
-      }
-      final store = DefaultChatComposerStore(originId: input.originId)
-        ..pendingHandoff = input.handoff
-        ..attachedReferences = input.references;
-      final controller = ChatSessionController(
-        container: _container,
-        scope: ChatScope(
-          activeSessionId: id,
-          source: target.work.source,
-          novel: novel,
-          databasePath: path,
-        ),
-        host: ChatHost(
-          clearComposer: () {},
-          focusComposer: () {},
-          openModelSelector: () {},
-          resetScroll: () {},
-          isMounted: () => false,
-        ),
-        store: store,
-        promptBuilder: ChatPromptBuilder(),
-        availableSubAgents: _container
-            .read(mergedSubAgentsProvider)
-            .where((a) => a.enabled && a.mode == AiSessionMode.chat.value)
-            .toList(),
-        aiPromptService: _container.read(aiPromptServiceProvider),
-        promptContext: AiSessionContext(userRules: rules.formatForPrompt()),
-      );
-      return await controller.send(
-        input.draft.text,
-        draft: input.draft,
-        pendingModelSelection: input.model,
-        onStarted: started,
-      );
-    } finally {
-      session.close();
-      release();
+        ).future,
+      ),
+    ).wait;
+    return AiSessionContext(
+      userRules: rules.formatForPrompt(),
+      username: settings.username,
+      novelChatSessionCount: count,
+    );
+  }
+
+  /// 执行端持有作品和会话，回执发出后继续保活到最后一轮队列接力结束。
+  Future<T> _withController<T>(
+    SessionRef target, {
+    ChatPanelWorkspace? sendWorkspace,
+    SessionInput? input,
+    Future<void> Function(String?)? onCreated,
+    required Future<T> Function(ChatSessionController controller) action,
+  }) async {
+    final owner = await _owner(target, allowDraft: input != null);
+    if (owner == null) {
+      throw StateError('session_unavailable');
     }
+    final novel = owner.novel;
+    final metadata = owner.session;
+    // 外部草稿不能复用执行端正在编辑的同名临时会话。
+    final id = metadata?.id ?? '__new__${buildRandomId('source_draft')}';
+    final lease = await _works.acquire(novel.id);
+    try {
+      final path = lease.work.databasePath;
+      final runtime = _container.read(aiChatRuntimeProvider(id).notifier);
+      final release = runtime.retainSessionEntry();
+      final session = _container.listen(aiChatSessionProvider(id), (_, _) {});
+      try {
+        if (metadata != null && !session.read().isLoaded) {
+          runtime.invalidateAgent();
+          await restoreChatHistory(_container, session, metadata, path);
+        }
+        final panel = LocalChatPanelCommands(
+          _container,
+          (work: target.work, sessionId: id),
+          novel.copyWith(contentDatabasePath: Value(path)),
+          sendWorkspace == null
+              ? const AiSessionContext()
+              : await _sendContext(novel.id, path),
+        );
+        if (metadata == null) {
+          panel.initializeDraft(input!.handoff);
+        }
+        final store = DefaultChatComposerStore(originId: input?.originId)
+          ..pendingHandoff = input?.handoff
+          ..attachedReferences = input?.references ?? const [];
+        return await action(
+          panel.controller((
+            host: ChatHost(
+              clearComposer: () {},
+              focusComposer: () {},
+              openModelSelector: () {},
+              resetScroll: () {},
+              isMounted: () => false,
+              onActiveSessionIdChanged: onCreated,
+            ),
+            store: store,
+            workspace: sendWorkspace ?? emptyChatWorkspace,
+            nextActions: const ChatNextActionEnvironment(),
+          ), fromSessionCommand: true),
+        );
+      } finally {
+        session.close();
+        release();
+      }
+    } finally {
+      await lease.release();
+    }
+  }
+
+  @override
+  Future<void> sendQueuedNow(SessionRef target, ChatPanelWorkspace workspace) =>
+      _withController(
+        target,
+        sendWorkspace: workspace,
+        action: (controller) => controller.sendQueuedMessageNow(),
+      );
+
+  @override
+  Future<String?> rollbackTurn(SessionRef target, String messageId) =>
+      _withController(
+        target,
+        action: (controller) =>
+            controller.rollbackTurnAndPrepareResend(messageId),
+      );
+
+  @override
+  Future<void> pauseOnExit(SessionRef target) async {
+    if (await _owner(target) == null) {
+      throw StateError('session_unavailable');
+    }
+    await _container
+        .read(aiChatRuntimeProvider(target.sessionId).notifier)
+        .stopAll(source: AiChatCancelSource.exitPause);
   }
 
   @override
@@ -283,21 +330,47 @@ final class LocalSessionCommands implements SessionCommands {
   }
 
   @override
+  Future<void> cancelOperation(SessionRef target, String runId) async {
+    if (await _owner(target) == null) {
+      throw StateError('session_unavailable');
+    }
+    final id = target.sessionId;
+    _container
+        .read(aiChatRuntimeProvider(id).notifier)
+        .operations
+        .cancel(
+          runId,
+          ToolExecutionContext(sessionId: id, operationOwnerSessionId: id),
+        );
+  }
+
+  @override
+  Future<DecisionOutcome> cancelQuestion(SessionQuestionRef question) =>
+      _resolveQuestion(question, null);
+
+  @override
   Future<DecisionOutcome> answer(
     SessionQuestionRef question,
     List<AskUserAnswer> answers,
+  ) => _resolveQuestion(question, answers);
+
+  Future<DecisionOutcome> _resolveQuestion(
+    SessionQuestionRef question,
+    List<AskUserAnswer>? answers,
   ) async {
-    final frozen = List<AskUserAnswer>.unmodifiable(
-      answers.map(
-        (a) => AskUserAnswer(
-          questionId: a.questionId,
-          answer: a.answer,
-          selectedOptions: a.selectedOptions == null
-              ? null
-              : List.unmodifiable(a.selectedOptions!),
-        ),
-      ),
-    );
+    final frozen = answers == null
+        ? null
+        : List<AskUserAnswer>.unmodifiable(
+            answers.map(
+              (a) => AskUserAnswer(
+                questionId: a.questionId,
+                answer: a.answer,
+                selectedOptions: a.selectedOptions == null
+                    ? null
+                    : List.unmodifiable(a.selectedOptions!),
+              ),
+            ),
+          );
     if (await _owner(question.session) == null) {
       return DecisionOutcome.not_found;
     }
@@ -321,6 +394,11 @@ final class LocalSessionCommands implements SessionCommands {
     pending.checkDeadline();
     if (pending.isCompleted) {
       return DecisionOutcome.expired;
+    }
+    if (frozen == null) {
+      // 用户取消与整个运行被中断是两种不同的 AskUser 结果。
+      pending.complete(const AskUserResult(ok: false, cancelled: true));
+      return DecisionOutcome.applied;
     }
     final byId = {for (final answer in frozen) answer.questionId: answer};
     if (byId.length != frozen.length ||

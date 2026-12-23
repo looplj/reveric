@@ -61,7 +61,7 @@ void main() {
 
     await runChatSendWithMountedCompletion(
       context: hostContext,
-      send: () async => const SubmitStarted('turn'),
+      send: () async => const SubmitStarted('turn', sessionId: 'session'),
       onMounted: () => mountedCompletionCalled = true,
     );
     expect(mountedCompletionCalled, isTrue, reason: '宿主存活时仍须执行模型选择等发送收尾');
