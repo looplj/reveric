@@ -22,7 +22,7 @@ import '../../entity_graph/colors.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/work_ref.dart';
-import '../../providers/novel_providers.dart';
+import '../../providers/relation_providers.dart';
 import '../../theme/theme.dart';
 import '../relation_edit_dialog.dart';
 import 'detail.dart';
@@ -51,7 +51,7 @@ class RelationListRegion extends HookConsumerWidget {
     final type = entityKey.substring(0, separator);
     final id = entityKey.substring(separator + 1);
     final relations = ref.watch(
-      entityRelationsProvider(work: work, entityType: type, entityId: id),
+      relationsForEntityProvider(work: work, entityType: type, entityId: id),
     );
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
@@ -182,18 +182,19 @@ class RelationListRegion extends HookConsumerWidget {
             },
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.all(RevericSpacing.lg),
-          child: RevericButton.secondary(
-            label: context.t(LocaleKeys.relationCreate),
-            onPressed: () => RelationEditDialog.show(
-              context,
-              work: work,
-              sourceType: type,
-              sourceId: id,
+        if (work.source == localSource)
+          Padding(
+            padding: const EdgeInsets.all(RevericSpacing.lg),
+            child: RevericButton.secondary(
+              label: context.t(LocaleKeys.relationCreate),
+              onPressed: () => RelationEditDialog.show(
+                context,
+                work: work,
+                sourceType: type,
+                sourceId: id,
+              ),
             ),
           ),
-        ),
       ],
     );
   }

@@ -50,6 +50,8 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
 import '../../shared/models/character_profile.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/relation_providers.dart';
+import '../widgets/entity_graph_panel.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/character/character_profile_section.dart';
 import '../../shared/widgets/character/character_relations_overview.dart';
@@ -61,6 +63,7 @@ import '../widgets/chapter_picker_sheet.dart';
 import '../widgets/character_image_actions.dart';
 import '../widgets/detail_scaffold.dart';
 import '../widgets/editor_app_bar.dart';
+import '../widgets/reference_detail.dart';
 import '../../shared/widgets/media_asset_image.dart';
 
 final _log = AppLogger.forModule('MobileCharacterEditor');
@@ -71,12 +74,14 @@ class MobileCharacterEditorPage extends ConsumerWidget {
   const MobileCharacterEditorPage({
     super.key,
     required this.novelId,
+    this.source = localSource,
     required this.characterId,
     this.onOpenGraph,
     this.isScreenplay = false,
   });
 
   final String novelId;
+  final SourceRef source;
   final String characterId;
 
   /// 关系网络分组的「在关系图中查看」入口；为空时隐藏（如从聊天页推入，无法切回关系图）。
@@ -87,20 +92,19 @@ class MobileCharacterEditorPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref
-        .watch(characterProfilesProvider(localWorkRef(novelId)))
-        .asData
-        ?.value;
+    final work = (source: source, workId: novelId);
+    final result = ref.watch(characterProfilesProvider(work));
+    final list = result.value;
     final character = list?.cast<CharacterProfile?>().firstWhere(
       (c) => c?.id == characterId,
       orElse: () => null,
     );
     if (character == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return MobileDetailPlaceholder(loading: result.isLoading);
     }
     return _CharacterEditorBody(
-      key: ValueKey((novelId, character.id)),
-      novelId: novelId,
+      key: ValueKey((work, character.id)),
+      work: work,
       character: character,
       onOpenGraph: onOpenGraph,
       isScreenplay: isScreenplay,
@@ -111,13 +115,13 @@ class MobileCharacterEditorPage extends ConsumerWidget {
 class _CharacterEditorBody extends HookConsumerWidget {
   const _CharacterEditorBody({
     super.key,
-    required this.novelId,
+    required this.work,
     required this.character,
     required this.onOpenGraph,
     required this.isScreenplay,
   });
 
-  final String novelId;
+  final WorkRef work;
   final CharacterProfile character;
   final VoidCallback? onOpenGraph;
   final bool isScreenplay;
@@ -199,8 +203,28 @@ class _CharacterEditorBody extends HookConsumerWidget {
       );
     }
 
-    final work = localWorkRef(novelId);
-    final commands = ref.watch(characterCommandsProvider(work).future);
+    final readOnly = work.source != localSource;
+    useReadOnlyDetailSync(readOnly ? character : null, () {
+      syncDetailText(nameController, character.name);
+      syncDetailText(identityController, character.identity);
+      syncDetailText(ageController, character.age);
+      syncDetailText(motivationController, character.motivation);
+      syncDetailText(arcController, character.arc);
+      syncDetailText(summaryController, character.biography);
+      syncDetailText(appearanceController, character.appearance);
+      syncDetailText(descriptionController, character.description);
+      syncDetailText(personalityController, character.personality);
+      syncDetailText(currentStateController, character.currentState);
+      role.value = character.normalizedRole;
+      gender.value = character.normalizedGender;
+      aliases.value = character.aliases;
+      tags.value = character.tags;
+      behaviorTags.value = character.behaviorTags;
+      firstAppearChapterId.value = character.firstAppearChapterId;
+    });
+    final commands = readOnly
+        ? null
+        : ref.watch(characterCommandsProvider(work).future);
     // 剧本作品没有章节，「本作首次出场」整行隐藏，也不必订阅章节列表。
     final chaptersAsync = isScreenplay
         ? null
@@ -229,7 +253,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
     Future<void> saveDraft() async {
       final next = draft();
       final patch = CharacterPatch.between(baseline.value, next);
-      await (await commands).updateCharacterProfile(
+      await (await commands!).updateCharacterProfile(
         entryId: character.id,
         patch: patch,
       );
@@ -266,6 +290,9 @@ class _CharacterEditorBody extends HookConsumerWidget {
     }
 
     void scheduleSave() {
+      if (readOnly) {
+        return;
+      }
       final hasComposingText =
           [
             nameController,
@@ -289,6 +316,9 @@ class _CharacterEditorBody extends HookConsumerWidget {
     }
 
     useEffect(() {
+      if (readOnly) {
+        return null;
+      }
       void listener() => scheduleSave();
       summaryController.addListener(listener);
       appearanceController.addListener(listener);
@@ -310,17 +340,19 @@ class _CharacterEditorBody extends HookConsumerWidget {
         motivationController.removeListener(listener);
         arcController.removeListener(listener);
       };
-    }, const []);
+    }, [readOnly]);
 
     useEffect(
-      () => () {
-        autoSaveTimer.value?.cancel();
-        if (!dirty.value || hasNameAliasConflict()) {
-          return;
-        }
-        unawaited(saveDraft());
-      },
-      const [],
+      () => readOnly
+          ? null
+          : () {
+              autoSaveTimer.value?.cancel();
+              if (!dirty.value || hasNameAliasConflict()) {
+                return;
+              }
+              unawaited(saveDraft());
+            },
+      [readOnly],
     );
 
     void reportImageFailure(Object error, StackTrace stackTrace) {
@@ -348,7 +380,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
         if (!context.mounted || picked == null) {
           return;
         }
-        final saved = await (await commands).saveCharacterImage(
+        final saved = await (await commands!).saveCharacterImage(
           sourcePath: picked.path,
           kind: 'avatar',
         );
@@ -381,7 +413,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
         // 逐张导入，单张失败跳过不影响其余；全部处理完一次性落库。
         final added = <SubjectPhoto>[];
         for (final file in picked) {
-          final saved = await (await commands).saveCharacterImage(
+          final saved = await (await commands!).saveCharacterImage(
             sourcePath: file.path,
             kind: 'photo',
           );
@@ -391,7 +423,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
           added.add(SubjectPhoto(assetId: saved));
         }
         if (added.isNotEmpty) {
-          await (await commands).addCharacterPhotos(character.id, [
+          await (await commands!).addCharacterPhotos(character.id, [
             for (final photo in added) photo.assetId,
           ]);
         }
@@ -405,11 +437,11 @@ class _CharacterEditorBody extends HookConsumerWidget {
     }
 
     Future<void> removePhoto(String assetId) async {
-      await (await commands).removeCharacterPhoto(character.id, assetId);
+      await (await commands!).removeCharacterPhoto(character.id, assetId);
     }
 
     Future<void> setAsAvatar(String assetId) async {
-      await (await commands).updateCharacterProfile(
+      await (await commands!).updateCharacterProfile(
         entryId: character.id,
         patch: CharacterPatch(avatarAssetId: Optional.present(assetId)),
       );
@@ -423,7 +455,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
       );
       if (picked == firstAppearChapterId.value) return;
       firstAppearChapterId.value = picked;
-      await (await commands).updateCharacterProfile(
+      await (await commands!).updateCharacterProfile(
         entryId: character.id,
         patch: CharacterPatch(firstAppearChapterId: Optional.present(picked)),
       );
@@ -443,7 +475,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
     final relationCount =
         ref
             .watch(
-              entityRelationsProvider(
+              relationsForEntityProvider(
                 work: work,
                 entityType: entityTypeCharacter,
                 entityId: character.id,
@@ -460,14 +492,21 @@ class _CharacterEditorBody extends HookConsumerWidget {
         bottom: false,
         child: Column(
           children: [
-            MobileEditorAppBar(
-              title: displayName,
-              subtitle: _roleLabel(context, role.value),
-              saving: saveState.value.$1,
-              savedAt: saveState.value.$2,
-              onBack: () => Navigator.of(context).maybePop(),
-              undoController: undoController,
-            ),
+            if (readOnly)
+              MobileEditorAppBar.readOnly(
+                title: displayName,
+                subtitle: _roleLabel(context, role.value),
+                onBack: () => Navigator.of(context).maybePop(),
+              )
+            else
+              MobileEditorAppBar(
+                title: displayName,
+                subtitle: _roleLabel(context, role.value),
+                saving: saveState.value.$1,
+                savedAt: saveState.value.$2,
+                onBack: () => Navigator.of(context).maybePop(),
+                undoController: undoController,
+              ),
             Expanded(
               child: CustomScrollView(
                 controller: scrollController,
@@ -481,6 +520,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                     ),
                     sliver: SliverToBoxAdapter(
                       child: _MobileCharacterHero(
+                        source: work.source,
                         avatarAssetId: avatarAssetId,
                         nameController: nameController,
                         undoController: undoController,
@@ -545,6 +585,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                     MobileDetailFieldRow(
                                       label: context.t(LocaleKeys.commonRole),
                                       child: MobileDetailSelect<String>(
+                                        readOnly: readOnly,
                                         value: role.value,
                                         items: [
                                           for (final r in characterRoles)
@@ -562,6 +603,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                     MobileDetailFieldRow(
                                       label: context.t(LocaleKeys.commonGender),
                                       child: MobileDetailSelect<String>(
+                                        readOnly: readOnly,
                                         value: gender.value,
                                         items: [
                                           for (final g in characterGenders)
@@ -581,6 +623,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                         LocaleKeys.historyFieldIdentity,
                                       ),
                                       child: _CharacterFieldInput(
+                                        readOnly: readOnly,
                                         controller: identityController,
                                         hintText: context.t(
                                           LocaleKeys
@@ -593,28 +636,44 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                         LocaleKeys.historyFieldAge,
                                       ),
                                       child: _CharacterFieldInput(
+                                        readOnly: readOnly,
                                         controller: ageController,
                                         hintText: context.t(
                                           LocaleKeys.workspaceCharacterAgeHint,
                                         ),
                                       ),
                                     ),
+                                    if (readOnly) ...[
+                                      referenceValue(
+                                        context,
+                                        LocaleKeys
+                                            .workspaceCharacterAliasesLabel,
+                                        character.aliases.join(' · '),
+                                      ),
+                                      referenceValue(
+                                        context,
+                                        LocaleKeys.workspaceCharacterTagsLabel,
+                                        character.tags.join(' · '),
+                                      ),
+                                    ],
                                   ],
                                 ),
-                                const SizedBox(height: RevericSpacing.lg),
-                                _MobileCharacterIdentifiersCard(
-                                  characterName: nameController.text,
-                                  aliases: aliases.value,
-                                  groups: tags.value,
-                                  onAliasesChanged: (next) {
-                                    aliases.value = next;
-                                    scheduleSave();
-                                  },
-                                  onGroupsChanged: (next) {
-                                    tags.value = next;
-                                    scheduleSave();
-                                  },
-                                ),
+                                if (!readOnly) ...[
+                                  const SizedBox(height: RevericSpacing.lg),
+                                  _MobileCharacterIdentifiersCard(
+                                    characterName: nameController.text,
+                                    aliases: aliases.value,
+                                    groups: tags.value,
+                                    onAliasesChanged: (next) {
+                                      aliases.value = next;
+                                      scheduleSave();
+                                    },
+                                    onGroupsChanged: (next) {
+                                      tags.value = next;
+                                      scheduleSave();
+                                    },
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -627,6 +686,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 _MobileCharacterProse(
+                                  readOnly: readOnly,
                                   controller: appearanceController,
                                   focusNode: appearanceFocusNode,
                                   undoController: undoController,
@@ -634,14 +694,15 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                       .workspaceCharacterAppearanceHint,
                                 ),
                                 const SizedBox(height: RevericSpacing.x3l),
-                                MobileCharacterImageActions(
-                                  novelId: novelId,
-                                  characterId: character.id,
-                                  prepareCharacter: () async {
-                                    await persist();
-                                    return !dirty.value;
-                                  },
-                                ),
+                                if (!readOnly)
+                                  MobileCharacterImageActions(
+                                    novelId: work.workId,
+                                    characterId: character.id,
+                                    prepareCharacter: () async {
+                                      await persist();
+                                      return !dirty.value;
+                                    },
+                                  ),
                                 const SizedBox(height: RevericSpacing.lg),
                                 CharacterProfileSubLabel(
                                   text: context.t(
@@ -650,15 +711,17 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                 ),
                                 const SizedBox(height: RevericSpacing.md),
                                 _PhotosRow(
+                                  work: work,
                                   photos: photos,
                                   onAdd: addPhoto,
                                   onRemove: removePhoto,
                                   onRename: (assetId, name) async {
-                                    await (await commands).renameCharacterPhoto(
-                                      id: character.id,
-                                      assetId: assetId,
-                                      name: name,
-                                    );
+                                    await (await commands!)
+                                        .renameCharacterPhoto(
+                                          id: character.id,
+                                          assetId: assetId,
+                                          name: name,
+                                        );
                                   },
                                   onSetAvatar: setAsAvatar,
                                 ),
@@ -671,6 +734,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                             ),
                             section: characterProfileSections[2],
                             child: _MobileCharacterProse(
+                              readOnly: readOnly,
                               controller: summaryController,
                               focusNode: summaryFocusNode,
                               undoController: undoController,
@@ -683,6 +747,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                             ),
                             section: characterProfileSections[3],
                             child: _MobileCharacterProse(
+                              readOnly: readOnly,
                               controller: descriptionController,
                               focusNode: descriptionFocusNode,
                               undoController: undoController,
@@ -705,6 +770,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                 ),
                                 const SizedBox(height: RevericSpacing.xs),
                                 _MobileCharacterProse(
+                                  readOnly: readOnly,
                                   controller: motivationController,
                                   focusNode: motivationFocusNode,
                                   undoController: undoController,
@@ -718,6 +784,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                 ),
                                 const SizedBox(height: RevericSpacing.xs),
                                 _MobileCharacterProse(
+                                  readOnly: readOnly,
                                   controller: arcController,
                                   focusNode: arcFocusNode,
                                   undoController: undoController,
@@ -733,6 +800,7 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                 ),
                                 const SizedBox(height: RevericSpacing.xs),
                                 _MobileCharacterProse(
+                                  readOnly: readOnly,
                                   controller: personalityController,
                                   focusNode: personalityFocusNode,
                                   undoController: undoController,
@@ -740,13 +808,34 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                       .workspaceCharacterPersonalityHint,
                                 ),
                                 const SizedBox(height: RevericSpacing.x3l),
-                                _MobileCharacterBehaviorTagsEditor(
-                                  tags: behaviorTags.value,
-                                  onChanged: (next) {
-                                    behaviorTags.value = next;
-                                    scheduleSave();
-                                  },
-                                ),
+                                if (readOnly) ...[
+                                  CharacterProfileSubLabel(
+                                    text: context.t(
+                                      LocaleKeys
+                                          .workspaceCharacterBehaviorTagsLabel,
+                                    ),
+                                  ),
+                                  if (character.behaviorTags.isEmpty)
+                                    Text(context.t(LocaleKeys.commonNone))
+                                  else
+                                    MobileDetailFieldList(
+                                      children: [
+                                        for (final tag
+                                            in character.behaviorTags)
+                                          MobileDetailFieldRow(
+                                            label: tag.context,
+                                            child: Text(tag.tag),
+                                          ),
+                                      ],
+                                    ),
+                                ] else
+                                  _MobileCharacterBehaviorTagsEditor(
+                                    tags: behaviorTags.value,
+                                    onChanged: (next) {
+                                      behaviorTags.value = next;
+                                      scheduleSave();
+                                    },
+                                  ),
                               ],
                             ),
                           ),
@@ -761,21 +850,38 @@ class _CharacterEditorBody extends HookConsumerWidget {
                                 if (!isScreenplay) ...[
                                   MobileDetailFieldList(
                                     children: [
-                                      MobileDetailLinkRow(
-                                        label: context.t(
+                                      if (readOnly &&
+                                          firstAppearChapter == null)
+                                        referenceValue(
+                                          context,
                                           LocaleKeys
                                               .workspaceCharacterFirstAppearChapter,
+                                          '',
+                                        )
+                                      else
+                                        MobileDetailLinkRow(
+                                          label: context.t(
+                                            LocaleKeys
+                                                .workspaceCharacterFirstAppearChapter,
+                                          ),
+                                          value:
+                                              firstAppearChapter
+                                                  ?.displayTitle ??
+                                              context.t(LocaleKeys.commonNone),
+                                          onTap: !readOnly
+                                              ? pickFirstAppearChapter
+                                              : () => openReferenceChapter(
+                                                  context,
+                                                  work,
+                                                  firstAppearChapter!.id,
+                                                ),
                                         ),
-                                        value:
-                                            firstAppearChapter?.displayTitle ??
-                                            context.t(LocaleKeys.commonNone),
-                                        onTap: pickFirstAppearChapter,
-                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: RevericSpacing.lg),
                                 ],
                                 _MobileCharacterProse(
+                                  readOnly: readOnly,
                                   controller: currentStateController,
                                   focusNode: currentStateFocusNode,
                                   undoController: undoController,
@@ -793,7 +899,27 @@ class _CharacterEditorBody extends HookConsumerWidget {
                             child: CharacterRelationsOverview(
                               work: work,
                               characterId: character.id,
-                              onOpenGraph: onOpenGraph,
+                              onOpenGraph: readOnly
+                                  ? () => Navigator.of(context).push<void>(
+                                      MaterialPageRoute(
+                                        builder: (context) => Scaffold(
+                                          appBar: AppBar(
+                                            title: Text(
+                                              context.t(
+                                                LocaleKeys.workspaceEntityGraph,
+                                              ),
+                                            ),
+                                          ),
+                                          body: SafeArea(
+                                            child: MobileEntityGraphPanel(
+                                              work: work,
+                                              onCreate: null,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : onOpenGraph,
                             ),
                           ),
                         ],
@@ -1099,10 +1225,12 @@ class _MobileCharacterBehaviorTagCard extends HookWidget {
 /// 角色 meta 行的右对齐单行输入（身份/年龄/动机/弧光），无边框贴合 `.srow` 值样式。
 class _CharacterFieldInput extends StatelessWidget {
   const _CharacterFieldInput({
+    required this.readOnly,
     required this.controller,
     required this.hintText,
   });
 
+  final bool readOnly;
   final TextEditingController controller;
   final String hintText;
 
@@ -1111,6 +1239,7 @@ class _CharacterFieldInput extends StatelessWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     return TextField(
+      readOnly: readOnly,
       controller: controller,
       textAlign: TextAlign.right,
       style: typo.ui.copyWith(color: colors.textPrimary),
@@ -1138,6 +1267,7 @@ Chapter? _chapterById(List<Chapter> chapters, String? id) {
 /// 角色详情紧凑顶栏：左侧可点头像 + 右对齐名称输入（AppBar 已展示角色定位，不再重复 hero 文案）。
 class _PhotosRow extends StatelessWidget {
   const _PhotosRow({
+    required this.work,
     required this.photos,
     required this.onAdd,
     required this.onRemove,
@@ -1145,6 +1275,7 @@ class _PhotosRow extends StatelessWidget {
     required this.onSetAvatar,
   });
 
+  final WorkRef work;
   final List<SubjectPhoto> photos;
   final VoidCallback onAdd;
   final ValueChanged<String> onRemove;
@@ -1155,6 +1286,10 @@ class _PhotosRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
+    final readOnly = work.source != localSource;
+    if (photos.isEmpty && readOnly) {
+      return Text(context.t(LocaleKeys.commonNone));
+    }
     if (photos.isEmpty) {
       return Align(
         alignment: Alignment.centerLeft,
@@ -1199,7 +1334,7 @@ class _PhotosRow extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.zero,
-        itemCount: photos.length + 1,
+        itemCount: photos.length + (readOnly ? 0 : 1),
         separatorBuilder: (_, _) => const SizedBox(width: RevericSpacing.sm),
         itemBuilder: (context, index) {
           if (index == photos.length) {
@@ -1211,15 +1346,29 @@ class _PhotosRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _PhotoTile(
-                  assetId: assetId,
-                  onRemove: () => onRemove(assetId),
-                  onSetAvatar: () => onSetAvatar(assetId),
+                InkWell(
+                  onTap: readOnly
+                      ? () => openReferencePhoto(context, work, assetId)
+                      : null,
+                  child: _PhotoTile(
+                    source: work.source,
+                    assetId: assetId,
+                    onRemove: () => onRemove(assetId),
+                    onSetAvatar: () => onSetAvatar(assetId),
+                  ),
                 ),
-                SubjectPhotoName(
-                  photo: photos[index],
-                  onRename: (name) => onRename(assetId, name),
-                ),
+                if (readOnly)
+                  Text(
+                    photos[index].name,
+                    style: typo.uiSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                else
+                  SubjectPhotoName(
+                    photo: photos[index],
+                    onRename: (name) => onRename(assetId, name),
+                  ),
               ],
             ),
           );
@@ -1262,11 +1411,13 @@ class _AddPhotoTile extends StatelessWidget {
 
 class _PhotoTile extends ConsumerWidget {
   const _PhotoTile({
+    required this.source,
     required this.assetId,
     required this.onRemove,
     required this.onSetAvatar,
   });
 
+  final SourceRef source;
   final String assetId;
   final VoidCallback onRemove;
   final VoidCallback onSetAvatar;
@@ -1274,7 +1425,7 @@ class _PhotoTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final resolved = watchMediaAssetFile(ref, assetId);
+    final resolved = watchMediaAssetFile(ref, assetId, source: source);
     return Stack(
       children: [
         ClipRRect(
@@ -1287,48 +1438,50 @@ class _PhotoTile extends ConsumerWidget {
                 : Container(color: colors.surfaceContainer),
           ),
         ),
-        Positioned(
-          right: 2,
-          top: 2,
-          child: GestureDetector(
-            onTap: onRemove,
-            child: Container(
-              padding: const EdgeInsets.all(RevericSpacing.xxs),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.9),
-                shape: BoxShape.circle,
-              ),
-              child: RevericIcon(
-                RevericIcons.close,
-                size: 14,
-                color: colors.error,
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 2,
-          bottom: 2,
-          child: GestureDetector(
-            onTap: onSetAvatar,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: RevericSpacing.xs,
-                vertical: 2,
-              ),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.9),
-                borderRadius: BorderRadius.circular(RevericRadius.pill),
-              ),
-              child: Text(
-                context.t(LocaleKeys.workspaceCharacterSetAsAvatar),
-                style: RevericTheme.typographyOf(
-                  context,
-                ).uiTiny.copyWith(color: colors.accent),
+        if (source == localSource)
+          Positioned(
+            right: 2,
+            top: 2,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                padding: const EdgeInsets.all(RevericSpacing.xxs),
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.9),
+                  shape: BoxShape.circle,
+                ),
+                child: RevericIcon(
+                  RevericIcons.close,
+                  size: 14,
+                  color: colors.error,
+                ),
               ),
             ),
           ),
-        ),
+        if (source == localSource)
+          Positioned(
+            left: 2,
+            bottom: 2,
+            child: GestureDetector(
+              onTap: onSetAvatar,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: RevericSpacing.xs,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(RevericRadius.pill),
+                ),
+                child: Text(
+                  context.t(LocaleKeys.workspaceCharacterSetAsAvatar),
+                  style: RevericTheme.typographyOf(
+                    context,
+                  ).uiTiny.copyWith(color: colors.accent),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1358,6 +1511,7 @@ String _genderLabel(BuildContext context, String gender) {
 /// 移动端 Hero：头像 + 名字 + 定位/性别/身份徽章。
 class _MobileCharacterHero extends StatelessWidget {
   const _MobileCharacterHero({
+    required this.source,
     required this.avatarAssetId,
     required this.nameController,
     required this.undoController,
@@ -1368,6 +1522,7 @@ class _MobileCharacterHero extends StatelessWidget {
     required this.badges,
   });
 
+  final SourceRef source;
   final String? avatarAssetId;
   final TextEditingController nameController;
   final UndoHistoryController undoController;
@@ -1385,7 +1540,7 @@ class _MobileCharacterHero extends StatelessWidget {
       children: [
         GestureDetector(
           key: const ValueKey('character-avatar-picker'),
-          onTap: picking ? null : onPick,
+          onTap: picking || source != localSource ? null : onPick,
           child: SizedBox(
             width: 96,
             height: 92,
@@ -1394,6 +1549,7 @@ class _MobileCharacterHero extends StatelessWidget {
               children: [
                 CharacterAvatar(
                   avatarAssetId: avatarAssetId,
+                  source: source,
                   fallbackName: nameController.text,
                   size: 88,
                   backgroundColor: colors.accent.withValues(alpha: 0.2),
@@ -1406,32 +1562,34 @@ class _MobileCharacterHero extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 // 头像是正圆，按钮贴 45° 切点才不会像被咬了一口。
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: colors.surface,
-                      border: Border.all(color: colors.canvas, width: 2),
-                    ),
-                    child: Center(
-                      child: RevericIcon(
-                        RevericIcons.image_outlined,
-                        size: 12,
-                        color: colors.textSecondary,
+                if (source == localSource)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.surface,
+                        border: Border.all(color: colors.canvas, width: 2),
+                      ),
+                      child: Center(
+                        child: RevericIcon(
+                          RevericIcons.image_outlined,
+                          size: 12,
+                          color: colors.textSecondary,
+                        ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
         ),
         const SizedBox(height: RevericSpacing.sm),
         MobileDetailTitleField(
+          readOnly: source != localSource,
           controller: nameController,
           undoController: undoController,
           hintText: context.t(LocaleKeys.workspaceCharacterNameHint),
@@ -1514,6 +1672,7 @@ class _MobileCharacterSection extends StatelessWidget {
 /// 平铺在分组里的长文编辑器：随内容自增高，滚动交给页面。
 class _MobileCharacterProse extends StatelessWidget {
   const _MobileCharacterProse({
+    required this.readOnly,
     required this.controller,
     required this.focusNode,
     required this.undoController,
@@ -1528,10 +1687,12 @@ class _MobileCharacterProse extends StatelessWidget {
 
   /// 动机 / 弧光这类「比一行长、比一段短」的字段用更矮的底高。
   final bool dense;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     return RevericMarkdownEditor(
+      disabled: readOnly,
       controller: controller,
       focusNode: focusNode,
       undoController: undoController,

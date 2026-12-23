@@ -8,27 +8,12 @@
 // 遵循的 Rules:
 //   .agents/rules/state-management.md
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import '../../database/novel_content_database.dart';
 import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
-import '../../providers/relation_providers.dart';
 import '../../providers/screenplay_providers.dart';
 
-final relationDetailProvider = StreamProvider.autoDispose
-    .family<EntityRelation?, RelationRef>((ref, target) async* {
-      final queries = await ref.watch(
-        relationQueriesProvider(target.work).future,
-      );
-      yield* queries.watchRelationById(target);
-    });
-
-final relationCurrentProvider = StreamProvider.autoDispose
-    .family<RelationSummary?, RelationRef>((ref, target) async* {
-      final queries = await ref.watch(
-        relationQueriesProvider(target.work).future,
-      );
-      yield* queries.watchRelationSummaryById(target);
-    });
+export '../../providers/relation_providers.dart'
+    show relationCurrentProvider, relationDetailProvider;
 
 class RelationEvidenceChoice {
   const RelationEvidenceChoice(this.kind, this.id, this.title);

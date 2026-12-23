@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/chapter.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/chapter_commands.dart';
 import '../services/chapter_queries.dart';
 import 'novel_providers.dart'
@@ -45,12 +46,22 @@ final chapterCommandsProvider = FutureProvider.autoDispose
 
 final chapterTreeProvider = StreamProvider.autoDispose
     .family<List<Chapter>, WorkRef>((ref, work) async* {
+      if (work.source != localSource) {
+        yield* watchRemoteReading(ref, work, remoteChapterTree);
+        return;
+      }
       final queries = await ref.watch(chapterQueriesProvider(work).future);
       yield* queries.watchChapterTree(work);
     });
 
 final chapterByIdProvider = StreamProvider.autoDispose
     .family<Chapter?, ChapterRef>((ref, target) async* {
+      if (target.work.source != localSource) {
+        yield* watchRemoteReading(ref, target.work, remoteChapter, {
+          'chapterId': target.chapterId,
+        });
+        return;
+      }
       final queries = await ref.watch(
         chapterQueriesProvider(target.work).future,
       );
@@ -59,6 +70,12 @@ final chapterByIdProvider = StreamProvider.autoDispose
 
 final chapterContentByIdProvider = StreamProvider.autoDispose
     .family<Chapter?, ChapterRef>((ref, target) async* {
+      if (target.work.source != localSource) {
+        yield* watchRemoteReading(ref, target.work, remoteChapterBody, {
+          'chapterId': target.chapterId,
+        });
+        return;
+      }
       final queries = await ref.watch(
         chapterQueriesProvider(target.work).future,
       );

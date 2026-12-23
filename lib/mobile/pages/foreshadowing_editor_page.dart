@@ -31,6 +31,7 @@ import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/widgets/foreshadowing/position_links.dart';
 import '../features/screenplay/scene_editor.dart';
+import '../features/screenplay/editor_page.dart' show openRemoteScreenplay;
 import 'chapter_editor_page.dart';
 import '../../shared/models/foreshadowing.dart';
 import '../../shared/models/foreshadowing_edit.dart';
@@ -39,6 +40,7 @@ import '../../shared/theme/theme.dart';
 import '../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../widgets/detail_scaffold.dart';
 import '../widgets/editor_app_bar.dart';
+import '../widgets/reference_detail.dart';
 import '../widgets/segmented_tab_switcher.dart';
 
 /// 伏笔编辑页（按 id 加载）：从伏笔列表按 id 取条目后渲染编辑主体。
@@ -49,25 +51,36 @@ class MobileForeshadowingEditorPage extends ConsumerWidget {
     required this.novelId,
     required this.databasePath,
     required this.foreshadowingId,
-  });
+  }) : source = localSource;
+
+  MobileForeshadowingEditorPage.readOnly({
+    super.key,
+    required WorkRef work,
+    required this.foreshadowingId,
+  }) : novelId = work.workId,
+       source = work.source,
+       databasePath = null;
 
   final String novelId;
-  final String databasePath;
+  final SourceRef source;
+  final String? databasePath;
   final String foreshadowingId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(foreshadowingsProvider(localWorkRef(novelId))).value;
+    final work = (source: source, workId: novelId);
+    final state = ref.watch(foreshadowingsProvider(work));
+    final list = state.value;
     final foreshadowing = list?.cast<Foreshadowing?>().firstWhere(
       (f) => f?.id == foreshadowingId,
       orElse: () => null,
     );
     if (foreshadowing == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return MobileDetailPlaceholder(loading: state.isLoading);
     }
     return _ForeshadowingEditorBody(
-      key: ValueKey(foreshadowing.id),
-      novelId: novelId,
+      key: ValueKey((work, foreshadowing.id)),
+      targetWork: work,
       databasePath: databasePath,
       foreshadowing: foreshadowing,
     );
@@ -77,17 +90,18 @@ class MobileForeshadowingEditorPage extends ConsumerWidget {
 class _ForeshadowingEditorBody extends HookConsumerWidget {
   const _ForeshadowingEditorBody({
     super.key,
-    required this.novelId,
+    required this.targetWork,
     required this.databasePath,
     required this.foreshadowing,
   });
 
-  final String novelId;
-  final String databasePath;
+  final WorkRef targetWork;
+  final String? databasePath;
   final Foreshadowing foreshadowing;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final readOnly = databasePath == null;
     final colors = RevericTheme.colorsOf(context);
 
     final titleController = useTextEditingController(text: foreshadowing.title);
@@ -104,6 +118,13 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
     useEffect(() => undoController.dispose, const []);
     final status = useState<String>(foreshadowing.normalizedStatus);
     final positions = useState(foreshadowingPositionIdsOf(foreshadowing));
+    useReadOnlyDetailSync(readOnly ? foreshadowing : null, () {
+      syncDetailText(titleController, foreshadowing.title);
+      syncDetailText(setupController, foreshadowing.setup);
+      syncDetailText(payoffController, foreshadowing.payoff);
+      status.value = foreshadowing.normalizedStatus;
+      positions.value = foreshadowingPositionIdsOf(foreshadowing);
+    });
     // 最近一次落库的位置；未变时不重复校验/写入。
     final savedDraft = useRef(foreshadowingDraft(foreshadowing));
     final dirty = useRef(false);
@@ -114,17 +135,14 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
       foreshadowing.updatedAt,
     ));
 
-    final target = (
-      work: localWorkRef(novelId),
-      foreshadowingId: foreshadowing.id,
-    );
-    final commands = ref.watch(
-      foreshadowingCommandsProvider(target.work).future,
-    );
+    final target = (work: targetWork, foreshadowingId: foreshadowing.id);
+    final commands = readOnly
+        ? null
+        : ref.watch(foreshadowingCommandsProvider(target.work).future);
     // 位置跳转要用它构造目标页。这里必须 watch：只在回调里 read(...future) 时
     // 没有监听者，autoDispose provider 会在 loading 中被释放，future 抛异常，
     // 点击表现为毫无反应。
-    final work = ref.watch(novelProvider(localWorkRef(novelId))).value;
+    final work = readOnly ? null : ref.watch(novelProvider(targetWork)).value;
 
     Future<void> write() async {
       final next = (
@@ -138,7 +156,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
         payoffSceneId: positions.value.payoffSceneId,
       );
       final edit = ForeshadowingEdit.between(savedDraft.value, next);
-      await (await commands).update(target, edit);
+      await (await commands!).update(target, edit);
       savedDraft.value = next;
     }
 
@@ -164,6 +182,9 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
     }
 
     void scheduleSave() {
+      if (readOnly) {
+        return;
+      }
       revision.value++;
       dirty.value = true;
       autoSaveTimer.value?.cancel();
@@ -172,6 +193,9 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
 
     // markdown 编辑器无 onChanged，借助 controller 监听触发自动保存。
     useEffect(() {
+      if (readOnly) {
+        return null;
+      }
       void listener() => scheduleSave();
       setupController.addListener(listener);
       payoffController.addListener(listener);
@@ -179,7 +203,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
         setupController.removeListener(listener);
         payoffController.removeListener(listener);
       };
-    }, const []);
+    }, [readOnly]);
 
     // 键盘弹出时把编辑区滚入可视区域，避免上半表单项占满压缩后的视口。
     useEffect(() {
@@ -214,14 +238,16 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
 
     // 退出时冲刷未落盘改动。
     useEffect(
-      () => () {
-        autoSaveTimer.value?.cancel();
-        if (dirty.value) {
-          // 页面已销毁，失败无处提示；service 已记录 [DB] 日志。
-          unawaited(write().catchError((Object _) {}));
-        }
-      },
-      const [],
+      () => readOnly
+          ? null
+          : () {
+              autoSaveTimer.value?.cancel();
+              if (dirty.value) {
+                // 页面已销毁，失败无处提示；service 已记录 [DB] 日志。
+                unawaited(write().catchError((Object _) {}));
+              }
+            },
+      [readOnly],
     );
 
     useListenable(titleController);
@@ -231,6 +257,19 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
         : titleController.text.trim();
 
     Future<void> openPosition(ForeshadowingPositionTarget target) async {
+      if (readOnly) {
+        if (target.scene case final scene?) {
+          await openRemoteScreenplay(
+            context,
+            targetWork,
+            sceneId: scene.id,
+            episodeId: scene.episodeId,
+          );
+        } else {
+          await openReferenceChapter(context, targetWork, target.id);
+        }
+        return;
+      }
       await persist();
       final novel = work;
       if (novel == null || !context.mounted) {
@@ -263,7 +302,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
               saving: saveState.value.$1,
               savedAt: saveState.value.$2,
               onBack: () => Navigator.of(context).maybePop(),
-              undoController: undoController,
+              undoController: readOnly ? null : undoController,
             ),
             Expanded(
               child: CustomScrollView(
@@ -280,6 +319,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                       child: Column(
                         children: [
                           MobileDetailTitleField(
+                            readOnly: readOnly,
                             controller: titleController,
                             undoController: undoController,
                             hintText: context.t(
@@ -293,6 +333,7 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                               MobileDetailFieldRow(
                                 label: context.t(LocaleKeys.commonStatus),
                                 child: MobileDetailSelect<String>(
+                                  readOnly: readOnly,
                                   value: status.value,
                                   items: [
                                     for (final s in foreshadowingStatuses)
@@ -309,14 +350,16 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                                 ),
                               ),
                               ForeshadowingPositionLinks(
-                                work: localWorkRef(novelId),
+                                work: targetWork,
                                 databasePath: databasePath,
                                 mobile: true,
                                 value: positions.value,
-                                onChanged: (next) {
-                                  positions.value = next;
-                                  scheduleSave();
-                                },
+                                onChanged: readOnly
+                                    ? null
+                                    : (next) {
+                                        positions.value = next;
+                                        scheduleSave();
+                                      },
                                 positions: const ['setup'],
                                 rowBuilder: (label, value) =>
                                     MobileDetailFieldRow(
@@ -326,14 +369,16 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                                 onNavigate: openPosition,
                               ),
                               ForeshadowingPositionLinks(
-                                work: localWorkRef(novelId),
+                                work: targetWork,
                                 databasePath: databasePath,
                                 mobile: true,
                                 value: positions.value,
-                                onChanged: (next) {
-                                  positions.value = next;
-                                  scheduleSave();
-                                },
+                                onChanged: readOnly
+                                    ? null
+                                    : (next) {
+                                        positions.value = next;
+                                        scheduleSave();
+                                      },
                                 positions: const ['payoff'],
                                 rowBuilder: (label, value) =>
                                     MobileDetailFieldRow(
@@ -386,6 +431,8 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                                     ],
                                     children: [
                                       RevericMarkdownEditor(
+                                        disabled: readOnly,
+                                        showToolbar: !readOnly,
                                         controller: setupController,
                                         focusNode: setupFocusNode,
                                         undoController: undoController,
@@ -395,6 +442,8 @@ class _ForeshadowingEditorBody extends HookConsumerWidget {
                                         ),
                                       ),
                                       RevericMarkdownEditor(
+                                        disabled: readOnly,
+                                        showToolbar: !readOnly,
                                         controller: payoffController,
                                         focusNode: payoffFocusNode,
                                         undoController: undoController,

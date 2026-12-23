@@ -12,6 +12,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../models/novel.dart';
 import '../models/novel_collection.dart';
 import '../models/work_ref.dart';
+import '../services/remote_access/library.dart';
+import 'remote_access_providers.dart';
 import 'workspace_capabilities.dart';
 import '../services/collection_order.dart';
 import '../services/novel_collection_commands.dart';
@@ -23,7 +25,9 @@ part 'novel_collection_providers.g.dart';
 @riverpod
 NovelCollectionQueries novelCollectionQueries(Ref ref, SourceRef source) {
   if (source != localSource) {
-    throw StateError('workspace.source_unavailable');
+    return RemoteNovelCollectionQueries(
+      ref.watch(remoteClientProvider(source)),
+    );
   }
   return LocalNovelCollectionQueries(
     ref.watch(appDatabaseProvider).novelCollectionDao,

@@ -125,12 +125,14 @@ class RelationDetail extends ConsumerWidget {
                     sceneId: row.sceneId,
                     onOpen: onOpenEvidence,
                   ),
-                  const SizedBox(height: RevericSpacing.sm),
-                  RelationActions(
-                    key: ValueKey(target),
-                    work: work,
-                    relation: row,
-                  ),
+                  if (work.source == localSource) ...[
+                    const SizedBox(height: RevericSpacing.sm),
+                    RelationActions(
+                      key: ValueKey(target),
+                      work: work,
+                      relation: row,
+                    ),
+                  ],
                 ],
               ),
             ),

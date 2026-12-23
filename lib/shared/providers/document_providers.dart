@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/novel_content_database.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/document_commands.dart';
 import '../services/document_queries.dart';
 import '../services/documents_service.dart';
@@ -46,6 +47,12 @@ final documentCommandsProvider = FutureProvider.autoDispose
 
 final documentsProvider = StreamProvider.autoDispose
     .family<List<Document>, ({WorkRef work, String type})>((ref, key) async* {
+      if (key.work.source != localSource) {
+        yield* watchRemoteReading(ref, key.work, remoteDocuments, {
+          'type': key.type,
+        });
+        return;
+      }
       final queries = await ref.watch(documentQueriesProvider(key.work).future);
       yield* queries.watchDocuments(key.work, key.type);
     });

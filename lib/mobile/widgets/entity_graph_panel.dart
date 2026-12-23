@@ -38,8 +38,6 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/character_avatar.dart';
-import '../../shared/widgets/relation/support.dart';
-import 'sheet.dart';
 import 'section_scaffold.dart';
 import 'relation_panel.dart';
 
@@ -320,9 +318,8 @@ class MobileEntityGraphPanel extends HookConsumerWidget {
                 .where((r) => r.status == 'active')
                 .length,
             onClose: () => selectedEntityKey.value = null,
-            onViewRelations: () => readOnly
-                ? _showRelations(context, selectedRelations, nameMap)
-                : showRelationListSheet(context, work, selectedKey, nameMap),
+            onViewRelations: () =>
+                showRelationListSheet(context, work, selectedKey, nameMap),
           ),
       ],
     );
@@ -686,47 +683,4 @@ class _EntityAvatar extends StatelessWidget {
       ),
     );
   }
-}
-
-void _showRelations(
-  BuildContext context,
-  List<RelationSummary> rows,
-  Map<String, String> names,
-) {
-  String name(String type, String id) =>
-      names[entityGraphEntityKey(type, id)] ??
-      context.t(LocaleKeys.commonUntitled);
-  showMobileSheet<void>(
-    context: context,
-    builder: (context) => MobileSheetScaffold(
-      header: MobileSheetHeader.closable(
-        title: context.t(LocaleKeys.workspaceEntityGraph),
-        onClose: () => Navigator.of(context).pop(),
-      ),
-      child: ListView.builder(
-        shrinkWrap: true,
-        itemCount: rows.length,
-        itemBuilder: (_, index) {
-          final row = rows[index];
-          final label = relationLabel(
-            context,
-            row.relationType,
-            row.sourceType,
-            row.targetType,
-          );
-          return ListTile(
-            title: Text(
-              '${name(row.sourceType, row.sourceId)} → ${name(row.targetType, row.targetId)}',
-            ),
-            subtitle: Text(
-              [
-                '$label · ${relationStatusLabel(context, row.status)}',
-                if (row.proof.isNotEmpty) row.proof,
-              ].join('\n'),
-            ),
-          );
-        },
-      ),
-    ),
-  );
 }

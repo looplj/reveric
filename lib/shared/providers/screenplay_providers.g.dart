@@ -64,7 +64,7 @@ final class ScreenplayRootProvider
   }
 }
 
-String _$screenplayRootHash() => r'49840b33d85017f96a03bfb32bd6e0856e4f030d';
+String _$screenplayRootHash() => r'83b18972e9eee93d83fa4c6ed4ad526cff9d85a6';
 
 final class ScreenplayRootFamily extends $Family
     with $FunctionalFamilyOverride<Stream<ScreenplayRow?>, WorkRef> {
@@ -141,7 +141,7 @@ final class ScreenplaySeasonsProvider
   }
 }
 
-String _$screenplaySeasonsHash() => r'b046505a6fcb3f535799e76909b1a91a8fd30f65';
+String _$screenplaySeasonsHash() => r'6dd477b669dfb41acbc882b442f38a4e62ad42f8';
 
 final class ScreenplaySeasonsFamily extends $Family
     with
@@ -223,7 +223,7 @@ final class ScreenplayEpisodesProvider
 }
 
 String _$screenplayEpisodesHash() =>
-    r'55281c12850b3ea9cb5b609c9c7cbfead10ac13f';
+    r'9602eb7b82b3b3d1a668e4b67bcb8635eca2edea';
 
 final class ScreenplayEpisodesFamily extends $Family
     with
@@ -312,7 +312,7 @@ final class ScreenplayEpisodesOfScreenplayProvider
 }
 
 String _$screenplayEpisodesOfScreenplayHash() =>
-    r'14ee4d010b1b95e6d9cfedcd5a96e41180f7a132';
+    r'f97576b833fb999979e93eb8d9ce1a6e7eba732b';
 
 /// 整剧的集，一条流覆盖所有季，供需要全剧目录的场景使用。
 
@@ -489,7 +489,7 @@ final class ScreenplayOverviewProvider
 }
 
 String _$screenplayOverviewHash() =>
-    r'b43ff7b6984a54898044bec06e866c1484bc7d08';
+    r'6fddf7f71bbfc3a449563dd812a3256720baee4b';
 
 final class ScreenplayOverviewFamily extends $Family
     with

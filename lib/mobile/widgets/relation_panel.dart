@@ -28,8 +28,10 @@ import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/relation/detail.dart';
 import '../../shared/widgets/relation/list_region.dart';
+import '../features/screenplay/editor_page.dart';
 import '../features/screenplay/scene_editor.dart';
 import '../pages/chapter_editor_page.dart';
+import 'reference_detail.dart';
 import 'sheet.dart';
 
 final _log = AppLogger.forModule('MobileRelationPanel');
@@ -162,8 +164,17 @@ Future<void> _openEvidence(
 ) async {
   Widget? page;
   try {
-    if (!ref.read(workspaceCapabilitiesProvider(work.source)).canEdit) {
+    final access = ref.read(workspaceCapabilitiesProvider(work.source));
+    if (!access.canOpen || !access.online) {
       throw StateError('workspace.source_unavailable');
+    }
+    if (work.source != localSource) {
+      if (kind == 'chapter') {
+        await openReferenceChapter(context, work, id);
+      } else if (kind == 'scene') {
+        await openRemoteScreenplay(context, work, sceneId: id);
+      }
+      return;
     }
     final novel = await ref
         .read(novelQueriesProvider(work.source))
@@ -185,10 +196,7 @@ Future<void> _openEvidence(
         throw StateError('workspace.work_unavailable');
       }
       if (chapter?.isChapter == true) {
-        page = MobileChapterEditorPage(
-          novel: novel,
-          initialChapterId: id,
-        );
+        page = MobileChapterEditorPage(novel: novel, initialChapterId: id);
       }
     } else if (kind == 'scene') {
       final (structure, scenes) = await (

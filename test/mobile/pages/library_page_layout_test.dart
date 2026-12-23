@@ -24,6 +24,10 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:reveric/mobile/widgets/mobile_ai_session_app_bar.dart';
 import 'package:reveric/mobile/widgets/chat_composer.dart';
+import 'package:reveric/mobile/widgets/relation_panel.dart';
+import 'package:reveric/shared/entity_graph/providers.dart';
+import 'package:reveric/shared/providers/relation_providers.dart';
+import 'package:reveric/shared/services/entity_relations_service.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/ai_providers.dart'
@@ -35,10 +39,15 @@ import 'package:reveric/shared/services/ai/session_history_actions.dart';
 import 'package:reveric/shared/services/ai/session_history_queries.dart';
 import 'package:reveric/shared/services/ai/session_queries.dart';
 import 'package:reveric/shared/services/ai/session_tools.dart';
-import 'package:reveric/shared/widgets/reading/reading_content_view.dart';
+import 'package:reveric/mobile/pages/chapter_editor_page.dart';
 import 'package:reveric/mobile/features/library/empty_work_sheet.dart';
+import 'package:reveric/mobile/features/library/resume.dart';
+import 'package:reveric/shared/providers/work_resume.dart';
 import 'package:reveric/mobile/pages/works_page.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
+import 'package:reveric/shared/services/remote_access/client.dart';
+import 'package:reveric/shared/services/remote_access/pairing.dart';
 import 'package:reveric/mobile/providers/tab_providers.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/screenplay_providers.dart';
@@ -71,6 +80,29 @@ import 'package:reveric/shared/providers/novel_collection_providers.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+class _PairedOffice extends RemoteAccess {
+  _PairedOffice([this.link = RemoteLink.online]);
+
+  final RemoteLink link;
+
+  @override
+  RemoteState build() => RemoteState(
+    peers: {
+      'computer': PairedDevice(
+        'computer',
+        'Office',
+        'token',
+        platform: 'macos',
+        addresses: [Uri.parse('ws://10.0.0.2:42761/remote')],
+      ),
+    },
+    links: {'computer': link},
+    online: {if (link == RemoteLink.online) 'computer'},
+  );
+
+  void unpair() => state = const RemoteState();
+}
 
 void main() {
   setUp(() => rootBundle.clear());
@@ -210,6 +242,14 @@ void main() {
     final local = await _libraryDatabase(_novel());
     const work = (source: computer, workId: 'novel_test');
     final desktop = _ComputerShelf();
+    desktop.works['older'] = _novel(
+      id: 'older',
+      title: 'Older',
+    ).copyWith(updatedAt: DateTime(2024));
+    desktop.works['recent'] = _novel(
+      id: 'recent',
+      title: 'Recent novel',
+    ).copyWith(updatedAt: DateTime(2025));
     final chat = _ComputerChat();
     const session = (work: work, sessionId: 'same-id');
     await local.aiChatSessionDao.upsert(
@@ -224,22 +264,27 @@ void main() {
     );
     addTearDown(local.close);
 
-    final devices = ValueNotifier(<SourceRef, String>{computer: 'Office'});
-    addTearDown(devices.dispose);
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(local),
         appSettingsDatabaseProvider.overrideWithValue(local),
-        mobileWorkSourcesProvider.overrideWith((ref) {
-          final refresh = ref.invalidateSelf;
-          ref.onDispose(() => devices.removeListener(refresh));
-          devices.addListener(refresh);
-          return devices.value;
-        }),
+        remoteAccessProvider.overrideWith(_PairedOffice.new),
         workspaceCapabilitiesProvider(computer).overrideWithValue(
           const WorkspaceCapabilities(canOpen: true, canCreate: true),
         ),
         novelQueriesProvider(computer).overrideWithValue(desktop),
+        for (final provider in [
+          chapterResumeProvider,
+          lastWrittenPreviewProvider,
+        ])
+          provider(work).overrideWith(
+            (_) => Stream.value((
+              id: second.id,
+              number: 2,
+              title: second.title,
+              excerpt: '“Second text”',
+            )),
+          ),
         novelCollectionQueriesProvider(computer).overrideWithValue(
           _ComputerCollections(
             desktop,
@@ -259,6 +304,14 @@ void main() {
         chapterTreeProvider(
           work,
         ).overrideWith((_) => Stream.value([_chapter(), second])),
+        chapterContentByIdProvider((
+          work: work,
+          chapterId: 'chapter_test',
+        )).overrideWith((_) => Stream.value(_chapter())),
+        chapterByIdProvider((
+          work: work,
+          chapterId: 'second',
+        )).overrideWith((_) => Stream.value(second)),
         chapterContentByIdProvider((
           work: work,
           chapterId: 'second',
@@ -298,6 +351,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(watchedKinds(localSource), {contentKindNovel});
+    await container.read(appSettingsProvider.notifier).setUsername('River');
+    await tester.pumpAndSettle();
+    expect(find.textContaining(', River'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'filter');
     await tester.pumpAndSettle();
     container.read(mobileWorksKindProvider.notifier).set(contentKindScreenplay);
@@ -316,6 +372,7 @@ void main() {
     await tester.tap(find.text('Office'));
     await tester.pumpAndSettle();
     expect(watchedKinds(computer), {contentKindNovel});
+    expect(find.textContaining(', River'), findsOneWidget);
     expect(find.text('filter'), findsNothing);
     expect(find.text('Compact test novel'), findsNothing);
     expect(find.text('Computer novel'), findsWidgets);
@@ -331,15 +388,55 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final card = tester.widget<InkWell>(
-      find
-          .ancestor(
-            of: find.text('Computer novel').last,
-            matching: find.byType(InkWell),
-          )
-          .first,
+    final resume = find.byType(MobileResumeCard);
+    final recent = find.byType(MobileRecentStrip);
+    expect(tester.widget<MobileResumeCard>(resume).work.id, work.workId);
+    expect(find.text('“Second text”'), findsOneWidget);
+    expect(tester.widget<MobileRecentStrip>(recent).works.map((n) => n.id), [
+      'recent',
+      'older',
+    ]);
+    for (final section in [resume, recent]) {
+      final covers = find.descendant(
+        of: section,
+        matching: find.byType(MobileNovelCover),
+      );
+      expect(covers, findsWidgets);
+      expect(
+        tester.widgetList<MobileNovelCover>(covers).map((c) => c.source),
+        everyElement(computer),
+      );
+    }
+    await tester.tap(find.text('Continue writing'));
+    await tester.pumpAndSettle();
+    final chapterPage = find.byType(MobileChapterEditorPage);
+    final resumed = tester.widget<MobileChapterEditorPage>(chapterPage);
+    expect(resumed.source, computer);
+    expect(resumed.novel.id, work.workId);
+    expect(resumed.initialChapterId, second.id);
+    expect(find.text('Second text'), findsOneWidget);
+    Navigator.of(tester.element(chapterPage)).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: recent, matching: find.text('Recent novel')).last,
     );
-    expect(card.onLongPress, isNull);
+    await verifyWorkspace('recent');
+    await tester.enterText(find.byType(TextField).first, 'Computer');
+    await tester.pumpAndSettle();
+    expect(resume, findsNothing);
+    expect(recent, findsNothing);
+    await tester.longPress(find.text('Computer novel').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Edit'), findsNothing);
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Export'), findsNothing);
+    await tester.tap(find.text('Read'));
+    await tester.pumpAndSettle();
+    final reader = find.byType(MobileReadingPage);
+    expect(tester.widget<MobileReadingPage>(reader).work, work);
+    expect(chapterPage, findsNothing);
+    Navigator.of(tester.element(reader)).pop();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Computer novel').last);
     await tester.pumpAndSettle();
     await tester.tap(
@@ -351,13 +448,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chapter two'));
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<ReadingContentView>(find.byType(ReadingContentView))
-          .chapterBody,
-      contains('Second text'),
-    );
-    await tester.tap(find.byTooltip('AI Assistant'));
+    expect(chapterPage, findsOneWidget);
+    expect(find.byType(MobileReadingPage), findsNothing);
+    expect(find.text('Second text'), findsOneWidget);
+    await tester.tap(find.text('AI Assistant'));
     await tester.pumpAndSettle();
     final field = find.descendant(
       of: find.byType(MobileChatComposer),
@@ -447,10 +541,16 @@ void main() {
       expect(created?.draft, isFalse);
       expect(await local.novelDao.get(kind), isNull);
     }
-    devices.value = {};
+    (container.read(remoteAccessProvider.notifier) as _PairedOffice).unpair();
     await tester.pumpAndSettle();
     expect(watchedKinds(localSource), {contentKindCanvas});
-    expect(find.byKey(const ValueKey('mobile_works_source')), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mobile_works_source')),
+        matching: find.text('This device'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(
       find.byKey(const ValueKey('mobile_works_tab_$contentKindNovel')),
     );
@@ -461,9 +561,104 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('offline shelf keeps its actions visible and disabled', (
+  testWidgets('remote relation opens chapter evidence without write actions', (
     tester,
   ) async {
+    const work = (source: (sourceId: 'computer'), workId: 'novel_test');
+    final phone = await _libraryDatabase(_novel());
+    final content = NovelContentDatabase.forTest(NativeDatabase.memory());
+    addTearDown(phone.close);
+    addTearDown(content.close);
+    final relations = EntityRelationsService(content);
+    final chapter = _chapter(title: 'The bridge', content: 'Remote proof');
+    final id = await relations.createRelation(
+      sourceType: 'character',
+      sourceId: 'a',
+      targetType: 'character',
+      targetId: 'b',
+      relationType: 'friend',
+      proof: 'First meeting',
+    );
+    await content.chapterDao.insert(
+      ChaptersCompanion.insert(
+        id: chapter.id,
+        type: nodeTypeChapter,
+        siblingOrder: 1,
+      ),
+    );
+    await relations.recordChange(
+      id: id,
+      proof: 'New evidence',
+      reason: 'Allies',
+      chapterId: chapter.id,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(phone),
+          appSettingsDatabaseProvider.overrideWithValue(phone),
+          workspaceCapabilitiesProvider(
+            work.source,
+          ).overrideWithValue(const WorkspaceCapabilities(canOpen: true)),
+          novelProvider(
+            work,
+          ).overrideWith((_) => Stream.value(_novel(title: 'Office'))),
+          allRelationsProvider(
+            work,
+          ).overrideWith((_) => relations.watchAllRelations()),
+          relationDetailProvider((
+            work: work,
+            relationId: id,
+          )).overrideWith((_) => relations.watchRelationById(id)),
+          chapterTreeProvider(
+            work,
+          ).overrideWith((_) => Stream.value([chapter])),
+          chapterContentByIdProvider((
+            work: work,
+            chapterId: chapter.id,
+          )).overrideWith((_) => Stream.value(chapter)),
+          screenplayRootProvider(work).overrideWith((_) => Stream.value(null)),
+        ],
+        child: _wrap(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showRelationListSheet(
+                context,
+                work,
+                'character_a',
+                const {'character_a': 'Aster', 'character_b': 'Briar'},
+              ),
+              child: const Text('Relations'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Relations'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create relation'), findsNothing);
+    await tester.tap(find.byKey(ValueKey('relation-row-$id')));
+    await tester.pumpAndSettle();
+    expect(find.text('Allies'), findsOneWidget);
+    expect(find.text('Record change'), findsNothing);
+    expect(find.text('Delete mistaken change'), findsNothing);
+    await tester.tap(find.text('Chapter · The bridge').first);
+    await tester.pumpAndSettle();
+    final page = find.byType(MobileChapterEditorPage);
+    expect(tester.widget<MobileChapterEditorPage>(page).source, work.source);
+    expect(find.text('Remote proof'), findsOneWidget);
+    Navigator.of(tester.element(page)).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Allies'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('offline computer shelf explains why and disables actions', (
+    tester,
+  ) async {
+    const computer = (sourceId: 'computer');
     final db = await _libraryDatabase(_novel());
     addTearDown(db.close);
     await tester.pumpWidget(
@@ -472,22 +667,27 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             appSettingsDatabaseProvider.overrideWithValue(db),
-            workspaceCapabilitiesProvider(localSource).overrideWithValue(
+            remoteAccessProvider.overrideWith(
+              () => _PairedOffice(RemoteLink.offline),
+            ),
+            workspaceCapabilitiesProvider(computer).overrideWithValue(
               const WorkspaceCapabilities(
                 online: false,
                 canOpen: true,
                 canCreate: true,
-                canEdit: true,
-                canImport: true,
               ),
             ),
           ],
-          child: const MobileLibraryPage(contentKind: contentKindNovel),
+          child: const MobileLibraryPage(
+            contentKind: contentKindNovel,
+            source: computer,
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Disconnected'), findsOneWidget);
+    expect(find.text("Can't reach “Office”"), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
     final create = find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == 'New',
     );
@@ -634,13 +834,15 @@ void main() {
     final db = AppDatabase.forTest(NativeDatabase.memory());
     addTearDown(db.close);
     await tester.pumpWidget(
-      _wrap(ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          appSettingsDatabaseProvider.overrideWithValue(db),
-        ],
-        child: MobileTabBar(currentIndex: 0, onTap: (_) {}),
-      )),
+      _wrap(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            appSettingsDatabaseProvider.overrideWithValue(db),
+          ],
+          child: MobileTabBar(currentIndex: 0, onTap: (_) {}),
+        ),
+      ),
     );
     await tester.pumpAndSettle();
 

@@ -25,11 +25,13 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/entity_graph/providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/character/character_profile_section.dart';
 import 'package:reveric/shared/widgets/character_avatar.dart';
+import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:reveric/shared/widgets/media_asset_image.dart';
 import 'package:reveric/shared/widgets/subject_photo_name.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -95,6 +97,7 @@ void main() {
         ProviderScope(
           overrides: [
             appDatabaseProvider.overrideWithValue(app),
+            appSettingsDatabaseProvider.overrideWithValue(app),
             novelContentDatabaseProvider(
               _databasePath,
             ).overrideWithValue(database),
@@ -116,6 +119,87 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('remote profile keeps all seven sections without edit controls', (
+    tester,
+  ) async {
+    const work = (source: (sourceId: 'desktop'), workId: 'work');
+    final profile = (await service.getCharacterProfileById(
+      characterId,
+    ))!.copyWith(name: '远程角色');
+    final profiles = StreamController<List<CharacterProfile>>()..add([profile]);
+    addTearDown(profiles.close);
+    await tester.pumpWidget(
+      _wrap(
+        ProviderScope(
+          overrides: [
+            appSettingsDatabaseProvider.overrideWithValue(app),
+            characterProfilesProvider(
+              work,
+            ).overrideWith((_) => profiles.stream),
+            allRelationsProvider(work).overrideWith((_) => Stream.value([])),
+            chapterTreeProvider(work).overrideWith((_) => Stream.value([])),
+            for (final type in ['skill', 'item', 'faction'])
+              itemsProvider((
+                work: work,
+                type: type,
+              )).overrideWith((_) => Stream.value([])),
+          ],
+          child: MobileCharacterEditorPage(
+            source: work.source,
+            novelId: work.workId,
+            characterId: characterId,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CharacterProfileSectionHeader), findsNWidgets(7));
+    expect(find.text('远程角色'), findsWidgets);
+    expect(find.text('陈先生'), findsOneWidget);
+    expect(find.text('嘴硬护短'), findsOneWidget);
+    expect(
+      tester
+          .widgetList<TextField>(find.byType(TextField))
+          .every((field) => field.readOnly || field.enabled == false),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .every((editor) => editor.disabled && !editor.showToolbar),
+      isTrue,
+    );
+    expect(
+      tester.widget<CharacterAvatar>(find.byType(CharacterAvatar)).source,
+      work.source,
+    );
+    final page = find.byType(CustomScrollView).first;
+    final scroll = tester.widget<CustomScrollView>(page).controller!;
+    scroll.jumpTo(180);
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 180);
+    profiles.add([
+      profile.copyWith(
+        name: '新版角色',
+        biography: '新的小传',
+        updatedAt: profile.updatedAt.add(const Duration(seconds: 1)),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<CustomScrollView>(page).controller, same(scroll));
+    expect(scroll.offset, 180);
+    expect(find.text('新版角色'), findsWidgets);
+    expect(
+      tester
+          .widgetList<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .map((editor) => editor.controller.text),
+      contains('新的小传'),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect((await service.getCharacterProfileById(characterId))!.name, '陈峰');
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets('generated media refreshes while unsaved text remains intact', (
     tester,

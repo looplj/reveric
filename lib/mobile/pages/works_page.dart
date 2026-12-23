@@ -19,8 +19,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../shared/components/reveric_select.dart';
-import '../../shared/models/work_ref.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/models/content_kind.dart';
@@ -56,16 +54,7 @@ class MobileWorksPage extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final selectedKind = ref.watch(mobileWorksKindProvider);
-    final devices = ref.watch(mobileWorkSourcesProvider);
-    final selected = useState(localSource);
-    final source = devices.containsKey(selected.value)
-        ? selected.value
-        : localSource;
-    ref.listen(mobileWorkSourcesProvider, (_, next) {
-      if (selected.value != localSource && !next.containsKey(selected.value)) {
-        selected.value = localSource;
-      }
-    });
+    final source = ref.watch(mobileWorksSourceProvider);
     final selectedIndex = switch (selectedKind) {
       contentKindScreenplay => 1,
       contentKindCanvas => 2,
@@ -80,26 +69,6 @@ class MobileWorksPage extends HookConsumerWidget {
         bottom: false,
         child: Column(
           children: [
-            if (devices.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: RevericSpacing.x3l,
-                  vertical: RevericSpacing.sm,
-                ),
-                child: RevericSelect<SourceRef>(
-                  key: const ValueKey('mobile_works_source'),
-                  value: source,
-                  items: [
-                    RevericSelectItem(
-                      value: localSource,
-                      label: context.t(LocaleKeys.mobileThisDevice),
-                    ),
-                    for (final entry in devices.entries)
-                      RevericSelectItem(value: entry.key, label: entry.value),
-                  ],
-                  onChanged: (value) => selected.value = value,
-                ),
-              ),
             _WorksSubTabBar(
               selectedKind: selectedKind,
               subTabKeys: subTabKeys,

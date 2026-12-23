@@ -17,7 +17,9 @@ import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/relation_providers.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/providers/screenplay_providers.dart';
+import 'package:reveric/shared/services/remote_access/rpc.dart';
 import 'package:reveric/shared/services/novel_content.dart';
 import 'package:reveric/shared/services/relation_commands.dart';
 import 'package:reveric/shared/services/relation_queries.dart';
@@ -43,9 +45,9 @@ void main() {
     container = ProviderContainer.test(
       overrides: [
         resolvedWorkContentProvider(work).overrideWith((ref) async => content),
-        relationQueriesProvider(
-          remote,
-        ).overrideWith((ref) async => _DelayedQueries(delayed.future)),
+        remoteClientProvider(
+          remote.source,
+        ).overrideWithValue(_DelayedClient(delayed.future)),
       ],
     );
     source = await content.createCharacterProfile(name: 'Aster');
@@ -275,14 +277,14 @@ void main() {
   );
 }
 
-final class _DelayedQueries implements RelationQueries {
-  const _DelayedQueries(this.result);
+final class _DelayedClient extends Fake implements RemoteClient {
+  _DelayedClient(this.result);
   final Future<EntityRelation?> result;
 
   @override
-  Stream<EntityRelation?> watchRelationById(RelationRef target) =>
-      result.asStream();
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  Stream<T> watch<T>(RemoteMethod<T> method, Params args) {
+    expect(method.name, 'reading.relation');
+    expect(args['workId'], 'work');
+    return result.asStream().cast<T>();
+  }
 }

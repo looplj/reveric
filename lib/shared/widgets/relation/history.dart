@@ -217,8 +217,9 @@ class RelationHistory extends HookConsumerWidget {
                               sceneId: relation.changeLogs[index].sceneId,
                               onOpen: onOpenEvidence,
                             ),
-                            if (relation.changeLogs[index].kind ==
-                                RelationSnapshotKind.change)
+                            if (work.source == localSource &&
+                                relation.changeLogs[index].kind ==
+                                    RelationSnapshotKind.change)
                               Align(
                                 alignment: Alignment.centerLeft,
                                 child: RevericButton.text(

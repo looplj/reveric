@@ -17,6 +17,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/collections/cover.dart';
 import '../../../shared/widgets/novel/library_shelf_labels.dart';
@@ -28,10 +29,12 @@ import '../../widgets/novel_cover.dart';
 class MobileResumeCard extends ConsumerWidget {
   const MobileResumeCard({
     super.key,
+    required this.source,
     required this.work,
     required this.onContinue,
   });
 
+  final SourceRef source;
   final Novel work;
 
   /// 参数是小说的落点章节；剧本由工作台自己恢复季 / 集 / 场，传 null。
@@ -42,7 +45,7 @@ class MobileResumeCard extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final isCanvas = work.contentKind == contentKindCanvas;
-    final resume = watchWorkResumePoint(context, ref, work);
+    final resume = watchWorkResumePoint(context, ref, work, source: source);
     final where = resume.where;
     final excerpt = resume.excerpt;
     void open() => onContinue(resume.chapterId);
@@ -69,8 +72,12 @@ class MobileResumeCard extends ConsumerWidget {
                     width: 72,
                     height: isCanvas ? 45 : 98,
                     child: isCanvas
-                        ? CollectionWorkCover(work: work)
-                        : MobileNovelCover(novel: work, fontSize: 13),
+                        ? CollectionWorkCover(work: work, source: source)
+                        : MobileNovelCover(
+                            novel: work,
+                            source: source,
+                            fontSize: 13,
+                          ),
                   ),
                 ),
                 const SizedBox(width: RevericSpacing.xl),
@@ -188,10 +195,12 @@ class MobileResumeCard extends ConsumerWidget {
 class MobileRecentStrip extends StatelessWidget {
   const MobileRecentStrip({
     super.key,
+    required this.source,
     required this.works,
     required this.onOpen,
   });
 
+  final SourceRef source;
   final List<Novel> works;
   final ValueSetter<Novel> onOpen;
 
@@ -222,8 +231,12 @@ class MobileRecentStrip extends StatelessWidget {
                     width: width,
                     height: isCanvas ? 70 : 102,
                     child: isCanvas
-                        ? CollectionWorkCover(work: work)
-                        : MobileNovelCover(novel: work, fontSize: 11),
+                        ? CollectionWorkCover(work: work, source: source)
+                        : MobileNovelCover(
+                            novel: work,
+                            source: source,
+                            fontSize: 11,
+                          ),
                   ),
                   const SizedBox(height: RevericSpacing.xs),
                   Text(

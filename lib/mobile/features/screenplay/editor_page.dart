@@ -40,7 +40,9 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
 import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/novel_providers.dart';
+import '../../../shared/providers/remote_reading.dart';
 import '../../../shared/providers/screenplay_providers.dart';
+import '../../../shared/providers/workspace_capabilities.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/screenplay/loading.dart';
@@ -76,24 +78,90 @@ const mobileScreenplaySectionLabelKeys = <ScreenplayWorkspaceSection, String>{
   ScreenplayWorkspaceSection.story_progress: LocaleKeys.workspaceStoryProgress,
 };
 
+/// 远程引用只携带作品和场次或集的 ID，不触碰本机剧本的工作区选择。
+Future<void> openRemoteScreenplay(
+  BuildContext context,
+  WorkRef work, {
+  String? sceneId,
+  String? episodeId,
+  bool outline = false,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => Consumer(
+      builder: (context, ref, _) {
+        Widget failure() => Scaffold(
+          appBar: AppBar(),
+          body: Center(
+            child: RevericPlaceholder.error(
+              title: context.t(LocaleKeys.commonLoadFailed),
+            ),
+          ),
+        );
+        final current = ref.watch(novelProvider(work));
+        if (current.hasError || (current.hasValue && current.value == null)) {
+          return failure();
+        }
+        final novel = current.value;
+        final loading = Scaffold(
+          appBar: AppBar(),
+          body: const ScreenplayLoading(),
+        );
+        if (novel == null) {
+          return loading;
+        }
+        var episode = episodeId;
+        if (sceneId != null && episode == null) {
+          final details = ref.watch(
+            remoteSceneDetailsProvider((work: work, sceneId: sceneId)),
+          );
+          if (details.hasError || (details.hasValue && details.value == null)) {
+            return failure();
+          }
+          if (!details.hasValue) {
+            return loading;
+          }
+          episode = details.requireValue!.episodeId;
+        }
+        return MobileScreenplayEditorPage(
+          novel: novel,
+          source: work.source,
+          canEdit: false,
+          initialSelection: ScreenplayWorkspaceState(
+            section: outline
+                ? ScreenplayWorkspaceSection.outline
+                : ScreenplayWorkspaceSection.script,
+            episodeId: episode,
+            sceneId: sceneId,
+            isHydrated: false,
+          ),
+        );
+      },
+    ),
+  ),
+);
+
 class MobileScreenplayEditorPage extends HookConsumerWidget {
   const MobileScreenplayEditorPage({
     super.key,
     required this.novel,
     this.source = localSource,
     this.canEdit = true,
+    this.initialSelection,
   });
 
   final Novel novel;
   final SourceRef source;
   final bool canEdit;
+  final ScreenplayWorkspaceState? initialSelection;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final work = (source: source, workId: novel.id);
     final colors = RevericTheme.colorsOf(context);
     final path = novel.contentDatabasePath;
-    final reading = useState(ScreenplayWorkspaceState.initial());
+    final reading = useState(
+      initialSelection ?? ScreenplayWorkspaceState.initial(),
+    );
     final flushRef = useRef<Future<void> Function()?>(null);
     final createHandlers = useRef(
       <ScreenplayWorkspaceSection, Future<void> Function()>{},
@@ -125,8 +193,14 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
     final workspace = canEdit ? ref.watch(provider) : reading.value;
     final seasons = seasonRows.value ?? const <ScreenplaySeasonRow>[];
     final episodes = episodeRows.value ?? const <ScreenplayEpisodeRow>[];
+    final seasonId =
+        workspace.seasonId ??
+        episodes
+            .where((e) => e.id == workspace.episodeId)
+            .firstOrNull
+            ?.seasonId;
     final season =
-        seasons.where((row) => row.id == workspace.seasonId).firstOrNull ??
+        seasons.where((row) => row.id == seasonId).firstOrNull ??
         (canEdit ? null : seasons.firstOrNull);
     final seasonEpisodes = episodes.where((row) => row.seasonId == season?.id);
     final episode =
@@ -143,6 +217,9 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
               section: workspace.section,
               seasonId: season?.id,
               episodeId: episode?.id,
+              sceneId: workspace.episodeId == episode?.id
+                  ? workspace.sceneId
+                  : null,
               isHydrated: episodeRows.hasValue,
             ),
       update: (next) {
@@ -153,6 +230,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
         }
       },
     );
+    final peerName = ref.watch(sourceDisplayNameProvider(source));
 
     void registerCreate(
       ScreenplayWorkspaceSection section,
@@ -306,7 +384,13 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
       final data = [current, root, seasonRows, episodeRows];
       if (data.any((v) => v.hasError && !v.hasValue) ||
           (canEdit && root.hasValue && screenplayId == null) ||
-          (current.hasValue && item == null)) {
+          (current.hasValue && item == null) ||
+          (!canEdit &&
+              root.hasValue &&
+              seasonRows.hasValue &&
+              episodeRows.hasValue &&
+              workspace.episodeId != null &&
+              workspace.episodeId != episode?.id)) {
         return Center(
           child: RevericPlaceholder.error(
             title: context.t(
@@ -321,6 +405,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
         return const ScreenplayLoading();
       }
       final subtitle = [
+        ?peerName,
         if (!canEdit) context.t(LocaleKeys.commonReadOnly),
         if (isEpisodeSection && episode != null) ...[
           if (seasons.length > 1 && season != null)

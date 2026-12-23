@@ -397,7 +397,7 @@ final class NovelQueriesProvider
   }
 }
 
-String _$novelQueriesHash() => r'459077eaef4030bf1238c5a7b2548c879de04df8';
+String _$novelQueriesHash() => r'165b29d858ed129eb7a04cc424f0ea88b7185a38';
 
 /// 作品读取的唯一装配点；测试和其他来源替换这一处。
 
@@ -609,17 +609,17 @@ final class NovelFamily extends $Family
   String toString() => r'novelProvider';
 }
 
-/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+/// 页面发起的作品写入入口；远程书架仅开放空作品创建。
 
 @ProviderFor(novelCommands)
 final novelCommandsProvider = NovelCommandsFamily._();
 
-/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+/// 页面发起的作品写入入口；远程书架仅开放空作品创建。
 
 final class NovelCommandsProvider
     extends $FunctionalProvider<NovelCommands, NovelCommands, NovelCommands>
     with $Provider<NovelCommands> {
-  /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+  /// 页面发起的作品写入入口；远程书架仅开放空作品创建。
   NovelCommandsProvider._({
     required NovelCommandsFamily super.from,
     required SourceRef super.argument,
@@ -671,9 +671,9 @@ final class NovelCommandsProvider
   }
 }
 
-String _$novelCommandsHash() => r'1950927858f967667d17f55805d7aa01156294bc';
+String _$novelCommandsHash() => r'029a0cc1229a7c0d57a3c6475e7a4e3122cc693e';
 
-/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+/// 页面发起的作品写入入口；远程书架仅开放空作品创建。
 
 final class NovelCommandsFamily extends $Family
     with $FunctionalFamilyOverride<NovelCommands, SourceRef> {
@@ -686,7 +686,7 @@ final class NovelCommandsFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+  /// 页面发起的作品写入入口；远程书架仅开放空作品创建。
 
   NovelCommandsProvider call(SourceRef source) =>
       NovelCommandsProvider._(argument: source, from: this);

@@ -8,6 +8,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/work_ref.dart';
+import 'remote_access_providers.dart';
 
 final class WorkspaceCapabilities {
   const WorkspaceCapabilities({
@@ -38,11 +39,26 @@ final class WorkspaceCapabilities {
 }
 
 final workspaceCapabilitiesProvider = Provider.autoDispose
-    .family<WorkspaceCapabilities, SourceRef>(
-      (ref, source) => source == localSource
-          ? WorkspaceCapabilities.local
-          : const WorkspaceCapabilities(),
-    );
+    .family<WorkspaceCapabilities, SourceRef>((ref, source) {
+      if (source == localSource) {
+        return WorkspaceCapabilities.local;
+      }
+      final paired = ref.watch(
+        remoteAccessProvider.select(
+          (state) => state.clients.containsKey(source.sourceId),
+        ),
+      );
+      if (!paired) {
+        return const WorkspaceCapabilities();
+      }
+      return WorkspaceCapabilities(
+        online: ref.watch(remoteOnlineProvider(source)),
+        canOpen: true,
+        canCreate: true,
+        canReadModels: true,
+        canSelectModel: true,
+      );
+    });
 
 /// 打开和新建空作品分别授权，编辑、文件操作仍由本机书架提供。
 final shelfCapabilitiesProvider = Provider.autoDispose
@@ -55,4 +71,15 @@ final shelfCapabilitiesProvider = Provider.autoDispose
               canOpen: capabilities.canOpen,
               canCreate: capabilities.canCreate,
             );
+    });
+
+/// 本机来源无额外设备名，远端来源返回已配对设备名称。
+final sourceDisplayNameProvider = Provider.autoDispose
+    .family<String?, SourceRef>((ref, source) {
+      if (source == localSource) {
+        return null;
+      }
+      return ref.watch(
+        remoteAccessProvider.select((s) => s.peers[source.sourceId]?.name),
+      );
     });

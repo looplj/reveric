@@ -18,6 +18,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/pages/outline_editor_page.dart';
+import 'package:reveric/mobile/pages/foreshadowing_editor_page.dart';
+import 'package:reveric/shared/providers/screenplay_providers.dart';
 import 'package:reveric/mobile/pages/outline_beat_editor_page.dart';
 import 'package:reveric/mobile/widgets/segmented_tabs.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
@@ -121,17 +123,55 @@ void main() {
     await showBeats(tester);
   }
 
-  Future<void> mount(WidgetTester tester) async {
+  const computer = (source: (sourceId: 'desktop'), workId: 'novel');
+  late StreamController<List<OutlineDraft>> outlines;
+  late StreamController<List<Foreshadowing>> clues;
+  late Foreshadowing clue;
+  Future<void> mount(WidgetTester tester, {Widget? remote}) async {
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
     await tester.binding.setSurfaceSize(const Size(600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final draft = remote == null ? null : await stored();
+    final now = DateTime(2026);
+    if (draft != null) {
+      outlines = StreamController<List<OutlineDraft>>.broadcast();
+      clues = StreamController<List<Foreshadowing>>.broadcast();
+      addTearDown(outlines.close);
+      addTearDown(clues.close);
+      clue = Foreshadowing(
+        id: 'event',
+        title: 'Desk clue',
+        setup: 'Early hint',
+        payoff: 'Later reveal',
+        status: foreshadowingStatusPlanted,
+        sortOrder: 0,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: notDeletedSentinel,
+      );
+    }
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (draft != null) ...[
+            outlinesProvider(computer).overrideWith((_) async* {
+              yield [draft.copyWith(title: 'Desk outline')];
+              yield* outlines.stream;
+            }),
+            foreshadowingsProvider(computer).overrideWith((_) async* {
+              yield [clue];
+              yield* clues.stream;
+            }),
+            screenplayRootProvider(
+              computer,
+            ).overrideWith((_) => Stream.value(null)),
+            chapterTreeProvider(computer).overrideWith((_) => Stream.value([])),
+          ],
           appDatabaseProvider.overrideWithValue(appDb),
+          appSettingsDatabaseProvider.overrideWithValue(appDb),
           novelContentDatabaseProvider(_path).overrideWithValue(db),
           novelContentServiceProvider(_path).overrideWithValue(service),
           editorFontFamilyProvider.overrideWithValue('Georgia'),
@@ -154,14 +194,16 @@ void main() {
               theme: RevericThemeData.reveric.toThemeData(),
               builder: (context, child) =>
                   RevericTheme(data: RevericThemeData.reveric, child: child!),
-              home: const Scaffold(body: Text('Home')),
+              home: remote ?? const Scaffold(body: Text('Home')),
             ),
           ),
         ),
       ),
     );
     await settle(tester);
-    await open(tester);
+    if (remote == null) {
+      await open(tester);
+    }
   }
 
   Future<void> edit(
@@ -201,6 +243,141 @@ void main() {
     }
     await settle(tester);
   }
+
+  testWidgets('external start chapter changes update the mounted input', (
+    tester,
+  ) async {
+    await mount(tester);
+    final field = find.byKey(const ValueKey('outline-start-chapter-main'));
+    final controller = tester.widget<TextFormField>(field).controller!;
+    expect(controller.text, '4');
+    await service.outlineService.updateOutline(
+      'main',
+      const OutlineEdit(startChapterNum: Optional.present(12)),
+    );
+    await settle(tester);
+    expect(controller.text, '12');
+    await tester.enterText(field, '13');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect((await stored()).startChapterNum, 13);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('remote outline opens beat details without enabling edits', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      remote: const MobileOutlineEditorPage(work: computer, outlineId: 'main'),
+    );
+    expect(find.text('Desk outline'), findsWidgets);
+    await showBeats(tester);
+    outlines.add([(await stored()).copyWith(startChapterNum: 17)]);
+    await settle(tester);
+    expect(find.text('17'), findsOneWidget);
+    expect(
+      tester
+          .widget<MobileSegmentedTabs>(find.byType(MobileSegmentedTabs))
+          .selectedIndex,
+      1,
+    );
+    expect(find.byType(ReorderableListView), findsNothing);
+    await tester.tap(find.text('a'));
+    await settle(tester);
+    expect(
+      tester
+          .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .controller
+          .text,
+      'body a',
+    );
+    expect(
+      tester
+          .widgetList<TextField>(find.byType(TextField))
+          .every((field) => field.readOnly || field.enabled == false),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .every((editor) => editor.disabled && !editor.showToolbar),
+      isTrue,
+    );
+    expect((await stored()).title, 'Main');
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  testWidgets('remote foreshadowing keeps separate setup and payoff tabs', (
+    tester,
+  ) async {
+    await mount(
+      tester,
+      remote: MobileForeshadowingEditorPage.readOnly(
+        work: computer,
+        foreshadowingId: 'event',
+      ),
+    );
+    expect(
+      tester
+          .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .controller
+          .text,
+      'Early hint',
+    );
+    await showBeats(tester);
+    expect(
+      tester
+          .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .controller
+          .text,
+      'Later reveal',
+    );
+    clues.add([
+      clue.copyWith(
+        title: 'Revised clue',
+        setup: 'Revised hint',
+        payoff: 'Revised reveal',
+        updatedAt: clue.updatedAt.add(const Duration(seconds: 1)),
+      ),
+    ]);
+    await settle(tester);
+    expect(find.text('Revised clue'), findsWidgets);
+    expect(
+      tester
+          .widget<MobileSegmentedTabs>(find.byType(MobileSegmentedTabs))
+          .selectedIndex,
+      1,
+    );
+    expect(
+      tester
+          .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .controller
+          .text,
+      'Revised reveal',
+    );
+    tester
+        .widget<MobileSegmentedTabs>(find.byType(MobileSegmentedTabs))
+        .onSelected(0);
+    await settle(tester);
+    expect(
+      tester
+          .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .controller
+          .text,
+      'Revised hint',
+    );
+    expect(
+      tester
+          .widgetList<TextField>(find.byType(TextField))
+          .every((field) => field.readOnly || field.enabled == false),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .every((editor) => editor.disabled && !editor.showToolbar),
+      isTrue,
+    );
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets(
     'mobile title keeps composing input while an external beat edit arrives',

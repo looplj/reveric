@@ -17,6 +17,8 @@ import '../logger/app_logger.dart';
 import '../models/production/library_asset.dart';
 import '../models/production/media.dart';
 import '../models/work_ref.dart';
+import '../services/remote_access/work_images.dart';
+import 'remote_access_providers.dart';
 import '../services/production/asset_resources.dart';
 import 'production_media.dart';
 
@@ -25,7 +27,7 @@ final _log = AppLogger.forModule('AssetResources');
 final assetResourcesProvider = Provider.autoDispose
     .family<AssetResources, SourceRef>((ref, source) {
       if (source != localSource) {
-        throw StateError('asset.source_mismatch');
+        return RemoteImageResources(ref.watch(remoteClientProvider(source)));
       }
       return LocalAssetResources(ref.watch(mediaLibraryServiceProvider));
     }, dependencies: const []);

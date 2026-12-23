@@ -17,6 +17,8 @@ import '../database/app_database.dart';
 import '../database/novel_content_database.dart';
 import '../models/ai_session_mode.dart';
 import '../models/work_ref.dart';
+import '../services/remote_access/library.dart';
+import 'remote_access_providers.dart';
 import 'workspace_capabilities.dart';
 import '../services/ai/session_persistence.dart';
 import '../services/change_history.dart';
@@ -91,7 +93,7 @@ Stream<List<ImageBatchSlotRow>> imageBatchSlots(Ref ref, String batchId) {
 @riverpod
 NovelQueries novelQueries(Ref ref, SourceRef source) {
   if (source != localSource) {
-    throw StateError('workspace.source_unavailable');
+    return RemoteNovelQueries(ref.watch(remoteClientProvider(source)));
   }
   return LocalNovelQueries(ref.watch(appDatabaseProvider));
 }
@@ -113,10 +115,13 @@ Stream<Novel?> novel(Ref ref, WorkRef work) {
   return ref.watch(novelQueriesProvider(work.source)).watchWork(work);
 }
 
-/// 页面发起的作品写入入口；非本机来源只读，在这里直接拒绝。
+/// 页面发起的作品写入入口；远程书架仅开放空作品创建。
 @riverpod
 NovelCommands novelCommands(Ref ref, SourceRef source) {
   final access = ref.watch(shelfCapabilitiesProvider(source));
+  if (source != localSource && access.canCreate && access.online) {
+    return RemoteNovelCommands(ref.watch(remoteClientProvider(source)));
+  }
   if (!access.canEdit || !access.online) {
     throw StateError('workspace.read_only');
   }

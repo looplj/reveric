@@ -1,4 +1,4 @@
-// 职责: 移动端章节分区列表 — 按卷分组展示章节卡片（可折叠卷）、章号 + 标题 + 字数 + 状态、点击编辑或阅读，编辑模式支持左滑删除和卷管理、浮动跳到开头/末尾，空状态引导新建。
+// 职责: 移动端章节分区列表 — 按卷分组展示章节卡片（可折叠卷）、章号 + 标题 + 字数 + 状态、点击打开章节，编辑模式支持左滑删除和卷管理、浮动跳到开头/末尾，空状态引导新建。
 // 关联文件:
 //   lib/mobile/pages/chapter_editor_page.dart
 //   lib/mobile/pages/novel_editor_page.dart
@@ -32,6 +32,7 @@ import '../../shared/models/chapter.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/work_resume.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/chapter_tree_layout.dart';
 import 'delete_confirm.dart';
@@ -78,9 +79,9 @@ class MobileChaptersPanel extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final chaptersAsync = ref.watch(chapterTreeProvider(work));
     final chapters = chaptersAsync.value;
-    final lastWrittenId = actions == null
-        ? null
-        : ref.watch(lastWrittenChapterProvider(work)).value?.id;
+    final lastWrittenId = ref.watch(
+      lastWrittenPreviewProvider(work).select((chapter) => chapter.value?.id),
+    );
 
     final scrollController = useScrollController();
     // 与桌面 chapter_tree 一致：Set 内为已展开的卷 id，默认全部折叠。

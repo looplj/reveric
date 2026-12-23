@@ -45,11 +45,18 @@ import '../features/library/empty_work_sheet.dart';
 import '../features/library/filters.dart';
 import '../features/library/resume.dart';
 import '../features/library/shelf_options_sheet.dart';
+import '../features/screenplay/editor_page.dart';
 import '../features/screenplay/library_meta.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/async_read.dart';
+import '../../shared/providers/novel_collection_providers.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/remote_access_providers.dart';
+import '../../shared/services/remote_access/client.dart';
+import '../features/remote_access/device_sheet.dart';
+import '../features/remote_access/link_states.dart';
+import '../../shared/providers/work_resume.dart';
 import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/widgets/novel/screenplay_kind_mark.dart';
@@ -93,8 +100,8 @@ void _openEditor(BuildContext context, Novel novel, SourceRef source) {
   );
 }
 
-void _openReader(BuildContext context, Novel novel) {
-  if (!novel.hasContentDatabase) {
+void _openReader(BuildContext context, Novel novel, SourceRef source) {
+  if (source == localSource && !novel.hasContentDatabase) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(context.t(LocaleKeys.readingNoChaptersDescription)),
@@ -104,8 +111,11 @@ void _openReader(BuildContext context, Novel novel) {
   }
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          MobileReadingPage(novelId: novel.id, novelTitle: novel.title),
+      builder: (_) => MobileReadingPage(
+        novelId: novel.id,
+        novelTitle: novel.title,
+        source: source,
+      ),
     ),
   );
 }
@@ -132,8 +142,26 @@ class MobileLibraryPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final novelsAsync = ref.watch(novelsProvider(source));
     final access = ref.watch(shelfCapabilitiesProvider(source));
+    final peer = ref.watch(
+      remoteAccessProvider.select((s) => s.peers[source.sourceId]),
+    );
+    final link = ref.watch(
+      remoteAccessProvider.select((s) => s.links[source.sourceId]),
+    );
+    final reconnecting = link == RemoteLink.connecting;
+    final AsyncValue<List<Novel>> shelf;
+    if (source == localSource) {
+      shelf = ref.watch(novelsProvider(source));
+    } else {
+      // 远程复用「全部」集合的订阅，加载和断线提示由下方的集合区和连接状态负责。
+      final works = access.canOpen && (access.online || reconnecting)
+          ? ref.watch(
+              collectionWorksProvider(source, 'collection:all', contentKind),
+            )
+          : null;
+      shelf = AsyncData(works?.value ?? const []);
+    }
     bool mayImport() {
       final current = ref.read(shelfCapabilitiesProvider(source));
       return current.canImport && current.online;
@@ -150,6 +178,11 @@ class MobileLibraryPage extends HookConsumerWidget {
     final sortOrder = useState(LibrarySortOrder.updated);
     final isScreenplay = contentKind == contentKindScreenplay;
     final isCanvas = contentKind == contentKindCanvas;
+    final hasActions =
+        access.online &&
+        (access.canEdit ||
+            (access.canExport && !isCanvas) ||
+            (access.canOpen && contentKind == contentKindNovel));
     final isDeleting = useState(false);
     final creating = useState(false);
 
@@ -481,7 +514,15 @@ class MobileLibraryPage extends HookConsumerWidget {
         novel: novel,
         source: source,
         access: access,
-        onRead: () => _openReader(context, novel),
+        onRead: () {
+          if (!context.mounted) {
+            return;
+          }
+          final current = ref.read(shelfCapabilitiesProvider(source));
+          if (current.online && current.canOpen) {
+            _openReader(context, novel, source);
+          }
+        },
         onEdit: () => openEditNovel(novel),
         onAdapt: () => openNovelAdaptation(context, novel),
         onUpdateStatus: (status) => updateStatus(novel, status),
@@ -489,17 +530,33 @@ class MobileLibraryPage extends HookConsumerWidget {
       );
     }
 
-    // 继续写：小说直接进上次那一章；剧本进工作台，季 / 集 / 场由工作台自己恢复。
+    // 小说有落点时直接进入对应来源的章节。只有本机需要内容库路径。
     void continueWriting(Novel work, String? chapterId) {
-      final path = work.contentDatabasePath;
-      if (chapterId == null || path == null) {
+      if (source != localSource && work.contentKind == contentKindScreenplay) {
+        final target = (source: source, workId: work.id);
+        final resume = ref.read(screenplayResumeProvider(target)).value;
+        if (resume != null) {
+          openRemoteScreenplay(
+            context,
+            target,
+            episodeId: resume.episodeId,
+            sceneId: resume.scene?.id,
+          );
+          return;
+        }
+      }
+      if (chapterId == null ||
+          (source == localSource && !work.hasContentDatabase)) {
         _openEditor(context, work, source);
         return;
       }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              MobileChapterEditorPage(novel: work, initialChapterId: chapterId),
+          builder: (_) => MobileChapterEditorPage(
+            novel: work,
+            source: source,
+            initialChapterId: chapterId,
+          ),
         ),
       );
     }
@@ -531,7 +588,7 @@ class MobileLibraryPage extends HookConsumerWidget {
       body: SafeArea(
         top: !embedded,
         bottom: false,
-        child: novelsAsync.when(
+        child: shelf.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, _) => Center(
             child: Text(context.t(LocaleKeys.libraryDatabaseLoadFailed)),
@@ -545,11 +602,11 @@ class MobileLibraryPage extends HookConsumerWidget {
               LibrarySortOrder.updated,
             );
             final showTop =
-                access.canEdit && rawQuery.trim().isEmpty && recent.isNotEmpty;
+                access.canOpen && rawQuery.trim().isEmpty && recent.isNotEmpty;
             return Column(
               children: [
                 _Header(
-                  personal: source == localSource,
+                  device: embedded ? const MobileDevicePill() : null,
                   hasDrafts: access.canEdit && allNovels.drafts.isNotEmpty,
                   online: access.online,
                   showCreate:
@@ -573,219 +630,247 @@ class MobileLibraryPage extends HookConsumerWidget {
                       ? createEmptyWork
                       : showCreateSheet,
                 ),
-                if (!access.online)
-                  Text(context.t(LocaleKeys.libraryDisconnected)),
-                Expanded(
-                  child: LibraryCollectionRegion(
-                    source: source,
-                    key: ValueKey(source),
-                    contentKind: contentKind,
-                    mobile: true,
-                    initialCollectionId: collectionId,
-                    // 切集合清掉分类筛选，搜索和排序沿用。
-                    onChange: () => selectedCategory.value = null,
-                    builder: (context, location) {
-                      // 首批作品就绪后再挂载滚动区，避免空列表把已保存的位置夹到 0。
-                      if (!location.works.hasValue &&
-                          !location.works.hasError) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      final novels = location.works.value ?? <Novel>[];
-                      final category = selectedCategory.value;
-                      final filtered = novels
-                          .whereCategory(category)
-                          .where(
-                            (n) =>
-                                effectiveQuery.isEmpty ||
-                                n.title.toLowerCase().contains(effectiveQuery),
-                          )
-                          .toList()
-                          .sortedForShelf(sortOrder.value);
+                if (reconnecting) const MobileRemoteStrip(),
+                if (peer != null &&
+                    link != null &&
+                    link != RemoteLink.online &&
+                    !reconnecting)
+                  Expanded(
+                    child: MobileRemoteOffline(peer: peer, link: link),
+                  )
+                else
+                  Expanded(
+                    child: IgnorePointer(
+                      ignoring: reconnecting,
+                      child: Opacity(
+                        opacity: reconnecting ? .5 : 1,
+                        child: LibraryCollectionRegion(
+                          source: source,
+                          key: ValueKey(source),
+                          contentKind: contentKind,
+                          mobile: true,
+                          initialCollectionId: collectionId,
+                          // 切集合清掉分类筛选，搜索和排序沿用。
+                          onChange: () => selectedCategory.value = null,
+                          builder: (context, location) {
+                            // 首批作品就绪后再挂载滚动区，避免空列表把已保存的位置夹到 0。
+                            if (!location.works.hasValue &&
+                                !location.works.hasError) {
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+                            final novels = location.works.value ?? <Novel>[];
+                            final category = selectedCategory.value;
+                            final filtered = novels
+                                .whereCategory(category)
+                                .where(
+                                  (n) =>
+                                      effectiveQuery.isEmpty ||
+                                      n.title.toLowerCase().contains(
+                                        effectiveQuery,
+                                      ),
+                                )
+                                .toList()
+                                .sortedForShelf(sortOrder.value);
 
-                      // 小说和剧本沿用竖版封面，画布沿用桌面的横版比例。
-                      const horizontalPadding = RevericSpacing.x3l * 2;
-                      const crossAxisSpacing = RevericSpacing.x2l;
-                      const infoZone = 78.0; // 标题 + 字数 + 状态 chip + 间距 预留高度
-                      const columnCount = 2;
-                      final cellWidth =
-                          (MediaQuery.sizeOf(context).width -
-                              horizontalPadding -
-                              crossAxisSpacing * (columnCount - 1)) /
-                          columnCount;
-                      final coverAspectRatio = isCanvas
-                          ? _canvasCoverAspectRatio
-                          : 3 / 4;
-                      final gridItemExtent =
-                          cellWidth / coverAspectRatio + infoZone;
+                            // 小说和剧本沿用竖版封面，画布沿用桌面的横版比例。
+                            const horizontalPadding = RevericSpacing.x3l * 2;
+                            const crossAxisSpacing = RevericSpacing.x2l;
+                            const infoZone =
+                                78.0; // 标题 + 字数 + 状态 chip + 间距 预留高度
+                            const columnCount = 2;
+                            final cellWidth =
+                                (MediaQuery.sizeOf(context).width -
+                                    horizontalPadding -
+                                    crossAxisSpacing * (columnCount - 1)) /
+                                columnCount;
+                            final coverAspectRatio = isCanvas
+                                ? _canvasCoverAspectRatio
+                                : 3 / 4;
+                            final gridItemExtent =
+                                cellWidth / coverAspectRatio + infoZone;
 
-                      return CurrentCollectionScope(
-                        collection: location.current,
-                        child: CustomScrollView(
-                          key: PageStorageKey((source, contentKind)),
-                          primary: false,
-                          slivers: [
-                            // 收起顶部时靠 key 对齐，搜索框不会被重建而丢焦点。
-                            if (showTop)
-                              SliverToBoxAdapter(
-                                key: const ValueKey('library-top'),
-                                child: AbsorbPointer(
-                                  absorbing: !access.online,
-                                  child: _LibraryTop(
-                                    recent: recent,
-                                    onContinue: continueWriting,
-                                  ),
-                                ),
-                              ),
-                            if (showTop)
-                              SliverToBoxAdapter(
-                                child: _SectionLabel(
-                                  text: context.t(LocaleKeys.homeNavWorks),
-                                ),
-                              ),
-                            SliverToBoxAdapter(
-                              key: const ValueKey('library-filters'),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  RevericSpacing.x3l,
-                                  RevericSpacing.xs,
-                                  RevericSpacing.x3l,
-                                  RevericSpacing.xs,
-                                ),
-                                child: RevericSearchField(
-                                  controller: searchController,
-                                  hint: context.t(
-                                    LocaleKeys.librarySearchPlaceholder,
-                                  ),
-                                  // 触摸目标保持原高度，组件默认的 36 在手机上偏小。
-                                  height: RevericSizes.buttonHeight,
-                                  radius: RevericRadius.pill,
-                                  fillColor: colors.surface,
-                                  highlightWhenFilled: true,
-                                ),
-                              ),
-                            ),
-                            SliverPersistentHeader(
-                              pinned: true,
-                              delegate: MobileCollectionRowDelegate(
-                                location: location,
-                                filterActive:
-                                    category != null ||
-                                    sortOrder.value != LibrarySortOrder.updated,
-                                onOpenFilter: () => showMobileShelfOptionsSheet(
-                                  context,
-                                  novels: novels,
-                                  contentKind: contentKind,
-                                  sortOrder: sortOrder.value,
-                                  onSortChanged: (value) =>
-                                      sortOrder.value = value,
-                                  category: category,
-                                  onCategoryChanged: (value) =>
-                                      selectedCategory.value = value,
-                                ),
-                              ),
-                            ),
-                            if (location.works.hasError ||
-                                location.current?.builtin != true &&
-                                    novels.isEmpty)
-                              SliverFillRemaining(
-                                hasScrollBody: false,
-                                child: CollectionEmpty(location: location),
-                              )
-                            else if (filtered.isEmpty && novels.isNotEmpty)
-                              // 书架有作品只是被筛空了，别显示「还没有作品」误导用户。
-                              SliverFillRemaining(
-                                hasScrollBody: false,
-                                child: _NoMatchState(
-                                  onClear: () {
-                                    searchController.clear();
-                                    selectedCategory.value = null;
-                                  },
-                                ),
-                              )
-                            else if (filtered.isEmpty)
-                              SliverFillRemaining(
-                                hasScrollBody: false,
-                                child: switch (contentKind) {
-                                  contentKindCanvas => Center(
-                                    child: RevericPlaceholder.empty(
-                                      icon: RevericIcons.flow_arrow,
-                                      title: context.t(
-                                        LocaleKeys.libraryCreateCanvas,
+                            return CurrentCollectionScope(
+                              collection: location.current,
+                              child: CustomScrollView(
+                                key: PageStorageKey((source, contentKind)),
+                                primary: false,
+                                slivers: [
+                                  // 收起顶部时靠 key 对齐，搜索框不会被重建而丢焦点。
+                                  if (showTop)
+                                    SliverToBoxAdapter(
+                                      key: const ValueKey('library-top'),
+                                      child: AbsorbPointer(
+                                        absorbing: !access.online,
+                                        child: _LibraryTop(
+                                          source: source,
+                                          recent: recent,
+                                          onContinue: continueWriting,
+                                        ),
                                       ),
-                                      description: context.t(
-                                        LocaleKeys.homeCreateCanvasCardSubtitle,
+                                    ),
+                                  if (showTop)
+                                    SliverToBoxAdapter(
+                                      child: _SectionLabel(
+                                        text: context.t(
+                                          LocaleKeys.homeNavWorks,
+                                        ),
                                       ),
-                                      action: !access.canCreate
-                                          ? null
-                                          : RevericButton.primary(
-                                              label: context.t(
-                                                LocaleKeys.libraryCreateCanvas,
-                                              ),
-                                              onPressed:
-                                                  !access.online ||
-                                                      creating.value
-                                                  ? null
-                                                  : createEmptyWork,
+                                    ),
+                                  SliverToBoxAdapter(
+                                    key: const ValueKey('library-filters'),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        RevericSpacing.x3l,
+                                        RevericSpacing.xs,
+                                        RevericSpacing.x3l,
+                                        RevericSpacing.xs,
+                                      ),
+                                      child: RevericSearchField(
+                                        controller: searchController,
+                                        hint: context.t(
+                                          LocaleKeys.librarySearchPlaceholder,
+                                        ),
+                                        // 触摸目标保持原高度，组件默认的 36 在手机上偏小。
+                                        height: RevericSizes.buttonHeight,
+                                        radius: RevericRadius.pill,
+                                        fillColor: colors.surface,
+                                        highlightWhenFilled: true,
+                                      ),
+                                    ),
+                                  ),
+                                  SliverPersistentHeader(
+                                    pinned: true,
+                                    delegate: MobileCollectionRowDelegate(
+                                      location: location,
+                                      filterActive:
+                                          category != null ||
+                                          sortOrder.value !=
+                                              LibrarySortOrder.updated,
+                                      onOpenFilter: () =>
+                                          showMobileShelfOptionsSheet(
+                                            context,
+                                            novels: novels,
+                                            contentKind: contentKind,
+                                            sortOrder: sortOrder.value,
+                                            onSortChanged: (value) =>
+                                                sortOrder.value = value,
+                                            category: category,
+                                            onCategoryChanged: (value) =>
+                                                selectedCategory.value = value,
+                                          ),
+                                    ),
+                                  ),
+                                  if (location.works.hasError ||
+                                      location.current?.builtin != true &&
+                                          novels.isEmpty)
+                                    SliverFillRemaining(
+                                      hasScrollBody: false,
+                                      child: CollectionEmpty(
+                                        location: location,
+                                      ),
+                                    )
+                                  else if (filtered.isEmpty &&
+                                      novels.isNotEmpty)
+                                    // 书架有作品只是被筛空了，别显示「还没有作品」误导用户。
+                                    SliverFillRemaining(
+                                      hasScrollBody: false,
+                                      child: _NoMatchState(
+                                        onClear: () {
+                                          searchController.clear();
+                                          selectedCategory.value = null;
+                                        },
+                                      ),
+                                    )
+                                  else if (filtered.isEmpty)
+                                    SliverFillRemaining(
+                                      hasScrollBody: false,
+                                      child: switch (contentKind) {
+                                        contentKindCanvas => Center(
+                                          child: RevericPlaceholder.empty(
+                                            icon: RevericIcons.flow_arrow,
+                                            title: context.t(
+                                              LocaleKeys.libraryCreateCanvas,
                                             ),
-                                    ),
-                                  ),
-                                  contentKindScreenplay => Center(
-                                    child: Text(
-                                      context.t(
-                                        LocaleKeys.libraryNoScreenplays,
-                                      ),
-                                    ),
-                                  ),
-                                  _ => _EmptyState(),
-                                },
-                              )
-                            else
-                              SliverPadding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  RevericSpacing.x3l,
-                                  RevericSpacing.x2l,
-                                  RevericSpacing.x3l,
-                                  RevericSpacing.x4l,
-                                ),
-                                sliver: SliverGrid(
-                                  gridDelegate:
-                                      SliverGridDelegateWithFixedCrossAxisCount(
-                                        crossAxisCount: columnCount,
-                                        mainAxisSpacing: RevericSpacing.x2l,
-                                        crossAxisSpacing: crossAxisSpacing,
-                                        mainAxisExtent: gridItemExtent,
-                                      ),
-                                  delegate: SliverChildBuilderDelegate(
-                                    (context, index) => _NovelGridItem(
-                                      novel: filtered[index],
-                                      source: source,
-                                      onTap: access.canOpen && access.online
-                                          ? () => _openEditor(
-                                              context,
-                                              filtered[index],
-                                              source,
-                                            )
-                                          : null,
-                                      onLongPress:
-                                          !access.online ||
-                                              !(access.canEdit ||
-                                                  access.canExport && !isCanvas)
-                                          ? null
-                                          : () => showActions(
-                                              context,
-                                              filtered[index],
+                                            description: context.t(
+                                              LocaleKeys
+                                                  .homeCreateCanvasCardSubtitle,
                                             ),
+                                            action: !access.canCreate
+                                                ? null
+                                                : RevericButton.primary(
+                                                    label: context.t(
+                                                      LocaleKeys
+                                                          .libraryCreateCanvas,
+                                                    ),
+                                                    onPressed:
+                                                        !access.online ||
+                                                            creating.value
+                                                        ? null
+                                                        : createEmptyWork,
+                                                  ),
+                                          ),
+                                        ),
+                                        contentKindScreenplay => Center(
+                                          child: Text(
+                                            context.t(
+                                              LocaleKeys.libraryNoScreenplays,
+                                            ),
+                                          ),
+                                        ),
+                                        _ => _EmptyState(),
+                                      },
+                                    )
+                                  else
+                                    SliverPadding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        RevericSpacing.x3l,
+                                        RevericSpacing.x2l,
+                                        RevericSpacing.x3l,
+                                        RevericSpacing.x4l,
+                                      ),
+                                      sliver: SliverGrid(
+                                        gridDelegate:
+                                            SliverGridDelegateWithFixedCrossAxisCount(
+                                              crossAxisCount: columnCount,
+                                              mainAxisSpacing:
+                                                  RevericSpacing.x2l,
+                                              crossAxisSpacing:
+                                                  crossAxisSpacing,
+                                              mainAxisExtent: gridItemExtent,
+                                            ),
+                                        delegate: SliverChildBuilderDelegate(
+                                          (context, index) => _NovelGridItem(
+                                            novel: filtered[index],
+                                            source: source,
+                                            onTap:
+                                                access.canOpen && access.online
+                                                ? () => _openEditor(
+                                                    context,
+                                                    filtered[index],
+                                                    source,
+                                                  )
+                                                : null,
+                                            onLongPress: hasActions
+                                                ? () => showActions(
+                                                    context,
+                                                    filtered[index],
+                                                  )
+                                                : null,
+                                          ),
+                                          childCount: filtered.length,
+                                        ),
+                                      ),
                                     ),
-                                    childCount: filtered.length,
-                                  ),
-                                ),
+                                ],
                               ),
-                          ],
+                            );
+                          },
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
               ],
             );
           },
@@ -797,7 +882,13 @@ class MobileLibraryPage extends HookConsumerWidget {
 
 /// 作品页顶部：继续写一部，再横滑列出另外几部最近的。
 class _LibraryTop extends StatelessWidget {
-  const _LibraryTop({required this.recent, required this.onContinue});
+  const _LibraryTop({
+    required this.source,
+    required this.recent,
+    required this.onContinue,
+  });
+
+  final SourceRef source;
 
   /// 书架可见的作品，按最近编辑排好。
   final List<Novel> recent;
@@ -817,6 +908,7 @@ class _LibraryTop extends StatelessWidget {
             RevericSpacing.x3l,
           ),
           child: MobileResumeCard(
+            source: source,
             work: recent.first,
             onContinue: (chapterId) => onContinue(recent.first, chapterId),
           ),
@@ -825,8 +917,9 @@ class _LibraryTop extends StatelessWidget {
         if (recent.length >= 3) ...[
           _SectionLabel(text: context.t(LocaleKeys.homeResumeRecent)),
           MobileRecentStrip(
+            source: source,
             works: others,
-            onOpen: (work) => _openEditor(context, work, localSource),
+            onOpen: (work) => _openEditor(context, work, source),
           ),
           const SizedBox(height: RevericSpacing.x3l),
         ],
@@ -934,7 +1027,7 @@ String _dateLabel(BuildContext context, DateTime now) {
 
 class _Header extends ConsumerWidget {
   const _Header({
-    required this.personal,
+    required this.device,
     required this.hasDrafts,
     required this.showCreate,
     required this.online,
@@ -943,7 +1036,9 @@ class _Header extends ConsumerWidget {
     required this.onCreate,
   });
 
-  final bool personal, hasDrafts, showCreate, online;
+  /// 作品 Tab 内显示设备切换按钮，其余入口为空。
+  final Widget? device;
+  final bool hasDrafts, showCreate, online;
   final VoidCallback onOpenDrafts;
   final String createLabel;
   final VoidCallback? onCreate;
@@ -953,11 +1048,9 @@ class _Header extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final now = DateTime.now();
-    final username = personal
-        ? ref.watch(
-            appSettingsProvider.select((s) => s.asData?.value.username ?? ''),
-          )
-        : '';
+    final username = ref.watch(
+      appSettingsProvider.select((s) => s.asData?.value.username.trim() ?? ''),
+    );
     final greeting = context.t(_greetingShortKey(now.hour));
 
     return Padding(
@@ -973,9 +1066,17 @@ class _Header extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _dateLabel(context, now),
-                  style: typo.uiTinySemibold.copyWith(color: colors.textSubtle),
+                Row(
+                  spacing: RevericSpacing.sm,
+                  children: [
+                    if (device case final device?) Flexible(child: device),
+                    Text(
+                      _dateLabel(context, now),
+                      style: typo.uiTinySemibold.copyWith(
+                        color: colors.textSubtle,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: RevericSpacing.xxs),
                 Text(
@@ -1276,28 +1377,30 @@ void _showNovelActionsSheet({
                       onEdit();
                     },
                   ),
-                  if (novel.contentKind == contentKindNovel)
-                    _SheetItem(
-                      icon: RevericIcons.menu_book_outlined,
-                      iconColor: colors.textSecondary,
-                      label: sheetContext.t(LocaleKeys.libraryActionRead),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        onRead();
-                      },
-                    ),
-                  // 改编只从书架上的小说出发 —— 草稿不在来源小说下拉里，选不回来。
-                  if (novel.contentKind == contentKindNovel && !novel.draft)
-                    _SheetItem(
-                      icon: RevericIcons.movie_outlined,
-                      iconColor: colors.textSecondary,
-                      label: sheetContext.t(LocaleKeys.libraryActionAdapt),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        onAdapt();
-                      },
-                    ),
                 ],
+                if (access.canOpen && novel.contentKind == contentKindNovel)
+                  _SheetItem(
+                    icon: RevericIcons.menu_book_outlined,
+                    iconColor: colors.textSecondary,
+                    label: sheetContext.t(LocaleKeys.libraryActionRead),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      onRead();
+                    },
+                  ),
+                // 改编只从书架上的小说出发 —— 草稿不在来源小说下拉里，选不回来。
+                if (access.canEdit &&
+                    novel.contentKind == contentKindNovel &&
+                    !novel.draft)
+                  _SheetItem(
+                    icon: RevericIcons.movie_outlined,
+                    iconColor: colors.textSecondary,
+                    label: sheetContext.t(LocaleKeys.libraryActionAdapt),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      onAdapt();
+                    },
+                  ),
                 if (access.canExport && !isCanvas)
                   _SheetItem(
                     icon: RevericIcons.download,

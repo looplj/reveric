@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/novel_content_database.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/story_progress_commands.dart';
 import '../services/story_progress_queries.dart';
 import 'novel_providers.dart' show resolvedWorkContentProvider;
@@ -42,6 +43,10 @@ final storyProgressCommandsProvider = FutureProvider.autoDispose
 
 final currentStateSnapshotProvider = StreamProvider.autoDispose
     .family<NovelStateSnapshot?, WorkRef>((ref, work) async* {
+      if (work.source != localSource) {
+        yield* watchRemoteReading(ref, work, remoteSnapshot);
+        return;
+      }
       final queries = await ref.watch(
         storyProgressQueriesProvider(work).future,
       );

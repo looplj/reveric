@@ -23,6 +23,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/reading/reading_page.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
+import 'package:reveric/mobile/pages/chapter_editor_page.dart';
+import 'package:reveric/shared/providers/work_resume.dart';
 import 'package:reveric/mobile/pages/novel_editor_page.dart';
 import 'package:reveric/mobile/widgets/chapters_panel.dart';
 import 'package:reveric/mobile/widgets/overview_panel.dart';
@@ -35,7 +37,6 @@ import 'package:reveric/shared/database/app_database.dart'
     show AppDatabase, ReadingProgressData;
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/reading_progress_providers.dart';
-import 'package:reveric/shared/widgets/reading/reading_content_view.dart';
 import '../../../helpers/novel_fixture.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
@@ -236,6 +237,14 @@ void main() {
             MobileReadingMode.horizontal_page,
           ),
           novelProvider(work).overrideWith((_) => Stream.value(novel)),
+          lastWrittenPreviewProvider(work).overrideWith(
+            (_) => Stream.value((
+              id: 'second',
+              number: 2,
+              title: 'Chapter two',
+              excerpt: '“Second text”',
+            )),
+          ),
           characterProfilesProvider(work).overrideWith((_) => Stream.value([])),
           foreshadowingsProvider(work).overrideWith((_) => Stream.value([])),
           documentsProvider((
@@ -259,6 +268,10 @@ void main() {
               ),
             ]),
           ),
+          chapterContentByIdProvider((
+            work: work,
+            chapterId: 'chapter_test',
+          )).overrideWith((_) => Stream.value(_chapter(content: 'First text'))),
           chapterContentByIdProvider((
             work: work,
             chapterId: 'second',
@@ -300,6 +313,8 @@ void main() {
       expect(find.byType(MobileNovelEditorPage), findsOneWidget);
       expect(find.byType(MobileOverviewPanel), findsOneWidget);
       expect(find.text('Read Only'), findsOneWidget);
+      expect(find.text('Continue Writing'), findsOneWidget);
+      expect(find.text('“Second text”'), findsOneWidget);
       expect(find.text('Continue Reading'), findsOneWidget);
       expect(find.text('Adapt'), findsNothing);
       expect(find.text('AI Config'), findsNothing);
@@ -325,25 +340,56 @@ void main() {
       expect(container.read(lastWrittenChapterProvider(work).exists), isFalse);
       await tester.tap(find.text('Chapter two'));
       await tester.pumpAndSettle();
+      final editor = find.byType(MobileChapterEditorPage);
+      expect(editor, findsOneWidget);
+      expect(find.byType(MobileReadingPage), findsNothing);
       expect(
-        tester
-            .widget<ReadingContentView>(find.byType(ReadingContentView))
-            .chapterBody,
-        contains('Second text'),
+        tester.widget<MobileChapterEditorPage>(editor).source,
+        work.source,
       );
+      final fields = find.descendant(
+        of: editor,
+        matching: find.byType(TextField),
+      );
+      expect(fields, findsNWidgets(2));
+      for (final field in tester.widgetList<TextField>(fields)) {
+        expect(field.readOnly, isTrue);
+      }
+      expect(find.text('Second text'), findsOneWidget);
+      expect(container.read(chapterCommandsProvider(work).exists), isFalse);
+      expect(
+        container.read(
+          chapterCommandsProvider(localWorkRef(work.workId)).exists,
+        ),
+        isFalse,
+      );
+      final toc = find.byWidgetPredicate(
+        (w) =>
+            w is RevericIcon && w.assetPath == RevericIcons.list_alt_outlined,
+      );
+      await tester.tap(toc);
+      await tester.pumpAndSettle();
+      expect(find.text('New Chapter'), findsNothing);
+      await tester.tap(find.text('Chapter one'));
+      await tester.pumpAndSettle();
+      expect(find.text('First text'), findsOneWidget);
+      await tester.tap(toc);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chapter two'));
+      await tester.pumpAndSettle();
+      expect(find.text('Second text'), findsOneWidget);
       final mobile = await db.readingProgressDao.getByNovelId(work.workId);
       final remote = await db.readingProgressDao.getByNovelId(
         readingProgressKey(work),
       );
       expect(mobile?.chapterId, 'chapter_test');
       expect(mobile?.scrollOffset, 45);
-      expect(remote?.chapterId, 'second');
-      expect(remote?.scrollOffset, 0);
-      await tester.tap(find.byTooltip('AI Assistant'));
+      expect(remote?.chapterId, 'chapter_test');
+      expect(remote?.scrollOffset, 45);
+      await tester.tap(find.text('AI Assistant'));
+      await tester.idle();
       final chat =
-          observer.latest!.builder(
-                tester.element(find.byType(MobileReadingPage)),
-              )
+          observer.latest!.builder(tester.element(editor))
               as MobileNovelChatPage;
       expect(chat.work, work);
       expect(chat.chapterId, 'second');

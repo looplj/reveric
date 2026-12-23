@@ -9,6 +9,8 @@
 // 遵循的 Rules:
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/mobile/features/reading/work_references.dart';
@@ -128,13 +130,15 @@ void main() {
         parentId: 'folder',
       ).copyWith(content: 'Full document from desktop'),
     ];
+    final updates = StreamController<List<Document>>()..add(documents);
+    addTearDown(updates.close);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           documentsProvider((
             work: work,
             type: documentTypeLore,
-          )).overrideWith((_) => Stream.value(documents)),
+          )).overrideWith((_) => updates.stream),
         ],
         child: _wrap(
           const MobileWorkReferences(
@@ -158,13 +162,56 @@ void main() {
     );
     await tester.tap(find.text('Mars'));
     await tester.pumpAndSettle();
-    expect(find.byType(MobileEntryEditorPage), findsNothing);
+    expect(find.byType(MobileEntryEditorPage), findsOneWidget);
     expect(
       tester
-          .widget<RevericMarkdownPreview>(find.byType(RevericMarkdownPreview))
-          .data,
+          .widget<MobileEntryEditorPage>(find.byType(MobileEntryEditorPage))
+          .source,
+      work.source,
+    );
+    expect(
+      tester
+          .widgetList<TextField>(find.byType(TextField))
+          .every((field) => field.readOnly || field.enabled == false),
+      isTrue,
+    );
+    expect(
+      tester
+          .widgetList<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .every((editor) => editor.disabled && !editor.showToolbar),
+      isTrue,
+    );
+    expect(
+      tester
+          .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+          .controller
+          .text,
       'Full document from desktop',
     );
+    final editor = find.byType(RevericMarkdownEditor);
+    final controller = tester.widget<RevericMarkdownEditor>(editor).controller;
+    updates.add([
+      documents.first,
+      documents.last.copyWith(
+        title: 'Venus',
+        content: 'New body',
+        category: 'Planet',
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<RevericMarkdownEditor>(editor).controller,
+      same(controller),
+    );
+    expect(controller.text, 'New body');
+    expect(find.text('Venus'), findsWidgets);
+    expect(find.text('Planet'), findsOneWidget);
+    updates.add([documents.first]);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppBar), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MobileEntryEditorPage), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });

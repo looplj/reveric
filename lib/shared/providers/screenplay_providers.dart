@@ -14,6 +14,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../database/novel_content_database.dart';
 import '../models/screenplay.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/screenplay_commands.dart';
 import '../services/screenplay_queries.dart';
 import '../services/screenplay_service.dart';
@@ -69,6 +70,12 @@ final screenplayCountsProvider = StreamProvider.autoDispose
       ref,
       target,
     ) async* {
+      if (target.work.source != localSource) {
+        yield* watchRemoteReading(ref, target.work, remoteCounts, {
+          'screenplayId': target.screenplayId,
+        });
+        return;
+      }
       final queries = await ref.watch(
         screenplayQueriesProvider(target.work).future,
       );
@@ -77,6 +84,10 @@ final screenplayCountsProvider = StreamProvider.autoDispose
 
 @riverpod
 Stream<ScreenplayRow?> screenplayRoot(Ref ref, WorkRef work) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteRoot);
+    return;
+  }
   final queries = await ref.watch(screenplayQueriesProvider(work).future);
   yield* queries.watchRoot(work);
 }
@@ -87,6 +98,12 @@ Stream<List<ScreenplaySeasonRow>> screenplaySeasons(
   WorkRef work,
   String screenplayId,
 ) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteSeasons, {
+      'screenplayId': screenplayId,
+    });
+    return;
+  }
   final queries = await ref.watch(screenplayQueriesProvider(work).future);
   yield* queries.watchSeasons((work: work, screenplayId: screenplayId));
 }
@@ -97,6 +114,12 @@ Stream<List<ScreenplayEpisodeRow>> screenplayEpisodes(
   WorkRef work,
   String seasonId,
 ) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteEpisodes, {
+      'seasonId': seasonId,
+    });
+    return;
+  }
   final queries = await ref.watch(screenplayQueriesProvider(work).future);
   yield* queries.watchEpisodes((work: work, seasonId: seasonId));
 }
@@ -108,6 +131,12 @@ Stream<List<ScreenplayEpisodeRow>> screenplayEpisodesOfScreenplay(
   WorkRef work,
   String screenplayId,
 ) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteSeriesEpisodes, {
+      'screenplayId': screenplayId,
+    });
+    return;
+  }
   final queries = await ref.watch(screenplayQueriesProvider(work).future);
   yield* queries.watchEpisodesOfScreenplay((
     work: work,
@@ -132,6 +161,13 @@ Stream<ScreenplayOverview> screenplayOverview(
   String screenplayId, {
   String? seasonId,
 }) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteOverview, {
+      'screenplayId': screenplayId,
+      'seasonId': seasonId,
+    });
+    return;
+  }
   final queries = await ref.watch(screenplayQueriesProvider(work).future);
   yield* queries.watchOverview((
     work: work,

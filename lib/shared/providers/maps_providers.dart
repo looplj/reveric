@@ -9,6 +9,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../database/novel_content_database.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/map_commands.dart';
 import '../services/map_queries.dart';
 import 'novel_providers.dart';
@@ -46,18 +47,32 @@ Future<MapCommands> mapCommands(Ref ref, WorkRef work) async {
 
 @riverpod
 Stream<List<Location>> locations(Ref ref, WorkRef work) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteLocations);
+    return;
+  }
   final queries = await ref.watch(mapQueriesProvider(work).future);
   yield* queries.watchLocations(work);
 }
 
 @riverpod
 Stream<List<NovelMap>> maps(Ref ref, WorkRef work) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteMaps);
+    return;
+  }
   final queries = await ref.watch(mapQueriesProvider(work).future);
   yield* queries.watchMaps(work);
 }
 
 @riverpod
 Stream<List<MapLocation>> mapLocations(Ref ref, MapRef target) async* {
+  if (target.work.source != localSource) {
+    yield* watchRemoteReading(ref, target.work, remoteMarkers, {
+      'mapId': target.mapId,
+    });
+    return;
+  }
   final queries = await ref.watch(mapQueriesProvider(target.work).future);
   yield* queries.watchMapLocations(target);
 }

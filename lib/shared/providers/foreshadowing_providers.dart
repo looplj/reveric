@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/novel_content_database.dart' show Foreshadowing;
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/foreshadowing_queries.dart';
 import '../services/foreshadowing_commands.dart';
 import 'novel_providers.dart'
@@ -43,6 +44,10 @@ final foreshadowingCommandsProvider = FutureProvider.autoDispose
 
 final foreshadowingsProvider = StreamProvider.autoDispose
     .family<List<Foreshadowing>, WorkRef>((ref, work) async* {
+      if (work.source != localSource) {
+        yield* watchRemoteReading(ref, work, remoteForeshadowings);
+        return;
+      }
       final queries = await ref.watch(
         foreshadowingQueriesProvider(work).future,
       );
@@ -51,6 +56,15 @@ final foreshadowingsProvider = StreamProvider.autoDispose
 
 final foreshadowingProvider = FutureProvider.autoDispose
     .family<Foreshadowing?, ForeshadowingRef>((ref, target) async {
+      if (target.work.source != localSource) {
+        return ref.watch(
+          foreshadowingsProvider(target.work).selectAsync(
+            (rows) => rows
+                .where((row) => row.id == target.foreshadowingId)
+                .firstOrNull,
+          ),
+        );
+      }
       final lease = ref.keepAlive();
       try {
         final queries = await ref.watch(

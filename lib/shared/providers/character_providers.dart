@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/novel_content_database.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/character_commands.dart';
 import '../services/character_queries.dart';
 import 'novel_providers.dart'
@@ -46,12 +47,24 @@ final characterCommandsProvider = FutureProvider.autoDispose
 
 final characterProfilesProvider = StreamProvider.autoDispose
     .family<List<CharacterProfile>, WorkRef>((ref, work) async* {
+      if (work.source != localSource) {
+        yield* watchRemoteReading(ref, work, remoteProfiles);
+        return;
+      }
       final queries = await ref.watch(characterQueriesProvider(work).future);
       yield* queries.watchProfiles();
     });
 
 final characterProfileProvider = FutureProvider.autoDispose
     .family<CharacterProfile?, CharacterRef>((ref, target) async {
+      if (target.work.source != localSource) {
+        return ref.watch(
+          characterProfilesProvider(target.work).selectAsync(
+            (rows) =>
+                rows.where((row) => row.id == target.characterId).firstOrNull,
+          ),
+        );
+      }
       final lease = ref.keepAlive();
       try {
         final queries = await ref.watch(

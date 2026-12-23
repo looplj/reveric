@@ -6,11 +6,63 @@
 //   lib/shared/entity_graph/providers.dart
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
+import '../database/novel_content_database.dart';
+import '../entity_graph/data.dart';
+import '../entity_graph/providers.dart';
 import '../models/work_ref.dart';
 import '../services/relation_commands.dart';
 import '../services/relation_queries.dart';
-import 'novel_providers.dart' show resolvedWorkContentProvider;
+import 'novel_providers.dart'
+    show entityRelationsProvider, resolvedWorkContentProvider;
+import 'remote_reading.dart';
+
+ProviderListenable<AsyncValue<List<RelationSummary>>>
+relationsForEntityProvider({
+  required WorkRef work,
+  required String entityType,
+  required String entityId,
+}) {
+  if (work.source == localSource) {
+    return entityRelationsProvider(
+      work: work,
+      entityType: entityType,
+      entityId: entityId,
+    );
+  }
+  final key = entityGraphEntityKey(entityType, entityId);
+  return allRelationsProvider(work).select(
+    (rows) => rows.whenData((items) => relationsForEntityKey(items, key)),
+  );
+}
+
+final relationDetailProvider = StreamProvider.autoDispose
+    .family<EntityRelation?, RelationRef>((ref, target) async* {
+      if (target.work.source != localSource) {
+        yield* watchRemoteReading(ref, target.work, remoteRelationDetail, {
+          'relationId': target.relationId,
+        });
+        return;
+      }
+      final queries = await ref.watch(
+        relationQueriesProvider(target.work).future,
+      );
+      yield* queries.watchRelationById(target);
+    });
+
+final relationCurrentProvider = StreamProvider.autoDispose
+    .family<RelationSummary?, RelationRef>((ref, target) async* {
+      if (target.work.source != localSource) {
+        final rows = await ref.watch(allRelationsProvider(target.work).future);
+        yield rows.where((row) => row.id == target.relationId).firstOrNull;
+        return;
+      }
+      final queries = await ref.watch(
+        relationQueriesProvider(target.work).future,
+      );
+      yield* queries.watchRelationSummaryById(target);
+    });
 
 final relationQueriesProvider = FutureProvider.autoDispose
     .family<RelationQueries, WorkRef>((ref, work) async {

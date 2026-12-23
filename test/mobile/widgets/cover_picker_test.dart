@@ -108,8 +108,8 @@ void main() {
                         onRead: () {},
                         onOpenChat: () {},
                         onOpenChatWithPrompt: (_) {},
+                        onContinueWriting: (_) {},
                         actions: (
-                          continueWriting: (_) {},
                           editNovel: () {},
                           openAgentRules: () {},
                           openCoverStudio: (_) {},

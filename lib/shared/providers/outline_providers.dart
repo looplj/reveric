@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/outline_draft.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/outline_queries.dart';
 import '../services/outline_commands.dart';
 import 'novel_providers.dart'
@@ -45,12 +46,23 @@ final outlineCommandsProvider = FutureProvider.autoDispose
 
 final outlinesProvider = StreamProvider.autoDispose
     .family<List<OutlineDraft>, WorkRef>((ref, work) async* {
+      if (work.source != localSource) {
+        yield* watchRemoteReading(ref, work, remoteOutlines);
+        return;
+      }
       final queries = await ref.watch(outlineQueriesProvider(work).future);
       yield* queries.watchAll(work);
     });
 
 final outlineProvider = StreamProvider.autoDispose
     .family<OutlineDraft?, OutlineRef>((ref, target) async* {
+      if (target.work.source != localSource) {
+        final drafts = await ref.watch(outlinesProvider(target.work).future);
+        yield drafts
+            .where((d) => d.documentId == target.documentId)
+            .firstOrNull;
+        return;
+      }
       final queries = await ref.watch(
         outlineQueriesProvider(target.work).future,
       );

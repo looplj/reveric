@@ -12,6 +12,8 @@ import 'dart:async';
 import 'dart:io';
 import '../models/production/library_asset.dart';
 import '../models/work_ref.dart';
+import '../services/remote_access/work_images.dart';
+import 'remote_access_providers.dart';
 import '../services/production/asset_commands.dart';
 import '../services/production/asset_queries.dart';
 import '../utils/storage_paths.dart';
@@ -47,7 +49,7 @@ final mediaLibraryServiceProvider = Provider<MediaLibraryService>(
 final assetQueriesProvider = Provider.autoDispose
     .family<AssetQueries, SourceRef>((ref, source) {
       if (source != localSource) {
-        throw StateError('workspace.source_unavailable');
+        return RemoteImageQueries(ref.watch(remoteClientProvider(source)));
       }
       return LocalAssetQueries(ref.watch(appDatabaseProvider));
     }, dependencies: const []);

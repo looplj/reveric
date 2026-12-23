@@ -51,6 +51,7 @@ import '../../shared/utils/text_file_decoder.dart';
 import '../../shared/widgets/relation_edit_dialog.dart';
 import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/models/novel_workspace.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import '../features/reading/reading_page.dart';
 import '../features/reading/work_references.dart';
 import '../features/cover_studio/apply_cover.dart';
@@ -261,26 +262,22 @@ class _EditorBody extends HookConsumerWidget {
     );
   }
 
-  Future<void> _read(BuildContext context, [String? chapterId]) =>
-      Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => MobileReadingPage(
-            novelId: work.workId,
-            source: work.source,
-            novelTitle: novel.title,
-            initialChapterId: chapterId,
-            onOpenChat: (chapter) => _chat(
-              context,
-              NovelWorkspaceSection.chapters,
-              chapter: chapter,
-            ),
-          ),
-        ),
-      );
+  Future<void> _read(BuildContext context) => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => MobileReadingPage(
+        novelId: work.workId,
+        source: work.source,
+        novelTitle: novel.title,
+        onOpenChat: (chapter) =>
+            _chat(context, NovelWorkspaceSection.chapters, chapter: chapter),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
+    final device = ref.watch(sourceDisplayNameProvider(work.source));
     final selectedSection = useState(NovelWorkspaceSection.overview);
     final pageController = usePageController();
     final documentCreateHandlers = useRef(
@@ -312,15 +309,13 @@ class _EditorBody extends HookConsumerWidget {
     // 各分区新建入口统一收到标题栏右上角；create + 进入编辑页在 page 层完成，
     // 各列表 panel 仅负责列表渲染与条目点击/删除。
 
-    // 章节编辑页推入（点击列表项 / 概览继续写作 / 新建章节共用）。
+    // 打开章节和进入阅读模式是两个独立入口。
     Future<void> openChapter(String chapterId) {
-      if (!canEdit) {
-        return _read(context, chapterId);
-      }
       return Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileChapterEditorPage(
             novel: novel,
+            source: work.source,
             initialChapterId: chapterId,
           ),
         ),
@@ -763,10 +758,9 @@ class _EditorBody extends HookConsumerWidget {
           onOpenSection: selectSection,
           onOpenChat: () => _chat(context, section),
           onOpenChatWithPrompt: openPrompt,
+          onContinueWriting: (prompt) => openPrompt(prompt, autoSend: true),
           actions: canEdit
               ? (
-                  continueWriting: (prompt) =>
-                      openPrompt(prompt, autoSend: true),
                   editNovel: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) =>
@@ -849,7 +843,9 @@ class _EditorBody extends HookConsumerWidget {
                   title: novel.title,
                   subtitle: canEdit
                       ? context.t(_sections[selectedSection.value]!)
-                      : context.t(LocaleKeys.commonReadOnly),
+                      : device == null
+                      ? context.t(LocaleKeys.commonReadOnly)
+                      : '$device · ${context.t(LocaleKeys.commonReadOnly)}',
                   onBack: () => Navigator.of(context).maybePop(),
                   actions: [
                     if (!canEdit)

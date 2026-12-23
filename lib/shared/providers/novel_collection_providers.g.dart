@@ -74,7 +74,7 @@ final class NovelCollectionQueriesProvider
 }
 
 String _$novelCollectionQueriesHash() =>
-    r'd88569a0cfeec60933bc7b3c8210af57afad6bea';
+    r'742dd3e6d2cce1639bdd54ecab01d10bb085b4b2';
 
 final class NovelCollectionQueriesFamily extends $Family
     with $FunctionalFamilyOverride<NovelCollectionQueries, SourceRef> {

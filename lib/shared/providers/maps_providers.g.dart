@@ -213,7 +213,7 @@ final class LocationsProvider
   }
 }
 
-String _$locationsHash() => r'84894f462063a8920fcfba3a8d0fc7a477297199';
+String _$locationsHash() => r'439abf857988184bf34aea7f8ddd15b1029a978f';
 
 final class LocationsFamily extends $Family
     with $FunctionalFamilyOverride<Stream<List<Location>>, WorkRef> {
@@ -288,7 +288,7 @@ final class MapsProvider
   }
 }
 
-String _$mapsHash() => r'24fc735937aa8a36f62e43d038364eac6435d429';
+String _$mapsHash() => r'119d81ae687064d7a990c0f9682512d50276771f';
 
 final class MapsFamily extends $Family
     with $FunctionalFamilyOverride<Stream<List<NovelMap>>, WorkRef> {
@@ -364,7 +364,7 @@ final class MapLocationsProvider
   }
 }
 
-String _$mapLocationsHash() => r'10c285b96815e72c1d2d7634a6b39fa85b612fee';
+String _$mapLocationsHash() => r'b416397f2b894a4be1f6ba9bb2d26b7d6d70e240';
 
 final class MapLocationsFamily extends $Family
     with $FunctionalFamilyOverride<Stream<List<MapLocation>>, MapRef> {

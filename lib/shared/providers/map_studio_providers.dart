@@ -20,6 +20,8 @@ import '../models/ai_provider.dart';
 import '../models/asset_purpose.dart';
 import '../models/image/choices.dart';
 import '../models/work_ref.dart';
+import '../services/remote_access/work_images.dart';
+import 'remote_access_providers.dart';
 import '../services/ai/image.dart';
 import '../services/ai/tools.dart'
     show AiImageGenerationCallback, AiMultiImageEditCallback;
@@ -38,6 +40,14 @@ part 'map_studio_providers.g.dart';
 /// 当前地图版本切换后，旧的迟到结果只属于旧订阅。
 final mapImageBytesProvider = FutureProvider.autoDispose
     .family<Uint8List?, ({MapRef target, int version})>((ref, key) async {
+      final source = key.target.work.source;
+      if (source != localSource) {
+        return readRemoteMap(
+          ref.watch(remoteClientProvider(source)),
+          key.target,
+          key.version,
+        );
+      }
       final queries = await ref.watch(
         mapQueriesProvider(key.target.work).future,
       );

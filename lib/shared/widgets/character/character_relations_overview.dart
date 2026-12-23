@@ -20,6 +20,7 @@ import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/work_ref.dart';
 import '../../providers/novel_providers.dart';
+import '../../providers/relation_providers.dart';
 import '../../theme/theme.dart';
 
 /// 每组默认展开的条数；主角关系可以有几十条，全平铺会把整页撑爆。
@@ -61,7 +62,7 @@ class CharacterRelationsOverview extends ConsumerWidget {
     final relations =
         ref
             .watch(
-              entityRelationsProvider(
+              relationsForEntityProvider(
                 work: work,
                 entityType: entityTypeCharacter,
                 entityId: characterId,

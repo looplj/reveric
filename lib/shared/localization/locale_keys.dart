@@ -2098,6 +2098,7 @@ abstract final class LocaleKeys {
   static const commonComplexityMedium = 'common.complexity_medium';
   static const commonComplexityHigh = 'common.complexity_high';
   static const commonConfirm = 'common.confirm';
+  static const commonConnect = 'common.connect';
   static const commonCustom = 'common.custom';
   static const commonDefault = 'common.default';
   static const commonContent = 'common.content';
@@ -5073,6 +5074,84 @@ abstract final class LocaleKeys {
   static const settingsChineseSimplified = 'settings.chinese_simplified';
   static const settingsDeleteProviderConfirm =
       'settings.delete_provider_confirm';
+  static const settingsRemoteDeviceName = 'settings.remote_device_name';
+  static const settingsRemoteScopeWorks = 'settings.remote_scope_works';
+  static const settingsRemoteScopeChat = 'settings.remote_scope_chat';
+  static const settingsRemoteScopeNoEdit = 'settings.remote_scope_no_edit';
+  static const settingsRemoteLastSeen = 'settings.remote_last_seen';
+  static const settingsRemoteLan = 'settings.remote_lan';
+  static const settingsRemoteMinutes = 'settings.remote_minutes';
+  static const settingsRemoteHours = 'settings.remote_hours';
+  static const settingsRemoteLinkConnecting = 'settings.remote_link_connecting';
+  static const settingsRemoteLinkOffline = 'settings.remote_link_offline';
+  static const settingsRemoteLinkDisconnected =
+      'settings.remote_link_disconnected';
+  static const settingsRemoteLinkDenied = 'settings.remote_link_denied';
+  static const settingsRemoteLanAvailable = 'settings.remote_lan_available';
+  static const settingsRemoteOfflineSince = 'settings.remote_offline_since';
+  static const settingsRemoteConnectComputer =
+      'settings.remote_connect_computer';
+  static const settingsRemoteViewWorks = 'settings.remote_view_works';
+  static const settingsRemoteScanStepAdd = 'settings.remote_scan_step_add';
+  static const settingsRemoteScanStepAim = 'settings.remote_scan_step_aim';
+  static const settingsRemoteScanStepConfirm =
+      'settings.remote_scan_step_confirm';
+  static const settingsRemoteSameWifi = 'settings.remote_same_wifi';
+  static const settingsRemoteInvalidCode = 'settings.remote_invalid_code';
+  static const settingsRemoteManualEntry = 'settings.remote_manual_entry';
+  static const settingsRemoteManualHint = 'settings.remote_manual_hint';
+  static const settingsRemoteManualIp = 'settings.remote_manual_ip';
+  static const settingsRemoteManualCode = 'settings.remote_manual_code';
+  static const settingsRemoteManualInvalidIp =
+      'settings.remote_manual_invalid_ip';
+  static const settingsRemoteManualInvalidCode =
+      'settings.remote_manual_invalid_code';
+  static const settingsRemoteScanInstead = 'settings.remote_scan_instead';
+  static const settingsRemoteReenter = 'settings.remote_reenter';
+  static const settingsRemoteCodeWrongTitle =
+      'settings.remote_code_wrong_title';
+  static const settingsRemoteCodeWrongBody = 'settings.remote_code_wrong_body';
+  static const settingsRemoteDeniedBodyManual =
+      'settings.remote_denied_body_manual';
+  static const settingsRemoteWaitingTitle = 'settings.remote_waiting_title';
+  static const settingsRemoteWaitingBody = 'settings.remote_waiting_body';
+  static const settingsRemoteWaitingStatus = 'settings.remote_waiting_status';
+  static const settingsRemoteDoneTitle = 'settings.remote_done_title';
+  static const settingsRemoteUnreachableTitle =
+      'settings.remote_unreachable_title';
+  static const settingsRemoteUnreachableBody =
+      'settings.remote_unreachable_body';
+  static const settingsRemoteReasonSameWifi =
+      'settings.remote_reason_same_wifi';
+  static const settingsRemoteReasonGuest = 'settings.remote_reason_guest';
+  static const settingsRemoteReasonFirewall = 'settings.remote_reason_firewall';
+  static const settingsRemoteReasonLocalNetwork =
+      'settings.remote_reason_local_network';
+  static const settingsRemoteRescan = 'settings.remote_rescan';
+  static const settingsRemoteExpiredTitle = 'settings.remote_expired_title';
+  static const settingsRemoteExpiredBody = 'settings.remote_expired_body';
+  static const settingsRemoteDeniedTitle = 'settings.remote_denied_title';
+  static const settingsRemoteDeniedBody = 'settings.remote_denied_body';
+  static const settingsRemoteSwitchDevice = 'settings.remote_switch_device';
+  static const settingsRemoteSwitchHint = 'settings.remote_switch_hint';
+  static const settingsRemoteLocalWorks = 'settings.remote_local_works';
+  static const settingsRemoteReadOnly = 'settings.remote_read_only';
+  static const settingsRemoteReconnecting = 'settings.remote_reconnecting';
+  static const settingsRemoteOfflineLast = 'settings.remote_offline_last';
+  static const settingsRemoteOfflineRetrying =
+      'settings.remote_offline_retrying';
+  static const settingsRemoteReasonNetwork = 'settings.remote_reason_network';
+  static const settingsRemoteReasonAsleep = 'settings.remote_reason_asleep';
+  static const settingsRemoteReasonDisabled = 'settings.remote_reason_disabled';
+  static const settingsRemoteReasonBlocked = 'settings.remote_reason_blocked';
+  static const settingsRemoteBackLocal = 'settings.remote_back_local';
+  static const settingsRemoteDisconnectedTitle =
+      'settings.remote_disconnected_title';
+  static const settingsRemoteDisconnectedBody =
+      'settings.remote_disconnected_body';
+  static const settingsRemoteRevokedTitle = 'settings.remote_revoked_title';
+  static const settingsRemoteRevokedBody = 'settings.remote_revoked_body';
+  static const settingsRemoteUpdateFailed = 'settings.remote_update_failed';
   static const settingsIm = 'settings.im';
   static const settingsFonts = 'settings.fonts';
   static const settingsFontsSection = 'settings.fonts_section';

@@ -349,6 +349,11 @@ class RevericIcons {
   static const calendar_blank = '$_base/calendar-blank.svg';
   static const calendar_dots = '$_base/calendar-dots.svg';
   static const phone = '$_base/phone.svg';
+  static const device_mobile = '$_base/device-mobile.svg';
+  static const desktop = '$_base/desktop.svg';
+  static const wifi_high = '$_base/wifi-high.svg';
+  static const wifi_slash = '$_base/wifi-slash.svg';
+  static const scan = '$_base/scan.svg';
   static const camera = '$_base/camera.svg';
   static const fast_forward = '$_base/fast-forward.svg';
   static const heart_break = '$_base/heart-break.svg';

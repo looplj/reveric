@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../database/novel_content_database.dart';
 import '../models/work_ref.dart';
+import '../providers/remote_reading.dart';
 import '../providers/novel_providers.dart';
 import '../providers/relation_providers.dart';
 
@@ -30,6 +31,10 @@ class EntityGraphNodeDetail {
 
 @riverpod
 Stream<List<RelationSummary>> allRelations(Ref ref, WorkRef work) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteRelations);
+    return;
+  }
   final queries = await ref.watch(relationQueriesProvider(work).future);
   yield* queries.watchAllRelations(work);
 }

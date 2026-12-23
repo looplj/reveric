@@ -124,6 +124,7 @@ void main() {
                 section: section,
                 entryId: 'entry',
               ),
+              settings: app,
               overrides: [
                 resolvedWorkContentProvider(
                   work,
@@ -528,7 +529,15 @@ Widget _editor({Future<void> Function(String, String, String)? onSave}) {
   );
 }
 
-Widget _wrapEditor(Widget child, {List<Override> overrides = const []}) {
+Widget _wrapEditor(
+  Widget child, {
+  AppDatabase? settings,
+  List<Override> overrides = const [],
+}) {
+  final database = settings ?? AppDatabase.forTest(NativeDatabase.memory());
+  if (settings == null) {
+    addTearDown(database.close);
+  }
   return EasyLocalization(
     supportedLocales: const [Locale('zh', 'CN')],
     path: 'assets/translations',
@@ -540,6 +549,7 @@ Widget _wrapEditor(Widget child, {List<Override> overrides = const []}) {
         return ProviderScope(
           overrides: [
             ...overrides,
+            appSettingsDatabaseProvider.overrideWithValue(database),
             editorFontFamilyProvider.overrideWithValue('Georgia'),
             editorFontSizeProvider.overrideWithValue(16),
             editorLetterSpacingProvider.overrideWithValue(0),

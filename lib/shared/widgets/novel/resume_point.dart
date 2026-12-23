@@ -1,10 +1,7 @@
 // 职责: 解析作品「继续写」的落点 — 小说取最近改过的章节与末句，剧本取工作区记住的场次与末句；桌面与移动端共用。
 // 关联文件:
-//   lib/shared/providers/novel_providers.dart
-//   lib/shared/providers/screenplay_providers.dart
-//   lib/shared/providers/screenplay_workspace_state_provider.dart
+//   lib/shared/providers/work_resume.dart
 //   lib/shared/providers/novel_workspace_state_provider.dart
-//   lib/shared/utils/chapter_last_sentence.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
@@ -14,20 +11,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../database/novel_content_database.dart'
-    show ScreenplayEpisodeRow, ScreenplaySeasonRow;
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/content_kind.dart';
 import '../../models/novel.dart';
 import '../../models/novel_workspace.dart';
-import '../../models/screenplay.dart';
 import '../../models/work_ref.dart';
-import '../../providers/novel_providers.dart';
 import '../../providers/novel_workspace_state_provider.dart';
-import '../../providers/screenplay_providers.dart';
-import '../../providers/screenplay_workspace_state_provider.dart';
-import '../../utils/chapter_last_sentence.dart';
+import '../../providers/work_resume.dart';
 import '../screenplay/labels.dart';
 
 /// 「继续写」卡片要回答的两件事：停在哪（[where]），最后写了什么（[excerpt]）。
@@ -45,14 +36,17 @@ class WorkResumePoint {
 WorkResumePoint watchWorkResumePoint(
   BuildContext context,
   WidgetRef ref,
-  Novel work,
-) {
-  if (!work.hasContentDatabase || work.contentKind == contentKindCanvas) {
+  Novel work, {
+  SourceRef source = localSource,
+}) {
+  if ((source == localSource && !work.hasContentDatabase) ||
+      work.contentKind == contentKindCanvas) {
     return const WorkResumePoint();
   }
+  final target = (source: source, workId: work.id);
   return work.contentKind == contentKindScreenplay
-      ? _screenplayResumePoint(context, ref, work)
-      : _novelResumePoint(context, ref, localWorkRef(work.id));
+      ? _screenplayResumePoint(context, ref, target)
+      : _novelResumePoint(context, ref, target);
 }
 
 WorkResumePoint _novelResumePoint(
@@ -60,20 +54,20 @@ WorkResumePoint _novelResumePoint(
   WidgetRef ref,
   WorkRef work,
 ) {
-  final chapter = ref.watch(lastEditedChapterProvider(work)).asData?.value;
+  final chapter = ref.watch(chapterResumeProvider(work)).value;
   if (chapter == null) {
     return const WorkResumePoint();
   }
-  final number = chapter.chapterNum == null
+  final number = chapter.number == null
       ? null
       : context.t(
           LocaleKeys.commonChapterNumber,
-          namedArgs: {'number': '${chapter.chapterNum}'},
+          namedArgs: {'number': '${chapter.number}'},
         );
   final title = chapter.title?.trim() ?? '';
   return WorkResumePoint(
     where: [?number, if (title.isNotEmpty) title].join(' · '),
-    excerpt: extractLastWrittenSentence(chapter.content),
+    excerpt: chapter.excerpt,
     chapterId: chapter.id,
   );
 }
@@ -81,73 +75,32 @@ WorkResumePoint _novelResumePoint(
 WorkResumePoint _screenplayResumePoint(
   BuildContext context,
   WidgetRef ref,
-  Novel work,
+  WorkRef work,
 ) {
-  final root = ref
-      .watch(screenplayRootProvider(localWorkRef(work.id)))
-      .asData
-      ?.value;
-  if (root == null) {
+  final point = ref.watch(screenplayResumeProvider(work)).value;
+  if (point == null) {
     return const WorkResumePoint();
   }
-  final state = ref.watch(
-    screenplayWorkspaceStateControllerProvider(localWorkRef(work.id)),
-  );
-  final episodes =
-      ref
-          .watch(
-            screenplayEpisodesOfScreenplayProvider(
-              localWorkRef(work.id),
-              root.id,
-            ),
-          )
-          .asData
-          ?.value ??
-      const <ScreenplayEpisodeRow>[];
-  final episode =
-      episodes.where((e) => e.id == state.episodeId).firstOrNull ??
-      episodes.where((e) => e.seasonId == state.seasonId).firstOrNull ??
-      episodes.firstOrNull;
-  if (episode == null) {
-    return const WorkResumePoint();
-  }
-  final seasons =
-      ref
-          .watch(screenplaySeasonsProvider(localWorkRef(work.id), root.id))
-          .asData
-          ?.value ??
-      const <ScreenplaySeasonRow>[];
-  final season = seasons.where((s) => s.id == episode.seasonId).firstOrNull;
-  final previews =
-      ref
-          .watch(
-            screenplayEpisodeScriptPreviewProvider(
-              localWorkRef(work.id),
-              episode.id,
-            ),
-          )
-          .asData
-          ?.value ??
-      const <EpisodeScriptScenePreview>[];
-  final (:preview, :quote) = screenplayContinuePoint(previews, state.sceneId);
-  final scene = preview?.scene;
-  final episodeTitle = episode.title.trim();
+  final scene = point.scene;
   return WorkResumePoint(
     where: [
       // 只有一季时季号是噪音。
-      if (seasons.length > 1 && season != null)
+      if (point.seasonNumber case final number?)
         context.t(
           LocaleKeys.screenplaySeason,
-          namedArgs: {'number': '${season.seasonNumber}'},
+          namedArgs: {'number': '$number'},
         ),
       [
-        screenplayEpisodeNumberLabel(context, episode),
-        if (episodeTitle.isNotEmpty) episodeTitle,
+        context.t(
+          LocaleKeys.screenplayEpisode,
+          namedArgs: {'number': '${point.episodeNumber}'},
+        ),
+        if (point.episodeTitle.isNotEmpty) point.episodeTitle,
       ].join(' '),
       if (scene != null)
         '${screenplaySceneLabel(context, scene)} ${screenplaySceneTitle(context, scene)}',
     ].join(' · '),
-    excerpt: quote,
+    excerpt: point.excerpt,
   );
 }
 

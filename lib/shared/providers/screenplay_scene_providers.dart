@@ -13,6 +13,7 @@ import '../models/screenplay.dart';
 import '../models/screenplay_document.dart';
 import '../models/screenplay_element.dart';
 import '../models/work_ref.dart';
+import 'remote_reading.dart';
 import '../services/screenplay_scene_commands.dart';
 import '../services/screenplay_scene_queries.dart';
 import 'novel_providers.dart'
@@ -71,6 +72,12 @@ Stream<Map<String, List<ScreenplaySceneSummary>>> screenplayScenesOfScreenplay(
   WorkRef work,
   String screenplayId,
 ) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteSeriesScenes, {
+      'screenplayId': screenplayId,
+    });
+    return;
+  }
   final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
   yield* queries.watchScenesOfScreenplay((
     work: work,
@@ -104,6 +111,12 @@ Stream<List<EpisodeScriptScenePreview>> screenplayEpisodeScriptPreview(
   WorkRef work,
   String episodeId,
 ) async* {
+  if (work.source != localSource) {
+    yield* watchRemoteReading(ref, work, remoteScript, {
+      'episodeId': episodeId,
+    });
+    return;
+  }
   final queries = await ref.watch(screenplaySceneQueriesProvider(work).future);
   yield* queries.watchEpisodeScriptPreview((work: work, episodeId: episodeId));
 }

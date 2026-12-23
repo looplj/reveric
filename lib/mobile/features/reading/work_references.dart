@@ -17,29 +17,21 @@
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 // 遵循的 Rules:
-//   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 
-import 'package:flutter_hooks/flutter_hooks.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../shared/components/reveric_placeholder.dart';
-import '../../../shared/database/novel_content_database.dart';
-import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
-import '../../../shared/models/map_studio_models.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/models/work_ref.dart';
-import '../../../shared/providers/map_studio_providers.dart';
-import '../../../shared/providers/maps_providers.dart';
 import '../../../shared/theme/theme.dart';
-import '../../../shared/widgets/map/image_map_canvas.dart';
-import '../../../shared/widgets/md/reveric_markdown_editor.dart';
-import '../../../shared/widgets/media_asset_image.dart';
 import '../../../shared/widgets/story_progress_panel.dart';
+import '../../pages/character_editor_page.dart';
 import '../../pages/entry_editor_page.dart';
+import '../../pages/foreshadowing_editor_page.dart';
+import '../../pages/location_editor_page.dart';
+import '../../pages/outline_editor_page.dart';
 import '../../widgets/characters_panel.dart';
 import '../../widgets/compendium_panel.dart';
 import '../../widgets/foreshadowings_panel.dart';
@@ -47,9 +39,7 @@ import '../../widgets/maps_panel.dart';
 import '../../widgets/outlines_panel.dart';
 import '../../widgets/document_folder_browser.dart';
 import '../../widgets/entity_graph_panel.dart';
-import '../../widgets/production_media_preview.dart';
-import '../../widgets/section_scaffold.dart';
-import '../../widgets/sheet.dart';
+import '../map/studio_page.dart';
 
 const mobileReferenceSections = {
   NovelWorkspaceSection.characters: LocaleKeys.workspaceCharacters,
@@ -99,10 +89,12 @@ class MobileWorkReferences extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final edit = actions;
-    void show(String title, Widget body) => _showDetail(
+    void open(String id) => openMobileReference(
       context,
-      title.trim().isEmpty ? context.t(LocaleKeys.commonUntitled) : title,
-      body,
+      work,
+      section,
+      id,
+      isScreenplay: isScreenplay,
     );
 
     switch (section) {
@@ -132,8 +124,7 @@ class MobileWorkReferences extends StatelessWidget {
                 novelId: work.workId,
                 source: work.source,
                 section: kind,
-                onRead: (entry) =>
-                    show(entry.title, _text(context, entry.content)),
+                onRead: (entry) => open(entry.id),
               )
             : MobileDocumentFolderBrowser(
                 key: ValueKey((work, section)),
@@ -147,59 +138,34 @@ class MobileWorkReferences extends StatelessWidget {
           isScreenplay: isScreenplay,
           onCreate: edit?.onCreate,
           onOpenGraph: edit?.onOpenGraph,
-          onRead: edit == null
-              ? (profile) => show(profile.name, _character(context, profile))
-              : null,
+          onRead: edit == null ? (profile) => open(profile.id) : null,
         );
       case NovelWorkspaceSection.outlines:
         return MobileOutlinesPanel(
           work: work,
           onCreate: edit?.onCreate,
           onImport: edit?.onImportOutline,
-          onRead: edit == null
-              ? (draft) => show(
-                  draft.title,
-                  _text(
-                    context,
-                    [
-                      draft.content,
-                      for (final beat in draft.beats)
-                        '## ${beat.title}\n\n${beat.content}',
-                    ].join('\n\n'),
-                  ),
-                )
-              : null,
+          onRead: edit == null ? (draft) => open(draft.documentId) : null,
         );
       case NovelWorkspaceSection.foreshadowings:
         return MobileForeshadowingsPanel(
           work: work,
           databasePath: edit?.databasePath,
           onCreate: edit?.onCreate,
-          onRead: edit == null
-              ? (item) => show(
-                  item.title,
-                  _text(
-                    context,
-                    _fields(context, {
-                      LocaleKeys.commonSetup: item.setup,
-                      LocaleKeys.commonPayoff: item.payoff,
-                    }),
-                  ),
-                )
-              : null,
+          onRead: edit == null ? (item) => open(item.id) : null,
         );
       case NovelWorkspaceSection.items:
         return MobileCompendiumPanel(
           work: work,
           onCreate: edit?.onCreateEntry,
           onRead: edit == null
-              ? (item) => show(
-                  item.title,
-                  _withPhotos(context, item.content, [
-                    for (final photo in item.photos ?? const <SubjectPhoto>[])
-                      photo.assetId,
-                  ]),
-                )
+              ? (item) =>
+                    openMobileReference(context, work, switch (item.type) {
+                      'skill' => NovelWorkspaceSection.skills,
+                      'faction' => NovelWorkspaceSection.factions,
+                      'creature' => NovelWorkspaceSection.creatures,
+                      _ => NovelWorkspaceSection.items,
+                    }, item.id)
               : null,
         );
       case NovelWorkspaceSection.maps:
@@ -207,16 +173,16 @@ class MobileWorkReferences extends StatelessWidget {
           work: work,
           databasePath: edit?.databasePath,
           onCreate: edit?.onCreate,
-          onReadMap: edit == null
-              ? (map) => show(map.name, _MapPreview(work: work, map: map))
-              : null,
+          onReadMap: edit == null ? (map) => open(map.id) : null,
           onReadLocation: edit == null
-              ? (place) => show(
-                  place.name,
-                  _withPhotos(context, place.description, [
-                    for (final photo in place.photos ?? const <SubjectPhoto>[])
-                      photo.assetId,
-                  ]),
+              ? (place) => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => MobileLocationEditorPage(
+                      source: work.source,
+                      novelId: work.workId,
+                      locationId: place.id,
+                    ),
+                  ),
                 )
               : null,
         );
@@ -224,170 +190,48 @@ class MobileWorkReferences extends StatelessWidget {
         throw ArgumentError.value(section, 'section');
     }
   }
-
-  Widget _character(BuildContext context, CharacterProfile profile) {
-    final text = _fields(context, {
-      LocaleKeys.historyFieldIdentity: profile.identity,
-      LocaleKeys.historyFieldAge: profile.age,
-      LocaleKeys.workspaceCharacterAliasesLabel: profile.aliases.join(' · '),
-      LocaleKeys.workspaceCharacterTagsLabel: profile.tags.join(' · '),
-      LocaleKeys.workspaceCharacterSectionBiography: profile.biography,
-      LocaleKeys.workspaceCharacterAppearanceLabel: profile.appearance,
-      LocaleKeys.workspaceCharacterDescriptionLabel: profile.description,
-      LocaleKeys.workspaceCharacterPersonalityLabel: profile.personality,
-      LocaleKeys.workspaceCharacterBehaviorTagsLabel: [
-        for (final item in profile.behaviorTags)
-          '${item.context} · ${item.tag}',
-      ].join('\n\n'),
-      LocaleKeys.historyFieldMotivation: profile.motivation,
-      LocaleKeys.historyFieldArc: profile.arc,
-      LocaleKeys.workspaceCharacterCurrentStateLabel: profile.currentState,
-    });
-    return _withPhotos(context, text, {
-      ?profile.avatarAssetId,
-      for (final photo in profile.photos ?? const <SubjectPhoto>[])
-        photo.assetId,
-    });
-  }
-
-  String _fields(BuildContext context, Map<String, String> fields) => [
-    for (final field in fields.entries)
-      if (field.value.trim().isNotEmpty)
-        '## ${context.t(field.key)}\n\n${field.value}',
-  ].join('\n\n');
-
-  Widget _text(BuildContext context, String content) => RevericMarkdownPreview(
-    data: content.trim().isEmpty
-        ? context.t(LocaleKeys.mobileEditorEntryNoContent)
-        : content,
-  );
-
-  Widget _withPhotos(BuildContext context, String body, Iterable<String> ids) {
-    final photos = ids.where((id) => id.trim().isNotEmpty).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (photos.isNotEmpty)
-          Wrap(
-            spacing: RevericSpacing.md,
-            runSpacing: RevericSpacing.md,
-            children: [
-              for (final id in photos) _Photo(work: work, assetId: id),
-            ],
-          ),
-        if (body.trim().isNotEmpty || photos.isEmpty) _text(context, body),
-      ],
-    );
-  }
 }
 
-void _showDetail(BuildContext context, String title, Widget body) {
-  showMobileSheet<void>(
-    context: context,
-    builder: (context) => MobileSheetScaffold(
-      header: MobileSheetHeader.closable(
-        title: title,
-        onClose: () => Navigator.of(context).pop(),
+/// 列表与对话引用共用入口。路由只传来源和条目身份，详情页持续订阅对应电脑的数据。
+Future<void> openMobileReference(
+  BuildContext context,
+  WorkRef work,
+  NovelWorkspaceSection section,
+  String id, {
+  bool isScreenplay = false,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => switch (section) {
+      NovelWorkspaceSection.characters => MobileCharacterEditorPage(
+        source: work.source,
+        novelId: work.workId,
+        characterId: id,
+        isScreenplay: isScreenplay,
       ),
-      child: SingleChildScrollView(
-        padding: mobileSectionListPadding,
-        child: body,
+      NovelWorkspaceSection.outlines => MobileOutlineEditorPage(
+        work: work,
+        outlineId: id,
       ),
-    ),
-  );
-}
-
-class _Photo extends ConsumerWidget {
-  const _Photo({required this.work, required this.assetId});
-  final WorkRef work;
-  final String assetId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final asset = (source: work.source, assetId: assetId);
-    final image = ref.watch(mediaAssetFileProvider(asset));
-    if (image == null) {
-      return const SizedBox.shrink();
-    }
-    return InkWell(
-      onTap: () => Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => MobileAssetPreviewPage(asset: asset, work: work),
-        ),
+      NovelWorkspaceSection.foreshadowings =>
+        MobileForeshadowingEditorPage.readOnly(work: work, foreshadowingId: id),
+      NovelWorkspaceSection.maps => MobileMapStudioPage.readOnly(
+        work: work,
+        mapId: id,
       ),
-      child: Image(
-        image: ResizeImage(image, width: 256),
-        width: RevericSizes.touchTargetSize * 2,
-        height: RevericSizes.touchTargetSize * 2,
-        fit: BoxFit.cover,
+      _ => MobileEntryEditorPage(
+        source: work.source,
+        novelId: work.workId,
+        entryId: id,
+        section: switch (section) {
+          NovelWorkspaceSection.lore => MobileEditorSection.lore,
+          NovelWorkspaceSection.materials => MobileEditorSection.materials,
+          NovelWorkspaceSection.skills => MobileEditorSection.skills,
+          NovelWorkspaceSection.items => MobileEditorSection.items,
+          NovelWorkspaceSection.factions => MobileEditorSection.factions,
+          NovelWorkspaceSection.creatures => MobileEditorSection.creatures,
+          _ => throw ArgumentError.value(section, 'section'),
+        },
       ),
-    );
-  }
-}
-
-class _MapPreview extends HookConsumerWidget {
-  const _MapPreview({required this.work, required this.map});
-  final WorkRef work;
-  final NovelMap map;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final selected = useValueNotifier<String?>(null);
-    final settings = MapStudioSettings.fromMap(map.settings);
-    final target = (work: work, mapId: map.id);
-    final image = settings.hasImage
-        ? ref.watch(
-            mapImageBytesProvider((target: target, version: settings.version)),
-          )
-        : null;
-    final locations = ref.watch(locationsProvider(work));
-    final markers = ref.watch(mapLocationsProvider(target));
-    final byId = {
-      for (final location in locations.value ?? const <Location>[])
-        location.id: location,
-    };
-    return ValueListenableBuilder(
-      valueListenable: selected,
-      child: map.description.isEmpty
-          ? null
-          : RevericMarkdownPreview(data: map.description),
-      builder: (context, selectedId, description) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ?description,
-          if (image?.hasError == true || locations.hasError || markers.hasError)
-            RevericPlaceholder.error(
-              title: context.t(LocaleKeys.commonLoadFailed),
-            )
-          else if (image?.isLoading == true ||
-              locations.isLoading ||
-              markers.isLoading)
-            const Center(child: CircularProgressIndicator())
-          else if (image?.value != null)
-            AspectRatio(
-              aspectRatio: 1,
-              child: ImageMapCanvas(
-                map: map,
-                settings: settings,
-                imageBytes: image?.value,
-                mapLocations: markers.requireValue,
-                locationById: byId,
-                selectedLocationId: selectedId,
-                onSelectionChanged: (id) => selected.value = id,
-              ),
-            ),
-          for (final marker in markers.value ?? const <MapLocation>[])
-            if (byId[marker.locationId] case final place?)
-              ListTile(
-                title: Text(place.name),
-                selected: selectedId == place.id,
-                onTap: () => selected.value = place.id,
-                subtitle: selectedId == place.id
-                    ? Text(place.description)
-                    : null,
-              ),
-        ],
-      ),
-    );
-  }
-}
+    },
+  ),
+);

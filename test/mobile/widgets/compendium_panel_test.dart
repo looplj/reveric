@@ -46,11 +46,32 @@ void main() {
       );
       await tester.tap(find.text('entry-creature'));
       await tester.pumpAndSettle();
-      expect(find.byType(MobileEntryEditorPage), findsNothing);
+      expect(find.byType(MobileEntryEditorPage), findsOneWidget);
       expect(
         tester
-            .widget<RevericMarkdownPreview>(find.byType(RevericMarkdownPreview))
-            .data,
+            .widget<MobileEntryEditorPage>(find.byType(MobileEntryEditorPage))
+            .source,
+        work.source,
+      );
+      expect(
+        tester
+            .widgetList<TextField>(find.byType(TextField))
+            .every((field) => field.readOnly || field.enabled == false),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<RevericMarkdownEditor>(
+              find.byType(RevericMarkdownEditor),
+            )
+            .every((editor) => editor.disabled && !editor.showToolbar),
+        isTrue,
+      );
+      expect(
+        tester
+            .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+            .controller
+            .text,
         'Long preview text ' * 15,
       );
       await tester.pumpWidget(const SizedBox.shrink());

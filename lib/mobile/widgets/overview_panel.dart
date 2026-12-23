@@ -1,9 +1,9 @@
-// 职责: 在同一概览中展示作品、阅读或续写入口，可编辑时开放封面和规则操作。
+// 职责: 在同一概览中展示作品、阅读和续写入口，可编辑时开放封面和规则操作。
 // 关联文件:
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/providers/story_progress_providers.dart
-//   lib/shared/utils/chapter_last_sentence.dart
+//   lib/shared/providers/work_resume.dart
 //   lib/shared/database/novel_content_database.dart
 //   lib/shared/models/novel.dart
 //   lib/shared/models/content_status.dart
@@ -50,8 +50,8 @@ import '../../shared/models/novel_workspace.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/cover_studio_providers.dart';
 import '../../shared/providers/novel_providers.dart';
+import '../../shared/providers/work_resume.dart';
 import '../../shared/theme/theme.dart';
-import '../../shared/utils/chapter_last_sentence.dart';
 import '../pages/ai_providers_settings_page.dart';
 import '../pages/novel_create_page.dart';
 import '../../shared/widgets/media_asset_image.dart';
@@ -60,7 +60,6 @@ import '../../shared/widgets/md/reveric_markdown_editor.dart';
 final _log = AppLogger.forModule('MobileOverview');
 
 typedef MobileOverviewActions = ({
-  ValueChanged<String> continueWriting,
   VoidCallback editNovel,
   VoidCallback openAgentRules,
   ValueChanged<Novel> openCoverStudio,
@@ -76,6 +75,7 @@ class MobileOverviewPanel extends ConsumerStatefulWidget {
     required this.onOpenChat,
     required this.onOpenChatWithPrompt,
     required this.onRead,
+    required this.onContinueWriting,
     this.actions,
   });
 
@@ -85,6 +85,7 @@ class MobileOverviewPanel extends ConsumerStatefulWidget {
   final VoidCallback onOpenChat;
   final ValueChanged<String> onOpenChatWithPrompt;
   final VoidCallback onRead;
+  final ValueChanged<String> onContinueWriting;
   final MobileOverviewActions? actions;
 
   @override
@@ -122,9 +123,7 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
         : ref.watch(novelProvider(work)).value ?? widget.novel;
     final chapters =
         ref.watch(chapterTreeProvider(work)).value ?? const <Chapter>[];
-    final lastWritten = edit == null
-        ? null
-        : ref.watch(lastWrittenChapterProvider(work)).value;
+    final lastWritten = ref.watch(lastWrittenPreviewProvider(work)).value;
     final characters =
         ref.watch(characterProfilesProvider(work)).value ??
         const <CharacterProfile>[];
@@ -155,12 +154,12 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
         _ContinueHero(
           chapters: chapters,
           lastWritten: lastWritten,
-          onContinueWriting: edit?.continueWriting,
-          onRead: widget.onRead,
+          onContinueWriting: widget.onContinueWriting,
+          onRead: edit == null ? widget.onRead : null,
           onOpenSection: widget.onOpenSection,
           onOpenChat: widget.onOpenChat,
           onOpenChatWithPrompt: widget.onOpenChatWithPrompt,
-          onScrollToAgentConfig: _scrollToAgentConfig,
+          onScrollToAgentConfig: edit == null ? null : _scrollToAgentConfig,
         ),
         const SizedBox(height: RevericSpacing.x3l),
         _ProjectIntroCard(
@@ -465,22 +464,21 @@ class _ContinueHero extends StatelessWidget {
   });
 
   final List<Chapter> chapters;
-  final Chapter? lastWritten;
-  final ValueChanged<String>? onContinueWriting;
-  final VoidCallback onRead;
+  final ChapterResume? lastWritten;
+  final ValueChanged<String> onContinueWriting;
+  final VoidCallback? onRead;
   final ValueChanged<NovelWorkspaceSection> onOpenSection;
   final VoidCallback onOpenChat;
   final ValueChanged<String> onOpenChatWithPrompt;
-  final VoidCallback onScrollToAgentConfig;
+  final VoidCallback? onScrollToAgentConfig;
 
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final latest = onContinueWriting == null
-        ? null
-        : _resolveLatestChapter(chapters);
-    final lastSentence = extractLastWrittenSentence(lastWritten?.content);
+    final latest = _resolveLatestChapter(chapters);
+    final lastWritten = this.lastWritten;
+    final lastSentence = lastWritten?.excerpt;
     final hasChapter = latest != null;
     final continueLabel = hasChapter
         ? context.t(
@@ -490,11 +488,11 @@ class _ContinueHero extends StatelessWidget {
         : context.t(LocaleKeys.workspaceStartFirstChapter);
     // 「上次写到」来源章节不是要继续的最新章节时，提示句子来自更早一章。
     final isLastFromOlderChapter =
-        lastWritten != null && latest != null && lastWritten!.id != latest.id;
+        lastWritten != null && latest != null && lastWritten.id != latest.id;
     final lastWroteLabel = isLastFromOlderChapter
         ? context.t(
             LocaleKeys.workspaceLastWroteFromChapter,
-            namedArgs: {'number': '${lastWritten!.chapterNum ?? "?"}'},
+            namedArgs: {'number': '${lastWritten.number ?? "?"}'},
           )
         : context.t(LocaleKeys.workspaceLastWroteText);
     final quickPrompts = <String>[
@@ -520,57 +518,47 @@ class _ContinueHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (onContinueWriting case final write?) ...[
-            Row(
-              children: [
-                RevericIcon(
-                  RevericIcons.eco_outlined,
-                  size: 16,
-                  color: colors.accentWarm,
-                ),
-                const SizedBox(width: RevericSpacing.sm),
-                Text(
-                  context.t(LocaleKeys.workspaceContinueWriting),
-                  style: typo.uiSemibold.copyWith(color: colors.accentWarm),
-                ),
-              ],
-            ),
-            const SizedBox(height: RevericSpacing.lg),
-            Text(
-              lastWroteLabel,
-              style: typo.uiSmall.copyWith(color: colors.textMuted),
-            ),
-            const SizedBox(height: RevericSpacing.sm),
-            Text(
-              lastSentence ?? context.t(LocaleKeys.workspaceLastWroteEmpty),
-              style: typo.heading2.copyWith(
-                color: colors.textPrimary,
-                height: 1.5,
+          Row(
+            children: [
+              RevericIcon(
+                RevericIcons.eco_outlined,
+                size: 16,
+                color: colors.accentWarm,
               ),
-            ),
-            const SizedBox(height: RevericSpacing.sm),
-            Text(
-              context.t(LocaleKeys.workspaceContinueWritingHint),
-              style: typo.uiSmall.copyWith(color: colors.textMuted),
-            ),
-            const SizedBox(height: RevericSpacing.x2l),
-            SizedBox(
-              width: double.infinity,
-              child: RevericButton.primary(
-                onPressed: () => write(continueLabel),
-                icon: RevericIcons.create_outlined,
-                label: continueLabel,
+              const SizedBox(width: RevericSpacing.sm),
+              Text(
+                context.t(LocaleKeys.workspaceContinueWriting),
+                style: typo.uiSemibold.copyWith(color: colors.accentWarm),
               ),
+            ],
+          ),
+          const SizedBox(height: RevericSpacing.lg),
+          Text(
+            lastWroteLabel,
+            style: typo.uiSmall.copyWith(color: colors.textMuted),
+          ),
+          const SizedBox(height: RevericSpacing.sm),
+          Text(
+            lastSentence ?? context.t(LocaleKeys.workspaceLastWroteEmpty),
+            style: typo.heading2.copyWith(
+              color: colors.textPrimary,
+              height: 1.5,
             ),
-          ] else
-            SizedBox(
-              width: double.infinity,
-              child: RevericButton.primary(
-                label: context.t(LocaleKeys.readingContinue),
-                icon: RevericIcons.menu_book_outlined,
-                onPressed: onRead,
-              ),
+          ),
+          const SizedBox(height: RevericSpacing.sm),
+          Text(
+            context.t(LocaleKeys.workspaceContinueWritingHint),
+            style: typo.uiSmall.copyWith(color: colors.textMuted),
+          ),
+          const SizedBox(height: RevericSpacing.x2l),
+          SizedBox(
+            width: double.infinity,
+            child: RevericButton.primary(
+              onPressed: () => onContinueWriting(continueLabel),
+              icon: RevericIcons.create_outlined,
+              label: continueLabel,
             ),
+          ),
           const SizedBox(height: RevericSpacing.md),
           // 让 AI 写：仿输入条，一键进作品级对话（无需先打开章节）。
           _AiPromptBar(onTap: onOpenChat),
@@ -601,7 +589,13 @@ class _ContinueHero extends StatelessWidget {
                 label: context.t(LocaleKeys.workspaceBrowseSettings),
                 onPressed: () => onOpenSection(NovelWorkspaceSection.lore),
               ),
-              if (onContinueWriting != null)
+              if (onRead case final read?)
+                RevericButton.secondary(
+                  icon: RevericIcons.menu_book_outlined,
+                  label: context.t(LocaleKeys.readingContinue),
+                  onPressed: read,
+                ),
+              if (onScrollToAgentConfig != null)
                 RevericButton.secondary(
                   icon: RevericIcons.auto_awesome_outlined,
                   label: context.t(LocaleKeys.workspaceAgentConfig),

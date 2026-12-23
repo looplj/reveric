@@ -4,6 +4,7 @@
 //   lib/shared/services/remote_access/host.dart
 //   lib/shared/services/remote_access/client.dart
 //   lib/shared/services/remote_access/identity.dart
+//   lib/shared/services/remote_access/routes.dart
 //   lib/mobile/providers/tab_providers.dart
 
 import 'dart:async';
@@ -18,6 +19,7 @@ import '../services/remote_access/discovery.dart';
 import '../services/remote_access/host.dart';
 import '../services/remote_access/identity.dart';
 import '../services/remote_access/pairing.dart';
+import '../services/remote_access/routes.dart';
 import '../services/remote_access/rpc.dart';
 import '../utils/storage_paths.dart';
 
@@ -113,6 +115,7 @@ class RemoteAccess extends Notifier<RemoteState> {
     changed: _publish,
     addresses: _currentAddresses,
   );
+  bool _registered = false;
   List<Uri> _addresses = const [];
   bool _active = true;
 
@@ -199,6 +202,10 @@ class RemoteAccess extends Notifier<RemoteState> {
   }
 
   Future<void> _start() async {
+    if (!_registered) {
+      registerRemoteRoutes(_router, ref.container);
+      _registered = true;
+    }
     try {
       await _host.start(port: remotePort);
       _addresses = await remoteAddresses(_host.port!);
