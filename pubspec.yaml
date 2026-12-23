@@ -145,6 +145,9 @@ dev_dependencies:
   native_toolchain_rust: ^1.0.7
 
 dependency_overrides:
+  # Android 单选和多选只传缓存文件信息，避免整段视频进入平台通道。
+  file_selector_android:
+    path: third/file_selector_android
   # a2ui_flutter 也依赖 video_player，统一使用项目的本地实现。
   video_player:
     path: third/video_player

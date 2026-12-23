@@ -69,6 +69,7 @@
 | 作品归属与身份、内容库路径、文件选择、目录选择、附件、导入、导出、备份、临时文件或移动端路径 | `.agents/rules/file-access.md` |
 | 错误、fallback、必备依赖或 DB 写日志 | `.agents/rules/error-handling.md` |
 | 第三方 library / SDK 或本地 dependency override | `.agents/rules/local-dependencies.md` |
+| 在根目录 `third/` 引入、修改、升级或移除第三方源码及其补丁 | `.agents/rules/third-party.md` |
 | Flutter 框架或引擎缺陷及其规避措施 | `.agents/rules/flutter-workarounds.md` |
 | AI 文本生成或 Agent Read field path | `.agents/rules/ai-calling.md`、`.agents/rules/tools_path.md` |
 | AI 工具行为、参数兼容、描述、input schema 或结果序列化 | `.agents/rules/ai-calling.md`；错误结果再读 `.agents/rules/error-handling.md` |

@@ -568,12 +568,11 @@ packages:
     source: hosted
     version: "1.1.0"
   file_selector_android:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: file_selector_android
-      sha256: "7c76473740e33a11343c8fce88166049230850d2f19cd8a652ea935fcb8c9206"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third/file_selector_android"
+      relative: true
+    source: path
     version: "0.5.2+10"
   file_selector_ios:
     dependency: transitive

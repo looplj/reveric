@@ -554,7 +554,7 @@ void main() {
       );
       final cache = Directory('${root.path}/cache')..createSync();
       final selected = Directory(
-        '${cache.path}/00000001-0000-3000-8000-000000000000',
+        '${cache.path}/00000001-0000-4000-8000-000000000000',
       )..createSync();
       final picked = File(
         'assets/logo/reveric_app_icon_macos_1024.png',

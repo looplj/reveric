@@ -23,7 +23,7 @@ import '../../shared/services/production/media_file.dart';
 
 final _log = AppLogger.forModule('MobileProductionMediaImport');
 final _pickerDirectoryName = RegExp(
-  r'^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
 );
 
 Future<AssetRow?> importMobileProductionMedia({
@@ -123,7 +123,7 @@ Future<void> _deletePickerCopy(File picked, Directory cache) async {
   try {
     await picked.delete();
     _log.info('stage=cleanup result=removed files=1');
-    // file_selector_android derives a UUID v3 directory from the selected URI.
+    // Each Android selection owns a fresh UUID v4 directory under cache.
     final directory = picked.parent;
     if (p.equals(directory.parent.path, cache.path) &&
         _pickerDirectoryName.hasMatch(p.basename(directory.path)) &&

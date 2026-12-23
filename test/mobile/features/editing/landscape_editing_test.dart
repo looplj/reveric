@@ -550,7 +550,7 @@ void main() {
       expect(await host.pickImportMedia(projects, MediaCancellation()), isNull);
 
       Directory pickerDirectory(String id) => Directory(
-        p.join(cache.path, '${id.padLeft(8, '0')}-0000-3000-8000-000000000000'),
+        p.join(cache.path, '${id.padLeft(8, '0')}-0000-4000-8000-000000000000'),
       )..createSync();
       final selectedDirectory = pickerDirectory('1');
       final picked = File(p.join(selectedDirectory.path, '镜头.png'));
