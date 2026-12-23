@@ -1,2 +1,4 @@
 CFBundleDisplayName = "幻界";
 CFBundleName = "幻界";
+NSLocalNetworkUsageDescription = "在區域網路內尋找並連接你的裝置，使用遠端控制。";
+NSCameraUsageDescription = "掃描電腦上的 QR 碼，配對此裝置。";

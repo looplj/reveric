@@ -48,6 +48,7 @@ import '../agent_management/ai_shortcut_action_edit_panel.dart';
 import '../agent_management/home_management_cards.dart';
 import '../agent_management/page_dialog.dart';
 import '../desktop_save_shortcut.dart';
+import 'settings_remote_section.dart';
 import 'settings_storage_section.dart';
 
 part 'settings_general_section.dart';
@@ -158,6 +159,11 @@ class SettingsRegion extends HookConsumerWidget {
       id: 'im',
       labelKey: LocaleKeys.settingsIm,
       icon: RevericIcons.chat_outlined,
+    ),
+    _SettingsNavItem(
+      id: 'remote',
+      labelKey: LocaleKeys.settingsRemoteAccess,
+      icon: RevericIcons.phone,
     ),
     _SettingsNavItem(
       id: 'storage',
@@ -352,6 +358,7 @@ class SettingsRegion extends HookConsumerWidget {
       'editor' => const _EditorSettingsSection(),
       'reading' => const _ReadingSettingsSection(),
       'shortcuts' => const _ShortcutsSettingsSection(),
+      'remote' => const DesktopRemoteSection(),
       'storage' => const StorageSettingsSection(),
       'backup' => const _BackupSettingsSection(),
       'trash' => const _TrashSettingsSection(),

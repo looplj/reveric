@@ -20,6 +20,7 @@ import 'shared/widgets/production/platform_adapter.dart';
 import 'shared/providers/plugin_providers.dart';
 import 'shared/providers/mcp_providers.dart';
 import 'shared/providers/mcp_server_providers.dart';
+import 'shared/providers/remote_access_providers.dart';
 import 'dart:async';
 import 'settings_navigation_host.dart';
 import 'shared/providers/depth.dart';
@@ -725,6 +726,7 @@ class _EagerInitialization extends ConsumerWidget {
     ref.watch(officialSkillSyncProvider);
     ref.watch(mediaModelCatalogsProvider);
     ref.watch(communityGroupsProvider.select((_) => null));
+    ref.watch(remoteStartupProvider);
     // 预热 IM 桥接：coordinator 会级联实例化 bridge/forwarder 并触发
     // imBridgeAutoRestoreProvider（免扫码恢复 + 重挂 run 订阅 + 孤儿 run 对账 +
     // 仅桌面端：headless run 宿主与 bridge 都只存在于桌面端。
@@ -801,6 +803,7 @@ class _AppLifecycleWatcherState extends ConsumerState<AppLifecycleWatcher>
   @override
   Future<AppExitResponse> didRequestAppExit() async {
     if (_isDesktopPlatform) {
+      await ref.read(remoteAccessProvider.notifier).close();
       await ref.read(mcpServerServiceProvider)?.close();
     }
     await ref.read(mcpSettingsServiceProvider).close();
@@ -812,6 +815,13 @@ class _AppLifecycleWatcherState extends ConsumerState<AppLifecycleWatcher>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if ((Platform.isIOS || Platform.isAndroid) &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.resumed)) {
+      ref
+          .read(remoteAccessProvider.notifier)
+          .setForeground(state == AppLifecycleState.resumed);
+    }
     if (Platform.isAndroid &&
         (state == AppLifecycleState.paused ||
             state == AppLifecycleState.resumed)) {

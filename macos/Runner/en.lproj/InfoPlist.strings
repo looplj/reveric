@@ -1,2 +1,3 @@
 CFBundleDisplayName = "Reveric";
 CFBundleName = "Reveric";
+NSLocalNetworkUsageDescription = "Find and connect to your devices on the local network for remote control.";

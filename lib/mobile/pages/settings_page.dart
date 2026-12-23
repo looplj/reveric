@@ -47,6 +47,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../shared/app_config.dart' show appVersion;
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/providers/remote_access_providers.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/providers/update_providers.dart';
 import '../../shared/theme/theme.dart';
@@ -67,6 +68,7 @@ import '../../shared/widgets/settings/usage_settings_section.dart';
 import '../../shared/widgets/settings/usage_view.dart';
 import '../../shared/components/reveric_dialog.dart';
 import '../widgets/detail_scaffold.dart';
+import '../features/remote_access/devices_screen.dart';
 
 /// 从更新提醒直达现有关于详情页。
 Future<void> showMobileAboutPage(BuildContext context) {
@@ -165,6 +167,11 @@ class SettingsPage extends HookConsumerWidget {
     labelKey: LocaleKeys.settingsPlugins,
     icon: RevericIcons.layers_outlined,
   );
+  static const _remoteItem = _SettingsNavItem(
+    id: 'remote',
+    labelKey: LocaleKeys.settingsRemoteAccess,
+    icon: RevericIcons.device_mobile,
+  );
   static const _backupItem = _SettingsNavItem(
     id: 'backup',
     labelKey: LocaleKeys.settingsBackup,
@@ -190,6 +197,7 @@ class SettingsPage extends HookConsumerWidget {
     _usageItem,
     _mcpItem,
     _pluginsItem,
+    _remoteItem,
     _backupItem,
     _trashItem,
     _aboutItem,
@@ -265,6 +273,9 @@ class SettingsPage extends HookConsumerWidget {
         ? null
         : '${settings.readingFontFamily} · ${settings.readingFontSize}px';
     final hasUpdate = ref.watch(availableUpdateProvider) != null;
+    final pairedCount = ref.watch(
+      remoteAccessProvider.select((s) => s.peers.length),
+    );
     final aboutValue = hasUpdate
         ? context.t(LocaleKeys.settingsAboutUpdateAvailable)
         : 'v$appVersion';
@@ -318,6 +329,18 @@ class SettingsPage extends HookConsumerWidget {
             _buildGroup(context, LocaleKeys.settingsGroupManagement, [
               navRow(_usageItem),
               navRow(_pluginsItem),
+            ]),
+            const SizedBox(height: RevericSpacing.x2l),
+            _buildGroup(context, LocaleKeys.settingsGroupDevices, [
+              navRow(
+                _remoteItem,
+                value: pairedCount == 0
+                    ? null
+                    : context.t(
+                        LocaleKeys.settingsRemoteComputerCount,
+                        namedArgs: {'count': '$pairedCount'},
+                      ),
+              ),
             ]),
             const SizedBox(height: RevericSpacing.x2l),
             _buildGroup(context, LocaleKeys.settingsGroupData, [
@@ -521,6 +544,7 @@ class _SettingsDetailPage extends StatelessWidget {
         'usage' => UsageSettingsSection(
           bodyBuilder: () => const UsageView(showHeader: false),
         ),
+        'remote' => const MobileRemoteDevices(),
         'backup' => const BackupSettingsSection(compact: true),
         'trash' => const TrashSettingsSection(compact: true),
         'mcp' => const McpSettingsSection(),

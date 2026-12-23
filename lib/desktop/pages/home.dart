@@ -94,6 +94,7 @@ import '../../shared/widgets/screenplay/import_dialog.dart';
 import '../features/asset/asset_library_view.dart';
 import '../features/production/package_actions.dart';
 import '../features/canvas_gallery/page.dart';
+import '../features/remote_access/titlebar_chip.dart';
 import '../widgets/home/library_home_panel.dart';
 import '../widgets/home/start_panel.dart';
 import '../widgets/settings/settings_dialog.dart';
@@ -301,6 +302,7 @@ class NovelHomePage extends HookConsumerWidget {
     // 编辑面板标题栏按钮（Save / Cancel / Delete 等）同样在标题栏拖拽层内；
     // 共用一个 key，因为同一时刻只有一个面板可见。
     final editPanelHeaderKey = useMemoized(() => GlobalKey(), []);
+    final remoteChipKey = useMemoized(() => GlobalKey(), []);
     final subAgentHasChanges = useState(false);
     final skillHasChanges = useState(false);
     final activeAgentPanelSave = useRef<Future<bool> Function()?>(null);
@@ -1291,6 +1293,7 @@ class NovelHomePage extends HookConsumerWidget {
             if (contentSelection case _HomeLibrarySelection(:final contentKind))
               greetingHeaderKeys[contentKind]!,
             editPanelHeaderKey,
+            remoteChipKey,
           ],
           child: Row(
             children: [
@@ -1300,6 +1303,7 @@ class NovelHomePage extends HookConsumerWidget {
                 contentSelection,
                 selectContent,
                 homeGuideKeys: homeGuideKeys,
+                remoteChipKey: remoteChipKey,
               ),
               Container(
                 width: RevericSizes.dividerThickness,
@@ -1347,6 +1351,7 @@ class NovelHomePage extends HookConsumerWidget {
       GlobalKey usage,
     })
     homeGuideKeys,
+    required GlobalKey remoteChipKey,
   }) {
     final colors = RevericTheme.colorsOf(context);
     final libraryKind = selection is _HomeLibrarySelection
@@ -1367,7 +1372,17 @@ class NovelHomePage extends HookConsumerWidget {
       ),
       child: Column(
         children: [
-          SizedBox(height: DesktopWindowFrame.sidebarTopInset),
+          // 有手机连接时在侧栏标题栏右侧显示连接状态，红绿灯在左侧，不会重叠。
+          SizedBox(
+            height: DesktopWindowFrame.sidebarTopInset,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: RevericSpacing.lg),
+                child: RemoteTitlebarChip(key: remoteChipKey),
+              ),
+            ),
+          ),
           Expanded(
             child: ListView(
               padding: EdgeInsets.zero,

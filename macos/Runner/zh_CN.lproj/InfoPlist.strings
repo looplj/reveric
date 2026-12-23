@@ -1,2 +1,3 @@
 CFBundleDisplayName = "幻界";
 CFBundleName = "幻界";
+NSLocalNetworkUsageDescription = "在局域网内发现并连接你的设备，使用远程控制。";

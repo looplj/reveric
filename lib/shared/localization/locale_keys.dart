@@ -5074,12 +5074,50 @@ abstract final class LocaleKeys {
   static const settingsChineseSimplified = 'settings.chinese_simplified';
   static const settingsDeleteProviderConfirm =
       'settings.delete_provider_confirm';
+  static const settingsRemoteAccess = 'settings.remote_access';
+  static const settingsRemoteDesc = 'settings.remote_desc';
+  static const settingsRemoteEnable = 'settings.remote_enable';
+  static const settingsRemoteEnabledHint = 'settings.remote_enabled_hint';
+  static const settingsRemoteDisabledHint = 'settings.remote_disabled_hint';
   static const settingsRemoteDeviceName = 'settings.remote_device_name';
+  static const settingsRemoteDeviceNameHint =
+      'settings.remote_device_name_hint';
+  static const settingsRemoteConnections = 'settings.remote_connections';
+  static const settingsRemoteConnectedFor = 'settings.remote_connected_for';
+  static const settingsRemoteDisconnect = 'settings.remote_disconnect';
+  static const settingsRemoteDisconnectNote = 'settings.remote_disconnect_note';
+  static const settingsRemoteRequestTitle = 'settings.remote_request_title';
+  static const settingsRemoteRequestHint = 'settings.remote_request_hint';
   static const settingsRemoteScopeWorks = 'settings.remote_scope_works';
   static const settingsRemoteScopeChat = 'settings.remote_scope_chat';
   static const settingsRemoteScopeNoEdit = 'settings.remote_scope_no_edit';
+  static const settingsRemoteApprove = 'settings.remote_approve';
+  static const settingsRemoteReject = 'settings.remote_reject';
+  static const settingsRemotePairTitle = 'settings.remote_pair_title';
+  static const settingsRemotePairStepOpen = 'settings.remote_pair_step_open';
+  static const settingsRemotePairStepDevice =
+      'settings.remote_pair_step_device';
+  static const settingsRemotePairStepConfirm =
+      'settings.remote_pair_step_confirm';
+  static const settingsRemoteExpiresIn = 'settings.remote_expires_in';
+  static const settingsRemoteCodeExpired = 'settings.remote_code_expired';
+  static const settingsRemotePairedDevices = 'settings.remote_paired_devices';
+  static const settingsRemoteAddDevice = 'settings.remote_add_device';
+  static const settingsRemoteConnected = 'settings.remote_connected';
   static const settingsRemoteLastSeen = 'settings.remote_last_seen';
+  static const settingsRemoteRevoke = 'settings.remote_revoke';
+  static const settingsRemoteRevokeAccess = 'settings.remote_revoke_access';
+  static const settingsRemoteRevokeHint = 'settings.remote_revoke_hint';
+  static const settingsRemoteRevokeHintOnline =
+      'settings.remote_revoke_hint_online';
+  static const settingsRemoteEmpty = 'settings.remote_empty';
+  static const settingsRemoteEmptyHint = 'settings.remote_empty_hint';
+  static const settingsRemoteOffNote = 'settings.remote_off_note';
+  static const settingsRemoteMethod = 'settings.remote_method';
   static const settingsRemoteLan = 'settings.remote_lan';
+  static const settingsRemoteLanHint = 'settings.remote_lan_hint';
+  static const settingsRemoteLocalAddresses = 'settings.remote_local_addresses';
+  static const settingsRemoteNoNetwork = 'settings.remote_no_network';
   static const settingsRemoteMinutes = 'settings.remote_minutes';
   static const settingsRemoteHours = 'settings.remote_hours';
   static const settingsRemoteLinkConnecting = 'settings.remote_link_connecting';
@@ -5087,11 +5125,27 @@ abstract final class LocaleKeys {
   static const settingsRemoteLinkDisconnected =
       'settings.remote_link_disconnected';
   static const settingsRemoteLinkDenied = 'settings.remote_link_denied';
+  static const settingsRemoteChip = 'settings.remote_chip';
+  static const settingsRemoteChipTitle = 'settings.remote_chip_title';
+  static const settingsRemoteChipNote = 'settings.remote_chip_note';
+  static const settingsRemoteSettings = 'settings.remote_settings';
+  static const settingsRemoteComputerCount = 'settings.remote_computer_count';
+  static const settingsRemoteMobileIntro = 'settings.remote_mobile_intro';
+  static const settingsRemotePairedComputers =
+      'settings.remote_paired_computers';
   static const settingsRemoteLanAvailable = 'settings.remote_lan_available';
   static const settingsRemoteOfflineSince = 'settings.remote_offline_since';
+  static const settingsRemoteCurrent = 'settings.remote_current';
   static const settingsRemoteConnectComputer =
       'settings.remote_connect_computer';
+  static const settingsRemoteThisPhone = 'settings.remote_this_phone';
+  static const settingsRemoteMobileFooter = 'settings.remote_mobile_footer';
+  static const settingsRemotePairedOn = 'settings.remote_paired_on';
+  static const settingsRemoteSwitchTo = 'settings.remote_switch_to';
   static const settingsRemoteViewWorks = 'settings.remote_view_works';
+  static const settingsRemoteRemovePairing = 'settings.remote_remove_pairing';
+  static const settingsRemoteRemoveTitle = 'settings.remote_remove_title';
+  static const settingsRemoteRemoveBody = 'settings.remote_remove_body';
   static const settingsRemoteScanStepAdd = 'settings.remote_scan_step_add';
   static const settingsRemoteScanStepAim = 'settings.remote_scan_step_aim';
   static const settingsRemoteScanStepConfirm =
@@ -5113,6 +5167,7 @@ abstract final class LocaleKeys {
   static const settingsRemoteCodeWrongBody = 'settings.remote_code_wrong_body';
   static const settingsRemoteDeniedBodyManual =
       'settings.remote_denied_body_manual';
+  static const settingsRemotePairManual = 'settings.remote_pair_manual';
   static const settingsRemoteWaitingTitle = 'settings.remote_waiting_title';
   static const settingsRemoteWaitingBody = 'settings.remote_waiting_body';
   static const settingsRemoteWaitingStatus = 'settings.remote_waiting_status';
@@ -5134,6 +5189,7 @@ abstract final class LocaleKeys {
   static const settingsRemoteDeniedBody = 'settings.remote_denied_body';
   static const settingsRemoteSwitchDevice = 'settings.remote_switch_device';
   static const settingsRemoteSwitchHint = 'settings.remote_switch_hint';
+  static const settingsRemoteManage = 'settings.remote_manage';
   static const settingsRemoteLocalWorks = 'settings.remote_local_works';
   static const settingsRemoteReadOnly = 'settings.remote_read_only';
   static const settingsRemoteReconnecting = 'settings.remote_reconnecting';
@@ -5351,6 +5407,7 @@ abstract final class LocaleKeys {
   static const settingsGeneral = 'settings.general';
   static const settingsGroupCommunity = 'settings.group_community';
   static const settingsGroupData = 'settings.group_data';
+  static const settingsGroupDevices = 'settings.group_devices';
   static const settingsGroupManagement = 'settings.group_management';
   static const settingsGroupPreferences = 'settings.group_preferences';
   static const settingsGroupSystem = 'settings.group_system';

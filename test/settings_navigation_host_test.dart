@@ -32,6 +32,7 @@ import 'package:reveric/shared/models/ai_provider.dart' show AiSettings;
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/providers/agent_skill_providers.dart';
 import 'package:reveric/shared/providers/settings_navigation.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
 import 'package:reveric/shared/providers/object_storage.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -135,6 +136,7 @@ void main() {
         'usage',
         'mcp',
         'plugins',
+        'remote',
         'backup',
         'trash',
         'about',
@@ -182,6 +184,7 @@ void main() {
           ProviderScope(
             overrides: [
               settingsNavigationProvider.overrideWithValue(navigation),
+              remoteStartupProvider.overrideWith((_) async {}),
               appDatabaseProvider.overrideWithValue(db),
               agentSkillAppDatabaseProvider.overrideWithValue(db),
               availableUpdateProvider.overrideWith((_) => null),
@@ -238,6 +241,14 @@ void main() {
             ),
           );
         }
+        navigation.open('remote');
+        await tester.pumpAndSettle();
+        expect(
+          find.text(mobile ? 'Connect a computer' : 'Allow remote access'),
+          findsOneWidget,
+        );
+        navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
         navigation.open('general');
         await tester.pumpAndSettle();
         expect(find.byType(GeneralSettingsSection), findsOneWidget);

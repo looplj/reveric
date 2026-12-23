@@ -1,2 +1,4 @@
 CFBundleDisplayName = "Reveric";
 CFBundleName = "Reveric";
+NSLocalNetworkUsageDescription = "Find and connect to your devices on the local network for remote control.";
+NSCameraUsageDescription = "Scan the QR code on your computer to pair this device.";

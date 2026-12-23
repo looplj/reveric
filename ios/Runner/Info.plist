@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Find and connect to your devices on the local network for remote control.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the QR code on your computer to pair this device.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_reveric._tcp</string>
+	</array>
 	<key>FLTEnableImpeller</key>
 	<true/>
 	<key>FLTEnableFlutterGPU</key>

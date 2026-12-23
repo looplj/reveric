@@ -3,6 +3,7 @@
 //   lib/mobile/pages/library_page.dart
 //   lib/mobile/providers/tab_providers.dart
 //   lib/mobile/features/remote_access/pair_page.dart
+//   lib/mobile/pages/settings_page.dart
 //   lib/shared/providers/remote_access_providers.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
@@ -23,6 +24,7 @@ import '../../../shared/providers/remote_access_providers.dart';
 import '../../../shared/services/remote_access/client.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/remote/remote_labels.dart';
+import '../../pages/settings_page.dart';
 import '../../providers/tab_providers.dart';
 import '../../widgets/sheet.dart';
 import 'common.dart';
@@ -96,7 +98,7 @@ class MobileDevicePill extends ConsumerWidget {
   }
 }
 
-enum _DeviceAction { pair }
+enum _DeviceAction { manage, pair }
 
 Future<void> showMobileDeviceSheet(BuildContext context) async {
   final action = await showMobileSheet<_DeviceAction>(
@@ -107,6 +109,8 @@ Future<void> showMobileDeviceSheet(BuildContext context) async {
     return;
   }
   switch (action) {
+    case _DeviceAction.manage:
+      await showMobileSettingsPage(context, 'remote');
     case _DeviceAction.pair:
       await showMobileRemotePairPage(context);
     case null:
@@ -132,6 +136,13 @@ class _DeviceSheet extends ConsumerWidget {
       header: MobileSheetHeader(
         title: context.t(LocaleKeys.settingsRemoteSwitchDevice),
         subtitle: context.t(LocaleKeys.settingsRemoteSwitchHint),
+        actions: [
+          RevericButton.text(
+            label: context.t(LocaleKeys.settingsRemoteManage),
+            size: RevericButtonSize.compact,
+            onPressed: () => Navigator.of(context).pop(_DeviceAction.manage),
+          ),
+        ],
       ),
       footer: RevericButton.secondary(
         label: context.t(LocaleKeys.settingsRemoteConnectComputer),
@@ -163,11 +174,11 @@ class _DeviceSheet extends ConsumerWidget {
                 context,
                 peer,
                 remote.links[peer.id] ?? RemoteLink.offline,
+                activeAddress: remote.activeAddresses[peer.id],
               ),
               dot: remoteLinkColor(
                 colors,
                 remote.links[peer.id] ?? RemoteLink.offline,
-                activeAddress: remote.activeAddresses[peer.id],
               ),
               selected: current.sourceId == peer.id,
               onTap: () => pick((sourceId: peer.id)),
