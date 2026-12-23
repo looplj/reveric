@@ -8,9 +8,12 @@ import 'package:drift/drift.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../database/app_database.dart';
+import '../logger/app_logger.dart';
 import 'novel_providers.dart';
 
 part 'reading_progress_providers.g.dart';
+
+final _log = AppLogger.forModule('ReadingProgress');
 
 /// 监听某本作品的阅读进度。
 ///
@@ -50,10 +53,8 @@ class NovelReadingProgress extends _$NovelReadingProgress {
       lastReadAt: Value(now),
       updatedAt: Value(now),
     );
-    final db = ref.read(appDatabaseProvider);
-    await db.readingProgressDao.upsert(companion);
-    // 直接用已知值更新 state，避免 upsert 后多一次 SELECT 查询。
-    state = AsyncData(
+    await _save(
+      companion,
       (current ?? _emptyData()).copyWith(
         chapterId: Value(chapterId),
         scrollOffset: 0,
@@ -85,9 +86,8 @@ class NovelReadingProgress extends _$NovelReadingProgress {
       lastReadAt: Value(now),
       updatedAt: Value(now),
     );
-    final db = ref.read(appDatabaseProvider);
-    await db.readingProgressDao.upsert(companion);
-    state = AsyncData(
+    await _save(
+      companion,
       (current ?? _emptyData()).copyWith(
         chapterId: Value(chapterId),
         scrollOffset: scrollOffset,
@@ -109,11 +109,32 @@ class NovelReadingProgress extends _$NovelReadingProgress {
       scrollOffset: Value(offset),
       updatedAt: Value(now),
     );
-    final db = ref.read(appDatabaseProvider);
-    await db.readingProgressDao.upsert(companion);
-    state = AsyncData(
+    await _save(
+      companion,
       (current ?? _emptyData()).copyWith(scrollOffset: offset, updatedAt: now),
     );
+  }
+
+  // 离页时也会提交最后一个滚动位置。写库完成后只更新仍在使用的阅读进度。
+  Future<void> _save(
+    ReadingProgressCompanion companion,
+    ReadingProgressData next,
+  ) async {
+    final lease = ref.keepAlive();
+    try {
+      await ref.read(appDatabaseProvider).readingProgressDao.upsert(companion);
+      if (ref.mounted) {
+        state = AsyncData(next);
+      }
+    } on Exception catch (error, stack) {
+      _log.error(
+        '[DB] table=reading_progress operation=UPSERT id=$novelId',
+        error: error,
+        stackTrace: stack,
+      );
+    } finally {
+      lease.close();
+    }
   }
 
   ReadingProgressData _emptyData() => ReadingProgressData(

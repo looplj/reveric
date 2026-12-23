@@ -121,7 +121,7 @@ class DesktopReadingPage extends HookConsumerWidget {
     final currentChapterId = useState<String?>(progress?.chapterId);
     final continuousAnchorChapterId = useState<String?>(progress?.chapterId);
     final scrollController = useMemoized(() => ScrollController(), []);
-    final lastSavedOffset = useRef<double?>(null);
+    final latestOffset = useRef<double?>(null);
     final lastContinuousProgress =
         useRef<({String chapterId, double scrollOffset})?>(null);
     final debounceTimer = useRef<Timer?>(null);
@@ -142,7 +142,7 @@ class DesktopReadingPage extends HookConsumerWidget {
           );
           return;
         }
-        final pendingOffset = lastSavedOffset.value;
+        final pendingOffset = latestOffset.value;
         if (pendingOffset != null) {
           unawaited(notifier.setScrollOffset(pendingOffset));
         }
@@ -166,10 +166,10 @@ class DesktopReadingPage extends HookConsumerWidget {
             lastContinuousProgress.value = null;
             return;
           }
-          final pendingOffset = lastSavedOffset.value;
+          final pendingOffset = latestOffset.value;
           if (pendingOffset != null) {
             unawaited(notifier.setScrollOffset(pendingOffset));
-            lastSavedOffset.value = null;
+            latestOffset.value = null;
           }
         },
       );
@@ -214,7 +214,7 @@ class DesktopReadingPage extends HookConsumerWidget {
         });
       }
       return null;
-    }, [readableChapters.length, progress]);
+    }, [readableChapters.isNotEmpty, progress != null]);
 
     final selectedChapterId =
         currentChapterId.value ??
@@ -261,16 +261,18 @@ class DesktopReadingPage extends HookConsumerWidget {
 
     // 滚动偏移持久化（debounce 500ms）
     void handleScrollOffset(double offset) {
+      if (latestOffset.value == offset) {
+        return;
+      }
       lastContinuousProgress.value = null;
+      latestOffset.value = offset;
       debounceTimer.value?.cancel();
       debounceTimer.value = Timer(const Duration(milliseconds: 500), () {
-        if ((lastSavedOffset.value ?? -1) == offset) {
-          return;
-        }
-        lastSavedOffset.value = offset;
-        ref
-            .read(novelReadingProgressProvider(novelId).notifier)
-            .setScrollOffset(offset);
+        unawaited(
+          ref
+              .read(novelReadingProgressProvider(novelId).notifier)
+              .setScrollOffset(offset),
+        );
       });
     }
 
@@ -284,7 +286,7 @@ class DesktopReadingPage extends HookConsumerWidget {
           (previous.scrollOffset - offset).abs() < 1) {
         return;
       }
-      lastSavedOffset.value = null;
+      latestOffset.value = null;
       lastContinuousProgress.value = (
         chapterId: chapterId,
         scrollOffset: offset,
@@ -310,7 +312,7 @@ class DesktopReadingPage extends HookConsumerWidget {
     Future<void> selectChapter(String chapterId) async {
       // 取消待写的上一章滚动偏移，防止 debounce 回调把旧偏移写入新章节。
       debounceTimer.value?.cancel();
-      lastSavedOffset.value = null;
+      latestOffset.value = null;
       lastContinuousProgress.value = null;
       if (readingMode == DesktopReadingMode.chapter &&
           scrollController.hasClients) {
@@ -330,7 +332,7 @@ class DesktopReadingPage extends HookConsumerWidget {
         return;
       }
       debounceTimer.value?.cancel();
-      lastSavedOffset.value = null;
+      latestOffset.value = null;
       lastContinuousProgress.value = null;
       currentChapterId.value = chapterId;
     }

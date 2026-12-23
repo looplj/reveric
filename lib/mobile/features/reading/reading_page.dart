@@ -15,6 +15,8 @@
 //   lib/shared/components/fullscreen_system_ui_bottom_sheet.dart
 //   lib/shared/services/system_ui_service.dart
 //   pubspec.yaml
+//   assets/translations/en/mobile.json
+//   assets/translations/zh-CN/mobile.json
 //   assets/translations/en/reading.json
 //   assets/translations/zh-CN/reading.json
 //   assets/translations/en/settings.json
@@ -27,6 +29,7 @@
 //   .agents/rules/i18n.md
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -62,25 +65,38 @@ const _readingFooterReservedHeight = RevericSizes.buttonHeight;
 
 final _log = AppLogger.forModule('MobileReading');
 
-/// 移动端阅读页：纯阅读体验，无编辑、无 AI。
+/// 进度只存阅读设备。本机沿用原有主键，其他来源按设备和作品分开。
+String readingProgressKey(WorkRef work) => work.source == localSource
+    ? work.workId
+    : 'reading_source:${jsonEncode([work.source.sourceId, work.workId])}';
+
+/// 移动端阅读页，章节来自作品所属设备。
 class MobileReadingPage extends HookConsumerWidget {
   const MobileReadingPage({
     super.key,
     required this.novelId,
     required this.novelTitle,
+    this.source = localSource,
+    this.initialChapterId,
+    this.onOpenChat,
   });
 
   final String novelId;
   final String novelTitle;
+  final SourceRef source;
+  final String? initialChapterId;
+  final ValueChanged<Chapter>? onOpenChat;
+  WorkRef get work => (source: source, workId: novelId);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return NovelOpenBoundary(
-      novelId: novelId,
-      child: HookConsumer(
-        builder: (context, ref, _) => _buildContent(context, ref),
-      ),
+    final reader = HookConsumer(
+      key: ValueKey((work, initialChapterId)),
+      builder: (context, ref, _) => _buildContent(context, ref),
     );
+    return source == localSource
+        ? NovelOpenBoundary(novelId: novelId, child: reader)
+        : reader;
   }
 
   Widget _buildContent(BuildContext context, WidgetRef ref) {
@@ -98,7 +114,7 @@ class MobileReadingPage extends HookConsumerWidget {
     final readingMode = ref.watch(mobileReadingModeProvider);
     final palette = ReadingPalette.of(backgroundTheme);
 
-    final chaptersAsync = ref.watch(chapterTreeProvider(localWorkRef(novelId)));
+    final chaptersAsync = ref.watch(chapterTreeProvider(work));
     final readableChapters =
         chaptersAsync.value?.where((chapter) => chapter.isChapter).toList() ??
         const <Chapter>[];
@@ -106,14 +122,17 @@ class MobileReadingPage extends HookConsumerWidget {
         chaptersAsync.isLoading && !chaptersAsync.hasValue;
     final hasChapterTreeError = chaptersAsync.hasError;
 
-    final progressAsync = ref.watch(novelReadingProgressProvider(novelId));
+    final progressProvider = novelReadingProgressProvider(
+      readingProgressKey(work),
+    );
+    final progressAsync = ref.watch(progressProvider);
     final progress = progressAsync.value;
 
-    final currentChapterId = useState<String?>(progress?.chapterId);
-    final continuousAnchorChapterId = useState<String?>(progress?.chapterId);
+    final currentChapterId = useState<String?>(null);
+    final continuousAnchorChapterId = useState<String?>(null);
     final controlsVisible = useValueNotifier(false);
     final readingBrightness = useValueNotifier(1.0);
-    final lastSavedOffset = useRef<double?>(null);
+    final latestOffset = useRef<double?>(null);
     final lastContinuousProgress =
         useRef<({String chapterId, double scrollOffset})?>(null);
     final debounceTimer = useRef<Timer?>(null);
@@ -127,7 +146,7 @@ class MobileReadingPage extends HookConsumerWidget {
 
     useEffect(() {
       // 在 build 阶段捕获 notifier，dispose 时 ref 已不可用。
-      final notifier = ref.read(novelReadingProgressProvider(novelId).notifier);
+      final notifier = ref.read(progressProvider.notifier);
       return () {
         debounceTimer.value?.cancel();
         final pendingContinuousProgress = lastContinuousProgress.value;
@@ -140,15 +159,15 @@ class MobileReadingPage extends HookConsumerWidget {
           );
           return;
         }
-        final pendingOffset = lastSavedOffset.value;
+        final pendingOffset = latestOffset.value;
         if (pendingOffset != null) {
           unawaited(notifier.setScrollOffset(pendingOffset));
         }
       };
-    }, [novelId]);
+    }, [progressProvider]);
 
     useEffect(() {
-      final notifier = ref.read(novelReadingProgressProvider(novelId).notifier);
+      final notifier = ref.read(progressProvider.notifier);
       final observer = _AppLifecycleObserver(
         onPaused: () {
           debounceTimer.value?.cancel();
@@ -163,10 +182,10 @@ class MobileReadingPage extends HookConsumerWidget {
             lastContinuousProgress.value = null;
             return;
           }
-          final pendingOffset = lastSavedOffset.value;
+          final pendingOffset = latestOffset.value;
           if (pendingOffset != null) {
             unawaited(notifier.setScrollOffset(pendingOffset));
-            lastSavedOffset.value = null;
+            latestOffset.value = null;
           }
         },
       );
@@ -174,19 +193,17 @@ class MobileReadingPage extends HookConsumerWidget {
       return () {
         WidgetsBinding.instance.removeObserver(observer);
       };
-    }, [novelId]);
+    }, [progressProvider]);
 
     void handleScrollOffset(double offset) {
+      if (latestOffset.value == offset) {
+        return;
+      }
       lastContinuousProgress.value = null;
+      latestOffset.value = offset;
       debounceTimer.value?.cancel();
       debounceTimer.value = Timer(const Duration(milliseconds: 500), () {
-        if ((lastSavedOffset.value ?? -1) == offset) {
-          return;
-        }
-        lastSavedOffset.value = offset;
-        ref
-            .read(novelReadingProgressProvider(novelId).notifier)
-            .setScrollOffset(offset);
+        unawaited(ref.read(progressProvider.notifier).setScrollOffset(offset));
       });
     }
 
@@ -200,7 +217,7 @@ class MobileReadingPage extends HookConsumerWidget {
           (previous.scrollOffset - offset).abs() < 1) {
         return;
       }
-      lastSavedOffset.value = null;
+      latestOffset.value = null;
       lastContinuousProgress.value = (
         chapterId: chapterId,
         scrollOffset: offset,
@@ -213,7 +230,7 @@ class MobileReadingPage extends HookConsumerWidget {
         }
         unawaited(
           ref
-              .read(novelReadingProgressProvider(novelId).notifier)
+              .read(progressProvider.notifier)
               .setChapterProgress(
                 chapterId: pending.chapterId,
                 scrollOffset: pending.scrollOffset,
@@ -232,29 +249,32 @@ class MobileReadingPage extends HookConsumerWidget {
         return null;
       }
       progressRestored.value = true;
-      final preferredId = progress.chapterId ?? readableChapters.first.id;
+      final requestedId = initialChapterId ?? progress.chapterId;
+      final preferredId =
+          readableChapters.any((chapter) => chapter.id == requestedId)
+          ? requestedId!
+          : readableChapters.first.id;
       currentChapterId.value = preferredId;
       continuousAnchorChapterId.value = preferredId;
-      if (progress.chapterId == null) {
+      if (progress.chapterId != preferredId) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted || currentChapterId.value != preferredId) {
+            return;
+          }
           unawaited(
-            ref
-                .read(novelReadingProgressProvider(novelId).notifier)
-                .setChapterId(preferredId),
+            ref.read(progressProvider.notifier).setChapterId(preferredId),
           );
         });
       }
       return null;
-    }, [readableChapters.length, progress]);
+    }, [readableChapters.isNotEmpty, progress != null]);
 
-    final selectedChapterId =
-        currentChapterId.value ??
-        (readableChapters.isEmpty ? null : readableChapters.first.id);
+    final selectedChapterId = currentChapterId.value;
     final currentChapterAsync = selectedChapterId == null
         ? null
         : ref.watch(
             chapterContentByIdProvider((
-              work: localWorkRef(novelId),
+              work: work,
               chapterId: selectedChapterId,
             )),
           );
@@ -280,25 +300,20 @@ class MobileReadingPage extends HookConsumerWidget {
         nextChapterId != null) {
       // 仅预取下一章的数据，不在后台构建正文页面。
       ref.watch(
-        chapterContentByIdProvider((
-          work: localWorkRef(novelId),
-          chapterId: nextChapterId,
-        )),
+        chapterContentByIdProvider((work: work, chapterId: nextChapterId)),
       );
     }
 
     Future<void> selectChapter(String chapterId) async {
       // 取消待写的上一章滚动偏移，防止 debounce 回调把旧偏移写入新章节。
       debounceTimer.value?.cancel();
-      lastSavedOffset.value = null;
+      latestOffset.value = null;
       lastContinuousProgress.value = null;
       if (readingMode == MobileReadingMode.vertical_scroll) {
         continuousAnchorChapterId.value = chapterId;
       }
       currentChapterId.value = chapterId;
-      await ref
-          .read(novelReadingProgressProvider(novelId).notifier)
-          .setChapterId(chapterId);
+      await ref.read(progressProvider.notifier).setChapterId(chapterId);
     }
 
     void updateContinuousChapter(String chapterId) {
@@ -306,7 +321,7 @@ class MobileReadingPage extends HookConsumerWidget {
         return;
       }
       debounceTimer.value?.cancel();
-      lastSavedOffset.value = null;
+      latestOffset.value = null;
       lastContinuousProgress.value = null;
       currentChapterId.value = chapterId;
     }
@@ -373,11 +388,13 @@ class MobileReadingPage extends HookConsumerWidget {
           top: false,
           child: Stack(
             children: [
-              if (isChapterTreeLoading)
+              if (isChapterTreeLoading ||
+                  (progressAsync.isLoading && progress == null))
                 Center(
                   child: CircularProgressIndicator(color: palette.iconColor),
                 )
-              else if (hasChapterTreeError)
+              else if (hasChapterTreeError ||
+                  (progressAsync.hasError && progress == null))
                 _ReadingEmptyState(
                   palette: palette,
                   typo: typo,
@@ -452,11 +469,11 @@ class MobileReadingPage extends HookConsumerWidget {
                     child: readingMode == MobileReadingMode.vertical_scroll
                         ? ReadingContinuousChapterStream(
                             key: ValueKey((
-                              localWorkRef(novelId),
+                              work,
                               continuousAnchorChapterId.value ??
                                   selectedChapterId,
                             )),
-                            work: localWorkRef(novelId),
+                            work: work,
                             chapters: readableChapters,
                             initialChapterIndex: continuousAnchorIndex,
                             palette: palette,
@@ -509,6 +526,9 @@ class MobileReadingPage extends HookConsumerWidget {
                 right: 0,
                 child: _ReadingContextBar(
                   chapterTitle: currentChapterTitle,
+                  onOpenChat: onOpenChat == null || currentIndex < 0
+                      ? null
+                      : () => onOpenChat!(readableChapters[currentIndex]),
                   palette: palette,
                   typo: typo,
                   onBack: () => Navigator.of(context).pop(),
@@ -667,12 +687,14 @@ class _ReadingContextBar extends StatelessWidget {
     required this.palette,
     required this.typo,
     required this.onBack,
+    required this.onOpenChat,
   });
 
   final String chapterTitle;
   final ReadingPalette palette;
   final RevericTypography typo;
   final VoidCallback onBack;
+  final VoidCallback? onOpenChat;
 
   @override
   Widget build(BuildContext context) {
@@ -698,6 +720,13 @@ class _ReadingContextBar extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          if (onOpenChat != null)
+            _ReadingControlIconButton(
+              icon: RevericIcons.chat_rounded,
+              color: palette.iconColor,
+              tooltip: context.t(LocaleKeys.mobileEditorAiAssistant),
+              onPressed: onOpenChat,
+            ),
         ],
       ),
     );

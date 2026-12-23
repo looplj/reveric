@@ -45,6 +45,39 @@ void main() {
   setUp(rootBundle.clear);
 
   testWidgets(
+    'pausing before the debounce saves the last chapter scroll position',
+    (tester) async {
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _pumpReadingPage(
+        tester,
+        database: db,
+        body: List.filled(45, 'Chapter body.').join('\n'),
+      );
+      final scroll = tester
+          .widget<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .controller!;
+      scroll.jumpTo(100);
+      await tester.pump(const Duration(milliseconds: 100));
+      scroll.jumpTo(240);
+      final before = await db.readingProgressDao.getByNovelId(
+        'reading_test_novel',
+      );
+      expect(before?.scrollOffset, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final saved = await db.readingProgressDao.getByNovelId(
+        'reading_test_novel',
+      );
+      expect(saved?.scrollOffset, 240);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
     'read aloud waits for the selected chapter body after a chapter switch',
     (tester) async {
       final database = AppDatabase.forTest(NativeDatabase.memory());
@@ -193,6 +226,7 @@ Future<void> _pumpReadingPage(
   ValueChanged<bool>? onPinnedChanged,
   AppDatabase? database,
   Stream<Chapter>? secondChapter,
+  String body = 'Reader content',
   DesktopReadingMode readingMode = DesktopReadingMode.chapter,
 }) async {
   tester.view.physicalSize = const Size(1440, 900);
@@ -226,9 +260,7 @@ Future<void> _pumpReadingPage(
           chapterContentByIdProvider((
             work: localWorkRef('reading_test_novel'),
             chapterId: 'chapter_test',
-          )).overrideWith(
-            (ref) => Stream.value(_chapter(content: 'Reader content')),
-          ),
+          )).overrideWith((ref) => Stream.value(_chapter(content: body))),
           if (secondChapter != null)
             chapterContentByIdProvider((
               work: localWorkRef('reading_test_novel'),

@@ -225,11 +225,13 @@ class _ParagraphsLayout extends StatelessWidget {
     required this.chapterTitle,
     required this.paragraphs,
     required this.styles,
+    this.trailingGap = true,
   });
 
   final String chapterTitle;
   final List<String> paragraphs;
   final _ReadingTextStyles styles;
+  final bool trailingGap;
 
   @override
   Widget build(BuildContext context) {
@@ -246,10 +248,11 @@ class _ParagraphsLayout extends StatelessWidget {
             style: styles.body.copyWith(color: styles.palette.textSecondary),
           )
         else
-          ...paragraphs.expand((paragraph) sync* {
-            yield Text(paragraph, style: styles.body);
-            yield SizedBox(height: styles.paragraphGap);
-          }),
+          for (final (index, paragraph) in paragraphs.indexed) ...[
+            Text(paragraph, style: styles.body),
+            if (trailingGap || index < paragraphs.length - 1)
+              SizedBox(height: styles.paragraphGap),
+          ],
       ],
     );
   }
@@ -1032,6 +1035,7 @@ class _HorizontalPageContentViewState
                     chapterTitle: pages[index].chapterTitle,
                     paragraphs: pages[index].paragraphs,
                     styles: widget.styles,
+                    trailingGap: false,
                   ),
                 ),
               );
@@ -1186,7 +1190,7 @@ double _measureHeight(
   )..layout(maxWidth: width);
   var occupiedHeight = 0.0;
   for (final line in painter.computeLineMetrics()) {
-    if (occupiedHeight + line.height > height && occupiedHeight > 0) {
+    if (occupiedHeight + line.height > height) {
       break;
     }
     occupiedHeight += line.height;

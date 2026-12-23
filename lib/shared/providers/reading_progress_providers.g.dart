@@ -63,7 +63,7 @@ final class NovelReadingProgressProvider
 }
 
 String _$novelReadingProgressHash() =>
-    r'b8a6ad64e381e1e1e6e8b0d0387a6abc5d7fbd07';
+    r'7cbbf6d5937ef81bc70dd2cea62c0e1e759b47f0';
 
 /// 监听某本作品的阅读进度。
 ///

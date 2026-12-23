@@ -12,6 +12,9 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
+import 'dart:async';
+
+import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +22,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/reading/reading_page.dart';
+import 'package:reveric/shared/database/app_database.dart'
+    show AppDatabase, ReadingProgressData;
+import 'package:reveric/shared/providers/settings_providers.dart';
+import 'package:reveric/shared/providers/reading_progress_providers.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
 import 'package:reveric/shared/models/work_ref.dart';
@@ -39,6 +46,7 @@ void main() {
   });
 
   setUp(() {
+    rootBundle.clear();
     batteryReadCount = 0;
     batteryStateMethodCalls.clear();
     systemUiModes.clear();
@@ -80,9 +88,136 @@ void main() {
         .setMockMethodCallHandler(_systemUiChannel, null);
   });
 
+  const work = (source: (sourceId: 'desktop'), workId: 'reading_test_novel');
+  test('the last remote progress write survives closing the reader', () async {
+    final db = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    final key = readingProgressKey(work);
+    final progress = novelReadingProgressProvider(key);
+    await container.read(progress.future);
+    final save = container
+        .read(progress.notifier)
+        .setChapterProgress(chapterId: 'second', scrollOffset: 120);
+    container.dispose();
+    await save;
+    final saved = await db.readingProgressDao.getByNovelId(key);
+    expect(saved?.chapterId, 'second');
+    expect(saved?.scrollOffset, 120);
+    expect(await db.readingProgressDao.getByNovelId(work.workId), isNull);
+  });
+
+  test('a failed progress save keeps the last saved position', () async {
+    final db = AppDatabase.forTest(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = ProviderContainer.test(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    final progress = novelReadingProgressProvider(readingProgressKey(work));
+    container.listen(progress, (_, _) {});
+    await container.read(progress.future);
+    final notifier = container.read(progress.notifier);
+    await notifier.setChapterProgress(chapterId: 'second', scrollOffset: 12);
+    await db.customStatement('PRAGMA query_only = ON');
+    await notifier.setScrollOffset(30);
+    expect(container.read(progress).requireValue.scrollOffset, 12);
+    await db.customStatement('PRAGMA query_only = OFF');
+    await notifier.setScrollOffset(30);
+    expect(container.read(progress).requireValue.scrollOffset, 30);
+  });
+
+  testWidgets(
+    'remote reading waits for its own progress and saves the latest page on exit',
+    (tester) async {
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final restored = Completer<ReadingProgressData>();
+      final loaded = <String>[];
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          appSettingsDatabaseProvider.overrideWithValue(db),
+          mobileReadingModeProvider.overrideWithValue(
+            MobileReadingMode.horizontal_page,
+          ),
+          novelReadingProgressProvider(
+            readingProgressKey(work),
+          ).overrideWith(() => _DelayedProgress(restored.future)),
+          chapterTreeProvider(work).overrideWith(
+            (ref) => Stream.value([
+              _chapter(content: ''),
+              _chapter(id: 'second', title: 'Chapter two', content: ''),
+            ]),
+          ),
+          chapterContentByIdProvider.overrideWith((ref, target) {
+            expect(target.work, work);
+            loaded.add(target.chapterId);
+            return Stream.value(
+              _chapter(
+                id: target.chapterId,
+                content: List.filled(120, 'Second text').join('\n'),
+              ),
+            );
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _wrap(
+            MobileReadingPage(
+              novelId: work.workId,
+              source: work.source,
+              novelTitle: 'Desktop',
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      expect(loaded, isEmpty);
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      final saved = ReadingProgressData(
+        novelId: readingProgressKey(work),
+        chapterId: 'second',
+        scrollOffset: 3,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      );
+      await db.into(db.readingProgress).insert(saved);
+      restored.complete(saved);
+      await tester.pumpAndSettle();
+      expect(loaded, ['second']);
+      expect(find.text('Chapter two'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+      expect(pages.page, 3);
+      pages.jumpToPage(2);
+      await tester.pump(const Duration(milliseconds: 100));
+      pages.jumpToPage(1);
+      final before = await db.readingProgressDao.getByNovelId(saved.novelId);
+      expect(before?.scrollOffset, 3);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      final after = await db.readingProgressDao.getByNovelId(saved.novelId);
+      expect(after?.chapterId, 'second');
+      expect(after?.scrollOffset, 1);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   testWidgets(
     'loads body from chapter detail and reveals controls after a middle tap',
     (tester) async {
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      // 其他阅读用例也设置同样的全屏样式。重置平台侧缓存，独立验证首次发送。
+      SystemChrome.handleAppLifecycleStateChanged(AppLifecycleState.detached);
+      await tester.pump();
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
@@ -93,6 +228,8 @@ void main() {
         _wrap(
           ProviderScope(
             overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              appSettingsDatabaseProvider.overrideWithValue(db),
               chapterTreeProvider(
                 localWorkRef('reading_test_novel'),
               ).overrideWith((ref) => Stream.value([_chapter(content: '')])),
@@ -178,13 +315,24 @@ const _batteryStateChannel = MethodChannel(
 );
 const _systemUiChannel = MethodChannel('flutter/platform', JSONMethodCodec());
 
-Chapter _chapter({required String content}) {
+class _DelayedProgress extends NovelReadingProgress {
+  _DelayedProgress(this.ready);
+  final Future<ReadingProgressData> ready;
+  @override
+  Future<ReadingProgressData> build(String novelId) => ready;
+}
+
+Chapter _chapter({
+  required String content,
+  String id = 'chapter_test',
+  String title = 'Chapter one',
+}) {
   final now = DateTime(2026);
   return Chapter(
-    id: 'chapter_test',
+    id: id,
     type: nodeTypeChapter,
     siblingOrder: 0,
-    title: 'Chapter one',
+    title: title,
     content: content,
     createdAt: now,
     updatedAt: now,
