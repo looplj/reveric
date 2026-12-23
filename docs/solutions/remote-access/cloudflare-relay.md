@@ -1,8 +1,8 @@
-# Cloudflare Workers 与 Durable Objects 实现
+# Cloudflare Workers 与 Durable Objects 实现（第二阶段参考草案）
 
-> 返回[总览](README.md)。字段、认证、状态机和窗口以[线协议](wire-protocol.md)为准，本篇只定义 CF 的实现与部署。
+> **状态：第二阶段参考草案（待二期启动时再评审）。** MVP（M1/M2）仅实现局域网直连，不依赖或部署本篇服务。二期启动时将结合 Cloudflare Tunnel 等直连方案一并复核；文中兼容日期、限额与部署参数届时按最新环境重新核对。
 >
-> 分期：整篇属于第二阶段。MVP 只走局域网，不部署本篇服务。
+> 返回[总览](README.md)。外层协议草案见[线协议](wire-protocol.md#第二阶段加密与中转参考草案)。
 
 ## 入口与 DO 定位
 

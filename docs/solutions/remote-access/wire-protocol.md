@@ -1,21 +1,56 @@
-# Protobuf 线协议与多端一致性
+# WebSocket 线协议与版本演进
 
-> 返回[总览](README.md)。业务语义见[业务协议](protocol.md)，部署分别见 [CF DO](cloudflare-relay.md) 与 [Go 自建](self-hosted-relay.md)。本篇为实现合同。
->
-> 分期：MVP 的局域网链路已使用本篇的 `RelayFrame` 分帧、PeerPacket 与 Noise 握手，只生成 Dart 类型。路由注册、加入、Relay 状态机及 Go、TypeScript 生成属于第二阶段。
+> 返回[总览](README.md)。业务语义见[业务协议](protocol.md)，授权见[连接与配对](connection.md)。前半部分定义 MVP 局域网线协议；后半部分为**第二阶段参考草案**，待二期启动时再评审。
 
-## 选择 Protobuf，通过 WebSocket 承载
+## 局域网链路
 
-采用 proto3，一份 `.proto` 生成 Dart、Go 和 TypeScript 类型；不使用 gRPC、Connect RPC 或 HTTP/2 服务端推送。WebSocket 已满足双向、流式和长连接需求，Protobuf 负责消息形状、二进制编码和演进。
+Android 连接被访问端的 `ws://<address>:<port>/v1/peer`，子协议为 `reveric.peer.v1`。同一条连接承载双方向的 JSON 控制消息与二进制资源块。一次 WebSocket 消息对应一个完整的 JSON 对象或一个二进制块，接收端不依赖底层分片边界。
 
-| 方案 | 判断 |
+1. **版本与能力协商**：先交换 `protocolMajor`、`protocolMinor`、`capabilities`、`security` 和大小上限。MVP 只支持 `security: "none"`；主版本不兼容或无法满足最低安全要求时拒绝连接，双方能力取交集。
+2. **配对或 Token 鉴权**：新设备发送 `pair.claim` 校验一次性邀请码并等待电脑确认；已配对设备发送 `auth.token` 校验 `deviceId + deviceToken` 和撤销状态。鉴权通过前禁止任何业务方法。未完成鉴权的连接最多 4 个，超时 10 秒关闭（配对确认沿用 5 分钟邀请有效期）。
+3. **业务阶段**：鉴权通过后调用 `host.describe`，再建立订阅、发送命令或读取资源。重连产生新连接代次，旧连接的迟到帧失效；订阅重新拉取首帧，写命令不自动重发。
+
+## JSON 控制消息
+
+文本消息使用 UTF-8，按 `type` 区分 `request`、`response` 和 `event`。例如一次已授权的范围读取请求：
+
+```json
+{"type":"request","requestId":"r7","method":"media.read","params":{"resource":"asset:a91","version":"v3","offset":0,"length":262144}}
+```
+
+请求由注册表按 `method` 选择参数解码器；响应带相同的 `requestId` 和 `result` 或 `error`；事件带 `subscriptionId`、`generation` 和 `sequence`。未知方法、非法类型、越界偏移在分发前拒绝。ID 用字符串，序号、偏移和长度用非负整数。单条 JSON 消息上限 4 MiB，大列表分页。
+
+## 二进制资源块
+
+读取不开句柄。`media.stat` 返回资源的总字节数、MIME 和版本；`media.read` 每次带资源引用、版本和范围，Host 自己打开文件、读完即关。成功直接回复一个二进制 WebSocket 消息，失败回复同一 `requestId` 的 JSON 错误。M2 的聊天附件 `input.write` 反向发送二进制消息，Host 用 JSON 确认。图片、音视频和附件均不转 Base64 塞进 JSON 快照。
+
+| 顺序 | 内容 |
 | --- | --- |
-| JSON 加三端手写 DTO | 开始简单，但字段、整数、空值、枚举和错误容易漂移；不采用 |
-| JSON Schema 加多端生成 | 可以保持结构一致，但还需要约定二进制媒体与编码包装；本需求没有必须保留 JSON 传输的条件 |
-| Protobuf 加 WebSocket | 采用。三端生成类型，原生 bytes，控制消息和媒体资源块共用传输 |
-| Protobuf 加 gRPC | 不采用。增加一套传输及流生命周期，不能代替已有的配对、中转和端到端加密 |
+| 1 | 4 字节无符号大端整数，表示后面 JSON 头的字节长度（上限 4 KiB） |
+| 2 | UTF-8 JSON 头，含 `type`（`media.data` 或 `input.write`）、`requestId`、`offset`、`length`（下载另带 `version`，上传另带 `handle`） |
+| 3 | 恰好 `length` 个原始字节，单块上限 256 KiB，尾块可短于请求长度 |
 
-Protobuf 不负责鉴权、加密、重试、流控或业务正确性；这些语义由本篇和业务协议定义。不会因为三端都能解码，就跳过跨实现行为测试。
+接收端先校验头长度、总长度与字段，再关联待处理请求或上传句柄，拒绝错版本、错偏移或越界块。并行读取按 `requestId` 匹配。取消单次读取调用 `media.cancel(requestId)`，已取消请求的迟到块直接丢弃。详见[媒体访问](views-and-media.md#资源媒体与临时数据)。
+
+## 控制优先与有限并发
+
+发送端使用单一有序写入器，分**控制队列**和**媒体队列**取消息：保留同一会话的事件顺序，每发完一个媒体块先检查并优先发送停止、审批、取消等控制消息。
+
+每连接媒体读取最多 4 个在途块，发送队列上限 4 MiB；接近上限时暂停排入新媒体块，优先为控制消息留出空间。已经写入底层 socket 缓冲的字节不强行插队。
+
+## 协议测试与演进
+
+MVP 用 Dart 编解码器的单元测试覆盖空值与边界整数、未知方法、超大消息、截断二进制块、取消后迟到块和重连代次隔离。新增可选能力通过 `capabilities` 协商，破坏兼容性的变更升级 `protocolMajor`。
+
+---
+
+## 第二阶段：加密与中转（参考草案）
+
+> **状态：参考草案（待二期启动时再评审）。** MVP（M1/M2）不实现以下内容，不引入 Protobuf、Buf、Noise 或任何中转服务。后续二期也会结合 Cloudflare Tunnel 等直连方案一并评估优先级，下文协议字段、工具版本和限额届时按实际情况重新冻结。
+
+### 草案说明
+
+加密层封装原有 JSON 和二进制消息，解密后恢复消息种类和载荷；业务编解码器、播放器和资源接口保持不变。Relay 只处理外层路由、流控和密文。
 
 ## 两层协议与代码生成
 
@@ -23,16 +58,13 @@ Protobuf 不负责鉴权、加密、重试、流控或业务正确性；这些�
 protocols/remote_access/
   relay/v1/relay.proto          Relay 可见的控制、路由、密文载荷和流控
   peer/v1/secure.proto          两端握手包与加密片结构
-  app/v1/session.proto         会话、命令、审批、提问和订阅
-  app/v1/resources.proto       内容投影、资源、媒体和输入附件
-  app/v1/plugin.proto          插件页面实例、UI 更新和工具卡
   buf.yaml
   buf.gen.yaml
   tools.lock                   固定 Buf、生成器及运行时版本
   fixtures/                    跨语言和双 Relay 行为夹具
 ```
 
-命名空间按目录声明为 `reveric.remote.relay.v1`、`reveric.remote.peer.v1` 和 `reveric.remote.app.v1`。初版选择 proto3 的共同特性集合，暂不使用 Editions。relay 与 peer 层不依赖业务模型，随 T01 落地；`app/v1` 按业务模块随 T05、T06 增加，每个模块的 schema 与其 Dart 编解码器、往返夹具一起提交。
+第二阶段的命名空间为 `reveric.remote.relay.v1` 和 `reveric.remote.peer.v1`。Dart 负责两层，Go 和 TypeScript 只生成 relay 层。业务消息沿用前文的 JSON 和二进制块格式。
 
 | 消费方 | 生成器 | 运行时 | 生成范围 |
 | --- | --- | --- | --- |
@@ -48,27 +80,27 @@ protocols/remote_access/
 
 执行入口为 `buf lint protocols/remote_access`、`buf generate protocols/remote_access --template protocols/remote_access/buf.gen.yaml`，以及脚本封装的版本检查。`buf breaking` 使用 `FILE` 级规则比较最新已发布协议基线；首次发布前以主分支为基线，不能每次把当前改动自身当比较对象。生成后 `git diff --exit-code` 检查对应生成目录。
 
-图片、音频、视频等资源与输入附件都使用本篇的分片与加密协议，视频按播放位置做范围读取，见[视频经加密通道按范围读取](views-and-media.md#视频经加密通道按范围读取)。
+第二阶段的互通夹具覆盖握手、密文分片、外层 uint64 偏移、窗口、重连和 Host 替换。两种 Relay 均验证转发前后载荷字节一致。
 
 ## E2E 加密发生在哪里
 
 ```text
-设备 A：业务 Protobuf → SecureFragment → Noise 加密 → PeerPacket
+设备 A：JSON 或二进制块 → SecureFragment → Noise 加密 → PeerPacket
                     ↓ 放入 RelayFrame.data.payload
           CF DO / Go Relay：只路由 payload 原始字节
                     ↓
-设备 B：PeerPacket → Noise 解密 → 重组 → 业务 Protobuf
+设备 B：PeerPacket → Noise 解密 → 重组 → JSON 或二进制块
 ```
 
-两端各自持有 Noise 身份私钥；扫码固定被访问端公钥，并由本地确认固定访问端公钥。使用 `Noise_IK_25519_ChaChaPoly_SHA256`，会话密钥由握手派生，不发送给中转。每次新连接重新握手，单个 Host 同时连接多个访问端时，每个 peer channel 独立握手与计数。
+两端各自持有 Noise 私钥。旧设备升级时用原配对身份验证新增的通道密钥，首次配对仍走[扫码和本机确认](connection.md#设备身份和配对)。使用 `Noise_IK_25519_ChaChaPoly_SHA256`，会话密钥由握手派生，不发送给中转。每次新连接重新握手，单个 Host 同时连接多个访问端时，每个 peer channel 独立握手与计数。
 
-外层 WSS 在 CF 或自建代理终止，得到的仍是内层密文。局域网也使用同一 `RelayFrame` 分帧、PeerPacket 与 Noise，不依赖“同网所以可信”，见[局域网链路](#局域网链路)。Relay 只能看到连接、路由、长度和时序，无法读取命令、经其传输的媒体资源、作品或审批内容。
+外层 WSS 在 CF 或自建代理终止，得到的仍是内层密文。加密局域网连接可直接承载 PeerPacket，无需注册中转路由。Relay 只能看到连接、路由、长度和时序，无法读取命令、经其传输的媒体资源、作品或审批内容。
 
 `PeerPacket.body` 的 oneof（多选一字段，一条消息只设置其中一项）为 `handshake=1` 和 `ciphertext=2`。Handshake 字段为 `context: bytes=1`、`step: uint32=2`、`noise_message: bytes=3`；Ciphertext 字段为 `sequence: uint64=1`、`sealed: bytes=2`。只允许 Noise IK 的两个握手步骤，完成前不接收 Ciphertext。
 
 设备 ID 固定为 UUID。context 的原始字节按顺序拼接：ASCII `reveric.remote/1`、用途 1 字节（配对为 1，正常访问为 2）、客户端随机 nonce 32 字节、访问端 UUID 16 字节、被访问端 UUID 16 字节。该 context 原样作为 prologue；不能重新编码 Protobuf 来生成它。接收端核对用途、自己的设备 ID 及已配对对端身份，不接受连接中的身份替换；step 2 必须带回完全相同的 context。Ciphertext.sequence 必须等于该方向下一个 Noise nonce，首次为 0。
 
-业务消息先完整编码，再拆成最多 48 KiB 的明文片。每片封装 `SecureFragment(messageId, index, count, data)` 后加密；该封装的总明文也不得超过 48 KiB。接收方逐片校验、解密，重组最多 4 MiB 的业务消息后解码；大资源与视频由多个业务块按范围读取，不把整文件装成一个消息。发送顺序与 Noise 计数一致，不能并发写同一 CipherState（Noise 单方向的密钥与计数状态）。
+业务消息先标明原始消息种类，再按原始载荷拆成最多 48 KiB 的明文片。每片封装 `SecureFragment(messageId, index, count, data)` 后加密；该封装的总明文也不得超过 48 KiB。接收方逐片校验、解密，重组最多 4 MiB 的业务消息后解码；大资源与视频由多个业务块按范围读取，不把整文件装成一个消息。发送顺序与 Noise 计数一致，不能并发写同一 CipherState（Noise 单方向的密钥与计数状态）。
 
 每连接最多同时重组 8 MiB，超限或 10 秒没有后续片则终止相应连接并重新同步。新连接不恢复旧密文帧，只恢复业务请求核对与资源偏移。篡改、重放或计数不符都失败，不降级明文。
 
@@ -76,7 +108,7 @@ protocols/remote_access/
 
 公网入口为 `GET /v1/connect?route=<routeId>`，WebSocket 子协议为 `reveric.relay.v1`。`routeId` 是 32 字节随机注册凭据的 SHA-256，以无填充 Base64URL 表示。它用于在升级连接前确定路由，不承担访问授权。凭据只在升级后的第一条控制帧中传递，不放 URL。
 
-每个二进制 WebSocket message 恰好编码一个 `RelayFrame`，不再加 varint-delimited 外包，不接受文本 JSON。健康和能力 HTTP 接口可以返回小型 JSON，不承载业务数据。
+在中转连接上，每个二进制 WebSocket 消息恰好编码一个 `RelayFrame`，不再加 varint-delimited 外包，不接受文本 JSON。健康和能力 HTTP 接口可以返回小型 JSON，不承载业务数据。
 
 `RelayFrame.body` 使用 oneof，固定编号：`register=1`、`registered=2`、`join=3`、`joined=4`、`peer_open=5`、`data=6`、`ack=7`、`close=8`、`error=9`。字段类型和含义如下，生成 schema 时按此合同落地。
 
@@ -91,13 +123,13 @@ protocols/remote_access/
 | Close | `channel_id: string=1`、`code: uint32=2` | 关闭单个 peer channel；Host 控制连接仍可服务其他 peer |
 | Error | `code: RelayErrorCode=1`、`channel_id: string=2` | 机器可判断的固定枚举，不包含业务错误或业务正文 |
 
-ID 使用 UUID 字符串，枚举 0 统一为 `UNSPECIFIED`，未设置 oneof 拒绝。控制帧上限 4 KiB，Data 帧上限 64 KiB；它们与业务消息 4 MiB 重组上限是不同层次的限制。
+ID 使用 UUID 字符串，枚举 0 统一为 `UNSPECIFIED`，未设置 oneof 拒绝。控制帧上限 4 KiB，Data 帧上限 64 KiB；它们与业务载荷 4 MiB 重组上限是不同层次的限制。
 
-`RelayErrorCode` 固定为 `UNSPECIFIED=0`、`INVALID_FRAME=1`、`UNAUTHORIZED=2`、`HOST_OFFLINE=3`、`HOST_REPLACED=4`、`VERSION_UNSUPPORTED=5`、`LIMIT_EXCEEDED=6`、`ROUTE_EXPIRED=7`、`STORAGE_UNAVAILABLE=8`。`SecureFragment` 字段编号为 `message_id: string=1`、`index: uint32=2`、`count: uint32=3`、`data: bytes=4`；index 从 0 开始，同一个消息的 count 固定，不能跨不同 channel 重组。
+`RelayErrorCode` 固定为 `UNSPECIFIED=0`、`INVALID_FRAME=1`、`UNAUTHORIZED=2`、`HOST_OFFLINE=3`、`HOST_REPLACED=4`、`VERSION_UNSUPPORTED=5`、`LIMIT_EXCEEDED=6`、`ROUTE_EXPIRED=7`、`STORAGE_UNAVAILABLE=8`。`SecureFragment` 字段编号为 `message_id: string=1`、`index: uint32=2`、`count: uint32=3`、`data: bytes=4`、`kind: enum=5`（JSON 或二进制块），同一消息各片的 kind 必须一致。index 从 0 开始，同一个消息的 count 固定，不能跨不同 channel 重组。
 
 ## 注册、重连与关闭
 
-新 WebSocket 为 `unbound`，最多 10 秒内提交 Register 或 Join。首帧之前不接收 Data。首次 Register 由 owner_token 的散列绑定 routeId，保存 join_digests 后才回复 Registered；已存在路由必须验证原 owner 摘要，不能由 Join 凭据接管。
+新 WebSocket 为 `unbound`，最多 10 秒内提交 Register 或 Join。完成注册或加入前不接收 Data。首次 Register 由 owner_token 的散列绑定 routeId，保存 join_digests 后才回复 Registered；已存在路由必须验证原 owner 摘要，不能由 Join 凭据接管。
 
 一个路由只有一个活动 Host 控制连接，可同时承载最多 8 个 Client。合法新 Host 替换旧 Host 时生成新 hostConnectionId，关闭旧 Host 和所有旧 peer channel，客户端重新加入并重新握手，不将旧密文转给新 Host。旧连接的迟到 close 事件只能清理自己的 ID，不能删除新连接。
 
@@ -106,22 +138,6 @@ ID 使用 UUID 字符串，枚举 0 统一为 `UNSPECIFIED`，未设置 oneof �
 撤销设备由 Host 的固定公钥信任记录决定，Relay 不理解设备身份，只按 digest 集合准入。每台访问端持有独立的 join_token，撤销时 Host 从集合中移除对应 digest，其余访问端不受影响；即使 Relay 更新失败，Host 仍在 Noise 握手后拒绝已撤销设备。变更中转或轮换 owner 凭据按重新配对处理。Relay 注册凭据和 Noise 私钥各自负责不同边界，不混用。
 
 应用关闭码：`4400` 非法帧，`4401` 凭据错误，`4404` Host 离线，`4409` Host 被替换，`4410` 版本不支持，`4429` 资源限额；正常断开使用 `1000`，服务重启使用 `1012`。单 peer 错误优先通过 Close 通知双方，不关闭其他正常 peer。
-
-## 局域网链路
-
-局域网复用同一套 `RelayFrame` 分帧和 channel 流控，只省去路由注册与加入。两条路径的差别仅在于 channel 怎样建立，分片、有序写入器、发送窗口和累计 Ack 在 Dart 端只实现一份。
-
-| 项目 | 规则 |
-| --- | --- |
-| 入口 | 被访问端监听器的 `GET /v1/peer`，WebSocket 子协议 `reveric.peer.v1`；每个二进制 message 恰好编码一个 `RelayFrame` |
-| 建立 channel | 接受升级后，Host 立即发送 `PeerOpen(channel_id, host_connection_id, window_bytes)`。`channel_id` 由 Host 随机生成，`host_connection_id` 取本次监听器进程的随机代次 |
-| 允许的帧 | 只允许 Data、Ack、Close、Error；Register、Registered、Join、Joined 一律以 `INVALID_FRAME` 和 `4400` 关闭 |
-| 准入 | 局域网没有 join token，准入完全由随后的 Noise 握手决定，即固定公钥和配对状态；其余规则与 Relay 路径一致 |
-| 流控 | Data 的 offset、Ack 的累计语义、窗口检查和违规处理与 Relay 路径相同，Ack 由接收设备发出；窗口初值同为 1 MiB |
-| 连接与 channel | 每个局域网 WebSocket 只承载一个 channel；断开后重连即新连接、新 channel，并重新握手 |
-| 未认证限额 | 同时最多 4 个未完成握手的连接，10 秒内未完成 Noise 握手即关闭；握手失败或对端不是已配对公钥时立即关闭；同一来源地址连续失败按指数退避拒绝新连接 |
-
-不依赖 TCP 背压：`dart:io` 的 `WebSocket.add` 既不阻塞，也不暴露发送缓冲量，只靠 TCP 会让 Dart 侧的发送队列无界增长。信用窗口是两条路径共同可观测的背压信号。局域网往返时延通常只有几毫秒，1 MiB 窗口不会成为吞吐瓶颈。
 
 ## 流控与存活
 
@@ -132,15 +148,3 @@ Relay 也核对窗口，违规关闭该 channel。DO 不缓存等待发送的媒
 优先调度发生在明文分片进入 CipherState 之前，所有加密及发送经过同一个有序写入器。已加密的帧不得插队或重排；收到停止请求后，只能停止生成尚未进入写入器的媒体片，不能通过重排密文破坏 Noise 计数顺序。
 
 普通网络存活使用 RFC WebSocket Ping/Pong，避免应用层定时器持续唤醒空闲 DO；访问端正在使用远程工作区时，再通过加密的 Host 探测核对执行进程是否响应。每 30 秒检查、连续 3 次无回应失联，恢复前台立即探测。Ping 成功只表示当前网络连接可用，不等于 Agent 任务成功。
-
-## 业务消息与版本一致性
-
-核心请求、响应、事件、对象引用、审批身份和媒体偏移采用具体消息类型及 oneof，不采用任意 `method + Struct` 绕过字段合同。[业务协议](protocol.md)的点分方法名是语义目录，对应 `app/v1` 中的类型化 case。真正动态的插件与工具输出使用带 `format`、`schema_version` 的 UTF-8 JSON bytes；作品数据不放进无约束 JSON。
-
-需要区分缺失与零值的标量使用 proto3 `optional`。序号、偏移和时间的 uint64 在 Go 用 uint64、TS 用 bigint、Dart 用 Int64；不得经过 JavaScript number。未知 oneof case 返回不支持；删除字段后 reserved 原编号和名称，不能复用 tag。
-
-Protobuf 不保证跨语言重新序列化字节完全一致。普通互通测试比较语义；命令重试保存并复用最初编码的请求字节，摘要基于该原始字节，不对三端各自重编码的消息求摘要后比较。Relay 不解码或重编码 payload。主版本与能力协商仍然存在，未知字段兼容不等于业务能力已经实现。
-
-三端共享的最小夹具覆盖：optional 缺失与零、bytes、超过 2^53 的整数、未知字段、未知枚举和 oneof、错误帧、最大分片、累计 Ack、Host 替换、断线重连。两种 Relay 各运行同一套黑盒状态机场景；Dart 局域网监听器另跑 PeerOpen 建链、禁用帧拒绝、窗口违规和未认证限额场景。
-
-依据：[proto3](https://protobuf.dev/programming-guides/proto3/)、[非规范化序列化](https://protobuf.dev/programming-guides/serialization-not-canonical/)、[Dart 生成器](https://pub.dev/packages/protoc_plugin)、[Go 生成代码](https://protobuf.dev/reference/go/go-generated/)、[Protobuf-ES](https://protobufes.com/reference/generated-code/)、[Buf 生成](https://buf.build/docs/generate/)与[兼容检查](https://buf.build/docs/breaking/)。

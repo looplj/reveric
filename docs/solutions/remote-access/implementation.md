@@ -2,69 +2,78 @@
 
 > 返回[方案总览](README.md)。任务状态只在总览的[实施任务](README.md#实施任务)维护。
 
-本方案跨访问端、被访问端、两种 Relay 和多个业务视图，涉及 8 个以上文件和多个独立服务。下面列出新增路径；现有文件保持原路径，不为移植功能顺手重组目录。
-
-远程实施以[应用架构解耦](application-decoupling.md)的迁移进度为前提：某个模块达到 T0 完成标准后，依赖它的远程任务才开始；[P0 业务切片 PoC](application-decoupling.md#p0业务切片-poc) 在作品和会话迁移后进行。P0 的保留与丢弃范围，以及 T0 的目标结构、身份与作品、会话模型、分批方式、画布示例和完成标准都在该文档。本篇只记录远程实现的具体落点：下文涉及从本机代码抽取契约的工作归 T0，后续远程任务直接在这些契约上接入，不另建一套接口或运行态。
+T0（应用架构解耦）第 1～4 批本机契约已合入 `unstable`。远程实现直接接在这些契约之上，不另建第二套业务接口或运行态；现有文件保持原路径，不顺手重组目录。
 
 ## 新增 `lib/shared/services/remote_access/`
 
-- `protocol.dart`：协议版本、静态 DTO、错误与能力；不含 Provider 或数据库类型。
-- `identity.dart`、`pairing_orchestrator.dart`：系统密钥、固定信任、邀请与本地确认、撤销。
-- `transport.dart`：两条路径共用的 channel 层，负责 `RelayFrame` 分帧、发送窗口、累计 Ack 和有序写入器。
-- `lan.dart`、`relay.dart`（第二阶段）、`secure_channel.dart`：局域网监听、发现与 PeerOpen 建链，Relay 注册与加入，Noise 握手与加密分片。
-- `host.dart`、`client.dart`：Host 方法分发与 Client 请求关联；只做协议到业务契约的转接，不放业务逻辑。
-- `descriptors.dart`、`codecs/`：查询、命令和事件的类型化描述注册，以及按业务模块划分的编解码器（如 `codecs/canvas.dart`），负责业务快照与 Protobuf 的双向转换和字段白名单；P0 期间提供 JSON 实现，正式实现换为 Protobuf，接口不变。
-- `subscriptions.dart`：Client 订阅表与 Host 订阅分发，按描述通用处理替换快照订阅；会话增量的水位逻辑随会话的远程订阅单独实现，不放进通用订阅表。业务快照由业务模块维护，远程模块不另造模型。
-- `command_receipts.dart`：远程命令回执、去重与租约，调用 T0 的 `SessionCommands`，不另建执行链。
-- `resources.dart`、`media_proxy.dart`：资源与视频的版本化范围读取、loopback 标准 HTTP 播放适配与缓存释放。
-- `input_upload.dart`：输入附件的暂存、块校验、提交与会话归属，复用正常会话文件落盘流程。
+### M1 模块
 
-## 主库表与 DAO
+传输、Host、Client 按职责分文件；业务适配按业务分文件，一个业务的方法描述、编解码器、远程实现和 Host 注册放在同一个文件里，新增业务只加一个文件。
 
-`lib/shared/database/app_database.dart` 新增 `remote_access_clients`、`remote_access_hosts` 两张表，索引写入 `app_database_indexes.dart`，字段与迁移要求见[本地存储](settings-and-deployment.md#本地存储与升级)。DAO 按现有 `lib/shared/database/daos/` 约定新增，由远程访问 Service 与 Orchestrator 调用，界面不直接访问。
+- `transport.dart`、`lan.dart`：`RemoteTransport`（收发文本帧和二进制帧）与局域网 WebSocket 实现（MVP 的 `DirectTransport`，未来可扩展至 `wss://` Tunnel）；包含控制优先的有序写入器、局域网监听、DNS-SD 发现（`_reveric._tcp`）和指数退避重连。
+- `protocol.dart`：消息信封、`RemoteCodec<T>`、`RemoteMethod<Req, Res>`、`RemoteQuery<Req, Snapshot>`、协议版本、能力与错误码；不含 Provider 或数据库类型。
+- `host.dart`：鉴权后按已注册的方法分发，管理 Host 侧订阅；只做协议到业务契约的转接，不放业务逻辑。
+- `client.dart`：`RemoteClient.call` / `watch`，负责请求关联、超时、订阅建立与断线后重新订阅。
+- `novel.dart`、`chapter.dart`、`session.dart` 等：各业务的描述、编解码器、`RemoteNovelQueries` 这类远程实现和 Host 注册。`session.dart` 另含Host 进程内按设备与 `commandId` 去重的缓存（最近 256 条回执），手动重试未确认指令沿用原 ID。
+- `media.dart`：无状态资源读取 `stat` / `read(resourceRef, version, offset, length)`，M1 服务缩略图和原图。
+- `identity.dart`、`pairing_orchestrator.dart`：本机 `deviceId`、5 分钟一次性邀请二维码、电脑确认、每设备随机 `deviceToken`（Host 存 SHA-256 哈希，Client 存主库表 `remote_access_hosts`）与撤销。
 
-## 新增 `lib/shared/providers/remote_access_providers.dart`
+T01 在 `transport.dart`、`lan.dart`、`protocol.dart`、`host.dart` 和 `client.dart` 实现通信与订阅。设备接入使用 T02 的扫码配对和 Token 鉴权。T05 和 T06 分别接入会话与作品等业务。
 
-组合依赖、根生命周期、设备状态和远程投影。网络连接的生命周期不绑定到单个聊天页面，也不覆盖全局本地数据库；当前选中的设备与各视图的订阅相互独立。
+### M2 扩展模块
 
-## `lib/shared/services/ai/chat_session_controller.dart` 与 `lib/shared/providers/ai_providers.dart`
+- `media_proxy.dart`：手机本机 `127.0.0.1` 最小直通 HTTP Range 代理，将 `HEAD` / `GET Range` 转为 `media.read` 并支持 seek/关闭取消（实测需要再加区间缓存）。
+- `input_upload.dart`：聊天输入附件的顺序分块流式暂存、提交与断线清理。
 
-T0 新增 `lib/shared/models/work_ref.dart`（身份类型）、`lib/shared/services/ai/session_commands.dart`（`SessionCommands` 与本机实现）和 `session_input.dart`（输入冻结），提取原子接收结果，把单槽队列的权威状态收进 `AiChatRuntime`，增加服务生命周期的 `ChatHost` 适配。T05 在 `remote_access/command_receipts.dart` 接入远程命令身份、租约与回执；本机与远程入口共用 T0 的会话命令入口，保持既有的停止、上下文和模型规则。`ChatTurnRunner` 的正常 AskUser 继续生效。
+### 二期预留（MVP 不建文件）
 
-## `lib/shared/agent/tool_approval.dart` 与 `lib/shared/services/ai/pending_ask_user.dart`
+- `relay.dart`、`secure_channel.dart`、`generated/` 等留到第二阶段实施。
 
-主要复用现有语义。远程分发器通过当前对象查找与实例身份完成决策，必要时补只读投影和结构化结果，不修改工具 description 或自动放宽权限。
+## 主库表与 DAO（M1）
 
-## 现有移动视图与共享聊天
+`lib/shared/database/app_database.dart` 新增 `remote_access_clients`、`remote_access_hosts` 两张表（仅含 MVP 列，详见[本地存储](settings-and-deployment.md#新增表mvp)）。DAO 按既有 `lib/shared/database/daos/` 约定新增，只由远程访问 Service/Orchestrator 调用。
 
-`lib/mobile/pages/library_page.dart` 增加设备入口；`novel_editor_page.dart`、`lib/mobile/features/screenplay/editor_page.dart` 承载远程只读工作区；`novel_chat_page.dart` 复用展示并接远程会话命令；`lib/shared/widgets/ai/chat/` 的资源、AskUser 和审批操作通过来源明确的接口分发。入口 shell 只组合 region，新状态不再堆进已有的大 build。
+## 新增 `lib/shared/providers/remote_access_providers.dart`（M1）
 
-`lib/shared/widgets/plugin_view/` 的渲染接收来自被访问端的页面树；插件 Host 增加受限的远程页面上下文，手机回调不能直接执行本机插件。A2UI 工具卡和 TSX 页面的生命周期不同，分别验证。
+组合依赖、应用根生命周期、活动连接状态、设备切换与远程数据源装配。网络连接生命周期不绑定到单个聊天页，不覆盖全局本地 `appDatabaseProvider`。
 
-## 普通画布、制作、剪辑与导演视图
+## 复用现有会话与审批链路（M1）
 
-T0 将 `lib/desktop/features/canvas/widgets/canvas_board.dart` 的展示输入与本机查询分开，保留桌面外壳；T09 新增 `lib/mobile/features/canvas/region.dart` 提供触摸查看。具体前后对照见[画布示例](application-decoupling.md#具体示例画布订阅与节点位置保存)。
+- `lib/shared/services/ai/session_commands.dart`、`session_queries.dart`、`session_input.dart`、`chat_session_controller.dart`、`lib/shared/providers/ai_providers.dart`：由 `session.dart` 的 Host 注册直接复用，无需另建执行链。
+- T05a 新增 `SessionHistoryQueries`（放在 `lib/shared/services/ai/`）及其本机实现，在 `lib/shared/providers/session_access.dart` 按 `SourceRef` 装配历史查询。作品内列表和会话消息分别传入 `WorkRef` 和 `SessionRef`，原有运行态和命令仍按 `WorkRef` 装配。
+- `lib/shared/agent/tool_approval.dart`、`lib/shared/services/ai/pending_ask_user.dart`：直接复用现有冻结参数和超时语义。
 
-`lib/desktop/features/production/board.dart`、`region.dart` 提取数据驱动的查看区域；新增 `lib/mobile/features/production/region.dart`。`lib/desktop/features/editing/region.dart` 的时间线展示与写动作分离；新增 `lib/mobile/features/editing/region.dart`。`lib/shared/widgets/screenplay/director_shell.dart` 增加只读能力开关，由移动制作宿主接入。可复用的业务视图放 `lib/shared/widgets/`，不让移动端直接依赖桌面 page。
+## 移动视图与共享聊天
 
-## 设置、启动和本地化
+### M1
 
-`lib/main.dart` 在数据库准备后恢复本机身份和接入服务，退出时停止监听与释放资源；不修改 IM 自动恢复路径。`lib/desktop/widgets/settings/settings_remote_section.dart` 与 `lib/mobile/pages/settings_page.dart` 分开呈现 Remote Access 和 IM Channels。新共享设置区放 `lib/shared/widgets/settings/remote_access_settings_section.dart`，包含已配对设备列表与当前活动连接。桌面端另在窗口内显示活动远程连接的状态标识，点击可查看并断开；具体位置按桌面页头与窗口按钮规则确定。
+- `lib/mobile/pages/library_page.dart` 增加远程设备切换入口；
+- T05a 将 `novel_chat_page.dart` 和 `lib/shared/widgets/ai/chat/` 接入会话契约，从作品页进入时沿用作品所属设备。
+- AI Tab 的 `mobileChatSessionsProvider`（`lib/mobile/providers/chat_providers.dart`）按 `localSource` 取最近 5 条普通对话。`lib/mobile/pages/chat_page.dart` 保留 `novelsProvider(localSource)`，进入聊天也沿用本机来源。
+- `novel_editor_page.dart`、`lib/mobile/features/screenplay/editor_page.dart` 及正文、人物、设定、大纲、场次、地图、关系图、进展等已有移动视图接入远程只读来源。仍从 `contentDatabasePath` 打开本机内容库的视图，先迁到对应的 `*Queries` 再接远程，未迁移的视图在 M1 显示不支持提示；
+- `lib/shared/widgets/ai/chat/` 的选模、AskUser、审批与只读 A2UI 工具卡按来源分发；
+- 点击尚未移植的复杂工作区（普通画布、制片画布、剪辑、导演台）显示明确只读不支持提示，不走本机库。
 
-文案同步修改 `lib/shared/localization/locale_keys.dart`、`assets/translations/en/remote.json`、`assets/translations/zh-CN/remote.json`，通用动作复用 `common.*`。本方案不新增 AI 提示词语言分支。
+### M2
 
-## Relay、配置和平台
+- 复用 `lib/desktop/features/canvas/widgets/canvas_board.dart`、`lib/desktop/features/production/`、`lib/desktop/features/editing/`、`lib/shared/widgets/screenplay/director_shell.dart` 的共享/数据驱动视图（可复用部分放 `lib/shared/widgets/`，不让移动直接依赖桌面 page），新增：
+  - `lib/mobile/features/canvas/region.dart`
+  - `lib/mobile/features/production/region.dart`
+  - `lib/mobile/features/editing/region.dart`
+  - 移动导演台只读宿主。
 
-新增 `protocols/remote_access/` 保存唯一 `.proto` 真源、Buf 配置、本地生成器锁定与跨语言夹具。Dart 产物位于 `lib/shared/services/remote_access/generated/`，Go 产物位于 `server/relay/internal/protocol/`，TypeScript 产物位于 `server/cf/workers/relay/src/generated/`。MVP 只生成 Dart 产物；Go、TypeScript 产物和下面两个服务目录属于第二阶段。
+## 设置、启动和本地化（M1）
 
-第二阶段新增 `server/relay/` 作为独立 Go module，包含 `cmd/relay/`、路由、文件注册表、WebSocket 处理、Dockerfile、Compose 与 Caddyfile；新增 `server/cf/workers/relay/` 保存 Worker、DO、Wrangler 配置。两种实现运行相同的协议场景，代码各自独立。生成、测试、部署命令分别见[线协议](wire-protocol.md)、[自建](self-hosted-relay.md)和 [CF](cloudflare-relay.md)。
+- `lib/main.dart`：数据库初始化后恢复本机远程访问配置与监听（仅用户开启时），退出时停止监听并释放资源；不影响 IM 连接恢复路径。
+- `lib/desktop/widgets/settings/settings_im_section.dart` 与 `lib/mobile/pages/settings_page.dart`：远程访问与“IM 连接”独立分区；新增共享设置区 `lib/shared/widgets/settings/remote_access_settings_section.dart`（配对二维码、设备列表与撤销、活动连接与一键断开、局域网可发现开关和本机地址）。
+- 桌面页头按窗口帧规则增加活动远程连接状态标识，点击可查看并一键断开。
+- 本地化同步修改 `lib/shared/localization/locale_keys.dart`、`assets/translations/en/remote.json`、`assets/translations/zh-CN/remote.json`。
 
-`pubspec.yaml` 及锁文件添加[依赖与边界](architecture.md#依赖与边界)所列依赖。
+## 依赖与平台配置
 
-Android 播放：
-
-- `third/video_player/pubspec.yaml` 只为 Android 恢复 `video_player_android` 的平台声明与依赖，iOS、Web 等不恢复；`third/fvp` 继续只注册 Windows、macOS。
-- 同步更新 `third/video_player_UPSTREAM.md` 与 `third/fvp_UPSTREAM.md` 中“播放仅由桌面 FVP 提供、不恢复移动端注册”的说明，改为 Android 由 ExoPlayer 实现提供。
-- `lib/shared/services/production/runtime.dart` 的 FFmpegKit 初始化保持桌面专用，Android 播放不依赖它。
-
-平台配置检查：`macos/Runner/DebugProfile.entitlements`、`Release.entitlements`、`Info.plist`；`android/app/src/main/AndroidManifest.xml` 与新增的 `res/xml/network_security_config.xml`（只对 `127.0.0.1` 允许明文，供 loopback（本机回环地址）播放适配器使用）；Windows 打包和防火墙行为。任何平台权限修改都同时复核三个目标平台。
+- `pubspec.yaml`：M1 仅引入 `nsd`、`flutter_zxing`（不引入 `flutter_secure_storage`）；M2 复用 `third/video_player` 已声明的 `video_player_android`（`VideoPlayerController.networkUrl` 打开 `127.0.0.1` 代理地址）。
+- 平台权限检查：
+  - `macos/Runner/Release.entitlements` 补齐 `com.apple.security.network.server`，`macos/Runner/Info.plist` 补齐 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices`；
+  - `android/app/src/main/AndroidManifest.xml` 检查相机与局域网发现权限；M2 为 ExoPlayer 在 `network_security_config.xml` 中仅对 `127.0.0.1` 放行明文（Dart WebSocket 不受此限）；
+  - Windows 核对 Release 打包与首次监听防火墙行为。
+- 第二阶段的 `protocols/remote_access/`、`server/relay/`、`server/cf/workers/relay/` 均在二期启动后再建，MVP 不提交空目录或占位文件。
