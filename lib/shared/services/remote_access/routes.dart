@@ -2,12 +2,15 @@
 // 关联文件:
 //   lib/shared/providers/remote_access_providers.dart
 //   lib/shared/services/remote_access/works.dart
+//   lib/shared/services/remote_access/session.dart
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'rpc.dart';
+import 'session.dart';
 import 'works.dart';
 
 void registerRemoteRoutes(RemoteRouter router, ProviderContainer container) {
   registerWorkRoutes(router, container);
+  registerSessionRoutes(router, container);
 }

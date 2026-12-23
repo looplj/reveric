@@ -594,7 +594,7 @@ final class AiModelDirectoryProvider
   }
 }
 
-String _$aiModelDirectoryHash() => r'00907c7628f50f2f0efccc809fd1c4aa55029938';
+String _$aiModelDirectoryHash() => r'b303146e2c21372699ab7194b653af73b084536c';
 
 final class AiModelDirectoryFamily extends $Family
     with $FunctionalFamilyOverride<AiModelDirectory, (SourceRef, AiModelKind)> {

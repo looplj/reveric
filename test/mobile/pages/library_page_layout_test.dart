@@ -470,6 +470,8 @@ void main() {
     expect(input.workspace.chapterTitle, second.title);
     await tester.enterText(field, 'Next draft');
     await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
     expect(chat.sent, hasLength(1));
     chat.started.complete(SubmitStarted('turn', sessionId: session.sessionId));
     await tester.pumpAndSettle();

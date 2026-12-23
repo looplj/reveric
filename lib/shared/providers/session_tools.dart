@@ -12,12 +12,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../agent/agent_run_state.dart';
 import '../models/work_ref.dart';
 import '../services/ai/session_tools.dart';
+import '../services/remote_access/tools.dart';
+import 'remote_access_providers.dart';
 import 'spawn_agent_run_providers.dart';
 
 final sessionToolsProvider = Provider.autoDispose.family<SessionTools, WorkRef>(
   (ref, work) {
     if (work.source != localSource) {
-      throw StateError('workspace.source_unavailable');
+      return RemoteSessionTools(
+        ref.container,
+        work,
+        ref.watch(remoteClientProvider(work.source)),
+      );
     }
     return LocalSessionTools(ref.container, work);
   },

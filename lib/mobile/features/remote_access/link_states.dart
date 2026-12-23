@@ -178,3 +178,54 @@ class MobileRemoteOffline extends ConsumerWidget {
     );
   }
 }
+
+/// 聊天页在电脑断开时提示任务仍在电脑上运行；被电脑主动断开时提供重试。
+class MobileRemoteChatBanner extends ConsumerWidget {
+  const MobileRemoteChatBanner({super.key, required this.sourceId});
+
+  final String sourceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final link = ref.watch(
+      remoteAccessProvider.select((s) => s.links[sourceId]),
+    );
+    final colors = RevericTheme.colorsOf(context);
+    final typo = RevericTheme.typographyOf(context);
+    final message = switch (link) {
+      RemoteLink.denied => LocaleKeys.settingsRemoteLinkDenied,
+      RemoteLink.connecting ||
+      RemoteLink.offline => LocaleKeys.settingsRemoteChatReconnecting,
+      _ => LocaleKeys.settingsRemoteChatDisconnected,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: RevericSpacing.x2l,
+        vertical: RevericSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: colors.warningText.withValues(alpha: .1),
+        border: Border(bottom: BorderSide(color: colors.borderSubtle)),
+      ),
+      child: Row(
+        spacing: RevericSpacing.sm,
+        children: [
+          RemoteStatusDot(color: colors.warningText),
+          Expanded(
+            child: Text(
+              context.t(message),
+              style: typo.uiSmall.copyWith(color: colors.warningText),
+            ),
+          ),
+          if (link == RemoteLink.disconnected)
+            RevericButton.text(
+              label: context.t(LocaleKeys.commonRetry),
+              size: RevericButtonSize.compact,
+              onPressed: () =>
+                  ref.read(remoteAccessProvider.notifier).reconnect(sourceId),
+            ),
+        ],
+      ),
+    );
+  }
+}

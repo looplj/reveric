@@ -1,0 +1,164 @@
+// 职责: 通过会话内的消息块读取图片和文本附件，手机按需解码图片。
+// 关联文件:
+//   lib/shared/providers/session_media.dart
+//   lib/shared/services/remote_access/session_codec.dart
+//   lib/shared/services/remote_access/rpc.dart
+
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
+
+import '../../models/ai_message_block.dart';
+import '../../models/work_ref.dart';
+import '../../providers/ai_providers.dart';
+import '../../providers/session_media.dart';
+import '../../providers/session_tools.dart';
+import 'rpc.dart';
+import 'session_codec.dart';
+
+const _image = 'session.image';
+final _text = RemoteMethod<SessionTextPreview>(
+  'session.text',
+  (v) => {'text': v.text, 'truncated': v.truncated},
+  (v) => (
+    text: (v as Params)['text'] as String,
+    truncated: v['truncated'] as bool,
+  ),
+);
+
+void registerSessionMedia(RemoteRouter router, ProviderContainer container) {
+  // 由执行端拿原始块；客户端无法指定磁盘上的文件名。
+  Future<AiMessageBlock> block(SessionRef target, String id) async {
+    final session = container.read(aiChatSessionProvider(target.sessionId));
+    final messages = session.isLoaded
+        ? session.messages
+        : (await container
+                  .read(sessionToolsProvider(target.work))
+                  .childTranscript(target.sessionId))
+              .messages;
+    for (final message in messages.reversed) {
+      for (final candidate in message.blocks) {
+        if (candidate.id == id) {
+          return candidate;
+        }
+      }
+    }
+    final queued = container
+        .read(aiChatRuntimeProvider(target.sessionId))
+        .queuedMessage;
+    for (final candidate in queued?.blocks ?? const <AiMessageBlock>[]) {
+      if (candidate.id == id) {
+        return candidate;
+      }
+    }
+    throw StateError('session.attachment_unavailable');
+  }
+
+  router.binary(_image, (args) async {
+    final target = localSession(args);
+    final media = container.read(sessionMediaProvider(target))!;
+    final ImageProvider? image;
+    if (args['inline'] case String path) {
+      image = await media.inlineImage(path);
+    } else {
+      final item = await block(target, args['block']);
+      image = switch (item) {
+        AiImageBlock() => media.generatedImage(item, published: false),
+        AiAttachmentBlock() when item.isImage => await media.image(
+          item,
+          published: false,
+        ),
+        _ => null,
+      };
+    }
+    return switch (image) {
+      FileImage() => image.file.readAsBytes(),
+      MemoryImage() => image.bytes,
+      _ => throw StateError('session.image_unavailable'),
+    };
+  });
+  router.handle(_text, (args) async {
+    final target = localSession(args);
+    final item = await block(target, args['block']) as AiAttachmentBlock;
+    return container.read(sessionMediaProvider(target))!.text(item);
+  });
+}
+
+final class RemoteSessionMedia implements SessionMedia {
+  const RemoteSessionMedia(this.client, this.target);
+  final RemoteClient client;
+  final SessionRef target;
+  Params _args(String block) => {...sessionArgs(target), 'block': block};
+  @override
+  Future<ImageProvider> inlineImage(String path) async =>
+      RemoteImage(client, _image, {...sessionArgs(target), 'inline': path});
+  @override
+  ImageProvider? generatedImage(AiImageBlock block, {required bool published}) {
+    if (block.localFilePath != null) {
+      return RemoteImage(client, _image, _args(block.id));
+    }
+    final url = block.imageUrl;
+    return url == null ? null : NetworkImage(url);
+  }
+
+  @override
+  ImageProvider thumbnail(AiAttachmentBlock block, {required bool published}) =>
+      ResizeImage(RemoteImage(client, _image, _args(block.id)), width: 192);
+  @override
+  Future<ImageProvider> image(
+    AiAttachmentBlock block, {
+    required bool published,
+  }) async => RemoteImage(client, _image, _args(block.id));
+  @override
+  Future<SessionTextPreview> text(AiAttachmentBlock block) =>
+      client.call(_text, _args(block.id));
+  @override
+  Future<VideoPlayerController> audio(AiAttachmentBlock block) =>
+      throw UnsupportedError('session.audio');
+}
+
+@immutable
+final class RemoteImage extends ImageProvider<RemoteImage> {
+  const RemoteImage(this.client, this.name, this.args);
+  final RemoteClient client;
+  final String name;
+  final Params args;
+
+  @override
+  Future<RemoteImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+  @override
+  ImageStreamCompleter loadImage(
+    RemoteImage key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(codec: key._load(decode), scale: 1);
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    try {
+      final bytes = await client.read(name, args);
+      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+    } catch (_) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
+      rethrow;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RemoteImage &&
+      other.client == client &&
+      other.name == name &&
+      mapEquals(other.args, args);
+  @override
+  int get hashCode => Object.hash(
+    client,
+    name,
+    Object.hashAllUnordered(
+      args.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
+}

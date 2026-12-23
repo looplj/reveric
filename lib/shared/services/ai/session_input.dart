@@ -5,6 +5,8 @@
 //   lib/shared/models/queued_chat_message.dart
 import 'dart:typed_data';
 
+import 'package:uuid/uuid.dart';
+
 import '../../models/novel_workspace.dart';
 import '../../models/queued_chat_message.dart';
 import 'chat_attachments.dart';
@@ -106,6 +108,7 @@ const ChatPanelWorkspace emptyChatWorkspace = (
 
 final class SessionInput {
   SessionInput._({
+    required this.commandId,
     required this.originId,
     required this.draft,
     required this.workspace,
@@ -114,6 +117,7 @@ final class SessionInput {
     required this.model,
   });
 
+  final String commandId;
   final String originId;
   final ChatDraft draft;
   final ChatPanelWorkspace workspace;
@@ -123,6 +127,7 @@ final class SessionInput {
 
   /// 附件在草稿中按 token 定位。handoff 中的文件尚未插入草稿时也要保留。
   static Future<SessionInput> freeze({
+    String? commandId,
     required String originId,
     required ChatDraft draft,
     ChatPanelWorkspace workspace = emptyChatWorkspace,
@@ -189,6 +194,7 @@ final class SessionInput {
       );
     }
     return SessionInput._(
+      commandId: commandId ?? const Uuid().v4(),
       originId: originId,
       workspace: workspace,
       draft: ChatDraft('$prefix${draft.text}', frozen),

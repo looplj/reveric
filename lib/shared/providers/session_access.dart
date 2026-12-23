@@ -22,6 +22,9 @@ import '../services/ai/session_queries.dart';
 import '../services/ai/session_history_queries.dart';
 import '../services/ai/session_history_actions.dart';
 import '../services/ai/tools.dart' show CrossWorkResolver;
+import '../services/remote_access/history.dart';
+import '../services/remote_access/session.dart';
+import 'remote_access_providers.dart';
 import 'agent_rule_providers.dart';
 import 'ai_providers.dart' show AiChatSessionState, aiChatSessionProvider;
 import 'novel_providers.dart';
@@ -118,6 +121,11 @@ final _admissionsProvider = Provider(
 
 final sessionCommandsProvider = Provider.autoDispose
     .family<SessionCommands, WorkRef>((ref, work) {
+      if (work.source != localSource) {
+        return RemoteSessionCommands(
+          ref.watch(remoteClientProvider(work.source)),
+        );
+      }
       return LocalSessionCommands(
         ref.container,
         ref.watch(_sessionOwnerProvider(work)),
@@ -128,6 +136,11 @@ final sessionCommandsProvider = Provider.autoDispose
 
 final sessionQueriesProvider = Provider.autoDispose
     .family<SessionQueries, WorkRef>((ref, work) {
+      if (work.source != localSource) {
+        return RemoteSessionQueries(
+          ref.watch(remoteClientProvider(work.source)),
+        );
+      }
       return LocalSessionQueries(
         ref.container,
         ref.watch(_sessionOwnerProvider(work)),
@@ -161,7 +174,9 @@ final chatPanelRuntimeProvider = Provider.autoDispose
 final sessionHistoryQueriesProvider = Provider.autoDispose
     .family<SessionHistoryQueries, SourceRef>((ref, source) {
       if (source != localSource) {
-        throw StateError('workspace.source_unavailable');
+        return RemoteSessionHistoryQueries(
+          ref.watch(remoteClientProvider(source)),
+        );
       }
       return LocalSessionHistoryQueries(
         ref.container,
@@ -243,7 +258,11 @@ final chatPanelCommandsProvider = Provider.autoDispose
 final sessionHistoryActionsProvider = Provider.autoDispose
     .family<SessionHistoryActions, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        throw StateError('workspace.source_unavailable');
+        return RemoteSessionHistoryActions(
+          ref.container,
+          work,
+          ref.watch(remoteClientProvider(work.source)),
+        );
       }
       return LocalSessionHistoryActions(ref.container, work);
     });

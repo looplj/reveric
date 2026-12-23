@@ -18,6 +18,15 @@ import 'package:reveric/shared/models/ask_user_models.dart';
 import 'package:reveric/shared/models/todo.dart' show createTodo;
 import 'package:reveric/shared/models/tool_permission.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/remote_access_providers.dart';
+import 'package:reveric/shared/providers/session_media.dart';
+import 'package:reveric/shared/services/remote_access/media.dart';
+import 'package:reveric/shared/services/remote_access/client.dart';
+import 'package:reveric/shared/services/remote_access/host.dart';
+import 'package:reveric/shared/services/remote_access/pairing.dart';
+import 'package:reveric/shared/services/remote_access/routes.dart';
+import 'package:reveric/shared/services/remote_access/rpc.dart';
+import 'package:reveric/shared/services/remote_access/subscriptions.dart';
 import 'package:reveric/shared/providers/session_access.dart';
 import 'package:reveric/shared/providers/workspace_capabilities.dart';
 import 'package:reveric/shared/providers/todo_providers.dart';
@@ -62,6 +71,62 @@ import 'package:reveric/shared/utils/storage_paths.dart';
 
 import '../../../helpers/novel_fixture.dart';
 import '../../../helpers/novel_write_fixture.dart';
+
+class _Loopback extends HttpOverrides {}
+
+class _Paired extends RemoteAccess {
+  _Paired(this.connection);
+  final RemoteConnection connection;
+
+  @override
+  RemoteState build() =>
+      RemoteState(clients: {'desktop': connection}, online: const {'desktop'});
+}
+
+Future<void> _withPhone(
+  ProviderContainer desktop,
+  Future<void> Function(ProviderContainer) run,
+) async {
+  final router = RemoteRouter();
+  registerRemoteRoutes(router, desktop);
+  final credentials = RemoteSettings('desktop', hostEnabled: true).withPeer(
+    const PairedDevice('phone', 'Phone', 'token', platform: 'android'),
+  );
+  final host = RemoteHost(
+    router: router,
+    settings: () => credentials,
+    name: () => 'Desktop',
+    authorize: (_) async => fail('already paired'),
+    seen: (_, _, _) {},
+    changed: () {},
+  );
+  await host.start(address: InternetAddress.loopbackIPv4);
+  final connection = RemoteConnection(
+    'phone',
+    PairedDevice(
+      'desktop',
+      'Desktop',
+      'token',
+      platform: 'macos',
+      addresses: [Uri.parse('ws://127.0.0.1:${host.port}/remote')],
+    ),
+    () {},
+    name: 'Phone',
+  );
+  final phone = ProviderContainer(
+    overrides: [remoteAccessProvider.overrideWith(() => _Paired(connection))],
+  );
+  try {
+    await HttpOverrides.runWithHttpOverrides(connection.connect, _Loopback());
+    expect(connection.online, isTrue);
+    await run(phone);
+    expect(phone.read(appDatabaseProvider.exists), isFalse);
+  } finally {
+    phone.dispose();
+    connection.close();
+    await host.stop();
+  }
+}
 
 class _EmptyGlobalSubAgents extends GlobalSubAgents {
   @override
@@ -218,49 +283,334 @@ void main() {
         );
   });
 
-  ChatSessionController controller({
-    ProviderContainer? scope,
-  }) => ChatSessionController(
-    container: scope ?? container,
-    scope: ChatScope(
-      activeSessionId: activeId,
-      novel: buildTestNovel(id: novelId, databasePath: databasePath),
-      databasePath: databasePath,
-    ),
-    host: ChatHost(
-      clearComposer: () => composer = '',
-      focusComposer: () {},
-      openModelSelector: () {},
-      resetScroll: () {},
-      isMounted: () => true,
-      restoreComposerText: (text) => composer = text,
-      onComposerWarning: warnings.add,
-      onActiveSessionIdChanged: (id) async {
-        if (rejectAdoption) {
-          throw StateError('adoption failed');
-        }
-        activeId = id!;
-        adopted.add(id);
-        container
-            .read(aiModeProcessingTrackerProvider.notifier)
-            .setForegroundSession(
-              mode: AiSessionMode.chat,
-              sessionId: id,
-              foreground: true,
-            );
-        container.read(aiChatRuntimeProvider(id).notifier).agent = agent;
-      },
-    ),
-    store: store,
-    promptBuilder: ChatPromptBuilder(),
-    availableSubAgents: const [],
-    aiPromptService: AiPromptService(),
-    promptContext: AiSessionContext(
-      databasePath: databasePath,
-      novelName: 'Test Novel',
-    ),
-  );
+  ChatSessionController controller({ProviderContainer? scope}) =>
+      ChatSessionController(
+        container: scope ?? container,
+        scope: ChatScope(
+          activeSessionId: activeId,
+          novel: buildTestNovel(id: novelId, databasePath: databasePath),
+          databasePath: databasePath,
+        ),
+        host: ChatHost(
+          clearComposer: () => composer = '',
+          focusComposer: () {},
+          openModelSelector: () {},
+          resetScroll: () {},
+          isMounted: () => true,
+          restoreComposerText: (text) => composer = text,
+          onComposerWarning: warnings.add,
+          onActiveSessionIdChanged: (id) async {
+            if (rejectAdoption) {
+              throw StateError('adoption failed');
+            }
+            activeId = id!;
+            adopted.add(id);
+            container
+                .read(aiModeProcessingTrackerProvider.notifier)
+                .setForegroundSession(
+                  mode: AiSessionMode.chat,
+                  sessionId: id,
+                  foreground: true,
+                );
+            container.read(aiChatRuntimeProvider(id).notifier).agent = agent;
+          },
+        ),
+        store: store,
+        promptBuilder: ChatPromptBuilder(),
+        availableSubAgents: const [],
+        aiPromptService: AiPromptService(),
+        promptContext: AiSessionContext(
+          databasePath: databasePath,
+          novelName: 'Test Novel',
+        ),
+      );
   final target = (work: localWorkRef(novelId), sessionId: 'source');
+
+  const remoteWork = (workId: novelId, source: (sourceId: 'desktop'));
+  test(
+    'paired phone sends once, sees the live turn and controls the desktop queue',
+    () async {
+      await PromptTemplateService.loadAll();
+      final release = Completer<void>();
+      final body = Completer<String>();
+      var calls = 0;
+      http.Client mock() => MockClient((request) async {
+        if (!request.url.path.endsWith('/responses')) {
+          return http.Response('{"data":[]}', 200);
+        }
+        calls++;
+        body.complete(request.body);
+        await release.future;
+        return http.Response(
+          'event: response.output_text.delta\n'
+          'data: {"type":"response.output_text.delta","sequence_number":1,'
+          '"item_id":"message_1","output_index":0,"content_index":0,"delta":"Desktop reply"}\n\n'
+          'event: response.completed\n'
+          'data: {"type":"response.completed","sequence_number":2,'
+          '"response":{"id":"response_1","object":"response","status":"completed","output":[]}}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      });
+      try {
+        await http
+            .runWithClient(
+              () => _withPhone(container, (phone) async {
+                final models = await watchValue(
+                  phone,
+                  sessionModelsProvider(remoteWork.source),
+                ).firstWhere((m) => m.options.isNotEmpty);
+                expect(models.defaultSelection?.model, _materializationModel);
+                final commands = phone.read(
+                  sessionCommandsProvider(remoteWork),
+                );
+                final input = await SessionInput.freeze(
+                  originId: 'phone',
+                  draft: ChatDraft('Phone first', {}),
+                  model: models.defaultSelection,
+                  handoff: store.pendingHandoff,
+                );
+                const draft = (work: remoteWork, sessionId: signal);
+                final started =
+                    await commands.submit(draft, input) as SubmitStarted;
+                expect(
+                  (await commands.submit(draft, input) as SubmitStarted).turnId,
+                  started.turnId,
+                );
+                expect(await body.future, contains('Phone first'));
+                final current = (
+                  work: remoteWork,
+                  sessionId: started.sessionId,
+                );
+                final history = await watchProvider(
+                  phone,
+                  sessionHistoryProvider(remoteWork),
+                ).first;
+                expect(
+                  history.map((row) => row.id),
+                  contains(started.sessionId),
+                );
+                final transcript = StreamIterator(
+                  watchProvider(phone, sessionTranscriptProvider(current)),
+                );
+                try {
+                  expect(await transcript.moveNext(), isTrue);
+                  expect(
+                    transcript.current.messages.map((m) => m.id),
+                    contains(started.turnId),
+                  );
+                  final queued =
+                      await commands.submit(
+                            current,
+                            await SessionInput.freeze(
+                              originId: 'other',
+                              draft: ChatDraft('Follow up', {}),
+                            ),
+                          )
+                          as SubmitQueued;
+                  final runtime = await watchProvider(
+                    phone,
+                    sessionRuntimeProvider(current),
+                  ).first;
+                  expect(runtime.queued?.inputId, queued.inputId);
+                  expect(runtime.phase, SessionPhase.running);
+                  expect(
+                    (await commands.clearQueue(current))?.originId,
+                    'other',
+                  );
+                  final done = container
+                      .read(aiChatRuntimeProvider(started.sessionId).notifier)
+                      .waitForActiveRequests();
+                  release.complete();
+                  await done;
+                  while (await transcript.moveNext()) {
+                    final last = transcript.current.messages.last;
+                    if (last.role == AiMessageRole.assistant &&
+                        !last.isStreaming &&
+                        last.effectiveText.isNotEmpty) {
+                      break;
+                    }
+                  }
+                  expect(
+                    transcript.current.messages.last.effectiveText,
+                    'Desktop reply',
+                  );
+                  expect(calls, 1);
+                  expect(
+                    phone.read(aiChatSessionProvider(started.sessionId).exists),
+                    isFalse,
+                  );
+                } finally {
+                  await transcript.cancel();
+                }
+              }),
+              mock,
+            )
+            .timeout(const Duration(seconds: 30));
+      } finally {
+        if (!release.isCompleted) {
+          release.complete();
+        }
+      }
+    },
+  );
+
+  test(
+    'phone sends image bytes with their draft position and display name',
+    () async {
+      final endpoint = _RecordingSessionCommands();
+      final desktop = ProviderContainer.test(
+        overrides: [
+          sessionCommandsProvider(target.work).overrideWithValue(endpoint),
+        ],
+      );
+      final image = Uint8List(300000)..last = 31;
+      final input = await SessionInput.freeze(
+        originId: 'phone',
+        draft: ChatDraft('See \ue000 here', {
+          '\ue000': ChatDraftAttachment(
+            NamedChatFile.data(image, name: '场景.png'),
+            imageNumber: 2,
+          ),
+        }),
+      );
+      await _withPhone(desktop, (phone) async {
+        final commands = phone.read(sessionCommandsProvider(remoteWork));
+        expect(
+          await commands.submit((work: remoteWork, sessionId: 'source'), input),
+          isA<SubmitQueued>(),
+        );
+        expect(endpoint.target, target);
+        final draft = endpoint.input.draft;
+        expect(draft.text, input.draft.text);
+        final file = draft.attachments['\ue000']!;
+        expect(file.name, '场景.png');
+        expect(file.imageNumber, 2);
+        expect(await file.readBytes(), orderedEquals(image));
+      });
+    },
+  );
+
+  test(
+    'long histories keep media out of JSON and read images by block ID',
+    () async {
+      final lease = container.listen(
+        aiChatSessionProvider('source'),
+        (_, _) {},
+      );
+      addTearDown(lease.close);
+      final bytes = Uint8List(256 * 1024 + 1)..last = 7;
+      final rows = [
+        for (var i = 0; i < 65; i++)
+          AiMessage.user(id: 'u$i', content: 'Line $i'),
+        AiMessage.assistant(
+          id: 'photo',
+          content: '',
+          blocks: [
+            AiImageBlock(
+              id: 'pic',
+              prompt: 'scene',
+              imageBase64: base64Encode(bytes),
+            ),
+          ],
+        ),
+      ];
+      final notifier = container.read(aiChatSessionProvider('source').notifier);
+      notifier.loadSession(
+        sessionId: 'source',
+        title: 'Conversation',
+        messages: rows,
+      );
+      await _withPhone(container, (phone) async {
+        const current = (work: remoteWork, sessionId: 'source');
+        final history = StreamIterator(
+          watchProvider(phone, sessionTranscriptProvider(current)),
+        );
+        try {
+          expect(await history.moveNext(), isTrue);
+          final messages = history.current.messages;
+          expect(messages, hasLength(rows.length));
+          final image = messages.last.blocks.single as AiImageBlock;
+          expect(image.imageBase64, isNull);
+          final media = phone.read(sessionMediaProvider(current))!;
+          final provider =
+              media.generatedImage(image, published: false) as RemoteImage;
+          expect(
+            await provider.client.read(provider.name, provider.args),
+            orderedEquals(bytes),
+          );
+          notifier.replaceMessages(rows.take(62).toList());
+          expect(await history.moveNext(), isTrue);
+          expect(history.current.messages.last.id, 'u61');
+          expect(history.current.messages.first, same(messages.first));
+        } finally {
+          await history.cancel();
+        }
+      });
+    },
+  );
+
+  test(
+    'remote questions, approvals and todos retain the phone source and resolve on the host',
+    () async {
+      await appDb.todoDao.saveTodos('source', [createTodo(content: 'Outline')]);
+      final runtime = container.read(aiChatRuntimeProvider('source').notifier);
+      final run = runtime.startRequest();
+      final pending = runtime.registerAskUser(
+        const AskUserRequest(
+          callId: 'ask',
+          questions: [AskUserQuestion(id: 'q', question: 'Keep?')],
+        ),
+      );
+      final outcome = container
+          .read(aiToolApprovalControllerProvider)
+          .request(
+            AiToolApprovalRequest(
+              ownerSessionId: 'source',
+              approvalId: 'approval',
+              callId: 'tool',
+              toolName: 'Read',
+              action: 'files.read',
+              permissionContext: const ToolPermissionContext(workId: novelId),
+              targetPath: 'test',
+              arguments: const {},
+              saveRule: (_, _) async => fail('one time'),
+            ),
+          );
+      try {
+        await _withPhone(container, (phone) async {
+          const current = (work: remoteWork, sessionId: 'source');
+          final snapshot = await watchProvider(
+            phone,
+            sessionRuntimeProvider(current),
+          ).first;
+          expect(snapshot.todos.single.content, 'Outline');
+          expect(snapshot.approvals.single.ref.session, current);
+          expect(snapshot.questions.single.ref.session, current);
+          final commands = phone.read(sessionCommandsProvider(remoteWork));
+          expect(
+            await commands.approve(snapshot.approvals.single.ref, allow: false),
+            DecisionOutcome.applied,
+          );
+          expect(await outcome, ToolApprovalOutcome.denied);
+          expect(
+            await commands.answer(snapshot.questions.single.ref, const [
+              AskUserAnswer(questionId: 'q', answer: 'Yes'),
+            ]),
+            DecisionOutcome.applied,
+          );
+          expect((await pending.future).answers?.single.answer, 'Yes');
+          await commands.stop(current);
+          expect(
+            runtime.lastCancellationSource,
+            AiChatCancelSource.stopButton.code,
+          );
+        });
+      } finally {
+        runtime.markRequestIdle(run, notifyOnComplete: false);
+      }
+    },
+  );
 
   test(
     'runtime includes saved todos and publishes edits without a turn',

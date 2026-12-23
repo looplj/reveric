@@ -58,6 +58,8 @@
 //   assets/translations/zh-CN/workspace.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
+//   assets/translations/en/settings.json
+//   assets/translations/zh-CN/settings.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/state-management.md
@@ -87,6 +89,7 @@ import '../../shared/models/work_ref.dart';
 import '../../shared/providers/session_access.dart';
 import '../../shared/providers/workspace_capabilities.dart';
 import '../providers/chat_providers.dart';
+import '../../shared/providers/async_read.dart';
 import '../../shared/providers/novel_providers.dart';
 import '../../shared/providers/production_canvas.dart';
 import '../../shared/providers/production_view.dart';
@@ -125,6 +128,7 @@ import '../widgets/chat_message_item.dart';
 import '../widgets/chat_workspace.dart';
 import '../features/map/draft_navigation.dart';
 import '../features/production/canvas_page.dart';
+import '../features/remote_access/link_states.dart';
 import '../features/production/workspace_page.dart';
 import '../widgets/ai_session_history_sheet.dart';
 import '../widgets/sheet.dart';
@@ -565,7 +569,8 @@ class _MobileNovelChatBody extends HookConsumerWidget {
     if (visible) {
       ref.watch(mobileChatForegroundProvider(target));
     }
-    final canEdit = ref.watch(shelfCapabilitiesProvider(work.source)).canEdit;
+    final access = ref.watch(shelfCapabilitiesProvider(work.source));
+    final canEdit = access.canEdit;
     final isSessionProcessing = ref.watch(mobileChatProcessingProvider(target));
     final allowLeaveWithRunningAgent = useState(false);
     final sessionView = chatPanelSessionProvider(target);
@@ -1070,31 +1075,47 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       }
     }
 
+    // 第一条回执会把临时会话换成真实 ID。等待期间仍允许编辑下一条。
+    final waitingForSession = useState(false);
     Future<void> send() async {
-      composerWarning.value = null;
-      final selection = pendingModelSelection.value;
-      await composerController.submit(
-        () => runChatSendWithMountedCompletion(
-          context: context,
-          send: () => commands.send(
-            panelBinding(),
-            composerController.snapshot(),
-            model: selection,
+      if (waitingForSession.value) {
+        return;
+      }
+      final firstRemote =
+          work.source != localSource && isTemporaryAiChatSessionId(sessionId);
+      if (firstRemote) {
+        waitingForSession.value = true;
+      }
+      try {
+        composerWarning.value = null;
+        final selection = pendingModelSelection.value;
+        await composerController.submit(
+          () => runChatSendWithMountedCompletion(
+            context: context,
+            send: () => commands.send(
+              panelBinding(),
+              composerController.snapshot(),
+              model: selection,
+            ),
+            onMounted: () {
+              if (activeSessionIdRef.value != sessionId) {
+                return;
+              }
+              final session = ref.read(sessionView);
+              if (session != null &&
+                  selection != null &&
+                  selection.hasSameModelAs(session) &&
+                  selection.reasoningEffort == session.reasoningEffort) {
+                pendingModelSelection.value = null;
+              }
+            },
           ),
-          onMounted: () {
-            if (activeSessionIdRef.value != sessionId) {
-              return;
-            }
-            final session = ref.read(sessionView);
-            if (session != null &&
-                selection != null &&
-                selection.hasSameModelAs(session) &&
-                selection.reasoningEffort == session.reasoningEffort) {
-              pendingModelSelection.value = null;
-            }
-          },
-        ),
-      );
+        );
+      } finally {
+        if (firstRemote && context.mounted) {
+          waitingForSession.value = false;
+        }
+      }
     }
 
     useEffect(() {
@@ -1111,8 +1132,23 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       return null;
     }, [isSessionLoaded, pendingAutoSend.value]);
 
+    Future<bool> control(Future<void> Function() action) async {
+      try {
+        await action();
+        return true;
+      } catch (error, stack) {
+        _log.error('Chat control failed', error: error, stackTrace: stack);
+        if (context.mounted) {
+          composerWarning.value = context.t(
+            LocaleKeys.aiChatSessionUnavailable,
+          );
+        }
+        return false;
+      }
+    }
+
     void stop() {
-      unawaited(commands.stop(panelBinding()));
+      unawaited(control(() => commands.stop(panelBinding())));
     }
 
     // 回退本轮 AI 改动并把原 prompt 放回输入框供编辑重发；冲突时弹覆盖确认。
@@ -1123,11 +1159,14 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       if (!confirmed || !isCurrent()) {
         return;
       }
-      final prompt = await commands.rollbackTurn(panelBinding(), messageId);
-      if (prompt != null) {
+      String? prompt;
+      await control(() async {
+        prompt = await commands.rollbackTurn(panelBinding(), messageId);
+      });
+      if (prompt case final text?) {
         appendRolledBackPrompt(
           controller: composerController,
-          prompt: prompt,
+          prompt: text,
           isCurrent: isCurrent,
           focus: composerFocusNode.requestFocus,
         );
@@ -1148,8 +1187,11 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         useMobileSheet: compact,
         work: work,
         onContinue: (source) => continueSession(source.id),
-        onDelete: (session) =>
-            ref.read(sessionHistoryActionsProvider(work)).delete(session.id),
+        onDelete: canEdit
+            ? (session) => ref
+                  .read(sessionHistoryActionsProvider(work))
+                  .delete(session.id)
+            : null,
       );
       if (picked == null || !context.mounted) {
         return;
@@ -1196,8 +1238,12 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       if (decision == null) {
         return;
       }
-      if (decision == _AiProcessingExitDecision.pause) {
-        await commands.pauseOnExit();
+      if (decision == _AiProcessingExitDecision.pause &&
+          !await control(commands.pauseOnExit)) {
+        return;
+      }
+      if (!context.mounted) {
+        return;
       }
       allowLeaveWithRunningAgent.value = true;
       await Future<void>.delayed(Duration.zero);
@@ -1391,10 +1437,10 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           queuedMessage: queuedMessage,
           onSendNow: () {
             composerWarning.value = null;
-            unawaited(commands.sendQueuedNow(panelBinding()));
+            unawaited(control(() => commands.sendQueuedNow(panelBinding())));
           },
           onClear: () {
-            unawaited(commands.clearQueue(panelBinding()));
+            unawaited(control(() => commands.clearQueue(panelBinding())));
           },
         ),
       if (slashMatches.value.isNotEmpty)
@@ -1428,6 +1474,8 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         work: work,
         onAccept: (sourceId) => unawaited(continueSession(sourceId)),
       ),
+      if (!access.online)
+        MobileRemoteChatBanner(sourceId: work.source.sourceId),
       if (historyFailed || runtimeAsync.hasError)
         Text(context.t(LocaleKeys.aiChatSessionUnavailable))
       else if (runtime == null || !isSessionLoaded)
@@ -1438,7 +1486,10 @@ class _MobileNovelChatBody extends HookConsumerWidget {
           focusNode: composerFocusNode,
           compact: compact,
           isBusy: isBusy,
-
+          sendBlocked: waitingForSession.value || !access.online,
+          hint: access.online
+              ? null
+              : context.t(LocaleKeys.settingsRemoteChatPlaceholder),
           queueOccupied:
               queuedMessage != null || runtime.isPreparingQueuedMessage,
           hasPendingHandoff: pendingHandoff.value != null,
@@ -2485,21 +2536,20 @@ Future<void> _openNextActionWork(
   WorkRef target,
   PendingChatHandoff? handoff,
 ) async {
-  if (!ref.read(shelfCapabilitiesProvider(target.source)).canEdit) {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => MobileNovelChatPage(
-          work: target,
-          handoff: handoff,
-          restorePreferred: handoff == null,
-        ),
-      ),
+  final access = ref.read(shelfCapabilitiesProvider(target.source));
+  if (!access.canOpen || !access.online) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.t(LocaleKeys.libraryWorkspaceLoadFailed))),
     );
     return;
   }
   Novel? novel;
   try {
-    novel = await ref.read(novelQueriesProvider(target.source)).getWork(target);
+    novel = await ProviderScope.containerOf(context, listen: false)
+        .withProvider(
+          novelQueriesProvider(target.source),
+          (queries) => queries.getWork(target),
+        );
   } catch (error, stackTrace) {
     _log.error(
       'Failed to open work id=${target.workId}',
@@ -2519,8 +2569,11 @@ Future<void> _openNextActionWork(
   final work = novel;
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) =>
-          MobileWorkspaceEditorPage(novel: work, initialChatHandoff: handoff),
+      builder: (_) => MobileWorkspaceEditorPage(
+        novel: work,
+        source: target.source,
+        initialChatHandoff: handoff,
+      ),
     ),
   );
 }

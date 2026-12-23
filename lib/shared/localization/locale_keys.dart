@@ -5151,6 +5151,12 @@ abstract final class LocaleKeys {
       'settings.remote_disconnected_body';
   static const settingsRemoteRevokedTitle = 'settings.remote_revoked_title';
   static const settingsRemoteRevokedBody = 'settings.remote_revoked_body';
+  static const settingsRemoteChatReconnecting =
+      'settings.remote_chat_reconnecting';
+  static const settingsRemoteChatDisconnected =
+      'settings.remote_chat_disconnected';
+  static const settingsRemoteChatPlaceholder =
+      'settings.remote_chat_placeholder';
   static const settingsRemoteUpdateFailed = 'settings.remote_update_failed';
   static const settingsIm = 'settings.im';
   static const settingsFonts = 'settings.fonts';

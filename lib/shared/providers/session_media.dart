@@ -24,6 +24,8 @@ import '../services/ai/files/session_files.dart';
 import '../services/production/runtime.dart';
 import '../utils/storage_paths.dart';
 import '../widgets/ai/chat/published_chat_image.dart';
+import '../services/remote_access/media.dart';
+import 'remote_access_providers.dart';
 import 'settings_providers.dart';
 
 /// 头像跟随当前用户的本机资料，所有消息行共用一次路径解析。
@@ -58,7 +60,12 @@ abstract interface class SessionMedia {
 final sessionMediaProvider = Provider.autoDispose
     .family<SessionMedia?, SessionRef?>((ref, target) {
       if (target != null && target.work.source != localSource) {
-        return null;
+        final client = ref.watch(
+          remoteAccessProvider.select(
+            (s) => s.clients[target.work.source.sourceId],
+          ),
+        );
+        return client == null ? null : RemoteSessionMedia(client, target);
       }
       return _LocalSessionMedia(target);
     });

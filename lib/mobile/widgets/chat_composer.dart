@@ -39,6 +39,7 @@ class MobileChatComposer extends HookWidget {
     this.modelSelector,
     this.onAttach,
     this.onAttachFile,
+    this.hint,
   });
 
   final TextEditingController controller;
@@ -69,6 +70,9 @@ class MobileChatComposer extends HookWidget {
   /// 选择本地 txt/md 文件并附加为内联上下文。为 null 时不显示文件按钮。
   final VoidCallback? onAttachFile;
 
+  /// 覆盖默认占位文字，例如远程连接断开时说明暂时不能发送。
+  final String? hint;
+
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
@@ -91,7 +95,7 @@ class MobileChatComposer extends HookWidget {
         decoration: InputDecoration(
           isDense: true,
           border: InputBorder.none,
-          hintText: composerHint,
+          hintText: hint ?? composerHint,
           hintStyle: typo.body.copyWith(color: colors.textMuted),
         ),
       ),

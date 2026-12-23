@@ -1,6 +1,7 @@
-// 职责: 验证手机手动配对和退出等待页时取消配对。
+// 职责: 验证手机手动配对、退出等待页时取消配对和撤销授权后的提示。
 // 关联文件:
 //   lib/mobile/features/remote_access/pair_page.dart
+//   lib/mobile/features/remote_access/link_states.dart
 //   lib/shared/services/remote_access/pairing.dart
 //   lib/shared/providers/remote_access_providers.dart
 //   assets/translations/en/settings.json
@@ -12,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:reveric/mobile/features/remote_access/link_states.dart';
 import 'package:reveric/mobile/features/remote_access/pair_page.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -30,6 +32,8 @@ class _Access extends RemoteAccess {
 
   @override
   RemoteState build() => const RemoteState(name: 'Pixel');
+
+  void setLink(RemoteLink link) => state = RemoteState(links: {'desk': link});
 
   @override
   Future<PairedDevice> pair(PairingInvitation invitation) async {
@@ -71,6 +75,28 @@ void main() {
   });
 
   setUp(() => rootBundle.clear());
+
+  testWidgets('only a temporary disconnect offers retry in chat', (
+    tester,
+  ) async {
+    final access = _Access();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [remoteAccessProvider.overrideWith(() => access)],
+        child: _wrap(
+          const Scaffold(body: MobileRemoteChatBanner(sourceId: 'desk')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    access.setLink(RemoteLink.disconnected);
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    access.setLink(RemoteLink.denied);
+    await tester.pumpAndSettle();
+    expect(find.text('Access revoked'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+  });
 
   Future<_Access> openManual(WidgetTester tester) async {
     final access = _Access();

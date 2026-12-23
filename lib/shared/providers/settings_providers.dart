@@ -40,6 +40,8 @@ import 'ai_mode_processing.dart';
 import 'webdav_backup_providers.dart';
 import 'plugin_providers.dart';
 import 'workspace_capabilities.dart';
+import 'remote_access_providers.dart';
+import '../services/remote_access/models.dart';
 import '../services/debug/debug_ai_provider.dart';
 import '../services/plugins/provider_config.dart';
 import '../services/plugins/provider_models.dart';
@@ -3354,11 +3356,24 @@ AiSettings aiSettings(Ref ref) {
   );
 }
 
+final _remoteChatModelsProvider = StreamProvider.autoDispose
+    .family<AiModelDirectory, SourceRef>(
+      (ref, source) =>
+          ref.watch(remoteClientProvider(source)).watch(chatModels, const {}),
+    );
+
 @riverpod
 AiModelDirectory aiModelDirectory(Ref ref, SourceRef source, AiModelKind kind) {
   final access = ref.watch(workspaceCapabilitiesProvider(source));
-  if (!access.canReadModels || source != localSource) {
+  if (!access.canReadModels ||
+      (source != localSource && kind != AiModelKind.chat)) {
     throw StateError('workspace.source_unavailable');
+  }
+  if (source != localSource) {
+    ref.watch(remoteClientProvider(source));
+    final models = ref.watch(_remoteChatModelsProvider(source));
+    return models.value ??
+        AiModelDirectory(kind: kind, providers: const [], options: const []);
   }
   return AiModelDirectory.fromSettings(ref.watch(aiSettingsProvider), kind);
 }

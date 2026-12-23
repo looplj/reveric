@@ -8,6 +8,7 @@
 //   assets/translations/en/ai.json
 //   assets/translations/zh-CN/ai.json
 
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:easy_localization/easy_localization.dart';
 
@@ -61,7 +62,17 @@ abstract interface class ChatPanelCommands {
 
 /// 面板只移交可冻结的输入。所有动作在目标作品所在设备上执行。
 final class RemoteChatPanelCommands implements ChatPanelCommands {
-  const RemoteChatPanelCommands(this._container, this._target);
+  RemoteChatPanelCommands(this._container, this._target);
+
+  // 回执丢失时保留本次提交的标识，只有原面板手动重试同一份输入才复用。
+  ({
+    String id,
+    ChatDraft draft,
+    List<AiContextReference> refs,
+    PendingChatHandoff? handoff,
+    PendingChatModelSelection? model,
+  })?
+  _retry;
 
   final ProviderContainer _container;
   final SessionRef _target;
@@ -73,8 +84,19 @@ final class RemoteChatPanelCommands implements ChatPanelCommands {
     PendingChatModelSelection? model,
   }) async {
     late final SessionInput input;
+    final refs = panel.store.attachedReferences;
+    final handoff = panel.store.pendingHandoff;
+    final retry = _retry;
+    final sameDraft =
+        retry != null &&
+        draft.text == retry.draft.text &&
+        mapEquals(draft.attachments, retry.draft.attachments) &&
+        listEquals(refs, retry.refs) &&
+        handoff == retry.handoff &&
+        model == retry.model;
     try {
       input = await SessionInput.freeze(
+        commandId: sameDraft ? retry.id : null,
         originId: panel.store.origin.id,
         draft: draft,
         workspace: panel.workspace,
@@ -93,14 +115,23 @@ final class RemoteChatPanelCommands implements ChatPanelCommands {
       return const SubmitRejected('attachment_failed');
     }
     try {
-      return await submitToSource(
+      final receipt = await submitToSource(
         _container,
         _target,
         input,
         panel.host,
         panel.store,
       );
+      _retry = null;
+      return receipt;
     } catch (error, stack) {
+      _retry = (
+        id: input.commandId,
+        draft: draft,
+        refs: List.of(refs),
+        handoff: handoff,
+        model: model,
+      );
       _log.error('Submit to source failed', error: error, stackTrace: stack);
       reportPanelRejection(
         panel.host,
