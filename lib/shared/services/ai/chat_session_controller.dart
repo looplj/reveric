@@ -165,6 +165,7 @@ class CurrentWorkspaceContext {
     this.path,
     this.title,
     this.stagingId,
+    this.inProductionCanvas = false,
     this.hint = 'Read',
     this.seasonId,
     this.episodeId,
@@ -177,6 +178,9 @@ class CurrentWorkspaceContext {
   final String? title;
   final String? stagingId;
   final String hint;
+
+  /// 仅表示桌面当前打开了制作画布，不推断视口内有哪些节点。
+  final bool inProductionCanvas;
 
   /// 剧本资源的归属信息：seasonId 仅多季作品填充；选中集级/场级资源时填
   /// episode 字段。无具体资源选择时，来自宿主的当前季、集。
@@ -324,6 +328,7 @@ class ChatHost {
     required this.openModelSelector,
     required this.resetScroll,
     required this.isMounted,
+    this.isDesktopProductionOverlay = false,
     this.onActiveSessionIdChanged,
     this.onComposerWarning,
     this.restoreComposerText,
@@ -347,6 +352,9 @@ class ChatHost {
 
   /// 替代散落的 `context.mounted` 守卫。
   final bool Function() isMounted;
+
+  /// 桌面制作区的聊天浮窗也用于列表、剪辑和导演台。全屏聊天不带此标记。
+  final bool isDesktopProductionOverlay;
 
   /// 会话迁移（临时→持久）后通知外部切换 activeSessionId。
   final Future<void> Function(String?)? onActiveSessionIdChanged;
@@ -2100,6 +2108,9 @@ class ChatSessionController {
     final buffer = StringBuffer(
       "<system-remind type='current_workspace_context'",
     );
+    if (view.inProductionCanvas) {
+      buffer.write(" view='production_canvas'");
+    }
     final path = view.path;
     final stagingId = view.stagingId;
     if (stagingId != null && stagingId.isNotEmpty) {
@@ -2161,7 +2172,7 @@ class ChatSessionController {
     _deliverCurrentDateRemind(sessionId);
   }
 
-  /// 合并当前资源与季集选择；资源路径和剧本范围都为空才清除上下文。
+  /// 合并当前资源、制作视图与季集选择，三者都为空才清除上下文。
   Future<CurrentWorkspaceContext?> _currentWorkspaceContext() async {
     final resource = await _currentWorkspaceResource();
     // 具体剧本资源的归属只能来自资源自身；所属集缺失时也不合并宿主选择，
@@ -2183,6 +2194,7 @@ class ChatSessionController {
       path: resource?.path,
       title: resource?.title,
       stagingId: resource?.stagingId,
+      inProductionCanvas: resource?.inProductionCanvas ?? false,
       hint: resource?.hint ?? selection.hint,
       seasonId: selection.seasonId,
       episodeId: selection.episodeId,
@@ -2208,13 +2220,13 @@ class ChatSessionController {
       );
     }
     final databasePath = scope.databasePath;
+    var inProductionCanvas = false;
     if (!scope.fromSessionCommand &&
         section == NovelWorkspaceSection.storyboard &&
         (promptContext.contentKind == contentKindScreenplay ||
             promptContext.contentKind == contentKindCanvas)) {
-      final stagingId = container
-          .read(productionSubpageProvider(scope.work))
-          ?.stagingId;
+      final subpage = container.read(productionSubpageProvider(scope.work));
+      final stagingId = subpage?.stagingId;
       if (stagingId != null) {
         final scenes = await container.read(
           directorScenesProvider(scope.work).future,
@@ -2230,18 +2242,29 @@ class ChatSessionController {
                 hint: 'Run stagings read',
               );
       }
+      // 独立画布始终用画布布局。剧本会记住上次视图，仅在制作浮窗中读取它。
+      inProductionCanvas =
+          host.isDesktopProductionOverlay &&
+          host.isMounted() &&
+          subpage == null &&
+          (promptContext.contentKind == contentKindCanvas ||
+              container.read(productionViewProvider(scope.work)) ==
+                  ProductionViewMode.canvas);
     }
     if (section == NovelWorkspaceSection.storyboard &&
         promptContext.contentKind == contentKindCanvas) {
       return CurrentWorkspaceContext(
         section: section,
+        inProductionCanvas: inProductionCanvas,
         path: '/production/canvas',
         title: scope.novel.title.trim(),
       );
     }
     final itemId = scope.workspaceItemId?.trim();
     if (itemId == null || itemId.isEmpty) {
-      return null;
+      return inProductionCanvas
+          ? CurrentWorkspaceContext(section: section, inProductionCanvas: true)
+          : null;
     }
     if (section == NovelWorkspaceSection.canvas) {
       final work = localWorkRef(scope.novel.id);
@@ -2377,6 +2400,7 @@ class ChatSessionController {
     return CurrentWorkspaceContext(
       section: section,
       path: path,
+      inProductionCanvas: inProductionCanvas,
       title: scope.workspaceTitle?.trim() ?? '',
       seasonId: seasonId,
       episodeId: episodeId,

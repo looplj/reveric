@@ -218,7 +218,7 @@ void main() {
       expect(prompt, isNot(contains('章节规划规则')));
     });
 
-    test('主对话各作品类型都鼓励可视化展示，移动端按作品类型区分业务卡片与画布交付且子代理不含该指引', () {
+    test('主对话按查看需求引导可视化，桌面制作画布避免重复，移动端主动展示判断依据', () {
       final rawOrchestrator = PromptTemplateService.instance.rawAsset(
         'assets/prompts/agent/orchestrator',
       );
@@ -227,130 +227,41 @@ void main() {
         contentKindScreenplay,
         contentKindCanvas,
       ]) {
-        final desktopPrompt = const ChatPromptUseCase().system(
-          ChatPanelPromptInput(
-            context: AiSessionContext(workId: 'work_1', contentKind: kind),
-            systemInstruction: rawOrchestrator,
-            mode: AiSessionMode.chat,
-            availableSubAgents: const [],
-            isMobile: false,
-          ),
-        );
-        expect(desktopPrompt, contains('可视化展示'), reason: 'desktop $kind');
-        expect(desktopPrompt, contains('涉及数据展示时'), reason: 'desktop $kind');
-        expect(
-          desktopPrompt,
-          isNot(contains('移动端画布交付')),
-          reason: 'desktop $kind',
-        );
-        expect(
-          desktopPrompt,
-          isNot(contains('移动端画布与业务卡片')),
-          reason: 'desktop $kind',
-        );
-        expect(
-          desktopPrompt,
-          isNot(contains('移动端业务卡片')),
-          reason: 'desktop $kind',
-        );
-
-        final mobilePrompt = const ChatPromptUseCase().system(
-          ChatPanelPromptInput(
-            context: AiSessionContext(workId: 'work_1', contentKind: kind),
-            systemInstruction: rawOrchestrator,
-            mode: AiSessionMode.chat,
-            availableSubAgents: const [],
-            isMobile: true,
-          ),
-        );
-        expect(mobilePrompt, contains('可视化展示'), reason: 'mobile $kind');
-        if (kind == contentKindCanvas) {
-          expect(mobilePrompt, contains('移动端画布交付'), reason: 'mobile $kind');
-          expect(
-            mobilePrompt,
-            isNot(contains('移动端画布与业务卡片')),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('移动端业务卡片')),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('角色、章节、大纲')),
-            reason: 'mobile $kind',
-          );
-        } else if (kind == contentKindScreenplay) {
-          expect(
-            mobilePrompt,
-            contains('移动端画布与业务卡片'),
-            reason: 'mobile $kind',
-          );
-          expect(mobilePrompt, contains('配置分镜'), reason: 'mobile $kind');
-          expect(
-            mobilePrompt,
-            contains('默认加载「可视化展示」'),
-            reason: 'mobile $kind',
-          );
-          expect(mobilePrompt, contains('预览并跳转定位'), reason: 'mobile $kind');
-          expect(
-            mobilePrompt,
-            contains('角色、伏笔、世界观'),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('移动端画布交付')),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('移动端业务卡片')),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('角色、章节、大纲')),
-            reason: 'mobile $kind',
-          );
-        } else {
-          expect(mobilePrompt, contains('移动端业务卡片'), reason: 'mobile $kind');
-          expect(
-            mobilePrompt,
-            contains('角色、章节、大纲、伏笔、世界观'),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('移动端画布交付')),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('移动端画布与业务卡片')),
-            reason: 'mobile $kind',
-          );
-          expect(
-            mobilePrompt,
-            isNot(contains('分镜画布节点')),
-            reason: 'mobile $kind',
-          );
+        String prompt({required bool mobile}) =>
+            const ChatPromptUseCase().system(
+              ChatPanelPromptInput(
+                context: AiSessionContext(workId: 'work_1', contentKind: kind),
+                systemInstruction: rawOrchestrator,
+                isMobile: mobile,
+              ),
+            );
+        final desktop = prompt(mobile: false);
+        final mobile = prompt(mobile: true);
+        for (final text in [desktop, mobile]) {
+          expect(text, contains('可视化展示'), reason: kind);
+          expect(text, contains('查看、核对、比较、选择或定位'), reason: kind);
+          expect(text, contains('优先用图表'), reason: kind);
+          expect(text, contains('简单确认或进度汇报用文字即可'), reason: kind);
+          expect(text, isNot(contains('交付刚创建或生成的资源')), reason: kind);
         }
+        expect(desktop, contains("view='production_canvas'"), reason: kind);
+        expect(desktop, contains('避免逐个重复展示节点'), reason: kind);
+        expect(desktop, contains('并排比较'), reason: kind);
+        expect(desktop, isNot(contains('移动端来回切换页面')), reason: kind);
+        expect(mobile, contains('主动在对话里展示'), reason: kind);
+        expect(mobile, isNot(contains('默认加载「可视化展示」')), reason: kind);
+        expect(mobile, isNot(contains('production_canvas')), reason: kind);
       }
-
-      final subAgentRendered = const AgentPromptUseCase().renderPromptTemplate(
+      final subAgent = const AgentPromptUseCase().renderPromptTemplate(
         rawOrchestrator,
         isSubAgent: true,
         context: const AiSessionContext(
           workId: 'work_1',
-          contentKind: contentKindNovel,
+          contentKind: contentKindCanvas,
         ),
       );
-      expect(subAgentRendered, isNot(contains('可视化展示')));
-      expect(subAgentRendered, isNot(contains('移动端画布交付')));
-      expect(subAgentRendered, isNot(contains('移动端画布与业务卡片')));
-      expect(subAgentRendered, isNot(contains('移动端业务卡片')));
+      expect(subAgent, isNot(contains('可视化展示')));
+      expect(subAgent, isNot(contains('production_canvas')));
     });
 
     test('剧本工作区渲染剧本路径和编排分支，不在 system prompt 注入当前季', () {

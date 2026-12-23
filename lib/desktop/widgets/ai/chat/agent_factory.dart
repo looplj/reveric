@@ -67,6 +67,7 @@ extension _AiChatPanelAgentFactory on AiChatPanel {
         workspaceTitle: workspaceTitle,
       ),
       host: ChatHost(
+        isDesktopProductionOverlay: floating,
         encodeComposerBlocks: state.composerController.encodeBlocks,
         clearComposer: () {
           if (context.mounted &&

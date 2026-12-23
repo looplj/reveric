@@ -63,6 +63,8 @@ void main() {
     String? title,
     String novelId = 'test_work',
     bool includeDatabasePath = true,
+    bool desktopOverlay = false,
+    bool fromSessionCommand = false,
     String sessionId = 'sess_current_view',
     String contentKind = contentKindNovel,
     AiSessionContext? promptContext,
@@ -71,6 +73,7 @@ void main() {
       container: container,
       scope: ChatScope(
         activeSessionId: sessionId,
+        fromSessionCommand: fromSessionCommand,
         novel: buildTestNovel(id: novelId, contentKind: contentKind),
         databasePath: includeDatabasePath ? dbPath : null,
         workspaceSection: section,
@@ -82,7 +85,8 @@ void main() {
         focusComposer: () {},
         openModelSelector: () {},
         resetScroll: () {},
-        isMounted: () => false,
+        isMounted: () => true,
+        isDesktopProductionOverlay: desktopOverlay,
       ),
       store: DefaultChatComposerStore(),
       promptBuilder: ChatPromptBuilder(),
@@ -104,6 +108,7 @@ void main() {
           promptContext: const AiSessionContext(contentKind: contentKindCanvas),
         ).resolveCurrentWorkspaceContextForTest();
         expect(view?.path, '/production/canvas');
+        expect(view?.inProductionCanvas, isFalse);
         expect(view?.episodeId, isNull);
         expect(view?.seasonId, isNull);
       },
@@ -446,7 +451,9 @@ void main() {
       NovelWorkspaceSection? section,
       String? itemId,
       String contentKind = contentKindScreenplay,
+      bool desktopOverlay = false,
     }) => buildController(
+      desktopOverlay: desktopOverlay,
       sessionId: sessionId,
       section: section,
       itemId: itemId,
@@ -474,6 +481,92 @@ void main() {
       container.read(aiChatSessionProvider(sessionId).notifier).markLoaded();
     });
 
+    test('剧本只在制作画布上标记视图，未选中节点也保留集信息，切换时更新且去重', () async {
+      final initial = await ScreenplayService(
+        contentDb,
+      ).createInitialStructure();
+      final work = localWorkRef('test_work');
+      final mode = container.read(productionViewProvider(work).notifier);
+      final chat = controller(
+        section: NovelWorkspaceSection.storyboard,
+        episodeId: initial.episodeId,
+        desktopOverlay: true,
+      );
+      final client = FakeProviderClient();
+      final agent = FakeAgent.create(client: client);
+      container.read(aiChatRuntimeProvider(sessionId).notifier).agent = agent;
+
+      mode.set(ProductionViewMode.canvas);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(
+        reminders().single.content,
+        contains("episode_id='${initial.episodeId}'"),
+      );
+      await agent.process('查看本集画布').drain<void>();
+      final reminder = client.capturedStreamRequests.single.messages.lastWhere(
+        (message) => message.content.contains('current_workspace_context'),
+      );
+      expect(reminder.content, contains("view='production_canvas'"));
+
+      mode.set(ProductionViewMode.grid);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders(), hasLength(2));
+      expect(reminders().last.content, isNot(contains('view=')));
+      expect(
+        reminders().last.content,
+        contains("episode_id='${initial.episodeId}'"),
+      );
+
+      mode.set(ProductionViewMode.canvas);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().last.content, reminders().first.content);
+      mode.set(ProductionViewMode.segments);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders(), hasLength(4));
+      expect(reminders().last.content, isNot(contains('view=')));
+    });
+
+    test('剪辑、非浮窗聊天和无页面请求不沿用画布标记，片段路径仍可定位', () async {
+      final work = localWorkRef('test_work');
+      container
+          .read(productionViewProvider(work).notifier)
+          .set(ProductionViewMode.canvas);
+      final page = container.listen(productionSubpageProvider(work), (_, _) {});
+      addTearDown(page.close);
+      final chat = controller(
+        section: NovelWorkspaceSection.storyboard,
+        itemId: 'clip_a',
+        desktopOverlay: true,
+      );
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().single.content, contains("view='production_canvas'"));
+      expect(reminders().single.content, contains("path='/clips/clip_a'"));
+      container.read(productionSubpageProvider(work).notifier).set((
+        label: '剪辑',
+        stagingId: null,
+      ));
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().last.content, isNot(contains('view=')));
+      container.read(productionSubpageProvider(work).notifier).set(null);
+      await chat.debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().last.content, contains("view='production_canvas'"));
+
+      await controller(
+        section: NovelWorkspaceSection.storyboard,
+      ).debugDeliverCurrentContextReminds(sessionId);
+      expect(reminders().last.content, contains("status='cleared'"));
+      final headless = buildController(
+        section: NovelWorkspaceSection.storyboard,
+        contentKind: contentKindCanvas,
+        fromSessionCommand: true,
+        desktopOverlay: true,
+      );
+      final context = await headless.resolveCurrentWorkspaceContextForTest();
+      expect(context?.path, '/production/canvas');
+      expect(context?.inProductionCanvas, isFalse);
+    });
+
     test('独立制片画布进入导演台后定位调度，返回后恢复画布路径', () async {
       await ScreenplayService(contentDb).createCanvasStructure();
       await contentDb.screenplayDao.createStaging('stage_canvas', '庭院');
@@ -491,10 +584,12 @@ void main() {
       final chat = controller(
         section: NovelWorkspaceSection.storyboard,
         contentKind: contentKindCanvas,
+        desktopOverlay: true,
       );
 
       await chat.debugDeliverCurrentContextReminds(sessionId);
       expect(reminders().single.content, contains("path='/production/canvas'"));
+      expect(reminders().single.content, contains("view='production_canvas'"));
       page.set((label: '庭院', stagingId: 'stage_canvas'));
       await chat.debugDeliverCurrentContextReminds(sessionId);
       await agent.process('调整当前布景').drain<void>();
@@ -503,10 +598,12 @@ void main() {
       );
       expect(context.content, contains("staging_id='stage_canvas'"));
       expect(context.content, isNot(contains('episode_id=')));
+      expect(context.content, isNot(contains('view=')));
       page.set(null);
       await chat.debugDeliverCurrentContextReminds(sessionId);
       expect(reminders().last.content, contains("path='/production/canvas'"));
       expect(reminders().last.content, isNot(contains('staging_id=')));
+      expect(reminders().last.content, contains("view='production_canvas'"));
     });
 
     test('导演台发送真实 staging，切换后更新，关闭后恢复集上下文', () async {
