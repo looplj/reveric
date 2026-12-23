@@ -5,6 +5,8 @@
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/shared/widgets/screenplay/inline_stat.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 //   assets/translations/en/workspace.json
@@ -166,11 +168,13 @@ class MobileScreenplayIntroCard extends StatelessWidget {
     required this.novel,
     required this.overview,
     required this.chips,
+    this.source = localSource,
   });
 
   final Novel novel;
-  final ScreenplayOverview overview;
+  final AsyncValue<ScreenplayOverview>? overview;
   final List<String> chips;
+  final SourceRef source;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +191,7 @@ class MobileScreenplayIntroCard extends StatelessWidget {
               SizedBox(
                 width: 56,
                 height: 78,
-                child: CollectionWorkCover(work: novel),
+                child: CollectionWorkCover(work: novel, source: source),
               ),
               const SizedBox(width: RevericSpacing.lg),
               Expanded(
@@ -218,48 +222,59 @@ class MobileScreenplayIntroCard extends StatelessWidget {
             runSpacing: RevericSpacing.xs,
             children: [for (final chip in chips) ScreenplayChip(label: chip)],
           ),
-          const SizedBox(height: RevericSpacing.md),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: RevericSpacing.md,
-              vertical: RevericSpacing.sm,
+          if (overview case final stats?) ...[
+            const SizedBox(height: RevericSpacing.md),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RevericSpacing.md,
+                vertical: RevericSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(RevericRadius.medium),
+              ),
+              child: stats.when(
+                skipLoadingOnReload: true,
+                skipError: true,
+                loading: () => const LinearProgressIndicator(),
+                error: (_, _) => Text(
+                  context.t(LocaleKeys.commonLoadFailed),
+                  style: typo.uiSmall.copyWith(color: colors.textMuted),
+                ),
+                data: (overview) => Wrap(
+                  spacing: RevericSpacing.lg,
+                  runSpacing: RevericSpacing.sm,
+                  children: [
+                    ScreenplayInlineStat(
+                      label: context.t(LocaleKeys.screenplayScenes),
+                      value: '${overview.sceneCount}',
+                      unit: context.t(LocaleKeys.screenplayUnitScenes),
+                    ),
+                    ScreenplayInlineStat(
+                      label: context.t(LocaleKeys.screenplayLength),
+                      value: screenplayPageEighthsText(overview.pageEighths),
+                      unit: context.t(LocaleKeys.screenplayPagesUnit),
+                    ),
+                    ScreenplayInlineStat(
+                      label: context.t(LocaleKeys.screenplayDialogueLines),
+                      value: '${overview.dialogueLineCount}',
+                      unit: context.t(LocaleKeys.screenplayUnitLines),
+                    ),
+                    ScreenplayInlineStat(
+                      label: context.t(LocaleKeys.screenplayCharacterList),
+                      value: '${overview.characterCount}',
+                      unit: context.t(LocaleKeys.screenplayUnitPeople),
+                    ),
+                    ScreenplayInlineStat(
+                      label: context.t(LocaleKeys.screenplayPlaces),
+                      value: '${overview.locationCount}',
+                      unit: context.t(LocaleKeys.screenplayUnitPlaces),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(RevericRadius.medium),
-            ),
-            child: Wrap(
-              spacing: RevericSpacing.lg,
-              runSpacing: RevericSpacing.sm,
-              children: [
-                ScreenplayInlineStat(
-                  label: context.t(LocaleKeys.screenplayScenes),
-                  value: '${overview.sceneCount}',
-                  unit: context.t(LocaleKeys.screenplayUnitScenes),
-                ),
-                ScreenplayInlineStat(
-                  label: context.t(LocaleKeys.screenplayLength),
-                  value: screenplayPageEighthsText(overview.pageEighths),
-                  unit: context.t(LocaleKeys.screenplayPagesUnit),
-                ),
-                ScreenplayInlineStat(
-                  label: context.t(LocaleKeys.screenplayDialogueLines),
-                  value: '${overview.dialogueLineCount}',
-                  unit: context.t(LocaleKeys.screenplayUnitLines),
-                ),
-                ScreenplayInlineStat(
-                  label: context.t(LocaleKeys.screenplayCharacterList),
-                  value: '${overview.characterCount}',
-                  unit: context.t(LocaleKeys.screenplayUnitPeople),
-                ),
-                ScreenplayInlineStat(
-                  label: context.t(LocaleKeys.screenplayPlaces),
-                  value: '${overview.locationCount}',
-                  unit: context.t(LocaleKeys.screenplayUnitPlaces),
-                ),
-              ],
-            ),
-          ),
+          ],
         ],
       ),
     );

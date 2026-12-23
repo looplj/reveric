@@ -104,17 +104,21 @@ void main() {
                       body: MobileOverviewPanel(
                         novel: novel,
                         onOpenSection: (_) {},
-                        onContinueWriting: (_) {},
+                        work: localWorkRef(novel.id),
+                        onRead: () {},
                         onOpenChat: () {},
                         onOpenChatWithPrompt: (_) {},
-                        onEditNovel: () {},
-                        onOpenAgentRules: () {},
-                        onOpenCoverStudio: (_) {},
-                        onUploadCover: () async {
-                          await ImagePicker().pickImage(
-                            source: ImageSource.gallery,
-                          );
-                        },
+                        actions: (
+                          continueWriting: (_) {},
+                          editNovel: () {},
+                          openAgentRules: () {},
+                          openCoverStudio: (_) {},
+                          uploadCover: () async {
+                            await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                            );
+                          },
+                        ),
                       ),
                     )
                   : const MobileNovelCreatePage(),

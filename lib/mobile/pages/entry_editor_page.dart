@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/mobile/pages/entry_editor_save.dart
 //   lib/mobile/widgets/compendium_photos.dart
-//   lib/mobile/widgets/section_panel.dart
+//   lib/mobile/widgets/compendium_panel.dart
 //   lib/mobile/widgets/detail_scaffold.dart
 //   lib/shared/providers/novel_providers.dart
 //   lib/shared/database/novel_content_database.dart
@@ -29,7 +29,6 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/database/novel_content_database.dart';
-import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
@@ -40,6 +39,7 @@ import '../../shared/providers/novel_providers.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../widgets/detail_scaffold.dart';
+import '../widgets/reference_detail.dart';
 import '../widgets/editor_app_bar.dart';
 import '../widgets/compendium_photos.dart';
 import 'entry_editor_save.dart';
@@ -130,23 +130,25 @@ class MobileEntryEditorPage extends ConsumerWidget {
   const MobileEntryEditorPage({
     super.key,
     required this.novelId,
+    this.source = localSource,
     required this.section,
     required this.entryId,
   });
 
   final String novelId;
+  final SourceRef source;
   final MobileEditorSection section;
   final String entryId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novelId);
+    final work = (source: source, workId: novelId);
     final container = ProviderScope.containerOf(context, listen: false);
 
-    String? title;
-    String? content;
+    final String title;
+    final String content;
     Item? selectedItem;
-    String category = '';
+    final String category;
     if (section.isDocument) {
       final result = ref.watch(
         documentsProvider((work: work, type: section.typeValue)),
@@ -156,49 +158,47 @@ class MobileEntryEditorPage extends ConsumerWidget {
         (d) => d?.id == entryId,
         orElse: () => null,
       );
-      if (doc == null && !result.isLoading) {
-        return Scaffold(
-          body: Center(
-            child: RevericPlaceholder.error(
-              title: context.t(LocaleKeys.commonLoadFailed),
-            ),
-          ),
-        );
+      if (doc == null) {
+        return MobileDetailPlaceholder(loading: result.isLoading);
       }
-      title = doc?.title;
-      content = doc?.content;
-      category = doc?.category ?? '';
+      title = doc.title;
+      content = doc.content;
+      category = doc.category;
     } else {
-      final items = ref
-          .watch(itemsProvider((work: work, type: section.typeValue)))
-          .asData
-          ?.value;
+      final result = ref.watch(
+        itemsProvider((work: work, type: section.typeValue)),
+      );
+      final items = result.value;
       final item = items?.cast<Item?>().firstWhere(
         (i) => i?.id == entryId,
         orElse: () => null,
       );
+      if (item == null) {
+        return MobileDetailPlaceholder(loading: result.isLoading);
+      }
       selectedItem = item;
-      title = item?.title;
-      content = item?.content;
-      category = item?.category ?? '';
-    }
-
-    if (title == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      title = item.title;
+      content = item.content;
+      category = item.category;
     }
 
     return MobileEntryEditorView(
-      key: ValueKey((work, entryId)),
+      key: ValueKey((work, section, entryId)),
       sectionLabel: context.t(section.labelKey),
       initialTitle: title,
-      initialContent: content ?? '',
+      initialContent: content,
       initialCategory: category,
       titleHint: context.t(LocaleKeys.workspaceEntryTitleHint),
       contentHint: context.t(LocaleKeys.workspaceEntryContentHint),
       categoryHint: context.t(section.categoryHintKey),
       photos: selectedItem == null
           ? null
-          : MobileCompendiumPhotos(novelId: novelId, item: selectedItem),
+          : MobileCompendiumPhotos(
+              novelId: novelId,
+              source: source,
+              item: selectedItem,
+            ),
+      readOnly: source != localSource,
       onSave: (previous, draft) async {
         try {
           Optional<String> changed(String old, String next) =>
@@ -251,6 +251,7 @@ class MobileEntryEditorView extends HookWidget {
     required this.categoryHint,
     required this.onSave,
     this.photos,
+    this.readOnly = false,
   });
 
   final String sectionLabel;
@@ -261,6 +262,7 @@ class MobileEntryEditorView extends HookWidget {
   final String contentHint;
   final String categoryHint;
   final Widget? photos;
+  final bool readOnly;
   final Future<void> Function(
     EntryEditorValues previous,
     EntryEditorValues draft,
@@ -278,18 +280,20 @@ class MobileEntryEditorView extends HookWidget {
     final undoController = useMemoized(UndoHistoryController.new);
     useEffect(() => undoController.dispose, const []);
     final saver = useMemoized(
-      () => EntryEditorSaveController(
-        onSave: onSave,
-        initialValues: (
-          title: initialTitle.trim(),
-          content: initialContent,
-          category: initialCategory,
-        ),
-      ),
-      const [],
+      () => readOnly
+          ? null
+          : EntryEditorSaveController(
+              onSave: onSave,
+              initialValues: (
+                title: initialTitle.trim(),
+                content: initialContent,
+                category: initialCategory,
+              ),
+            ),
+      [readOnly],
     );
-    saver.onSave = onSave;
-    useEffect(() => saver.dispose, [saver]);
+    saver?.onSave = onSave;
+    useEffect(() => saver?.dispose, [saver]);
     useListenable(saver);
     final navigating = useRef(false);
 
@@ -303,6 +307,12 @@ class MobileEntryEditorView extends HookWidget {
       var active = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!active) {
+          return;
+        }
+        if (saver == null) {
+          syncDetailText(titleController, initialTitle);
+          syncDetailText(contentController, initialContent);
+          syncDetailText(categoryController, initialCategory);
           return;
         }
         // 每个字段独立同步。组词结束后再合并该字段，让本地上屏的草稿优先。
@@ -347,7 +357,7 @@ class MobileEntryEditorView extends HookWidget {
     }, [saver, initialTitle, initialContent, initialCategory]);
 
     void scheduleSave() {
-      if (syncing.value || hasComposingText()) {
+      if (saver == null || syncing.value || hasComposingText()) {
         return;
       }
       saver.update((
@@ -376,7 +386,7 @@ class MobileEntryEditorView extends HookWidget {
       navigating.value = true;
       try {
         scheduleSave();
-        if (await saver.flush() && context.mounted) {
+        if ((saver == null || await saver.flush()) && context.mounted) {
           final navigator = Navigator.of(context);
           if (navigator.canPop()) {
             navigator.pop();
@@ -394,7 +404,9 @@ class MobileEntryEditorView extends HookWidget {
         : titleController.text.trim();
 
     return PopScope<void>(
-      canPop: !saver.isDirty && !saver.isSaving && !hasComposingText(),
+      canPop:
+          saver == null ||
+          !saver.isDirty && !saver.isSaving && !hasComposingText(),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           unawaited(leave());
@@ -409,10 +421,10 @@ class MobileEntryEditorView extends HookWidget {
               MobileEditorAppBar(
                 title: displayTitle,
                 subtitle: sectionLabel,
-                saving: saver.isSaving,
-                savedAt: saver.savedAt,
+                saving: saver?.isSaving ?? false,
+                savedAt: saver?.savedAt,
                 onBack: leave,
-                undoController: undoController,
+                undoController: readOnly ? null : undoController,
               ),
               Expanded(
                 child: CustomScrollView(
@@ -428,10 +440,11 @@ class MobileEntryEditorView extends HookWidget {
                         child: Column(
                           children: [
                             MobileDetailTitleField(
+                              readOnly: readOnly,
                               controller: titleController,
                               undoController: undoController,
                               hintText: titleHint,
-                              errorText: saver.failed
+                              errorText: saver?.failed == true
                                   ? context.t(LocaleKeys.commonSaveFailed)
                                   : null,
                             ),
@@ -443,6 +456,7 @@ class MobileEntryEditorView extends HookWidget {
                                     LocaleKeys.workspaceEntryCategoryLabel,
                                   ),
                                   child: _EntryCategoryInput(
+                                    readOnly: readOnly,
                                     controller: categoryController,
                                     hintText: categoryHint,
                                   ),
@@ -477,6 +491,8 @@ class MobileEntryEditorView extends HookWidget {
                             child: SizedBox(
                               height: editorHeight,
                               child: RevericMarkdownEditor(
+                                disabled: readOnly,
+                                showToolbar: !readOnly,
                                 controller: contentController,
                                 focusNode: contentFocusNode,
                                 undoController: undoController,
@@ -500,7 +516,13 @@ class MobileEntryEditorView extends HookWidget {
 
 /// 条目 meta 行的右对齐单行分类输入，无边框贴合 `.srow` 值样式。
 class _EntryCategoryInput extends StatelessWidget {
-  const _EntryCategoryInput({required this.controller, required this.hintText});
+  const _EntryCategoryInput({
+    required this.controller,
+    required this.hintText,
+    required this.readOnly,
+  });
+
+  final bool readOnly;
 
   final TextEditingController controller;
   final String hintText;
@@ -510,6 +532,7 @@ class _EntryCategoryInput extends StatelessWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     return TextField(
+      readOnly: readOnly,
       controller: controller,
       textAlign: TextAlign.right,
       style: typo.ui.copyWith(color: colors.textPrimary),

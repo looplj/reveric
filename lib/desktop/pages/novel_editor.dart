@@ -247,6 +247,7 @@ import '../widgets/ai/diff/pending_changes_detail_dialog.dart';
 import '../widgets/agent_management/subagent_edit_panel.dart';
 import '../widgets/agent_management/agent_edit_save_contract.dart';
 import 'workspace_editor_page.dart';
+import '../../shared/widgets/chapter/volume_name_dialog.dart';
 import '../../shared/components/reveric_dialog.dart';
 import '../../shared/components/reveric_button.dart';
 import '../../shared/utils/route_pop.dart';
@@ -1503,48 +1504,7 @@ class NovelEditorPage extends HookConsumerWidget {
     }
 
     Future<String?> createVolume(Novel novel) async {
-      final colors = RevericTheme.colorsOf(context);
-      final typo = RevericTheme.typographyOf(context);
-      final controller = TextEditingController();
-
-      final title = await showRevericDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return RevericDialog(
-            title: context.t(LocaleKeys.workspaceNewVolume),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: context.t(LocaleKeys.workspaceNewVolumeHint),
-                hintStyle: typo.ui.copyWith(color: colors.textMuted),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.accent),
-                ),
-              ),
-              style: typo.ui.copyWith(color: colors.textPrimary),
-            ),
-            actions: [
-              RevericButton.secondary(
-                label: context.t(LocaleKeys.commonCancel),
-                onPressed: () => Navigator.of(dialogContext).pop(null),
-              ),
-              RevericButton.primary(
-                label: context.t(LocaleKeys.commonCreate),
-                onPressed: () {
-                  Navigator.of(dialogContext).pop(controller.text.trim());
-                },
-              ),
-            ],
-          );
-        },
-      );
-
+      final title = await showVolumeNameDialog(context);
       if (title == null || title.isEmpty) {
         return null;
       }

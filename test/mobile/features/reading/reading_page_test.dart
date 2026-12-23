@@ -22,10 +22,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/reading/reading_page.dart';
+import 'package:reveric/mobile/pages/novel_chat_page.dart';
+import 'package:reveric/mobile/pages/novel_editor_page.dart';
+import 'package:reveric/mobile/widgets/chapters_panel.dart';
+import 'package:reveric/mobile/widgets/overview_panel.dart';
+import 'package:reveric/mobile/widgets/section_chips.dart';
+import 'package:reveric/mobile/widgets/section_scaffold.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show documentTypeLore;
+import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/shared/database/app_database.dart'
     show AppDatabase, ReadingProgressData;
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/providers/reading_progress_providers.dart';
+import 'package:reveric/shared/widgets/reading/reading_content_view.dart';
+import '../../../helpers/novel_fixture.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/chapter.dart';
 import 'package:reveric/shared/models/work_ref.dart';
@@ -211,6 +222,138 @@ void main() {
   );
 
   testWidgets(
+    'read-only work opens a selected chapter and its chat on the same source',
+    (tester) async {
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final novel = buildTestNovel(id: work.workId, title: 'Desktop novel');
+      final observer = _ReadingObserver();
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          appSettingsDatabaseProvider.overrideWithValue(db),
+          mobileReadingModeProvider.overrideWithValue(
+            MobileReadingMode.horizontal_page,
+          ),
+          novelProvider(work).overrideWith((_) => Stream.value(novel)),
+          characterProfilesProvider(work).overrideWith((_) => Stream.value([])),
+          foreshadowingsProvider(work).overrideWith((_) => Stream.value([])),
+          documentsProvider((
+            work: work,
+            type: documentTypeLore,
+          )).overrideWith((_) => Stream.value([])),
+          chapterTreeProvider(work).overrideWith(
+            (_) => Stream.value([
+              _chapter(content: ''),
+              _chapter(
+                id: 'v',
+                title: 'Volume one',
+                content: '',
+                type: nodeTypeVolume,
+              ),
+              _chapter(
+                id: 'second',
+                title: 'Chapter two',
+                content: '',
+                parentId: 'v',
+              ),
+            ]),
+          ),
+          chapterContentByIdProvider((
+            work: work,
+            chapterId: 'second',
+          )).overrideWith(
+            (_) => Stream.value(
+              _chapter(
+                id: 'second',
+                title: 'Chapter two',
+                content: 'Second text',
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      for (final key in [work.workId, readingProgressKey(work)]) {
+        await db
+            .into(db.readingProgress)
+            .insert(
+              ReadingProgressData(
+                novelId: key,
+                chapterId: 'chapter_test',
+                scrollOffset: 45,
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            );
+      }
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _wrap(
+            MobileWorkspaceEditorPage(novel: novel, source: work.source),
+            observer: observer,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileNovelEditorPage), findsOneWidget);
+      expect(find.byType(MobileOverviewPanel), findsOneWidget);
+      expect(find.text('Read Only'), findsOneWidget);
+      expect(find.text('Continue Reading'), findsOneWidget);
+      expect(find.text('Adapt'), findsNothing);
+      expect(find.text('AI Config'), findsNothing);
+      expect(container.read(novelWriteServiceProvider.exists), isFalse);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(MobileSectionChips),
+          matching: find.text('Chapters'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileChaptersPanel), findsOneWidget);
+      expect(find.byTooltip('New Chapter'), findsNothing);
+      expect(find.text('Chapter two'), findsNothing);
+      await tester.tap(find.textContaining('Volume one'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<MobileSectionCard>(find.byType(MobileSectionCard))
+            .every((card) => card.onDelete == null),
+        isTrue,
+      );
+      expect(container.read(lastWrittenChapterProvider(work).exists), isFalse);
+      await tester.tap(find.text('Chapter two'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ReadingContentView>(find.byType(ReadingContentView))
+            .chapterBody,
+        contains('Second text'),
+      );
+      final mobile = await db.readingProgressDao.getByNovelId(work.workId);
+      final remote = await db.readingProgressDao.getByNovelId(
+        readingProgressKey(work),
+      );
+      expect(mobile?.chapterId, 'chapter_test');
+      expect(mobile?.scrollOffset, 45);
+      expect(remote?.chapterId, 'second');
+      expect(remote?.scrollOffset, 0);
+      await tester.tap(find.byTooltip('AI Assistant'));
+      final chat =
+          observer.latest!.builder(
+                tester.element(find.byType(MobileReadingPage)),
+              )
+              as MobileNovelChatPage;
+      expect(chat.work, work);
+      expect(chat.chapterId, 'second');
+      expect(chat.chapterTitle, 'Chapter two');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'loads body from chapter detail and reveals controls after a middle tap',
     (tester) async {
       final db = AppDatabase.forTest(NativeDatabase.memory());
@@ -326,11 +469,15 @@ Chapter _chapter({
   required String content,
   String id = 'chapter_test',
   String title = 'Chapter one',
+  String type = nodeTypeChapter,
+  String? parentId,
 }) {
   final now = DateTime(2026);
   return Chapter(
     id: id,
-    type: nodeTypeChapter,
+    type: type,
+    parentId: parentId,
+    volumeNum: type == nodeTypeVolume ? 1 : null,
     siblingOrder: 0,
     title: title,
     content: content,
@@ -340,7 +487,17 @@ Chapter _chapter({
   );
 }
 
-Widget _wrap(Widget child) {
+class _ReadingObserver extends NavigatorObserver {
+  MaterialPageRoute<void>? latest;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is MaterialPageRoute<void>) {
+      latest = route;
+    }
+  }
+}
+
+Widget _wrap(Widget child, {NavigatorObserver? observer}) {
   return EasyLocalization(
     supportedLocales: const [Locale('en')],
     path: 'assets/translations',
@@ -352,6 +509,7 @@ Widget _wrap(Widget child) {
         return RevericTheme(
           data: RevericThemeData.reveric,
           child: MaterialApp(
+            navigatorObservers: [?observer],
             localizationsDelegates: context.revericLocalizationDelegates,
             supportedLocales: context.supportedLocales,
             locale: context.locale,

@@ -24,6 +24,7 @@ import '../../../shared/models/work_ref.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../../../shared/widgets/screenplay/outline_editor.dart';
 import '../../../shared/widgets/screenplay/loading.dart';
 import 'support.dart';
@@ -33,25 +34,40 @@ class MobileScreenplayOutlinePage extends ConsumerWidget {
     super.key,
     required this.novel,
     required this.registerFlush,
+    this.readOnlyOutline,
   });
 
   final Novel novel;
+  final String? readOnlyOutline;
 
   /// 大纲编辑器挂载时交回它的落盘函数，宿主在切走前调用；卸载时传 null。
   final ValueChanged<Future<void> Function()?> registerFlush;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novel.id);
-    final provider = screenplayWorkspaceStateControllerProvider(work);
-    final workspace = ref.watch(provider);
-    final episodeId = workspace.episodeId;
+    Widget empty() => MobileScreenplayEmpty(
+      icon: RevericIcons.edit_note_outlined,
+      label: context.t(LocaleKeys.screenplayNoOutline),
+    );
+    Widget card(Widget child) => SingleChildScrollView(
+      padding: const EdgeInsets.all(RevericSpacing.md),
+      child: SizedBox(
+        width: double.infinity,
+        child: MobileScreenplayCard(child: child),
+      ),
+    );
 
+    if (readOnlyOutline case final text?) {
+      return text.trim().isEmpty
+          ? empty()
+          : card(RevericMarkdownPreview(data: text));
+    }
+    final work = localWorkRef(novel.id);
+    final episodeId = ref
+        .watch(screenplayWorkspaceStateControllerProvider(work))
+        .episodeId;
     if (episodeId == null) {
-      return MobileScreenplayEmpty(
-        icon: RevericIcons.edit_note_outlined,
-        label: context.t(LocaleKeys.screenplayNoOutline),
-      );
+      return empty();
     }
     final target = (work: work, episodeId: episodeId);
     final result = ref.watch(screenplayEpisodeProvider(work, episodeId));
@@ -67,21 +83,13 @@ class MobileScreenplayOutlinePage extends ConsumerWidget {
       );
     }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(RevericSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MobileScreenplayCard(
-            child: ScreenplayOutlineEditor(
-              key: ValueKey(target),
-              target: target,
-              outline: episode.outline,
-              minHeight: 400,
-              registerFlush: registerFlush,
-            ),
-          ),
-        ],
+    return card(
+      ScreenplayOutlineEditor(
+        key: ValueKey(target),
+        target: target,
+        outline: episode.outline,
+        minHeight: 400,
+        registerFlush: registerFlush,
       ),
     );
   }

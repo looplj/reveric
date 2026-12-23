@@ -44,6 +44,7 @@ import '../../shared/widgets/map/location_photos.dart';
 import '../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../widgets/detail_scaffold.dart';
 import '../widgets/editor_app_bar.dart';
+import '../widgets/reference_detail.dart';
 import 'location_editor_save.dart';
 
 final _log = AppLogger.forModule('MobileLocationEditor');
@@ -54,32 +55,29 @@ class MobileLocationEditorPage extends ConsumerWidget {
   const MobileLocationEditorPage({
     super.key,
     required this.novelId,
+    this.source = localSource,
     required this.locationId,
   });
 
   final String novelId;
+  final SourceRef source;
   final String locationId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novelId);
+    final work = (source: source, workId: novelId);
     final result = ref.watch(locationsProvider(work));
     final list = result.value;
     final location = list?.cast<Location?>().firstWhere(
       (l) => l?.id == locationId,
       orElse: () => null,
     );
-    if (location == null && !result.isLoading) {
-      return Scaffold(
-        body: Center(child: Text(context.t(LocaleKeys.commonLoadFailed))),
-      );
-    }
     if (location == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return MobileDetailPlaceholder(loading: result.isLoading);
     }
     return _LocationEditorBody(
       key: ValueKey((work, location.id)),
-      novelId: novelId,
+      work: work,
       location: location,
     );
   }
@@ -88,11 +86,11 @@ class MobileLocationEditorPage extends ConsumerWidget {
 class _LocationEditorBody extends HookConsumerWidget {
   const _LocationEditorBody({
     super.key,
-    required this.novelId,
+    required this.work,
     required this.location,
   });
 
-  final String novelId;
+  final WorkRef work;
   final Location location;
 
   @override
@@ -112,30 +110,36 @@ class _LocationEditorBody extends HookConsumerWidget {
     final selectedType = useState<String>(location.type);
     final selectedParentId = useState<String?>(location.parentId);
 
-    final work = localWorkRef(novelId);
+    final readOnly = work.source != localSource;
+    final novelId = work.workId;
     final container = ProviderScope.containerOf(context, listen: false);
     final target = (work: work, locationId: location.id);
     final saver = useMemoized(
-      () => LocationEditorSaveController(
-        commands: () => container.read(mapCommandsProvider(work).future),
-        target: target,
-        savedAt: location.updatedAt,
-        initialValues: (
-          name: location.name.trim(),
-          description: location.description,
-          type: location.type,
-          parentId: location.parentId,
-        ),
-      ),
+      () => readOnly
+          ? null
+          : LocationEditorSaveController(
+              commands: () => container.read(mapCommandsProvider(work).future),
+              target: target,
+              savedAt: location.updatedAt,
+              initialValues: (
+                name: location.name.trim(),
+                description: location.description,
+                type: location.type,
+                parentId: location.parentId,
+              ),
+            ),
       [container, target],
     );
-    useEffect(() => saver.dispose, [saver]);
+    useEffect(() => saver?.dispose, [saver]);
     useListenable(saver);
     final navigating = useRef(false);
     final locationsAsync = ref.watch(locationsProvider(work));
     final allLocations = locationsAsync.asData?.value ?? const <Location>[];
 
     // 可选父级：排除自身与 room 类型（与桌面 _EditLocationDialog 一致）。
+    final parent = allLocations
+        .where((l) => l.id == location.parentId)
+        .firstOrNull;
     final parentCandidates = allLocations
         .where(
           (item) => item.id != location.id && item.type != locationTypeRoom,
@@ -149,6 +153,13 @@ class _LocationEditorBody extends HookConsumerWidget {
         var active = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!active) {
+            return;
+          }
+          if (saver == null) {
+            syncDetailText(nameController, location.name);
+            syncDetailText(descriptionController, location.description);
+            selectedType.value = location.type;
+            selectedParentId.value = location.parentId;
             return;
           }
           final latest = saver.acceptExternal(
@@ -207,7 +218,7 @@ class _LocationEditorBody extends HookConsumerWidget {
         isTextInputComposing(nameController) ||
         isTextInputComposing(descriptionController);
     void scheduleSave() {
-      if (syncing.value || hasComposingText()) {
+      if (saver == null || syncing.value || hasComposingText()) {
         return;
       }
       saver.update((
@@ -230,7 +241,7 @@ class _LocationEditorBody extends HookConsumerWidget {
         return false;
       }
       scheduleSave();
-      return saver.flush();
+      return saver == null || await saver.flush();
     }
 
     Future<void> leave() async {
@@ -336,6 +347,7 @@ class _LocationEditorBody extends HookConsumerWidget {
             MaterialPageRoute<void>(
               builder: (_) => MobileLocationEditorPage(
                 novelId: novelId,
+                source: work.source,
                 locationId: child.id,
               ),
             ),
@@ -352,7 +364,7 @@ class _LocationEditorBody extends HookConsumerWidget {
         ? context.t(LocaleKeys.commonUntitled)
         : nameController.text.trim();
 
-    final errorText = switch (saver.failure) {
+    final errorText = switch (saver?.failure) {
       LocationEditorSaveFailure.duplicate_name => context.t(
         LocaleKeys.mapEditorLocationNameDuplicate,
       ),
@@ -362,7 +374,9 @@ class _LocationEditorBody extends HookConsumerWidget {
       null => null,
     };
     return PopScope<void>(
-      canPop: !saver.isDirty && !saver.isSaving && !hasComposingText(),
+      canPop:
+          saver == null ||
+          !saver.isDirty && !saver.isSaving && !hasComposingText(),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           unawaited(leave());
@@ -377,10 +391,10 @@ class _LocationEditorBody extends HookConsumerWidget {
               MobileEditorAppBar(
                 title: displayName,
                 subtitle: _locationTypeLabel(selectedType.value, context),
-                saving: saver.isSaving,
-                savedAt: saver.savedAt,
+                saving: saver?.isSaving ?? false,
+                savedAt: saver?.savedAt,
                 onBack: leave,
-                undoController: undoController,
+                undoController: readOnly ? null : undoController,
                 backButtonKey: const ValueKey('mobile_location_back_button'),
               ),
               Expanded(
@@ -398,6 +412,7 @@ class _LocationEditorBody extends HookConsumerWidget {
                         child: Column(
                           children: [
                             MobileDetailTitleField(
+                              readOnly: readOnly,
                               key: const ValueKey('mobile_location_name_field'),
                               controller: nameController,
                               undoController: undoController,
@@ -412,6 +427,7 @@ class _LocationEditorBody extends HookConsumerWidget {
                                 MobileDetailFieldRow(
                                   label: context.t(LocaleKeys.commonType),
                                   child: MobileDetailSelect<String>(
+                                    readOnly: readOnly,
                                     value: selectedType.value,
                                     items: [
                                       for (final type in locationTypes)
@@ -433,26 +449,34 @@ class _LocationEditorBody extends HookConsumerWidget {
                                   label: context.t(
                                     LocaleKeys.mapEditorParentLocation,
                                   ),
-                                  child: MobileDetailSelect<String?>(
-                                    value: selectedParentId.value,
-                                    items: [
-                                      RevericSelectItem<String?>(
-                                        value: null,
-                                        label: context.t(
-                                          LocaleKeys.mapEditorNoParentLocation,
+                                  child: readOnly && parent != null
+                                      ? TextButton(
+                                          onPressed: () =>
+                                              openChildEditor(parent),
+                                          child: Text(parent.name),
+                                        )
+                                      : MobileDetailSelect<String?>(
+                                          readOnly: readOnly,
+                                          value: selectedParentId.value,
+                                          items: [
+                                            RevericSelectItem<String?>(
+                                              value: null,
+                                              label: context.t(
+                                                LocaleKeys
+                                                    .mapEditorNoParentLocation,
+                                              ),
+                                            ),
+                                            for (final item in parentCandidates)
+                                              RevericSelectItem<String?>(
+                                                value: item.id,
+                                                label: item.name,
+                                              ),
+                                          ],
+                                          onChanged: (value) {
+                                            selectedParentId.value = value;
+                                            scheduleSave();
+                                          },
                                         ),
-                                      ),
-                                      for (final item in parentCandidates)
-                                        RevericSelectItem<String?>(
-                                          value: item.id,
-                                          label: item.name,
-                                        ),
-                                    ],
-                                    onChanged: (value) {
-                                      selectedParentId.value = value;
-                                      scheduleSave();
-                                    },
-                                  ),
                                 ),
                               ],
                             ),
@@ -466,15 +490,20 @@ class _LocationEditorBody extends HookConsumerWidget {
                               ),
                             ),
                             LocationPhotos(
+                              source: work.source,
                               novelId: novelId,
                               location: location,
                               pickImages: _pickImages,
+                              onPreview: readOnly
+                                  ? (id) =>
+                                        openReferencePhoto(context, work, id)
+                                  : null,
                             ),
                             const SizedBox(height: RevericSpacing.x2l),
                             _ChildrenListSection(
                               children: children,
                               onTap: openChildEditor,
-                              onAdd: addSubLocation,
+                              onAdd: readOnly ? null : addSubLocation,
                             ),
                           ],
                         ),
@@ -512,6 +541,8 @@ class _LocationEditorBody extends HookConsumerWidget {
                                   SizedBox(
                                     height: editorHeight,
                                     child: RevericMarkdownEditor(
+                                      disabled: readOnly,
+                                      showToolbar: !readOnly,
                                       controller: descriptionController,
                                       focusNode: descriptionFocusNode,
                                       undoController: undoController,
@@ -549,12 +580,12 @@ class _ChildrenListSection extends StatelessWidget {
   const _ChildrenListSection({
     required this.children,
     required this.onTap,
-    required this.onAdd,
+    this.onAdd,
   });
 
   final List<Location> children;
   final ValueChanged<Location> onTap;
-  final VoidCallback onAdd;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -619,37 +650,38 @@ class _ChildrenListSection extends StatelessWidget {
           ),
           const SizedBox(height: RevericSpacing.xs),
         ],
-        InkWell(
-          key: const ValueKey('mobile_location_add_sub_button'),
-          onTap: onAdd,
-          borderRadius: BorderRadius.circular(RevericRadius.large),
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: RevericSpacing.lg,
-              vertical: RevericSpacing.md,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(RevericRadius.large),
-              border: Border.all(color: colors.borderSubtle),
-            ),
-            child: Row(
-              children: [
-                RevericIcon(
-                  RevericIcons.add,
-                  size: 16,
-                  color: colors.textMuted,
-                ),
-                const SizedBox(width: RevericSpacing.sm),
-                Text(
-                  context.t(LocaleKeys.mobileEditorAddSubLocation),
-                  style: typo.uiSmallSemibold.copyWith(
-                    color: colors.textSecondary,
+        if (onAdd != null)
+          InkWell(
+            key: const ValueKey('mobile_location_add_sub_button'),
+            onTap: onAdd,
+            borderRadius: BorderRadius.circular(RevericRadius.large),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: RevericSpacing.lg,
+                vertical: RevericSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(RevericRadius.large),
+                border: Border.all(color: colors.borderSubtle),
+              ),
+              child: Row(
+                children: [
+                  RevericIcon(
+                    RevericIcons.add,
+                    size: 16,
+                    color: colors.textMuted,
                   ),
-                ),
-              ],
+                  const SizedBox(width: RevericSpacing.sm),
+                  Text(
+                    context.t(LocaleKeys.mobileEditorAddSubLocation),
+                    style: typo.uiSmallSemibold.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
       ],
     );
   }

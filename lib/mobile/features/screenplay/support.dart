@@ -14,7 +14,47 @@ import '../../../shared/database/novel_content_database.dart'
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
+import '../../../shared/models/screenplay_workspace_state.dart';
+import '../../../shared/models/work_ref.dart';
 import '../../../shared/theme/theme.dart';
+
+/// 概览与选集弹层共享同一份选择，持久化由工作区决定。
+class MobileScreenplaySelection {
+  const MobileScreenplaySelection({
+    required this.work,
+    required this.state,
+    required this.canEdit,
+    required this.update,
+  });
+
+  final WorkRef work;
+  final ScreenplayWorkspaceState state;
+  final bool canEdit;
+  final ValueChanged<ScreenplayWorkspaceState> update;
+
+  void openScript(ScreenplayEpisodeRow episode, {String? sceneId}) {
+    update(
+      state.copyWith(
+        section: ScreenplayWorkspaceSection.script,
+        seasonId: episode.seasonId,
+        episodeId: episode.id,
+        sceneId: sceneId,
+        clearSceneId: sceneId == null,
+      ),
+    );
+  }
+
+  void select(ScreenplayEpisodeRow episode, {bool openScript = false}) {
+    update(
+      state.copyWith(
+        section: openScript ? ScreenplayWorkspaceSection.script : null,
+        seasonId: episode.seasonId,
+        episodeId: episode.id,
+        clearSceneId: !openScript || episode.id != state.episodeId,
+      ),
+    );
+  }
+}
 
 String mobileSeasonLabel(BuildContext context, ScreenplaySeasonRow season) {
   final number = context.t(

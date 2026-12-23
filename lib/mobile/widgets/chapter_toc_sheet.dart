@@ -23,7 +23,7 @@ Future<void> showChapterTocSheet(
   required List<Chapter> chapters,
   required String? selectedChapterId,
   required ValueChanged<String> onSelect,
-  required VoidCallback onCreateChapter,
+  required VoidCallback? onCreateChapter,
 }) {
   final colors = RevericTheme.colorsOf(context);
   return showModalBottomSheet<void>(
@@ -93,7 +93,7 @@ class _ChapterTocSheet extends StatelessWidget {
   final List<Chapter> chapters;
   final String? selectedChapterId;
   final ValueChanged<String> onSelect;
-  final VoidCallback onCreateChapter;
+  final VoidCallback? onCreateChapter;
 
   @override
   Widget build(BuildContext context) {
@@ -139,36 +139,37 @@ class _ChapterTocSheet extends StatelessWidget {
                     context.t(LocaleKeys.mobileEditorTocTitle),
                     style: typo.heading2.copyWith(color: colors.textPrimary),
                   ),
-                  InkWell(
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      onCreateChapter();
-                    },
-                    borderRadius: BorderRadius.circular(RevericRadius.medium),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: RevericSpacing.xs,
-                        vertical: RevericSpacing.xxs,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          RevericIcon(
-                            RevericIcons.add,
-                            size: 16,
-                            color: colors.accentWarm,
-                          ),
-                          const SizedBox(width: RevericSpacing.xxs),
-                          Text(
-                            context.t(LocaleKeys.workspaceNewChapter),
-                            style: typo.uiSmallSemibold.copyWith(
+                  if (onCreateChapter case final create?)
+                    InkWell(
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        create();
+                      },
+                      borderRadius: BorderRadius.circular(RevericRadius.medium),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: RevericSpacing.xs,
+                          vertical: RevericSpacing.xxs,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            RevericIcon(
+                              RevericIcons.add,
+                              size: 16,
                               color: colors.accentWarm,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: RevericSpacing.xxs),
+                            Text(
+                              context.t(LocaleKeys.workspaceNewChapter),
+                              style: typo.uiSmallSemibold.copyWith(
+                                color: colors.accentWarm,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

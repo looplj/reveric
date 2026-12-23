@@ -23,6 +23,7 @@ class MobileMapPlaceCard extends StatelessWidget {
   const MobileMapPlaceCard({
     super.key,
     required this.location,
+    this.readOnly = false,
     required this.childCount,
     required this.hasMap,
     required this.isCurrentMap,
@@ -32,6 +33,7 @@ class MobileMapPlaceCard extends StatelessWidget {
   });
 
   final Location location;
+  final bool readOnly;
   final int childCount;
 
   /// 这个地点已经有自己的地图记录：按钮写「打开地图」，否则「新建地图」。
@@ -47,7 +49,7 @@ class MobileMapPlaceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final canEnter = childCount > 0 && !isCurrentMap;
+    final canEnter = (readOnly ? hasMap : childCount > 0) && !isCurrentMap;
     return Container(
       key: const ValueKey('mobile_map_place_card'),
       padding: const EdgeInsets.fromLTRB(
@@ -112,11 +114,19 @@ class MobileMapPlaceCard extends StatelessWidget {
                   child: OutlinedButton.icon(
                     key: const ValueKey('mobile_map_place_edit'),
                     onPressed: onEdit,
-                    icon: const RevericIcon(
-                      RevericIcons.edit_outlined,
+                    icon: RevericIcon(
+                      readOnly
+                          ? RevericIcons.chevron_right
+                          : RevericIcons.edit_outlined,
                       size: 14,
                     ),
-                    label: Text(context.t(LocaleKeys.commonEdit)),
+                    label: Text(
+                      context.t(
+                        readOnly
+                            ? LocaleKeys.commonView
+                            : LocaleKeys.commonEdit,
+                      ),
+                    ),
                   ),
                 ),
                 if (canEnter) ...[

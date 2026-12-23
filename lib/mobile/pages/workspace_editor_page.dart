@@ -1,5 +1,6 @@
-// 职责: 移动端作品编辑入口 — 按内容类型分派编辑器，并处理进入时打开聊天。
+// 职责: 按内容类型打开共享工作区或聊天，按作品来源传递编辑能力。
 // 关联文件:
+//   lib/shared/providers/workspace_capabilities.dart
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/mobile/features/screenplay/editor_page.dart
 //   lib/shared/models/content_kind.dart
@@ -13,19 +14,21 @@
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/database/app_database.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/models/queued_chat_message.dart';
 import '../features/screenplay/editor_page.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import 'novel_editor_page.dart';
 import 'novel_chat_page.dart';
 import '../../shared/components/reveric_placeholder.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 
-class MobileWorkspaceEditorPage extends HookWidget {
+class MobileWorkspaceEditorPage extends HookConsumerWidget {
   const MobileWorkspaceEditorPage({
     super.key,
     required this.novel,
@@ -47,17 +50,16 @@ class MobileWorkspaceEditorPage extends HookWidget {
   final bool openChatOnEntry;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isScreenplay = novel.contentKind == contentKindScreenplay;
     final isCanvas = novel.contentKind == contentKindCanvas;
     final path = novel.contentDatabasePath;
     final kickoffPrompt = initialChatKickoffPrompt?.trim();
     final hasKickoff = kickoffPrompt != null && kickoffPrompt.isNotEmpty;
+    final openChat =
+        initialChatHandoff != null || openChatOnEntry || hasKickoff;
     // 小说聊天由 MobileNovelEditorPage 打开，这里只处理剧本入口。
-    final shouldOpenChat =
-        source == localSource &&
-        isScreenplay &&
-        (initialChatHandoff != null || openChatOnEntry || hasKickoff);
+    final shouldOpenChat = source == localSource && isScreenplay && openChat;
     useEffect(() {
       if (!shouldOpenChat || path == null || path.isEmpty) {
         return null;
@@ -87,8 +89,8 @@ class MobileWorkspaceEditorPage extends HookWidget {
       return null;
     }, [novel.id, path, shouldOpenChat, kickoffPrompt, initialChatHandoff]);
 
-    if (isCanvas) {
-      if (path == null || path.isEmpty) {
+    if (isCanvas || (source != localSource && openChat)) {
+      if (source == localSource && (path == null || path.isEmpty)) {
         return Scaffold(
           appBar: AppBar(title: Text(novel.title)),
           body: Center(
@@ -99,9 +101,9 @@ class MobileWorkspaceEditorPage extends HookWidget {
         );
       }
       return MobileNovelChatPage(
+        key: ValueKey(work),
         work: work,
-        restorePreferred:
-            !openChatOnEntry && initialChatHandoff == null && !hasKickoff,
+        restorePreferred: !openChat,
         handoff:
             initialChatHandoff ??
             (hasKickoff
@@ -109,14 +111,26 @@ class MobileWorkspaceEditorPage extends HookWidget {
                     label: initialChatKickoffTitle ?? '',
                     content: kickoffPrompt,
                     initialText: kickoffPrompt,
+                    autoSend: !isCanvas,
                   )
                 : null),
       );
     }
+    final canEdit = ref.watch(
+      workspaceCapabilitiesProvider(source).select((access) => access.canEdit),
+    );
     if (isScreenplay) {
-      return MobileScreenplayEditorPage(novel: novel);
+      return MobileScreenplayEditorPage(
+        key: ValueKey(work),
+        novel: novel,
+        source: source,
+        canEdit: canEdit,
+      );
     }
     return MobileNovelEditorPage(
+      key: ValueKey(work),
+      source: source,
+      canEdit: canEdit,
       novel: novel,
       initialChatKickoffPrompt: initialChatKickoffPrompt,
       initialChatKickoffTitle: initialChatKickoffTitle,

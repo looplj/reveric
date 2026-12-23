@@ -40,19 +40,6 @@ class ScreenplayDocumentHeading extends HookWidget {
   Widget build(BuildContext context) {
     final c = actions.session.controller;
     final number = actions.session.sceneNumber(element.sceneId!);
-    final styles = ScreenplayTextStyles.of(context);
-    final location =
-        c.locationNames[element.locationId] ??
-        context.t(
-          element.locationId == null
-              ? LocaleKeys.screenplayUntitledScene
-              : LocaleKeys.screenplayDeletedLocation,
-        );
-    final condition = screenplayInteriorExteriorLabel(
-      context,
-      element.interiorExterior,
-    );
-    final time = element.timeLabel ?? '';
     final emotion =
         c.screenplay!.scenes[element.sceneId]!.emotion ?? const <String>[];
     final cast = c.screenplay!.scenes[element.sceneId]!.cast
@@ -62,15 +49,82 @@ class ScreenplayDocumentHeading extends HookWidget {
               context.t(LocaleKeys.screenplayDeletedCharacter),
         )
         .toList();
-    final heading = Text.rich(
+    Future<void> edit() => showSceneProperties(
+      context,
+      novelId: actions.novelId,
+      sceneId: element.sceneId!,
+      episodeId: element.episodeId!,
+      mobile: actions.mobile,
+      session: actions.session,
+    );
+
+    actions.session.headingEditors[element.id!] = () => unawaited(edit());
+    return ScreenplayHeadingLine(
+      heading: (
+        number: number,
+        location: c.locationNames[element.locationId],
+        hasLocation: element.locationId != null,
+        interiorExterior: element.interiorExterior,
+        time: element.timeLabel ?? '',
+        emotion: emotion,
+        cast: cast,
+      ),
+      mobile: actions.mobile,
+      first: actions.session.indices[element.id] == 0,
+      onTap: edit,
+    );
+  }
+}
+
+/// 编辑器和远程只读正文共用标题、场景信息和角色行。
+class ScreenplayHeadingLine extends StatelessWidget {
+  const ScreenplayHeadingLine({
+    super.key,
+    required this.heading,
+    required this.mobile,
+    required this.first,
+    required this.onTap,
+  });
+
+  final ({
+    int number,
+    String? location,
+    bool hasLocation,
+    String? interiorExterior,
+    String time,
+    List<String> emotion,
+    List<String> cast,
+  })
+  heading;
+  final bool mobile, first;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final number = heading.number;
+    final time = heading.time;
+    final emotion = heading.emotion;
+    final cast = heading.cast;
+    final missing = heading.hasLocation && heading.location == null;
+    final styles = ScreenplayTextStyles.of(context);
+    final location =
+        heading.location ??
+        context.t(
+          missing
+              ? LocaleKeys.screenplayDeletedLocation
+              : LocaleKeys.screenplayUntitledScene,
+        );
+    final condition = screenplayInteriorExteriorLabel(
+      context,
+      heading.interiorExterior,
+    );
+    final title = Text.rich(
       TextSpan(
         children: [
           TextSpan(text: '$number、', style: styles.sceneNumber),
           TextSpan(
             text: location,
-            style:
-                element.locationId != null &&
-                    !c.locationNames.containsKey(element.locationId)
+            style: missing
                 ? styles.sceneHeading.copyWith(
                     color: RevericTheme.colorsOf(context).warningText,
                   )
@@ -87,26 +141,14 @@ class ScreenplayDocumentHeading extends HookWidget {
       ),
       style: styles.sceneHeading,
     );
-    Future<void> edit() => showSceneProperties(
-      context,
-      novelId: actions.novelId,
-      sceneId: element.sceneId!,
-      episodeId: element.episodeId!,
-      mobile: actions.mobile,
-      session: actions.session,
-    );
-
-    actions.session.headingEditors[element.id!] = () => unawaited(edit());
     return Padding(
-      padding: EdgeInsets.only(
-        top: actions.session.indices[element.id] == 0 ? 0 : 40,
-      ),
+      padding: EdgeInsets.only(top: first ? 0 : 40),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: edit,
+            onTap: onTap,
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
               child: Row(
@@ -115,24 +157,20 @@ class ScreenplayDocumentHeading extends HookWidget {
                   const SizedBox(width: ScreenplayElementLayout.gutter),
                   Expanded(
                     child: Tooltip(
-                      message:
-                          element.locationId != null &&
-                              !c.locationNames.containsKey(element.locationId)
+                      message: missing
                           ? context.t(LocaleKeys.screenplayMissingReferenceHint)
                           : '',
-                      child: heading,
+                      child: title,
                     ),
                   ),
                   if (emotion.isNotEmpty) ...[
                     const SizedBox(width: RevericSpacing.sm),
                     ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: actions.mobile ? 100 : 180,
-                      ),
+                      constraints: BoxConstraints(maxWidth: mobile ? 100 : 180),
                       child: SelectionContainer.disabled(
                         child: SceneEmotionBadges(
                           emotion: emotion,
-                          max: actions.mobile ? 1 : 2,
+                          max: mobile ? 1 : 2,
                         ),
                       ),
                     ),

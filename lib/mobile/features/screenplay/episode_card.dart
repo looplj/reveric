@@ -33,23 +33,37 @@ class MobileScreenplayEpisodeCard extends ConsumerWidget {
     required this.episode,
     required this.onTap,
     this.isCurrent = false,
+    this.showStoryboardProgress = true,
     this.onDelete,
   });
   final WorkRef work;
   final ScreenplayEpisodeRow episode;
   final VoidCallback onTap;
   final bool isCurrent;
+  final bool showStoryboardProgress;
   final VoidCallback? onDelete;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scenes =
-        ref.watch(screenplayScenesProvider(work, episode.id)).value ??
+        ref.watch(
+          screenplayScenesOfScreenplayProvider(
+            work,
+            episode.screenplayId,
+          ).select((value) => value.value?[episode.id]),
+        ) ??
         const <ScreenplaySceneSummary>[];
-    final clips =
-        ref
-            .watch(storyboardShotsProvider((work: work, episodeId: episode.id)))
-            .value ??
-        const <ProductionClipRow>[];
+    // 调用方可在概览关闭按集分镜进度，避免远端列表按集扇出请求。
+    final clips = !showStoryboardProgress
+        ? const <ProductionClipRow>[]
+        : ref
+                  .watch(
+                    storyboardShotsProvider((
+                      work: work,
+                      episodeId: episode.id,
+                    )),
+                  )
+                  .value ??
+              const <ProductionClipRow>[];
     final finals = scenes
         .where((scene) => scene.stage == screenplayStageFinal)
         .length;

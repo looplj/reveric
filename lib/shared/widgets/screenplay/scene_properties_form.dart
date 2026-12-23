@@ -1,4 +1,4 @@
-// 职责: 编辑并保存场次属性，复用正文会话的校验、审阅与撤销链路。
+// 职责: 共用场次属性表单，编辑时接入正文会话，远程查看只使用场次快照。
 // 关联文件:
 //   lib/shared/widgets/screenplay/scene_properties.dart
 //   lib/shared/widgets/screenplay/scene_events_editor.dart
@@ -6,6 +6,8 @@
 //   lib/shared/components/reveric_tags_editor.dart
 //   lib/shared/form/form.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 //   assets/translations/en/map_editor.json
@@ -19,18 +21,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_select.dart';
+import '../../components/reveric_text_field.dart';
 import '../../components/reveric_tags_editor.dart';
 import '../../form/form.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/screenplay.dart';
 import '../../models/screenplay_document.dart';
+import '../../models/screenplay_element.dart';
 import '../../providers/maps_providers.dart';
 import '../../services/screenplay_service.dart';
 import '../../services/maps_service.dart';
 import '../../theme/theme.dart';
 import '../../utils/text_input_composing.dart';
 import 'document_session.dart';
+import 'emotion_badges.dart';
 import 'scene_events_editor.dart';
 import 'time_field.dart';
 
@@ -51,24 +56,61 @@ enum ScenePropertyField<T> implements FieldSchema {
   List<Validator<dynamic>>? get validators => null;
 }
 
+typedef ScenePropertySnapshot = ({
+  ScreenplaySceneSummary scene,
+  List<Map<String, dynamic>> events,
+  List<String?> cast,
+  Map<String, String> locations,
+});
+
 class ScenePropertiesForm extends HookConsumerWidget {
   const ScenePropertiesForm({
     super.key,
     required this.sceneId,
-    required this.session,
-  });
+    required ScreenplayDocumentSession this.session,
+  }) : snapshot = null,
+       onOpenScript = null;
+
+  const ScenePropertiesForm.readOnly({
+    super.key,
+    required this.sceneId,
+    required ScenePropertySnapshot this.snapshot,
+    this.onOpenScript,
+  }) : session = null;
+
   final String sceneId;
-  final ScreenplayDocumentSession session;
+  final ScreenplayDocumentSession? session;
+  final ScenePropertySnapshot? snapshot;
+  final VoidCallback? onOpenScript;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final initial = useMemoized(() => session.controller.screenplay!, [
+    final session = this.session;
+    final snapshot = this.snapshot;
+    final readOnly = session == null;
+    final initial = useMemoized(() => session?.controller.screenplay, [
       session,
       sceneId,
     ]);
     final expected = useRef(initial);
-    final scene = initial.scenes[sceneId]!;
-    final heading = initial.sceneElements(sceneId).first;
+    final scene = snapshot == null
+        ? initial!.scenes[sceneId]!
+        : ScreenplayDocumentScene(
+            id: sceneId,
+            title: snapshot.scene.title,
+            synopsis: snapshot.scene.synopsis,
+            emotion: snapshot.scene.emotion,
+            events: snapshot.events,
+            stage: snapshot.scene.stage,
+          );
+    final heading = snapshot == null
+        ? initial!.sceneElements(sceneId).first
+        : ScreenplayElement(
+            type: ScreenplayElementType.scene_heading,
+            locationId: snapshot.scene.locationId,
+            timeLabel: snapshot.scene.timeLabel,
+            interiorExterior: snapshot.scene.interiorExterior,
+          );
     // 只有时间字段还用外部 controller：ScreenplayTimeField 底下是 RevericAutocomplete，
     // 需要自己持有文本。其余文本字段都交给 HookedTextFormField 托管。
     final time = useTextEditingController(text: heading.timeLabel ?? '');
@@ -76,8 +118,8 @@ class ScenePropertiesForm extends HookConsumerWidget {
     final newLocation = useState(false);
     final createdLocation = useState<String?>(null);
     final error = useState<String?>(null);
-    final work = session.episode.work;
-    final locations = ref.watch(locationsProvider(work));
+    final work = session?.episode.work;
+    final locations = work == null ? null : ref.watch(locationsProvider(work));
     final form = useForm<ScenePropertyField>(
       initialValues: {
         ScenePropertyField.title: scene.title,
@@ -97,7 +139,10 @@ class ScenePropertiesForm extends HookConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
 
     Future<void> save() async {
-      if (saving.value || isTextInputComposing(time)) {
+      if (session == null ||
+          work == null ||
+          saving.value ||
+          isTextInputComposing(time)) {
         return;
       }
       syncFormFieldsFromControllersBeforeValidate(
@@ -135,8 +180,8 @@ class ScenePropertiesForm extends HookConsumerWidget {
           }
         }
         final current = session.controller.screenplay!;
-        final expectedScene = expected.value.scenes[sceneId]!;
-        final expectedHeading = expected.value.sceneElements(sceneId).first;
+        final expectedScene = expected.value!.scenes[sceneId]!;
+        final expectedHeading = expected.value!.sceneElements(sceneId).first;
         if (!expectedScene.sameAs(current.scenes[sceneId]) ||
             current.sceneElements(sceneId).first.interiorExterior !=
                 expectedHeading.interiorExterior ||
@@ -308,6 +353,7 @@ class ScenePropertiesForm extends HookConsumerWidget {
                       HookedTextFormField<ScenePropertyField>(
                         fieldHook: ScenePropertyField.title,
                         fieldKey: const ValueKey('scene_title_field'),
+                        readOnly: readOnly,
                         hintText: context.t(
                           LocaleKeys.screenplaySceneShortTitleHint,
                         ),
@@ -323,46 +369,48 @@ class ScenePropertiesForm extends HookConsumerWidget {
                                     ? LocaleKeys.screenplayLocationName
                                     : LocaleKeys.screenplayLocations,
                               ),
-                              trailing: TextButton.icon(
-                                onPressed: () {
-                                  newLocation.value = !newLocation.value;
-                                  createdLocation.value = null;
-                                  if (!newLocation.value) {
-                                    form.updateValue(
-                                      ScenePropertyField.newLocation,
-                                      '',
-                                      notify: false,
-                                    );
-                                    // 本表单只在 newLocation 上 setError，收起输入框时
-                                    // 一并清掉，免得下次展开还挂着上次的报错。
-                                    form.clearForcedErrors(notify: false);
-                                  }
-                                },
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: RevericSpacing.xs,
-                                  ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                icon: RevericIcon(
-                                  newLocation.value
-                                      ? RevericIcons.close
-                                      : RevericIcons.add,
-                                  size: 14,
-                                ),
-                                label: Text(
-                                  context.t(
-                                    newLocation.value
-                                        ? LocaleKeys.commonCancel
-                                        : LocaleKeys
-                                              .screenplayQuickCreateLocation,
-                                  ),
-                                  style: typo.uiSmall,
-                                ),
-                              ),
+                              trailing: readOnly
+                                  ? null
+                                  : TextButton.icon(
+                                      onPressed: () {
+                                        newLocation.value = !newLocation.value;
+                                        createdLocation.value = null;
+                                        if (!newLocation.value) {
+                                          form.updateValue(
+                                            ScenePropertyField.newLocation,
+                                            '',
+                                            notify: false,
+                                          );
+                                          // 本表单只在 newLocation 上 setError，收起输入框时
+                                          // 一并清掉，免得下次展开还挂着上次的报错。
+                                          form.clearForcedErrors(notify: false);
+                                        }
+                                      },
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: RevericSpacing.xs,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      icon: RevericIcon(
+                                        newLocation.value
+                                            ? RevericIcons.close
+                                            : RevericIcons.add,
+                                        size: 14,
+                                      ),
+                                      label: Text(
+                                        context.t(
+                                          newLocation.value
+                                              ? LocaleKeys.commonCancel
+                                              : LocaleKeys
+                                                    .screenplayQuickCreateLocation,
+                                        ),
+                                        style: typo.uiSmall,
+                                      ),
+                                    ),
                             ),
                             const SizedBox(height: RevericSpacing.xs),
                             if (newLocation.value)
@@ -386,6 +434,7 @@ class ScenePropertiesForm extends HookConsumerWidget {
                                 fieldHook: ScenePropertyField.locationId,
                                 builder: (value, onChanged, _) =>
                                     RevericSelect<String>(
+                                      enabled: !readOnly,
                                       value: value ?? '',
                                       items: [
                                         RevericSelectItem(
@@ -394,8 +443,18 @@ class ScenePropertiesForm extends HookConsumerWidget {
                                             LocaleKeys.screenplayUnspecified,
                                           ),
                                         ),
+                                        if (snapshot != null && value != null)
+                                          RevericSelectItem(
+                                            value: value,
+                                            label:
+                                                snapshot.locations[value] ??
+                                                context.t(
+                                                  LocaleKeys
+                                                      .screenplayDeletedLocation,
+                                                ),
+                                          ),
                                         for (final location
-                                            in locations.value ?? [])
+                                            in locations?.value ?? [])
                                           RevericSelectItem(
                                             value: location.id,
                                             label: location.name,
@@ -413,7 +472,10 @@ class ScenePropertiesForm extends HookConsumerWidget {
                           children: [
                             sectionHeader(context.t(LocaleKeys.screenplayTime)),
                             const SizedBox(height: RevericSpacing.xs),
-                            ScreenplayTimeField(controller: time),
+                            if (readOnly)
+                              RevericTextField(controller: time, readOnly: true)
+                            else
+                              ScreenplayTimeField(controller: time),
                           ],
                         ),
                       ),
@@ -444,8 +506,9 @@ class ScenePropertiesForm extends HookConsumerWidget {
                                     label: Text(context.t(option.value)),
                                     selected: value == option.key,
                                     showCheckmark: false,
-                                    onSelected: (_) =>
-                                        onChanged?.call(option.key),
+                                    onSelected: readOnly
+                                        ? null
+                                        : (_) => onChanged?.call(option.key),
                                   ),
                               ],
                             ),
@@ -462,6 +525,7 @@ class ScenePropertiesForm extends HookConsumerWidget {
                             fieldHook: ScenePropertyField.stage,
                             builder: (value, onChanged, _) =>
                                 RevericSelect<String>(
+                                  enabled: !readOnly,
                                   value: value ?? screenplayStageDraft,
                                   items: [
                                     RevericSelectItem(
@@ -487,6 +551,7 @@ class ScenePropertiesForm extends HookConsumerWidget {
                       const SizedBox(height: RevericSpacing.xs),
                       HookedTextFormField<ScenePropertyField>(
                         fieldHook: ScenePropertyField.synopsis,
+                        readOnly: readOnly,
                         multiline: true,
                         minLines: 3,
                         maxLines: 6,
@@ -499,19 +564,42 @@ class ScenePropertiesForm extends HookConsumerWidget {
                       const SizedBox(height: RevericSpacing.xs),
                       HookedFormField<ScenePropertyField, List<String>>(
                         fieldHook: ScenePropertyField.emotion,
-                        builder: (value, onChanged, _) => RevericTagsEditor(
-                          tags: value ?? [],
-                          onChanged: (value) => onChanged?.call(value),
-                          maxLength: 32,
-                          addLabel: context.t(
-                            LocaleKeys.screenplaySceneEmotionAdd,
-                          ),
-                          hintText: context.t(
-                            LocaleKeys.screenplaySceneEmotion,
-                          ),
-                        ),
+                        builder: (value, onChanged, _) => readOnly
+                            ? SceneEmotionBadges(
+                                emotion: value ?? const [],
+                                max: value?.length ?? 0,
+                              )
+                            : RevericTagsEditor(
+                                tags: value ?? [],
+                                onChanged: (value) => onChanged?.call(value),
+                                maxLength: 32,
+                                addLabel: context.t(
+                                  LocaleKeys.screenplaySceneEmotionAdd,
+                                ),
+                                hintText: context.t(
+                                  LocaleKeys.screenplaySceneEmotion,
+                                ),
+                              ),
                       ),
                       const SizedBox(height: RevericSpacing.lg),
+                      if (snapshot != null && snapshot.cast.isNotEmpty) ...[
+                        sectionHeader(
+                          context.t(LocaleKeys.screenplayCharacterList),
+                        ),
+                        Text(
+                          snapshot.cast
+                              .map(
+                                (name) =>
+                                    name ??
+                                    context.t(
+                                      LocaleKeys.screenplayDeletedCharacter,
+                                    ),
+                              )
+                              .join(' · '),
+                          style: typo.body,
+                        ),
+                        const SizedBox(height: RevericSpacing.lg),
+                      ],
                       sectionHeader(
                         context.t(LocaleKeys.screenplaySceneEvents),
                       ),
@@ -542,6 +630,7 @@ class ScenePropertiesForm extends HookConsumerWidget {
                           children: [
                             SceneEventsEditor(
                               events: value ?? [],
+                              readOnly: readOnly,
                               onChanged: (value) => onChanged?.call(value),
                             ),
                             if (fieldError != null) ...[
@@ -562,36 +651,51 @@ class ScenePropertiesForm extends HookConsumerWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(RevericSpacing.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: error.value == null
-                        ? const SizedBox.shrink()
-                        : Text(
-                            error.value!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: typo.uiSmall.copyWith(color: colors.error),
-                          ),
-                  ),
-                  TextButton(
-                    onPressed: saving.value
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: Text(context.t(LocaleKeys.commonCancel)),
-                  ),
-                  const SizedBox(width: RevericSpacing.sm),
-                  FilledButton(
-                    onPressed: saving.value || !locations.hasValue
-                        ? null
-                        : save,
-                    child: Text(context.t(LocaleKeys.commonSave)),
-                  ),
-                ],
+            if (readOnly)
+              Padding(
+                padding: const EdgeInsets.all(RevericSpacing.lg),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (onOpenScript != null)
+                      FilledButton(
+                        onPressed: onOpenScript,
+                        child: Text(context.t(LocaleKeys.screenplayScript)),
+                      ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.all(RevericSpacing.lg),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: error.value == null
+                          ? const SizedBox.shrink()
+                          : Text(
+                              error.value!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: typo.uiSmall.copyWith(color: colors.error),
+                            ),
+                    ),
+                    TextButton(
+                      onPressed: saving.value
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: Text(context.t(LocaleKeys.commonCancel)),
+                    ),
+                    const SizedBox(width: RevericSpacing.sm),
+                    FilledButton(
+                      onPressed: saving.value || locations?.hasValue != true
+                          ? null
+                          : save,
+                      child: Text(context.t(LocaleKeys.commonSave)),
+                    ),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       ),

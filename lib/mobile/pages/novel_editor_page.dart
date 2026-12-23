@@ -1,31 +1,12 @@
-// 职责: 移动端作品编辑页 — 顶部分区切换（概览 + 章节列表 + 角色/大纲/伏笔独立面板 + 世界观/素材目录与图鉴分组列表 + 地图 + 实体关系图 + 当前进展），各分区新建/导入入口统一收口，点击/新建均 push 对应全屏编辑页。
+// 职责: 统一手机小说工作区，按作品来源展示概览、章节与资料，并在可编辑时提供本机操作。
 // 关联文件:
-//   lib/shared/components/reveric_dialog.dart
-//   lib/shared/components/reveric_button.dart
-//   lib/shared/widgets/novel_open_boundary.dart
+//   lib/mobile/features/reading/reading_page.dart
+//   lib/mobile/features/reading/work_references.dart
 //   lib/mobile/widgets/chapters_panel.dart
 //   lib/mobile/widgets/overview_panel.dart
-//   lib/mobile/widgets/section_panel.dart
-//   lib/mobile/widgets/compendium_panel.dart
-//   lib/mobile/services/document_import_orchestrator.dart
-//   lib/mobile/widgets/characters_panel.dart
-//   lib/mobile/widgets/foreshadowings_panel.dart
-//   lib/mobile/widgets/maps_panel.dart
-//   lib/mobile/widgets/outlines_panel.dart
-//   lib/mobile/widgets/entity_graph_panel.dart
-//   lib/shared/widgets/story_progress_panel.dart
-//   lib/mobile/pages/novel_agent_rule_manage_page.dart
 //   lib/mobile/pages/novel_chat_page.dart
-//   lib/shared/services/ai/chat_session_controller.dart
-//   lib/shared/widgets/relation_edit_dialog.dart
-//   lib/shared/providers/novel_providers.dart
-//   lib/shared/providers/anonymous_reporting_providers.dart
-//   lib/shared/providers/maps_providers.dart
-//   lib/shared/services/novel_content.dart
-//   lib/shared/services/novel_write.dart
-//   lib/shared/database/novel_content_database.dart
-//   lib/shared/models/novel.dart
-//   lib/shared/theme/theme.dart
+//   assets/translations/en/assets.json
+//   assets/translations/zh-CN/assets.json
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/mobile.json
 //   assets/translations/zh-CN/mobile.json
@@ -68,21 +49,18 @@ import '../../shared/services/novel_write.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/utils/text_file_decoder.dart';
 import '../../shared/widgets/relation_edit_dialog.dart';
-import '../../shared/widgets/story_progress_panel.dart';
+import '../../shared/components/reveric_placeholder.dart';
+import '../../shared/models/novel_workspace.dart';
+import '../features/reading/reading_page.dart';
+import '../features/reading/work_references.dart';
 import '../features/cover_studio/apply_cover.dart';
 import '../features/cover_studio/studio_page.dart';
 import '../services/document_import_orchestrator.dart';
-import '../widgets/characters_panel.dart';
 import '../widgets/compendium_panel.dart';
 import '../widgets/chapters_panel.dart';
 import '../widgets/delete_confirm.dart';
-import '../widgets/entity_graph_panel.dart';
-import '../widgets/foreshadowings_panel.dart';
-import '../widgets/maps_panel.dart';
-import '../widgets/outlines_panel.dart';
 import '../widgets/overview_panel.dart';
 import '../widgets/section_chips.dart';
-import '../widgets/section_panel.dart';
 import '../widgets/workspace_header.dart';
 import 'chapter_editor_page.dart';
 import 'character_editor_page.dart';
@@ -93,45 +71,24 @@ import 'novel_agent_rule_manage_page.dart';
 import 'novel_chat_page.dart';
 import 'novel_create_page.dart';
 import 'outline_editor_page.dart';
+import '../../shared/widgets/chapter/volume_name_dialog.dart';
 import '../../shared/components/reveric_dialog.dart';
-import '../../shared/components/reveric_button.dart';
 import '../../shared/components/reveric_icon_button.dart';
 
 export '../services/document_import_orchestrator.dart'
     show mobileTextDocumentImportTypeGroup;
 
-/// 分区索引（与 [_sectionLabelKeys] 顺序一致）。用具名常量替代散落的魔法数字，
-/// 避免插入「概览」后各处 switch/判断漂移。
-const int _sectionOverview = 0;
-const int _sectionChapters = 1;
-const int _sectionCharacters = 2;
-const int _sectionWorldbuilding = 3;
-const int _sectionOutlines = 4;
-const int _sectionForeshadowings = 5;
-const int _sectionCompendium = 6;
-const int _sectionMaps = 7;
-const int _sectionMaterials = 8;
-const int _sectionEntityGraph = 9;
-const int _sectionStoryProgress = 10;
+const _sections = {
+  NovelWorkspaceSection.overview: LocaleKeys.workspaceOverview,
+  NovelWorkspaceSection.chapters: LocaleKeys.workspaceChapters,
+  ...mobileReferenceSections,
+};
+final _sectionOrder = _sections.keys.toList(growable: false);
 
-/// 编辑器分区。概览置顶并作为进入作品的默认落地分区，其后为写作分区与实体关系图 / 当前进展。
-/// Tab labels for the mobile novel detail page; exposed for the tab regression guard.
 @visibleForTesting
-const List<String> mobileNovelEditorSectionLabelKeys = [
-  LocaleKeys.workspaceOverview,
-  LocaleKeys.workspaceChapters,
-  LocaleKeys.workspaceCharacters,
-  LocaleKeys.workspaceLore,
-  LocaleKeys.workspaceOutlines,
-  LocaleKeys.workspaceForeshadowings,
-  LocaleKeys.workspaceSidebarCompendium,
-  LocaleKeys.workspaceMaps,
-  LocaleKeys.workspaceMaterials,
-  LocaleKeys.workspaceEntityGraph,
-  LocaleKeys.workspaceStoryProgress,
-];
-
-const List<String> _sectionLabelKeys = mobileNovelEditorSectionLabelKeys;
+final mobileNovelEditorSectionLabelKeys = _sections.values.toList(
+  growable: false,
+);
 
 /// 章节分区标题栏新建菜单的可选项：新建章节 / 新建卷。
 enum _ChapterCreateKind { chapter, volume }
@@ -142,25 +99,19 @@ String _textFileTitle(String fileName) {
 }
 
 /// 简单分区（标题 + markdown 正文同一套表单）。返回 null 表示走独立面板/概览/章节。
-MobileEditorSection? _supportedSectionForIndex(int index) => switch (index) {
-  _sectionWorldbuilding => MobileEditorSection.lore,
-  _sectionMaterials => MobileEditorSection.materials,
-  _ => null,
-};
-
-/// 概览页跳转目标 → 分区索引。
-int _indexForOverviewTarget(MobileOverviewTarget target) => switch (target) {
-  MobileOverviewTarget.chapters => _sectionChapters,
-  MobileOverviewTarget.lore => _sectionWorldbuilding,
-  MobileOverviewTarget.outlines => _sectionOutlines,
-  MobileOverviewTarget.characters => _sectionCharacters,
-  MobileOverviewTarget.foreshadowings => _sectionForeshadowings,
-};
+MobileEditorSection? _documentSection(NovelWorkspaceSection section) =>
+    switch (section) {
+      NovelWorkspaceSection.lore => MobileEditorSection.lore,
+      NovelWorkspaceSection.materials => MobileEditorSection.materials,
+      _ => null,
+    };
 
 class MobileNovelEditorPage extends HookConsumerWidget {
   const MobileNovelEditorPage({
     super.key,
     required this.novel,
+    this.source = localSource,
+    this.canEdit = true,
     this.initialChatKickoffPrompt,
     this.initialChatKickoffTitle,
     this.initialChatHandoff,
@@ -168,6 +119,9 @@ class MobileNovelEditorPage extends HookConsumerWidget {
   });
 
   final Novel novel;
+  final SourceRef source;
+  final bool canEdit;
+  WorkRef get work => (source: source, workId: novel.id);
   final String? initialChatKickoffPrompt;
   final String? initialChatKickoffTitle;
   final PendingChatHandoff? initialChatHandoff;
@@ -177,6 +131,26 @@ class MobileNovelEditorPage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!canEdit) {
+      final current = ref.watch(novelProvider(work));
+      if (current.value case final snapshot?) {
+        return _EditorBody(novel: snapshot, work: work);
+      }
+      return Scaffold(
+        appBar: AppBar(title: Text(novel.title)),
+        body: Center(
+          child: current.isLoading
+              ? const CircularProgressIndicator()
+              : RevericPlaceholder.error(
+                  title: context.t(
+                    current.hasError
+                        ? LocaleKeys.commonLoadFailed
+                        : LocaleKeys.editorNovelNotFound,
+                  ),
+                ),
+        ),
+      );
+    }
     return NovelOpenBoundary(
       novelId: novel.id,
       child: HookConsumer(
@@ -225,7 +199,7 @@ class MobileNovelEditorPage extends HookConsumerWidget {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => MobileNovelChatPage(
-              work: localWorkRef(novel.id),
+              work: work,
               handoff:
                   initialChatHandoff ??
                   (hasKickoff
@@ -249,37 +223,77 @@ class MobileNovelEditorPage extends HookConsumerWidget {
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    return _EditorBody(novel: novel, databasePath: path);
+    return _EditorBody(novel: novel, work: work, databasePath: path);
   }
 }
 
-/// databasePath 确定后才挂载，避免在 null path 下创建 Drift 订阅。
+/// 本机完成开库后传入可写路径，只读工作区只需要作品身份。
 class _EditorBody extends HookConsumerWidget {
-  const _EditorBody({required this.novel, required this.databasePath});
+  const _EditorBody({
+    required this.novel,
+    required this.work,
+    this.databasePath,
+  });
 
   final Novel novel;
-  final String databasePath;
+  final WorkRef work;
+  final String? databasePath;
+  bool get canEdit => databasePath != null;
+
+  void _chat(
+    BuildContext context,
+    NovelWorkspaceSection section, {
+    Chapter? chapter,
+    PendingChatHandoff? handoff,
+  }) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MobileNovelChatPage(
+          work: work,
+          restorePreferred: !canEdit && handoff == null,
+          handoff: handoff,
+          workspaceSection: canEdit ? null : section,
+          chapterId: chapter?.id,
+          chapterTitle: chapter?.title,
+          chapterNumber: chapter?.chapterNum,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _read(BuildContext context, [String? chapterId]) =>
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => MobileReadingPage(
+            novelId: work.workId,
+            source: work.source,
+            novelTitle: novel.title,
+            initialChapterId: chapterId,
+            onOpenChat: (chapter) => _chat(
+              context,
+              NovelWorkspaceSection.chapters,
+              chapter: chapter,
+            ),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-
-    final chapterWork = localWorkRef(novel.id);
-
-    // 顶部分区切换索引（0 = 概览）；对应 _sectionLabelKeys。
-    final selectedSection = useState<int>(_sectionOverview);
-    final pageController = usePageController(initialPage: _sectionOverview);
+    final selectedSection = useState(NovelWorkspaceSection.overview);
+    final pageController = usePageController();
     final documentCreateHandlers = useRef(
       <MobileEditorSection, Future<void> Function()>{},
     );
 
-    void selectSection(int index) {
-      if (index == selectedSection.value) {
+    void selectSection(NovelWorkspaceSection section) {
+      if (section == selectedSection.value) {
         return;
       }
-      selectedSection.value = index;
+      selectedSection.value = section;
       pageController.animateToPage(
-        index,
+        _sectionOrder.indexOf(section),
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeInOutCubic,
       );
@@ -292,7 +306,7 @@ class _EditorBody extends HookConsumerWidget {
       if (selfRoute != null) {
         Navigator.of(context).popUntil((route) => route == selfRoute);
       }
-      selectSection(_sectionEntityGraph);
+      selectSection(NovelWorkspaceSection.entity_graph);
     }
 
     // 各分区新建入口统一收到标题栏右上角；create + 进入编辑页在 page 层完成，
@@ -300,6 +314,9 @@ class _EditorBody extends HookConsumerWidget {
 
     // 章节编辑页推入（点击列表项 / 概览继续写作 / 新建章节共用）。
     Future<void> openChapter(String chapterId) {
+      if (!canEdit) {
+        return _read(context, chapterId);
+      }
       return Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileChapterEditorPage(
@@ -311,10 +328,8 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createChapter() async {
-      final commands = await ref.read(
-        chapterCommandsProvider(chapterWork).future,
-      );
-      final id = await commands.createChapter(chapterWork, title: '');
+      final commands = await ref.read(chapterCommandsProvider(work).future);
+      final id = await commands.createChapter(work, title: '');
       if (!context.mounted) {
         return;
       }
@@ -322,48 +337,7 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createVolume() async {
-      final colors = RevericTheme.colorsOf(context);
-      final typo = RevericTheme.typographyOf(context);
-      final controller = TextEditingController();
-
-      final title = await showRevericDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return RevericDialog(
-            title: context.t(LocaleKeys.workspaceNewVolume),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: context.t(LocaleKeys.workspaceNewVolumeHint),
-                hintStyle: typo.ui.copyWith(color: colors.textMuted),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.accent),
-                ),
-              ),
-              style: typo.ui.copyWith(color: colors.textPrimary),
-            ),
-            actions: [
-              RevericButton.secondary(
-                label: context.t(LocaleKeys.commonCancel),
-                onPressed: () => Navigator.of(dialogContext).pop(null),
-              ),
-              RevericButton.primary(
-                label: context.t(LocaleKeys.commonCreate),
-                onPressed: () {
-                  Navigator.of(dialogContext).pop(controller.text.trim());
-                },
-              ),
-            ],
-          );
-        },
-      );
-
+      final title = await showVolumeNameDialog(context);
       if (title == null || title.isEmpty) {
         return;
       }
@@ -371,18 +345,14 @@ class _EditorBody extends HookConsumerWidget {
       if (!context.mounted) {
         return;
       }
-      final commands = await ref.read(
-        chapterCommandsProvider(chapterWork).future,
-      );
-      await commands.createVolume(chapterWork, title: title);
+      final commands = await ref.read(chapterCommandsProvider(work).future);
+      await commands.createVolume(work, title: title);
     }
 
     Future<void> createChapterInVolume(String volumeId) async {
-      final commands = await ref.read(
-        chapterCommandsProvider(chapterWork).future,
-      );
+      final commands = await ref.read(chapterCommandsProvider(work).future);
       final id = await commands.createChapter(
-        chapterWork,
+        work,
         parentId: volumeId,
         title: '',
       );
@@ -393,73 +363,29 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> renameVolume(String volumeId) async {
-      final target = (work: chapterWork, chapterId: volumeId);
-      final queries = await ref.read(
-        chapterQueriesProvider(chapterWork).future,
-      );
+      final target = (work: work, chapterId: volumeId);
+      final queries = await ref.read(chapterQueriesProvider(work).future);
       final existing = await queries.getChapterById(target);
       if (existing == null || !context.mounted) {
         return;
       }
-      final colors = RevericTheme.colorsOf(context);
-      final typo = RevericTheme.typographyOf(context);
-      final controller = TextEditingController(text: existing.displayTitle);
-
-      final title = await showRevericDialog<String>(
-        context: context,
-        builder: (dialogContext) {
-          return RevericDialog(
-            title: context.t(LocaleKeys.workspaceRenameVolume),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: context.t(LocaleKeys.workspaceNewVolumeHint),
-                hintStyle: typo.ui.copyWith(color: colors.textMuted),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(RevericRadius.small),
-                  borderSide: BorderSide(color: colors.accent),
-                ),
-              ),
-              style: typo.ui.copyWith(color: colors.textPrimary),
-            ),
-            actions: [
-              RevericButton.secondary(
-                label: context.t(LocaleKeys.commonCancel),
-                onPressed: () => Navigator.of(dialogContext).pop(null),
-              ),
-              RevericButton.primary(
-                label: context.t(LocaleKeys.workspaceRenameVolume),
-                onPressed: () {
-                  Navigator.of(dialogContext).pop(controller.text.trim());
-                },
-              ),
-            ],
-          );
-        },
+      final title = await showVolumeNameDialog(
+        context,
+        initialTitle: existing.title ?? '',
       );
-
       if (title == null || title.isEmpty) {
         return;
       }
       if (!context.mounted) {
         return;
       }
-      final commands = await ref.read(
-        chapterCommandsProvider(chapterWork).future,
-      );
+      final commands = await ref.read(chapterCommandsProvider(work).future);
       await commands.renameVolume(target, title);
     }
 
     Future<void> deleteVolume(String volumeId) async {
-      final target = (work: chapterWork, chapterId: volumeId);
-      final queries = await ref.read(
-        chapterQueriesProvider(chapterWork).future,
-      );
+      final target = (work: work, chapterId: volumeId);
+      final queries = await ref.read(chapterQueriesProvider(work).future);
       final existing = await queries.getChapterById(target);
       if (existing == null || !context.mounted) {
         return;
@@ -474,9 +400,7 @@ class _EditorBody extends HookConsumerWidget {
       if (!context.mounted) {
         return;
       }
-      final commands = await ref.read(
-        chapterCommandsProvider(chapterWork).future,
-      );
+      final commands = await ref.read(chapterCommandsProvider(work).future);
       await commands.deleteChapter(target);
     }
 
@@ -564,7 +488,6 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createOutline() async {
-      final work = localWorkRef(novel.id);
       final title = context.t(LocaleKeys.workspaceNewOutline);
       final commands = await ref.read(outlineCommandsProvider(work).future);
       final id = await commands.create(work, defaultTitle: title);
@@ -573,10 +496,7 @@ class _EditorBody extends HookConsumerWidget {
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MobileOutlineEditorPage(
-            work: localWorkRef(novel.id),
-            outlineId: id,
-          ),
+          builder: (_) => MobileOutlineEditorPage(work: work, outlineId: id),
         ),
       );
     }
@@ -584,23 +504,20 @@ class _EditorBody extends HookConsumerWidget {
     Future<void> createCharacter() async {
       final defaultName = context.t(LocaleKeys.workspaceNewCharacter);
       final id = await (await ref.read(
-        characterCommandsProvider(localWorkRef(novel.id)).future,
+        characterCommandsProvider(work).future,
       )).createCharacterProfile(defaultName: defaultName);
       if (!context.mounted) {
         return;
       }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => MobileCharacterEditorPage(
-            novelId: novel.id,
-            characterId: id,
-          ),
+          builder: (_) =>
+              MobileCharacterEditorPage(novelId: novel.id, characterId: id),
         ),
       );
     }
 
     Future<void> createForeshadowing() async {
-      final work = localWorkRef(novel.id);
       final defaultTitle = context.t(LocaleKeys.workspaceNewForeshadowing);
       final commands = await ref.read(
         foreshadowingCommandsProvider(work).future,
@@ -613,7 +530,7 @@ class _EditorBody extends HookConsumerWidget {
         MaterialPageRoute<void>(
           builder: (_) => MobileForeshadowingEditorPage(
             novelId: novel.id,
-            databasePath: databasePath,
+            databasePath: databasePath!,
             foreshadowingId: id,
           ),
         ),
@@ -621,7 +538,6 @@ class _EditorBody extends HookConsumerWidget {
     }
 
     Future<void> createWorld() async {
-      final work = localWorkRef(novel.id);
       final defaultName = context.t(LocaleKeys.mobileEditorNewWorld);
       final commands = await ref.read(mapCommandsProvider(work).future);
       final id = await commands.createLocationWithDefaultName(
@@ -645,7 +561,6 @@ class _EditorBody extends HookConsumerWidget {
       final defaultTitle = context.t(section.newLabelKey);
       final String id;
       if (section.isDocument) {
-        final work = localWorkRef(novel.id);
         final commands = await ref.read(documentCommandsProvider(work).future);
         id = await commands.createDocument(
           work,
@@ -653,7 +568,6 @@ class _EditorBody extends HookConsumerWidget {
           defaultTitle: defaultTitle,
         );
       } else {
-        final work = localWorkRef(novel.id);
         final commands = await ref.read(itemCommandsProvider(work).future);
         id = await commands.createItem(
           work,
@@ -693,7 +607,6 @@ class _EditorBody extends HookConsumerWidget {
       var importSucceeded = false;
       try {
         final fallbackTitle = context.t(LocaleKeys.workspaceNewOutline);
-        final work = localWorkRef(novel.id);
         final commands = await ref.read(outlineCommandsProvider(work).future);
         for (final file in files) {
           final title = _textFileTitle(file.name);
@@ -738,10 +651,8 @@ class _EditorBody extends HookConsumerWidget {
       if (importSucceeded && targetOutlineId != null && context.mounted) {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => MobileOutlineEditorPage(
-              work: localWorkRef(novel.id),
-              outlineId: targetOutlineId,
-            ),
+            builder: (_) =>
+                MobileOutlineEditorPage(work: work, outlineId: targetOutlineId),
           ),
         );
       }
@@ -762,19 +673,19 @@ class _EditorBody extends HookConsumerWidget {
     final VoidCallback? onCreate;
     final String? createLabel;
     switch (selectedSection.value) {
-      case _sectionChapters:
+      case NovelWorkspaceSection.chapters:
         onCreate = showCreateChapterOrVolumeSheet;
         createLabel = context.t(LocaleKeys.workspaceNewChapter);
-      case _sectionCharacters:
+      case NovelWorkspaceSection.characters:
         onCreate = createCharacter;
         createLabel = context.t(LocaleKeys.workspaceNewCharacter);
-      case _sectionOutlines:
+      case NovelWorkspaceSection.outlines:
         onCreate = createOutline;
         createLabel = context.t(LocaleKeys.workspaceNewOutline);
-      case _sectionForeshadowings:
+      case NovelWorkspaceSection.foreshadowings:
         onCreate = createForeshadowing;
         createLabel = context.t(LocaleKeys.workspaceNewForeshadowing);
-      case _sectionCompendium:
+      case NovelWorkspaceSection.items:
         onCreate = () async {
           final section = await showMobileCompendiumCreateSheet(context);
           if (section != null && context.mounted) {
@@ -782,16 +693,15 @@ class _EditorBody extends HookConsumerWidget {
           }
         };
         createLabel = context.t(LocaleKeys.workspaceNewCompendiumEntry);
-      case _sectionMaps:
+      case NovelWorkspaceSection.maps:
         onCreate = createWorld;
         createLabel = context.t(LocaleKeys.mapEditorCreateWorldTitle);
-      case _sectionEntityGraph:
+      case NovelWorkspaceSection.entity_graph:
         // 关系图无独立条目；新建入口直接打开关系编辑对话框（复用共享 dialog）。
-        onCreate = () =>
-            RelationEditDialog.show(context, work: localWorkRef(novel.id));
+        onCreate = () => RelationEditDialog.show(context, work: work);
         createLabel = context.t(LocaleKeys.entityGraphAddRelation);
       default:
-        final simple = _supportedSectionForIndex(selectedSection.value);
+        final simple = _documentSection(selectedSection.value);
         if (simple != null) {
           onCreate = () => createSimpleOrDocument(simple);
           createLabel = context.t(simple.newLabelKey);
@@ -801,19 +711,18 @@ class _EditorBody extends HookConsumerWidget {
         }
     }
 
-    VoidCallback onCreateFor(int index) {
-      return switch (index) {
-        _sectionChapters => createChapter,
-        _sectionCharacters => createCharacter,
-        _sectionOutlines => createOutline,
-        _sectionForeshadowings => createForeshadowing,
-        _sectionMaps => createWorld,
-        _sectionEntityGraph => () => RelationEditDialog.show(
+    VoidCallback onCreateFor(NovelWorkspaceSection section) {
+      return switch (section) {
+        NovelWorkspaceSection.characters => createCharacter,
+        NovelWorkspaceSection.outlines => createOutline,
+        NovelWorkspaceSection.foreshadowings => createForeshadowing,
+        NovelWorkspaceSection.maps => createWorld,
+        NovelWorkspaceSection.entity_graph => () => RelationEditDialog.show(
           context,
-          work: localWorkRef(novel.id),
+          work: work,
         ),
         _ => () {
-          final simple = _supportedSectionForIndex(index);
+          final simple = _documentSection(section);
           if (simple != null) {
             createSimpleOrDocument(simple);
           }
@@ -835,139 +744,97 @@ class _EditorBody extends HookConsumerWidget {
       );
     }
 
-    Widget sectionBodyFor(int index) {
-      final sectionOnCreate = onCreateFor(index);
-      final simpleSection = _supportedSectionForIndex(index);
-      if (simpleSection != null) {
-        return MobileSectionPanel(
-          novelId: novel.id,
-          section: simpleSection,
-          onCreate: sectionOnCreate,
-          onRegisterDocumentCreate: simpleSection.isDocument
-              ? (create) {
-                  if (create == null) {
-                    documentCreateHandlers.value.remove(simpleSection);
-                  } else {
-                    documentCreateHandlers.value[simpleSection] = create;
-                  }
-                }
+    Widget sectionBodyFor(NovelWorkspaceSection section) {
+      if (section == NovelWorkspaceSection.overview) {
+        void openPrompt(String prompt, {bool autoSend = false}) => _chat(
+          context,
+          section,
+          handoff: PendingChatHandoff(
+            label: prompt,
+            content: prompt,
+            initialText: prompt,
+            autoSend: autoSend,
+          ),
+        );
+        return MobileOverviewPanel(
+          novel: novel,
+          work: work,
+          onRead: () => _read(context),
+          onOpenSection: selectSection,
+          onOpenChat: () => _chat(context, section),
+          onOpenChatWithPrompt: openPrompt,
+          actions: canEdit
+              ? (
+                  continueWriting: (prompt) =>
+                      openPrompt(prompt, autoSend: true),
+                  editNovel: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          MobileNovelCreatePage(existingNovel: novel),
+                    ),
+                  ),
+                  openAgentRules: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MobileNovelAgentRuleManagePage(
+                        novel: novel,
+                        databasePath: databasePath!,
+                      ),
+                    ),
+                  ),
+                  openCoverStudio: (currentNovel) => openMobileCoverStudioPage(
+                    context,
+                    novel: currentNovel,
+                    databasePath: databasePath!,
+                    onApply: (assetId) => applyMobileNovelCover(
+                      context,
+                      ref,
+                      novel: currentNovel,
+                      assetId: assetId,
+                    ),
+                  ),
+                  uploadCover: uploadCover,
+                )
               : null,
         );
       }
-      return switch (index) {
-        _sectionCompendium => MobileCompendiumPanel(
-          work: localWorkRef(novel.id),
-          onCreate: createSimpleEntry,
-        ),
-        _sectionOverview => MobileOverviewPanel(
-          novel: novel,
-          onOpenSection: (target) =>
-              selectSection(_indexForOverviewTarget(target)),
-          onContinueWriting: (prompt) => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileNovelChatPage(
-                work: localWorkRef(novel.id),
-                handoff: PendingChatHandoff(
-                  label: prompt,
-                  content: prompt,
-                  initialText: prompt,
-                  autoSend: true,
-                ),
-              ),
-            ),
-          ),
-          onOpenChat: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileNovelChatPage(
-                work: localWorkRef(novel.id),
-              ),
-            ),
-          ),
-          onOpenChatWithPrompt: (prompt) => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileNovelChatPage(
-                work: localWorkRef(novel.id),
-                handoff: PendingChatHandoff(
-                  label: prompt,
-                  content: prompt,
-                  initialText: prompt,
-                ),
-              ),
-            ),
-          ),
-          onEditNovel: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileNovelCreatePage(existingNovel: novel),
-            ),
-          ),
-          onOpenAgentRules: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileNovelAgentRuleManagePage(
-                novel: novel,
-                databasePath: databasePath,
-              ),
-            ),
-          ),
-          onOpenCoverStudio: (currentNovel) => openMobileCoverStudioPage(
-            context,
-            novel: currentNovel,
-            databasePath: databasePath,
-            onApply: (assetId) => applyMobileNovelCover(
-              context,
-              ref,
-              novel: currentNovel,
-              assetId: assetId,
-            ),
-          ),
-          onUploadCover: uploadCover,
-        ),
-        _sectionChapters => MobileChaptersPanel(
-          novel: novel,
+      if (section == NovelWorkspaceSection.chapters) {
+        return MobileChaptersPanel(
+          work: work,
           onOpenChapter: openChapter,
-          onCreate: sectionOnCreate,
-          onCreateVolume: createVolume,
-          onCreateChapterInVolume: createChapterInVolume,
-          onRenameVolume: renameVolume,
-          onDeleteVolume: deleteVolume,
-        ),
-        _sectionCharacters => MobileCharactersPanel(
-          work: localWorkRef(novel.id),
-          onCreate: sectionOnCreate,
-          onOpenGraph: openEntityGraphSection,
-        ),
-        _sectionOutlines => MobileOutlinesPanel(
-          work: localWorkRef(novel.id),
-          onCreate: sectionOnCreate,
-          onImport: importOutline,
-        ),
-        _sectionForeshadowings => MobileForeshadowingsPanel(
-          work: localWorkRef(novel.id),
-          databasePath: databasePath,
-          onCreate: sectionOnCreate,
-        ),
-        _sectionMaps => MobileMapsPanel(
-          work: localWorkRef(novel.id),
-          onReadMap: null,
-          onReadLocation: null,
-          databasePath: databasePath,
-          onCreate: sectionOnCreate,
-        ),
-        _sectionEntityGraph => MobileEntityGraphPanel(
-          key: ValueKey(localWorkRef(novel.id)),
-          work: localWorkRef(novel.id),
-          onCreate: sectionOnCreate,
-        ),
-        _sectionStoryProgress => StoryProgressPanel(
-          work: chapterWork,
-          padding: const EdgeInsets.fromLTRB(
-            RevericSpacing.x2l,
-            RevericSpacing.x2l,
-            RevericSpacing.x2l,
-            RevericSpacing.x4l,
-          ),
-        ),
-        _ => throw StateError('Unhandled mobile editor section: $index'),
-      };
+          actions: canEdit
+              ? (
+                  create: createChapter,
+                  createInVolume: createChapterInVolume,
+                  renameVolume: renameVolume,
+                  deleteVolume: deleteVolume,
+                )
+              : null,
+        );
+      }
+      final document = _documentSection(section);
+      return MobileWorkReferences(
+        work: work,
+        section: section,
+        actions: canEdit
+            ? MobileReferenceActions(
+                databasePath: databasePath!,
+                onCreate: onCreateFor(section),
+                onCreateEntry: createSimpleEntry,
+                onOpenGraph: openEntityGraphSection,
+                onImportOutline: importOutline,
+                onRegisterDocumentCreate: (create) {
+                  if (document == null) {
+                    return;
+                  }
+                  if (create == null) {
+                    documentCreateHandlers.value.remove(document);
+                  } else {
+                    documentCreateHandlers.value[document] = create;
+                  }
+                },
+              )
+            : null,
+      );
     }
 
     return Scaffold(
@@ -980,10 +847,18 @@ class _EditorBody extends HookConsumerWidget {
               children: [
                 MobileWorkspaceHeader(
                   title: novel.title,
-                  subtitle: context.t(_sectionLabelKeys[selectedSection.value]),
+                  subtitle: canEdit
+                      ? context.t(_sections[selectedSection.value]!)
+                      : context.t(LocaleKeys.commonReadOnly),
                   onBack: () => Navigator.of(context).maybePop(),
                   actions: [
-                    if (createLabel != null && onCreate != null)
+                    if (!canEdit)
+                      RevericIconButton(
+                        icon: RevericIcons.chat_rounded,
+                        tooltip: context.t(LocaleKeys.mobileEditorAiAssistant),
+                        onPressed: () => _chat(context, selectedSection.value),
+                      ),
+                    if (canEdit && createLabel != null && onCreate != null)
                       RevericIconButton(
                         icon: RevericIcons.add,
                         tooltip: createLabel,
@@ -992,19 +867,19 @@ class _EditorBody extends HookConsumerWidget {
                   ],
                 ),
                 MobileSectionChips(
-                  labels: [for (final key in _sectionLabelKeys) context.t(key)],
-                  selectedIndex: selectedSection.value,
-                  onSelect: selectSection,
+                  labels: [for (final key in _sections.values) context.t(key)],
+                  selectedIndex: _sectionOrder.indexOf(selectedSection.value),
+                  onSelect: (index) => selectSection(_sectionOrder[index]),
                 ),
                 // 快速开书草稿：头部下方提示条，「加入书架」后作品才进书库。
-                if (novel.draft)
+                if (canEdit && novel.draft)
                   _AddToLibraryBanner(
                     onAdd: () async {
                       final messenger = ScaffoldMessenger.of(context);
                       try {
                         await ref
-                            .read(novelCommandsProvider(localSource))
-                            .clearNovelDraft(localWorkRef(novel.id));
+                            .read(novelCommandsProvider(work.source))
+                            .clearNovelDraft(work);
                       } on NovelTitleConflictException catch (error) {
                         if (!context.mounted) {
                           return;
@@ -1037,8 +912,9 @@ class _EditorBody extends HookConsumerWidget {
                   child: PageView.builder(
                     controller: pageController,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _sectionLabelKeys.length,
-                    itemBuilder: (context, index) => sectionBodyFor(index),
+                    itemCount: _sectionOrder.length,
+                    itemBuilder: (context, index) =>
+                        sectionBodyFor(_sectionOrder[index]),
                   ),
                 ),
               ],

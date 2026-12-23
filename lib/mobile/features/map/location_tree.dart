@@ -39,7 +39,7 @@ class MobileLocationTreeItem extends StatelessWidget {
   final ValueNotifier<Set<String>> expandedIds;
   final int depth;
   final ValueChanged<Location> onTap;
-  final ValueChanged<Location> onDelete;
+  final ValueChanged<Location>? onDelete;
 
   /// 行尾额外动作（如「进入地图」），放在展开箭头之前；null 表示没有。
   final Widget? Function(Location location)? trailingBuilder;
@@ -66,7 +66,7 @@ class MobileLocationTreeItem extends StatelessWidget {
           child: MobileSectionCard(
             cardKey: ValueKey('mobile_maps_tree_item_${location.id}'),
             onTap: () => onTap(location),
-            onDelete: () => onDelete(location),
+            onDelete: onDelete == null ? null : () => onDelete!(location),
             deleteLabel: context.t(LocaleKeys.commonDelete),
             padding: EdgeInsets.only(
               left: RevericSpacing.lg + depth * RevericSpacing.x3l,

@@ -1,5 +1,8 @@
-// 职责: 验证移动端剧本概览的继续写作落点、简介与分集卡的定稿/分镜计数。
+// 职责: 验证移动剧本概览、只读浏览、切换季集与聊天上下文。
 // 关联文件:
+//   lib/mobile/pages/workspace_editor_page.dart
+//   lib/mobile/features/screenplay/editor_page.dart
+//   lib/mobile/features/screenplay/episode_reading.dart
 //   lib/mobile/features/screenplay/overview.dart
 //   lib/mobile/features/screenplay/overview_cards.dart
 //   lib/mobile/features/screenplay/episode_card.dart
@@ -8,6 +11,7 @@
 //   .agents/rules/testing.md
 //   .agents/rules/i18n.md
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -18,7 +22,21 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reveric/mobile/features/reading/work_references.dart';
 import 'package:reveric/mobile/features/screenplay/overview.dart';
+import 'package:reveric/mobile/features/screenplay/episode_card.dart';
+import 'package:reveric/mobile/features/screenplay/scene_card.dart';
+import 'package:reveric/mobile/widgets/workspace_header.dart';
+import 'package:reveric/mobile/features/screenplay/support.dart';
+import 'package:reveric/mobile/features/screenplay/editor_page.dart';
+import 'package:reveric/mobile/widgets/section_chips.dart';
+import 'package:reveric/mobile/pages/workspace_editor_page.dart';
+import 'package:reveric/mobile/pages/novel_chat_page.dart';
+import 'package:reveric/shared/models/novel_workspace.dart';
+import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
+import 'package:reveric/shared/providers/screenplay_providers.dart';
+import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
+import 'package:reveric/shared/widgets/screenplay/readonly_element.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -27,7 +45,10 @@ import 'package:reveric/shared/models/content_status.dart';
 import 'package:reveric/shared/models/novel_type.dart';
 import 'package:reveric/shared/models/screenplay.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
+import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
+import 'package:reveric/shared/widgets/collections/cover.dart';
+import 'package:reveric/shared/widgets/screenplay/inline_stat.dart';
 import 'package:reveric/shared/models/optional.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
 import 'package:reveric/shared/services/storyboard/service.dart';
@@ -41,6 +62,299 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+
+  const work = (source: (sourceId: 'pc'), workId: 'screenplay_1');
+  testWidgets(
+    'read-only screenplay shares editor navigation without using local state',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final db = NovelContentDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      final dao = db.screenplayDao;
+      final service = ScreenplayService(db, novelId: work.workId);
+      final first = await service.createInitialStructure();
+      final root = (await dao.getRoot())!;
+      final second = await service.createSeason(
+        screenplayId: root.id,
+        title: 'Storm',
+      );
+      final finale = await service.createEpisode(
+        seasonId: second.seasonId,
+        title: 'Finale',
+      );
+      await service.updateEpisodeOutline(
+        episodeId: finale,
+        outline: 'The crew decides.',
+      );
+      await db
+          .into(db.characterProfiles)
+          .insert(
+            CharacterProfilesCompanion.insert(id: 'captain', name: 'Mira'),
+          );
+      await db
+          .into(db.locations)
+          .insert(LocationsCompanion.insert(id: 'port', name: 'East pier'));
+      for (final (episode, action) in [
+        (first.episodeId, 'First dock'),
+        (second.episodeId, 'The crossing'),
+        (finale, 'Safe harbour'),
+      ]) {
+        final scene = await service.createScene(
+          screenplayId: root.id,
+          episodeId: episode,
+          title: 'Dock',
+          locationId: episode == second.episodeId ? 'port' : null,
+          synopsis: 'Synopsis of $action',
+        );
+        await service.writeElements(
+          sceneId: scene,
+          elements: [
+            if (episode == second.episodeId)
+              const ScreenplayElement(
+                type: ScreenplayElementType.character,
+                characterId: 'captain',
+              ),
+            ScreenplayElement(type: ScreenplayElementType.action, text: action),
+          ],
+        );
+      }
+      final novel = _screenplay(null);
+      final observer = _RouteObserver();
+      final loaded = <String>[];
+      final stats = StreamController<ScreenplayOverview>.broadcast();
+      addTearDown(stats.close);
+      final container = ProviderContainer(
+        overrides: [
+          novelProvider(work).overrideWith((_) => Stream.value(novel)),
+          screenplayRootProvider(work).overrideWith((_) => dao.watchRoot()),
+          characterProfilesProvider(
+            work,
+          ).overrideWith((_) => db.characterProfileDao.watchAll()),
+          locationsProvider(
+            work,
+          ).overrideWith((_) => db.locationDao.watchAll()),
+          screenplaySeasonsProvider(
+            work,
+            root.id,
+          ).overrideWith((_) => dao.watchSeasons(root.id)),
+          screenplayEpisodesOfScreenplayProvider(
+            work,
+            root.id,
+          ).overrideWith((_) => dao.watchEpisodesOfScreenplay(root.id)),
+          screenplayScenesOfScreenplayProvider(
+            work,
+            root.id,
+          ).overrideWith((_) => dao.watchScenesOfScreenplay(root.id)),
+          screenplayOverviewProvider(
+            work,
+            root.id,
+          ).overrideWith((_) => stats.stream),
+          screenplayEpisodeScriptPreviewProvider.overrideWith((_, args) {
+            expect(args.$1, work);
+            loaded.add(args.$2);
+            return dao.watchEpisodeScriptPreview(args.$2);
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _wrap(
+            MobileWorkspaceEditorPage(novel: novel, source: work.source),
+            observer: observer,
+          ),
+        ),
+      );
+      // 根记录、季和集逐次加载，等概览真正订阅统计后再发事件。
+      for (var frame = 0; frame < 10 && !stats.hasListener; frame++) {
+        await tester.pump();
+      }
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('Logline'), findsOneWidget);
+      expect(
+        find.widgetWithText(MobileScreenplayCard, 'Episode 2 · Finale'),
+        findsOneWidget,
+      );
+      stats.addError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Failed to load'), findsOneWidget);
+      expect(find.text('Logline'), findsOneWidget);
+      expect(
+        find.widgetWithText(MobileScreenplayCard, 'Episode 2 · Finale'),
+        findsOneWidget,
+      );
+      stats.add(await dao.getOverview(root.id));
+      await tester.pumpAndSettle();
+      expect(find.byType(ScreenplayInlineStat), findsWidgets);
+      stats.addError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Failed to load'), findsNothing);
+      expect(find.byType(ScreenplayInlineStat), findsWidgets);
+      expect(find.byType(MobileScreenplayEditorPage), findsOneWidget);
+      expect(find.byType(MobileScreenplayOverview), findsOneWidget);
+      expect(find.byType(MobileScreenplayEpisodeCard), findsNWidgets(3));
+      expect(find.text('Keep writing'), findsNothing);
+      expect(find.text('Read Only'), findsOneWidget);
+      expect(find.text('Logline'), findsOneWidget);
+      expect(loaded, isEmpty);
+      Future<void> tap(String text) async {
+        await tester.tap(find.text(text).first);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> selectTab(String label) async {
+        final tabs = find.byType(MobileSectionChips);
+        final tab = find.descendant(of: tabs, matching: find.text(label));
+        await tester.scrollUntilVisible(
+          tab,
+          label == 'Characters' ? -100 : 100,
+          scrollable: find.descendant(
+            of: tabs,
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(tab);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> picker() async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MobileWorkspaceHeader),
+            matching: find.text('Night Boat'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(Dismissible), findsNothing);
+        expect(find.text('Add season'), findsNothing);
+      }
+
+      await tap('Episode 1');
+      expect(find.text('First dock'), findsOneWidget);
+      expect(container.read(characterProfilesProvider(work).exists), isFalse);
+      expect(container.read(locationsProvider(work).exists), isFalse);
+      await picker();
+      await tap('Season 1');
+      await tap('Season 2 · Storm');
+      await tap('Episode 1');
+      expect(find.text('The crossing'), findsOneWidget);
+      expect(find.textContaining('Mira', findRichText: true), findsOneWidget);
+      expect(find.textContaining('East pier'), findsOneWidget);
+      expect(find.text('First dock'), findsNothing);
+      await picker();
+      await tap('Episode 2 · Finale');
+      expect(find.text('Safe harbour'), findsOneWidget);
+      expect(container.read(characterProfilesProvider(work).exists), isFalse);
+      expect(container.read(locationsProvider(work).exists), isFalse);
+      expect(find.byType(ScreenplayReadonlyElement), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
+      await selectTab('Scenes');
+      expect(find.byType(MobileScreenplaySceneCard), findsOneWidget);
+      expect(find.text('Synopsis of Safe harbour'), findsOneWidget);
+      await tap('Synopsis of Safe harbour');
+      expect(find.text('Safe harbour'), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
+      Navigator.of(tester.element(find.text('Safe harbour'))).pop();
+      await tester.pumpAndSettle();
+      expect(loaded, [first.episodeId, second.episodeId, finale]);
+      await selectTab('Characters');
+      final references = tester.widget<MobileWorkReferences>(
+        find.byType(MobileWorkReferences),
+      );
+      expect(references.work, work);
+      expect(references.actions, isNull);
+      await selectTab('Outline');
+      expect(
+        tester
+            .widget<RevericMarkdownPreview>(find.byType(RevericMarkdownPreview))
+            .data,
+        'The crew decides.',
+      );
+      await tester.tap(find.byTooltip('AI Assistant'));
+      final chat =
+          observer.latest!.builder(
+                tester.element(find.byType(MobileScreenplayEditorPage)),
+              )
+              as MobileNovelChatPage;
+      expect(chat.work, work);
+      expect(chat.currentSeasonId, second.seasonId);
+      expect(chat.currentEpisodeId, finale);
+      expect(chat.hasMultipleSeasons, isTrue);
+      expect(chat.workspaceSection, NovelWorkspaceSection.screenplay_outline);
+      expect(container.read(appDatabaseProvider.exists), isFalse);
+      expect(container.read(screenplayCommandsProvider(work).exists), isFalse);
+      expect(
+        container.read(screenplayWorkspaceStateControllerProvider(work).exists),
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    'empty remote screenplay can open chat without a content database',
+    (tester) async {
+      final novel = _screenplay(null);
+      final observer = _RouteObserver();
+      final works = StreamController<Novel?>.broadcast();
+      addTearDown(works.close);
+      final container = ProviderContainer(
+        overrides: [
+          novelProvider(work).overrideWith((_) => works.stream),
+          screenplayRootProvider(work).overrideWith((_) => Stream.value(null)),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _wrap(
+            MobileWorkspaceEditorPage(novel: novel, source: work.source),
+            observer: observer,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(MobileScreenplayEditorPage), findsOneWidget);
+      expect(find.byType(MobileSectionChips), findsNothing);
+      works.addError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Failed to load'), findsOneWidget);
+      expect(find.byType(MobileSectionChips), findsNothing);
+      works.add(novel);
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileSectionChips), findsOneWidget);
+      expect(find.text(novel.description), findsOneWidget);
+      expect(
+        tester
+            .widget<CollectionWorkCover>(find.byType(CollectionWorkCover))
+            .source,
+        work.source,
+      );
+      expect(find.byType(ScreenplayInlineStat), findsNothing);
+      expect(find.text('No scenes yet'), findsNothing);
+      await tester.tap(find.byTooltip('AI Assistant'));
+      final chat =
+          observer.latest!.builder(
+                tester.element(find.byType(MobileScreenplayEditorPage)),
+              )
+              as MobileNovelChatPage;
+      expect(chat.work, work);
+      expect(chat.currentEpisodeId, isNull);
+      expect(container.read(appDatabaseProvider.exists), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
 
   testWidgets('continue card quotes the current scene and board counts '
       'finals and adopted storyboard items', (tester) async {
@@ -108,12 +422,7 @@ void main() {
           ],
           child: RepaintBoundary(
             key: boundary,
-            child: Scaffold(
-              body: MobileScreenplayOverview(
-                novel: novel,
-                screenplayId: root.id,
-              ),
-            ),
+            child: MobileScreenplayEditorPage(novel: novel),
           ),
         ),
       ),
@@ -151,7 +460,7 @@ void main() {
   });
 }
 
-Novel _screenplay(String databasePath) {
+Novel _screenplay(String? databasePath) {
   final now = DateTime(2026);
   return Novel(
     id: 'screenplay_1',
@@ -172,7 +481,17 @@ Novel _screenplay(String databasePath) {
   );
 }
 
-Widget _wrap(Widget child) {
+class _RouteObserver extends NavigatorObserver {
+  MaterialPageRoute<void>? latest;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is MaterialPageRoute<void>) {
+      latest = route;
+    }
+  }
+}
+
+Widget _wrap(Widget child, {NavigatorObserver? observer}) {
   if (child is ProviderScope) {
     return ProviderScope(overrides: child.overrides, child: _wrap(child.child));
   }
@@ -186,6 +505,7 @@ Widget _wrap(Widget child) {
       builder: (context) => RevericTheme(
         data: RevericThemeData.reveric,
         child: MaterialApp(
+          navigatorObservers: [?observer],
           localizationsDelegates: context.revericLocalizationDelegates,
           supportedLocales: context.supportedLocales,
           locale: context.locale,

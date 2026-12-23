@@ -1,7 +1,7 @@
 // 职责: 移动端分区列表共享骨架 — 空状态、圆角卡片列表（左滑删除与章节列表一致）、可选非点击 footer、状态点表头、正文预览，供各 section 面板复用。
 // 关联文件:
 //   lib/mobile/widgets/chapters_panel.dart
-//   lib/mobile/widgets/section_panel.dart
+//   lib/mobile/widgets/compendium_panel.dart
 //   lib/mobile/widgets/characters_panel.dart
 //   lib/mobile/widgets/foreshadowings_panel.dart
 //   lib/mobile/widgets/outlines_panel.dart

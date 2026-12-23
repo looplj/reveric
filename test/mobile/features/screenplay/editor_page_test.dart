@@ -249,6 +249,9 @@ void main() {
         isNull,
       );
       expect(find.text('Locate in segments'), findsNothing);
+      // 竖屏时节点操作在横向滚动区，先把来源按钮移出固定工具按钮后方。
+      await tester.ensureVisible(source);
+      await tester.pumpAndSettle();
       await tester.tap(source);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));

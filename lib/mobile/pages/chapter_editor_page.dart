@@ -1,4 +1,4 @@
-// 职责: 移动端章节正文编辑页 — 全屏写作（标题/大纲折叠/正文、防抖自动保存、字数、退出冲刷）、正文实体提及卡片、目录切章、角色面板、AI 助手入口。
+// 职责: 本机写作和远程只读共用的移动端章节正文编辑页 — 全屏写作（标题/大纲折叠/正文、防抖自动保存、字数、退出冲刷）、正文实体提及卡片、目录切章、角色面板、AI 助手入口。
 // 关联文件:
 //   lib/shared/components/reveric_dialog.dart
 //   lib/shared/components/reveric_button.dart
@@ -274,10 +274,12 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     super.key,
     required this.novel,
     required this.initialChapterId,
+    this.source = localSource,
   });
 
   final Novel novel;
   final String initialChapterId;
+  final SourceRef source;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -286,26 +288,21 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       editorEntityRecognitionEnabledProvider,
     );
 
-    final work = localWorkRef(novel.id);
+    final work = (source: source, workId: novel.id);
+    final readOnly = source != localSource;
     final container = ProviderScope.containerOf(context, listen: false);
     final chaptersAsync = ref.watch(chapterTreeProvider(work));
 
     // 工作区资料（角色/地点/技能/物品/生物/势力），用于正文实体提及目录与角色面板。
-    final charactersAsync = ref.watch(
-      characterProfilesProvider(localWorkRef(novel.id)),
-    );
+    final charactersAsync = ref.watch(characterProfilesProvider(work));
     final locationsAsync = ref.watch(locationsProvider(work));
-    final skillsAsync = ref.watch(
-      itemsProvider((work: localWorkRef(novel.id), type: 'skill')),
-    );
-    final itemsAsync = ref.watch(
-      itemsProvider((work: localWorkRef(novel.id), type: 'item')),
-    );
+    final skillsAsync = ref.watch(itemsProvider((work: work, type: 'skill')));
+    final itemsAsync = ref.watch(itemsProvider((work: work, type: 'item')));
     final creaturesAsync = ref.watch(
-      itemsProvider((work: localWorkRef(novel.id), type: 'creature')),
+      itemsProvider((work: work, type: 'creature')),
     );
     final factionsAsync = ref.watch(
-      itemsProvider((work: localWorkRef(novel.id), type: 'faction')),
+      itemsProvider((work: work, type: 'faction')),
     );
     final characters =
         charactersAsync.asData?.value ?? const <CharacterProfile>[];
@@ -335,17 +332,19 @@ class MobileChapterEditorPage extends HookConsumerWidget {
         ? null
         : _resolveActiveChapterNumber(activeChapter, chapters);
 
-    final titleController = useTextEditingController();
-    final bodyController = useMemoized(ChapterDialogueHighlightController.new);
+    final titleController = useTextEditingController(keys: [work]);
+    final bodyController = useMemoized(ChapterDialogueHighlightController.new, [
+      work,
+    ]);
     useEffect(() => bodyController.dispose, [bodyController]);
-    final outlineController = useTextEditingController();
+    final outlineController = useTextEditingController(keys: [work]);
     final session = useMemoized(
       () => _ChapterEditSession(
         titleController: titleController,
         outlineController: outlineController,
         contentController: bodyController,
       ),
-      const [],
+      [work],
     );
     final wordCount = useState<int>(0);
     // (saving, savedAt)
@@ -456,6 +455,9 @@ class MobileChapterEditorPage extends HookConsumerWidget {
     // 大纲编辑器没有 onChanged 回调，借助 controller 监听触发自动保存。
     // 程序化灌入时由 session 屏蔽，避免把载入/回灌误判为用户改动。
     useEffect(() {
+      if (readOnly) {
+        return null;
+      }
       void outlineListener() {
         if (session.suppressOutlineListener) {
           return;
@@ -465,7 +467,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
 
       outlineController.addListener(outlineListener);
       return () => outlineController.removeListener(outlineListener);
-    }, const []);
+    }, [session, readOnly]);
 
     // 退出冲刷也走同一串行队列，保留历史与部分更新语义。
     useEffect(
@@ -519,7 +521,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       }
       saveState.value = (false, ch.updatedAt);
       return null;
-    }, [activeChapter]);
+    }, [activeChapter, session]);
 
     Future<bool> flushPendingEdit() async {
       if (session.composing) {
@@ -563,7 +565,9 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MobileNovelChatPage(
-            work: localWorkRef(novel.id),
+            work: work,
+            restorePreferred: readOnly,
+            workspaceSection: readOnly ? NovelWorkspaceSection.chapters : null,
             chapterId: activeChapter?.id,
             chapterTitle: activeChapter?.title,
             chapterNumber: activeChapterNumber,
@@ -580,6 +584,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
           children: [
             _ChapterEditorHeader(
               novel: novel,
+              readOnly: readOnly,
               activeChapter: activeChapter,
               chapterNumber: activeChapterNumber,
               saving: saveState.value.$1,
@@ -594,21 +599,29 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                     selectedChapterId.value = id;
                   }
                 },
-                onCreateChapter: () async {
-                  if (!await flushBeforeAction()) {
-                    return;
-                  }
-                  final commands = await container.read(
-                    chapterCommandsProvider(work).future,
-                  );
-                  final id = await commands.createChapter(work, title: '');
-                  if (context.mounted) {
-                    selectedChapterId.value = id;
-                  }
-                },
+                onCreateChapter: readOnly
+                    ? null
+                    : () async {
+                        if (!await flushBeforeAction()) {
+                          return;
+                        }
+                        final commands = await container.read(
+                          chapterCommandsProvider(work).future,
+                        );
+                        final id = await commands.createChapter(
+                          work,
+                          title: '',
+                        );
+                        if (context.mounted) {
+                          selectedChapterId.value = id;
+                        }
+                      },
               ),
-              onOpenCharacters: () =>
-                  _showCharactersSheet(context, characters: characters),
+              onOpenCharacters: () => _showCharactersSheet(
+                context,
+                source: source,
+                characters: characters,
+              ),
               onMore: (position) {
                 final chapter = activeChapter;
                 if (chapter == null) {
@@ -629,50 +642,62 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                       contentController: bodyController,
                     );
                   },
-                  onReplace: () {
-                    showChapterPunctuationReplace(
-                      context,
-                      contentController: bodyController,
-                      onReplace: (replaced) async {
-                        session.autoSaveTimer?.cancel();
-                        final id = session.loadedChapterId;
-                        if (id == null) {
-                          throw StateError(
-                            'The active chapter is no longer available.',
+                  onReplace: readOnly
+                      ? null
+                      : () {
+                          showChapterPunctuationReplace(
+                            context,
+                            contentController: bodyController,
+                            onReplace: (replaced) async {
+                              session.autoSaveTimer?.cancel();
+                              final id = session.loadedChapterId;
+                              if (id == null) {
+                                throw StateError(
+                                  'The active chapter is no longer available.',
+                                );
+                              }
+                              bodyController.value = TextEditingValue(
+                                text: replaced,
+                                selection: TextSelection.collapsed(
+                                  offset: replaced.length,
+                                ),
+                              );
+                              session.markEdited(_ChapterEditField.content);
+                              wordCount.value = _countChars(replaced);
+                              await persist(
+                                id,
+                                outlineController.text,
+                                titleController.text,
+                                replaced,
+                                rethrowOnFailure: true,
+                              );
+                            },
                           );
-                        }
-                        bodyController.value = TextEditingValue(
-                          text: replaced,
-                          selection: TextSelection.collapsed(
-                            offset: replaced.length,
-                          ),
-                        );
-                        session.markEdited(_ChapterEditField.content);
-                        wordCount.value = _countChars(replaced);
-                        await persist(
-                          id,
-                          outlineController.text,
-                          titleController.text,
-                          replaced,
-                          rethrowOnFailure: true,
-                        );
-                      },
-                    );
-                  },
+                        },
                   flushSave: flushBeforeAction,
                 );
               },
             ),
             Expanded(
               child: activeChapter == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Center(
+                      child: activeChapterAsync.isLoading
+                          ? const CircularProgressIndicator()
+                          : Text(context.t(LocaleKeys.commonLoadFailed)),
+                    )
                   : _ChapterSurface(
                       activeChapter: activeChapter,
-                      highlightSelection: ChapterHighlightSelection(
-                        chapter: (work: work, chapterId: activeChapter.id),
-                        savedBody: activeChapter.content,
-                        flush: flushPendingEdit,
-                      ),
+                      source: source,
+                      highlightSelection: readOnly
+                          ? null
+                          : ChapterHighlightSelection(
+                              chapter: (
+                                work: work,
+                                chapterId: activeChapter.id,
+                              ),
+                              savedBody: activeChapter.content,
+                              flush: flushPendingEdit,
+                            ),
                       chapters: chapters,
                       titleController: titleController,
                       bodyController: bodyController,
@@ -680,6 +705,7 @@ class MobileChapterEditorPage extends HookConsumerWidget {
                         MaterialPageRoute<void>(
                           builder: (_) => _ChapterOutlineEditorPage(
                             controller: outlineController,
+                            readOnly: readOnly,
                           ),
                         ),
                       ),
@@ -698,52 +724,56 @@ class MobileChapterEditorPage extends HookConsumerWidget {
       bottomNavigationBar: _EditorToolbar(
         wordCount: wordCount.value,
         saving: saveState.value.$1,
-        savedAt: saveState.value.$2,
-        onHistory: () {
-          final chapter = activeChapter;
-          if (chapter == null) {
-            return;
-          }
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MobileChapterHistoryPage(
-                work: work,
-                resourceId: chapter.id,
-                resourceLabel: (chapter.title?.isNotEmpty ?? false)
-                    ? chapter.title!
-                    : context.t(LocaleKeys.workspaceChapterTitle),
-              ),
-            ),
-          );
-        },
-        onFormat: () {
-          // 与桌面 _StatusBarAutoFormatButton 一致：读取编辑器排版设置，
-          // 一键对正文做段首缩进、空行和已有空格的规范化。
-          final indentCount = ref.read(editorFormatIndentCountProvider);
-          final blankLine =
-              ref.read(editorFormatParagraphSpacingProvider) ==
-              EditorParagraphSpacing.one_blank_line;
-          final allowSpaces = ref.read(editorFormatAllowSpacesProvider);
-          final original = bodyController.text;
-          final formatted = formatText(
-            original,
-            indentCount: indentCount,
-            blankLineBetweenParagraphs: blankLine,
-            allowSpaces: allowSpaces,
-          );
-          if (formatted == original) {
-            return;
-          }
-          // 程序化写回 controller 不会触发 TextField.onChanged，需手动触发
-          // 与 onChanged 一致的字数更新 + 防抖保存（桌面用 controller listener 监听）。
-          bodyController.value = TextEditingValue(
-            text: formatted,
-            selection: TextSelection.collapsed(offset: formatted.length),
-          );
-          wordCount.value = _countChars(bodyController.text);
-          scheduleSave(_ChapterEditField.content);
-        },
-        onOpenAssistant: openAssistant,
+        savedAt: readOnly ? null : saveState.value.$2,
+        onHistory: readOnly
+            ? null
+            : () {
+                final chapter = activeChapter;
+                if (chapter == null) {
+                  return;
+                }
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MobileChapterHistoryPage(
+                      work: work,
+                      resourceId: chapter.id,
+                      resourceLabel: (chapter.title?.isNotEmpty ?? false)
+                          ? chapter.title!
+                          : context.t(LocaleKeys.workspaceChapterTitle),
+                    ),
+                  ),
+                );
+              },
+        onFormat: readOnly
+            ? null
+            : () {
+                // 与桌面 _StatusBarAutoFormatButton 一致：读取编辑器排版设置，
+                // 一键对正文做段首缩进、空行和已有空格的规范化。
+                final indentCount = ref.read(editorFormatIndentCountProvider);
+                final blankLine =
+                    ref.read(editorFormatParagraphSpacingProvider) ==
+                    EditorParagraphSpacing.one_blank_line;
+                final allowSpaces = ref.read(editorFormatAllowSpacesProvider);
+                final original = bodyController.text;
+                final formatted = formatText(
+                  original,
+                  indentCount: indentCount,
+                  blankLineBetweenParagraphs: blankLine,
+                  allowSpaces: allowSpaces,
+                );
+                if (formatted == original) {
+                  return;
+                }
+                // 程序化写回 controller 不会触发 TextField.onChanged，需手动触发
+                // 与 onChanged 一致的字数更新 + 防抖保存（桌面用 controller listener 监听）。
+                bodyController.value = TextEditingValue(
+                  text: formatted,
+                  selection: TextSelection.collapsed(offset: formatted.length),
+                );
+                wordCount.value = _countChars(bodyController.text);
+                scheduleSave(_ChapterEditField.content);
+              },
+        onOpenAssistant: activeChapter == null ? null : openAssistant,
       ),
     );
   }
@@ -759,12 +789,12 @@ Future<void> _showChapterMoreMenu({
   required String title,
   required String content,
   required VoidCallback onCopy,
-  required VoidCallback onReplace,
+  required VoidCallback? onReplace,
   required Future<bool> Function() flushSave,
 }) async {
   final colors = RevericTheme.colorsOf(context);
   final isPublished = chapter.stat == chapterStatPublished;
-  final showPublishActions = !chapter.isVolume;
+  final showPublishActions = onReplace != null && !chapter.isVolume;
 
   final entries = <RevericMenuEntry>[
     RevericMenuItem(
@@ -786,21 +816,23 @@ Future<void> _showChapterMoreMenu({
       label: context.t(LocaleKeys.workspaceChapterCopy),
       onTap: onCopy,
     ),
-    RevericMenuItem(
-      icon: RevericIcons.swap_horiz_rounded,
-      label: context.t(LocaleKeys.workspaceChapterReplace),
-      onTap: onReplace,
-    ),
-    RevericMenuItem(
-      icon: RevericIcons.auto_fix_high_outlined,
-      label: context.t(LocaleKeys.workspaceChapterFormatAll),
-      onTap: () => _formatAllChapters(
-        context,
-        novel: novel,
-        ref: ref,
-        flushSave: flushSave,
+    if (onReplace != null) ...[
+      RevericMenuItem(
+        icon: RevericIcons.swap_horiz_rounded,
+        label: context.t(LocaleKeys.workspaceChapterReplace),
+        onTap: onReplace,
       ),
-    ),
+      RevericMenuItem(
+        icon: RevericIcons.auto_fix_high_outlined,
+        label: context.t(LocaleKeys.workspaceChapterFormatAll),
+        onTap: () => _formatAllChapters(
+          context,
+          novel: novel,
+          ref: ref,
+          flushSave: flushSave,
+        ),
+      ),
+    ],
     RevericMenuItem(
       icon: RevericIcons.text_fields_outlined,
       label: context.t(LocaleKeys.settingsFonts),
@@ -1128,6 +1160,7 @@ class _ChapterEditorHeader extends StatelessWidget {
     required this.novel,
     required this.activeChapter,
     required this.chapterNumber,
+    required this.readOnly,
     required this.saving,
     required this.savedAt,
     required this.onBack,
@@ -1139,6 +1172,7 @@ class _ChapterEditorHeader extends StatelessWidget {
   final Novel novel;
   final Chapter? activeChapter;
   final int? chapterNumber;
+  final bool readOnly;
   final bool saving;
   final DateTime? savedAt;
   final VoidCallback onBack;
@@ -1160,7 +1194,9 @@ class _ChapterEditorHeader extends StatelessWidget {
                   namedArgs: {'number': '$chapterNumber'},
                 )
               : ch.displayTitle);
-    final status = saving
+    final status = readOnly
+        ? context.t(LocaleKeys.commonReadOnly)
+        : saving
         ? context.t(LocaleKeys.mobileEditorSaving)
         : (savedAt != null ? context.t(LocaleKeys.commonSaved) : '');
     final subtitle = [
@@ -1191,6 +1227,8 @@ class _ChapterEditorHeader extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: typo.uiTiny.copyWith(color: colors.textMuted),
                   ),
                 ],
@@ -1255,7 +1293,7 @@ class _MobileChapterBodyField extends StatefulWidget {
 
   final String chapterId;
   final TextEditingController controller;
-  final VoidCallback onChanged;
+  final VoidCallback? onChanged;
   final bool lineEnabled;
   final bool lineNumbersEnabled;
   final EditorLineStyle lineStyle;
@@ -1323,6 +1361,7 @@ class _MobileChapterBodyFieldState extends State<_MobileChapterBodyField> {
 
   @override
   Widget build(BuildContext context) {
+    final onChanged = widget.onChanged;
     final strutStyle = StrutStyle(
       fontSize: widget.editorFontSize.toDouble(),
       height: widget.editorLineHeight,
@@ -1338,18 +1377,21 @@ class _MobileChapterBodyFieldState extends State<_MobileChapterBodyField> {
             Focus(
               skipTraversal: true,
               canRequestFocus: false,
-              onKeyEvent: (node, event) => handleChapterTabKeyEvent(
-                controller: widget.controller,
-                event: event,
-                onChanged: widget.onChanged,
-              ),
+              onKeyEvent: onChanged == null
+                  ? null
+                  : (node, event) => handleChapterTabKeyEvent(
+                      controller: widget.controller,
+                      event: event,
+                      onChanged: onChanged,
+                    ),
               child: TextField(
                 key: _fieldKey,
                 controller: widget.controller,
                 contextMenuBuilder: widget.contextMenuBuilder,
                 scrollController: _scrollController,
-                onChanged: (_) => widget.onChanged(),
-                inputFormatters: _inputFormatters,
+                readOnly: onChanged == null,
+                onChanged: onChanged == null ? null : (_) => onChanged(),
+                inputFormatters: onChanged == null ? null : _inputFormatters,
                 maxLines: null,
                 expands: true,
                 textAlignVertical: TextAlignVertical.top,
@@ -1364,7 +1406,9 @@ class _MobileChapterBodyFieldState extends State<_MobileChapterBodyField> {
                           left: editorLineNumbersGutterWidth,
                         )
                       : EdgeInsets.zero,
-                  hintText: context.t(LocaleKeys.mobileEditorBodyHint),
+                  hintText: onChanged == null
+                      ? null
+                      : context.t(LocaleKeys.mobileEditorBodyHint),
                   hintStyle: widget.hintStyle,
                 ),
               ),
@@ -1409,6 +1453,7 @@ class _MobileChapterBodyFieldState extends State<_MobileChapterBodyField> {
 class _ChapterSurface extends ConsumerWidget {
   const _ChapterSurface({
     required this.activeChapter,
+    required this.source,
     required this.highlightSelection,
     required this.chapters,
     required this.titleController,
@@ -1419,7 +1464,8 @@ class _ChapterSurface extends ConsumerWidget {
   });
 
   final Chapter activeChapter;
-  final ChapterHighlightSelection highlightSelection;
+  final SourceRef source;
+  final ChapterHighlightSelection? highlightSelection;
   final List<Chapter> chapters;
   final TextEditingController titleController;
   final ChapterDialogueHighlightController bodyController;
@@ -1450,7 +1496,8 @@ class _ChapterSurface extends ConsumerWidget {
       ..highlightBackground =
           ref.watch(editorHighlightColorProvider) ??
           colors.editorHighlightBackground;
-    highlightSelection.configure(ref, bodyController);
+    final readOnly = source != localSource;
+    highlightSelection?.configure(ref, bodyController);
 
     final volume = _volumeOf(activeChapter, chapters);
     final chapterNumber = _resolveActiveChapterNumber(activeChapter, chapters);
@@ -1512,22 +1559,27 @@ class _ChapterSurface extends ConsumerWidget {
           const SizedBox(height: RevericSpacing.sm),
           TextField(
             controller: titleController,
-            onChanged: (_) => onChanged(_ChapterEditField.title),
+            readOnly: readOnly,
+            onChanged: readOnly
+                ? null
+                : (_) => onChanged(_ChapterEditField.title),
             maxLines: 1,
             textInputAction: TextInputAction.next,
             style: titleStyle.copyWith(color: colors.textPrimary),
             decoration: InputDecoration(
               isCollapsed: true,
               border: InputBorder.none,
-              hintText: context.t(LocaleKeys.mobileEditorChapterTitleHint),
+              hintText: readOnly
+                  ? null
+                  : context.t(LocaleKeys.mobileEditorChapterTitleHint),
               hintStyle: titleStyle.copyWith(color: colors.textSubtle),
             ),
           ),
           SizedBox(height: fieldGap),
-          _ChapterOutlineField(onTap: onOpenOutline),
+          _ChapterOutlineField(readOnly: readOnly, onTap: onOpenOutline),
           if (mentioned.isNotEmpty) ...[
             SizedBox(height: fieldGap),
-            _MentionedEntitiesRow(mentions: mentioned),
+            _MentionedEntitiesRow(source: source, mentions: mentioned),
           ],
           SizedBox(height: fieldGap),
           Expanded(
@@ -1535,12 +1587,12 @@ class _ChapterSurface extends ConsumerWidget {
               chapterId: activeChapter.id,
               controller: bodyController,
               contextMenuBuilder: (context, editable) {
-                final highlightItems = highlightSelection.menuItems(
+                final highlightItems = highlightSelection?.menuItems(
                   editable.context,
                   ref,
                   bodyController,
                 );
-                if (highlightItems.isEmpty) {
+                if (highlightItems == null || highlightItems.isEmpty) {
                   return AdaptiveTextSelectionToolbar.editableText(
                     editableTextState: editable,
                   );
@@ -1553,7 +1605,9 @@ class _ChapterSurface extends ConsumerWidget {
                   ],
                 );
               },
-              onChanged: () => onChanged(_ChapterEditField.content),
+              onChanged: readOnly
+                  ? null
+                  : () => onChanged(_ChapterEditField.content),
               lineEnabled: lineEnabled,
               lineNumbersEnabled: lineNumbersEnabled,
               lineStyle: lineStyle,
@@ -1611,7 +1665,9 @@ List<ChapterEntityMention> _dedupMentions(List<ChapterEntityMatch> matches) {
 
 /// 章节大纲入口。移动端用独立页面编辑，避免长文本编辑区挤占正文。
 class _ChapterOutlineField extends StatelessWidget {
-  const _ChapterOutlineField({required this.onTap});
+  const _ChapterOutlineField({required this.readOnly, required this.onTap});
+
+  final bool readOnly;
 
   final VoidCallback onTap;
 
@@ -1650,15 +1706,23 @@ class _ChapterOutlineField extends StatelessWidget {
                       color: colors.textMuted,
                     ),
                     const SizedBox(width: RevericSpacing.sm),
-                    Text(
-                      context.t(LocaleKeys.workspaceChapterOutline),
-                      style: typo.uiSemibold.copyWith(
-                        color: colors.textSecondary,
+                    Expanded(
+                      child: Text(
+                        context.t(LocaleKeys.workspaceChapterOutline),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typo.uiSemibold.copyWith(
+                          color: colors.textSecondary,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: RevericSpacing.sm),
                     Text(
-                      context.t(LocaleKeys.commonEdit),
+                      context.t(
+                        readOnly
+                            ? LocaleKeys.commonView
+                            : LocaleKeys.commonEdit,
+                      ),
                       style: typo.uiSmallSemibold.copyWith(
                         color: colors.accent,
                       ),
@@ -1681,7 +1745,12 @@ class _ChapterOutlineField extends StatelessWidget {
 }
 
 class _ChapterOutlineEditorPage extends HookWidget {
-  const _ChapterOutlineEditorPage({required this.controller});
+  const _ChapterOutlineEditorPage({
+    required this.controller,
+    required this.readOnly,
+  });
+
+  final bool readOnly;
 
   final TextEditingController controller;
 
@@ -1734,7 +1803,11 @@ class _ChapterOutlineEditorPage extends HookWidget {
                 child: RevericMarkdownEditor(
                   controller: controller,
                   focusNode: focusNode,
-                  hintText: context.t(LocaleKeys.workspaceOutlineContentHint),
+                  disabled: readOnly,
+                  showToolbar: !readOnly,
+                  hintText: readOnly
+                      ? context.t(LocaleKeys.commonNone)
+                      : context.t(LocaleKeys.workspaceOutlineContentHint),
                 ),
               ),
             ),
@@ -1747,7 +1820,9 @@ class _ChapterOutlineEditorPage extends HookWidget {
 
 /// 「本章提及」实体 chip 横向滚动条；点击 chip 弹出实体卡片。
 class _MentionedEntitiesRow extends StatelessWidget {
-  const _MentionedEntitiesRow({required this.mentions});
+  const _MentionedEntitiesRow({required this.source, required this.mentions});
+
+  final SourceRef source;
 
   final List<ChapterEntityMention> mentions;
 
@@ -1767,7 +1842,7 @@ class _MentionedEntitiesRow extends StatelessWidget {
           final entity = mentions[index];
           final accent = entityAccentColor(entity.entityType, colors);
           return InkWell(
-            onTap: () => _showEntityCardSheet(context, entity),
+            onTap: () => _showEntityCardSheet(context, entity, source),
             borderRadius: BorderRadius.circular(RevericRadius.pill),
             child: Container(
               padding: const EdgeInsets.symmetric(
@@ -1805,6 +1880,7 @@ class _MentionedEntitiesRow extends StatelessWidget {
 /// 角色面板：底部弹层列出全部角色小传卡片。
 void _showCharactersSheet(
   BuildContext context, {
+  required SourceRef source,
   required List<CharacterProfile> characters,
 }) {
   final enabled =
@@ -1861,11 +1937,15 @@ void _showCharactersSheet(
                         onTap: () => _showEntityCardSheet(
                           sheetContext,
                           characterEntityMention(character),
+                          source,
                         ),
                         borderRadius: BorderRadius.circular(
                           RevericRadius.large,
                         ),
-                        child: _CharacterPanelCard(character: character),
+                        child: _CharacterPanelCard(
+                          source: source,
+                          character: character,
+                        ),
                       );
                     },
                   ),
@@ -1880,7 +1960,9 @@ void _showCharactersSheet(
 
 /// 角色面板中的单条角色卡片：头像 + 名称 + 角色标签 + 摘要。
 class _CharacterPanelCard extends StatelessWidget {
-  const _CharacterPanelCard({required this.character});
+  const _CharacterPanelCard({required this.source, required this.character});
+
+  final SourceRef source;
 
   final CharacterProfile character;
 
@@ -1902,6 +1984,7 @@ class _CharacterPanelCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CharacterAvatar(
+            source: source,
             character: character,
             size: 40,
             backgroundColor: colors.accent.withValues(alpha: 0.2),
@@ -1947,7 +2030,11 @@ class _CharacterPanelCard extends StatelessWidget {
 }
 
 /// 实体卡片底部弹层，供提及 chip 与角色面板条目共用。
-void _showEntityCardSheet(BuildContext context, ChapterEntityMention entity) {
+void _showEntityCardSheet(
+  BuildContext context,
+  ChapterEntityMention entity,
+  SourceRef source,
+) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -1967,7 +2054,7 @@ void _showEntityCardSheet(BuildContext context, ChapterEntityMention entity) {
               color: colors.surface,
               borderRadius: BorderRadius.circular(RevericRadius.large),
             ),
-            child: EntityCard(entity: entity),
+            child: EntityCard(entity: entity, source: source),
           ),
         ),
       );
@@ -1988,9 +2075,9 @@ class _EditorToolbar extends StatelessWidget {
   final int wordCount;
   final bool saving;
   final DateTime? savedAt;
-  final VoidCallback onHistory;
-  final VoidCallback onFormat;
-  final VoidCallback onOpenAssistant;
+  final VoidCallback? onHistory;
+  final VoidCallback? onFormat;
+  final VoidCallback? onOpenAssistant;
 
   @override
   Widget build(BuildContext context) {
@@ -2044,18 +2131,22 @@ class _EditorToolbar extends StatelessWidget {
               ],
             ),
           ),
-          _ToolbarIconButton(
-            icon: RevericIcons.history_outlined,
-            tooltip: context.t(LocaleKeys.historyOpen),
-            onTap: onHistory,
-          ),
-          const SizedBox(width: RevericSpacing.sm),
-          _ToolbarIconButton(
-            icon: RevericIcons.auto_fix_high_outlined,
-            tooltip: context.t(LocaleKeys.workspaceChapterAutoFormat),
-            onTap: onFormat,
-          ),
-          const SizedBox(width: RevericSpacing.sm),
+          if (onHistory case final history?) ...[
+            _ToolbarIconButton(
+              icon: RevericIcons.history_outlined,
+              tooltip: context.t(LocaleKeys.historyOpen),
+              onTap: history,
+            ),
+            const SizedBox(width: RevericSpacing.sm),
+          ],
+          if (onFormat case final format?) ...[
+            _ToolbarIconButton(
+              icon: RevericIcons.auto_fix_high_outlined,
+              tooltip: context.t(LocaleKeys.workspaceChapterAutoFormat),
+              onTap: format,
+            ),
+            const SizedBox(width: RevericSpacing.sm),
+          ],
           FilledButton.icon(
             onPressed: onOpenAssistant,
             icon: RevericIcon(

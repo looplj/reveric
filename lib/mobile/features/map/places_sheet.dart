@@ -38,6 +38,7 @@ import 'location_tree.dart';
 Future<void> openMobileMapPlacesSheet(
   BuildContext context, {
   required String novelId,
+  SourceRef source = localSource,
   required MapStudioNav nav,
   required List<Location> locations,
   required ValueChanged<String?> onSelect,
@@ -56,6 +57,7 @@ Future<void> openMobileMapPlacesSheet(
     ),
     builder: (sheetContext) => _PlacesSheet(
       novelId: novelId,
+      source: source,
       nav: nav,
       onSelect: (id) {
         Navigator.of(sheetContext).pop();
@@ -72,12 +74,14 @@ Future<void> openMobileMapPlacesSheet(
 class _PlacesSheet extends HookConsumerWidget {
   const _PlacesSheet({
     required this.novelId,
+    required this.source,
     required this.nav,
     required this.onSelect,
     required this.onEnterMap,
   });
 
   final String novelId;
+  final SourceRef source;
   final MapStudioNav nav;
   final ValueChanged<String?> onSelect;
   final ValueChanged<String> onEnterMap;
@@ -88,7 +92,10 @@ class _PlacesSheet extends HookConsumerWidget {
     final typo = RevericTheme.typographyOf(context);
     // 抽屉开着时增删地点要立刻反映，直接听地点流而不是用打开时的快照。
     final locations =
-        ref.watch(locationsProvider(localWorkRef(novelId))).asData?.value ??
+        ref
+            .watch(locationsProvider((source: source, workId: novelId)))
+            .asData
+            ?.value ??
         nav.locationById.values.toList();
     // 默认展开到当前地图所在的那一层。
     final expandedIds = useState<Set<String>>({
@@ -146,7 +153,10 @@ class _PlacesSheet extends HookConsumerWidget {
 
     Widget? enterMapButton(Location location) {
       final hasChildren = locations.any((item) => item.parentId == location.id);
-      if (!hasChildren || location.id == nav.owner.id) {
+      if (location.id == nav.owner.id ||
+          (source == localSource
+              ? !hasChildren
+              : !nav.mappedLocationIds.contains(location.id))) {
         return null;
       }
       final mapped = nav.mappedLocationIds.contains(location.id);
@@ -186,12 +196,13 @@ class _PlacesSheet extends HookConsumerWidget {
                     style: typo.heading2,
                   ),
                 ),
-                IconButton(
-                  key: const ValueKey('mobile_map_places_create'),
-                  tooltip: context.t(LocaleKeys.mobileEditorNewLocation),
-                  onPressed: createLocation,
-                  icon: const RevericIcon(RevericIcons.add, size: 20),
-                ),
+                if (source == localSource)
+                  IconButton(
+                    key: const ValueKey('mobile_map_places_create'),
+                    tooltip: context.t(LocaleKeys.mobileEditorNewLocation),
+                    onPressed: createLocation,
+                    icon: const RevericIcon(RevericIcons.add, size: 20),
+                  ),
               ],
             ),
           ),
@@ -211,7 +222,7 @@ class _PlacesSheet extends HookConsumerWidget {
                   expandedIds: expandedIds,
                   depth: 0,
                   onTap: (location) => onSelect(location.id),
-                  onDelete: deleteLocation,
+                  onDelete: source == localSource ? deleteLocation : null,
                   trailingBuilder: enterMapButton,
                 ),
               ],

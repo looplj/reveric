@@ -17,6 +17,8 @@ import 'package:reveric/shared/models/ai_provider.dart';
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:reveric/shared/database/app_database.dart' show AppDatabase;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +47,12 @@ const _db = 'mobile-map';
 const WorkRef _work = (source: localSource, workId: 'novel');
 
 void main() {
-  setUp(() => rootBundle.clear());
+  late AppDatabase settings;
+  setUp(() {
+    rootBundle.clear();
+    settings = AppDatabase.forTest(NativeDatabase.memory());
+  });
+  tearDown(() => settings.close());
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
@@ -87,6 +94,7 @@ void main() {
       final requests = <AssetRef>[];
       final container = ProviderContainer.test(
         overrides: [
+          appSettingsDatabaseProvider.overrideWithValue(settings),
           mapsProvider(work).overrideWith((_) => Stream.value([map])),
           locationsProvider(work).overrideWith((_) => Stream.value(places)),
           mapLocationsProvider((
@@ -148,6 +156,7 @@ void main() {
     addTearDown(locations.close);
     final container = ProviderContainer(
       overrides: [
+        appSettingsDatabaseProvider.overrideWithValue(settings),
         aiSettingsProvider.overrideWithValue(AiSettings(providers: const [])),
         mapStudioImageModelSelectionProvider.overrideWithValue(
           MapStudioImageModelSelection(

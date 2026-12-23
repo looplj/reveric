@@ -1,7 +1,7 @@
 // 职责: 移动端场次页 — 用信息卡而非宽表完成建场、排场、场景标题编辑和确认删除。
 // 关联文件:
 //   lib/shared/widgets/screenplay/scene_properties.dart
-//   lib/mobile/features/screenplay/script_page.dart
+//   lib/mobile/features/screenplay/scene_card.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/services/screenplay_service.dart
 //   lib/shared/localization/locale_keys.dart
@@ -28,11 +28,9 @@ import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/confirm_dialog.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
-import '../../../shared/widgets/screenplay/chips.dart';
-import '../../../shared/widgets/screenplay/labels.dart';
+import 'scene_card.dart';
 import 'support.dart';
 import '../../../shared/widgets/screenplay/scene_properties.dart';
-import '../../../shared/widgets/screenplay/emotion_badges.dart';
 
 class MobileScreenplayScenesPage extends ConsumerWidget {
   const MobileScreenplayScenesPage({super.key, required this.novel});
@@ -102,6 +100,9 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
                   .watch(screenplayAppearanceMatrixProvider(work, episodeId))
                   .value ??
               const <ScreenplayAppearanceMatrixRow>[];
+    final characterCounts = {
+      for (final row in appearances) row.sceneId: row.characterIds.length,
+    };
     Future<void> actions(ScreenplaySceneSummary scene, int index) async {
       final action = await showModalBottomSheet<String>(
         context: context,
@@ -185,76 +186,16 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
                 }
               },
               background: Container(color: colors.deletionBg),
-              child: MobileScreenplayCard(
+              child: MobileScreenplaySceneCard(
+                scene: scenes[index],
+                names: names,
+                characterCount: characterCounts[scenes[index].id] ?? 0,
                 onTap: () => showMobileScreenplaySceneSheet(
                   context,
                   novel: novel,
                   scene: scenes[index],
                 ),
                 onLongPress: () => actions(scenes[index], index),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${scenes[index].sceneNumber}、${screenplaySceneTitle(context, scenes[index], locationNames: names)}',
-                            style: typo.body.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Flexible(
-                          child: SceneEmotionBadges(
-                            emotion: scenes[index].emotion,
-                          ),
-                        ),
-                        const RevericIcon(RevericIcons.chevron_right, size: 18),
-                      ],
-                    ),
-                    Text(
-                      screenplaySceneHeading(
-                        context,
-                        scenes[index],
-                        locationNames: names,
-                      ),
-                      style: typo.uiTiny.copyWith(color: colors.textMuted),
-                    ),
-                    if (scenes[index].synopsis.isNotEmpty) ...[
-                      const SizedBox(height: RevericSpacing.sm),
-                      Text(
-                        scenes[index].synopsis,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: typo.bodySmall.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: RevericSpacing.sm),
-                    Wrap(
-                      spacing: RevericSpacing.xs,
-                      runSpacing: RevericSpacing.xs,
-                      children: [
-                        ScreenplayStageBadge(stage: scenes[index].stage),
-                        ScreenplayPagesText(
-                          pageEighths: scenes[index].pageEighths,
-                        ),
-                        ScreenplayChip(
-                          label: context.t(
-                            LocaleKeys.screenplayPeopleUnit,
-                            namedArgs: {
-                              'count':
-                                  '${appearances.where((a) => a.sceneId == scenes[index].id).firstOrNull?.characterIds.length ?? 0}',
-                            },
-                          ),
-                          icon: RevericIcons.person,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
               ),
             ),
           ),

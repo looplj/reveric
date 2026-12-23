@@ -21,9 +21,11 @@ class SceneEventsEditor extends HookWidget {
   const SceneEventsEditor({
     super.key,
     required this.events,
+    this.readOnly = false,
     required this.onChanged,
   });
   final List<Map<String, dynamic>> events;
+  final bool readOnly;
   final ValueChanged<List<Map<String, dynamic>>> onChanged;
 
   @override
@@ -66,6 +68,7 @@ class SceneEventsEditor extends HookWidget {
             key: keys[index],
             padding: const EdgeInsets.only(bottom: RevericSpacing.sm),
             child: _SceneEventItem(
+              readOnly: readOnly,
               index: index,
               event: event,
               isFirst: index == 0,
@@ -79,17 +82,18 @@ class SceneEventsEditor extends HookWidget {
               },
             ),
           ),
-        OutlinedButton.icon(
-          onPressed: () {
-            keys.add(UniqueKey());
-            onChanged([
-              ...events,
-              {'title': '', 'summary': ''},
-            ]);
-          },
-          icon: const RevericIcon(RevericIcons.add, size: 16),
-          label: Text(context.t(LocaleKeys.screenplaySceneEventAdd)),
-        ),
+        if (!readOnly)
+          OutlinedButton.icon(
+            onPressed: () {
+              keys.add(UniqueKey());
+              onChanged([
+                ...events,
+                {'title': '', 'summary': ''},
+              ]);
+            },
+            icon: const RevericIcon(RevericIcons.add, size: 16),
+            label: Text(context.t(LocaleKeys.screenplaySceneEventAdd)),
+          ),
       ],
     );
   }
@@ -98,6 +102,7 @@ class SceneEventsEditor extends HookWidget {
 class _SceneEventItem extends HookWidget {
   const _SceneEventItem({
     required this.index,
+    required this.readOnly,
     required this.event,
     required this.isFirst,
     required this.isLast,
@@ -108,6 +113,7 @@ class _SceneEventItem extends HookWidget {
   });
 
   final int index;
+  final bool readOnly;
   final Map<String, dynamic> event;
   final bool isFirst;
   final bool isLast;
@@ -184,12 +190,14 @@ class _SceneEventItem extends HookWidget {
         ),
         children: [
           RevericTextField(
+            readOnly: readOnly,
             controller: titleController,
             hintText: context.t(LocaleKeys.screenplaySceneEventTitle),
             onChanged: (value) => onChanged({...event, 'title': value}),
           ),
           const SizedBox(height: RevericSpacing.sm),
           RevericTextField(
+            readOnly: readOnly,
             controller: summaryController,
             multiline: true,
             minLines: 2,
@@ -199,6 +207,7 @@ class _SceneEventItem extends HookWidget {
           ),
           const SizedBox(height: RevericSpacing.sm),
           RevericTextField(
+            readOnly: readOnly,
             controller: stateChangeController,
             multiline: true,
             minLines: 1,
@@ -206,38 +215,39 @@ class _SceneEventItem extends HookWidget {
             hintText: context.t(LocaleKeys.screenplaySceneStateChange),
             onChanged: (value) => onChanged({...event, 'state_change': value}),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              IconButton(
-                tooltip: context.t(LocaleKeys.screenplayMoveUp),
-                onPressed: isFirst ? null : onMoveUp,
-                icon: RevericIcon(
-                  RevericIcons.arrow_upward_rounded,
-                  size: 18,
-                  color: isFirst ? colors.textSubtle : colors.textMuted,
+          if (!readOnly)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: context.t(LocaleKeys.screenplayMoveUp),
+                  onPressed: isFirst ? null : onMoveUp,
+                  icon: RevericIcon(
+                    RevericIcons.arrow_upward_rounded,
+                    size: 18,
+                    color: isFirst ? colors.textSubtle : colors.textMuted,
+                  ),
                 ),
-              ),
-              IconButton(
-                tooltip: context.t(LocaleKeys.screenplayMoveDown),
-                onPressed: isLast ? null : onMoveDown,
-                icon: RevericIcon(
-                  RevericIcons.arrow_downward_rounded,
-                  size: 18,
-                  color: isLast ? colors.textSubtle : colors.textMuted,
+                IconButton(
+                  tooltip: context.t(LocaleKeys.screenplayMoveDown),
+                  onPressed: isLast ? null : onMoveDown,
+                  icon: RevericIcon(
+                    RevericIcons.arrow_downward_rounded,
+                    size: 18,
+                    color: isLast ? colors.textSubtle : colors.textMuted,
+                  ),
                 ),
-              ),
-              IconButton(
-                tooltip: context.t(LocaleKeys.commonDelete),
-                onPressed: onDelete,
-                icon: RevericIcon(
-                  RevericIcons.delete_outline,
-                  size: 18,
-                  color: colors.deletionBorder,
+                IconButton(
+                  tooltip: context.t(LocaleKeys.commonDelete),
+                  onPressed: onDelete,
+                  icon: RevericIcon(
+                    RevericIcons.delete_outline,
+                    size: 18,
+                    color: colors.deletionBorder,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     );

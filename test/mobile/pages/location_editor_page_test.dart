@@ -65,7 +65,11 @@ void main() {
     await app.close();
   });
 
-  Future<void> mount(WidgetTester tester) async {
+  const computer = (source: (sourceId: 'pc'), workId: 'work');
+  Future<void> mount(
+    WidgetTester tester, {
+    Stream<List<Location>>? remote,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(() async {
@@ -75,8 +79,11 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (remote != null)
+            locationsProvider(computer).overrideWith((_) => remote),
           novelContentDatabaseProvider(_path).overrideWithValue(db),
           appDatabaseProvider.overrideWithValue(app),
+          appSettingsDatabaseProvider.overrideWithValue(app),
           editorFontFamilyProvider.overrideWithValue('Georgia'),
           editorFontSizeProvider.overrideWithValue(16),
           editorLetterSpacingProvider.overrideWithValue(0),
@@ -106,11 +113,19 @@ void main() {
     await tester.pumpAndSettle();
     nav.currentState!.push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            MobileLocationEditorPage(novelId: 'work', locationId: id),
+        builder: (_) => MobileLocationEditorPage(
+          source: remote == null ? localSource : computer.source,
+          novelId: 'work',
+          locationId: id,
+        ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (remote == null) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
   }
 
   Finder nameField() => find.descendant(
@@ -171,6 +186,41 @@ void main() {
       expect(saver.failure, isNull);
     },
   );
+
+  testWidgets('remote location can go back during loading and after removal', (
+    tester,
+  ) async {
+    final updates = StreamController<List<Location>>.broadcast();
+    addTearDown(updates.close);
+    await mount(tester, remote: updates.stream);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+    final original = (await service.getLocationById(id))!;
+    updates.add([original]);
+    await tester.pumpAndSettle();
+    final name = tester.widget<TextField>(nameField()).controller!;
+    final description = tester
+        .widget<RevericMarkdownEditor>(find.byType(RevericMarkdownEditor))
+        .controller;
+    updates.add([
+      original.copyWith(
+        name: 'Updated',
+        description: 'From desktop',
+        type: locationTypeRegion,
+        updatedAt: original.updatedAt.add(const Duration(seconds: 1)),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(nameField()).controller, same(name));
+    expect(name.text, 'Updated');
+    expect(description.text, 'From desktop');
+    updates.add([]);
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect((await service.getLocationById(id))!.name, 'Draft');
+  }, timeout: const Timeout(Duration(seconds: 30)));
 
   testWidgets('external description survives a rename during composition', (
     tester,

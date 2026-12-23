@@ -1,12 +1,15 @@
-// 职责: 移动端剧本编辑页 — 组合自绘头部、共享选择状态与手机/平板自适应工作区。
+// 职责: 移动端剧本工作区，编辑和只读模式共用季集选择、分区导航、聊天与制作入口。
 // 关联文件:
 //   lib/mobile/pages/workspace_editor_page.dart
 //   lib/mobile/features/screenplay/script_page.dart
-//   lib/mobile/features/production/canvas_page.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/mobile/pages/novel_chat_page.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/assets.json
+//   assets/translations/zh-CN/assets.json
+//   assets/translations/en/mobile.json
+//   assets/translations/zh-CN/mobile.json
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
 //   assets/translations/en/workspace.json
@@ -28,6 +31,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../shared/components/reveric_icon_button.dart';
+import '../../../shared/components/reveric_placeholder.dart';
 import '../../../shared/database/app_database.dart';
 import '../../../shared/database/novel_content_database.dart'
     show ScreenplayEpisodeRow, ScreenplaySeasonRow;
@@ -35,9 +39,11 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
 import '../../../shared/models/work_ref.dart';
+import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
+import '../../../shared/widgets/screenplay/loading.dart';
 import '../../pages/novel_chat_page.dart';
 import '../../widgets/section_chips.dart';
 import '../../widgets/workspace_header.dart';
@@ -45,6 +51,7 @@ import '../production/workspace_page.dart';
 import 'production_entry.dart';
 import 'shared_content.dart';
 import 'episode_picker_sheet.dart';
+import 'episode_reading.dart';
 import 'outline_page.dart';
 import 'overview.dart';
 import 'scenes_page.dart';
@@ -70,15 +77,30 @@ const mobileScreenplaySectionLabelKeys = <ScreenplayWorkspaceSection, String>{
 };
 
 class MobileScreenplayEditorPage extends HookConsumerWidget {
-  const MobileScreenplayEditorPage({super.key, required this.novel});
+  const MobileScreenplayEditorPage({
+    super.key,
+    required this.novel,
+    this.source = localSource,
+    this.canEdit = true,
+  });
 
   final Novel novel;
+  final SourceRef source;
+  final bool canEdit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final path = novel.contentDatabasePath;
+    final work = (source: source, workId: novel.id);
     final colors = RevericTheme.colorsOf(context);
-    if (path == null || path.isEmpty) {
+    final path = novel.contentDatabasePath;
+    final reading = useState(ScreenplayWorkspaceState.initial());
+    final flushRef = useRef<Future<void> Function()?>(null);
+    final createHandlers = useRef(
+      <ScreenplayWorkspaceSection, Future<void> Function()>{},
+    );
+    final allowPop = useState(false);
+
+    if (canEdit && (path == null || path.isEmpty)) {
       return Scaffold(
         backgroundColor: colors.canvas,
         body: Center(
@@ -86,15 +108,51 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
         ),
       );
     }
-    final work = localWorkRef(novel.id);
+
+    final current = canEdit
+        ? AsyncData<Novel?>(novel)
+        : ref.watch(novelProvider(work));
     final root = ref.watch(screenplayRootProvider(work));
+    final screenplayId = root.value?.id;
+    final seasonRows = screenplayId == null
+        ? const AsyncData(<ScreenplaySeasonRow>[])
+        : ref.watch(screenplaySeasonsProvider(work, screenplayId));
+    final episodeRows = screenplayId == null
+        ? const AsyncData(<ScreenplayEpisodeRow>[])
+        : ref.watch(screenplayEpisodesOfScreenplayProvider(work, screenplayId));
     final provider = screenplayWorkspaceStateControllerProvider(work);
-    final workspace = ref.watch(provider);
-    final flushRef = useRef<Future<void> Function()?>(null);
-    final createHandlers = useRef(
-      <ScreenplayWorkspaceSection, Future<void> Function()>{},
+    // 持久化选择会打开本机内容库。只读模式仅在当前页面记住选择。
+    final workspace = canEdit ? ref.watch(provider) : reading.value;
+    final seasons = seasonRows.value ?? const <ScreenplaySeasonRow>[];
+    final episodes = episodeRows.value ?? const <ScreenplayEpisodeRow>[];
+    final season =
+        seasons.where((row) => row.id == workspace.seasonId).firstOrNull ??
+        (canEdit ? null : seasons.firstOrNull);
+    final seasonEpisodes = episodes.where((row) => row.seasonId == season?.id);
+    final episode =
+        seasonEpisodes
+            .where((row) => row.id == workspace.episodeId)
+            .firstOrNull ??
+        (canEdit ? null : seasonEpisodes.firstOrNull);
+    final selection = MobileScreenplaySelection(
+      work: work,
+      canEdit: canEdit,
+      state: canEdit
+          ? workspace
+          : ScreenplayWorkspaceState(
+              section: workspace.section,
+              seasonId: season?.id,
+              episodeId: episode?.id,
+              isHydrated: episodeRows.hasValue,
+            ),
+      update: (next) {
+        if (canEdit) {
+          ref.read(provider.notifier).update(next);
+        } else {
+          reading.value = next;
+        }
+      },
     );
-    final allowPop = useState(false);
 
     void registerCreate(
       ScreenplayWorkspaceSection section,
@@ -108,6 +166,9 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
     }
 
     Future<bool> flush() async {
+      if (!canEdit) {
+        return true;
+      }
       try {
         await flushRef.value?.call();
         await ref.read(provider.notifier).flush();
@@ -118,271 +179,225 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
     }
 
     Future<void> close() async {
-      if (!await flush() || !context.mounted) return;
+      if (!await flush() || !context.mounted) {
+        return;
+      }
       allowPop.value = true;
       await Future<void>.delayed(Duration.zero);
-      if (context.mounted) Navigator.of(context).maybePop();
+      if (context.mounted) {
+        Navigator.of(context).maybePop();
+      }
+    }
+
+    final section = workspace.section;
+    final sections = mobileScreenplaySectionLabelKeys.keys
+        .where((item) => canEdit || item != ScreenplayWorkspaceSection.video)
+        .toList(growable: false);
+    final isEpisodeSection = const {
+      ScreenplayWorkspaceSection.script,
+      ScreenplayWorkspaceSection.outline,
+      ScreenplayWorkspaceSection.scenes,
+      ScreenplayWorkspaceSection.video,
+    }.contains(section);
+    final createLabelKey = canEdit
+        ? mobileScreenplayCreateLabelKey(section)
+        : null;
+
+    Future<void> open(
+      WidgetBuilder builder, {
+      bool checkEpisode = false,
+    }) async {
+      if (canEdit && !await flush()) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.t(LocaleKeys.commonSaveFailed))),
+          );
+        }
+        return;
+      }
+      if (!context.mounted ||
+          (checkEpisode &&
+              (ModalRoute.of(context)?.isCurrent != true ||
+                  ref.read(provider).episodeId != episode?.id))) {
+        return;
+      }
+      await Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute(builder: builder));
+    }
+
+    void openAssistant() => open(
+      (_) => MobileNovelChatPage(
+        work: work,
+        restorePreferred: !canEdit,
+        workspaceSection: canEdit ? null : section.novelSection,
+        currentSeasonId: season?.id,
+        currentEpisodeId: episode?.id,
+        hasMultipleSeasons: seasons.length > 1,
+      ),
+    );
+
+    void openProduction() {
+      if (episode == null) {
+        return;
+      }
+      open(
+        (_) => MobileProductionWorkspacePage.episode(
+          novel: novel,
+          episodeId: episode.id,
+          seasonId: episode.seasonId,
+          hasMultipleSeasons: seasons.length > 1,
+        ),
+        checkEpisode: canEdit,
+      );
+    }
+
+    Widget content(Novel item) => switch (section) {
+      ScreenplayWorkspaceSection.overview => MobileScreenplayOverview(
+        novel: item,
+        screenplayId: screenplayId,
+        selection: selection,
+        seasons: seasons,
+        episodes: episodes,
+      ),
+      ScreenplayWorkspaceSection.script || ScreenplayWorkspaceSection.scenes
+          when !canEdit =>
+        episode == null
+            ? MobileScreenplayEmpty(
+                icon: RevericIcons.description_outlined,
+                label: context.t(LocaleKeys.screenplayNoScenes),
+              )
+            : EpisodeReading(
+                key: ValueKey(episode.id),
+                target: (work: work, episodeId: episode.id),
+                scenes: section == ScreenplayWorkspaceSection.scenes,
+              ),
+      ScreenplayWorkspaceSection.script => MobileScreenplayScriptPage(
+        novel: item,
+        registerFlush: (value) => flushRef.value = value,
+        onOpenAssistant: openAssistant,
+      ),
+      ScreenplayWorkspaceSection.outline => MobileScreenplayOutlinePage(
+        novel: item,
+        registerFlush: (value) => flushRef.value = value,
+        readOnlyOutline: canEdit ? null : episode?.outline ?? '',
+      ),
+      ScreenplayWorkspaceSection.scenes => MobileScreenplayScenesPage(
+        novel: item,
+      ),
+      ScreenplayWorkspaceSection.video => switch (episode) {
+        final row? => MobileEpisodeProductionEntry(
+          episode: (work: work, episodeId: row.id),
+          onOpen: openProduction,
+        ),
+        null when !selection.state.isHydrated => const ScreenplayLoading(),
+        null => Center(child: Text(context.t(LocaleKeys.storyboardNoEpisode))),
+      },
+      _ => MobileScreenplaySharedContent(
+        key: ValueKey(section),
+        novel: item,
+        selection: selection,
+        registerCreate: registerCreate,
+      ),
+    };
+
+    Widget body() {
+      final item = current.value;
+      final data = [current, root, seasonRows, episodeRows];
+      if (data.any((v) => v.hasError && !v.hasValue) ||
+          (canEdit && root.hasValue && screenplayId == null) ||
+          (current.hasValue && item == null)) {
+        return Center(
+          child: RevericPlaceholder.error(
+            title: context.t(
+              canEdit
+                  ? LocaleKeys.libraryWorkspaceLoadFailed
+                  : LocaleKeys.commonLoadFailed,
+            ),
+          ),
+        );
+      }
+      if (item == null || data.any((v) => !v.hasValue)) {
+        return const ScreenplayLoading();
+      }
+      final subtitle = [
+        if (!canEdit) context.t(LocaleKeys.commonReadOnly),
+        if (isEpisodeSection && episode != null) ...[
+          if (seasons.length > 1 && season != null)
+            mobileSeasonLabel(context, season),
+          mobileEpisodeLabel(context, episode),
+        ] else if (canEdit)
+          context.t(mobileScreenplaySectionLabelKeys[section]!),
+      ].join(' · ');
+      return Column(
+        children: [
+          MobileWorkspaceHeader(
+            title: item.title,
+            subtitle: subtitle,
+            onBack: close,
+            onTitleTap: isEpisodeSection && screenplayId != null
+                ? () => showMobileScreenplayEpisodePicker(
+                    context,
+                    novel: item,
+                    screenplayId: screenplayId,
+                    onFlush: flush,
+                    selection: selection,
+                  )
+                : null,
+            actions: [
+              if (createLabelKey != null)
+                RevericIconButton(
+                  icon: RevericIcons.add,
+                  tooltip: context.t(createLabelKey),
+                  onPressed: () {
+                    final handler = createHandlers.value[section];
+                    if (handler != null) {
+                      unawaited(handler());
+                    }
+                  },
+                ),
+              RevericIconButton(
+                icon: RevericIcons.auto_awesome,
+                tooltip: context.t(
+                  canEdit
+                      ? LocaleKeys.aiSessionModeChat
+                      : LocaleKeys.mobileEditorAiAssistant,
+                ),
+                onPressed: openAssistant,
+              ),
+            ],
+          ),
+          MobileSectionChips(
+            labels: [
+              for (final item in sections)
+                context.t(mobileScreenplaySectionLabelKeys[item]!),
+            ],
+            selectedIndex: sections.indexOf(section),
+            onSelect: (index) async {
+              final next = sections[index];
+              if (next == section || !await flush() || !context.mounted) {
+                return;
+              }
+              final latest = canEdit ? ref.read(provider) : selection.state;
+              selection.update(latest.copyWith(section: next));
+            },
+          ),
+          Expanded(child: content(item)),
+        ],
+      );
     }
 
     return PopScope(
-      canPop: allowPop.value,
+      canPop: !canEdit || allowPop.value,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) close();
+        if (!didPop) {
+          close();
+        }
       },
       child: Scaffold(
         backgroundColor: colors.canvas,
-        body: SafeArea(
-          bottom: false,
-          child: root.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, _) => Center(
-              child: Text(context.t(LocaleKeys.libraryWorkspaceLoadFailed)),
-            ),
-            data: (screenplay) {
-              if (screenplay == null) {
-                return Center(
-                  child: Text(context.t(LocaleKeys.libraryWorkspaceLoadFailed)),
-                );
-              }
-              final seasons =
-                  ref
-                      .watch(screenplaySeasonsProvider(work, screenplay.id))
-                      .value ??
-                  const <ScreenplaySeasonRow>[];
-              final season = seasons
-                  .where((row) => row.id == workspace.seasonId)
-                  .firstOrNull;
-              final episodes = season == null
-                  ? const <ScreenplayEpisodeRow>[]
-                  : ref
-                            .watch(screenplayEpisodesProvider(work, season.id))
-                            .value ??
-                        const <ScreenplayEpisodeRow>[];
-              final episode = episodes
-                  .where((row) => row.id == workspace.episodeId)
-                  .firstOrNull;
-              Future<void> openAssistant() async {
-                if (!await flush()) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(context.t(LocaleKeys.commonSaveFailed)),
-                      ),
-                    );
-                  }
-                  return;
-                }
-                if (!context.mounted) {
-                  return;
-                }
-                await Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => MobileNovelChatPage(
-                      work: localWorkRef(novel.id),
-                      currentSeasonId: season?.id,
-                      currentEpisodeId: episode?.id,
-                      hasMultipleSeasons: seasons.length > 1,
-                    ),
-                  ),
-                );
-              }
-
-              Future<void> openProduction() async {
-                if (episode == null) return;
-                if (!await flush()) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(context.t(LocaleKeys.commonSaveFailed)),
-                      ),
-                    );
-                  }
-                  return;
-                }
-                if (!context.mounted ||
-                    ModalRoute.of(context)?.isCurrent != true ||
-                    ref.read(provider).episodeId != episode.id) {
-                  return;
-                }
-                await Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => MobileProductionWorkspacePage.episode(
-                      novel: novel,
-                      episodeId: episode.id,
-                      seasonId: episode.seasonId,
-                      hasMultipleSeasons: seasons.length > 1,
-                    ),
-                  ),
-                );
-              }
-
-              final sections = mobileScreenplaySectionLabelKeys.keys.toList(
-                growable: false,
-              );
-              final selectedIndex = sections.indexOf(workspace.section);
-              final isEpisodeSection = const {
-                ScreenplayWorkspaceSection.script,
-                ScreenplayWorkspaceSection.outline,
-                ScreenplayWorkspaceSection.scenes,
-                ScreenplayWorkspaceSection.video,
-              }.contains(workspace.section);
-              final createLabelKey = mobileScreenplayCreateLabelKey(
-                workspace.section,
-              );
-
-              return Column(
-                children: [
-                  MobileWorkspaceHeader(
-                    title: novel.title,
-                    subtitle: isEpisodeSection && episode != null
-                        ? [
-                            if (seasons.length > 1 && season != null)
-                              mobileSeasonLabel(context, season),
-                            mobileEpisodeLabel(context, episode),
-                          ].join(' · ')
-                        : context.t(
-                            mobileScreenplaySectionLabelKeys[workspace
-                                    .section] ??
-                                LocaleKeys.screenplaySeries,
-                          ),
-                    onBack: close,
-                    onTitleTap: isEpisodeSection
-                        ? () => showMobileScreenplayEpisodePicker(
-                            context,
-                            novel: novel,
-                            screenplayId: screenplay.id,
-                            onFlush: flush,
-                          )
-                        : null,
-                    actions: [
-                      if (createLabelKey != null)
-                        RevericIconButton(
-                          icon: RevericIcons.add,
-                          tooltip: context.t(createLabelKey),
-                          onPressed: () {
-                            final handler =
-                                createHandlers.value[workspace.section];
-                            if (handler != null) {
-                              unawaited(handler());
-                            }
-                          },
-                        ),
-                      RevericIconButton(
-                        icon: RevericIcons.auto_awesome,
-                        tooltip: context.t(LocaleKeys.aiSessionModeChat),
-                        onPressed: openAssistant,
-                      ),
-                    ],
-                  ),
-                  MobileSectionChips(
-                    labels: [
-                      for (final key in mobileScreenplaySectionLabelKeys.values)
-                        context.t(key),
-                    ],
-                    selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
-                    onSelect: (index) async {
-                      final section = sections[index];
-                      if (section == workspace.section) {
-                        return;
-                      }
-                      if (!await flush() || !context.mounted) {
-                        return;
-                      }
-                      ref
-                          .read(provider.notifier)
-                          .update(
-                            ref.read(provider).copyWith(section: section),
-                          );
-                    },
-                  ),
-                  Expanded(
-                    child: _MobileScreenplayContent(
-                      novel: novel,
-                      screenplayId: screenplay.id,
-                      workspace: workspace,
-                      registerFlush: (value) => flushRef.value = value,
-                      registerCreate: registerCreate,
-                      onOpenAssistant: openAssistant,
-                      onOpenProduction: openProduction,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
+        body: SafeArea(bottom: !canEdit, child: body()),
       ),
     );
-  }
-}
-
-class _MobileScreenplayContent extends StatelessWidget {
-  const _MobileScreenplayContent({
-    required this.novel,
-    required this.screenplayId,
-    required this.workspace,
-    required this.registerFlush,
-    required this.registerCreate,
-    required this.onOpenAssistant,
-    required this.onOpenProduction,
-  });
-
-  final Novel novel;
-  final String screenplayId;
-  final ScreenplayWorkspaceState workspace;
-  final ValueChanged<Future<void> Function()?> registerFlush;
-  final void Function(
-    ScreenplayWorkspaceSection section,
-    Future<void> Function()? handler,
-  )
-  registerCreate;
-  final VoidCallback onOpenAssistant;
-  final VoidCallback onOpenProduction;
-
-  @override
-  Widget build(BuildContext context) {
-    final section = workspace.section;
-    return switch (section) {
-      ScreenplayWorkspaceSection.overview => MobileScreenplayOverview(
-        novel: novel,
-        screenplayId: screenplayId,
-      ),
-      ScreenplayWorkspaceSection.script => MobileScreenplayScriptPage(
-        novel: novel,
-        registerFlush: registerFlush,
-        onOpenAssistant: onOpenAssistant,
-      ),
-      ScreenplayWorkspaceSection.outline => MobileScreenplayOutlinePage(
-        novel: novel,
-        registerFlush: registerFlush,
-      ),
-      ScreenplayWorkspaceSection.scenes => MobileScreenplayScenesPage(
-        novel: novel,
-      ),
-      ScreenplayWorkspaceSection.video => switch (workspace.episodeId) {
-        final episodeId? => MobileEpisodeProductionEntry(
-          episode: (work: localWorkRef(novel.id), episodeId: episodeId),
-          onOpen: onOpenProduction,
-        ),
-        null when !workspace.isHydrated => const Center(
-          child: CircularProgressIndicator(),
-        ),
-        null => Center(child: Text(context.t(LocaleKeys.storyboardNoEpisode))),
-      },
-      ScreenplayWorkspaceSection.foreshadowings ||
-      ScreenplayWorkspaceSection.characters ||
-      ScreenplayWorkspaceSection.lore ||
-      ScreenplayWorkspaceSection.compendium ||
-      ScreenplayWorkspaceSection.maps ||
-      ScreenplayWorkspaceSection.materials ||
-      ScreenplayWorkspaceSection.entity_graph ||
-      ScreenplayWorkspaceSection.story_progress =>
-        MobileScreenplaySharedContent(
-          key: ValueKey(section),
-          novel: novel,
-          section: section,
-          registerCreate: registerCreate,
-        ),
-    };
   }
 }

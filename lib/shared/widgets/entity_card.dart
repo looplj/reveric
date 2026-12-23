@@ -27,6 +27,7 @@ import '../database/novel_content_database.dart';
 import '../localization/app_localization.dart';
 import '../localization/locale_keys.dart';
 import '../models/subject.dart';
+import '../models/work_ref.dart';
 import '../theme/theme.dart';
 import '../utils/chapter_entity_recognition.dart';
 import 'character_avatar.dart';
@@ -43,11 +44,13 @@ class EntityCard extends StatelessWidget {
   const EntityCard({
     super.key,
     required this.entity,
+    this.source = localSource,
     this.surface = EntityCardSurface.card,
     this.details = const [],
     this.footer,
   });
 
+  final SourceRef source;
   final ChapterEntityMention entity;
   final EntityCardSurface surface;
   final List<({String label, String text})> details;
@@ -67,7 +70,7 @@ class EntityCard extends StatelessWidget {
       children: [
         Row(
           children: [
-            _EntityLeading(entity: entity, accent: accent),
+            _EntityLeading(source: source, entity: entity, accent: accent),
             const SizedBox(width: RevericSpacing.md),
             Expanded(
               child: Column(
@@ -182,7 +185,13 @@ List<({String label, String text})> subjectProfileDetails(
 ];
 
 class _EntityLeading extends StatelessWidget {
-  const _EntityLeading({required this.entity, required this.accent});
+  const _EntityLeading({
+    required this.source,
+    required this.entity,
+    required this.accent,
+  });
+
+  final SourceRef source;
 
   final ChapterEntityMention entity;
   final Color accent;
@@ -193,6 +202,7 @@ class _EntityLeading extends StatelessWidget {
     if (entity.entityType == entityTypeCharacter &&
         (entity.avatarAssetId != null || photoAssetId == null)) {
       return CharacterAvatar(
+        source: source,
         avatarAssetId: entity.avatarAssetId,
         fallbackName: entity.label,
         size: 40,
@@ -217,7 +227,11 @@ class _EntityLeading extends StatelessWidget {
       child: photoAssetId == null
           ? icon
           : ClipOval(
-              child: MediaAssetImage(assetId: photoAssetId, placeholder: icon),
+              child: MediaAssetImage(
+                source: source,
+                assetId: photoAssetId,
+                placeholder: icon,
+              ),
             ),
     );
   }

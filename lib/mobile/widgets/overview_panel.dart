@@ -1,4 +1,4 @@
-// 职责: 移动端作品概览分区 — 展示作品摘要、封面操作、写作入口及作品级规则入口
+// 职责: 在同一概览中展示作品、阅读或续写入口，可编辑时开放封面和规则操作。
 // 关联文件:
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/shared/providers/novel_providers.dart
@@ -9,6 +9,8 @@
 //   lib/shared/models/content_status.dart
 //   lib/shared/theme/theme.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/reading.json
+//   assets/translations/zh-CN/reading.json
 //   assets/translations/en/workspace.json
 //   assets/translations/zh-CN/workspace.json
 //   assets/translations/en/editor.json
@@ -44,6 +46,7 @@ import '../../shared/logger/app_logger.dart';
 import '../../shared/models/content_kind.dart';
 import '../../shared/models/content_status.dart';
 import '../../shared/models/novel.dart';
+import '../../shared/models/novel_workspace.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/cover_studio_providers.dart';
 import '../../shared/providers/novel_providers.dart';
@@ -52,59 +55,37 @@ import '../../shared/utils/chapter_last_sentence.dart';
 import '../pages/ai_providers_settings_page.dart';
 import '../pages/novel_create_page.dart';
 import '../../shared/widgets/media_asset_image.dart';
+import '../../shared/widgets/md/reveric_markdown_editor.dart';
 
 final _log = AppLogger.forModule('MobileOverview');
 
-/// 概览页可跳转的目标分区（由 page 层映射成分区索引）。
-enum MobileOverviewTarget {
-  chapters,
-  lore,
-  outlines,
-  characters,
-  foreshadowings,
-}
+typedef MobileOverviewActions = ({
+  ValueChanged<String> continueWriting,
+  VoidCallback editNovel,
+  VoidCallback openAgentRules,
+  ValueChanged<Novel> openCoverStudio,
+  Future<void> Function() uploadCover,
+});
 
-/// 移动端作品概览分区。只读总览：读取章节/角色/世界观/伏笔统计与上次写到，
-/// 提供继续写作与各分区入口；所有跳转交由 page 层处理（切分区 / 选章）。
 class MobileOverviewPanel extends ConsumerStatefulWidget {
   const MobileOverviewPanel({
     super.key,
     required this.novel,
+    required this.work,
     required this.onOpenSection,
-    required this.onContinueWriting,
     required this.onOpenChat,
     required this.onOpenChatWithPrompt,
-    required this.onEditNovel,
-    required this.onOpenAgentRules,
-    required this.onOpenCoverStudio,
-    required this.onUploadCover,
+    required this.onRead,
+    this.actions,
   });
 
   final Novel novel;
-
-  /// 切换到目标分区（chapters 仅切回写作面板，保留当前选章）。
-  final ValueChanged<MobileOverviewTarget> onOpenSection;
-
-  /// 打开 AI 对话并自动发送继续写作请求。
-  final ValueChanged<String> onContinueWriting;
-
-  /// 直接进入本作品的 AI 对话（新建会话），无需先打开章节。
+  final WorkRef work;
+  final ValueChanged<NovelWorkspaceSection> onOpenSection;
   final VoidCallback onOpenChat;
-
-  /// 进入本作品的 AI 对话并预填一句提示词（用户可改后再发送）。
   final ValueChanged<String> onOpenChatWithPrompt;
-
-  /// 进入作品信息编辑页（复用书架长按的编辑入口）。
-  final VoidCallback onEditNovel;
-
-  /// 进入作品级智能体规则管理页。
-  final VoidCallback onOpenAgentRules;
-
-  /// 进入 AI 封面工作台。
-  final ValueChanged<Novel> onOpenCoverStudio;
-
-  /// 从系统相册选择并更新作品封面。
-  final Future<void> Function() onUploadCover;
+  final VoidCallback onRead;
+  final MobileOverviewActions? actions;
 
   @override
   ConsumerState<MobileOverviewPanel> createState() =>
@@ -134,29 +115,31 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
   @override
   Widget build(BuildContext context) {
     // 监听 novelProvider 取最新作品信息，编辑页保存后概览即时刷新；流未就绪时回退到传入值。
-    final work = localWorkRef(widget.novel.id);
-    final novel = ref.watch(novelProvider(work)).asData?.value ?? widget.novel;
+    final work = widget.work;
+    final edit = widget.actions;
+    final novel = edit == null
+        ? widget.novel
+        : ref.watch(novelProvider(work)).value ?? widget.novel;
     final chapters =
-        ref.watch(chapterTreeProvider(work)).asData?.value ?? const <Chapter>[];
-    final lastWritten = ref
-        .watch(lastWrittenChapterProvider(work))
-        .asData
-        ?.value;
+        ref.watch(chapterTreeProvider(work)).value ?? const <Chapter>[];
+    final lastWritten = edit == null
+        ? null
+        : ref.watch(lastWrittenChapterProvider(work)).value;
     final characters =
-        ref.watch(characterProfilesProvider(work)).asData?.value ??
+        ref.watch(characterProfilesProvider(work)).value ??
         const <CharacterProfile>[];
     final worldbuilding =
         ref
             .watch(documentsProvider((work: work, type: documentTypeLore)))
-            .asData
-            ?.value
-            .where((d) => !d.isFolder)
+            .value
+            ?.where((d) => !d.isFolder)
             .toList() ??
         const <Document>[];
     final foreshadowings =
-        ref.watch(foreshadowingsProvider(work)).asData?.value ??
+        ref.watch(foreshadowingsProvider(work)).value ??
         const <Foreshadowing>[];
-    final canOpenCoverStudio = ref.watch(canOpenCoverStudioProvider);
+    final canOpenCoverStudio =
+        edit != null && ref.watch(canOpenCoverStudioProvider);
 
     return ListView(
       controller: _scrollController,
@@ -167,12 +150,13 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
         RevericSpacing.x5l,
       ),
       children: [
-        _TitleSection(novel: novel, onEditNovel: widget.onEditNovel),
+        _TitleSection(novel: novel, onEditNovel: edit?.editNovel),
         const SizedBox(height: RevericSpacing.x3l),
         _ContinueHero(
           chapters: chapters,
           lastWritten: lastWritten,
-          onContinueWriting: widget.onContinueWriting,
+          onContinueWriting: edit?.continueWriting,
+          onRead: widget.onRead,
           onOpenSection: widget.onOpenSection,
           onOpenChat: widget.onOpenChat,
           onOpenChatWithPrompt: widget.onOpenChatWithPrompt,
@@ -186,8 +170,8 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
           characterCount: characters.length,
           noteCount: foreshadowings.length,
           canOpenCoverStudio: canOpenCoverStudio,
-          onOpenCoverStudio: widget.onOpenCoverStudio,
-          onUploadCover: widget.onUploadCover,
+          source: work.source,
+          actions: edit,
         ),
         const SizedBox(height: RevericSpacing.x3l),
         _SnippetsCard(
@@ -197,11 +181,13 @@ class _MobileOverviewPanelState extends ConsumerState<MobileOverviewPanel> {
         ),
         const SizedBox(height: RevericSpacing.x3l),
         _WritingEntries(onOpenSection: widget.onOpenSection),
-        const SizedBox(height: RevericSpacing.x3l),
-        _AgentConfigSection(
-          work: work,
-          onOpenAgentRules: widget.onOpenAgentRules,
-        ),
+        if (edit != null) ...[
+          const SizedBox(height: RevericSpacing.x3l),
+          _AgentConfigSection(
+            work: work,
+            onOpenAgentRules: edit.openAgentRules,
+          ),
+        ],
       ],
     );
   }
@@ -337,7 +323,7 @@ class _TitleSection extends StatelessWidget {
   const _TitleSection({required this.novel, required this.onEditNovel});
 
   final Novel novel;
-  final VoidCallback onEditNovel;
+  final VoidCallback? onEditNovel;
 
   @override
   Widget build(BuildContext context) {
@@ -358,7 +344,9 @@ class _TitleSection extends StatelessWidget {
               ),
             ),
             // 草稿不在改编的原著候选里，选不回来，所以只给书架上的小说。
-            if (novel.contentKind == contentKindNovel && !novel.draft) ...[
+            if (onEditNovel != null &&
+                novel.contentKind == contentKindNovel &&
+                !novel.draft) ...[
               const SizedBox(width: RevericSpacing.sm),
               RevericButton.secondary(
                 onPressed: () => openNovelAdaptation(context, novel),
@@ -367,21 +355,25 @@ class _TitleSection extends StatelessWidget {
                 size: RevericButtonSize.compact,
               ),
             ],
-            const SizedBox(width: RevericSpacing.sm),
-            InkWell(
-              onTap: onEditNovel,
-              customBorder: const CircleBorder(),
-              child: Padding(
-                padding: const EdgeInsets.all(RevericSpacing.sm),
-                child: RevericIcon(
-                  RevericIcons.edit_outlined,
-                  size: 20,
-                  color: colors.textSecondary,
+            if (onEditNovel != null) ...[
+              const SizedBox(width: RevericSpacing.sm),
+              InkWell(
+                onTap: onEditNovel,
+                customBorder: const CircleBorder(),
+                child: Padding(
+                  padding: const EdgeInsets.all(RevericSpacing.sm),
+                  child: RevericIcon(
+                    RevericIcons.edit_outlined,
+                    size: 20,
+                    color: colors.textSecondary,
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
+        if (novel.authorName.isNotEmpty)
+          Text(novel.authorName, style: typo.uiSmall),
         const SizedBox(height: RevericSpacing.md),
         _StatusBadge(status: novel.status),
         if (tags.isNotEmpty) ...[
@@ -465,6 +457,7 @@ class _ContinueHero extends StatelessWidget {
     required this.chapters,
     required this.lastWritten,
     required this.onContinueWriting,
+    required this.onRead,
     required this.onOpenSection,
     required this.onOpenChat,
     required this.onOpenChatWithPrompt,
@@ -473,8 +466,9 @@ class _ContinueHero extends StatelessWidget {
 
   final List<Chapter> chapters;
   final Chapter? lastWritten;
-  final ValueChanged<String> onContinueWriting;
-  final ValueChanged<MobileOverviewTarget> onOpenSection;
+  final ValueChanged<String>? onContinueWriting;
+  final VoidCallback onRead;
+  final ValueChanged<NovelWorkspaceSection> onOpenSection;
   final VoidCallback onOpenChat;
   final ValueChanged<String> onOpenChatWithPrompt;
   final VoidCallback onScrollToAgentConfig;
@@ -483,7 +477,9 @@ class _ContinueHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final latest = _resolveLatestChapter(chapters);
+    final latest = onContinueWriting == null
+        ? null
+        : _resolveLatestChapter(chapters);
     final lastSentence = extractLastWrittenSentence(lastWritten?.content);
     final hasChapter = latest != null;
     final continueLabel = hasChapter
@@ -524,47 +520,57 @@ class _ContinueHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              RevericIcon(
-                RevericIcons.eco_outlined,
-                size: 16,
-                color: colors.accentWarm,
-              ),
-              const SizedBox(width: RevericSpacing.sm),
-              Text(
-                context.t(LocaleKeys.workspaceContinueWriting),
-                style: typo.uiSemibold.copyWith(color: colors.accentWarm),
-              ),
-            ],
-          ),
-          const SizedBox(height: RevericSpacing.lg),
-          Text(
-            lastWroteLabel,
-            style: typo.uiSmall.copyWith(color: colors.textMuted),
-          ),
-          const SizedBox(height: RevericSpacing.sm),
-          Text(
-            lastSentence ?? context.t(LocaleKeys.workspaceLastWroteEmpty),
-            style: typo.heading2.copyWith(
-              color: colors.textPrimary,
-              height: 1.5,
+          if (onContinueWriting case final write?) ...[
+            Row(
+              children: [
+                RevericIcon(
+                  RevericIcons.eco_outlined,
+                  size: 16,
+                  color: colors.accentWarm,
+                ),
+                const SizedBox(width: RevericSpacing.sm),
+                Text(
+                  context.t(LocaleKeys.workspaceContinueWriting),
+                  style: typo.uiSemibold.copyWith(color: colors.accentWarm),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: RevericSpacing.sm),
-          Text(
-            context.t(LocaleKeys.workspaceContinueWritingHint),
-            style: typo.uiSmall.copyWith(color: colors.textMuted),
-          ),
-          const SizedBox(height: RevericSpacing.x2l),
-          SizedBox(
-            width: double.infinity,
-            child: RevericButton.primary(
-              onPressed: () => onContinueWriting(continueLabel),
-              icon: RevericIcons.create_outlined,
-              label: continueLabel,
+            const SizedBox(height: RevericSpacing.lg),
+            Text(
+              lastWroteLabel,
+              style: typo.uiSmall.copyWith(color: colors.textMuted),
             ),
-          ),
+            const SizedBox(height: RevericSpacing.sm),
+            Text(
+              lastSentence ?? context.t(LocaleKeys.workspaceLastWroteEmpty),
+              style: typo.heading2.copyWith(
+                color: colors.textPrimary,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: RevericSpacing.sm),
+            Text(
+              context.t(LocaleKeys.workspaceContinueWritingHint),
+              style: typo.uiSmall.copyWith(color: colors.textMuted),
+            ),
+            const SizedBox(height: RevericSpacing.x2l),
+            SizedBox(
+              width: double.infinity,
+              child: RevericButton.primary(
+                onPressed: () => write(continueLabel),
+                icon: RevericIcons.create_outlined,
+                label: continueLabel,
+              ),
+            ),
+          ] else
+            SizedBox(
+              width: double.infinity,
+              child: RevericButton.primary(
+                label: context.t(LocaleKeys.readingContinue),
+                icon: RevericIcons.menu_book_outlined,
+                onPressed: onRead,
+              ),
+            ),
           const SizedBox(height: RevericSpacing.md),
           // 让 AI 写：仿输入条，一键进作品级对话（无需先打开章节）。
           _AiPromptBar(onTap: onOpenChat),
@@ -588,18 +594,19 @@ class _ContinueHero extends StatelessWidget {
               RevericButton.secondary(
                 icon: RevericIcons.list_alt_outlined,
                 label: context.t(LocaleKeys.workspaceViewOutline),
-                onPressed: () => onOpenSection(MobileOverviewTarget.outlines),
+                onPressed: () => onOpenSection(NovelWorkspaceSection.outlines),
               ),
               RevericButton.secondary(
                 icon: RevericIcons.public_outlined,
                 label: context.t(LocaleKeys.workspaceBrowseSettings),
-                onPressed: () => onOpenSection(MobileOverviewTarget.lore),
+                onPressed: () => onOpenSection(NovelWorkspaceSection.lore),
               ),
-              RevericButton.secondary(
-                icon: RevericIcons.auto_awesome_outlined,
-                label: context.t(LocaleKeys.workspaceAgentConfig),
-                onPressed: onScrollToAgentConfig,
-              ),
+              if (onContinueWriting != null)
+                RevericButton.secondary(
+                  icon: RevericIcons.auto_awesome_outlined,
+                  label: context.t(LocaleKeys.workspaceAgentConfig),
+                  onPressed: onScrollToAgentConfig,
+                ),
             ],
           ),
         ],
@@ -725,8 +732,8 @@ class _ProjectIntroCard extends ConsumerWidget {
     required this.characterCount,
     required this.noteCount,
     required this.canOpenCoverStudio,
-    required this.onOpenCoverStudio,
-    required this.onUploadCover,
+    required this.source,
+    required this.actions,
   });
 
   final Novel novel;
@@ -735,14 +742,18 @@ class _ProjectIntroCard extends ConsumerWidget {
   final int characterCount;
   final int noteCount;
   final bool canOpenCoverStudio;
-  final ValueChanged<Novel> onOpenCoverStudio;
-  final Future<void> Function() onUploadCover;
+  final SourceRef source;
+  final MobileOverviewActions? actions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final resolvedCoverPath = watchMediaAssetFile(ref, novel.coverAssetId);
+    final resolvedCoverPath = watchMediaAssetFile(
+      ref,
+      novel.coverAssetId,
+      source: source,
+    );
     final coverFile = resolvedCoverPath == null
         ? null
         : File(resolvedCoverPath);
@@ -766,11 +777,12 @@ class _ProjectIntroCard extends ConsumerWidget {
                 color: colors.accentWarm,
               ),
               const SizedBox(width: RevericSpacing.sm),
-              Text(
-                context.t(LocaleKeys.workspaceProjectIntro),
-                style: typo.uiSemibold.copyWith(color: colors.textPrimary),
+              Expanded(
+                child: Text(
+                  context.t(LocaleKeys.workspaceProjectIntro),
+                  style: typo.uiSemibold.copyWith(color: colors.textPrimary),
+                ),
               ),
-              const Spacer(),
               if (novel.description.isNotEmpty)
                 _CopyButton(text: novel.description),
             ],
@@ -783,22 +795,26 @@ class _ProjectIntroCard extends ConsumerWidget {
                 hasCover: hasCover,
                 coverFile: coverFile,
                 canOpenCoverStudio: canOpenCoverStudio,
-                onOpenCoverStudio: () => onOpenCoverStudio(novel),
-                onUploadCover: onUploadCover,
+                onOpenCoverStudio: actions == null
+                    ? null
+                    : () => actions!.openCoverStudio(novel),
+                onUploadCover: actions?.uploadCover,
               ),
               const SizedBox(width: RevericSpacing.lg),
               Expanded(
-                child: Text(
-                  novel.description.isEmpty
-                      ? context.t(LocaleKeys.commonNoDescription)
-                      : novel.description,
-                  style: typo.uiSmall.copyWith(
-                    color: colors.textSecondary,
-                    height: 1.6,
-                  ),
-                  maxLines: 6,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: actions == null && novel.hasDescription
+                    ? RevericMarkdownPreview(data: novel.description)
+                    : Text(
+                        novel.description.isEmpty
+                            ? context.t(LocaleKeys.commonNoDescription)
+                            : novel.description,
+                        style: typo.uiSmall.copyWith(
+                          color: colors.textSecondary,
+                          height: 1.6,
+                        ),
+                        maxLines: 6,
+                        overflow: TextOverflow.ellipsis,
+                      ),
               ),
             ],
           ),
@@ -876,8 +892,8 @@ class _CoverThumbnail extends HookWidget {
   final bool hasCover;
   final File? coverFile;
   final bool canOpenCoverStudio;
-  final VoidCallback onOpenCoverStudio;
-  final Future<void> Function() onUploadCover;
+  final VoidCallback? onOpenCoverStudio;
+  final Future<void> Function()? onUploadCover;
 
   @override
   Widget build(BuildContext context) {
@@ -908,7 +924,13 @@ class _CoverThumbnail extends HookWidget {
 
     return InkWell(
       key: const ValueKey('mobile-overview-cover'),
-      onTap: selecting.value ? null : showActions,
+      onTap: onUploadCover == null
+          ? file == null
+                ? null
+                : () => _showCoverPreview(context, file)
+          : selecting.value
+          ? null
+          : showActions,
       borderRadius: BorderRadius.circular(RevericRadius.large),
       child: Container(
         width: 80,
@@ -1017,13 +1039,13 @@ class _CoverThumbnail extends HookWidget {
         break;
       case _CoverAction.studio:
         if (canOpenCoverStudio) {
-          onOpenCoverStudio();
+          onOpenCoverStudio!();
         } else {
           await openMobileAiProvidersSettingsPage(context);
         }
         break;
       case _CoverAction.upload:
-        await onUploadCover();
+        await onUploadCover!();
         break;
     }
   }
@@ -1173,7 +1195,7 @@ class _SnippetsCard extends StatelessWidget {
 
   final List<Foreshadowing> foreshadowings;
   final List<Document> worldbuildingEntries;
-  final ValueChanged<MobileOverviewTarget> onOpenSection;
+  final ValueChanged<NovelWorkspaceSection> onOpenSection;
 
   @override
   Widget build(BuildContext context) {
@@ -1206,7 +1228,8 @@ class _SnippetsCard extends StatelessWidget {
                 ),
               ),
               InkWell(
-                onTap: () => onOpenSection(MobileOverviewTarget.foreshadowings),
+                onTap: () =>
+                    onOpenSection(NovelWorkspaceSection.foreshadowings),
                 borderRadius: BorderRadius.circular(RevericRadius.large),
                 child: Padding(
                   padding: const EdgeInsets.all(RevericSpacing.xs),
@@ -1230,7 +1253,7 @@ class _SnippetsCard extends StatelessWidget {
           const SizedBox(height: RevericSpacing.lg),
           if (notes.isEmpty)
             _SnippetEmptyState(
-              onTap: () => onOpenSection(MobileOverviewTarget.foreshadowings),
+              onTap: () => onOpenSection(NovelWorkspaceSection.foreshadowings),
             )
           else
             for (var i = 0; i < notes.length; i++) ...[
@@ -1393,13 +1416,13 @@ class _EntrySpec {
   final String title;
   final String hint;
   final Color tint;
-  final MobileOverviewTarget target;
+  final NovelWorkspaceSection target;
 }
 
 class _WritingEntries extends StatelessWidget {
   const _WritingEntries({required this.onOpenSection});
 
-  final ValueChanged<MobileOverviewTarget> onOpenSection;
+  final ValueChanged<NovelWorkspaceSection> onOpenSection;
 
   @override
   Widget build(BuildContext context) {
@@ -1411,28 +1434,28 @@ class _WritingEntries extends StatelessWidget {
         title: context.t(LocaleKeys.workspaceWritingMain),
         hint: context.t(LocaleKeys.workspaceWritingMainHint),
         tint: colors.accentAmber,
-        target: MobileOverviewTarget.chapters,
+        target: NovelWorkspaceSection.chapters,
       ),
       _EntrySpec(
         icon: RevericIcons.public_outlined,
         title: context.t(LocaleKeys.workspaceLore),
         hint: context.t(LocaleKeys.workspaceLoreHint),
         tint: colors.accent,
-        target: MobileOverviewTarget.lore,
+        target: NovelWorkspaceSection.lore,
       ),
       _EntrySpec(
         icon: RevericIcons.auto_stories_outlined,
         title: context.t(LocaleKeys.workspaceWritingOutlinePlot),
         hint: context.t(LocaleKeys.workspaceWritingOutlinePlotHint),
         tint: colors.accentWarm,
-        target: MobileOverviewTarget.outlines,
+        target: NovelWorkspaceSection.outlines,
       ),
       _EntrySpec(
         icon: RevericIcons.people_alt_outlined,
         title: context.t(LocaleKeys.workspaceWritingCharacters),
         hint: context.t(LocaleKeys.workspaceWritingCharactersHint),
         tint: colors.accent,
-        target: MobileOverviewTarget.characters,
+        target: NovelWorkspaceSection.characters,
       ),
     ];
 
@@ -1476,7 +1499,7 @@ class _EntryCard extends StatelessWidget {
   const _EntryCard({required this.spec, required this.onOpenSection});
 
   final _EntrySpec spec;
-  final ValueChanged<MobileOverviewTarget> onOpenSection;
+  final ValueChanged<NovelWorkspaceSection> onOpenSection;
 
   @override
   Widget build(BuildContext context) {

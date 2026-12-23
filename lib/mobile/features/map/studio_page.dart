@@ -15,6 +15,8 @@
 //   lib/mobile/pages/novel_chat_page.dart
 //   lib/shared/models/map_agent.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/map_editor.json
 //   assets/translations/zh-CN/map_editor.json
 // 遵循的 Rules:
@@ -49,6 +51,7 @@ import '../../../shared/providers/map_studio_providers.dart'
     show mapImageBytesProvider;
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/map/image_map_canvas.dart';
+import '../../../shared/widgets/md/reveric_markdown_editor.dart';
 import '../../../shared/widgets/map/location_types.dart';
 import '../../../shared/widgets/map/map_generate_footer.dart';
 import '../../../shared/widgets/map/start_map_generation.dart';
@@ -91,34 +94,53 @@ class MobileMapStudioPage extends HookConsumerWidget {
     required this.novelId,
     required this.databasePath,
     required this.worldId,
-  });
+  }) : source = localSource;
 
+  MobileMapStudioPage.readOnly({
+    super.key,
+    required WorkRef work,
+    required String mapId,
+  }) : source = work.source,
+       novelId = work.workId,
+       worldId = mapId,
+       databasePath = null;
+
+  final SourceRef source;
   final String novelId;
-  final String databasePath;
+  final String? databasePath;
   final String worldId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
-    final work = localWorkRef(novelId);
+    final work = (source: source, workId: novelId);
     final ownerId = useState(worldId);
     // 当前所在的世界；Agent 把草案投到另一个世界的地点时跟着切过去。
     final currentWorldId = useState(worldId);
     final selectedLocationId = useState<String?>(null);
-    final generating =
-        useValueListenable(ref.watch(mapGenerationActivityProvider(work))) > 0;
+    final activity = databasePath == null
+        ? null
+        : ref.watch(mapGenerationActivityProvider(work));
+    final generating = (useListenable(activity)?.value ?? 0) > 0;
 
     final mapsAsync = ref.watch(mapsProvider(work));
     final locationsAsync = ref.watch(locationsProvider(work));
     final maps = mapsAsync.value;
     final locations = locationsAsync.value;
+    final map = databasePath == null
+        ? maps?.where((m) => m.id == worldId).firstOrNull
+        : null;
+    final start = map?.locationId ?? worldId;
+    // 远程按明确的地图 ID 打开。所属地点丢失时仍展示该图，不跳到另一个世界。
     final world = locations == null
         ? null
+        : databasePath == null
+        ? mapTopLevelWorldOf(start, {for (final l in locations) l.id: l})
         : resolveMapWorld(locations, currentWorldId.value);
     // 地点抽屉里把整个世界删掉了：没东西可看，直接退回列表。
     final worldGone = maps != null && locations != null && world == null;
     useEffect(() {
-      if (worldGone) {
+      if (worldGone && databasePath != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (context.mounted) {
             Navigator.of(context).maybePop();
@@ -127,6 +149,31 @@ class MobileMapStudioPage extends HookConsumerWidget {
       }
       return null;
     }, [worldGone]);
+    if (databasePath == null &&
+        maps != null &&
+        locations != null &&
+        world == null) {
+      if (map != null) {
+        return _OwnerStudio(
+          work: work,
+          map: map,
+          locations: locations,
+          selectedLocationId: selectedLocationId.value,
+          onSelectLocation: (id) => selectedLocationId.value = id,
+        );
+      }
+      if (locations.any((item) => item.id == worldId)) {
+        return MobileLocationEditorPage(
+          source: source,
+          novelId: novelId,
+          locationId: worldId,
+        );
+      }
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(child: Text(context.t(LocaleKeys.mapEditorLoadFailed))),
+      );
+    }
     if (maps == null || locations == null || world == null) {
       return Scaffold(
         backgroundColor: colors.canvas,
@@ -145,7 +192,7 @@ class MobileMapStudioPage extends HookConsumerWidget {
       world: world,
       maps: maps,
       locations: locations,
-      requestedOwnerId: ownerId.value,
+      requestedOwnerId: ownerId.value == worldId ? start : ownerId.value,
     );
 
     void enterMap(String id) {
@@ -188,8 +235,8 @@ class MobileMapStudioPage extends HookConsumerWidget {
       child: _OwnerStudio(
         // 换一张图就换一份出图参数，与桌面按所属地点重建制图师一致。
         key: ValueKey((work, nav.owner.id, nav.currentMap?.id)),
-        novelId: novelId,
-        databasePath: databasePath,
+        work: work,
+        map: nav.currentMap,
         nav: nav,
         locations: locations,
         selectedLocationId: selectedLocationId.value,
@@ -200,35 +247,49 @@ class MobileMapStudioPage extends HookConsumerWidget {
   }
 }
 
-class _OwnerStudio extends HookConsumerWidget {
+class _OwnerStudio extends ConsumerWidget {
   const _OwnerStudio({
     super.key,
-    required this.novelId,
-    required this.databasePath,
-    required this.nav,
+    required this.work,
+    required this.map,
+    this.nav,
     required this.locations,
     required this.selectedLocationId,
     required this.onSelectLocation,
-    required this.onEnterMap,
+    this.onEnterMap,
   });
 
-  final String novelId;
-  final String databasePath;
-  final MapStudioNav nav;
+  final WorkRef work;
+  final NovelMap? map;
+  final MapStudioNav? nav;
   final List<Location> locations;
   final String? selectedLocationId;
   final ValueChanged<String?> onSelectLocation;
-  final ValueChanged<String> onEnterMap;
+  final ValueChanged<String>? onEnterMap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = RevericTheme.colorsOf(context);
-    final work = localWorkRef(novelId);
-    final owner = nav.owner;
-    final map = nav.currentMap;
+    final map = this.map;
     final settings = map == null
         ? const MapStudioSettings()
         : MapStudioSettings.fromMap(map.settings);
+    if (work.source != localSource) {
+      return _studio(context, ref, settings);
+    }
+    return HookConsumer(
+      builder: (context, ref, _) => _editing(context, ref, settings),
+    );
+  }
+
+  // 只在本机挂载生成、草案、历史等写入相关的控制器。
+  Widget _editing(
+    BuildContext context,
+    WidgetRef ref,
+    MapStudioSettings settings,
+  ) {
+    final nav = this.nav!;
+    final map = this.map;
+    final owner = nav.owner;
     final state = map == null
         ? null
         : ref.watch(mapStudioControllerProvider((work: work, mapId: map.id)));
@@ -256,24 +317,7 @@ class _OwnerStudio extends HookConsumerWidget {
     );
     useListenable(form.listenable);
 
-    final image = map != null && settings.hasImage
-        ? ref.watch(
-            mapImageBytesProvider((
-              target: (work: work, mapId: map.id),
-              version: settings.version,
-            )),
-          )
-        : null;
-    final imageBytes = state?.draft?.imageBytes ?? image?.value;
     _useStudioToast(context, ref, work, map?.id, state);
-
-    final mapLocations = map == null
-        ? const <MapLocation>[]
-        : ref
-                  .watch(mapLocationsProvider((work: work, mapId: map.id)))
-                  .asData
-                  ?.value ??
-              const <MapLocation>[];
 
     Future<void> generate() async {
       if (busy) {
@@ -339,7 +383,7 @@ class _OwnerStudio extends HookConsumerWidget {
       final draftTarget = await Navigator.of(context).push(
         MaterialPageRoute<String>(
           builder: (_) => MobileNovelChatPage(
-            work: localWorkRef(novelId),
+            work: work,
             returnMapDraftTarget: true,
             handoff: PendingChatHandoff(
               label: label,
@@ -364,7 +408,7 @@ class _OwnerStudio extends HookConsumerWidget {
       // Agent 可能把草案投给了另一张图（如在世界图上让它画某座城）：切过去，
       // 新地图的草案由下面的 effect 在首帧拉起抽屉。
       if (draftTarget != null && draftTarget != owner.id) {
-        onEnterMap(draftTarget);
+        onEnterMap!(draftTarget);
         return;
       }
       final draft = ref.read(
@@ -412,10 +456,67 @@ class _OwnerStudio extends HookConsumerWidget {
       generate();
     }
 
-    final selected = selectedLocationId == null
-        ? null
-        : nav.locationById[selectedLocationId];
+    return _studio(
+      context,
+      ref,
+      settings,
+      edit: (
+        busy: busy,
+        draft: state?.draft?.imageBytes,
+        history: map == null || busy
+            ? null
+            : () => openMobileMapHistorySheet(
+                context,
+                work: work,
+                onSelected: (asset) => controller()!.previewAsset(
+                  asset.id,
+                  sourceMapName: map.name,
+                ),
+              ),
+        footer: MobileMapBottomBar(
+          phase: busy
+              ? MapStudioPhase.generating
+              : state?.phase ?? MapStudioPhase.viewing,
+          stageIndex: state?.stageIndex ?? 0,
+          matchedCount: state?.draft?.readResult.matches.length ?? 0,
+          candidateCount: state?.draft?.places.length ?? 0,
+          requiresPlaceRecognition: state?.requiresPlaceRecognition ?? false,
+          onOpenDesigner: openDesigner,
+          footer: buildFooter(generateFromBar),
+          onAdopt: () => controller()?.adopt(),
+          onRegenerate: () => controller()?.regenerate(),
+        ),
+      ),
+    );
+  }
 
+  Widget _studio(
+    BuildContext context,
+    WidgetRef ref,
+    MapStudioSettings settings, {
+    ({bool busy, Uint8List? draft, VoidCallback? history, Widget footer})? edit,
+  }) {
+    final colors = RevericTheme.colorsOf(context);
+    final nav = this.nav;
+    final map = this.map;
+    final byId = nav?.locationById ?? {for (final l in locations) l.id: l};
+    final selected = byId[selectedLocationId];
+    final busy = edit?.busy ?? false;
+    final image = map != null && settings.hasImage
+        ? ref.watch(
+            mapImageBytesProvider((
+              target: (work: work, mapId: map.id),
+              version: settings.version,
+            )),
+          )
+        : null;
+    final imageBytes = edit?.draft ?? image?.value;
+    final markers = map == null
+        ? null
+        : ref.watch(mapLocationsProvider((work: work, mapId: map.id)));
+    final mapLocations = markers?.value ?? const <MapLocation>[];
+    final description = map?.description;
+    final hasDescription = description != null && description.trim().isNotEmpty;
     return Scaffold(
       backgroundColor: colors.canvas,
       appBar: AppBar(
@@ -427,56 +528,56 @@ class _OwnerStudio extends HookConsumerWidget {
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const RevericIcon(RevericIcons.arrow_back, size: 18),
         ),
-        title: _MapTrail(
-          trail: nav.trail,
-          version: settings.hasImage ? settings.version : null,
-          onTap: onEnterMap,
-        ),
+        title: nav == null
+            ? Text(map!.name)
+            : _MapTrail(
+                trail: nav.trail,
+                version: settings.hasImage ? settings.version : null,
+                onTap: onEnterMap!,
+              ),
         actions: [
-          IconButton(
-            key: const ValueKey('mobile_map_places'),
-            tooltip: context.t(LocaleKeys.mapEditorStudioRailPlaces),
-            onPressed: () => openMobileMapPlacesSheet(
-              context,
-              novelId: novelId,
-              nav: nav,
-              locations: locations,
-              onSelect: onSelectLocation,
-              onEnterMap: onEnterMap,
+          if (nav != null)
+            IconButton(
+              key: const ValueKey('mobile_map_places'),
+              tooltip: context.t(LocaleKeys.mapEditorStudioRailPlaces),
+              onPressed: () => openMobileMapPlacesSheet(
+                context,
+                novelId: work.workId,
+                source: work.source,
+                nav: nav,
+                locations: locations,
+                onSelect: onSelectLocation,
+                onEnterMap: onEnterMap!,
+              ),
+              icon: const RevericIcon(RevericIcons.list_bullets, size: 18),
             ),
-            icon: const RevericIcon(RevericIcons.list_bullets, size: 18),
-          ),
-          if (map != null)
+          if (edit != null && map != null)
             IconButton(
               key: const ValueKey('mobile_map_history'),
               tooltip: context.t(LocaleKeys.mapEditorStudioTabHistory),
-              onPressed: busy
-                  ? null
-                  : () => openMobileMapHistorySheet(
-                      context,
-                      work: work,
-                      onSelected: (asset) => controller()!.previewAsset(
-                        asset.id,
-                        sourceMapName: map.name,
-                      ),
-                    ),
+              onPressed: edit.history,
               icon: const RevericIcon(RevericIcons.history_outlined, size: 18),
             ),
-          IconButton(
-            key: const ValueKey('mobile_map_export'),
-            tooltip: context.t(LocaleKeys.mapEditorStudioExport),
-            onPressed: map == null || image?.value == null
-                ? null
-                : () =>
-                      _exportMap(context, map, settings, image!.requireValue!),
-            icon: const RevericIcon(RevericIcons.download_outlined, size: 18),
-          ),
+          if (edit != null)
+            IconButton(
+              key: const ValueKey('mobile_map_export'),
+              tooltip: context.t(LocaleKeys.mapEditorStudioExport),
+              onPressed: map == null || image?.value == null
+                  ? null
+                  : () => _exportMap(
+                      context,
+                      map,
+                      settings,
+                      image!.requireValue!,
+                    ),
+              icon: const RevericIcon(RevericIcons.download_outlined, size: 18),
+            ),
         ],
       ),
       body: Stack(
         children: [
           Positioned.fill(
-            child: ColoredBox(
+            child: Material(
               color: colors.surfaceDim,
               child: map != null && imageBytes != null
                   ? ImageMapCanvas(
@@ -484,7 +585,7 @@ class _OwnerStudio extends HookConsumerWidget {
                       settings: settings,
                       imageBytes: imageBytes,
                       mapLocations: mapLocations,
-                      locationById: nav.locationById,
+                      locationById: byId,
                       selectedLocationId: selectedLocationId,
                       onSelectionChanged: onSelectLocation,
                       targetSize: _touchTargetSize,
@@ -492,6 +593,29 @@ class _OwnerStudio extends HookConsumerWidget {
                   : !busy && image?.isLoading == true
                   ? Center(
                       child: CircularProgressIndicator(color: colors.accent),
+                    )
+                  : edit == null && markers?.hasError == true
+                  ? Center(
+                      child: Text(context.t(LocaleKeys.mapEditorLoadFailed)),
+                    )
+                  : edit == null &&
+                        !settings.hasImage &&
+                        (hasDescription || mapLocations.isNotEmpty)
+                  ? ListView(
+                      padding: const EdgeInsets.all(RevericSpacing.lg),
+                      children: [
+                        if (hasDescription) _MapDescription(description),
+                        for (final marker in mapLocations)
+                          if (byId[marker.locationId] case final location?)
+                            ListTile(
+                              title: Text(location.name),
+                              selected: selectedLocationId == location.id,
+                              onTap: () => onSelectLocation(location.id),
+                              subtitle: selectedLocationId == location.id
+                                  ? Text(location.description)
+                                  : null,
+                            ),
+                      ],
                     )
                   : _CanvasPlaceholder(
                       title: busy
@@ -501,7 +625,7 @@ class _OwnerStudio extends HookConsumerWidget {
                               LocaleKeys.mapEditorStudioHistoryReadFailed,
                             )
                           : context.t(LocaleKeys.mapEditorStudioEmptyTitle),
-                      subtitle: busy ? null : owner.name,
+                      subtitle: busy ? null : nav?.owner.name ?? map?.name,
                       busy: busy,
                     ),
             ),
@@ -512,41 +636,42 @@ class _OwnerStudio extends HookConsumerWidget {
               right: RevericSpacing.md,
               bottom: RevericSpacing.md,
               child: MobileMapPlaceCard(
+                readOnly: edit == null,
                 location: selected,
                 childCount: locations
                     .where((location) => location.parentId == selected.id)
                     .length,
-                hasMap: nav.mappedLocationIds.contains(selected.id),
-                isCurrentMap: selected.id == owner.id,
+                hasMap: nav?.mappedLocationIds.contains(selected.id) ?? false,
+                isCurrentMap: selected.id == nav?.owner.id,
                 onClose: () => onSelectLocation(null),
                 onEdit: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => MobileLocationEditorPage(
-                      novelId: novelId,
+                      novelId: work.workId,
+                      source: work.source,
                       locationId: selected.id,
                     ),
                   ),
                 ),
-                onEnterMap: () => onEnterMap(selected.id),
+                onEnterMap: () => onEnterMap!(selected.id),
               ),
             ),
         ],
       ),
-      bottomNavigationBar: MobileMapBottomBar(
-        phase: busy
-            ? MapStudioPhase.generating
-            : state?.phase ?? MapStudioPhase.viewing,
-        stageIndex: state?.stageIndex ?? 0,
-        matchedCount: state?.draft?.readResult.matches.length ?? 0,
-        candidateCount: state?.draft?.places.length ?? 0,
-        requiresPlaceRecognition: state?.requiresPlaceRecognition ?? false,
-        onOpenDesigner: openDesigner,
-        footer: buildFooter(generateFromBar),
-        onAdopt: () => controller()?.adopt(),
-        onRegenerate: () => controller()?.regenerate(),
-      ),
+      bottomNavigationBar: edit?.footer,
     );
   }
+}
+
+/// 选中地点时，复用未变化的地图说明，避免重复解析 Markdown。
+class _MapDescription extends HookWidget {
+  const _MapDescription(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      useMemoized(() => RevericMarkdownPreview(data: text), [text]);
 }
 
 /// 页面底栏与制图师抽屉共用的生成脚，门禁与预估按最新的地点 / 地图 / 草案计算。

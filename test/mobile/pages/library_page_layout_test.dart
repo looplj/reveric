@@ -18,8 +18,11 @@
 //   .agents/rules/design-system.md
 //   .agents/rules/i18n.md
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:reveric/mobile/pages/workspace_editor_page.dart';
 import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/novel_collection_queries.dart';
 import 'package:reveric/shared/services/novel_queries.dart';
 import 'package:reveric/shared/providers/workspace_capabilities.dart';
@@ -32,6 +35,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:reveric/mobile/features/reading/reading_page.dart';
 import 'package:reveric/mobile/pages/library_page.dart';
 import 'package:reveric/mobile/widgets/novel_cover.dart';
+import 'package:reveric/mobile/widgets/section_chips.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show NovelContentDatabase;
 import 'package:reveric/mobile/widgets/tab_bar.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/content_kind.dart';
@@ -51,6 +57,71 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await EasyLocalization.ensureInitialized();
   });
+
+  testWidgets(
+    'volume dialogs release the input after exit and edit only the name',
+    (tester) async {
+      const path = 'memory:volumes';
+      final novel = _novel().copyWith(contentDatabasePath: const Value(path));
+      final main = await _libraryDatabase(novel);
+      final content = NovelContentDatabase.forTest(NativeDatabase.memory());
+      addTearDown(main.close);
+      addTearDown(content.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(main),
+            appSettingsDatabaseProvider.overrideWithValue(main),
+            novelContentDatabaseProvider(path).overrideWithValue(content),
+          ],
+          child: _wrap(MobileWorkspaceEditorPage(novel: novel)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(
+        find.descendant(
+          of: find.byType(MobileSectionChips),
+          matching: find.text('Chapters'),
+        ),
+      );
+      await tap(find.byTooltip('New Chapter'));
+      await tap(find.text('New Volume'));
+      final field = find.byType(EditableText);
+      await tester.enterText(field, '  Harbor  ');
+      await tap(find.text('New'));
+      expect(find.textContaining('Harbor'), findsOneWidget);
+      await tap(find.byTooltip('More actions'));
+      await tap(find.text('Rename Volume'));
+      expect(tester.widget<EditableText>(field).controller.text, 'Harbor');
+      await tester.enterText(field, '  Departure  ');
+      await tap(find.text('Rename'));
+      expect(find.textContaining('Departure'), findsOneWidget);
+      expect((await content.chapterDao.getAll()).single.title, 'Departure');
+      await tap(find.byTooltip('More actions'));
+      await tap(find.text('Rename Volume'));
+      // 组词期间取消，退出动画中输入框仍会收到失焦通知。
+      await tester.showKeyboard(field);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'gang',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 0, end: 4),
+        ),
+      );
+      await tester.pump();
+      expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+      await tap(find.text('Cancel'));
+      expect(find.textContaining('Departure'), findsOneWidget);
+      expect((await content.chapterDao.getAll()).single.title, 'Departure');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'switching shelves does not open or edit the local work with the same ID',
