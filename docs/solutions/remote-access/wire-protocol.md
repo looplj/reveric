@@ -1,6 +1,8 @@
 # Protobuf 线协议与多端一致性
 
 > 返回[总览](README.md)。业务语义见[业务协议](protocol.md)，部署分别见 [CF DO](cloudflare-relay.md) 与 [Go 自建](self-hosted-relay.md)。本篇为实现合同。
+>
+> 分期：MVP 的局域网链路已使用本篇的 `RelayFrame` 分帧、PeerPacket 与 Noise 握手，只生成 Dart 类型。路由注册、加入、Relay 状态机及 Go、TypeScript 生成属于第二阶段。
 
 ## 选择 Protobuf，通过 WebSocket 承载
 

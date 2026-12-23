@@ -1,7 +1,7 @@
 // Home sidebar — mirrors lib/desktop/pages/home.dart _buildSidebar().
-// The desktop home uses one navigation column: search, Works, AI entries,
-// recent sessions, then Settings. Editor-only rails stay in EditorView.
-// Footer: community links (QQ group + GitHub) above the local profile bar.
+// 首页单独一项，下面按 创作 / 模型 / 智能体 / 插件 / 系统 分组；小说、剧本、画布各是一个作品库。
+// 「插件」分组只在装了带页面的插件时出现（这里用「创作记忆」示意）。
+// Footer: community links (QQ 群 / 微信群 / GitHub) above the local profile bar.
 
 function SectionGroupHeader({ children }) {
   return <div className="m-sb-group-header">{children}</div>;
@@ -21,78 +21,20 @@ function LeafItem({ icon, title, active, onClick }) {
   );
 }
 
-function RecentSessions({ sessions }) {
-  const [expanded, setExpanded] = React.useState(true);
-  if (!sessions.length) return null;
-
-  return (
-    <div className="m-sb-recent">
-      <button
-        type="button"
-        className="m-sb-row m-sb-row--header"
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <Icon name="chat-centered" size={16} />
-        <span className="m-sb-row__title">最近对话</span>
-        <span className="m-sb-row__spacer" />
-        <Icon
-          name="caret-right"
-          size={14}
-          style={{ transform: `rotate(${expanded ? 90 : 0}deg)`, opacity: 0.6 }}
-        />
-      </button>
-      {expanded && (
-        <div className="m-sb-section m-sb-section--padded">
-          {sessions.map((session) => (
-            <button key={session.id} type="button" className="m-sb-session">
-              <Icon name="chat-centered" size={14} style={{ opacity: 0.55 }} />
-              <div className="m-sb-leaf__meta">
-                <span className="m-sb-leaf__title">{session.title}</span>
-                <span className="m-sb-session__time">{session.time}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const QQ_GROUP_NUMBER = "924148054";
-// 与 lib/shared/app_config.dart revericQqGroupJoinUrl / revericGitHubRepoUrl 一致。
-const QQ_GROUP_JOIN_URL = "https://qm.qq.com/q/Ap8pfOWHDO";
+// 与 lib/shared/app_config.dart revericGitHubRepoUrl 一致。
 const GITHUB_REPO_URL = "https://github.com/looplj/reveric";
 
-// QQ 群是主入口：带文字，比纯图标更容易被看到；群号只提供复制。GitHub 退为图标按钮。
+// 对齐 lib/desktop/widgets/community_row.dart：两个等宽的紧凑次级按钮 + GitHub 图标按钮。
+// 点 QQ 群 / 微信群在真实应用里打开群列表对话框，这里不展开。
 function CommunityRow() {
-  const [copied, setCopied] = React.useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(QQ_GROUP_NUMBER);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
-  };
-
   return (
     <div className="m-sb-community">
-      <div className="m-sb-qq">
-        <button
-          type="button"
-          className="m-sb-qq__open"
-          title="打开 QQ 加入交流群"
-          onClick={() => window.open(QQ_GROUP_JOIN_URL, "_blank")}
-        >
-          <span className="m-sb-qq__mark"><QqMark size={14} /></span>
-          <span className="m-sb-qq__label">加入 QQ 群</span>
-        </button>
-        <button
-          type="button"
-          className="m-sb-qq__copy"
-          title={copied ? "已复制到剪贴板" : "复制"}
-          onClick={copy}
-        >
-          <Icon name={copied ? "check" : "copy"} size={14} />
-        </button>
-      </div>
+      <button type="button" className="m-btn m-btn--secondary m-btn--sm m-sb-community__btn" title="加入 QQ 群">
+        <QqMark size={14} />QQ 群
+      </button>
+      <button type="button" className="m-btn m-btn--secondary m-btn--sm m-sb-community__btn" title="加入微信群">
+        <Icon name="wechat" size={14} />微信群
+      </button>
       <button
         type="button"
         className="m-icon-btn"
@@ -115,57 +57,66 @@ function ProfileBar({ name }) {
   );
 }
 
-function Sidebar({ activeContent, onSelect, onOpenSettings }) {
-  const sessions = window.REVERIC_DATA.recentSessions;
+// 每个导航项对应的 selection；active 里列出会让它高亮的全部 selection（列表页 + 详情页）。
+const SIDEBAR_GROUPS = [
+  { items: [{ key: "home", icon: "house", title: "首页" }] },
+  {
+    header: "创作",
+    items: [
+      { key: "novels", icon: "book-open", title: "小说" },
+      { key: "screenplays", icon: "film-strip", title: "剧本" },
+      { key: "canvases", icon: "flow-arrow", title: "画布" },
+      { key: "assets", icon: "folder", title: "资产" },
+    ],
+  },
+  {
+    header: "模型",
+    items: [
+      { key: "providers", icon: "circles-three", title: "模型配置" },
+      { key: "usage", icon: "chart-bar", title: "用量" },
+    ],
+  },
+  {
+    header: "智能体",
+    items: [
+      { key: "agentProfileList", icon: "robot", title: "AI 助手", active: ["agentProfileList", "agentProfile"] },
+      { key: "skillLibrary", icon: "sparkle", title: "智能体技能", active: ["skillLibrary", "skillList", "skill"] },
+      { key: "expertTeam", icon: "users-three", title: "子智能体", active: ["expertTeam", "subagentList", "subagent"] },
+      { key: "mcp", icon: "link", title: "MCP" },
+    ],
+  },
+  { header: "插件", items: [{ key: "pluginPage", icon: "brain", title: "创作记忆" }] },
+  {
+    header: "系统",
+    items: [
+      { key: "settings", icon: "gear-six", title: "设置" },
+      { key: "plugins", icon: "stack", title: "插件" },
+    ],
+  },
+];
 
+function Sidebar({ activeContent, onSelect, onOpenSettings }) {
   return (
     <aside className="m-sidebar">
-      {/* 作品搜索挪到了书库作品区那一行（只搜当前集合），侧栏不再放。 */}
-      <div className="m-sidebar__scroll">
-        <SectionGroupHeader>创作</SectionGroupHeader>
-        {/* 小说和剧本合在一个作品库里：类型是作品的属性，在作品区按类型筛选，
-            不再各占一个入口。 */}
-        <LeafItem
-          icon="books"
-          title="作品"
-          active={activeContent === "library"}
-          onClick={() => onSelect("library")}
-        />
-
-        <SectionGroupHeader>AI</SectionGroupHeader>
-        <LeafItem
-          icon="sliders-horizontal"
-          title="模型设置"
-          active={activeContent === "modelSettings"}
-          onClick={() => onSelect("modelSettings")}
-        />
-        <LeafItem
-          icon="sparkle"
-          title="智能体技能"
-          active={activeContent === "skillLibrary" || activeContent === "skillList" || activeContent === "skill"}
-          onClick={() => onSelect("skillLibrary")}
-        />
-        <LeafItem
-          icon="users-three"
-          title="专家团"
-          active={activeContent === "expertTeam" || activeContent === "subagent"}
-          onClick={() => onSelect("expertTeam")}
-        />
-        <LeafItem
-          icon="paper-plane-tilt"
-          title="快捷方式"
-          active={activeContent === "shortcutList" || activeContent === "shortcut"}
-          onClick={() => onSelect("shortcutList")}
-        />
-
-        <RecentSessions sessions={sessions} />
-
-        <SectionGroupHeader>设置</SectionGroupHeader>
-        <LeafItem icon="gear-six" title="设置" onClick={onOpenSettings} />
+      <div className="m-sidebar__scroll m-sb-nav-group">
+        {SIDEBAR_GROUPS.map((group, index) => (
+          <React.Fragment key={group.header || index}>
+            {group.header && <SectionGroupHeader>{group.header}</SectionGroupHeader>}
+            {group.items.map((item) => (
+              <LeafItem
+                key={item.key}
+                icon={item.icon}
+                title={item.title}
+                active={(item.active || [item.key]).includes(activeContent)}
+                onClick={() => (item.key === "settings" ? onOpenSettings() : onSelect(item.key))}
+              />
+            ))}
+          </React.Fragment>
+        ))}
       </div>
       <div className="m-sb-foot">
         <CommunityRow />
-        <ProfileBar name="远山行者" />
+        <ProfileBar name="怀素" />
       </div>
     </aside>
   );

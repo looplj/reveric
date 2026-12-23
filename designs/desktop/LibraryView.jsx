@@ -1,9 +1,8 @@
-// Desktop works home — 小说和剧本同在一个作品库：问候 + 操作、继续写（上次停下的位置 +
-// 最近几部）、公告、作品区（集合 · 搜索 · 类型 · 分类 · 排序 · 草稿）。
-//
-// 类型是作品的属性，不再是导航：剧本在卡片上带标记，作品区按类型筛选；
-// 统计口径仍按类型走 —— 小说是「章 · 字数」，剧本是「季 · 集 · 场」。
-// 首页不放今日目标、待办、建议这类仪表盘内容，第一屏只回答「接着写哪儿」。
+// Desktop 作品库 — mirrors lib/desktop/widgets/home/library_home_panel.dart.
+// 小说、剧本、画布各是一个作品库（侧栏「创作」下各占一项），同一套布局：
+// 问候 + 操作、继续写（上次停下的位置 + 最近几部）、作品区（集合 · 搜索 · 分类 · 排序 · 草稿）。
+// 统计口径按类型走 —— 小说是「章 · 字数」，剧本是「季 · 集 · 场」，画布只有编辑时间。
+// 作品库不放今日目标、待办、建议这类仪表盘内容，第一屏只回答「接着写哪儿」。
 
 const COVER_BG = {
   ink: { bg: "linear-gradient(160deg, #3E524C 0%, #2D3A36 55%, #1C2623 100%)", motif: "M40,220 Q120,140 200,180 T380,160" },
@@ -24,11 +23,13 @@ function formatWords(value) {
 
 // 剧本作品由 screenplay/data.jsx 注入，带 novel.screenplay。没有这个字段就是小说。
 function workKindOf(novel) {
+  if (novel.canvas) return "canvas";
   return novel.screenplay ? "screenplay" : "novel";
 }
 
 // 单季不显示季这一层，和剧本工作台的约定一致。
 function workStats(novel) {
+  if (novel.canvas) return [];
   if (!novel.screenplay) {
     return [
       { icon: "article", text: `${novel.chapters} 章` },
@@ -91,18 +92,30 @@ function greetingWord() {
   return "夜深了";
 }
 
-function GreetingHeader({ username, onQuickStart, onCreate, onImport }) {
-  const headline = `${greetingWord()}，${username}`;
+// 每个作品库的问候区操作（greeting_header.dart）：画廊 · 导入 · 蒸馏 · 新建，新建是唯一的主按钮。
+const LIBRARY_ACTIONS = {
+  novel: { create: "新建小说", importLabel: "导入 TXT", distill: true },
+  screenplay: { create: "新建剧本", importLabel: "导入剧本" },
+  canvas: { create: "新建画布", importLabel: "导入画布", gallery: true },
+};
+
+// 问候在上；有最近作品时带上「继续推进《书名》」。操作按钮在下一行靠右。
+function GreetingHeader({ kind, username, featuredTitle, onCreate, onImport }) {
+  const actions = LIBRARY_ACTIONS[kind];
+  const headline = featuredTitle
+    ? `${greetingWord()}，${username}，继续推进《${featuredTitle}》`
+    : `${greetingWord()}，${username}`;
   return (
-    <header className="m-home-greet">
+    <header className="m-home-greet m-home-greet--stacked">
       <div className="m-home-greet__l">
         <span className="m-home-greet__title">{headline}</span>
-        <Icon name="sparkle" size={22} style={{ color: "var(--accent-amber)" }} />
+        <Icon name="sparkle" size={24} style={{ color: "var(--accent-amber)" }} />
       </div>
       <div className="m-home-greet__r">
-        <button className="m-btn m-btn--secondary m-btn--sm" onClick={onImport}><Icon name="file-text" size={14} />导入 TXT</button>
-        <button className="m-btn m-btn--secondary m-btn--sm" onClick={onCreate}><Icon name="plus" size={14} />新建作品</button>
-        <button className="m-btn m-btn--primary m-btn--sm" onClick={onQuickStart}><Icon name="sparkle" size={14} />快速开书</button>
+        {actions.gallery && <button className="m-btn m-btn--secondary"><Icon name="globe" size={16} />画廊</button>}
+        <button className="m-btn m-btn--secondary" onClick={onImport}><Icon name="upload" size={16} />{actions.importLabel}</button>
+        {actions.distill && <button className="m-btn m-btn--secondary">蒸馏小说</button>}
+        <button className="m-btn m-btn--primary m-btn--prominent" onClick={onCreate}><Icon name="plus" size={16} />{actions.create}</button>
       </div>
     </header>
   );
@@ -123,16 +136,21 @@ const RECENT_IDS = ["sp1", "n1", "sp3", "n5", "n2"];
 function recentWorks(works) {
   const pinned = LIB_QS.get("resume");
   const ids = pinned ? [pinned, ...RECENT_IDS.filter((id) => id !== pinned)] : RECENT_IDS;
-  return ids.map((id) => works.find((work) => work.id === id)).filter(Boolean);
+  const ordered = ids.map((id) => works.find((work) => work.id === id)).filter(Boolean);
+  return [...ordered, ...works.filter((work) => !ordered.includes(work))];
 }
 
 function KindMark({ novel }) {
-  if (workKindOf(novel) !== "screenplay") return null;
-  return <span className="m-resume__kind"><Icon name="film-strip" size={12} />剧本</span>;
+  const kind = workKindOf(novel);
+  if (kind === "novel") return null;
+  return kind === "canvas"
+    ? <span className="m-resume__kind"><Icon name="flow-arrow" size={12} />画布</span>
+    : <span className="m-resume__kind"><Icon name="film-strip" size={12} />剧本</span>;
 }
 
 // 小封面：有图用图，没图用作品的底色渐变，不压标题（太小了读不清）。
 function WorkThumb({ novel }) {
+  if (novel.canvas) return <span className="m-resume__thumb m-resume__thumb--canvas"><Icon name="flow-arrow" size={14} /></span>;
   const cover = COVER_BG[novel.cover] || COVER_BG.ink;
   return (
     <span
@@ -145,6 +163,9 @@ function WorkThumb({ novel }) {
 // 继续写的大封面：有封面图用图；没有就用作品底色 + 书名，和网格卡片的灰底占位区分开 ——
 // 这里是第一屏的主角，不能是一块空灰。
 function ResumeCover({ novel }) {
+  if (novel.canvas) {
+    return <div className="m-resume__cover m-resume__cover--canvas"><Icon name="flow-arrow" size={40} /></div>;
+  }
   const cover = COVER_BG[novel.cover] || COVER_BG.ink;
   if (novel.coverImage) {
     return <div className="m-resume__cover" style={{ backgroundImage: `url(${novel.coverImage})` }} />;
@@ -169,12 +190,14 @@ function ResumeSection({ works, onOpenNovel }) {
   if (!current) return null;
   const resume = RESUME[current.id] || {};
   const others = rest.slice(0, 3);
+  // 画布是制作而不是写作，措辞和入口图标跟着换。
+  const isCanvas = workKindOf(current) === "canvas";
   return (
     <section className="m-resume">
       <article className="m-resume__main">
         <ResumeCover novel={current} />
         <div className="m-resume__body">
-          <div className="m-resume__eyebrow">继续写<KindMark novel={current} /></div>
+          <div className="m-resume__eyebrow">{isCanvas ? "继续制作" : "继续写"}<KindMark novel={current} /></div>
           <div className="m-resume__title">{current.title}</div>
           {resume.where && (
             <div className="m-resume__where"><Icon name="map-pin" size={14} />{resume.where}</div>
@@ -186,10 +209,12 @@ function ResumeSection({ works, onOpenNovel }) {
             </blockquote>
           )}
           <div className="m-resume__foot">
-            <span className="m-resume__stats"><WorkStats novel={current} /><span>上次写于 {current.updated}</span></span>
+            <span className="m-resume__stats"><WorkStats novel={current} /><span>{isCanvas ? "上次编辑于" : "上次写于"} {current.updated}</span></span>
             <span className="m-hero__foot-spacer" />
             <button className="m-btn m-btn--secondary m-btn--sm" title="更多"><Icon name="dots-three" size={14} /></button>
-            <button className="m-btn m-btn--primary m-btn--sm" onClick={() => onOpenNovel(current)}><Icon name="pencil-simple" size={14} />继续写作</button>
+            <button className="m-btn m-btn--primary m-btn--prominent" onClick={() => onOpenNovel(current)}>
+              <Icon name={isCanvas ? "flow-arrow" : "pencil-simple"} size={16} />{isCanvas ? "打开画布" : "继续写作"}
+            </button>
           </div>
         </div>
       </article>
@@ -212,14 +237,33 @@ function ResumeSection({ works, onOpenNovel }) {
   );
 }
 
-function AnnouncementBanner() {
-  const announcement = window.REVERIC_DATA.homeAnnouncement;
+// 画布库空状态：对齐 RevericPlaceholder.empty（flow_arrow + 新建画布 + 说明 + 主按钮）。
+function CanvasEmptyState({ onCreate }) {
   return (
-    <button type="button" className="m-home-announcement">
-      <Icon name="warning-circle" size={16} />
-      <span className="m-home-announcement__title">{announcement.title}</span>
-      <span className="m-home-announcement__detail">{announcement.detail}</span>
-      <Icon name="caret-right" size={16} />
+    <div className="m-sp-empty">
+      <span className="m-sp-empty__icon"><Icon name="flow-arrow" size={26} /></span>
+      <h3>新建画布</h3>
+      <p>从剧本、提示词或素材开始</p>
+      <button type="button" className="m-btn m-btn--primary m-btn--sm" onClick={onCreate}><Icon name="plus" size={14} />新建画布</button>
+    </div>
+  );
+}
+
+// 画布卡片：横版 16:10 封面，下面是标题和编辑时间。
+function CanvasCard({ work, onOpen }) {
+  return (
+    <button type="button" className="m-cv-card" onClick={() => onOpen(work)}>
+      <span className="m-cv-card__cover"><Icon name="flow-arrow" size={28} /></span>
+      <span className="m-cv-card__title">{work.title}</span>
+      <span className="m-cv-card__sub">{work.draft ? "草稿 · " : ""}{work.updated}</span>
+    </button>
+  );
+}
+
+function CanvasCreateCard({ onCreate }) {
+  return (
+    <button type="button" className="m-cv-card m-cv-card--create" onClick={onCreate}>
+      <span className="m-cv-card__cover"><Icon name="plus" size={22} /><span className="m-cv-card__sub">新建画布</span></span>
     </button>
   );
 }
@@ -242,20 +286,14 @@ const SORTS = [
   { key: "words", label: "字数" },
 ];
 
-const TYPES = [
-  { key: "all", label: "全部类型" },
-  { key: "novel", label: "小说" },
-  { key: "screenplay", label: "剧本" },
-];
+// 字数只是小说的口径；剧本和画布不给这个排序。
+const sortsFor = (kind) => SORTS.filter((item) => item.key !== "words" || kind === "novel");
 
-// 字数只是小说的口径；混排或只看剧本时不给这个排序。
-const sortsFor = (type) => SORTS.filter((item) => item.key !== "words" || type === "novel");
-
-// 作品区那一行：左边集合标签，右边 搜索 · 类型 · 分类 · 排序 · 草稿。窄了先把搜索收成图标。
-function LibraryBar({ nav, query, onQuery, type, typeCounts, onType, categories, category, onCategory, sort, onSort, drafts, showDrafts, onToggleDrafts }) {
+// 作品区那一行：左边集合标签，右边 搜索 · 分类 · 排序 · 草稿。窄了先把搜索收成图标。
+function LibraryBar({ nav, query, onQuery, kind, categories, category, onCategory, sort, onSort, drafts, showDrafts, onToggleDrafts }) {
   const [ref, width] = useWidth();
   const categoryTotal = categories.reduce((sum, item) => sum + item.count, 0);
-  const sorts = sortsFor(type);
+  const sorts = sortsFor(kind);
   return (
     <div className="m-libbar" ref={ref}>
       {nav}
@@ -265,15 +303,6 @@ function LibraryBar({ nav, query, onQuery, type, typeCounts, onType, categories,
           onChange={onQuery}
           compact={width < 1080}
           placeholder="搜索作品"
-        />
-        <ToolMenu
-          title="类型"
-          label={TYPES.find((item) => item.key === type).label}
-          active={type !== "all"}
-          items={TYPES.map((item, index) => [
-            { key: item.key, label: item.label, count: typeCounts[item.key], selected: type === item.key, onSelect: () => onType(item.key) },
-            ...(index === 0 ? ["sep"] : []),
-          ]).flat()}
         />
         {(categories.length > 1 || category) && (
           <ToolMenu
@@ -314,29 +343,29 @@ function sortWorks(list, sort) {
   return copy;
 }
 
-// 深链（便于截图）：?collection=<id> 选中集合；&q=<词> 预填搜索；&type=novel|screenplay 类型筛选；&category=<分类>；
+// 深链（便于截图）：?page=novels|screenplays|canvases 落到对应作品库；&collection=<id> 选中集合；&q=<词> 预填搜索；&category=<分类>；
 // &cmenu=<id> 展开该集合的右键菜单；&menu=collections 让第一张卡片展开「加入集合」；&picker=1 打开添加作品；
 // &resume=<作品 id> 让继续写落在这部作品上。
 const LIB_QS = new URLSearchParams(window.location.search);
 
-function LibraryView({ onOpenNovel }) {
-  const allWorks = window.REVERIC_DATA.novels;
-  // 草稿不在书架里，只从草稿箱看；mockup 里借两部作品充当草稿。
-  const drafts = allWorks.filter((novel) => ["n3", "n12"].includes(novel.id));
+// kind = novel | screenplay | canvas：每个作品库只装一种作品，和真实应用一样不混排。
+function LibraryView({ kind = "novel", onOpenNovel }) {
+  const allWorks = homeWorksOf(kind);
+  // 草稿不在书架里，只从草稿箱看；mockup 里借两部小说、一张画布充当草稿。
+  const drafts = allWorks.filter((novel) => novel.draft || ["n3", "n12"].includes(novel.id));
   // null | {} | {source}；?screen=new-novel 直接打开新建作品 dialog，沿用 ?screen= 深链约定。
   const [creating, setCreating] = React.useState(() => (LIB_QS.get("screen") === "new-novel" ? {} : null));
   const [collections, setCollections] = React.useState(() => window.COLLECTIONS_SEED.map((c) => ({ ...c, workIds: c.workIds && [...c.workIds] })));
   const allId = collections.find((c) => c.builtin).id;
   const [scope, setScope] = React.useState(() => LIB_QS.get("collection") || allId);
   const [query, setQuery] = React.useState(() => LIB_QS.get("q") || "");
-  const [type, setType] = React.useState(() => (TYPES.some((t) => t.key === LIB_QS.get("type")) ? LIB_QS.get("type") : "all"));
   const [category, setCategory] = React.useState(() => LIB_QS.get("category"));
   const [sort, setSort] = React.useState("updated");
   const [showDrafts, setShowDrafts] = React.useState(false);
   // null | {kind:"create"} | {kind:"rename", collection} | {kind:"delete", collection} | {kind:"picker"}
   const [dialog, setDialog] = React.useState(() => (LIB_QS.get("picker") === "1" ? { kind: "picker" } : null));
   const [toast, setToast] = React.useState(null);
-  const [contentRef, columns] = useMaxExtentColumns(180, 16);
+  const [contentRef, columns] = useMaxExtentColumns(kind === "canvas" ? 260 : 180, 16);
 
   React.useEffect(() => {
     if (!toast) return undefined;
@@ -347,19 +376,10 @@ function LibraryView({ onOpenNovel }) {
   const shelf = collections;
   const current = shelf.find((collection) => collection.id === scope) || shelf[0];
   const manual = shelf.filter(isManual);
-  const ofType = (list) => (type === "all" ? list : list.filter((novel) => workKindOf(novel) === type));
-  // 集合计数跟着类型筛选走，标签上的数字和网格里看到的一致。
-  const typed = ofType(allWorks.filter((novel) => !drafts.includes(novel)));
-  const counts = Object.fromEntries(shelf.map((c) => [c.id, collectionWorks(c, typed).length]));
+  const shelfWorks = allWorks.filter((novel) => !drafts.includes(novel));
+  const counts = Object.fromEntries(shelf.map((c) => [c.id, collectionWorks(c, shelfWorks).length]));
   const inDrafts = current.builtin && showDrafts && drafts.length > 0;
-  const base = inDrafts ? ofType(drafts) : collectionWorks(current, typed);
-  // 类型菜单里的数字按当前集合算，不受类型自身影响。
-  const untyped = inDrafts ? drafts : collectionWorks(current, allWorks.filter((novel) => !drafts.includes(novel)));
-  const typeCounts = {
-    all: untyped.length,
-    novel: untyped.filter((novel) => workKindOf(novel) === "novel").length,
-    screenplay: untyped.filter((novel) => workKindOf(novel) === "screenplay").length,
-  };
+  const base = inDrafts ? drafts : collectionWorks(current, shelfWorks);
 
   const categoryMap = {};
   base.forEach((novel) => { if (novel.categoryLabel) categoryMap[novel.categoryLabel] = (categoryMap[novel.categoryLabel] || 0) + 1; });
@@ -367,23 +387,19 @@ function LibraryView({ onOpenNovel }) {
   const normalizedQuery = query.trim().toLowerCase();
   const visible = sortWorks(base.filter((novel) =>
     (!category || novel.categoryLabel === category) &&
-    (!normalizedQuery || [novel.title, novel.subtitle, novel.authorName, ...novel.tags].join(" ").toLowerCase().includes(normalizedQuery))
+    (!normalizedQuery || [novel.title, novel.subtitle, novel.authorName, ...(novel.tags || [])].join(" ").toLowerCase().includes(normalizedQuery))
   ), sort);
-  const openCreate = () => setCreating({});
+  // 画布直接新建并进入画布工作台，不走表单。
+  const openCreate = () => (kind === "canvas" ? window.open("canvas/Canvas.html", "_self") : setCreating({}));
+  const openWork = (work) => (kind === "canvas" ? window.open("canvas/Canvas.html", "_self") : onOpenNovel(work));
+  const recent = recentWorks(shelfWorks);
 
-  // 切集合清掉临时分类筛选，搜索和类型保留、继续在新集合里用。
+  // 切集合清掉临时分类筛选，搜索保留、继续在新集合里用。
   const select = (id) => {
     if (id === current.id) return;
     setScope(id);
     setCategory(null);
     setShowDrafts(false);
-  };
-
-  // 换类型时分类可能不再存在，清掉；离开小说时字数排序失效，回到最近编辑。
-  const changeType = (next) => {
-    setType(next);
-    setCategory(null);
-    if (!sortsFor(next).some((item) => item.key === sort)) setSort("updated");
   };
 
   const moveCollection = (id, to) => {
@@ -429,10 +445,12 @@ function LibraryView({ onOpenNovel }) {
     />
   );
 
-  const clearFilters = () => { setQuery(""); setCategory(null); changeType("all"); };
+  const clearFilters = () => { setQuery(""); setCategory(null); };
   let works;
-  if (current.builtin && !inDrafts && type === "screenplay" && base.length === 0) {
+  if (current.builtin && !inDrafts && kind === "screenplay" && base.length === 0) {
     works = <ScreenplayEmptyState onCreate={openCreate} />;
+  } else if (current.builtin && !inDrafts && kind === "canvas" && base.length === 0) {
+    works = <CanvasEmptyState onCreate={openCreate} />;
   } else if (!base.length && isManual(current)) {
     works = <CollectionEmpty onAddWorks={() => setDialog({ kind: "picker" })} />;
   } else if (!base.length) {
@@ -445,13 +463,20 @@ function LibraryView({ onOpenNovel }) {
         <button type="button" className="m-btn m-btn--secondary m-btn--sm" onClick={clearFilters}>清除搜索和筛选</button>
       </div>
     );
+  } else if (kind === "canvas") {
+    works = (
+      <div className="m-co-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+        {visible.map((work) => <CanvasCard key={work.id} work={work} onOpen={openWork} />)}
+        {current.builtin && !inDrafts && <CanvasCreateCard onCreate={openCreate} />}
+      </div>
+    );
   } else {
     works = (
       <div className="m-co-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         {visible.map((novel, index) => (
           <CoNovelCard key={novel.id} novel={novel} onOpen={onOpenNovel} menu={menuFor(novel, index)} />
         ))}
-        {current.builtin && !inDrafts && <CoCreateCard onCreate={openCreate} />}
+        {current.builtin && !inDrafts && <CoCreateCard kind={kind} onCreate={openCreate} />}
       </div>
     );
   }
@@ -459,9 +484,8 @@ function LibraryView({ onOpenNovel }) {
   return (
     <main className="m-main">
       <div className="m-home m-home--library"><div ref={contentRef} className="m-home__content">
-        <GreetingHeader username="怀素" onQuickStart={() => {}} onCreate={openCreate} onImport={() => {}} />
-        <ResumeSection works={allWorks} onOpenNovel={onOpenNovel} />
-        <AnnouncementBanner />
+        <GreetingHeader kind={kind} username="怀素" featuredTitle={recent[0] && recent[0].title} onCreate={openCreate} onImport={() => {}} />
+        <ResumeSection works={shelfWorks} onOpenNovel={openWork} />
         <section className="m-home__works">
           <LibraryBar
             nav={
@@ -478,9 +502,7 @@ function LibraryView({ onOpenNovel }) {
             }
             query={query}
             onQuery={setQuery}
-            type={type}
-            typeCounts={typeCounts}
-            onType={changeType}
+            kind={kind}
             categories={categories}
             category={category}
             onCategory={setCategory}
@@ -496,7 +518,7 @@ function LibraryView({ onOpenNovel }) {
 
       {creating && (
         <NovelFormDialog
-          kind={creating.source || type === "screenplay" ? "screenplay" : "novel"}
+          kind={creating.source || kind === "screenplay" ? "screenplay" : "novel"}
           source={creating.source || null}
           onClose={() => setCreating(null)}
           onCreated={() => setCreating(null)}
@@ -544,7 +566,7 @@ function LibraryView({ onOpenNovel }) {
       {dialog && dialog.kind === "picker" && isManual(current) && (
         <WorkPickerDialog
           collection={current}
-          novels={allWorks.filter((novel) => !drafts.includes(novel))}
+          novels={shelfWorks}
           onClose={() => setDialog(null)}
           onAdd={(ids) => {
             updateWorks(current.id, (list) => [...list, ...ids]);

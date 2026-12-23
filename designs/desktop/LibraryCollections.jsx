@@ -221,12 +221,13 @@ function CoNovelCard({ novel, onOpen, menu }) {
 }
 
 // 网格末尾的「新建」虚线卡 —— _CreateNovelCard，只在「全部」里出现。类型在新建对话框里选。
-function CoCreateCard({ onCreate }) {
+function CoCreateCard({ kind = "novel", onCreate }) {
+  const screenplay = kind === "screenplay";
   return (
     <button type="button" className="m-co-wcard m-co-wcard--create" onClick={onCreate}>
       <span className="m-create-icon"><Icon name="plus" size={22} /></span>
-      <span className="m-co-wcard__create-title">新建作品</span>
-      <span className="m-co-wcard__create-sub">小说或剧本<br />从一个想法开始</span>
+      <span className="m-co-wcard__create-title">{screenplay ? "新建剧本" : "新建小说"}</span>
+      <span className="m-co-wcard__create-sub">{screenplay ? <>按季与集组织<br />也可以从小说改编</> : <>从一个想法开始</>}</span>
     </button>
   );
 }

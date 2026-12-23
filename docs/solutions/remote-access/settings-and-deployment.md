@@ -10,9 +10,9 @@
 
 | 位置 | 内容 |
 | --- | --- |
-| `app_settings` 键 `remote_access.settings.v1` | 接入开关、所选 Relay（官方或自建地址）、本机显示名称、局域网发现开关；被访问端另存长期路由的 routeId |
+| `app_settings` 键 `remote_access.settings.v1` | 接入开关、本机显示名称、局域网发现开关、最近成功的监听端口；第二阶段增加所选 Relay（官方或自建地址），被访问端另存长期路由的 routeId |
 | `app_settings` 键 `remote_access.identity.v1` | 本机远程访问 `deviceId` 与公钥；与私钥同时生成 |
-| 系统安全存储命名空间 `remote_access` | 本机身份私钥、被访问端的 owner 凭据、访问端按被访问端分别保存的 join 凭据、可选自建注册密钥 |
+| 系统安全存储命名空间 `remote_access` | 本机身份私钥；第二阶段增加被访问端的 owner 凭据、访问端按被访问端分别保存的 join 凭据、可选自建注册密钥 |
 
 远程访问的 `deviceId` 独立生成，不复用匿名上报使用的 `DeviceIdService`，避免把匿名统计标识暴露给对端或 Relay。私钥写入成功后才保存身份元数据；两者不一致时关闭访问并提示修复，不回退到明文存储。
 
@@ -27,6 +27,8 @@ Android 未关闭自动备份，主库和 `app_settings` 会随备份恢复到�
 
 两张表都放在主库 `AppDatabase`，记录已配对设备，供设置页列出和逐条撤销。跨库或跨表引用只存 ID 文本，不建外键；时间列按项目规则使用 `dateTime()`，`revoked_at`、`deleted_at` 沿用既有 `NOT NULL DEFAULT 0` 写法；公钥与摘要以无填充 Base64URL 文本存储；JSON 列使用 `type_converters.dart` 中的 TypeConverter。
 
+Relay 相关列（`join_digest`、`relay_url`、`route_id`）在 MVP 中可空且不写入。表在 MVP 就按完整结构建好，第二阶段不必再改 schema。
+
 **`remote_access_clients`：允许访问本机的设备（被访问端）**
 
 | 列 | 类型 | 说明 |
@@ -35,7 +37,7 @@ Android 未关闭自动备份，主库和 `app_settings` 会随备份恢复到�
 | `display_name` | TEXT，默认空 | 配对时的设备名称 |
 | `platform` | TEXT，可空 | 展示用平台标识 |
 | `public_key` | TEXT | 固定的 Noise 静态公钥 |
-| `join_digest` | TEXT | 该设备 join 凭据的 SHA-256 摘要（digest）；所有未撤销行的摘要就是提交给 Relay 的准入集合 |
+| `join_digest` | TEXT，可空 | 第二阶段。该设备 join 凭据的 SHA-256 摘要（digest）；所有未撤销行的摘要就是提交给 Relay 的准入集合 |
 | `paired_at` | INTEGER | 本次配对确认时间 |
 | `last_seen_at` | INTEGER，可空 | 最近一次完成授权的时间 |
 | `revoked_at` | INTEGER，默认 0 | 撤销时间；非 0 即不再接受该设备 |
@@ -50,8 +52,8 @@ Android 未关闭自动备份，主库和 `app_settings` 会随备份恢复到�
 | `device_id` | TEXT，主键 | 被访问端 ID |
 | `display_name` | TEXT，默认空 | 被访问端名称 |
 | `public_key` | TEXT | 二维码中固定的被访问端公钥 |
-| `relay_url` | TEXT | 配对时选定的 Relay 地址 |
-| `route_id` | TEXT | 长期路由 ID |
+| `relay_url` | TEXT，可空 | 第二阶段。配对时选定的 Relay 地址 |
+| `route_id` | TEXT，可空 | 第二阶段。长期路由 ID |
 | `lan_candidates` | TEXT，`StringListConverter` | 二维码候选与最近成功的局域网地址，按最近成功排序，有上限 |
 | `paired_at` | INTEGER | 配对完成时间 |
 | `last_connected_at` | INTEGER，可空 | 最近一次连接成功时间 |
@@ -70,6 +72,8 @@ Android 未关闭自动备份，主库和 `app_settings` 会随备份恢复到�
 
 ## Relay 部署合同
 
+> 第二阶段。MVP 只走局域网，不部署任何服务。
+
 CF 采用 TypeScript Worker 与 SQLite-backed Durable Objects（DO，Cloudflare 按 ID 定位的有状态单实例对象），自建采用 Go 单实例服务与 Caddy。共同二进制合同、注册认证、Host 替换、期限、关闭码与流控以[线协议](wire-protocol.md)为唯一来源。
 
 [CF DO 分篇](cloudflare-relay.md)规定 Worker 如何在升级前定位 DO、持久化记录和连接附件、休眠恢复、alarm 清理、Wrangler 配置、平台限流和部署顺序。[Go 自建分篇](self-hosted-relay.md)规定连接并发、注册表文件、锁和原子替换、进程恢复、Compose/Caddy、就绪检查与优雅退出。两种实现共用 schema 和测试场景，运行时各自实现。
@@ -80,13 +84,15 @@ Relay 只持久保存路由验证元数据，不保存作品、会话或媒体�
 
 ## 平台验收前提
 
-- **macOS**：当前 Debug/Profile 有 `network.server`，Release 没有。局域网监听要在 Release 构建上检查实际行为和所需权限；密钥存储要检查签名与 Keychain 配置。
-- **Windows**：覆盖防火墙拒绝、网络从公用切到私用、mDNS 不可用。
+- **macOS**：当前 Debug/Profile 有 `network.server`，Release 没有。局域网监听要在 Release 构建上检查实际行为和所需权限；密钥存储要检查签名与 Keychain 配置。macOS 15 起局域网访问受本地网络隐私权限约束，要检查 `NSLocalNetworkUsageDescription`、`NSBonjourServices` 和用户拒绝后的提示。
+- **Windows**：首次监听会触发防火墙提示。覆盖用户拒绝、网络从公用切到私用、mDNS 不可用。
 - **Android**：按目标 SDK 检查相机、局域网发现和组播的实际要求。ExoPlayer 要访问 loopback（仅本机 `127.0.0.1` 可访问）播放适配器，网络安全配置只对 `127.0.0.1` 放行明文，不全局放宽。
 
 MVP 不强行阻止电脑休眠，也不启动系统级常驻后台服务。操作系统休眠或网络被阻断时显示设备不可达，唤醒后重连；“手机退出任务继续”以被访问端进程仍可运行为前提。
 
 ## 运行成本
+
+MVP 只走局域网，没有服务器费用；本节的 Relay 费用属于第二阶段。
 
 价格核对日期为 2026-11-02，以下仅用于选型，实际付费前重新核对官方价格。Workers/DO、TURN、Tunnel 是三种产品，计费方式各不相同。
 
@@ -118,7 +124,7 @@ DO 的持久存储只放路由元数据；Relay 转发包括视频在内的密�
 | 配对与连接是否可完成 | 成功建立授权通道的尝试数 / 明确发起的尝试数；按平台和路径分组 | 实网验收记录，首轮试用后及连接问题复现时 | 区分邀请、身份、发现、TLS、Relay 和 Host 离线失败 |
 | 指令是否可靠到达 | 已确认接收、明确拒收、未知结果分别计数；按 commandId 去重 | 两端运行日志与会话记录，对报告样本核对 | 重复执行或误报成功立即修复，未知结果不能算生成失败 |
 | 只读视图是否足以检查结果 | 代表任务能否定位实际修改记录或播放实际产物 | 按正文、关系图、画布、制片、剪辑、导演场景人工走查 | 修复缺失跳转、数据来源或资源访问，不用摘要掩盖缺口 |
-| Relay 成本是否可接受 | 控制与媒体路径字节数、DO 请求与活跃时长；按路由的当日转发字节与连接时长 | 测试负载后与首个账期，区分 LAN 和 Relay；上线后按日查看路由用量汇总和账户用量通知 | 检查休眠失效、重复下载和背压；对异常路由按[用量监控与成本控制](cloudflare-relay.md#用量监控与成本控制)封禁或限额 |
+| Relay 成本是否可接受（第二阶段） | 控制与媒体路径字节数、DO 请求与活跃时长；按路由的当日转发字节与连接时长 | 测试负载后与首个账期，区分 LAN 和 Relay；上线后按日查看路由用量汇总和账户用量通知 | 检查休眠失效、重复下载和背压；对异常路由按[用量监控与成本控制](cloudflare-relay.md#用量监控与成本控制)封禁或限额 |
 
 当前没有发布基线，不预设成功率或延迟门槛，匿名设备数也不代表用户留存。官方中转看不到端到端的业务结果，网络请求成功不等于作品修改成功。样本不足时如实写明无法下结论，不为此扩建采集系统。
 

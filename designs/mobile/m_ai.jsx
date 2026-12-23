@@ -291,11 +291,24 @@ function MsgActions(){
 }
 
 /* ---------- AskUser 内联卡（对齐 AskUserCard）— 问题 + 单选项 + 补充输入 ---------- */
-function AskUserInline({question, options, hint}){
+function AskUserInline({question, options, hint, disabled, resolvedElsewhere}){
   const [picked, setPicked] = useState(null);
   const [extra, setExtra] = useState('');
+  // 远程访问：另一端先回答了，这里刷新为已处理，不再可选。
+  if(resolvedElsewhere){
+    return (
+      <div className="row gap8" style={{padding:'10px 13px', borderRadius:'var(--r-xl)', background:'var(--surface-dim)', border:'1px solid var(--border-subtle)'}}>
+        <I.checkCircle s={16} c="var(--success)"/>
+        <div className="col" style={{flex:1, gap:2, minWidth:0}}>
+          <span style={{fontSize:12.5, fontWeight:600, color:'var(--text-secondary)'}}>已在{resolvedElsewhere.by}上处理</span>
+          <span style={{fontSize:12, color:'var(--text-muted)'}}>选择了「{resolvedElsewhere.choice}」</span>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div style={{background:'var(--surface)', border:'1px solid var(--card-border)', borderRadius:'var(--r-xl)', boxShadow:'var(--shadow-card)', padding:'12px 13px'}}>
+    <div style={{background:'var(--surface)', border:'1px solid var(--card-border)', borderRadius:'var(--r-xl)', boxShadow:'var(--shadow-card)', padding:'12px 13px',
+      opacity:disabled?.55:1, pointerEvents:disabled?'none':'auto'}}>
       <div className="row gap8" style={{marginBottom:8}}>
         <I.info s={15} c="var(--accent-warm)"/>
         <span style={{fontSize:12.5, fontWeight:600, color:'var(--text-primary)'}}>需要你确认</span>
@@ -321,6 +334,7 @@ function AskUserInline({question, options, hint}){
         <button className="btn-ghost press" style={{height:34, padding:'0 14px', fontSize:13}}>取消</button>
         <button className="press" style={{height:34, padding:'0 16px', borderRadius:'var(--r-pill)', background:'var(--accent)', color:'var(--on-accent)', border:'none', fontSize:13, fontWeight:600, opacity:(picked===null?0.5:1)}}>确认</button>
       </div>
+      {disabled && <div style={{fontSize:11.5, color:'var(--text-muted)', marginTop:8}}>重新连接后可以回答</div>}
     </div>
   );
 }
@@ -555,7 +569,7 @@ function BackgroundAgentsBar(){
 }
 
 /* ---------- 输入条（对齐桌面端 m-composer：引用 chip + 多行输入 + 模型选择 + 发送） ---------- */
-function Composer({value, onChange, modelLabel, effort, onPickModel}){
+function Composer({value, onChange, modelLabel, effort, onPickModel, sendDisabled, placeholder='向助手提问，输入 / 使用命令…'}){
   const [refs, setRefs] = useState(['人物 / 周清远','人物 / 凤瑶']);
   return (
     <div style={{flex:'0 0 auto', padding:'8px 16px calc(env(safe-area-inset-bottom,0px) + 12px)'}}>
@@ -584,12 +598,12 @@ function Composer({value, onChange, modelLabel, effort, onPickModel}){
           )}
           <I.caretD s={14} c="var(--text-muted)"/>
         </div>
-        <textarea value={value} onChange={e=>onChange(e.target.value)} rows={1} placeholder="向助手提问，输入 / 使用命令…"
+        <textarea value={value} onChange={e=>onChange(e.target.value)} rows={1} placeholder={placeholder}
           style={{width:'100%', border:'none', outline:'none', resize:'none', background:'transparent', fontFamily:'var(--sans)', fontSize:14.5, color:'var(--text-primary)', lineHeight:1.5, padding:'8px 2px', margin:'4px 0'}}/>
         <div className="row">
           <button className="press" style={{width:40,height:40,borderRadius:'50%',background:'var(--surface)',border:'1px solid var(--border-subtle)',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--text-secondary)'}}><I.plus s={20}/></button>
           <div style={{flex:1}}></div>
-          <button className="press" style={{width:40,height:40,borderRadius:'50%',background:'var(--accent)',border:'none',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--on-accent)'}}><I.send s={18}/></button>
+          <button className="press" disabled={sendDisabled} style={{width:40,height:40,borderRadius:'50%',background:sendDisabled?'var(--border)':'var(--accent)',border:'none',display:'flex',alignItems:'center',justifyContent:'center',color:sendDisabled?'var(--text-subtle)':'var(--on-accent)'}}><I.send s={18}/></button>
         </div>
       </div>
     </div>
@@ -980,13 +994,57 @@ function DemoSwitch({value, onChange}){
   );
 }
 
-function ChatScreen({modeKey='chat', novelTitle='夜航船', embedded, onBack, onOpenManage}){
+/* ---------- 远程访问：发送回执 ----------
+   回执来自电脑：已开始 / 已排队 / 拒收。没收到回执时只说「正在确认」，不提示成功、不重发。
+   mockup 用演示条切换，真实产品里由回执驱动。 */
+const REMOTE_RECEIPTS = [
+  {id:'started', label:'已开始'}, {id:'queued', label:'排队中'}, {id:'full', label:'队列已满'},
+  {id:'confirming', label:'确认中'}, {id:'unknown', label:'结果不确定'}, {id:'disconnected', label:'已断开'},
+  {id:'handled', label:'电脑已处理'},
+];
+const REMOTE_DRAFT = {full:'顺便把第六章的雨势也统一一下', disconnected:'把木匣的伏笔再收一点'};
+
+function RemoteReceiptNotice({receipt}){
+  const box = (tone, children) => (
+    <div className="row gap8 fade-in" style={{margin:'0 16px 8px', padding:'9px 12px', borderRadius:'var(--r-lg)',
+      background:tone ? tint(tone, .1) : 'var(--surface-dim)', border:'1px solid '+(tone ? tint(tone, .25) : 'var(--border-subtle)'),
+      fontSize:12.5, color:tone || 'var(--text-secondary)'}}>{children}</div>
+  );
+  const btn = (label, onClick) => (
+    <button className="press" onClick={onClick} style={{height:28, padding:'0 11px', borderRadius:'var(--r-pill)', border:'1px solid var(--border)',
+      background:'var(--surface)', color:'var(--text-secondary)', fontSize:12, fontWeight:600, flex:'0 0 auto'}}>{label}</button>
+  );
+  switch(receipt){
+    case 'queued':
+      return box(null, <><I.clock s={15} c="var(--accent-warm)"/>
+        <div className="col" style={{flex:1, gap:2, minWidth:0}}>
+          <span style={{fontWeight:600}}>已排队 · 当前回复结束后发送</span>
+          <span style={{fontSize:11.5, color:'var(--text-muted)', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis'}}>把凤瑶的对白再压短一些</span>
+        </div>{btn('撤回')}</>);
+    case 'full':
+      return box('var(--warning)', <><I.info s={15}/>
+        <span style={{flex:1, lineHeight:1.5}}>已有一条在排队，这条没有发送，内容留在输入框里</span>{btn('停止回复')}</>);
+    case 'confirming':
+      return box(null, <><span className="tspin" style={{width:13, height:13, borderRadius:'50%', border:'2px solid var(--border)', borderTopColor:'var(--accent)', flex:'0 0 auto'}}/>
+        <span style={{flex:1}}>正在确认电脑是否收到…</span></>);
+    case 'unknown':
+      return box('var(--warning)', <><I.warn s={15}/>
+        <span style={{flex:1, lineHeight:1.5}}>电脑重启过，无法确认上一条是否已执行。请先查看会话，不要直接重发。</span>{btn('刷新会话')}</>);
+    default: return null;
+  }
+}
+
+function ChatScreen({modeKey='chat', novelTitle='夜航船', embedded, onBack, onOpenManage, remote, initialReceipt}){
+  // 远程访问：会话在电脑上运行，发送结果以电脑回执为准。
+  const [receipt, setReceipt] = useState(REMOTE_RECEIPTS.some(r=>r.id===initialReceipt) ? initialReceipt : 'started');
+  const disconnected = Boolean(remote) && receipt==='disconnected';
   // 进入时的模式作为初值，模式切换条在屏内切换样例。
   const [curMode, setCurMode] = useState(modeKey);
   const mode = AI_MODES.find(m=>m.k===curMode) || AI_MODES[0];
   const isChat = curMode==='chat';
   const freeChat = isChat || curMode==='roleplay';
-  const [text, setText] = useState('');
+  const [text, setText] = useState(remote ? (REMOTE_DRAFT[receipt] || '') : '');
+  useEffect(()=>{ if(remote) setText(REMOTE_DRAFT[receipt] || ''); }, [receipt]);
   const [model, setModel] = useState(MODEL_OPTIONS[0].name);
   // 每个推理模型各记一个 effort，初值取模型默认。
   const [effortByModel, setEffortByModel] = useState(()=>{
@@ -1094,8 +1152,15 @@ function ChatScreen({modeKey='chat', novelTitle='夜航船', embedded, onBack, o
         <div style={{height:1, background:'var(--border-subtle)'}}></div>
       </div>
 
-      {/* mockup 专用：切换「有建议 / 无建议 / 空会话」三态对照 */}
-      {isChat && <DemoSwitch value={demo} onChange={setDemo}/>}
+      {/* mockup 专用：切换「有建议 / 无建议 / 空会话」三态对照；远程时切换回执态 */}
+      {isChat && !remote && <DemoSwitch value={demo} onChange={setDemo}/>}
+      {isChat && remote && <DemoBar label="回执" options={REMOTE_RECEIPTS} value={receipt} onChange={setReceipt}/>}
+      {disconnected && (
+        <div className="row gap8" style={{padding:'8px 16px', background:'color-mix(in srgb, var(--warning) 10%, transparent)', borderBottom:'1px solid var(--border-subtle)', fontSize:12.5, color:'var(--warning)'}}>
+          <RemoteLinkDot link="reconnecting"/>
+          <span style={{flex:1}}>连接已断开，正在重连… 电脑上的任务不受影响</span>
+        </div>
+      )}
 
       {/* 上下文条（对齐桌面端 m-chat__context：当前章节/角色上下文） */}
       {isChat && (
@@ -1147,6 +1212,8 @@ function ChatScreen({modeKey='chat', novelTitle='夜航船', embedded, onBack, o
                   question="木匣的交代时机关系到第六章的回收节奏，你希望："
                   options={['本章末尾暗示，第六章揭开','本章完全不提，留作长线悬念','本章直接点破']}
                   hint="或补充其他想法…"
+                  disabled={disconnected}
+                  resolvedElsewhere={remote && receipt==='handled' ? {by:remote.host.short, choice:'本章末尾暗示，第六章揭开'} : null}
                 />
                 <ToolActivity steps={[{kind:'thinking', verb:'思考中', status:'running'}]} onOpenDetail={setToolDetail}/>
               </AiTrack>
@@ -1174,6 +1241,8 @@ function ChatScreen({modeKey='chat', novelTitle='夜航船', embedded, onBack, o
       {/* chat 模式：输入条上方的最近变更日志 bar（点「查看」开全屏 review sheet） */}
       {isChat && !emptySession && <RecentChangesBar onView={()=>setReviewChanges(true)}/>}
 
+      {remote && isChat && <RemoteReceiptNotice receipt={receipt}/>}
+
       {/* 输入条正上方。无建议时 NextActionBar 自己返回 null，这里不留占位。 */}
       <NextActionBar actions={nextActions} onPick={pickAction}/>
 
@@ -1182,7 +1251,9 @@ function ChatScreen({modeKey='chat', novelTitle='夜航船', embedded, onBack, o
 
       {/* 底部：chat / 角色扮演 用输入条；回合制模式用操作栏 */}
       {freeChat ? (
-        <Composer value={text} onChange={setText} modelLabel={model} effort={curEffort} onPickModel={()=>setPickModel(true)}/>
+        <Composer value={text} onChange={setText} modelLabel={model} effort={curEffort} onPickModel={()=>setPickModel(true)}
+          sendDisabled={remote && (disconnected || receipt==='confirming' || receipt==='full')}
+          placeholder={disconnected ? '重新连接后可以发送，输入内容会保留' : undefined}/>
       ) : curMode==='monologue' ? (
         <ModeActionBar primaryIcon="plus" primaryLabel="继续独白"/>
       ) : (

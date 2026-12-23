@@ -1,6 +1,8 @@
 # Cloudflare Workers 与 Durable Objects 实现
 
 > 返回[总览](README.md)。字段、认证、状态机和窗口以[线协议](wire-protocol.md)为准，本篇只定义 CF 的实现与部署。
+>
+> 分期：整篇属于第二阶段。MVP 只走局域网，不部署本篇服务。
 
 ## 入口与 DO 定位
 

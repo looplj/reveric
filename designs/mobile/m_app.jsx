@@ -1,22 +1,24 @@
 /* ============================================================
-   App shell — 底部 3 tab + 全屏导航栈（push/pop overlay）
-   tabs: 作品 / AI / 设置。原首页和书架合成「作品」：继续写、最近在作品库上方。
+   App shell — 底部 4 tab + 全屏导航栈（push/pop overlay）
+   tabs: 首页 / 作品 / AI / 设置（对应 lib/mobile/widgets/tab_bar.dart，默认落在首页）。
+   首页是一句话开始创作（home_page.dart）；作品按 小说 / 剧本 / 画布 分子 tab（works_page.dart）。
    作品工作区、章节编辑器、聊天、管理与编辑等以全屏 overlay 推入。
    ============================================================ */
 
 function TabBar({tab, setTab}){
   const tabs = [
-    {k:'library', label:'作品', icon:I.books},
+    {k:'home', label:'首页', icon:I.home},
+    {k:'works', label:'作品', icon:I.books},
     {k:'ai', label:'AI', icon:I.spark},
     {k:'settings', label:'设置', icon:I.gear},
   ];
   return (
     <div className="tabbar">
       {tabs.map(t=>{
-        const Icon = t.icon; const active = tab===t.k || (t.k==='library' && tab!=='ai' && tab!=='settings');
+        const Icon = t.icon;
         return (
-          <div key={t.k} className={"tab press"+(active?' active':'')} onClick={()=>setTab(t.k)}>
-            <Icon s={24} sw={active?2:1.6}/>
+          <div key={t.k} className={"tab press"+(tab===t.k?' active':'')} onClick={()=>setTab(t.k)}>
+            <Icon s={24} sw={tab===t.k?2:1.6}/>
             <span>{t.label}</span>
           </div>
         );
@@ -29,17 +31,43 @@ function TabBar({tab, setTab}){
 const DEEP_SCREEN = new URLSearchParams(window.location.search).get('screen');
 
 function App(){
-  // ?tab=ai|settings 直接落到对应 tab；?screen=collection&id=<集合 id> 落到作品 tab 并选中该集合（集合不再有单独页面）。
+  // ?tab=ai|settings|works 直接落到对应 tab（旧深链 ?tab=library 也认）；?screen=collection&id=<集合 id> 落到作品 tab 并选中该集合。
+  // 连着电脑（?device=）也落到作品 tab：首页只读本机，作品 tab 才是设备切换的落点。
   const DEEP_QS = new URLSearchParams(window.location.search);
   const DEEP_COLLECTION = DEEP_SCREEN==='collection' ? DEEP_QS.get('id') : null;
-  const [tab, setTab] = useState(DEEP_COLLECTION ? 'library' : DEEP_QS.get('tab') || (DEEP_SCREEN ? 'settings' : 'library'));
+  const deepTab = DEEP_QS.get('tab');
+  const initialTab = DEEP_COLLECTION || DEEP_QS.get('device') ? 'works'
+    : (deepTab==='library' ? 'works' : deepTab) || (DEEP_SCREEN ? 'settings' : 'home');
+  const [tab, setTab] = useState(initialTab);
+  // 作品 tab 的子 tab：?kind=novel|screenplay|canvas（旧深链 ?type=screenplay 也认）。
+  const [worksKind, setWorksKind] = useState(()=>{
+    const k = DEEP_QS.get('kind') || DEEP_QS.get('type');
+    return M_KINDS.some(x=>x.k===k) ? k : 'novel';
+  });
   const [stack, setStack] = useState(DEEP_SCREEN && !DEEP_COLLECTION ? [{t: DEEP_SCREEN, id: DEEP_QS.get('id'), novel: DEEP_SCREEN==='workspace' ? NOVELS[0] : undefined,
     section: DEEP_QS.get('section'), state: DEEP_QS.get('state'), sheet: DEEP_QS.get('sheet')}] : []); // array of route objects
+
+  // 远程访问：?device=mbp|win 落到对应电脑的书架，&link=lan|relay|reconnecting|offline 指定连接态。
+  const [deviceId, setDeviceId] = useState(()=> remoteHostOf(DEEP_QS.get('device')) ? DEEP_QS.get('device') : 'local');
+  const [link, setLink] = useState(()=> DEEP_QS.get('link') || (remoteHostOf(DEEP_QS.get('device'))?.online === false ? 'offline' : 'lan'));
+  const host = remoteHostOf(deviceId);
+  const remote = host ? {host, link, setLink} : null;
+  const switchDevice = (id)=>{
+    const h = remoteHostOf(id);
+    setDeviceId(h ? id : 'local');
+    setLink(h && !h.online ? 'offline' : 'lan');
+    setTab('works'); setStack([]);
+  };
 
   const push = (route)=> setStack(s=>[...s, route]);
   const pop = ()=> setStack(s=>s.slice(0,-1));
 
   const openNovel = (novel)=> push({t:'workspace', novel});
+
+  const openWork = (w)=> mIsCanvas(w) ? push({t:'chat', modeKey:'chat', novel:w})
+    : w.proj ? push({t:'screenplay', proj:w.proj}) : openNovel(w);
+  const continueWork = (w)=> mIsCanvas(w) ? push({t:'chat', modeKey:'chat', novel:w})
+    : w.proj ? push({t:'screenplay', proj:w.proj}) : openChapter(w, {id:'c3', n:'03'});
 
   // 打开章节编辑器（c3 用 ACTIVE_CHAPTER，其余给占位正文）。
   const openChapter = (novel, ch)=> push({
@@ -87,11 +115,17 @@ function App(){
       onOpenManage={(kind)=> kind==='skills' ? push({t:'agentSkills', home:true}) : push({t:'manage', kind})}/>;
   } else if(tab==='settings'){
     root = <SettingsScreen onOpen={(kind)=>push({t:kind})}/>;
+  } else if(tab==='home'){
+    // 首页始终读本机（home_page.dart 用 localSource），不跟随设备切换。
+    root = <MHomeScreen onOpenWork={openWork} onShowWorks={(kind)=>{ setWorksKind(kind); setTab('works'); }}/>;
   } else {
-    // 继续写：小说直接进上次写到的章节，剧本进剧本工作台（工作台自己恢复到当前季 / 场）。
-    root = <LibraryScreen onOpenNovel={openNovel} onOpenScreenplay={(p)=>push({t:'screenplay', proj:p})}
-      onContinue={(w)=> w.proj ? push({t:'screenplay', proj:w.proj}) : openChapter(w, {id:'c3', n:'03'})}
-      initialCollection={DEEP_COLLECTION}/>;
+    // 打开：小说进工作区，剧本进剧本工作台，画布进画布对话。
+    // 继续写：小说直接进上次写到的章节，剧本进剧本工作台（工作台自己恢复到当前季 / 场），画布进对话。
+    root = <WorksScreen kind={worksKind} onKind={setWorksKind}
+      onOpen={openWork} onContinue={continueWork}
+      initialCollection={DEEP_COLLECTION}
+      remote={remote} onSwitchDevice={switchDevice}
+      onOpenDevices={()=>push({t:'remoteDevices'})} onPair={()=>push({t:'remotePair'})}/>;
   }
 
   // top overlay route
@@ -107,13 +141,13 @@ function App(){
           onOpenAgentRules={()=>push({t:'novelRules'})}
           onOpenAgentSkills={()=>push({t:'agentSkills', novel:r.novel})}
           onOpenMapStudio={(w)=>push({t:'mapStudio', world:w})}
-          initialSection={r.section}/>;
+          initialSection={r.section} remote={remote}/>;
       // 地图工作台：?screen=mapStudio&state=selected|generating|empty|review&sheet=designer|history|places
       case 'mapStudio':
         return <MapStudioScreen world={r.world} initialState={r.state} initialSheet={r.sheet} onBack={pop}
           onEditLocation={(p)=>{ const lo = LOCATIONS.find(x=>x.name===p.name); if(lo) push({t:'locationDetail', entity:lo}); }}/>;
       case 'editor':
-        return <EditorScreen novel={r.novel} chapter={r.chapter} onBack={pop}
+        return <EditorScreen novel={r.novel} chapter={r.chapter} onBack={pop} remote={remote}
           onOpenChat={()=>push({t:'chat', modeKey:'chat', novel:r.novel})}/>;
       case 'charDetail':  return <CharacterDetail entity={r.entity} onBack={pop} onOpenChat={()=>push({t:'chat', modeKey:'chat', novel:r.novel})}/>;
       case 'worldDetail': return <WorldDetail entity={r.entity} onBack={pop} onOpenRef={openRef} onOpenChat={()=>push({t:'chat', modeKey:'chat', novel:currentNovel})}/>;
@@ -122,7 +156,8 @@ function App(){
       case 'outlineDetail':return <OutlineDetail entity={r.entity} onBack={pop} onOpenChat={()=>push({t:'chat', modeKey:'chat', novel:r.novel||currentNovel})}/>;
       case 'locationDetail': return <LocationDetail entity={r.entity || LOCATIONS.find(x=>x.id===r.id) || LOCATIONS[0]} onBack={pop} onOpenRef={openRef} onOpenChat={()=>push({t:'chat', modeKey:'chat', novel:currentNovel})}/>;
       case 'materialDetail': return <MaterialDetail entity={r.entity} onBack={pop} onOpenRef={openRef} onOpenChat={()=>push({t:'chat', modeKey:'chat', novel:currentNovel})}/>;
-      case 'chat':        return <ChatScreen modeKey={r.modeKey} novelTitle={(r.novel||currentNovel).title} onBack={pop}/>;
+      case 'chat':        return <ChatScreen modeKey={r.modeKey} novelTitle={(r.novel||currentNovel).title} onBack={pop}
+        remote={remote} initialReceipt={r.state}/>;
       // 剧本工作台（作品库里的剧本卡片进入），外壳与分区见 m_screenplay.jsx
       case 'screenplay':  return <SpWorkspaceScreen proj={r.proj} onBack={pop}/>;
       case 'manage':      return <ManageScreen kind={r.kind} onBack={pop} onOpenEdit={(kind,e)=>push({t:'edit', kind, entity:e})}/>;
@@ -137,6 +172,10 @@ function App(){
       case 'novelSkills': return <NovelAgentSkillsScreen onBack={pop} onOpenEdit={(e)=>push({t:'novelSkillEdit', entity:e})}/>;
       case 'novelSkillEdit': return <NovelAgentSkillEditScreen entity={r.entity} onBack={pop}/>;
       case 'agentSkills': return <SkillSetupScreen novel={r.novel} home={r.home} onBack={pop}/>;
+      // 远程访问：?screen=remoteDevices[&sheet=host]；?screen=remotePair&state=scan|waiting|done|unreachable|expired
+      case 'remoteDevices': return <RemoteDevicesScreen currentId={deviceId} onBack={pop}
+        onPair={()=>push({t:'remotePair'})} onSwitch={switchDevice}/>;
+      case 'remotePair':  return <RemotePairScreen initialState={r.state} onBack={pop} onDone={()=>switchDevice('mbp')}/>;
       default:            return null;
     }
   };

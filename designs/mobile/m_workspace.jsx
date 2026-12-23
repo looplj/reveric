@@ -39,7 +39,7 @@ function lastSentenceOf(paragraphs){
    ============================================================ */
 function WorkspaceScreen({novel, onExit, onOpenChat,
                           onOpenChapter, onOpenCharDetail, onOpenEntity, onEditNovel,
-                          onOpenAgentRules, onOpenAgentSkills, onOpenMapStudio, initialSection}){
+                          onOpenAgentRules, onOpenAgentSkills, onOpenMapStudio, initialSection, remote}){
   const [section, setSection] = useState(initialSection || 'overview');
   const [scrolled, setScrolled] = useState(false);
   const onScroll = (e)=> setScrolled(e.target.scrollTop > 4);
@@ -55,13 +55,15 @@ function WorkspaceScreen({novel, onExit, onOpenChat,
     right = <IconBtn icon="dots" ariaLabel="更多"/>;
   } else if(section==='graph'){
     right = <IconBtn icon="arrowsOut" ariaLabel="展开"/>;
+  } else if(remote){
+    right = <div style={{width:MOBILE_ICON_BUTTON_SIZE, flexShrink:0}}></div>;
   } else {
     right = <IconBtn icon="plus" ariaLabel="新建"/>;
   }
 
   const body = (()=>{
     switch(section){
-      case 'overview':   return <OverviewBody novel={novel} onScroll={onScroll}
+      case 'overview':   return <OverviewBody novel={novel} onScroll={onScroll} remote={remote}
         onOpenSection={select} onContinueWriting={()=>onOpenChapter({id:'c3', n:'03'})}
         onOpenChat={onOpenChat} onEditNovel={onEditNovel}
         onOpenAgentRules={onOpenAgentRules} onOpenAgentSkills={onOpenAgentSkills}/>;
@@ -126,14 +128,14 @@ function WorkspaceTabs({section, onSelect, tabs = WORKSPACE_TABS}){
    标题/状态/标签 → 继续写作 hero → 项目简介 → 灵感片段 → 写作入口
    ============================================================ */
 function OverviewBody({novel, onScroll, onOpenSection, onContinueWriting, onOpenChat, onEditNovel,
-                        onOpenAgentRules, onOpenAgentSkills}){
+                        onOpenAgentRules, onOpenAgentSkills, remote}){
   const agentConfigRef = useRef(null);
   const scrollToAgentConfig = ()=>{
     agentConfigRef.current?.scrollIntoView({behavior:'smooth', block:'start'});
   };
   return (
     <div className="viewport" onScroll={onScroll} style={{padding:'14px 20px 32px'}}>
-      <Ov_Title novel={novel} onEditNovel={onEditNovel}/>
+      <Ov_Title novel={novel} onEditNovel={remote ? null : onEditNovel}/>
       <div style={{height:18}}></div>
       <Ov_ContinueHero novel={novel} onContinueWriting={onContinueWriting} onOpenSection={onOpenSection}
         onOpenChat={onOpenChat} onScrollToAgentConfig={scrollToAgentConfig}/>
@@ -188,8 +190,8 @@ function Ov_Title({novel, onEditNovel}){
     <div className="col" style={{gap:10}}>
       <div className="row" style={{gap:6}}>
         <span className="display" style={{flex:1, fontSize:26, fontWeight:700, color:'var(--text-primary)', letterSpacing:'-0.02em'}}>{novel.title}</span>
-        <button className="press" onClick={onEditNovel} style={{width:34,height:34,display:'flex',alignItems:'center',
-          justifyContent:'center',color:'var(--text-secondary)',background:'transparent',border:'none'}}><I.pencil s={20}/></button>
+        {onEditNovel && <button className="press" onClick={onEditNovel} style={{width:34,height:34,display:'flex',alignItems:'center',
+          justifyContent:'center',color:'var(--text-secondary)',background:'transparent',border:'none'}}><I.pencil s={20}/></button>}
       </div>
       <div><StatusChip status={novel.status}/></div>
       {(novel.tags||[]).length>0 && (
@@ -207,7 +209,6 @@ function Ov_Title({novel, onEditNovel}){
 /* 继续写作 hero — 上次写到预览 + 写作/AI 双入口 + 次要入口 */
 function Ov_ContinueHero({novel, onContinueWriting, onOpenSection, onOpenChat, onScrollToAgentConfig}){
   const last = lastSentenceOf(ACTIVE_CHAPTER.body);
-  const continueLabel = '继续写第 4 章';
   // 一键进 AI 对话（作品级），不必再钻进章节；点 chip 带不同意图进同一对话。
   const quickPrompts = ['接着第 4 章写', '理一理后续剧情', '挑一处设定漏洞'];
   return (
@@ -224,7 +225,7 @@ function Ov_ContinueHero({novel, onContinueWriting, onOpenSection, onOpenChat, o
       <button className="press" onClick={onContinueWriting} style={{width:'100%', height:46, marginTop:16,
         border:'none', borderRadius:'var(--r-pill)', background:'var(--accent)', color:'var(--on-accent)',
         fontSize:14.5, fontWeight:600, display:'flex', alignItems:'center', justifyContent:'center', gap:6, cursor:'pointer'}}>
-        <I.pencil s={16} c="var(--surface)"/>{continueLabel}</button>
+        <I.pencil s={16} c="var(--surface)"/>继续写第 4 章</button>
 
       {/* 让 AI 写：仿输入条，一键进作品级对话 */}
       <div className="press" onClick={onOpenChat} style={{display:'flex', alignItems:'center', gap:9, marginTop:12,
@@ -803,7 +804,7 @@ function GraphBody(){
 /* ============================================================
    章节编辑器（全屏 overlay 推入）
    ============================================================ */
-function EditorScreen({novel, chapter, onBack, onOpenChat}){
+function EditorScreen({novel, chapter, onBack, onOpenChat, remote}){
   const [ref, scrolled] = useScrolled();
   const [showToc, setShowToc] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(true);
@@ -828,7 +829,7 @@ function EditorScreen({novel, chapter, onBack, onOpenChat}){
           <span className="chip" style={{background:'color-mix(in srgb, var(--accent-warm) 12%, transparent)', color:'var(--accent-warm)', height:24}}>卷一 · 河上人</span>
           <StateChip state={c.state}/>
         </div>
-        <input defaultValue={c.t} className="display"
+        <input defaultValue={c.t} className="display" readOnly={Boolean(remote)}
           style={{border:'none', outline:'none', background:'transparent', width:'100%', fontSize:26, fontWeight:700, color:'var(--text-primary)', padding:'2px 0 12px', letterSpacing:'-0.02em'}}/>
 
         {/* 章节大纲 card */}
@@ -842,8 +843,8 @@ function EditorScreen({novel, chapter, onBack, onOpenChat}){
         </div>
 
         <div className="reading">
-          <p className="sel" contentEditable suppressContentEditableWarning>{(c.body||[])[0]}</p>
-          {(c.body||[]).slice(1).map((p,i)=>(<p key={i} contentEditable suppressContentEditableWarning>{p}</p>))}
+          <p className={remote ? undefined : 'sel'} contentEditable={!remote} suppressContentEditableWarning>{(c.body||[])[0]}</p>
+          {(c.body||[]).slice(1).map((p,i)=>(<p key={i} contentEditable={!remote} suppressContentEditableWarning>{p}</p>))}
         </div>
       </div>
 
@@ -858,7 +859,7 @@ function EditorScreen({novel, chapter, onBack, onOpenChat}){
           </div>
           <div className="row gap8">
             <button className="press" style={{width:42,height:42,borderRadius:'50%',background:'var(--surface)',border:'1px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--text-secondary)'}}><I.eye s={20}/></button>
-            <button className="press" style={{width:42,height:42,borderRadius:'50%',background:'var(--surface)',border:'1px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--text-secondary)'}}><I.text s={20}/></button>
+            {!remote && <button className="press" style={{width:42,height:42,borderRadius:'50%',background:'var(--surface)',border:'1px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'center',color:'var(--text-secondary)'}}><I.text s={20}/></button>}
             <button className="btn-accent press" onClick={onOpenChat} style={{height:42, padding:'0 18px'}}><I.spark s={18}/>AI 助手</button>
           </div>
         </div>
@@ -867,7 +868,7 @@ function EditorScreen({novel, chapter, onBack, onOpenChat}){
       {showToc && (
         <Sheet onClose={()=>setShowToc(false)} max="78%">
           <SheetHeader iconBox={<EntityIcon icon="list" hex="var(--accent)" s={36} is={18}/>} title="目录"
-            right={<span className="row gap6 press" style={{color:'var(--accent-warm)', fontSize:13, fontWeight:600}}><I.plus s={16}/>新建</span>}/>
+            right={remote ? null : <span className="row gap6 press" style={{color:'var(--accent-warm)', fontSize:13, fontWeight:600}}><I.plus s={16}/>新建</span>}/>
           <div className="viewport" style={{padding:'8px 12px 28px'}}>
             {VOLUMES.map(vol=>(
               <div key={vol.vol} style={{marginBottom:8}}>

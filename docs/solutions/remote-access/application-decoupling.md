@@ -10,7 +10,7 @@
 
 **按访问端用户要完成的操作确定远程范围。** 先列出手机需要直接查看的内容和控制的动作，再为它们提供跨设备的查询、命令、运行状态或资源访问。电脑上的 Agent、插件和后台任务继续调用电脑上的服务。一次操作可以用到多个本机模块，只有跨设备的部分需要远程契约。
 
-首期用户可以在手机上浏览电脑的作品和内容，选择电脑上的模型，向 Agent 发送指令、停止当前回合、处理审批和提问，查看进度与结果。手机上的远程作品只读，电脑上的 Agent 按原有权限写入。按[来源能力](#按来源开放能力)逐项开放，每次开放前对涉及的完整链路做[整体验收](#第-5-批全局验收)。未开放的功能继续在本机使用，不阻塞其他能力上线。
+首期用户可以在手机上浏览电脑的作品和内容，选择电脑上的模型，向 Agent 发送指令、停止当前回合、处理审批和提问，查看进度与结果。手机上的远程作品内容只读，但可以在电脑上新建小说、剧本或画布；新建后的内容编辑仍只读，电脑上的 Agent 按原有权限写入。按[来源能力](#按来源开放能力)逐项开放，每次开放前对涉及的完整链路做[整体验收](#第-5-批全局验收)。未开放的功能继续在本机使用，不阻塞其他能力上线。
 
 [平台展示差距](views-and-media.md#平台展示差距)和[业务协议](protocol.md)用于核对所选操作的展示与传输需求。[分批清单](#分批方式)记录本机迁移范围和依赖，已完成本机解耦的模块也要单独决定开放哪些操作。
 
@@ -170,6 +170,7 @@ Provider family、页面状态、草稿和资源缓存都按完整业务身份�
 | --- | --- |
 | 浏览书架、阅读章节、查看已开放的画布内容 | 按来源订阅只读快照，图片、音视频按资源引用读取 |
 | 手动修改正文、移动节点 | 关闭写入入口，保留阅读、选择和缩放 |
+| 新建小说、剧本或画布 | 由电脑创建空作品，书架实时出现；作品内容编辑仍只读。导入文件不在首期 |
 | 发送会话指令、停止、处理审批和回答提问 | 由电脑上的会话执行，手机接收回执、进度和结果 |
 | 查看 AI 供应商、可选模型和默认模型 | 读取电脑允许展示的[模型目录与默认项](#ai-供应商与默认模型)，不需要手机配置相同的供应商 |
 | 为会话选择模型和推理强度 | 随下一条消息提交给电脑。选择仅作用于该会话，不修改任一设备的全局默认值 |
@@ -179,7 +180,7 @@ Provider family、页面状态、草稿和资源缓存都按完整业务身份�
 
 **入口和执行使用同一份能力声明。**
 
-- 来源未提供某项能力时，隐藏对应按钮、菜单和路由入口，不装配该操作的本机依赖。例如书架导入看目标来源的 `canImport`，作品导出看该作品所属来源的 `canExport`。手机自己的设置始终管理手机。
+- 来源未提供某项能力时，隐藏对应按钮、菜单和路由入口，不装配该操作的本机依赖。例如书架新建看目标来源的 `canCreate`，导入看 `canImport`，作品导出看该作品所属来源的 `canExport`。手机自己的设置始终管理手机。
 - 已支持但暂时断线、忙碌或等待重连时，保留入口、禁用动作并说明原因。切换来源时立即停止沿用旧来源的能力。新来源尚未返回声明时不放行，重连后按最新声明恢复。
 - 快捷键、深链接和程序调用经过同一命令入口。执行时按原目标和当前能力判断，不支持或已撤权就明确拒绝，不打开文件选择器、不启动任务，也不回退到本机。Host 独立执行授权与方法白名单检查。
 - 展示组件订阅已有能力状态，避免每个按钮各查一次库或发一次网络请求。需要复核时只检查可能变化的条件，遵循[性能规则](../../../.agents/rules/performance.md)。
@@ -253,14 +254,14 @@ final class NovelCoverFile extends NovelCoverInput { NovelCoverFile(this.sourceP
 final class NovelCoverAsset extends NovelCoverInput { NovelCoverAsset(this.assetId); final String assetId; }
 ```
 
-`novelsProvider` 改为以 `SourceRef` 为 key 的 family，`novelProvider` 改为以 `WorkRef` 为 key 的 family，调用处在同一步全部改完，不留旧入口。本机查询直接包装 `NovelDao` 现有的查询；本机命令 `LocalNovelCommands` 只依赖 `NovelWriteService`（不依赖 `NovelQueries`），校验 `WorkRef.source` 为本机后将 `work.workId` 转发给 `NovelWriteService`。`novelCommandsProvider(source)` 对非本机来源直接报只读错误，远程来源没有作品写入实现。
+`novelsProvider` 改为以 `SourceRef` 为 key 的 family，`novelProvider` 改为以 `WorkRef` 为 key 的 family，调用处在同一步全部改完，不留旧入口。本机查询直接包装 `NovelDao` 现有的查询；本机命令 `LocalNovelCommands` 只依赖 `NovelWriteService`（不依赖 `NovelQueries`），校验 `WorkRef.source` 为本机后将 `work.workId` 转发给 `NovelWriteService`。`novelCommandsProvider(source)` 对非本机来源只开放创建命令（`createNovel`、`createQuickStartNovel`、`createCanvas`，由 Host 在被访问端执行并返回新作品 ID），其余写命令直接报只读错误。
 
 `NovelWriteService` 的写方法统一按 `novelId` 收参并在内部读 DAO：`deleteNovel(String novelId)` 返回 `Future<bool>`（存在则关库软删返回 `true`，不存在返回 `false`；`LocalNovelCommands` 拿到 `false` 时抛 `StateError('workspace.work_unavailable')`，导入失败回滚直接调用即可幂等收尾）；`updateNovel({required String novelId, ...})` 按[约束 5](#本机实现的依赖约束) 部分更新，字段参数与 `NovelCommands.updateNovel` 相同，取代现在的 `removeCover`、`coverSourcePath`、`coverAssetId` 和 `updateSourceNovel` 标志。封面文件导入在事务外完成；之后在 `_database.transaction` 内读当前行，记录不存在时抛 `StateError('workspace.work_unavailable')`，书架作品的标题查重以这次读取为准。事务内校验失败时，已导入的封面资产不回收，按约束 2 留给统一清理。`NovelDao.updateDetails` 同步改为只写传入的列。`updateNovelMetadata` 本来就是部分更新，参数同步改为 `Optional`。
 
 ### 规则
 
 - 作品查询、作品命令、部分更新、遗漏入口和书架集合分别提交，见[第 1 批](#第-1-批作品)。
-- **写入接口防的是写错来源。** 远程 MVP 中人对作品只读，`NovelCommands` 不提供远程写入；它的作用是让复用到远程来源的页面在入口处被拒绝，而不是悄悄写进本机数据库。所以必须在 T08 复用页面之前完成。
+- **写入接口防的是写错来源。** 远程 MVP 中人对作品内容只读，但可以新建作品；`NovelCommands` 对远程来源只提供创建命令，其余写入的作用是让复用到远程来源的页面在入口处被拒绝，而不是悄悄写进本机数据库。所以必须在 T08 复用页面之前完成。
 - **明确 `NovelCommands` 与 `NovelWriteService` 的边界。** 所有用户或外部入口发起的作品级命令走 `NovelCommands`，包括上表方法（含 `createCanvas`）以及 `RemoteBridge` 的 `createNovel` / `editNovel`。内部自动记账（`updateNovelWordCount`、`markContentEdited`、`updateNovelMetadata`）和纯本机文件/库生命周期（`ensureNovelContentDatabasePath`、回收站 `restoreNovel`、本地文件导入 `createImportedScreenplay` / TXT 导入 / 画布包导入）留在 `NovelWriteService`。回收站属于设置，不在改造范围内，`deletedNovelsProvider` 保持原样。书架集合（`novel_collection_providers.dart`）之后在本模块内单独迁移。
 - **写服务不对外暴露读接口，跨库只读走窄回调。** 页面、AI 工具和 `RemoteBridge` 读作品记录统一走 `NovelQueries`；`NovelWriteService` 不对外保留 `getNovel`：
   - `LocalNovelCommands` 和导入回滚（`novel_import.dart`、`canvas_package.dart`）改为传 `novelId`，不再先读整行 `Novel` 再删改；
@@ -585,7 +586,7 @@ Client 检查每个订阅的 `generation` 和 `sequence`：旧代次或已关闭
 | 编号 | 模块与范围 | 独立验收 |
 | --- | --- | --- |
 | 1.1 | 作品查询，覆盖列表、单部作品和按标题查找 | 换装配后书架与草稿箱各自显示正确的作品，软删除后列表和详情同步变化 |
-| 1.2 | 作品命令，覆盖新建、快速开书、发布草稿、状态和删除 | 来自其他来源的写入被拒绝，本机同名校验和草稿规则不变 |
+| 1.2 | 作品命令，覆盖新建、快速开书、发布草稿、状态和删除 | 远程来源只允许新建，其余写入被拒绝，本机同名校验和草稿规则不变 |
 | 1.3 | 作品部分更新，含封面、来源作品、创建画布和 RemoteBridge 写入 | 只改作者时不覆盖并发修改的标题，明确清空与未提供字段可区分 |
 | 1.4 | 作品查询遗漏入口，承接 1.1，核对移动端章节与关系证据跳转、素材选择器、助手和后台任务 | 只替换 `NovelQueries` 就能切换作品来源，助手不列草稿，目标作品不存在时不误开其他作品 |
 | 1.5 | 书架集合，承接 1.1、1.2，覆盖集合定义、作品归属、计数和筛选 | 移入或移出后成员与计数一致，切换作品类型不串列表，导航偏好仍留本机 |
@@ -745,7 +746,7 @@ macOS（Host）                                   Android（Client）
 4. 手机处理一次工具审批，桌面同时可见并只生效一次。
 5. 记录作品较多时替换快照的单帧字节数与刷新耗时。第 3 批的章节模块已完成时，再订阅一个长章节的正文并记录同样的数据，作为是否需要增量的依据。
 
-网络风险可以和 P0 并行单独验证，当前阶段暂不实施：两端经 Noise IK 互发加密 echo，分别走局域网和最小 Relay，在大陆和海外网络各测一次。这是 T01～T04 的前期验证，不依赖业务契约。
+网络风险可以和 P0 并行单独验证，当前阶段暂不实施：两端经 Noise IK 在局域网互发加密 echo；最小 Relay 及大陆、海外网络各测一次属于第二阶段。这是 T01～T03（Relay 部分对应 T04）的前期验证，不依赖业务契约。
 
 ## 与远程访问的关系
 

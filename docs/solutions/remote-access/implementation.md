@@ -11,7 +11,7 @@
 - `protocol.dart`：协议版本、静态 DTO、错误与能力；不含 Provider 或数据库类型。
 - `identity.dart`、`pairing_orchestrator.dart`：系统密钥、固定信任、邀请与本地确认、撤销。
 - `transport.dart`：两条路径共用的 channel 层，负责 `RelayFrame` 分帧、发送窗口、累计 Ack 和有序写入器。
-- `lan.dart`、`relay.dart`、`secure_channel.dart`：局域网监听、发现与 PeerOpen 建链，Relay 注册与加入，Noise 握手与加密分片。
+- `lan.dart`、`relay.dart`（第二阶段）、`secure_channel.dart`：局域网监听、发现与 PeerOpen 建链，Relay 注册与加入，Noise 握手与加密分片。
 - `host.dart`、`client.dart`：Host 方法分发与 Client 请求关联；只做协议到业务契约的转接，不放业务逻辑。
 - `descriptors.dart`、`codecs/`：查询、命令和事件的类型化描述注册，以及按业务模块划分的编解码器（如 `codecs/canvas.dart`），负责业务快照与 Protobuf 的双向转换和字段白名单；P0 期间提供 JSON 实现，正式实现换为 Protobuf，接口不变。
 - `subscriptions.dart`：Client 订阅表与 Host 订阅分发，按描述通用处理替换快照订阅；会话增量的水位逻辑随会话的远程订阅单独实现，不放进通用订阅表。业务快照由业务模块维护，远程模块不另造模型。
@@ -55,9 +55,9 @@ T0 将 `lib/desktop/features/canvas/widgets/canvas_board.dart` 的展示输入�
 
 ## Relay、配置和平台
 
-新增 `protocols/remote_access/` 保存唯一 `.proto` 真源、Buf 配置、本地生成器锁定与跨语言夹具。Dart 产物位于 `lib/shared/services/remote_access/generated/`，Go 产物位于 `server/relay/internal/protocol/`，TypeScript 产物位于 `server/cf/workers/relay/src/generated/`。
+新增 `protocols/remote_access/` 保存唯一 `.proto` 真源、Buf 配置、本地生成器锁定与跨语言夹具。Dart 产物位于 `lib/shared/services/remote_access/generated/`，Go 产物位于 `server/relay/internal/protocol/`，TypeScript 产物位于 `server/cf/workers/relay/src/generated/`。MVP 只生成 Dart 产物；Go、TypeScript 产物和下面两个服务目录属于第二阶段。
 
-新增 `server/relay/` 作为独立 Go module，包含 `cmd/relay/`、路由、文件注册表、WebSocket 处理、Dockerfile、Compose 与 Caddyfile；新增 `server/cf/workers/relay/` 保存 Worker、DO、Wrangler 配置。两种实现运行相同的协议场景，代码各自独立。生成、测试、部署命令分别见[线协议](wire-protocol.md)、[自建](self-hosted-relay.md)和 [CF](cloudflare-relay.md)。
+第二阶段新增 `server/relay/` 作为独立 Go module，包含 `cmd/relay/`、路由、文件注册表、WebSocket 处理、Dockerfile、Compose 与 Caddyfile；新增 `server/cf/workers/relay/` 保存 Worker、DO、Wrangler 配置。两种实现运行相同的协议场景，代码各自独立。生成、测试、部署命令分别见[线协议](wire-protocol.md)、[自建](self-hosted-relay.md)和 [CF](cloudflare-relay.md)。
 
 `pubspec.yaml` 及锁文件添加[依赖与边界](architecture.md#依赖与边界)所列依赖。
 

@@ -24,7 +24,7 @@ Protobuf 生成的类型只在远程模块内部使用。业务快照可以包�
 | 握手后初始化 | `host.describe` | 返回设备信息、`hostEpoch`、能力、限制和命令租约，不返回密钥 |
 | 设备级读取 | `model.list`、`agent.list` | 被访问端已配置且可用的模型（供应商标识、模型 ID、展示名、推理强度选项）和 Agent（`mode`、`agentSlug`、展示名），只读；不含密钥、端点或供应商配置 |
 | 命令租约 | `lease.renew(hostEpoch, commandLeaseId)` | 在同一 `hostEpoch` 内换发新租约，返回新 ID 与截止时间。旧租约下未确认的命令仍按原租约核对。`hostEpoch` 已变化时返回 `host_restarted` |
-| 作品 | `work.list(cursor, limit)`、`work.get(workId)` | 展示投影，按需分页；活动列表不含软删除数据 |
+| 作品 | `work.list(cursor, limit)`、`work.get(workId)`、`work.create(kind, title?)` | 展示投影，按需分页；活动列表不含软删除数据。`work.create` 只创建空作品（小说、剧本或画布），返回新作品 ID，不接受内容字段或文件 |
 | 内容 | `resource.list/get/watch(workId, kind, id, cursor)` | 类型限定为章节、人物、设定、纲要、节拍、场次、地图、关系、进展、画布、制片、剪辑、导演视图及媒体元数据；没有通用的 `resource.write` |
 | 会话读取 | `session.list/get/watch(workId, sessionId, cursor)` | 历史、活动状态、共享待发送位置、待审批和提问的快照与增量 |
 | 会话控制 | `session.create(workId, mode, agentSlug?, model?, reasoningEffort?)`、`session.send`、`session.cancel`、`session.queue.clear` | 都经过会话命令入口。模型与 Agent 只能从 `model.list`、`agent.list` 的结果中选，不填时沿用被访问端本机新建会话的默认值。发送时固定上下文，不接受新的供应商秘密 |

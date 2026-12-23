@@ -75,6 +75,10 @@ function SettingsScreen({onOpen}){
           </div>
         </Group>
 
+        <Group title="设备">
+          <Row icon="laptop" iconBg="color-mix(in srgb, var(--accent) 12%, transparent)" iconColor="var(--accent)" label="远程访问" value={REMOTE_HOSTS.length+' 台电脑'} onClick={()=>onOpen('remoteDevices')}/>
+        </Group>
+
         <Group title="数据">
           <Row icon="chart" iconBg="color-mix(in srgb, var(--success) 13%, transparent)" iconColor="var(--success)" label="用量统计" value="本月 34.3 万词元" onClick={()=>onOpen('usage')}/>
           <Row icon="archive" iconBg="color-mix(in srgb, var(--text-muted) 12%, transparent)" iconColor="var(--text-muted)" label="存储与备份" value="248 MB"/>
@@ -607,4 +611,195 @@ function UsageScreen({onBack}){
   );
 }
 
-Object.assign(window, { SettingsScreen, LanguageDetail, AppearanceDetail, EditorDetail, ProvidersScreen, UsageScreen });
+/* ============================================================
+   远程访问（访问端）：已配对的电脑 + 扫码配对
+   手机不保存作品，只查看并指挥电脑上的智能体；撤销在电脑上做。
+   ============================================================ */
+function RemoteDevicesScreen({currentId, onBack, onPair, onSwitch}){
+  const [ref, scrolled] = useScrolled();
+  // null | {host, step:'actions'|'remove'}
+  const [sheet, setSheet] = useState(()=> new URLSearchParams(location.search).get('sheet')==='host' ? {host:REMOTE_HOSTS[1], step:'actions'} : null);
+  const close = ()=>setSheet(null);
+  return (
+    <div className="screen fade-in" data-screen-label="settings-remote">
+      <PageHead title="远程访问" onBack={onBack} scrolled={scrolled} center/>
+      <div className="viewport" ref={ref} style={{padding:'8px 18px 28px'}}>
+        <div style={{fontSize:12.5, color:'var(--text-muted)', lineHeight:1.6, padding:'0 4px 18px'}}>
+          在手机上浏览电脑里的作品，并指挥电脑上的智能体。作品只保存在电脑上，手机不留副本。
+        </div>
+        <SectionLabel text="已配对的电脑"/>
+        <div className="slist" style={{marginBottom:12}}>
+          {REMOTE_HOSTS.map(h=>{
+            const Cmp = I[h.icon];
+            return (
+              <div key={h.id} className="srow" onClick={()=>setSheet({host:h, step:'actions'})}>
+                <div className="sicon" style={{background:'var(--surface-dim)', color:'var(--text-secondary)'}}><Cmp s={18}/></div>
+                <div className="col" style={{flex:1, gap:3, minWidth:0}}>
+                  <span style={{fontSize:14.5, fontWeight:500, color:'var(--text-primary)'}}>{h.name}</span>
+                  <span className="row gap6" style={{fontSize:11.5, color:'var(--text-muted)'}}>
+                    <RemoteLinkDot link={h.online?'lan':'offline'} size={6}/>
+                    {h.online ? '局域网直连可用 · '+h.addr : '离线 · 最近连接 '+h.last}
+                  </span>
+                </div>
+                {h.id===currentId && <span className="chip" style={{height:20, fontSize:10.5, padding:'0 7px', background:'var(--selected)', color:'var(--accent-warm)', fontWeight:600}}>当前</span>}
+                <I.chevR s={18} c="var(--text-subtle)"/>
+              </div>
+            );
+          })}
+        </div>
+        <button className="btn-ghost press" onClick={onPair} style={{width:'100%', height:44, marginBottom:24}}><I.scan s={17}/>连接电脑</button>
+
+        <SectionLabel text="这台手机"/>
+        <div className="slist" style={{marginBottom:14}}>
+          <div className="srow">
+            <div className="sicon" style={{background:'var(--surface-dim)', color:'var(--text-secondary)'}}><I.phone s={18}/></div>
+            <span style={{flex:1, fontSize:14.5, fontWeight:500}}>设备名称</span>
+            <span style={{fontSize:13, color:'var(--text-muted)'}}>{REMOTE_LOCAL_NAME}</span>
+            <I.chevR s={18} c="var(--text-subtle)"/>
+          </div>
+        </div>
+        <div style={{fontSize:11.5, color:'var(--text-subtle)', lineHeight:1.6, padding:'0 4px'}}>
+          手机和电脑需要连接同一个局域网。电脑可以随时撤销这台手机的访问，撤销后需要重新扫码配对。
+        </div>
+      </div>
+
+      {sheet && sheet.step==='actions' && (
+        <Sheet onClose={close} max="60%">
+          <SheetHeader iconBox={<EntityIcon icon={sheet.host.icon} hex="var(--text-secondary)" s={36} is={18}/>}
+            title={sheet.host.name} sub={sheet.host.platform+' · 配对于 '+sheet.host.paired}/>
+          <div className="col" style={{padding:'16px 18px 24px', gap:10}}>
+            <button className="btn-accent press" style={{height:44}} onClick={()=>{ close(); onSwitch(sheet.host.id); }}>
+              {sheet.host.id===currentId ? '查看作品' : '切换到这台电脑'}</button>
+            <button className="btn-ghost press" style={{height:44}} onClick={()=>setSheet({...sheet, step:'remove'})}>移除配对</button>
+          </div>
+        </Sheet>
+      )}
+      {sheet && sheet.step==='remove' && (
+        <Sheet onClose={close} max="50%">
+          <div style={{padding:'6px 22px 24px'}}>
+            <div className="display" style={{fontSize:16.5, fontWeight:700, marginBottom:6}}>移除「{sheet.host.name}」？</div>
+            <div style={{fontSize:13, color:'var(--text-muted)', lineHeight:1.6, marginBottom:18}}>
+              只删除这台手机上的配对记录，之后需要重新扫码才能连接。要让电脑也停止信任这台手机，请在电脑的 设置 › 远程访问 中撤销。</div>
+            <div className="row gap10">
+              <button className="btn-ghost press" style={{flex:1, height:44}} onClick={close}>取消</button>
+              <button className="btn-accent press" style={{flex:1, height:44, background:'var(--error)'}} onClick={close}>移除</button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+const PAIR_STATES = [
+  {id:'scan', label:'扫码'}, {id:'waiting', label:'等待电脑确认'}, {id:'done', label:'已连接'},
+  {id:'unreachable', label:'连不上'}, {id:'expired', label:'二维码过期'},
+];
+
+function RemotePairScreen({initialState, onBack, onDone}){
+  const [state, setState] = useState(PAIR_STATES.some(s=>s.id===initialState) ? initialState : 'scan');
+  const h = REMOTE_HOSTS[0];
+  const Notice = ({icon, title, desc, tone='var(--text-subtle)', children}) => {
+    const Cmp = I[icon];
+    return (
+      <div className="col fade-in" style={{alignItems:'center', textAlign:'center', gap:10, padding:'36px 4px 0'}}>
+        <div style={{width:56, height:56, borderRadius:'var(--r-2xl)', background:tint(tone, .12), color:tone, display:'flex', alignItems:'center', justifyContent:'center'}}><Cmp s={26}/></div>
+        <span style={{fontSize:17, fontWeight:700, color:'var(--text-primary)'}}>{title}</span>
+        {desc && <span style={{fontSize:13, color:'var(--text-muted)', lineHeight:1.6, maxWidth:300}}>{desc}</span>}
+        {children}
+      </div>
+    );
+  };
+  let body;
+  if(state==='scan'){
+    // 取景框用深色墨水而不是纯黑，四角用 on-accent。
+    const corner = (pos)=>({position:'absolute', width:34, height:34, borderColor:'var(--on-accent)', borderStyle:'solid', borderWidth:0, ...pos});
+    body = (
+      <div className="col" style={{alignItems:'center'}}>
+        <div style={{position:'relative', width:280, height:280, marginTop:12, borderRadius:'var(--r-2xl)', overflow:'hidden',
+          background:'color-mix(in srgb, var(--text-primary) 86%, var(--canvas))'}}>
+          <div style={{position:'absolute', inset:40}}>
+            <div style={corner({left:0, top:0, borderLeftWidth:3, borderTopWidth:3, borderTopLeftRadius:10})}/>
+            <div style={corner({right:0, top:0, borderRightWidth:3, borderTopWidth:3, borderTopRightRadius:10})}/>
+            <div style={corner({left:0, bottom:0, borderLeftWidth:3, borderBottomWidth:3, borderBottomLeftRadius:10})}/>
+            <div style={corner({right:0, bottom:0, borderRightWidth:3, borderBottomWidth:3, borderBottomRightRadius:10})}/>
+            <div style={{position:'absolute', left:12, right:12, top:'50%', height:2, borderRadius:2,
+              background:'color-mix(in srgb, var(--accent-amber) 80%, transparent)'}}/>
+          </div>
+        </div>
+        <div className="slist" style={{width:'100%', marginTop:22}}>
+          {[['1', '在电脑的 设置 › 远程访问 中点「添加设备」'], ['2', '用手机对准电脑上的二维码'], ['3', '在电脑上确认这台手机']].map(([n, t])=>(
+            <div key={n} className="srow" style={{cursor:'default'}}>
+              <span style={{width:22, height:22, borderRadius:'50%', background:'var(--selected)', color:'var(--accent-warm)', fontSize:12, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flex:'0 0 auto'}}>{n}</span>
+              <span style={{flex:1, minWidth:0, fontSize:13.5, lineHeight:1.5, color:'var(--text-secondary)'}}>{t}</span>
+            </div>
+          ))}
+        </div>
+        <div className="row gap6" style={{fontSize:12, color:'var(--text-subtle)', marginTop:14}}>
+          <I.wifi s={14}/>手机和电脑需要连接同一个 Wi-Fi
+        </div>
+      </div>
+    );
+  } else if(state==='waiting'){
+    body = (
+      <Notice icon={h.icon} tone="var(--accent)" title={'请在「'+h.name+'」上确认'}
+        desc={'电脑上会显示「'+REMOTE_LOCAL_NAME+' 请求连接」，点「允许」后即可连接。'}>
+        <div className="row gap8" style={{fontSize:12.5, color:'var(--text-muted)', marginTop:8}}>
+          <span className="tspin" style={{width:14, height:14, borderRadius:'50%', border:'2px solid var(--border)', borderTopColor:'var(--accent)'}}/>
+          等待确认 · {h.platform} · {h.addr}
+        </div>
+        <button className="btn-ghost press" style={{height:42, padding:'0 22px', marginTop:20}} onClick={onBack}>取消</button>
+      </Notice>
+    );
+  } else if(state==='done'){
+    body = (
+      <Notice icon="checkCircle" tone="var(--success)" title={'已连接「'+h.name+'」'} desc="局域网直连 · 端到端加密">
+        <div className="slist" style={{width:'100%', marginTop:14, textAlign:'left'}}>
+          {[['check', '浏览这台电脑上的全部作品', 'var(--success)'],
+            ['check', '查看和发起会话，处理确认和提问', 'var(--success)'],
+            ['lock', '不能直接编辑作品内容，修改交给智能体', 'var(--text-muted)']].map(([icon, t, c])=>{
+            const Cmp = I[icon];
+            return (
+              <div key={t} className="srow" style={{cursor:'default'}}>
+                <Cmp s={17} c={c}/><span style={{flex:1, fontSize:13.5, color:'var(--text-secondary)'}}>{t}</span>
+              </div>
+            );
+          })}
+        </div>
+        <button className="btn-accent press" style={{width:'100%', height:46, marginTop:22}} onClick={onDone}>查看作品</button>
+      </Notice>
+    );
+  } else if(state==='unreachable'){
+    body = (
+      <Notice icon="wifiOff" title={'连不上「'+h.name+'」'} desc="已经读到二维码，但在当前网络里找不到这台电脑。">
+        <div className="slist" style={{width:'100%', marginTop:14, textAlign:'left'}}>
+          {['确认手机和电脑连接的是同一个 Wi-Fi', '访客网络可能禁止设备互访，换用主网络', 'Windows 需要允许 Reveric 通过防火墙', 'macOS 需要允许 Reveric 访问本地网络'].map(t=>(
+            <div key={t} className="srow" style={{cursor:'default'}}>
+              <I.info s={16} c="var(--text-muted)"/><span style={{flex:1, fontSize:13, color:'var(--text-secondary)'}}>{t}</span>
+            </div>
+          ))}
+        </div>
+        <div className="row gap10" style={{width:'100%', marginTop:20}}>
+          <button className="btn-ghost press" style={{flex:1, height:44}} onClick={()=>setState('scan')}>重新扫码</button>
+          <button className="btn-accent press" style={{flex:1, height:44}}><I.refresh s={16}/>重试</button>
+        </div>
+      </Notice>
+    );
+  } else {
+    body = (
+      <Notice icon="clock" tone="var(--warning)" title="二维码已过期" desc="二维码 5 分钟内有效，且只能使用一次。请在电脑上点「刷新」，再重新扫码。">
+        <button className="btn-accent press" style={{height:44, padding:'0 26px', marginTop:20}} onClick={()=>setState('scan')}><I.scan s={16}/>重新扫码</button>
+      </Notice>
+    );
+  }
+  return (
+    <div className="screen fade-in" data-screen-label="remote-pair">
+      <PageHead title="连接电脑" onBack={onBack} center/>
+      <DemoBar options={PAIR_STATES} value={state} onChange={setState}/>
+      <div className="viewport" style={{padding:'8px 22px 28px'}}>{body}</div>
+    </div>
+  );
+}
+
+Object.assign(window, { SettingsScreen, LanguageDetail, AppearanceDetail, EditorDetail, ProvidersScreen, UsageScreen,
+  RemoteDevicesScreen, RemotePairScreen });

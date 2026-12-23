@@ -2,7 +2,19 @@
 // Content selection mirrors Flutter's _HomeContentSelection sealed class.
 
 const CONTENT = {
-  LIBRARY: "library",          // 作品（小说与剧本同库）
+  HOME: "home",                // 首页：一句话创作 + 最近作品
+  // 「创作」：三个作品库各占一项，另有资产页。
+  NOVELS: "novels",
+  SCREENPLAYS: "screenplays",
+  CANVASES: "canvases",
+  ASSETS: "assets",
+  // 「模型」
+  PROVIDERS: "providers",
+  USAGE: "usage",
+  // 「智能体」里的 MCP，「插件」分组里的插件页，「系统」里的插件管理。
+  MCP: "mcp",
+  PLUGIN_PAGE: "pluginPage",
+  PLUGINS: "plugins",
   // Edit-panel selections (a single entity).
   SUBAGENT: "subagent",
   SKILL: "skill",
@@ -89,6 +101,18 @@ function App() {
   }, []);
   const [showSettings, setShowSettings] = React.useState(!!settingsDemo);
   const [settingsSection, setSettingsSection] = React.useState(settingsDemo || "appearance");
+  // ?screen=settings&section=remoteAccess&state=pairing 指定远程访问页的演示态。
+  const settingsState = React.useMemo(
+    () => new URLSearchParams(window.location.search).get("state"),
+    []
+  );
+  // ?remote=lan|relay 直接在标题栏显示手机连接状态。
+  const [remoteConn, setRemoteConn] = React.useState(() => {
+    const v = new URLSearchParams(window.location.search).get("remote");
+    return v === "lan" || v === "relay" ? v : null;
+  });
+  const onRemoteConnectionChange = (on) =>
+    setRemoteConn((prev) => (on ? prev || "lan" : null));
   // 深链到某个 section 内部的初始状态（用量页的 tab / 选中的会话）。
   const [settingsDeepLink, setSettingsDeepLink] = React.useState(null);
 
@@ -105,10 +129,10 @@ function App() {
   };
 
   // Mirrors home.dart's _HomeContentSelection sealed class.
-  const [selection, setSelection] = React.useState({
-    type: CONTENT.LIBRARY,
-    tag: null,
-    entity: null,
+  // ?page=<侧栏项> 直接落到对应页（novels / screenplays / canvases / providers / usage …），默认首页。
+  const [selection, setSelection] = React.useState(() => {
+    const page = new URLSearchParams(window.location.search).get("page");
+    return { type: Object.values(CONTENT).includes(page) ? page : CONTENT.HOME, tag: null, entity: null };
   });
 
   const selectContent = (next) => {
@@ -147,8 +171,51 @@ function App() {
   };
 
   // Main content rendering — mirrors Flutter's switch expression
+  const LIBRARY_KIND = { novels: "novel", screenplays: "screenplay", canvases: "canvas" };
+  const KIND_PAGE = { novel: CONTENT.NOVELS, screenplay: CONTENT.SCREENPLAYS, canvas: CONTENT.CANVASES };
+  // 设计稿没有展开的导航页：只占位，说明这一页在真实应用里管什么。
+  const PLACEHOLDER_PAGES = {
+    assets: { icon: "folder", title: "资产", desc: "跨作品复用的图片、音频、视频与参考素材。" },
+    mcp: { icon: "link", title: "MCP", desc: "连接外部 MCP 服务器，把它们的工具交给智能体使用。" },
+    pluginPage: { icon: "brain", title: "创作记忆", desc: "由插件提供的页面。只有装了带页面的插件，侧栏才会出现「插件」分组。" },
+    plugins: { icon: "stack", title: "插件", desc: "安装、启用和更新插件。" },
+  };
+
   let mainContent;
-  if (selection.type === CONTENT.MODEL_SETTINGS) {
+  if (selection.type === CONTENT.HOME) {
+    mainContent = (
+      <HomeStartView
+        onOpenWork={(kind, work) => (kind === "canvas" ? window.open("canvas/Canvas.html", "_self") : onOpenNovel(work))}
+        onShowKind={(kind) => selectContent({ type: KIND_PAGE[kind], tag: null, entity: null })}
+        onOpenModelSettings={() => selectContent({ type: CONTENT.PROVIDERS, tag: null, entity: null })}
+      />
+    );
+  } else if (LIBRARY_KIND[selection.type]) {
+    mainContent = <LibraryView key={selection.type} kind={LIBRARY_KIND[selection.type]} onOpenNovel={onOpenNovel} />;
+  } else if (selection.type === CONTENT.PROVIDERS) {
+    mainContent = (
+      <div className="m-main m-main--panel">
+        <div className="m-settings-panel m-settings-panel--bleed m-page-panel--fill"><ProvidersSection /></div>
+      </div>
+    );
+  } else if (selection.type === CONTENT.USAGE) {
+    mainContent = (
+      <div className="m-main m-main--panel">
+        <div className="m-page-panel"><UsageSection /></div>
+      </div>
+    );
+  } else if (PLACEHOLDER_PAGES[selection.type]) {
+    const page = PLACEHOLDER_PAGES[selection.type];
+    mainContent = (
+      <div className="m-main">
+        <div className="m-page-placeholder">
+          <span className="m-page-placeholder__icon"><Icon name={page.icon} size={24} /></span>
+          <span className="m-page-placeholder__title">{page.title}</span>
+          <span className="m-page-placeholder__desc">{page.desc}</span>
+        </div>
+      </div>
+    );
+  } else if (selection.type === CONTENT.MODEL_SETTINGS) {
     mainContent = (
       <div className="m-main">
         <ModelSettingsPage
@@ -227,11 +294,21 @@ function App() {
       </div>
     );
   } else {
-    mainContent = <LibraryView onOpenNovel={onOpenNovel} />;
+    mainContent = (
+      <HomeStartView
+        onOpenWork={(kind, work) => (kind === "canvas" ? window.open("canvas/Canvas.html", "_self") : onOpenNovel(work))}
+        onShowKind={(kind) => selectContent({ type: KIND_PAGE[kind], tag: null, entity: null })}
+        onOpenModelSettings={() => selectContent({ type: CONTENT.PROVIDERS, tag: null, entity: null })}
+      />
+    );
   }
 
   return (
-    <WindowFrame>
+    <WindowFrame
+      remote={remoteConn}
+      onRemoteDisconnect={() => setRemoteConn(null)}
+      onOpenRemoteSettings={() => openSettings({ section: "remoteAccess" })}
+    >
       <div className="m-app">
         {view === "library" ? (
           <React.Fragment>
@@ -258,6 +335,8 @@ function App() {
             section={settingsSection}
             setSection={(sec) => { setSettingsSection(sec); setSettingsDeepLink(null); }}
             deepLink={settingsDeepLink}
+            remoteState={settingsState}
+            onRemoteConnectionChange={onRemoteConnectionChange}
           />
         )}
       </div>

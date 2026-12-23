@@ -1,6 +1,8 @@
 # Go 自建 Relay 实现与部署
 
 > 返回[总览](README.md)。使用与 [CF DO](cloudflare-relay.md)相同的[线协议](wire-protocol.md)，独立于任何官方账号、发现服务或中转。
+>
+> 分期：整篇属于第二阶段。MVP 只走局域网，不部署本篇服务。
 
 ## 运行栈与目录
 

@@ -10,6 +10,11 @@ const Ic = ({d, s=22, sw=1.6, fill=false, c="currentColor", style}) => (
 );
 const I = {
   home:    p => <Ic {...p} d={<><path d="M4 11.5 12 4l8 7.5"/><path d="M5.5 10.5V20h13v-9.5"/><path d="M10 20v-5h4v5"/></>}/>,
+  // 画布（flow_arrow）、视频、草稿箱（inbox）、上传：对齐真实应用作品页与首页用到的图标。
+  flow:    p => <Ic {...p} d={<><circle cx="5" cy="17.5" r="2"/><path d="M6.8 16.4C9.6 12.8 12 16.6 18.5 8"/><path d="M14.5 7.5H19v4.5"/></>}/>,
+  video:   p => <Ic {...p} d={<><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/></>}/>,
+  inbox:   p => <Ic {...p} d={<><path d="M4 13.5 6.5 5h11L20 13.5V19H4z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/></>}/>,
+  upload:  p => <Ic {...p} d={<><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 14v5.5h15V14"/></>}/>,
   books:   p => <Ic {...p} d={<><rect x="4" y="4" width="5" height="16" rx="1"/><rect x="9" y="4" width="5" height="16" rx="1"/><path d="M15.5 5.2l3.8 1 .9 14.6-3.8-1z"/></>}/>,
   spark:   p => <Ic {...p} d={<><path d="M12 3c.6 3.9 1.6 5 5.5 5.5C13.6 9 12.6 10.1 12 14c-.6-3.9-1.6-5-5.5-5.5C10.4 8 11.4 6.9 12 3Z"/><path d="M18.5 14c.3 1.9.8 2.4 2.5 2.7-1.7.3-2.2.8-2.5 2.6-.3-1.8-.8-2.3-2.5-2.6 1.7-.3 2.2-.8 2.5-2.7Z"/></>}/>,
   gear:    p => <Ic {...p} d={<><circle cx="12" cy="12" r="3.1"/><path d="M12 2.6v2.2M12 19.2v2.2M21.4 12h-2.2M4.8 12H2.6M18.6 5.4l-1.6 1.6M7 17l-1.6 1.6M18.6 18.6 17 17M7 7 5.4 5.4"/></>}/>,
@@ -105,6 +110,16 @@ const I = {
   textB:   p => <Ic {...p} d={<><path d="M7.5 5v14"/><path d="M7.5 5H13a3 3 0 0 1 0 6H7.5"/><path d="M7.5 11h6a3.2 3.2 0 0 1 0 6.4H7.5"/></>}/>,
   textItalic: p => <Ic {...p} d={<><path d="M10.5 5h8M5.5 19h8M14.2 5l-4.4 14"/></>}/>,
   listNumbers: p => <Ic {...p} d={<><path d="M10.5 6.5h9.5M10.5 12h9.5M10.5 17.5h9.5"/><path d="M4.2 5.6 5.6 4.6V9"/><path d="M3.9 13.4c.3-.7 1-1 1.7-.9.8.2 1.2 1 .8 1.8-.5.9-2.6 1.9-2.6 2.9h3.4"/></>}/>,
+  /* 远程访问 */
+  phone:   p => <Ic {...p} d={<><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 17.5h2"/></>}/>,
+  laptop:  p => <Ic {...p} d={<><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 18.5h18"/></>}/>,
+  desktop: p => <Ic {...p} d={<><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5"/><path d="M12 16v3.5M8.5 19.5h7"/></>}/>,
+  wifi:    p => <Ic {...p} d={<><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.6 7.6 0 0 1 11 0M9.5 16a3.3 3.3 0 0 1 5 0"/><circle cx="12" cy="19" r=".9" fill="currentColor"/></>}/>,
+  wifiOff: p => <Ic {...p} d={<><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.6 7.6 0 0 1 11 0M9.5 16a3.3 3.3 0 0 1 5 0"/><circle cx="12" cy="19" r=".9" fill="currentColor"/><path d="M4 4l16 16"/></>}/>,
+  cloud:   p => <Ic {...p} d={<path d="M7 18.5h10a4 4 0 0 0 .6-8 5.5 5.5 0 0 0-10.6-1A4.5 4.5 0 0 0 7 18.5Z"/>}/>,
+  scan:    p => <Ic {...p} d={<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M4 12h16"/>}/>,
+  linkBreak: p => <Ic {...p} d={<path d="M13.5 6.5l1-1a3.5 3.5 0 0 1 5 5l-1 1M10.5 17.5l-1 1a3.5 3.5 0 0 1-5-5l1-1M8 4v2M4 8h2M16 20v-2M20 16h-2"/>}/>,
+  stop:    p => <Ic {...p} d={<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>}/>,
 };
 
 function StatusBar(){
@@ -321,7 +336,49 @@ function DefaultUserAvatar({name='Reveric', size=52, variant=USER_AVATAR_VARIANT
   );
 }
 
+/* mockup 专用：演示态切换条，真实产品里没有这个控件。options: [{id, label}] */
+function DemoBar({options, value, onChange, label='演示态'}){
+  return (
+    <div className="row" style={{gap:5, padding:'6px 16px', flexWrap:'wrap', borderBottom:'1px dashed var(--border-subtle)',
+      background:'repeating-linear-gradient(45deg,transparent,transparent 6px,color-mix(in srgb, var(--text-muted) 4.5%, transparent) 6px,color-mix(in srgb, var(--text-muted) 4.5%, transparent) 12px)'}}>
+      <span style={{fontSize:11, fontWeight:500, color:'var(--text-subtle)', marginRight:2}}>{label}</span>
+      {options.map(o=>(
+        <button key={o.id} className="press" onClick={()=>onChange(o.id)}
+          style={{padding:'2px 9px', borderRadius:'var(--r-pill)', cursor:'pointer',
+            border:'1px solid '+(value===o.id?'var(--accent)':'var(--border-subtle)'),
+            background:value===o.id?'var(--selected)':'transparent',
+            color:value===o.id?'var(--text-primary)':'var(--text-muted)',
+            fontFamily:'var(--sans)', fontSize:11, fontWeight:500}}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- 远程访问：已配对的电脑与连接状态 ----------
+   作品只在电脑上，手机只是查看并指挥。MVP 只走局域网；relay 是第二阶段的完整设计。 */
+const REMOTE_LOCAL_NAME = 'Pixel 8';
+const REMOTE_HOSTS = [
+  {id:'mbp', name:'怀素的 MacBook Pro', short:'MacBook Pro', platform:'macOS', icon:'laptop',
+    online:true, addr:'192.168.1.8', paired:'6月18日'},
+  {id:'win', name:'书房台式机', short:'书房台式机', platform:'Windows', icon:'desktop',
+    online:false, last:'3 天前', paired:'5月30日'},
+];
+const REMOTE_LINK = {
+  lan:          {label:'局域网直连', color:'var(--success)', icon:'wifi'},
+  relay:        {label:'中转', color:'var(--accent)', icon:'cloud'},
+  reconnecting: {label:'正在重连', color:'var(--warning)', icon:'refresh'},
+  offline:      {label:'无法连接', color:'var(--text-subtle)', icon:'wifiOff'},
+};
+const remoteHostOf = (id)=> REMOTE_HOSTS.find(h=>h.id===id) || null;
+
+function RemoteLinkDot({link, size=7}){
+  const m = REMOTE_LINK[link] || REMOTE_LINK.offline;
+  return <span style={{width:size, height:size, borderRadius:'50%', background:m.color, flex:'0 0 auto',
+    animation: link==='reconnecting' ? 'pulseRing 1.4s ease-out infinite' : 'none'}}/>;
+}
+
 Object.assign(window, {
+  DemoBar, REMOTE_LOCAL_NAME, REMOTE_HOSTS, REMOTE_LINK, remoteHostOf, RemoteLinkDot,
   DefaultUserAvatar,
   Ic, I, StatusBar, tint, useScrolled, Cover, StatusChip, StateChip,
   MOBILE_ICON_BUTTON_SIZE, PageHead, IconBtn, Switch, Sheet, SheetHeader, Field, SectionLabel,
