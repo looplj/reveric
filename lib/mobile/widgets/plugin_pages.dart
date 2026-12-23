@@ -1,8 +1,8 @@
-// 职责: 移动端插件页面入口 — 书库中的插件分区按钮。
+// 职责: 移动端插件页面入口 — 首页中的插件分区按钮。
 // 关联文件:
 //   lib/shared/widgets/plugin_view/navigation.dart
 //   lib/shared/widgets/plugin_view/page.dart
-//   lib/mobile/pages/library_page.dart
+//   lib/mobile/pages/home_page.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/settings.json
 //   assets/translations/zh-CN/settings.json
@@ -16,7 +16,7 @@ import '../../shared/theme/theme.dart';
 import '../../shared/widgets/plugin_view/navigation.dart';
 import '../../shared/widgets/plugin_view/page.dart';
 
-/// 书库中的插件分区：分区标题与书库其他分区对齐，入口横向换行排列。
+/// 首页中的插件分区：自带与上方分区的间距，标题与「最近作品」对齐，入口横向换行排列。
 class MobilePluginPageShelf extends StatelessWidget {
   const MobilePluginPageShelf({super.key});
 
@@ -27,18 +27,13 @@ class MobilePluginPageShelf extends StatelessWidget {
         final colors = RevericTheme.colorsOf(context);
         final typo = RevericTheme.typographyOf(context);
         return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            RevericSpacing.x3l,
-            0,
-            RevericSpacing.x3l,
-            RevericSpacing.x3l,
-          ),
+          padding: const EdgeInsets.only(top: RevericSpacing.x4l),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 context.t(LocaleKeys.settingsPlugins),
-                style: typo.uiSmallSemibold.copyWith(color: colors.textMuted),
+                style: typo.uiSemibold.copyWith(color: colors.textSecondary),
               ),
               const SizedBox(height: RevericSpacing.md),
               Wrap(

@@ -25,7 +25,6 @@
 //   assets/translations/zh-CN/reading.json
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
-import '../widgets/plugin_pages.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -600,10 +599,6 @@ class MobileLibraryPage extends HookConsumerWidget {
                                     onContinue: continueWriting,
                                   ),
                                 ),
-                              ),
-                            if (access.canEdit)
-                              const SliverToBoxAdapter(
-                                child: MobilePluginPageShelf(),
                               ),
                             if (showTop)
                               SliverToBoxAdapter(

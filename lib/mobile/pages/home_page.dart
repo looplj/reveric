@@ -8,6 +8,7 @@
 //   lib/shared/widgets/home/mode_switcher.dart
 //   lib/shared/widgets/home/start_composer.dart
 //   lib/shared/widgets/home/recent_work_card.dart
+//   lib/mobile/widgets/plugin_pages.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/home.json
 //   assets/translations/zh-CN/home.json
@@ -39,6 +40,7 @@ import '../../shared/widgets/home/recent_work_card.dart';
 import '../../shared/widgets/home/start_composer.dart';
 import '../providers/tab_providers.dart';
 import '../widgets/model_selector.dart';
+import '../widgets/plugin_pages.dart';
 import 'settings_page.dart';
 import 'workspace_editor_page.dart';
 
@@ -209,6 +211,7 @@ class MobileHomePage extends HookConsumerWidget {
                 desktop: false,
                 pickAttachments: pickAttachments,
               ),
+              const MobilePluginPageShelf(),
               if (recentWorks.isNotEmpty) ...[
                 const SizedBox(height: RevericSpacing.x4l),
                 Row(
