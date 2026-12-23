@@ -15,7 +15,6 @@
 //   .agents/rules/state-management.md
 //   .agents/rules/design-system.md
 import '../tool_operation_activity.dart';
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -38,11 +37,11 @@ import 'package:reveric/shared/services/ai/session_commands.dart'
 import 'package:reveric/shared/services/ai/tools.dart'
     show suggestNextActionToolName;
 import 'package:reveric/shared/theme/theme.dart';
-import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/widgets/agent_avatar.dart';
 import 'package:reveric/shared/widgets/stable_selection_area.dart';
 
 import '../../../models/work_ref.dart';
+import '../../../providers/session_media.dart';
 import '../../../providers/workspace_navigation_provider.dart';
 import '../../a2ui/chat_surface.dart' show ChatOpenCanvasCallback;
 import '../tool_activity_group.dart';
@@ -52,7 +51,6 @@ import '../tools/todo_tool_card.dart';
 import 'chat_message_parts.dart';
 import 'attachment_body.dart';
 import 'compaction_card.dart';
-import 'inline_image.dart';
 import 'message_surface.dart';
 import 'typing_indicator.dart';
 import 'ui_message.dart';
@@ -68,9 +66,8 @@ class ChatMessageView extends ConsumerWidget {
   const ChatMessageView({
     super.key,
     required this.message,
-    required this.activeSessionId,
     this.target,
-    this.novelId,
+    this.live = true,
     this.onRetry,
     this.onFeedback,
     this.onFork,
@@ -90,10 +87,10 @@ class ChatMessageView extends ConsumerWidget {
 
   final UIMessage message;
 
-  /// 只有交互式会话提供完整身份。历史回放仅凭消息内容渲染。
   final SessionRef? target;
-  final String? activeSessionId;
-  final String? novelId;
+
+  /// 历史查看仍用原会话读取媒体，但不订阅运行态；公开回放另外限制媒体访问。
+  final bool live;
   final bool readOnly;
 
   /// 资源卡可独立展示；仅支持打开编辑器时提供跳转。
@@ -101,12 +98,12 @@ class ChatMessageView extends ConsumerWidget {
   final ChatOpenCanvasCallback? onOpenCanvas;
   final ValueChanged<String>? onOpenMedia;
 
+  SessionRef? get _liveSession => live && !readOnly ? target : null;
+
   WorkRef? get _surfaceWork {
-    final id = target?.work.workId ?? novelId;
-    if (readOnly ||
-        (target == null && onOpenResource == null) ||
-        id == null ||
-        id.trim().isEmpty ||
+    final work = _liveSession?.work;
+    if (work == null ||
+        work.workId.trim().isEmpty ||
         message.role != AiMessageRole.assistant ||
         message.type != AiMessageType.text ||
         message.metadata?['retryable'] == true ||
@@ -114,16 +111,7 @@ class ChatMessageView extends ConsumerWidget {
         onRetry != null) {
       return null;
     }
-    return target?.work ?? localWorkRef(id);
-  }
-
-  ChatImageScope? get _imageScope {
-    final work = novelId;
-    final session = activeSessionId;
-    if (readOnly || work == null || session == null) {
-      return null;
-    }
-    return (novelId: work, sessionId: session);
+    return work;
   }
 
   /// 无 blocks 的 assistant 纯文本消息可重试时由宿主注入;为 null 不显示重试。
@@ -169,7 +157,7 @@ class ChatMessageView extends ConsumerWidget {
         summary: message.content,
         metadata: message.metadata,
         loadInlineImages: !readOnly,
-        imageScope: _imageScope,
+        imageScope: target,
       );
     }
     final isSentByMe = message.role == AiMessageRole.user;
@@ -247,7 +235,11 @@ class ChatMessageView extends ConsumerWidget {
                   ),
                 ),
               if (message.blocks.any((b) => b is AiAttachmentBlock))
-                ChatAttachmentBody(blocks: message.blocks, readOnly: readOnly)
+                ChatAttachmentBody(
+                  blocks: message.blocks,
+                  media: ref.watch(sessionMediaProvider(target)),
+                  readOnly: readOnly,
+                )
               else if (presentation.text.isNotEmpty)
                 Text(
                   presentation.text,
@@ -494,10 +486,7 @@ class ChatMessageView extends ConsumerWidget {
         !isCompactingContext &&
         isStreaming &&
         _shouldShowStreamingIndicator(message);
-    final session = readOnly ? null : target;
-    final isImageGenConfigured =
-        !readOnly && ref.watch(isImageGenerationConfiguredProvider);
-
+    final session = _liveSession;
     final children = <Widget>[];
     final activities = <AiMessageBlock>[];
     var activitiesLastIndex = -1;
@@ -611,7 +600,11 @@ class ChatMessageView extends ConsumerWidget {
             block.toolName == 'GenerateAvatar' ||
             block.toolName == 'GeneratePhoto';
         final hasErrorNoModel =
-            block.status == AiImageStatus.error && !isImageGenConfigured;
+            block.status == AiImageStatus.error &&
+            !readOnly &&
+            (target?.work.source ?? localSource) == localSource &&
+            onConfigureImageModel != null &&
+            !ref.watch(isImageGenerationConfiguredProvider);
         if (isCharImage || readOnly) {
           final setAsAvatar = onSetAsAvatar;
           final addPhoto = onAddPhoto;
@@ -622,7 +615,9 @@ class ChatMessageView extends ConsumerWidget {
               (itemId != null && itemId.isNotEmpty);
           children.add(
             AiCharacterImageToolCard(
+              key: ValueKey((target, block.id)),
               block: block,
+              media: ref.watch(sessionMediaProvider(target)),
               readOnly: readOnly,
               onSetAsAvatar:
                   (setAsAvatar != null &&
@@ -658,7 +653,13 @@ class ChatMessageView extends ConsumerWidget {
         }
       } else if (block is AiAttachmentBlock && readOnly) {
         flushActivities();
-        children.add(ChatAttachmentBody(blocks: [block], readOnly: true));
+        children.add(
+          ChatAttachmentBody(
+            blocks: [block],
+            media: ref.watch(sessionMediaProvider(target)),
+            readOnly: true,
+          ),
+        );
       } else if (block is AiAskUserBlock) {
         flushActivities();
         final question = session == null || !block.isPending
@@ -909,7 +910,7 @@ class ChatMessageView extends ConsumerWidget {
       textStyle: typo.ui,
       selectable: selectable,
       loadInlineImages: !readOnly,
-      imageScope: _imageScope,
+      imageScope: target,
     );
     return Container(
       margin: const EdgeInsets.only(bottom: RevericSpacing.sm),
@@ -985,11 +986,7 @@ class ChatMessageView extends ConsumerWidget {
     RevericColors colors,
     double size,
   ) {
-    final settings = ref.watch(appSettingsProvider).asData?.value;
-    // 存储值可能是相对/旧绝对路径，统一过 resolveStored 兜底。
-    final resolvedAvatar = RevericPaths.resolveStored(
-      settings?.avatarPath.trim(),
-    );
+    final avatar = ref.watch(chatUserAvatarProvider);
     return Container(
       width: size,
       height: size,
@@ -999,9 +996,9 @@ class ChatMessageView extends ConsumerWidget {
         border: Border.all(color: colors.borderSubtle),
       ),
       child: ClipOval(
-        child: resolvedAvatar != null
-            ? Image.file(
-                File(resolvedAvatar),
+        child: avatar != null
+            ? Image(
+                image: avatar,
                 width: size,
                 height: size,
                 fit: BoxFit.cover,

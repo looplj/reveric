@@ -4,7 +4,7 @@
 //   lib/shared/services/ai/tools_image.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/chat/published_chat_image.dart
-//   lib/shared/utils/storage_paths.dart
+//   lib/shared/providers/session_media.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
 //   assets/translations/en/tool.json
@@ -12,9 +12,6 @@
 //   assets/translations/zh-CN/tool.json
 //   assets/translations/en/workspace.json
 //   assets/translations/zh-CN/workspace.json
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 
 import 'package:reveric/shared/components/reveric_spinner.dart';
@@ -22,14 +19,13 @@ import 'package:reveric/shared/localization/app_localization.dart';
 import 'package:reveric/shared/localization/locale_keys.dart';
 import 'package:reveric/shared/models/ai_message_block.dart';
 import 'package:reveric/shared/theme/theme.dart';
-import 'package:reveric/shared/utils/storage_paths.dart';
-
-import '../chat/published_chat_image.dart';
+import 'package:reveric/shared/providers/session_media.dart';
 
 class AiCharacterImageToolCard extends StatefulWidget {
   const AiCharacterImageToolCard({
     super.key,
     required this.block,
+    required this.media,
     this.readOnly = false,
     this.onSetAsAvatar,
     this.onAddPhoto,
@@ -37,6 +33,7 @@ class AiCharacterImageToolCard extends StatefulWidget {
   });
 
   final AiImageBlock block;
+  final SessionMedia? media;
   final bool readOnly;
 
   /// Receives the registered image asset ID.
@@ -52,7 +49,7 @@ class AiCharacterImageToolCard extends StatefulWidget {
 class _AiCharacterImageToolCardState extends State<AiCharacterImageToolCard> {
   bool _applying = false;
   bool? _expandedOverride;
-  File? _localImageFile;
+  ImageProvider? _imageProvider;
 
   AiImageBlock get block => widget.block;
 
@@ -63,9 +60,8 @@ class _AiCharacterImageToolCardState extends State<AiCharacterImageToolCard> {
   bool get _isExpanded => _expandedOverride ?? _defaultExpanded;
 
   bool get _hasRenderableImage =>
-      _localImageFile != null ||
-      (!widget.readOnly &&
-          (block.imageBase64 != null || block.imageUrl != null));
+      _imageProvider != null ||
+      (widget.media == null && block.status == AiImageStatus.success);
 
   bool get _canToggle =>
       _hasRenderableImage || block.status != AiImageStatus.generating;
@@ -82,14 +78,25 @@ class _AiCharacterImageToolCardState extends State<AiCharacterImageToolCard> {
   @override
   void initState() {
     super.initState();
-    _localImageFile = _resolveLocalImageFile(block.localFilePath);
+    _imageProvider = widget.media?.generatedImage(
+      block,
+      published: widget.readOnly,
+    );
   }
 
   @override
   void didUpdateWidget(AiCharacterImageToolCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.block.localFilePath != block.localFilePath) {
-      _localImageFile = _resolveLocalImageFile(block.localFilePath);
+    if (oldWidget.media != widget.media ||
+        oldWidget.readOnly != widget.readOnly ||
+        oldWidget.block.assetId != block.assetId ||
+        oldWidget.block.localFilePath != block.localFilePath ||
+        oldWidget.block.imageUrl != block.imageUrl ||
+        oldWidget.block.imageBase64 != block.imageBase64) {
+      _imageProvider = widget.media?.generatedImage(
+        block,
+        published: widget.readOnly,
+      );
     }
   }
 
@@ -375,29 +382,6 @@ class _AiCharacterImageToolCardState extends State<AiCharacterImageToolCard> {
     );
   }
 
-  ImageProvider? get _imageProvider {
-    final file = _localImageFile;
-    if (widget.readOnly) {
-      return file == null ? null : PublishedChatImage(file.path);
-    }
-    if (file != null) {
-      return FileImage(file);
-    }
-    final imageBase64 = block.imageBase64;
-    if (imageBase64 != null) {
-      try {
-        return MemoryImage(base64Decode(imageBase64));
-      } on FormatException {
-        return null;
-      }
-    }
-    final imageUrl = block.imageUrl;
-    if (imageUrl != null) {
-      return NetworkImage(imageUrl);
-    }
-    return null;
-  }
-
   Widget _buildImageArea(RevericColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -495,10 +479,5 @@ class _AiCharacterImageToolCardState extends State<AiCharacterImageToolCard> {
         ),
       ),
     );
-  }
-
-  File? _resolveLocalImageFile(String? path) {
-    final resolved = RevericPaths.resolveStored(path);
-    return resolved == null ? null : File(resolved);
   }
 }

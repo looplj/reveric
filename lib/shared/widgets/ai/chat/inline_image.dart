@@ -1,7 +1,7 @@
 // 职责: 在聊天 Markdown 中安全解析当前会话的图片并提供缩放预览。
 // 关联文件:
 //   lib/shared/widgets/ai/markdown_text.dart
-//   lib/shared/services/ai/files/command_paths.dart
+//   lib/shared/providers/session_media.dart
 //   lib/shared/services/ai/files/session_files.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/ai.json
@@ -11,7 +11,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/file-access.md
-import 'dart:io';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
@@ -21,14 +21,14 @@ import '../../../components/reveric_icon_button.dart';
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../logger/app_logger.dart';
-import '../../../services/ai/files/command_paths.dart';
-import '../../../services/ai/files/session_files.dart';
+import '../../../models/work_ref.dart';
+import '../../../providers/session_media.dart';
 import '../../../theme/theme.dart';
 
 final _log = AppLogger.forModule('ChatInlineImage');
 final _webOrData = RegExp(r'^(https?://|data:)', caseSensitive: false);
 
-typedef ChatImageScope = ({String novelId, String sessionId});
+typedef ChatImageScope = SessionRef;
 
 ImageBuilder chatImageBuilder(ChatImageScope scope) {
   return (context, url, width, height) {
@@ -51,56 +51,42 @@ ImageBuilder chatImageBuilder(ChatImageScope scope) {
   };
 }
 
-class _SessionImage extends HookWidget {
+class _SessionImage extends HookConsumerWidget {
   const _SessionImage({required this.scope, required this.path});
 
   final ChatImageScope scope;
   final String path;
 
-  static final _imageName = RegExp(
-    r'^[^/\\:]+\.(png|jpe?g|webp|gif|bmp)$',
-    caseSensitive: false,
-  );
-
-  Future<File> _resolve() async {
-    try {
-      final files = SessionFiles(novelId: scope.novelId);
-      // CommandPaths 也支持绝对路径和同作品的其他会话，正文只允许当前会话。
-      final stored = '${files.sessionPath(scope.sessionId)}/';
-      final prefix = path.startsWith(stored)
-          ? stored
-          : 'sessions/${scope.sessionId}/';
-      if (!path.startsWith(prefix) ||
-          !_imageName.hasMatch(path.substring(prefix.length))) {
-        throw const FormatException('Invalid session image path');
-      }
-      return await CommandPaths(files).resolve(path);
-    } catch (error) {
-      _log.warning('Session image resolution failed type=${error.runtimeType}');
-      rethrow;
-    }
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final future = useMemoized(_resolve, [scope, path]);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final media = ref.watch(sessionMediaProvider(scope));
+    final future = useMemoized(() async {
+      try {
+        return await media?.inlineImage(path);
+      } catch (error) {
+        _log.warning(
+          'Session image resolution failed type=${error.runtimeType}',
+        );
+        rethrow;
+      }
+    }, [media, scope, path]);
     final snapshot = useFuture(future, preserveState: false);
-    if (snapshot.hasError) {
+    if (media == null || snapshot.hasError) {
       return Text(context.t(LocaleKeys.aiAttachmentUnavailable));
     }
-    final file = snapshot.data;
-    if (file == null) {
+    final image = snapshot.data;
+    if (image == null) {
       return const SizedBox.shrink();
     }
-    return Image.file(
-      file,
+    return Image(
+      image: image,
       fit: BoxFit.contain,
       errorBuilder: _unavailable,
       frameBuilder: (context, child, frame, _) {
         if (frame == null) {
           return child;
         }
-        return InkWell(onTap: () => _preview(context, file), child: child);
+        return InkWell(onTap: () => _preview(context, image), child: child);
       },
     );
   }
@@ -110,7 +96,7 @@ class _SessionImage extends HookWidget {
     return Text(context.t(LocaleKeys.aiAttachmentUnavailable));
   }
 
-  Future<void> _preview(BuildContext context, File file) {
+  Future<void> _preview(BuildContext context, ImageProvider image) {
     return showDialog<void>(
       context: context,
       builder: (context) => Dialog.fullscreen(
@@ -119,8 +105,8 @@ class _SessionImage extends HookWidget {
             fit: StackFit.expand,
             children: [
               InteractiveViewer(
-                child: Image.file(
-                  file,
+                child: Image(
+                  image: image,
                   fit: BoxFit.contain,
                   errorBuilder: _unavailable,
                 ),

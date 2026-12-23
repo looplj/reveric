@@ -152,7 +152,6 @@ void main() {
     addTearDown(container.dispose);
     Widget message(String id, {bool readOnly = false}) => ChatMessageView(
       target: remote,
-      activeSessionId: 'owner',
       readOnly: readOnly,
       message: UIMessage(
         id: id,

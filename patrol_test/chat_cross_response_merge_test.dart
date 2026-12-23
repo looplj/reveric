@@ -26,6 +26,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/utils/storage_paths.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
@@ -100,12 +101,22 @@ void main() {
     });
     final databasePath = '${tempDir.path}/content.sqlite';
     final novel = _testNovel(databasePath);
+    await db.into(db.novels).insert(novel);
+    await db.aiChatSessionDao.upsert(
+      id: _sessionId,
+      novelId: novel.id,
+      title: 'Merge session',
+      provider: _fakeProvider.id,
+      model: _fakeModelOption.model,
+      mode: AiSessionMode.chat.value,
+    );
     final httpClient = http.Client();
     addTearDown(httpClient.close);
 
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
+        appSettingsDatabaseProvider.overrideWithValue(db),
 
         aiHttpClientRegistryProvider.overrideWithValue(
           AiHttpClientRegistry(clientFactory: (_) => httpClient),
@@ -244,7 +255,6 @@ void main() {
               home: const Scaffold(
                 body: _ChatListHarness(
                   sessionId: _sessionId,
-                  databasePath: null,
                   novelId: _novelId,
                 ),
               ),
@@ -266,13 +276,11 @@ void main() {
 class _ChatListHarness extends ConsumerWidget {
   const _ChatListHarness({
     required this.sessionId,
-    required this.databasePath,
     required this.novelId,
   });
 
   final String sessionId;
-  final String? databasePath;
-  final String? novelId;
+  final String novelId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -287,9 +295,7 @@ class _ChatListHarness extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 16),
         child: ChatMessageView(
           message: uiMessages[index],
-          activeSessionId: sessionId,
-          databasePath: databasePath,
-          novelId: novelId,
+          target: (work: localWorkRef(novelId), sessionId: sessionId),
         ),
       ),
     );

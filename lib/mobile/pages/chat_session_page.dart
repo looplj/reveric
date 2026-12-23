@@ -19,6 +19,7 @@ import '../../shared/widgets/novel_open_boundary.dart';
 import '../../shared/database/app_database.dart' show AiChatSession;
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
+import '../../shared/models/work_ref.dart';
 import '../../shared/theme/theme.dart';
 import 'package:reveric/shared/widgets/ai/chat/auto_scroll_hook.dart';
 import 'package:reveric/shared/widgets/ai/chat/chat_message_view.dart';
@@ -120,7 +121,8 @@ class MobileChatSessionPage extends HookConsumerWidget {
                 const SizedBox(height: RevericSpacing.lg),
             itemBuilder: (context, index) => ChatMessageView(
               message: uiMessages[index],
-              activeSessionId: session.id,
+              target: (work: localWorkRef(session.novelId), sessionId: session.id),
+              live: false,
               onConfigureImageModel: () =>
                   openMobileAiProvidersSettingsPage(context),
               onSetAsAvatar: path == null
@@ -143,7 +145,6 @@ class MobileChatSessionPage extends HookConsumerWidget {
                           characterId: characterId,
                           itemId: itemId,
                         ),
-              novelId: session.novelId,
             ),
           );
         },

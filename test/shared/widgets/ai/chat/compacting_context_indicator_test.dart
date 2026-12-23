@@ -83,7 +83,6 @@ void main() {
                           isStreamingTail: true,
                           sourceIds: ['streaming_1'],
                         ),
-                        activeSessionId: 'session_1',
                         isCompactingContext: true,
                       ),
                     ),

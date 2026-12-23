@@ -154,7 +154,6 @@ class GalleryFloatingChatPanel extends HookConsumerWidget {
               itemCount: messages.length,
               itemBuilder: (context, index) => ChatMessageView(
                 message: messages[index],
-                activeSessionId: null,
                 readOnly: true,
               ),
             ),

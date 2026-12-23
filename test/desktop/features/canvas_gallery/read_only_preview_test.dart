@@ -64,7 +64,6 @@ void main() {
                 child: const Scaffold(
                   body: SingleChildScrollView(
                     child: ChatMessageView(
-                      activeSessionId: null,
                       readOnly: true,
                       message: UIMessage(
                         id: 'gallery-1',

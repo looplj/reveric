@@ -87,7 +87,6 @@ class MobileChatMessageItem extends ConsumerWidget {
     return ChatMessageView(
       key: ValueKey(msg.id),
       message: msg,
-      activeSessionId: target.sessionId,
       target: target,
       onConfigureImageModel: canEdit
           ? () => openMobileAiProvidersSettingsPage(context)
@@ -138,7 +137,6 @@ class MobileChatMessageItem extends ConsumerWidget {
           ),
         ),
       ),
-      novelId: novelId,
       isCompactingContext: trailing.isCompacting,
       isWaitingForResponse: trailing.isWaitingForResponse,
       retryProgress: trailing.retryProgress,

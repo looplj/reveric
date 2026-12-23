@@ -26,6 +26,7 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/ai_provider.dart';
 import 'package:reveric/shared/models/ai_session_mode.dart';
+import 'package:reveric/shared/models/work_ref.dart';
 import 'package:reveric/shared/providers/ai_mode_processing.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
@@ -294,9 +295,7 @@ class _AssistantMessages extends ConsumerWidget {
       itemCount: messages.length,
       itemBuilder: (context, index) => ChatMessageView(
         message: messages[index],
-        activeSessionId: _sessionId,
-        databasePath: null,
-        novelId: 'timeout_work',
+        target: (work: localWorkRef('timeout_work'), sessionId: _sessionId),
       ),
     );
   }

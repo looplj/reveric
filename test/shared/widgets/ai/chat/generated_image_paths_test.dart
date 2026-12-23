@@ -27,6 +27,11 @@ import 'package:reveric/shared/localization/merging_asset_loader.dart';
 import 'package:reveric/shared/models/ai_chat_models.dart';
 import 'package:reveric/shared/models/asset_purpose.dart';
 import 'package:reveric/shared/providers/ai_providers.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/session_media.dart';
+import 'package:reveric/shared/providers/session_access.dart';
+import 'package:reveric/shared/services/ai/session_queries.dart';
+import 'package:video_player/video_player.dart';
 import 'package:reveric/shared/providers/settings_providers.dart';
 import 'package:reveric/shared/services/image_library_service.dart';
 import 'package:reveric/shared/theme/theme.dart';
@@ -37,6 +42,57 @@ import 'package:reveric/shared/widgets/ai/tools/character_image_tool_card.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reveric/shared/localization/app_localization.dart';
+
+const SessionRef _remote = (
+  work: (source: (sourceId: 'desktop'), workId: 'work'),
+  sessionId: 'ai_session_current',
+);
+
+class _RemoteMedia implements SessionMedia {
+  _RemoteMedia(this.preview);
+
+  final ImageProvider preview;
+  final calls = <String>[];
+
+  @override
+  Future<ImageProvider> inlineImage(String path) async {
+    calls.add('inline:$path');
+    return preview;
+  }
+
+  @override
+  ImageProvider? generatedImage(AiImageBlock block, {required bool published}) {
+    calls.add('generated:${block.assetId}');
+    return block.assetId == null ? null : preview;
+  }
+
+  @override
+  ImageProvider thumbnail(AiAttachmentBlock block, {required bool published}) {
+    calls.add('thumbnail:${block.id}');
+    return preview;
+  }
+
+  @override
+  Future<ImageProvider> image(
+    AiAttachmentBlock block, {
+    required bool published,
+  }) async {
+    calls.add('image:${block.id}');
+    return preview;
+  }
+
+  @override
+  Future<SessionTextPreview> text(AiAttachmentBlock block) async {
+    calls.add('text:${block.id}');
+    return (text: 'from desktop', truncated: false);
+  }
+
+  @override
+  Future<VideoPlayerController> audio(AiAttachmentBlock block) async {
+    calls.add('audio:${block.id}');
+    throw StateError('offline');
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -74,8 +130,8 @@ void main() {
 
   Widget markdown(String content, {bool readOnly = false}) => _wrap(
     ChatMessageView(
-      novelId: 'work',
-      activeSessionId: 'ai_session_current',
+      target: (work: localWorkRef('work'), sessionId: 'ai_session_current'),
+      live: false,
       readOnly: readOnly,
       message: UIMessage(
         id: 'reply',
@@ -195,6 +251,162 @@ void main() {
     timeout: const Timeout(Duration(seconds: 30)),
   );
 
+  testWidgets(
+    'generated images survive metadata updates and follow the source and asset',
+    (tester) async {
+      final local = ProviderContainer.test().read(sessionMediaProvider(null))!;
+      final bytes = source.readAsBytesSync();
+      final remote = _RemoteMedia(MemoryImage(bytes));
+      final block = AiImageBlock(
+        id: 'generated',
+        prompt: 'portrait',
+        toolName: 'GenerateAvatar',
+        imageBase64: base64Encode(bytes),
+        assetId: 'first',
+        status: AiImageStatus.success,
+      );
+      Future<void> show(SessionMedia media, AiImageBlock image) async {
+        await tester.pumpWidget(
+          _wrap(AiCharacterImageToolCard(block: image, media: media)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await show(local, block);
+      final original = tester.widget<Image>(find.byType(Image)).image;
+      expect(original, isA<MemoryImage>());
+      await show(local, block.copyWith(revisedPrompt: 'new caption'));
+      expect(tester.widget<Image>(find.byType(Image)).image, same(original));
+      await show(remote, block);
+      await show(remote, block.copyWith());
+      await show(remote, block.copyWith(assetId: 'second'));
+      expect(remote.calls, ['generated:first', 'generated:second']);
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    'same work, session and path on another device never open local images or model settings',
+    (tester) async {
+      const path = 'sessions/ai_session_current/file_frame.png';
+      final local = File(p.join(root.path, 'file_workspaces/work', path));
+      local.parent.createSync(recursive: true);
+      source.copySync(local.path);
+      final container = ProviderContainer.test();
+      expect(container.read(sessionMediaProvider(_remote)), isNull);
+      final media = _RemoteMedia(MemoryImage(source.readAsBytesSync()));
+      final reply = ChatMessageView(
+        target: _remote,
+        onConfigureImageModel: () =>
+            fail('configuration belongs to the other device'),
+        message: const UIMessage(
+          id: 'reply',
+          role: AiMessageRole.assistant,
+          type: AiMessageType.text,
+          content: '',
+          blocks: [
+            AiTextBlock(id: 'md', text: '![frame]($path)'),
+            AiImageBlock(
+              id: 'generated',
+              toolName: 'GenerateAvatar',
+              prompt: 'portrait',
+              localFilePath: relative,
+              assetId: 'asset',
+              status: AiImageStatus.success,
+            ),
+            AiImageBlock(
+              id: 'error',
+              toolName: 'GeneratePhoto',
+              prompt: 'scene',
+              status: AiImageStatus.error,
+              errorMessage: 'offline',
+            ),
+          ],
+          isStreaming: false,
+          isStreamingTail: false,
+          sourceIds: ['reply'],
+        ),
+      );
+      await tester.pumpWidget(_wrap(reply, media: media));
+      await tester.pumpAndSettle();
+      expect(media.calls, contains('inline:$path'));
+      expect(media.calls, contains('generated:asset'));
+      expect(find.image(media.preview), findsNWidgets(2));
+      expect(find.image(FileImage(local)), findsNothing);
+      expect(find.image(FileImage(source)), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
+  testWidgets(
+    'attachment thumbnail and image, text and audio previews stay with their source',
+    (tester) async {
+      final media = _RemoteMedia(MemoryImage(source.readAsBytesSync()));
+      await tester.pumpWidget(
+        _wrap(
+          ChatMessageView(
+            target: _remote,
+            readOnly: true,
+            message: const UIMessage(
+              id: 'files',
+              role: AiMessageRole.assistant,
+              type: AiMessageType.text,
+              content: '',
+              blocks: [
+                AiAttachmentBlock(
+                  id: 'a',
+                  name: 'frame.png',
+                  mimeType: 'image/png',
+                  path: relative,
+                ),
+                AiAttachmentBlock(
+                  id: 'b',
+                  name: 'notes.txt',
+                  mimeType: 'text/plain',
+                  path: relative,
+                ),
+                AiAttachmentBlock(
+                  id: 'c',
+                  name: 'audio.mp3',
+                  mimeType: 'audio/mpeg',
+                  path: relative,
+                ),
+              ],
+              isStreaming: false,
+              isStreamingTail: false,
+              sourceIds: ['files'],
+            ),
+          ),
+          media: media,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(media.calls, contains('thumbnail:a'));
+      await tester.tap(find.image(media.preview));
+      await tester.pumpAndSettle();
+      expect(find.image(media.preview), findsNWidgets(2));
+      expect(media.calls, contains('image:a'));
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('[notes.txt]'));
+      await tester.pumpAndSettle();
+      expect(find.text('from desktop'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('[audio.mp3]'));
+      await tester.pumpAndSettle();
+      expect(media.calls, contains('audio:c'));
+      expect(find.text('File unavailable'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+    timeout: const Timeout(Duration(seconds: 30)),
+  );
+
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.macOS,
@@ -279,7 +491,6 @@ void main() {
                   isStreamingTail: false,
                   sourceIds: const ['message'],
                 ),
-                activeSessionId: null,
                 onSetAsAvatar: (path, id) async {
                   expect(id, expectedCharacterId);
                   await apply(path);
@@ -360,7 +571,6 @@ void main() {
                   isStreamingTail: false,
                   sourceIds: ['missing'],
                 ),
-                activeSessionId: null,
                 onSetAsAvatar: (_, _) async =>
                     fail('Missing image must not be applied'),
               ),
@@ -378,10 +588,22 @@ void main() {
   }
 }
 
-Widget _wrap(Widget child) => ProviderScope(
+Widget _wrap(Widget child, {SessionMedia? media}) => ProviderScope(
   overrides: [
     aiAgentAvatarPathProvider.overrideWithValue(''),
-    isImageGenerationConfiguredProvider.overrideWithValue(true),
+    if (media == null)
+      isImageGenerationConfiguredProvider.overrideWithValue(true)
+    else ...[
+      isImageGenerationConfiguredProvider.overrideWith(
+        (ref) => fail('must not access local image settings'),
+      ),
+      sessionMediaProvider(_remote).overrideWithValue(media),
+      sessionRuntimeProvider(_remote).overrideWith(
+        (ref) => Stream.value(
+          const SessionRuntimeSnapshot(phase: SessionPhase.idle),
+        ),
+      ),
+    ],
   ],
   child: EasyLocalization(
     supportedLocales: const [Locale('en')],

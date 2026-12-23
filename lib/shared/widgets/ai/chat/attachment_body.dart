@@ -1,7 +1,7 @@
-// 职责: 按消息原顺序展示文字与本地附件，并提供图片、音频和文本文件预览。
+// 职责: 按消息原顺序展示文字与所属来源的附件，并提供图片、音频和文本文件预览。
 // 关联文件:
 //   lib/shared/models/ai_message_block.dart
-//   lib/shared/services/ai/files/session_files.dart
+//   lib/shared/providers/session_media.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
 //   lib/shared/widgets/ai/chat/published_chat_image.dart
 //   lib/shared/localization/locale_keys.dart
@@ -9,23 +9,16 @@
 //   assets/translations/zh-CN/ai.json
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
-import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
-import 'package:video_player/video_player.dart';
-import '../../../services/production/runtime.dart';
 import '../../production/playback_controls.dart';
 
 import '../../../localization/app_localization.dart';
 import '../../../localization/locale_keys.dart';
 import '../../../logger/app_logger.dart';
 import '../../../models/ai_message_block.dart';
-import '../../../services/ai/files/session_files.dart';
+import '../../../providers/session_media.dart';
 import '../../../theme/theme.dart';
-import '../../../utils/storage_paths.dart';
 import 'chat_message_parts.dart';
-import 'published_chat_image.dart';
 
 final _log = AppLogger.forModule('ChatAttachment');
 
@@ -33,12 +26,13 @@ class ChatAttachmentBody extends StatelessWidget {
   const ChatAttachmentBody({
     super.key,
     required this.blocks,
+    required this.media,
     this.readOnly = false,
   });
   final List<AiMessageBlock> blocks;
   final bool readOnly;
 
-  static const _textPreviewMaxBytes = 100 * 1024;
+  final SessionMedia? media;
 
   @override
   Widget build(BuildContext context) {
@@ -108,15 +102,12 @@ class ChatAttachmentBody extends StatelessWidget {
   }
 
   Widget _thumbnail(AiAttachmentBlock block, {required Widget unavailable}) {
-    // Restored backups or cleared session folders can leave the reference dangling.
-    final path = RevericPaths.resolveStored(block.path);
-    if (path == null) {
+    final image = media?.thumbnail(block, published: readOnly);
+    if (image == null) {
       return unavailable;
     }
     return Image(
-      image: readOnly
-          ? PublishedChatImage(path, previewSide: 192)
-          : ResizeImage(FileImage(File(path)), width: 192),
+      image: image,
       width: 96,
       height: 72,
       fit: BoxFit.cover,
@@ -127,14 +118,12 @@ class ChatAttachmentBody extends StatelessWidget {
 
   Future<void> _preview(BuildContext context, AiAttachmentBlock block) async {
     try {
-      final file = await SessionFiles().resolve(block.path);
+      final reader = media;
+      if (reader == null) {
+        throw StateError('workspace.source_unavailable');
+      }
       if (block.isAudio) {
-        if (!SessionFiles.isSessionPath(block.path) ||
-            await file.length() > 6 * 1024 * 1024) {
-          throw const FormatException('Invalid audio preview');
-        }
-        await initializeMediaRuntime();
-        final player = VideoPlayerController.file(file);
+        final player = await reader.audio(block);
         try {
           await player.initialize();
           if (context.mounted) {
@@ -164,7 +153,10 @@ class ChatAttachmentBody extends StatelessWidget {
         }
         return;
       }
-      final textPreview = block.isImage ? null : await _readTextPreview(file);
+      final image = block.isImage
+          ? await reader.image(block, published: readOnly)
+          : null;
+      final textPreview = block.isImage ? null : await reader.text(block);
       if (!context.mounted) {
         return;
       }
@@ -177,19 +169,17 @@ class ChatAttachmentBody extends StatelessWidget {
           content: SizedBox(
             width: 640,
             height: 480,
-            child: block.isImage
+            child: image != null
                 ? InteractiveViewer(
-                    child: readOnly
-                        ? Image(
-                            image: PublishedChatImage(file.path),
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, _, _) => Center(
-                              child: Text(
-                                context.t(LocaleKeys.aiAttachmentUnavailable),
-                              ),
-                            ),
-                          )
-                        : Image.file(file, fit: BoxFit.contain),
+                    child: Image(
+                      image: image,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, _, _) => Center(
+                        child: Text(
+                          context.t(LocaleKeys.aiAttachmentUnavailable),
+                        ),
+                      ),
+                    ),
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -236,44 +226,5 @@ class ChatAttachmentBody extends StatelessWidget {
         );
       }
     }
-  }
-
-  static Future<({String text, bool truncated})> _readTextPreview(
-    File file,
-  ) async {
-    final totalBytes = await file.length();
-    if (totalBytes <= _textPreviewMaxBytes) {
-      return (text: await file.readAsString(), truncated: false);
-    }
-    final builder = BytesBuilder(copy: false);
-    await for (final chunk in file.openRead(0, _textPreviewMaxBytes)) {
-      builder.add(chunk);
-    }
-    final bytes = builder.takeBytes();
-    var end = bytes.length;
-    while (end > 0 && (bytes[end - 1] & 0xC0) == 0x80) {
-      end--;
-    }
-    if (end > 0) {
-      final lead = bytes[end - 1];
-      final expected = lead < 0x80
-          ? 1
-          : (lead & 0xE0) == 0xC0
-          ? 2
-          : (lead & 0xF0) == 0xE0
-          ? 3
-          : (lead & 0xF8) == 0xF0
-          ? 4
-          : 1;
-      if (bytes.length - (end - 1) < expected) {
-        end--;
-      } else {
-        end = bytes.length;
-      }
-    }
-    return (
-      text: utf8.decode(bytes.sublist(0, end), allowMalformed: true),
-      truncated: true,
-    );
   }
 }

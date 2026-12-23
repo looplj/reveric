@@ -117,7 +117,11 @@ void main() {
                       isStreamingTail: false,
                       sourceIds: ['historical_question'],
                     ),
-                    activeSessionId: 'historical_session',
+                    target: (
+                      work: localWorkRef('book'),
+                      sessionId: 'historical_session',
+                    ),
+                    live: false,
                   ),
                   ChatMessageView(
                     message: const UIMessage(
@@ -131,7 +135,6 @@ void main() {
                       isStreamingTail: false,
                       sourceIds: ['summary_1'],
                     ),
-                    activeSessionId: 'session_1',
                   ),
                   ChatMessageView(
                     message: const UIMessage(
@@ -147,7 +150,6 @@ void main() {
                       isStreamingTail: false,
                       sourceIds: ['user_file_1'],
                     ),
-                    activeSessionId: 'session_1',
                   ),
                   ChatMessageView(
                     message: const UIMessage(
@@ -163,7 +165,6 @@ void main() {
                       isStreamingTail: false,
                       sourceIds: ['user_selection_1'],
                     ),
-                    activeSessionId: 'session_1',
                   ),
                   ChatMessageView(
                     message: const UIMessage(
@@ -180,7 +181,6 @@ void main() {
                         'subagent_names': ['剧情顾问'],
                       },
                     ),
-                    activeSessionId: 'session_1',
                   ),
                   ChatMessageView(
                     message: const UIMessage(
@@ -193,7 +193,6 @@ void main() {
                       isStreamingTail: false,
                       sourceIds: ['user_plain_1'],
                     ),
-                    activeSessionId: 'session_1',
                   ),
                   ChatMessageView(
                     message: const UIMessage(
@@ -206,7 +205,6 @@ void main() {
                       isStreamingTail: true,
                       sourceIds: ['assistant_waiting_1'],
                     ),
-                    activeSessionId: 'session_1',
                     isWaitingForResponse: true,
                     retryProgress: '1/4',
                   ),
@@ -229,7 +227,6 @@ void main() {
                       isStreamingTail: true,
                       sourceIds: ['assistant_waiting_after_todo_1'],
                     ),
-                    activeSessionId: 'session_1',
                     isWaitingForResponse: true,
                   ),
                 ],
@@ -316,9 +313,7 @@ Future<void> _checkChatSurfaces(
     AiMessageRole role = AiMessageRole.assistant,
   }) async {
     extra.value = ChatMessageView(
-      novelId: 'book',
-      activeSessionId: 'session_1',
-      target: target,
+      target: target ?? (work: localWorkRef('book'), sessionId: 'session_1'),
       onOpenResource: target != null
           ? null
           : (_) => fail('Rendering must not open resources.'),

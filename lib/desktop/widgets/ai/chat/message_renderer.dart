@@ -42,9 +42,7 @@ extension _AiChatPanelMessageRenderer on AiChatPanel {
     return ChatMessageView(
       key: ValueKey(message.id),
       message: message,
-      activeSessionId: activeSessionId,
       target: id == null ? null : (work: localWorkRef(novelId), sessionId: id),
-      novelId: novelId,
       onOpenResource: (request) {
         if (request.work == localWorkRef(novelId)) {
           ref.read(workspaceNavigationProvider.notifier).request(request);
