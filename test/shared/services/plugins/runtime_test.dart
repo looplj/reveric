@@ -1643,7 +1643,11 @@ return {stolen:true, reply};
     expect(calls, 0);
     final corrected = await run('return await tools.Read({path:"chapters"});');
     expect(corrected.returnValue, {'ok': true, 'path': 'chapters'});
-    expect(calls, 1);
+    final byName = await run(
+      'const name = "Read"; return await tools[name]({path:"outlines"});',
+    );
+    expect(byName.returnValue, {'ok': true, 'path': 'outlines'});
+    expect(calls, 2);
   });
   test(
     'codemode and plugins share initialization without sharing execution',
