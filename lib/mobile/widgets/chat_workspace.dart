@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../shared/localization/app_localization.dart';
 import '../../shared/localization/locale_keys.dart';
 import '../../shared/logger/app_logger.dart';
+import '../../shared/models/content_kind.dart';
 import '../../shared/models/novel.dart';
 import '../../shared/models/novel_workspace.dart';
 import '../../shared/models/screenplay_workspace_state.dart';
@@ -23,6 +24,7 @@ import '../../shared/utils/route_pop.dart';
 import '../features/cover_studio/apply_cover.dart';
 import '../features/cover_studio/studio_page.dart';
 import '../features/map/studio_page.dart';
+import '../features/screenplay/editor_page.dart';
 import '../pages/chapter_editor_page.dart';
 import '../pages/character_editor_page.dart';
 import '../pages/entry_editor_page.dart';
@@ -76,7 +78,7 @@ extension MobileChatWorkspace on Novel {
       );
 }
 
-/// 「最近改动」弹层返回条目后，按 section 打开对应的编辑页。
+/// 从对话资源卡片或最近改动打开当前作品的条目，远程沿用只读入口。
 /// push 在本聊天页之上，返回即回到聊天页。移动端无落点的 section（作品简介/地图等）忽略。
 Future<void> openChatWorkspaceResource(
   BuildContext context,
@@ -85,6 +87,11 @@ Future<void> openChatWorkspaceResource(
   Novel novel,
   WorkspaceNavigationRequest request,
 ) async {
+  if (!request.appliesTo(work) ||
+      novel.id != work.workId ||
+      ModalRoute.of(context)?.isCurrent != true) {
+    return;
+  }
   final navigator = Navigator.of(context);
   final novelId = novel.id;
   final id = request.itemId;
@@ -94,7 +101,11 @@ Future<void> openChatWorkspaceResource(
       if (id == null) {
         return;
       }
-      page = MobileChapterEditorPage(novel: novel, initialChapterId: id);
+      page = MobileChapterEditorPage(
+        source: work.source,
+        novel: novel,
+        initialChapterId: id,
+      );
     case NovelWorkspaceSection.outlines:
       if (id == null) {
         return;
@@ -104,16 +115,26 @@ Future<void> openChatWorkspaceResource(
       if (id == null) {
         return;
       }
-      page = MobileCharacterEditorPage(novelId: novelId, characterId: id);
+      page = MobileCharacterEditorPage(
+        source: work.source,
+        novelId: novelId,
+        characterId: id,
+        isScreenplay: novel.contentKind == contentKindScreenplay,
+      );
     case NovelWorkspaceSection.foreshadowings:
       if (id == null) {
         return;
       }
-      page = MobileForeshadowingEditorPage(
-        novelId: novelId,
-        databasePath: novel.contentDatabasePath!,
-        foreshadowingId: id,
-      );
+      page = work.source != localSource
+          ? MobileForeshadowingEditorPage.readOnly(
+              work: work,
+              foreshadowingId: id,
+            )
+          : MobileForeshadowingEditorPage(
+              novelId: novelId,
+              databasePath: novel.contentDatabasePath!,
+              foreshadowingId: id,
+            );
     case NovelWorkspaceSection.lore:
     case NovelWorkspaceSection.materials:
     case NovelWorkspaceSection.skills:
@@ -125,6 +146,7 @@ Future<void> openChatWorkspaceResource(
         return;
       }
       page = MobileEntryEditorPage(
+        source: work.source,
         novelId: novelId,
         section: section,
         entryId: id,
@@ -142,6 +164,14 @@ Future<void> openChatWorkspaceResource(
     case NovelWorkspaceSection.screenplay_script:
     case NovelWorkspaceSection.screenplay_outline:
     case NovelWorkspaceSection.screenplay_scenes:
+      if (work.source != localSource) {
+        if (id == null) {
+          return;
+        }
+        return request.section == NovelWorkspaceSection.screenplay_outline
+            ? openRemoteScreenplay(context, work, episodeId: id, outline: true)
+            : openRemoteScreenplay(context, work, sceneId: id);
+      }
       final provider = screenplayWorkspaceStateControllerProvider(work);
       final current = ref.read(provider);
       final section = switch (request.section) {

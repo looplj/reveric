@@ -31,11 +31,17 @@ import 'package:reveric/shared/providers/remote_reading.dart';
 import 'package:reveric/shared/providers/settings_providers.dart'
     show appSettingsDatabaseProvider;
 import 'package:reveric/mobile/features/screenplay/scene_card.dart';
+import 'package:reveric/mobile/features/screenplay/production_entry.dart';
 import 'package:reveric/mobile/widgets/workspace_header.dart';
 import 'package:reveric/mobile/features/screenplay/support.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/widgets/section_chips.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
+import 'package:reveric/mobile/features/production/workspace_page.dart';
+import 'package:reveric/mobile/features/production/asset_library_page.dart';
+import 'package:reveric/shared/providers/production_media.dart';
+import 'package:reveric/shared/services/production/asset_queries.dart';
+import 'package:reveric/shared/widgets/production/asset_picker_grid.dart';
 import 'package:reveric/shared/providers/remote_production.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
@@ -173,6 +179,9 @@ void main() {
             work: work,
             episodeId: finale,
           )).overrideWith((_) => dao.watchScenes(finale)),
+          assetQueriesProvider(
+            work.source,
+          ).overrideWithValue(LocalAssetQueries(assets, source: work.source)),
           screenplayRootProvider(work).overrideWith((_) => dao.watchRoot()),
           characterProfilesProvider(
             work,
@@ -196,6 +205,14 @@ void main() {
             work,
             root.id,
           ).overrideWith((_) => stats.stream),
+          remoteStoryboardShotsProvider((
+            work: work,
+            episodeId: finale,
+          )).overrideWith((_) => Stream.value(const [])),
+          productionEpisodeCanvasProvider((
+            work: work,
+            episodeId: finale,
+          )).overrideWith((_) => Stream.value(null)),
           screenplayEpisodeScriptPreviewProvider.overrideWith((_, args) {
             expect(args.$1, work);
             loaded.add(args.$2);
@@ -252,6 +269,7 @@ void main() {
       );
       expect(find.text('Keep writing'), findsOneWidget);
       expect(find.text('First dock'), findsOneWidget);
+      expect(find.byTooltip('Asset Library'), findsNothing);
       expect(find.text('Read Only'), findsOneWidget);
       expect(find.text('Logline'), findsOneWidget);
       expect(loaded, isEmpty);
@@ -344,6 +362,16 @@ void main() {
       );
       expect(references.work, work);
       expect(references.actions, isNull);
+      await selectTab('Video');
+      expect(find.byType(MobileEpisodeProductionEntry), findsOneWidget);
+      expect(find.text('0/0 adopted'), findsOneWidget);
+      await selectTab('Asset Library');
+      expect(find.byType(MobileAssetLibraryView), findsOneWidget);
+      final grid = tester.widget<AssetPickerGrid>(find.byType(AssetPickerGrid));
+      expect(grid.source, work.source);
+      expect(grid.filter.novelId, work.workId);
+      expect(grid.filter.includeShared, isTrue);
+      expect(find.text('No matching media'), findsOneWidget);
       await selectTab('Outline');
       expect(
         tester
@@ -351,6 +379,52 @@ void main() {
             .data,
         'The crew decides.',
       );
+      await tester.tap(find.byTooltip('Open Production Canvas'));
+      await tester.pumpAndSettle();
+      final workspace = find.byType(MobileProductionWorkspacePage);
+      final opened = tester.widget<MobileProductionWorkspacePage>(workspace);
+      expect(opened.work, work);
+      expect(opened.episodeId, finale);
+      await tester.tap(find.byTooltip('Storyboard'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('View source'));
+      await tester.pumpAndSettle();
+      expect(workspace, findsNothing);
+      expect(find.byType(MobileScreenplayScriptPage), findsOneWidget);
+      expect(find.text('Safe harbour'), findsOneWidget);
+      await selectTab('Outline');
+      // 关系证据只有场次 ID；跨季定位到第二场，不能悄悄打开首集或第一场。
+      final target = await service.createScene(
+        screenplayId: root.id,
+        episodeId: finale,
+        title: 'After the storm',
+      );
+      await service.writeElements(
+        sceneId: target,
+        elements: [
+          const ScreenplayElement(
+            type: ScreenplayElementType.action,
+            text: 'Land ahead',
+          ),
+        ],
+      );
+      final editor = tester.element(find.byType(MobileScreenplayEditorPage));
+      unawaited(openRemoteScreenplay(editor, work, sceneId: target));
+      await tester.pumpAndSettle();
+      expect(find.text('Land ahead').hitTestable(), findsOneWidget);
+      expect(detailRequests.last, target);
+      await tester.tap(
+        find.textContaining('2、', findRichText: true).hitTestable().first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Scene properties'), findsOneWidget);
+      expect(detailRequests.where((id) => id == target), hasLength(1));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Safe harbour').hitTestable(), findsNothing);
+      expect(find.byType(EditableText), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('AI Assistant'));
       final chat =
           observer.latest!.builder(

@@ -1,4 +1,4 @@
-// 职责: 将移动聊天的一条订阅消息接到共享消息视图和本机媒体、诊断入口。
+// 职责: 将移动聊天的一条订阅消息接到共享消息视图和所属设备的媒体、诊断入口。
 // 关联文件:
 //   lib/mobile/pages/novel_chat_page.dart
 //   lib/shared/widgets/ai/chat/chat_message_view.dart
@@ -81,9 +81,8 @@ class MobileChatMessageItem extends ConsumerWidget {
             retryProgress: '',
           );
 
-    final canEdit = ref
-        .watch(shelfCapabilitiesProvider(target.work.source))
-        .canEdit;
+    final access = ref.watch(shelfCapabilitiesProvider(target.work.source));
+    final canEdit = access.canEdit;
     return ChatMessageView(
       key: ValueKey(msg.id),
       message: msg,
@@ -111,7 +110,7 @@ class MobileChatMessageItem extends ConsumerWidget {
               itemId: itemId,
             ),
       onOpenSessionReference: actions.onOpenSessionReference,
-      onOpenResource: !canEdit
+      onOpenResource: !access.canOpen || !access.online
           ? null
           : (request) {
               if (request.work == target.work) {
@@ -126,7 +125,7 @@ class MobileChatMessageItem extends ConsumerWidget {
                 );
               }
             },
-      onOpenCanvas: canEdit ? actions.onOpenCanvas : null,
+      onOpenCanvas: access.canOpen ? actions.onOpenCanvas : null,
       onOpenMedia: (assetId) => unawaited(
         Navigator.of(context).push<void>(
           MaterialPageRoute(

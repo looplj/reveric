@@ -55,6 +55,7 @@ extension MobileScreenplaySection on ScreenplayWorkspaceSection {
     ScreenplayWorkspaceSection.scenes =>
       NovelWorkspaceSection.screenplay_scenes,
     ScreenplayWorkspaceSection.video => NovelWorkspaceSection.storyboard,
+    ScreenplayWorkspaceSection.assets => NovelWorkspaceSection.media_assets,
     ScreenplayWorkspaceSection.characters => NovelWorkspaceSection.characters,
     ScreenplayWorkspaceSection.foreshadowings =>
       NovelWorkspaceSection.foreshadowings,

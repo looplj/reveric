@@ -1,4 +1,4 @@
-// 职责: 展示移动端作品编辑页共享标题栏 — 返回按钮、居中标题/副标题（可选点击展开）与右侧图标操作。
+// 职责: 展示移动端作品编辑页共享标题栏 — 返回按钮、左对齐标题/副标题（可选点击展开）与右侧图标操作。
 // 关联文件:
 //   lib/mobile/pages/novel_editor_page.dart
 //   lib/mobile/features/screenplay/editor_page.dart
@@ -36,18 +36,17 @@ class MobileWorkspaceHeader extends StatelessWidget {
 
     final titleContent = Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
           style: typo.uiSemibold.copyWith(color: colors.textPrimary),
         ),
         if (subtitle.isNotEmpty) ...[
           const SizedBox(height: 2),
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
@@ -84,6 +83,7 @@ class MobileWorkspaceHeader extends StatelessWidget {
             tooltip: MaterialLocalizations.of(context).backButtonTooltip,
             onPressed: onBack,
           ),
+          const SizedBox(width: RevericSpacing.xs),
           Expanded(
             child: onTitleTap == null
                 ? titleContent

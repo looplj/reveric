@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/mobile/features/screenplay/editor_page.dart
 //   lib/mobile/features/production/workspace_page.dart
-//   lib/shared/providers/storyboard.dart
+//   lib/shared/providers/remote_production.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -18,7 +18,7 @@ import '../../../shared/components/reveric_surfaces.dart';
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/work_ref.dart';
-import '../../../shared/providers/storyboard.dart';
+import '../../../shared/providers/remote_production.dart';
 import '../../../shared/theme/theme.dart';
 
 class MobileEpisodeProductionEntry extends ConsumerWidget {
@@ -33,7 +33,7 @@ class MobileEpisodeProductionEntry extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final clips = ref.watch(storyboardShotsProvider(episode));
+    final clips = ref.watch(productionStoryboardShotsProvider(episode));
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 

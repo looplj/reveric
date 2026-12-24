@@ -45,7 +45,9 @@ import 'package:reveric/mobile/features/library/resume.dart';
 import 'package:reveric/shared/providers/work_resume.dart';
 import 'package:reveric/mobile/pages/works_page.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
+import 'package:reveric/mobile/features/production/canvas_page.dart';
 import 'package:reveric/shared/providers/remote_access_providers.dart';
+import 'package:reveric/shared/providers/remote_production.dart';
 import 'package:reveric/shared/services/remote_access/client.dart';
 import 'package:reveric/shared/services/remote_access/pairing.dart';
 import 'package:reveric/mobile/providers/tab_providers.dart';
@@ -241,6 +243,7 @@ void main() {
     const computer = (sourceId: 'computer');
     final local = await _libraryDatabase(_novel());
     const work = (source: computer, workId: 'novel_test');
+    const board = (source: computer, workId: contentKindCanvas);
     final desktop = _ComputerShelf();
     desktop.works['older'] = _novel(
       id: 'older',
@@ -325,12 +328,13 @@ void main() {
           source: computer,
           workId: contentKindScreenplay,
         )).overrideWith((_) => Stream.value(null)),
-        // Observe navigation independently of the content and chat adapters.
-        for (final id in [
-          contentKindNovel,
-          contentKindScreenplay,
-          contentKindCanvas,
-        ])
+        sessionHistoryActionsProvider(board).overrideWithValue(chat),
+        sessionToolsProvider(board).overrideWithValue(chat),
+        productionEpisodeCanvasProvider((
+          work: board,
+          episodeId: '',
+        )).overrideWith((_) => Stream.value(null)),
+        for (final id in [contentKindNovel, contentKindScreenplay])
           novelProvider((
             source: computer,
             workId: id,
@@ -382,6 +386,27 @@ void main() {
         find.byType(MobileWorkspaceEditorPage),
       );
       expect(page.work, (source: computer, workId: id));
+      if (id == contentKindCanvas) {
+        final draft = find.descendant(
+          of: find.byType(MobileChatComposer),
+          matching: find.byType(EditableText),
+        );
+        await tester.enterText(draft, 'Keep this draft');
+        await tester.pump();
+        await tester.tap(find.byTooltip('Open canvas'));
+        await tester.pumpAndSettle();
+        final workspace = find.byType(MobileProductionCanvasPage);
+        expect(
+          tester.widget<MobileProductionCanvasPage>(workspace).work,
+          board,
+        );
+        Navigator.of(tester.element(workspace)).pop();
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<EditableText>(draft).controller.text,
+          'Keep this draft',
+        );
+      }
       Navigator.of(
         tester.element(find.byType(MobileWorkspaceEditorPage)),
       ).pop();
@@ -439,6 +464,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Computer novel').last);
     await tester.pumpAndSettle();
+    expect(find.byTooltip('Asset Library'), findsNothing);
+    expect(
+      tester.widget<MobileSectionChips>(find.byType(MobileSectionChips)).labels,
+      isNot(contains('Asset Library')),
+    );
     await tester.tap(
       find.descendant(
         of: find.byType(MobileSectionChips),
@@ -483,6 +513,15 @@ void main() {
       session.sessionId,
     );
     expect(find.text('Reply from desktop', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Chapter two'));
+    await tester.pumpAndSettle();
+    final linked = tester.widget<MobileChapterEditorPage>(chapterPage);
+    expect(linked.source, computer);
+    expect(linked.initialChapterId, second.id);
+    Navigator.of(tester.element(chapterPage)).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open recent novel'));
+    await verifyWorkspace('recent');
     expect(tester.widget<EditableText>(field).controller.text, 'Next draft');
     await tester.tap(find.byTooltip('Send'));
     await tester.pumpAndSettle();
@@ -1074,7 +1113,30 @@ class _ComputerChat extends Fake
         sessionId: target.sessionId,
         isLoaded: true,
         messages: [
-          AiMessage.assistant(id: 'reply', content: 'Reply from desktop'),
+          AiMessage.assistant(
+            id: 'reply',
+            content:
+                'Reply from desktop\n<a2ui>root = ChapterCard("second")</a2ui>',
+            blocks: const [
+              AiTextBlock(
+                id: 'text',
+                text:
+                    'Reply from desktop\n<a2ui>root = ChapterCard("second")</a2ui>',
+              ),
+              AiSuggestNextActionBlock(
+                id: 'next',
+                callId: 'work',
+                suggestions: [
+                  {
+                    'id': 'open',
+                    'kind': 'work',
+                    'label': 'Open recent novel',
+                    'work_id': 'recent',
+                  },
+                ],
+              ),
+            ],
+          ),
         ],
       ),
     );

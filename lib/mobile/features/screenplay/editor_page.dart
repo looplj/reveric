@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/mobile/pages/workspace_editor_page.dart
 //   lib/mobile/features/screenplay/script_page.dart
+//   lib/mobile/features/production/workspace_page.dart
 //   lib/shared/providers/screenplay_providers.dart
 //   lib/shared/providers/screenplay_workspace_state_provider.dart
 //   lib/mobile/pages/novel_chat_page.dart
@@ -49,6 +50,7 @@ import '../../../shared/widgets/screenplay/loading.dart';
 import '../../pages/novel_chat_page.dart';
 import '../../widgets/section_chips.dart';
 import '../../widgets/workspace_header.dart';
+import '../production/asset_library_page.dart';
 import '../production/workspace_page.dart';
 import 'production_entry.dart';
 import 'shared_content.dart';
@@ -67,6 +69,7 @@ const mobileScreenplaySectionLabelKeys = <ScreenplayWorkspaceSection, String>{
   ScreenplayWorkspaceSection.foreshadowings: LocaleKeys.workspaceForeshadowings,
   ScreenplayWorkspaceSection.scenes: LocaleKeys.screenplayScenes,
   ScreenplayWorkspaceSection.video: LocaleKeys.productionTitle,
+  ScreenplayWorkspaceSection.assets: LocaleKeys.assetLibraryTitle,
   ScreenplayWorkspaceSection.lore: LocaleKeys.workspaceLore,
   ScreenplayWorkspaceSection.outline: LocaleKeys.screenplayOutline,
   ScreenplayWorkspaceSection.compendium: LocaleKeys.workspaceSidebarCompendium,
@@ -267,9 +270,9 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
     }
 
     final section = workspace.section;
-    final sections = mobileScreenplaySectionLabelKeys.keys
-        .where((item) => canEdit || item != ScreenplayWorkspaceSection.video)
-        .toList(growable: false);
+    final sections = mobileScreenplaySectionLabelKeys.keys.toList(
+      growable: false,
+    );
     final isEpisodeSection = const {
       ScreenplayWorkspaceSection.script,
       ScreenplayWorkspaceSection.outline,
@@ -373,6 +376,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
         null when !selection.state.isHydrated => const ScreenplayLoading(),
         null => Center(child: Text(context.t(LocaleKeys.storyboardNoEpisode))),
       },
+      ScreenplayWorkspaceSection.assets => MobileAssetLibraryView(work: work),
       _ => MobileScreenplaySharedContent(
         key: ValueKey(section),
         novel: item,
@@ -443,6 +447,13 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
                     }
                   },
                 ),
+              if (episode != null &&
+                  section != ScreenplayWorkspaceSection.video)
+                RevericIconButton(
+                  icon: RevericIcons.flow_arrow,
+                  tooltip: context.t(LocaleKeys.productionOpenWorkspace),
+                  onPressed: openProduction,
+                ),
               RevericIconButton(
                 icon: RevericIcons.auto_awesome,
                 tooltip: context.t(
@@ -456,8 +467,8 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
           ),
           MobileSectionChips(
             labels: [
-              for (final item in sections)
-                context.t(mobileScreenplaySectionLabelKeys[item]!),
+              for (final key in mobileScreenplaySectionLabelKeys.values)
+                context.t(key),
             ],
             selectedIndex: sections.indexOf(section),
             onSelect: (index) async {

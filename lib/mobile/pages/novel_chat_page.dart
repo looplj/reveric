@@ -91,7 +91,6 @@ import '../../shared/providers/workspace_capabilities.dart';
 import '../providers/chat_providers.dart';
 import '../../shared/providers/async_read.dart';
 import '../../shared/providers/novel_providers.dart';
-import '../../shared/providers/production_canvas.dart';
 import '../../shared/providers/production_view.dart';
 import '../../shared/providers/settings_providers.dart';
 import '../../shared/services/ai/chat_panel_commands.dart';
@@ -1272,7 +1271,18 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       }
     }
 
-    void openCanvas() {
+    void attachNode(AiContextReference reference) {
+      if (!context.mounted) {
+        return;
+      }
+      attachedReferences.value = {
+        ...attachedReferences.value,
+        reference,
+      }.toList();
+      composerFocusNode.requestFocus();
+    }
+
+    void openCanvas({String? canvasId, String? nodeId}) {
       if (ModalRoute.isCurrentOf(context) != true) {
         return;
       }
@@ -1280,73 +1290,30 @@ class _MobileNovelChatBody extends HookConsumerWidget {
       unawaited(
         Navigator.of(context).push<void>(
           MaterialPageRoute(
-            builder: (_) => MobileProductionCanvasPage(
-              novel: novel,
-              onAttachReference: (reference) {
-                if (!context.mounted) {
-                  return;
-                }
-                attachedReferences.value = {
-                  ...attachedReferences.value,
-                  reference,
-                }.toList();
-                composerFocusNode.requestFocus();
-              },
-            ),
+            builder: (_) =>
+                canvasId == null &&
+                    contentKind == contentKindScreenplay &&
+                    currentEpisodeId != null
+                ? MobileProductionWorkspacePage.episode(
+                    novel: novel,
+                    source: work.source,
+                    episodeId: currentEpisodeId!,
+                    seasonId: currentSeasonId,
+                    hasMultipleSeasons: hasMultipleSeasons,
+                    onAttachReference: attachNode,
+                  )
+                : MobileProductionCanvasPage(
+                    novel: novel,
+                    source: work.source,
+                    canvasId: canvasId,
+                    nodeId: nodeId,
+                    seasonId: currentSeasonId,
+                    hasMultipleSeasons: hasMultipleSeasons,
+                    onAttachReference: attachNode,
+                  ),
           ),
         ),
       );
-    }
-
-    Future<void> openProductionCanvasFromCard(
-      String canvasId, {
-      String? nodeId,
-    }) async {
-      if (nodeId != null && nodeId.isNotEmpty) {
-        ref
-            .read(productionCanvasFocusProvider.notifier)
-            .request(work: work, canvasId: canvasId, nodeId: nodeId);
-      }
-      if (contentKind == contentKindCanvas) {
-        openCanvas();
-        return;
-      }
-      if (ModalRoute.isCurrentOf(context) != true) {
-        return;
-      }
-      try {
-        final queries = await ref.read(
-          productionCanvasQueriesProvider(work).future,
-        );
-        final episodeId = await queries.episodeIdForCanvas(canvasId);
-        if (!context.mounted ||
-            episodeId == null ||
-            ModalRoute.isCurrentOf(context) != true) {
-          return;
-        }
-        composerFocusNode.unfocus();
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => MobileProductionWorkspacePage.episode(
-              novel: novel,
-              episodeId: episodeId,
-              seasonId: currentSeasonId,
-              hasMultipleSeasons: hasMultipleSeasons,
-            ),
-          ),
-        );
-      } catch (error, stackTrace) {
-        _log.error(
-          'open production canvas failed canvasId=$canvasId nodeId=$nodeId',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.t(LocaleKeys.commonLoadFailed))),
-          );
-        }
-      }
     }
 
     final openPermissions = canEdit && toolApprovalEnabled && novelId.isNotEmpty
@@ -1372,7 +1339,7 @@ class _MobileNovelChatBody extends HookConsumerWidget {
         onFork: (sourceId) => _forkFromMessage(context, ref, sourceId),
         onOpenSessionReference: openSource,
         onOpenCanvas: (canvasId, {nodeId}) =>
-            unawaited(openProductionCanvasFromCard(canvasId, nodeId: nodeId)),
+            openCanvas(canvasId: canvasId, nodeId: nodeId),
         onRollbackTurn: rollbackTurnAndRedraft,
       ),
       emptyStateActions: [
@@ -1604,7 +1571,11 @@ class _MobileNovelChatBody extends HookConsumerWidget {
               onHistory: openHistory,
               onNew: startNewSession,
               onPermissions: openPermissions,
-              onOpenCanvas: canEdit && contentKind == contentKindCanvas
+              onOpenCanvas:
+                  access.canOpen &&
+                      (contentKind == contentKindCanvas ||
+                          (contentKind == contentKindScreenplay &&
+                              currentEpisodeId != null))
                   ? openCanvas
                   : null,
               // 横屏画布退出时方向尚未恢复，长草稿和节点引用允许在有限高度内滚动。
