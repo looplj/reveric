@@ -8,6 +8,8 @@
 
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show CouldNotRollBackException;
+
 import '../../models/agent_skill.dart';
 import '../../utils/utf16_safe_text.dart';
 import 'codemode/tool.dart';
@@ -232,6 +234,26 @@ const int _maxStackFrames = 5;
 
 /// Create 诊断中单个字段值的最大长度。
 const int _maxToolInputStringLen = 100;
+
+/// 多层回滚异常从外向内包装。截断之前先为原始错误和对应堆栈保留空间。
+Map<String, String> toolExceptionDiagnostics(Object error, StackTrace stack) {
+  final rollbacks = <Object>[];
+  while (error is CouldNotRollBackException) {
+    rollbacks.add(error.exception);
+    stack = error.originalStackTrace;
+    error = error.cause;
+  }
+  return {
+    'exception_type': safeErrorTypeName(error),
+    'exception_message': sanitizeExceptionMessage(
+      [
+        error,
+        for (final rollback in rollbacks.reversed) 'rollback=$rollback',
+      ].join('\n'),
+    ),
+    'stack_top': sanitizeStackTop(stack),
+  };
+}
 
 /// 清洗异常 message：截断到 [_maxExceptionMessageLen] 字符。
 ///

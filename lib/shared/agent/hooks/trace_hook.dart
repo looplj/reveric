@@ -203,12 +203,7 @@ class TraceHook extends AgentHook {
         toolName,
         sessionMode: _sessionMode(),
         providerId: _providerId?.call(),
-        result: {
-          ...result,
-          'exception_type': safeErrorTypeName(error),
-          'exception_message': sanitizeExceptionMessage(error),
-          'stack_top': sanitizeStackTop(stackTrace),
-        },
+        result: {...result, ...toolExceptionDiagnostics(error, stackTrace)},
       );
       return true;
     } catch (reportError, reportStack) {

@@ -426,21 +426,27 @@ class ProviderStreamException implements Exception {
       'ProviderStreamException(type: $type, code: $code): $message';
 }
 
-/// 识别 HTTP 400 或流内错误中明确的上下文超限码，不从自由文本推断失败原因。
+/// 识别明确的超限码和带 input_tokens 参数的结构化窗口拒绝，避免误判普通 400。
 /// SDK 可能把错误码放在属性、响应体或 JSON message 中。
 bool isContextLengthExceeded(Object error) {
   if (error is! ProviderStreamException && tryReadStatusCode(error) != 400) {
     return false;
   }
-  const code = 'context_length_exceeded';
+  const codes = {'context_length_exceeded', 'exceed_context_size_error'};
   bool containsCode(Object? value, int depth) {
     if (depth > 5) {
       return false;
     }
     if (value is Map) {
-      return value['code'] == code ||
-          value['type'] == code ||
-          value['error_type'] == code ||
+      final message = value['message'];
+      return codes.contains(value['code']) ||
+          codes.contains(value['type']) ||
+          codes.contains(value['error_type']) ||
+          (value['param'] == 'input_tokens' &&
+              message is String &&
+              message.contains("maximum context length") &&
+              message.contains('output tokens') &&
+              message.contains('input tokens')) ||
           containsCode(value['error'], depth + 1) ||
           containsCode(value['message'], depth + 1);
     }
@@ -458,6 +464,7 @@ bool isContextLengthExceeded(Object error) {
   for (final read in <Object? Function()>[
     () => {'code': providerError.code},
     () => {'type': providerError.type},
+    () => {'param': providerError.param, 'message': providerError.message},
     () => providerError.body,
     () => providerError.message,
   ]) {

@@ -660,6 +660,9 @@ class SmartAgentContextManager implements AgentContextManager {
     );
   }
 
+  bool get canCompactAfterRejection =>
+      summarizer != null && _selectCutPoint(_inner.messages).$1 > 0;
+
   /// 执行压缩。
   ///
   /// 早期历史全量压进摘要（不保留已完成的历史轮次）；普通新回合保留末尾待回复
@@ -670,6 +673,7 @@ class SmartAgentContextManager implements AgentContextManager {
   /// [systemPromptTokens] 与 [shouldCompact] 传入的值一致，使 outcome 的前后
   /// token 数与触发判断同一口径（含 system prompt 与上次 usage 中的工具定义）。
   Future<CompactionOutcome> compact({
+    bool afterRejection = false,
     String? taskText,
     AgentCancellationToken? cancellationToken,
     int systemPromptTokens = 0,
@@ -722,7 +726,8 @@ class SmartAgentContextManager implements AgentContextManager {
       // 先计算完整候选状态，全部验证通过后再一次性提交。
       _contextSupplement = const [];
       final rawSummary = await summarizer(
-        messages: msgs,
+        // 已被服务端拒绝的完整请求不能原样交给摘要模型。仅总结将被替换的历史。
+        messages: afterRejection ? overflow : msgs,
         previousSummary: _summary,
         cancellationToken: cancellationToken,
       );

@@ -4,10 +4,30 @@
 
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show CouldNotRollBackException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/shared/services/ai/tool_error_normalize.dart';
 
 void main() {
+  test('nested rollback reports original cause and original frame first', () {
+    final trace = StackTrace.fromString(
+      '#0 write (package:reveric/write.dart:23:8)',
+    );
+    final inner = CouldNotRollBackException(
+      StateError('write failed'),
+      trace,
+      'savepoint missing',
+    );
+    final result = toolExceptionDiagnostics(
+      CouldNotRollBackException(inner, StackTrace.current, 'x' * 800),
+      StackTrace.current,
+    );
+    expect(
+      result['exception_message'],
+      startsWith('Bad state: write failed\nrollback=savepoint missing'),
+    );
+    expect(result['stack_top'], 'write.dart:23:8');
+  });
   group('collectionFromToolPath', () {
     test('extracts first segment and agents_rules', () {
       expect(collectionFromToolPath('/chapters/abc/title'), 'chapters');

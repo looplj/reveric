@@ -2264,61 +2264,150 @@ void main() {
     });
 
     test(
-      'context limit codes produce a specific failure without retry',
+      'context recovery never resends unchanged history after summary failure',
       () async {
-        final errors = <Object>[
-          const openai.ApiException(
-            statusCode: 400,
-            message: 'Request rejected',
-            code: 'context_length_exceeded',
-          ),
-          const openai.ApiException(
-            statusCode: 400,
-            message: 'Request rejected',
-            type: 'context_length_exceeded',
-          ),
-          const openai.ApiException(
-            statusCode: 400,
-            message: 'Request rejected',
-            body: {
-              'error': {'code': 'context_length_exceeded'},
-            },
-          ),
-          // 生产中的网关把整个 JSON 错误体保留在 SDK message 内。
-          const _StatusCodeException(
-            400,
-            message:
-                '{"error":{"message":"Maximum context length exceeded",'
-                '"code":400},"error_type":"context_length_exceeded"}',
-          ),
-          const _StatusCodeException(
-            400,
-            message: '{"error":{"type":"context_length_exceeded"}}',
-          ),
-        ];
-        for (final error in errors) {
-          final client = _FlakyStreamClient([_StreamScript(error: error)]);
-          final events = await build(
-            client,
-            providerId: 'custom',
-          ).process('hi').toList();
-          final failure = events.whereType<AgentError>().single.failure;
-          expect(failure.kind, AiRunFailureKind.contextWindowExhausted);
-          expect(failure.providerId, 'custom');
-          expect(
-            localizeAiRunFailure(failure, (key) => key),
-            'ai.context_window_exhausted',
-          );
-          expect(classifyRequestError(error), 'context_length_exceeded');
-          expect(
-            shouldReportRequestError(classifyRequestError(error)),
-            isFalse,
-          );
-          expect(client.calls, 1);
-          expect(events.whereType<AgentRoundRetry>(), isEmpty);
-        }
+        const rejected = _StatusCodeException(
+          400,
+          message: '{"error":{"type":"exceed_context_size_error"}}',
+        );
+        final client = _FlakyStreamClient([
+          const _StreamScript(error: rejected),
+        ]);
+        final manager = SmartAgentContextManager()
+          ..addMessages([AgentMessage.user(id: 'earlier', content: 'early')])
+          ..summarizer =
+              ({required messages, previousSummary, cancellationToken}) async {
+                throw StateError('summary refused');
+              };
+        final events = await build(
+          client,
+          ctxMgr: manager,
+        ).process('current').toList();
+        expect(client.calls, 1);
+        expect(events.whereType<AgentCompactionEnd>().single.ok, isFalse);
+        expect(events.whereType<AgentRoundRetry>(), isEmpty);
+        expect(
+          events.whereType<AgentError>().single.failure.kind,
+          AiRunFailureKind.contextWindowExhausted,
+        );
+        expect(manager.messages.any((m) => m.id == 'earlier'), isTrue);
       },
     );
+
+    for (final retryFails in [false, true]) {
+      test(
+        'context rejection compacts once below threshold, retryFails=$retryFails',
+        () async {
+          const rejected = _StatusCodeException(
+            400,
+            message:
+                '{"error":{"type":"exceed_context_size_error","n_ctx":8192}}',
+          );
+          final client = _FlakyStreamClient([
+            const _StreamScript(error: rejected),
+            if (retryFails)
+              const _StreamScript(error: rejected)
+            else
+              _StreamScript(events: [TextDelta('ok'), StreamComplete()]),
+          ]);
+          final manager = SmartAgentContextManager()
+            ..addMessages([
+              AgentMessage.user(id: 'earlier', content: 'early context'),
+            ])
+            ..summarizer =
+                ({
+                  required messages,
+                  previousSummary,
+                  cancellationToken,
+                }) async {
+                  expect(messages.single.id, 'earlier');
+                  return 'summary';
+                };
+          final events = await build(
+            client,
+            ctxMgr: manager,
+          ).process('current').toList();
+          expect(client.calls, 2);
+          expect(manager.compactionCount, 1);
+          expect(events.whereType<AgentRoundRetry>(), hasLength(1));
+          expect(client.capturedMessages.last.last.content, 'current');
+          expect(
+            client.capturedMessages.last.any((m) => m.id == 'earlier'),
+            isFalse,
+          );
+          if (retryFails) {
+            expect(
+              events.whereType<AgentError>().single.failure.kind,
+              AiRunFailureKind.contextWindowExhausted,
+            );
+          } else {
+            expect(events.whereType<AgentDone>().single.finalText, 'ok');
+          }
+        },
+      );
+    }
+
+    test('context limit codes without compressible history do not retry', () async {
+      final errors = <Object>[
+        const openai.ApiException(
+          statusCode: 400,
+          param: 'input_tokens',
+          message:
+              "This model's maximum context length is 262144 tokens. You requested 48000 output tokens and 214145 input tokens.",
+        ),
+        const _StatusCodeException(
+          400,
+          message:
+              '{"error":{"param":"input_tokens","message":"maximum context length is 262144 tokens; 48000 output tokens and 214145 input tokens"}}',
+        ),
+        const openai.ApiException(
+          statusCode: 400,
+          message: 'Request rejected',
+          code: 'context_length_exceeded',
+        ),
+        const openai.ApiException(
+          statusCode: 400,
+          message: 'Request rejected',
+          type: 'context_length_exceeded',
+        ),
+        const openai.ApiException(
+          statusCode: 400,
+          message: 'Request rejected',
+          body: {
+            'error': {'code': 'context_length_exceeded'},
+          },
+        ),
+        // 生产中的网关把整个 JSON 错误体保留在 SDK message 内。
+        const _StatusCodeException(
+          400,
+          message:
+              '{"error":{"message":"Maximum context length exceeded",'
+              '"code":400},"error_type":"context_length_exceeded"}',
+        ),
+        const _StatusCodeException(
+          400,
+          message: '{"error":{"type":"context_length_exceeded"}}',
+        ),
+      ];
+      for (final error in errors) {
+        final client = _FlakyStreamClient([_StreamScript(error: error)]);
+        final events = await build(
+          client,
+          providerId: 'custom',
+        ).process('hi').toList();
+        final failure = events.whereType<AgentError>().single.failure;
+        expect(failure.kind, AiRunFailureKind.contextWindowExhausted);
+        expect(failure.providerId, 'custom');
+        expect(
+          localizeAiRunFailure(failure, (key) => key),
+          'ai.context_window_exhausted',
+        );
+        expect(classifyRequestError(error), 'context_length_exceeded');
+        expect(shouldReportRequestError(classifyRequestError(error)), isFalse);
+        expect(client.calls, 1);
+        expect(events.whereType<AgentRoundRetry>(), isEmpty);
+      }
+    });
 
     test(
       'ordinary 400 and 413 are not inferred as context exhaustion',

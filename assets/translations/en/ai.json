@@ -88,7 +88,7 @@
   "ai.suggest_rewrite": "Suggest a rewrite",
   "ai.compacting_context": "Organizing context",
   "ai.context_compacted": "Context organized",
-  "ai.context_window_exhausted": "This conversation is too long to continue. Please start a new session and try again.",
+  "ai.context_window_exhausted": "The request exceeds the model’s context window. Increase the context window or shorten your input and try again in a new session.",
   "ai.show_in_document": "Show in document",
   "ai.user_prompt_rewrite": "Suggest a rewrite of the opening paragraph.",
   "ai.user_prompt_synopsis": "/new a one-page synopsis of Iren",

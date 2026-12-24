@@ -88,7 +88,7 @@
   "ai.suggest_rewrite": "建议重写",
   "ai.compacting_context": "正在整理上下文",
   "ai.context_compacted": "上下文已整理",
-  "ai.context_window_exhausted": "上下文过长，无法继续生成回复。请新建会话后重试。",
+  "ai.context_window_exhausted": "上下文超出模型限制。请增大模型的上下文窗口，或缩短输入后在新会话中重试。",
   "ai.show_in_document": "在文档中查看",
   "ai.user_prompt_rewrite": "重写一下开篇第一段。",
   "ai.user_prompt_synopsis": "/new 为 Iren 生成一页人物简介",

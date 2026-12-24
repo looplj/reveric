@@ -688,6 +688,8 @@ class Agent {
         // 当前生效的重试预算：首次尝试尚无错误，先按通用上限记；一旦决定重试，
         // 按该错误的状态码刷新，供两处 attempt 日志引用。
         var activeRetryLimit = maxStreamRetries;
+        var retriedAfterCompaction = false;
+        var systemPromptTokens = 0;
         while (true) {
           // 每次尝试前检查：用户取消可能发生在上一轮 delay / onLLMError await 之后。
           if (_cancelled) {
@@ -710,7 +712,7 @@ class Agent {
             final tools = toolNames != null
                 ? _toolManager.toolDefsForNames(toolNames)
                 : _toolManager.allToolDefs();
-            final systemPromptTokens = estimateTextTokens(
+            systemPromptTokens = estimateTextTokens(
               '${requestTools?.systemPromptOverride ?? systemPrompt}\n'
               '${requestTools?.requestSystemPrompt ?? ''}',
             );
@@ -1090,6 +1092,56 @@ class Agent {
                 }
                 continue; // 重试同一 round（不增 roundIndex，不发新 AgentMessageStart）
               case LLMErrorAbort(:final failure):
+                final manager = _contextManager;
+                if (failure.kind == AiRunFailureKind.contextWindowExhausted &&
+                    !retriedAfterCompaction &&
+                    manager is SmartAgentContextManager &&
+                    manager.canCompactAfterRejection) {
+                  retriedAfterCompaction = true;
+                  final before = manager.currentTokensEstimate(
+                    systemPromptTokens: systemPromptTokens,
+                  );
+                  yield AgentCompactionStart(tokensBefore: before);
+                  CompactionOutcome? outcome;
+                  try {
+                    outcome = await manager.compact(
+                      afterRejection: true,
+                      taskText: task,
+                      cancellationToken: cancellationController.token,
+                      systemPromptTokens: systemPromptTokens,
+                    );
+                  } catch (error, stack) {
+                    if (!_cancelled) {
+                      _log.error(
+                        'Context recovery failed',
+                        error: error,
+                        stackTrace: stack,
+                      );
+                    }
+                  }
+                  if (_cancelled) {
+                    await _runOnCancelled();
+                    inbox?.close();
+                    yield const AgentCancelled();
+                    return;
+                  }
+                  final compacted =
+                      outcome != null && outcome.overflowCount > 0;
+                  yield AgentCompactionEnd(
+                    ok: compacted,
+                    tokensBefore: before,
+                    tokensAfter: outcome?.tokensAfterEstimate ?? before,
+                    reason: compacted ? null : 'context_length_exceeded',
+                  );
+                  if (compacted) {
+                    yield AgentRoundRetry(
+                      attempt: attempt,
+                      reason: 'context_length_exceeded',
+                      retryLimit: attempt,
+                    );
+                    continue;
+                  }
+                }
                 _log.error(
                   'round error round=${_contextManager.roundIndex} '
                   'attempt=$attempt assembledEvent=$streamReceivedFirstEvent '
@@ -1763,9 +1815,7 @@ class Agent {
         'ok': false,
         'error': '$e',
         'error_code': 'exception',
-        'exception_type': safeErrorTypeName(e),
-        'exception_message': sanitizeExceptionMessage(e),
-        'stack_top': sanitizeStackTop(st),
+        ...toolExceptionDiagnostics(e, st),
         'tool_input': sanitizeToolInput(call.toolName, call.arguments),
       };
     }
