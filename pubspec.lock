@@ -1987,12 +1987,11 @@ packages:
     source: hosted
     version: "0.10.0-dev.2"
   super_native_extensions:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: super_native_extensions
-      sha256: cb633ce1150acb2c43e3457f2659a06a77f620f125bf73e15b9217483faf9ec3
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third/super_native_extensions"
+      relative: true
+    source: path
     version: "0.10.0-dev.2"
   sync_http:
     dependency: transitive

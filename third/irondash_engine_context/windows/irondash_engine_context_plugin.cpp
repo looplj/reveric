@@ -113,17 +113,6 @@ private:
 
 } // namespace
 
-extern "C" BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason,
-                               LPVOID lpvReserved) {
-  switch (fdwReason) {
-  case DLL_PROCESS_ATTACH:
-    fprintf(stderr, "P ATTACH\n");
-    main_thread_id = GetCurrentThreadId();
-    mini_run_loop = new MiniRunLoop();
-  }
-  return TRUE;
-}
-
 void PerformOnMainThread(void (*callback)(void *data), void *data) {
   mini_run_loop->Schedule(callback, data);
 }
@@ -166,6 +155,13 @@ void IrondashEngineContextPlugin::RegisterWithRegistrar(
     flutter::PluginRegistrarWindows *registrar,
     FlutterDesktopPluginRegistrarRef raw_registrar) {
 
+  // The loader may attach this DLL on a worker. Flutter registers plugins
+  // on the platform thread, which also pumps the hidden dispatch window.
+  static std::once_flag initialized;
+  std::call_once(initialized, [] {
+    main_thread_id = GetCurrentThreadId();
+    mini_run_loop = new MiniRunLoop();
+  });
   int64_t handle = next_handle;
   ++next_handle;
 

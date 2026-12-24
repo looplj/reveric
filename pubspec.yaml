@@ -156,6 +156,8 @@ dependency_overrides:
     path: third/video_player
   mcp_dart:
     path: third/mcp_dart
+  super_native_extensions:
+    path: third/super_native_extensions
   irondash_engine_context:
     path: third/irondash_engine_context
   fjs:

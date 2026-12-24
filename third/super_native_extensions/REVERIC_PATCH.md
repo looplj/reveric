@@ -1,0 +1,3 @@
+# Drag and drop initialization
+
+[Upstream](../super_native_extensions_UPSTREAM.md) stores the shared Dart objects before native initialization finishes. A Windows thread error then leaves every subsequent format registration without a native context. Publish each object only after initialization succeeds under the existing mutex. All platforms using these objects can retry on the next request. A persistent failure still surfaces and costs another initialization attempt. Verify by failing the first context registration, retrying and dropping a file after a cold Windows launch. Remove when upstream no longer caches failed contexts.
