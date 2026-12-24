@@ -1,4 +1,9 @@
 {
+  "production.previous_frame": "Previous frame",
+  "production.next_frame": "Next frame",
+  "production.no_clips": "No clips on the timeline yet",
+  "production.no_scene": "The scene has not been set up yet",
+  "production.preview_loading": "Preparing the preview on your computer…",
   "production.video_edit": "AI Video Editing",
   "production.video_extend": "Extend Video",
   "production.video_extend_one_video": "Add exactly one source video to extend.",

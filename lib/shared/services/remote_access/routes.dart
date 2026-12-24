@@ -6,6 +6,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'previews.dart';
 import 'rpc.dart';
 import 'session.dart';
 import 'works.dart';
@@ -13,4 +14,5 @@ import 'works.dart';
 void registerRemoteRoutes(RemoteRouter router, ProviderContainer container) {
   registerWorkRoutes(router, container);
   registerSessionRoutes(router, container);
+  registerPreviewRoutes(router, container);
 }

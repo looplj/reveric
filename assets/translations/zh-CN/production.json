@@ -1,4 +1,9 @@
 {
+  "production.previous_frame": "上一帧",
+  "production.next_frame": "下一帧",
+  "production.no_clips": "时间线还没有片段",
+  "production.no_scene": "场景还未设置",
+  "production.preview_loading": "电脑正在生成预览…",
   "production.video_edit": "AI 视频编辑",
   "production.video_extend": "延长视频",
   "production.video_extend_one_video": "请添加一段要延长的源视频。",

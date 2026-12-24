@@ -50,3 +50,11 @@
   2. Dart 层在 [useTextInputConnectionRecovery](../../lib/shared/hooks/use_text_input_recovery.dart) 限定仅 macOS 生效且 `SemanticsBinding.instance.semanticsEnabled` 为 `true` 时跳过主动 `unfocus`/`requestFocus`；在 [AiChatPanel](../../lib/desktop/widgets/ai/chat/panel.dart) 加载 `runtimeState` 期间保持 `ChatComposer` 挂载；在 [ChatComposer](../../lib/desktop/widgets/ai/chat/composer.dart) 与 [HomeStartComposer](../../lib/shared/widgets/home/start_composer.dart) 合成期跳过发送按钮和 slash 建议重建，且外层按键监听 `Focus` 设为 `canRequestFocus: false, skipTraversal: true`。
 - **位置。** [MainFlutterWindow](../../macos/Runner/MainFlutterWindow.swift)、[useTextInputConnectionRecovery](../../lib/shared/hooks/use_text_input_recovery.dart)、[AiChatPanel](../../lib/desktop/widgets/ai/chat/panel.dart)、[ChatComposer](../../lib/desktop/widgets/ai/chat/composer.dart)、[HomeStartComposer](../../lib/shared/widgets/home/start_composer.dart)
 - **复核。** 在 macOS 开启无障碍语义，使用中文输入法在首页输入框、聊天框、章节编辑器反复打字、切换窗口并切回，确认首键不再提前上屏、无 `Build scheduled during frame.` 日志且切换窗口/会话后仍可正常输入。[macOS RunnerTests](../../macos/RunnerTests/RunnerTests.swift)、[use_text_input_recovery_test.dart](../../test/shared/hooks/use_text_input_recovery_test.dart) 与 [composer_test.dart](../../test/desktop/widgets/ai/chat/composer_test.dart) 覆盖两层规避边界。
+
+## Dart SDK #64944：Release TFA 读取 record 的 `.canvas` 时崩溃
+
+- **问题。** 锁定的 Dart `3.15.0-177.0.dev` 在 AOT/TFA 中，若推断出的 record 形状与静态类型不一致，读取名为 `canvas` 的字段会把 `canvas`.substring(1) 得到的 `anvas` 交给 `int.parse`，Release 编译失败。Debug 不跑这条 TFA 路径。
+- **上游。** [问题 #64944](https://github.com/dart-lang/sdk/issues/64944) · 修复提交 [0e14de1](https://github.com/dart-lang/sdk/commit/0e14de1362d10cf8a34bf95df067ec6d5cf0ba7e)。当前 `.fvmrc` 锁定的 Flutter SDK 不含该修复。
+- **规避。** 把作为 Riverpod family 参数、并读取 `.canvas` 的 `PreviewTarget` 做成带 `==` / `hashCode` 的 class。
+- **位置。** [PreviewTarget](../../lib/shared/services/remote_access/previews.dart)
+- **复核。** `fvm flutter assemble` 的 Android Release `kernel_snapshot_program` 应成功；不要只跑 Debug。SDK 升到包含该 Dart 修复后，再评估能否恢复 record。

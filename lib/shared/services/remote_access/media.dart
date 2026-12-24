@@ -151,23 +151,29 @@ final class _AudioPlayer extends VideoPlayerController {
 
 @immutable
 final class RemoteImage extends ImageProvider<RemoteImage> {
-  const RemoteImage(this.client, this.name, this.args);
+  const RemoteImage(this.client, this.name, this.args, {this.onRead});
   final RemoteClient client;
   final String name;
   final Params args;
+  // 仅实际请求时通知预览页。缓存键不持有页面回调。
+  final void Function(Future<Uint8List>)? onRead;
 
   @override
   Future<RemoteImage> obtainKey(ImageConfiguration configuration) =>
-      SynchronousFuture(this);
+      SynchronousFuture(
+        onRead == null ? this : RemoteImage(client, name, args),
+      );
   @override
   ImageStreamCompleter loadImage(
     RemoteImage key,
     ImageDecoderCallback decode,
-  ) => MultiFrameImageStreamCompleter(codec: key._load(decode), scale: 1);
+  ) => MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     try {
-      final bytes = await client.read(name, args);
+      final request = client.read(name, args);
+      onRead?.call(request);
+      final bytes = await request;
       return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
     } catch (_) {
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));

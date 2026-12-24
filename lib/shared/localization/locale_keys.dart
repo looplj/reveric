@@ -16,6 +16,11 @@
 // - 新增或修改 key 必须同步 en 与 zh-CN 两份 JSON，规则见 .agents/rules/i18n.md。
 abstract final class LocaleKeys {
   static const aiImageModelCurrentDraft = 'ai.image_model_current_draft';
+  static const productionPreviousFrame = 'production.previous_frame';
+  static const productionNextFrame = 'production.next_frame';
+  static const productionNoClips = 'production.no_clips';
+  static const productionNoScene = 'production.no_scene';
+  static const productionPreviewLoading = 'production.preview_loading';
   static const productionImageCandidates =
       'screenplay.production.imageCandidates';
   static const productionImageCandidate =
