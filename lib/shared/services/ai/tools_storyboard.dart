@@ -210,6 +210,13 @@ extension _StoryboardTools on _AiToolManagerScreenplayMixin {
           throw const StoryboardException('invalid_config');
         }
         final values = Map<String, dynamic>.from(fields)..remove('scene_id');
+        // 只有图片片段绑定主体，音视频的参考素材通过 inputs 传入。
+        if (values['kind'] != 'image') {
+          values
+            ..remove('location_id')
+            ..remove('character_id')
+            ..remove('item_id');
+        }
         final inputs = ((values.remove('inputs') as List?) ?? const [])
             .map(
               (value) => ProductionInput.fromJson(

@@ -1057,6 +1057,46 @@ void main() {
     expect(saved['ref_id'], project?.id);
   });
 
+  for (final kind in ['video', 'audio']) {
+    test(
+      '$kind ignores image subject IDs and keeps episode metadata',
+      () async {
+        final created = await call('Create', 'clips', {
+          'episode_id': episode,
+          'kind': kind,
+          'title': 'Arrival',
+          'location_id': 'unused',
+          'character_id': 'unused',
+          'item_id': 'unused',
+          if (kind == 'video') 'duration_ms': 8000,
+        });
+        ok(created);
+        final clip = await StoryboardService(
+          db,
+        ).getShot(created['id'] as String);
+        expect(clip!.episodeId, episode);
+        expect(clip.title, 'Arrival');
+        expect(clip.kind, kind);
+        expect(clip.durationMs, kind == 'video' ? 8000 : null);
+        expect([
+          clip.locationId,
+          clip.characterId,
+          clip.itemId,
+        ], everyElement(isNull));
+      },
+    );
+  }
+
+  test('image Create still validates the subject', () async {
+    final image = await call('Create', 'clips', {
+      'episode_id': episode,
+      'kind': 'image',
+      'location_id': 'missing',
+    });
+    expect(image['error_code'], 'invalid_argument');
+    expect(image['error'], contains('location missing was not found'));
+  });
+
   test(
     'explicit production paths work without discovering hidden resources',
     () async {

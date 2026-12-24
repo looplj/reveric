@@ -112,10 +112,16 @@ final class LocalProductionGraphCommands implements ProductionGraphCommands {
     Optional<String> title = const Optional.absent(),
   }) => _write(target, () async {
     final node = await _node(target, id);
-    if (title case Present(:final value)) {
-      // 片段标题由 clips 入口管理，画布写入无权更改。
+    if (title case Present(
+      :final value,
+    ) when node.clipId == null || value != node.title) {
       if (node.clipId != null) {
-        throw const StoryboardException('invalid_config');
+        throw const StoryboardException.field(
+          'invalid_config',
+          'title',
+          'To move a clip node, send x and y without title. '
+              'To rename the clip, use Write on its clips resource with ref_id as the clip ID.',
+        );
       }
       if (node.editingId case final editingId?) {
         final project = await _db.editingDao.get(editingId);

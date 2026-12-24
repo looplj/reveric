@@ -1004,6 +1004,23 @@ void main() {
     },
   );
 
+  test(
+    'only image clips accept a character when creating canvas media',
+    () async {
+      for (final kind in ['video', 'audio', null]) {
+        final clip = await call('Create', 'production/clips', {
+          'kind': ?kind,
+          'title': 'Example',
+          'character_id': 'unused',
+        });
+        expect(clip['ok'], true, reason: '$clip');
+        final row = await call('Read', "production/clips/${clip['id']}");
+        expect(row['kind'], kind ?? 'video');
+        expect(row['character_id'], isNull);
+      }
+    },
+  );
+
   test('renaming a clip also updates the stored canvas node title', () async {
     final clip = await call('Create', 'production/clips', {
       'kind': 'image',
@@ -1015,6 +1032,16 @@ void main() {
       'ref_id': clip['id'],
     });
     expect(node['ok'], true, reason: '$node');
+    final path = "production/canvas/nodes/${node['id']}";
+    final moved = await call('Write', path, {
+      'title': 'Old',
+      'x': 345,
+      'y': 110,
+    });
+    expect(moved['ok'], true, reason: '$moved');
+    final rejected = await call('Write', path, {'title': 'other', 'x': 650});
+    expect(rejected['error'], contains('clips'));
+    expect((await call('Read', path))['x'], 345);
     final renamed = await call('Write', 'production/clips/${clip['id']}', {
       'title': 'New',
     });
