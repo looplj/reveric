@@ -1,4 +1,4 @@
-// 职责: 展示移动制片工作台的返回和标题，独立画布可点标题重命名。
+// 职责: 展示移动制片工作台的返回和标题，允许编辑的独立画布可点标题重命名。
 // 关联文件:
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/mobile/features/production/rename_sheet.dart
@@ -14,7 +14,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_icon_button.dart';
-import '../../../shared/database/app_database.dart' show Novel;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/work_ref.dart';
@@ -27,23 +26,24 @@ import 'rename_sheet.dart';
 class MobileProductionWorkspaceHeader extends ConsumerWidget {
   const MobileProductionWorkspaceHeader({
     super.key,
-    required this.novel,
-    required this.canvasWork,
+    required this.title,
+    required this.work,
+    required this.canRename,
     required this.onBack,
   });
 
-  final Novel novel;
-  final bool canvasWork;
+  final String title;
+  final WorkRef work;
+  final bool canRename;
   final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novel.id);
-    final title = ref.watch(
+    final currentTitle = ref.watch(
       novelProvider(work).select((state) => state.value?.title),
     );
     final label = Text(
-      title ?? novel.title,
+      currentTitle ?? title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: RevericTheme.typographyOf(context).uiSemibold,
@@ -58,19 +58,19 @@ class MobileProductionWorkspaceHeader extends ConsumerWidget {
             onPressed: onBack,
           ),
           Flexible(
-            child: canvasWork
+            child: canRename
                 ? Tooltip(
                     message: context.t(LocaleKeys.commonRename),
                     child: InkWell(
                       customBorder: const StadiumBorder(),
-                      onTap: title == null
+                      onTap: currentTitle == null
                           ? null
                           : () => showMobileSheet<void>(
                               context: context,
                               wide: true,
                               builder: (_) => MobileCanvasRenameSheet(
                                 work: work,
-                                title: title,
+                                title: currentTitle,
                               ),
                             ),
                       child: SizedBox(

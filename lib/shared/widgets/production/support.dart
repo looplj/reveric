@@ -332,13 +332,11 @@ Future<LibraryAsset?> pickProductionAsset(
 
 /// 监听资产行；不存在或已删除时为 null。
 AssetRow? useProductionAsset(
-  ProductionCanvasService service,
+  ProductionCanvasService? service,
   String? assetId,
 ) => useStream(
   useMemoized(
-    () => assetId == null
-        ? Stream<AssetRow?>.value(null)
-        : service.workAssets.watch(assetId),
+    () => assetId == null ? null : service?.workAssets.watch(assetId),
     [service, assetId],
   ),
   preserveState: false,

@@ -27,6 +27,7 @@ import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/novel_type.dart';
 import '../../../shared/providers/screenplay_providers.dart';
+import '../../../shared/providers/work_resume.dart';
 import '../../../shared/providers/novel_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
@@ -70,9 +71,16 @@ class MobileScreenplayOverview extends ConsumerWidget {
         ? null
         : ref.watch(screenplayOverviewProvider(work, id));
     final episodesBySeason = groupBy(episodes, (episode) => episode.seasonId);
+    // 与书架共用当前设备的继续写作落点，远程概览不下载整集正文。
+    final resume = episodes.isEmpty
+        ? null
+        : ref.watch(screenplayResumeProvider(work)).value;
     final current =
         episodes
-            .where((row) => row.id == selection.state.episodeId)
+            .where(
+              (row) =>
+                  row.id == (resume?.episodeId ?? selection.state.episodeId),
+            )
             .firstOrNull ??
         episodes.firstOrNull;
 
@@ -100,8 +108,14 @@ class MobileScreenplayOverview extends ConsumerWidget {
       key: const PageStorageKey('screenplay-overview'),
       padding: const EdgeInsets.all(RevericSpacing.x2l),
       children: [
-        if (selection.canEdit && current != null) ...[
-          MobileScreenplayContinueCard(novelId: novel.id, episode: current),
+        if (current != null) ...[
+          MobileScreenplayContinueCard(
+            episode: current,
+            scene: resume?.scene,
+            quote: resume?.excerpt,
+            onOpen: () =>
+                selection.openScript(current, sceneId: resume?.scene?.id),
+          ),
           const SizedBox(height: RevericSpacing.md),
         ],
         MobileScreenplayIntroCard(

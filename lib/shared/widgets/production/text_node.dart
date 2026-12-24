@@ -58,7 +58,7 @@ class ProductionTextNode extends HookWidget {
     this.readOnly = false,
     this.onPreview,
   });
-  final ProductionCanvasService service;
+  final ProductionCanvasService? service;
   final CanvasNode node;
   final bool selected;
 
@@ -78,7 +78,7 @@ class ProductionTextNode extends HookWidget {
     if (!readOnly) {
       if (editing.value case final initial?) {
         return _Editor(
-          service: service,
+          service: service!,
           initial: initial,
           selected: selected,
           title: title,

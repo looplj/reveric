@@ -2,7 +2,7 @@
 // 关联文件:
 //   lib/mobile/features/production/workspace_page.dart
 //   lib/shared/widgets/production/region.dart
-//   lib/shared/providers/storyboard.dart
+//   lib/shared/providers/remote_production.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/screenplay.json
 //   assets/translations/zh-CN/screenplay.json
@@ -19,7 +19,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/components/reveric_icon_button.dart';
 import '../../../shared/components/reveric_placeholder.dart';
-import '../../../shared/database/app_database.dart' show Novel;
 import '../../../shared/database/novel_content_database.dart'
     show ProductionClipRow;
 import '../../../shared/localization/app_localization.dart';
@@ -27,8 +26,7 @@ import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
 import '../../../shared/models/storyboard/prompt.dart';
 import '../../../shared/models/work_ref.dart';
-import '../../../shared/providers/screenplay_providers.dart';
-import '../../../shared/providers/storyboard.dart';
+import '../../../shared/providers/remote_production.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/production/support.dart';
 import '../../../shared/widgets/screenplay/labels.dart';
@@ -36,30 +34,24 @@ import '../../../shared/widgets/screenplay/labels.dart';
 class MobileProductionStoryboard extends HookConsumerWidget {
   const MobileProductionStoryboard({
     super.key,
-    required this.novel,
+    required this.work,
     required this.episodeId,
     required this.focusedClipId,
     required this.onProduce,
     required this.onSource,
   });
 
-  final Novel novel;
+  final WorkRef work;
   final String episodeId;
   final String? focusedClipId;
-  final ValueChanged<String> onProduce;
+  final ValueChanged<ProductionClipRow> onProduce;
   final Future<void> Function(String sceneId)? onSource;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scenes = ref.watch(
-      screenplayScenesProvider(localWorkRef(novel.id), episodeId),
-    );
-    final shots = ref.watch(
-      storyboardShotsProvider((
-        work: localWorkRef(novel.id),
-        episodeId: episodeId,
-      )),
-    );
+    final episode = (work: work, episodeId: episodeId);
+    final scenes = ref.watch(productionSceneHeadersProvider(episode));
+    final shots = ref.watch(productionStoryboardShotsProvider(episode));
     final controller = useScrollController(keepScrollOffset: false);
     final byId = {
       for (final scene in scenes.value ?? const <ScreenplaySceneSummary>[])
@@ -99,7 +91,7 @@ class MobileProductionStoryboard extends HookConsumerWidget {
         }
       });
       return null;
-    }, [ready, focusedClipId, novel.id, episodeId]);
+    }, [ready, focusedClipId, work, episodeId]);
 
     if (!ready) {
       return scenes.hasError || shots.hasError
@@ -169,7 +161,7 @@ class MobileProductionStoryboard extends HookConsumerWidget {
         return Material(
           color: focused ? colors.surfaceContainerHigh : colors.surface,
           child: InkWell(
-            onTap: () => onProduce(clip.id),
+            onTap: () => onProduce(clip),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: RevericSpacing.lg,

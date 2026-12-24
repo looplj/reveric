@@ -45,19 +45,54 @@ enum ProductionAddKind {
   text,
 }
 
+/// 画布与尚未创建画布的空态共用同一个工具栏位置。
+Widget positionProductionTools({
+  required bool vertical,
+  required double topInset,
+  required double bottom,
+  double? right,
+  required Widget child,
+}) => vertical
+    ? Positioned(
+        left: RevericSpacing.lg,
+        top: topInset + RevericSpacing.md,
+        bottom: bottom,
+        child: Align(alignment: Alignment.centerLeft, child: child),
+      )
+    : Positioned(
+        left: RevericSpacing.x2l,
+        bottom: bottom,
+        right: right,
+        child: Align(
+          alignment: Alignment.bottomLeft,
+          widthFactor: 1,
+          child: child,
+        ),
+      );
+
 /// 画布工具簇里的常用操作：从资产库放素材、导入文件。
 class ProductionCanvasTools extends StatelessWidget {
   const ProductionCanvasTools({
     super.key,
     required this.onAssets,
-    required this.onImport,
+    this.onImport,
     this.assetsOpen = false,
+    this.readOnly = false,
   });
+
+  final bool readOnly;
   final VoidCallback? onAssets;
   final VoidCallback? onImport;
   final bool assetsOpen;
   @override
   Widget build(BuildContext context) {
+    final assets = CanvasFloatingButton(
+      icon: RevericIcons.folder_outlined,
+      tooltip: context.t(LocaleKeys.productionAssets),
+      selected: assetsOpen,
+      onTap: onAssets,
+      divider: true,
+    );
     final axis = CanvasFloatingCluster.axisOf(context);
     return Flex(
       direction: axis,
@@ -95,18 +130,13 @@ class ProductionCanvasTools extends StatelessWidget {
               ],
             ),
           ),
-        CanvasFloatingButton(
-          icon: RevericIcons.folder_outlined,
-          tooltip: context.t(LocaleKeys.productionAssets),
-          selected: assetsOpen,
-          onTap: onAssets,
-          divider: true,
-        ),
-        CanvasFloatingButton(
-          icon: RevericIcons.upload,
-          tooltip: context.t(LocaleKeys.commonImport),
-          onTap: onImport,
-        ),
+        assets,
+        if (!readOnly)
+          CanvasFloatingButton(
+            icon: RevericIcons.upload,
+            tooltip: context.t(LocaleKeys.commonImport),
+            onTap: onImport,
+          ),
       ],
     );
   }

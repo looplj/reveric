@@ -495,39 +495,18 @@ class ProductionNodeBar extends HookConsumerWidget {
           for (final (index, group) in [
             // 当前内容：状态、结果和查看。
             [
-              if (touch && segment)
-                button(
-                  RevericIcons.file_text,
-                  context.t(LocaleKeys.storyboardSource),
-                  onSource,
-                ),
-              if (segment)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: RevericSpacing.sm,
-                  ),
-                  child: Text(
-                    context.t(
-                      clip!.adoptedAssetId == null
-                          ? LocaleKeys.productionUnselected
-                          : LocaleKeys.productionSelected,
-                    ),
-                    style: typo.uiSmallSemibold,
-                  ),
-                ),
+              if (touch && segment) sourceButton(context, onSource),
+              if (segment) adoptionLabel(context, clip!),
               if (video && clip?.kind == 'video')
                 ProductionDraftBadge(service: service, clip: clip!),
               if (video) ...[
                 ProductionPopover(
                   initiallyOpen: openResults,
-                  trigger: (context, open, toggle) => _BarButton(
-                    icon: RevericIcons.movie_outlined,
-                    label: context.t(
-                      LocaleKeys.productionResults,
-                      namedArgs: {'count': '${taskCount ?? 0}'},
-                    ),
+                  trigger: (context, open, toggle) => historyButton(
+                    context,
+                    taskCount ?? 0,
+                    toggle,
                     open: open,
-                    onTap: toggle,
                   ),
                   panel: (_, close) => image
                       ? ProductionImageHistory(
@@ -573,17 +552,8 @@ class ProductionNodeBar extends HookConsumerWidget {
                           onAdopted: close,
                         ),
                 ),
-                // 图片查看大图，视频在弹窗播放；音频保留卡片内播放。
                 if (image || node.type == canvasNodeTypeVideo)
-                  _BarButton(
-                    icon: image
-                        ? RevericIcons.visibility_outlined
-                        : RevericIcons.play_arrow,
-                    label: context.t(
-                      image ? LocaleKeys.commonView : LocaleKeys.commonPlay,
-                    ),
-                    onTap: onPreview,
-                  ),
+                  previewButton(context, node, onPreview),
                 if (clip?.characterId != null)
                   _BarButton(
                     icon: RevericIcons.music_notes,
@@ -611,26 +581,20 @@ class ProductionNodeBar extends HookConsumerWidget {
                   ),
               ],
               if (director)
-                button(
-                  RevericIcons.cube,
-                  context.t(LocaleKeys.productionOpenDirector),
-                  () => onOpenDirector(node),
-                )
+                previewButton(context, node, () => onOpenDirector(node))
               else if (node.type == canvasNodeTypeText)
-                // 文本没有媒体可播，「查看」在弹窗里放大编辑正文。
-                button(
-                  RevericIcons.visibility_outlined,
-                  context.t(LocaleKeys.commonView),
+                previewButton(
+                  context,
+                  node,
                   () => productionRun(
                     context,
                     () => showProductionTextView(context, service, node),
                   ),
                 )
               else if (node.type == canvasNodeTypeEditing) ...[
-                // 剪辑节点没有现成文件：打开进剪辑工程，预览先渲染再弹窗播放。
-                button(
-                  RevericIcons.arrow_square_out,
-                  context.t(LocaleKeys.commonOpen),
+                previewButton(
+                  context,
+                  node,
                   openEditing == null || node.editingId == null
                       ? null
                       : () =>
@@ -658,16 +622,11 @@ class ProductionNodeBar extends HookConsumerWidget {
                         ),
                 ),
               ] else if (!video && libraryAsset?.type != 'audio')
-                button(
-                  RevericIcons.play_arrow,
-                  context.t(
-                    node.mediaAssetId == null
-                        ? LocaleKeys.productionPreviewAdopted
-                        : libraryAsset?.type == 'video'
-                        ? LocaleKeys.commonPlay
-                        : LocaleKeys.commonView,
-                  ),
+                previewButton(
+                  context,
+                  node,
                   onPreview,
+                  mediaType: libraryAsset?.type,
                 ),
             ],
             if (copyImage != null)
@@ -953,6 +912,103 @@ class ProductionNodeBar extends HookConsumerWidget {
           ],
       ],
     );
+    return toolbar(
+      context,
+      actions: actions,
+      attachToChat: attachToChat,
+      openMenu: openMenu,
+    );
+  }
+
+  static Widget adoptionLabel(BuildContext context, ProductionClipRow clip) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.sm),
+        child: Text(
+          context.t(
+            clip.adoptedAssetId == null
+                ? LocaleKeys.productionUnselected
+                : LocaleKeys.productionSelected,
+          ),
+          style: RevericTheme.typographyOf(context).uiSmallSemibold,
+        ),
+      );
+
+  static Widget previewButton(
+    BuildContext context,
+    CanvasNode node,
+    VoidCallback? onTap, {
+    String? mediaType,
+  }) {
+    if (node.type == canvasNodeTypeImage || node.type == canvasNodeTypeVideo) {
+      final image = node.type == canvasNodeTypeImage;
+      return _BarButton(
+        icon: image
+            ? RevericIcons.visibility_outlined
+            : RevericIcons.play_arrow,
+        label: context.t(image ? LocaleKeys.commonView : LocaleKeys.commonPlay),
+        onTap: onTap,
+      );
+    }
+    final (icon, label) = switch (node.type) {
+      canvasNodeTypeStaging => (
+        RevericIcons.cube,
+        LocaleKeys.productionOpenDirector,
+      ),
+      canvasNodeTypeText => (
+        RevericIcons.visibility_outlined,
+        LocaleKeys.commonView,
+      ),
+      canvasNodeTypeEditing => (
+        RevericIcons.arrow_square_out,
+        LocaleKeys.commonOpen,
+      ),
+      _ => (
+        RevericIcons.play_arrow,
+        node.mediaAssetId == null
+            ? LocaleKeys.productionPreviewAdopted
+            : mediaType == 'video'
+            ? LocaleKeys.commonPlay
+            : LocaleKeys.commonView,
+      ),
+    };
+    return RevericButton.text(
+      icon: icon,
+      label: context.t(label),
+      size: RevericButtonSize.compact,
+      onPressed: onTap,
+    );
+  }
+
+  static Widget sourceButton(BuildContext context, VoidCallback? onTap) =>
+      RevericButton.text(
+        icon: RevericIcons.file_text,
+        label: context.t(LocaleKeys.storyboardSource),
+        size: RevericButtonSize.compact,
+        onPressed: onTap,
+      );
+
+  static Widget historyButton(
+    BuildContext context,
+    int count,
+    VoidCallback onTap, {
+    bool open = false,
+  }) => _BarButton(
+    icon: RevericIcons.movie_outlined,
+    label: context.t(
+      LocaleKeys.productionResults,
+      namedArgs: {'count': '$count'},
+    ),
+    open: open,
+    onTap: onTap,
+  );
+
+  static Widget toolbar(
+    BuildContext context, {
+    required Widget actions,
+    required VoidCallback? attachToChat,
+    ValueChanged<Offset>? openMenu,
+  }) {
+    final touch = ProductionPlatformAdapter.maybeOf(context)?.touch == true;
     final trailing = [
       if (attachToChat != null)
         RevericIconButton(
@@ -960,18 +1016,21 @@ class ProductionNodeBar extends HookConsumerWidget {
           tooltip: context.t(LocaleKeys.productionAddToChat),
           onPressed: attachToChat,
         ),
-      Builder(
-        builder: (context) => RevericIconButton(
-          icon: RevericIcons.more_horiz,
-          tooltip: context.t(LocaleKeys.commonMoreActions),
-          onPressed: () {
-            final box = context.findRenderObject()! as RenderBox;
-            openMenu(
-              box.localToGlobal(Offset(0, box.size.height + RevericSpacing.xs)),
-            );
-          },
+      if (openMenu != null)
+        Builder(
+          builder: (context) => RevericIconButton(
+            icon: RevericIcons.more_horiz,
+            tooltip: context.t(LocaleKeys.commonMoreActions),
+            onPressed: () {
+              final box = context.findRenderObject()! as RenderBox;
+              openMenu(
+                box.localToGlobal(
+                  Offset(0, box.size.height + RevericSpacing.xs),
+                ),
+              );
+            },
+          ),
         ),
-      ),
     ];
     return Material(
       type: MaterialType.transparency,

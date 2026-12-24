@@ -1,4 +1,4 @@
-// 职责: 把制作画布的节点和输入连线挂到 flow 画布上，同步回库，并把工具条、输入框贴在选中节点上。
+// 职责: 用同一套 flow 画布展示本机和远端的制作快照，在编辑模式下同步回库。
 // 关联文件:
 //   lib/shared/services/production/canvas_service.dart
 //   lib/shared/widgets/production/node_card.dart
@@ -37,7 +37,10 @@ import 'package:reveric/third/flow/vyuh_node_flow/lib/src/editor/unbounded_widge
 import 'package:reveric/third/flow/vyuh_node_flow/lib/src/plugins/layer_provider.dart';
 import '../../components/dotted_border_box.dart';
 import '../../components/reveric_context_menu.dart';
+import '../../database/app_database.dart' show AiProvider;
+import '../../models/production/asset_content.dart';
 import '../../database/novel_content_database.dart';
+import '../../models/production/library_asset.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../models/video/request.dart';
@@ -59,7 +62,7 @@ import '../canvas/canvas_palette.dart';
 import '../canvas/floating_cluster.dart';
 import '../canvas/glass.dart';
 import '../canvas/zoom_control.dart';
-import 'canvas_controls.dart' show ProductionAddDock;
+import 'canvas_controls.dart' show ProductionAddDock, positionProductionTools;
 import 'connection_flow.dart';
 import 'connection_style.dart';
 import '../../services/production/derived_placement.dart';
@@ -72,6 +75,7 @@ import 'grid/cell.dart';
 import 'grid/outlet.dart';
 import 'grid/group_titles.dart';
 import 'grid/session.dart';
+import 'board_source.dart';
 import 'node_card.dart';
 import 'node_title.dart';
 import 'selection_layer.dart';
@@ -114,10 +118,10 @@ class ProductionBoardCamera {
   }) => _placeDerived?.call(sourceId, audio: audio, size: size);
 }
 
-class ProductionBoard extends HookConsumerWidget {
+class ProductionBoard extends StatelessWidget {
   const ProductionBoard({
     super.key,
-    required this.service,
+    required ProductionCanvasService this.service,
     required this.canvasId,
     required this.selected,
     this.revealed,
@@ -149,8 +153,55 @@ class ProductionBoard extends HookConsumerWidget {
     this.empty,
     this.taskActions,
     this.readOnly = false,
-  });
-  final ProductionCanvasService service;
+  }) : _bound = null;
+
+  /// 已由工作区订阅的画布和素材快照。只读端不装配本机数据库、模型或编辑命令。
+  ProductionBoard.snapshot({
+    super.key,
+    required CanvasRef target,
+    required ProductionCanvasSnapshot snapshot,
+    required Map<String, LibraryAsset> assets,
+    required this.selected,
+    this.revealed,
+    required this.segments,
+    required this.segmentLabels,
+    required this.sceneLabels,
+    required this.onSelect,
+    required this.onClear,
+    required this.camera,
+    this.controls = const [],
+    this.topInset = 0,
+    this.composerBottomInset = 0,
+    this.tools,
+    this.bar,
+    this.empty,
+    this.onOpenDirector,
+    this.onPreviewText,
+  }) : _bound = (target: target, snapshot: snapshot, assets: assets),
+       canvasId = target.canvasId,
+       readOnly = true,
+       service = null,
+       onAddSegment = null,
+       onPaste = null,
+       importProgress = null,
+       onContextMenu = null,
+       onStoryboardCellContextMenu = null,
+       beforeRemoveSelection = null,
+       onConnect = null,
+       onDisconnect = null,
+       onCreateGroupReference = null,
+       composer = null,
+       composerTrailingInset = 0,
+       primaryAction = null,
+       taskActions = null;
+
+  final ({
+    CanvasRef target,
+    ProductionCanvasSnapshot snapshot,
+    Map<String, LibraryAsset> assets,
+  })?
+  _bound;
+  final ProductionCanvasService? service;
   final String canvasId;
   final String? selected;
 
@@ -181,7 +232,7 @@ class ProductionBoard extends HookConsumerWidget {
   final Future<bool> Function()? beforeRemoveSelection;
 
   /// 连线松手、且有可用用途时调用；[at] 是落点的全局坐标。
-  final void Function(CanvasNode source, CanvasNode target, Offset at)
+  final void Function(CanvasNode source, CanvasNode target, Offset at)?
   onConnect;
   final void Function(String groupId, bool video, Offset at)?
   onCreateGroupReference;
@@ -189,7 +240,7 @@ class ProductionBoard extends HookConsumerWidget {
   onDisconnect;
 
   /// 导演台节点卡片上的「打开导演台」。
-  final ValueChanged<CanvasNode> onOpenDirector;
+  final ValueChanged<CanvasNode>? onOpenDirector;
 
   /// 只读模式下双击文本节点时打开文本预览弹窗。
   final ValueChanged<CanvasNode>? onPreviewText;
@@ -223,21 +274,98 @@ class ProductionBoard extends HookConsumerWidget {
   /// 节点卡片上失败提醒的动作。
   final ProductionTaskActions? taskActions;
 
-  /// 只读查看模式（画布画廊）：允许平移、缩放、选中与媒体预览，禁止拖拽、连线、编辑与删除。
+  /// 只读查看模式（画布画廊或远程作品）：允许平移、缩放、选中与媒体预览，禁止拖拽、连线、编辑与删除。
   final bool readOnly;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    if (_bound case final data?) {
+      return HookConsumer(
+        key: ValueKey(data.target),
+        builder: (context, ref, _) {
+          // 目录会整批替换。保留画布身份，节点按各自的资源版本刷新。
+          final catalog = useRef(data.assets)..value = data.assets;
+          final source = useMemoized(
+            () => SnapshotProductionBoardSource(
+              target: data.target,
+              lookup: (id) => catalog.value[id],
+            ),
+            [data.target],
+          );
+          final assets = useMemoized(
+            () => {
+              for (final item in data.assets.values)
+                item.id: (type: item.type, content: item.content),
+            },
+            [data.assets],
+          );
+          return _buildBoard(
+            context,
+            ref,
+            source,
+            AsyncSnapshot.withData(ConnectionState.active, data.snapshot),
+            assets: assets,
+          );
+        },
+      );
+    }
+    final local = service!;
+    final target = local.canvasRef(canvasId);
+    final queries = ProductionHistoryScope.queriesFor(context, local);
+    return HookConsumer(
+      key: ValueKey(target),
+      builder: (context, ref, _) {
+        final source = useMemoized(
+          () => LocalProductionBoardSource(
+            local,
+            target: target,
+            readOnly: readOnly,
+          ),
+          [local, target, readOnly],
+        );
+        final content = useStream(
+          useMemoized(() => queries.watchSnapshot(target), [queries, target]),
+          preserveState: false,
+        );
+        final providers = useGenerationProviders(local).data;
+        final assets = useStream(
+          useMemoized(() => local.workAssets.watchAll(), [local]),
+        ).data;
+        return _buildBoard(
+          context,
+          ref,
+          source,
+          content,
+          providers: providers,
+          assets: {
+            if (assets != null)
+              for (final item in assets)
+                item.id: (type: item.type, content: item.content),
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildBoard(
+    BuildContext context,
+    WidgetRef ref,
+    ProductionBoardSource source,
+    AsyncSnapshot<ProductionCanvasSnapshot> content, {
+    List<AiProvider>? providers,
+    required Map<String, ({String type, AssetContent? content})> assets,
+  }) {
     final platform = ProductionPlatformAdapter.maybeOf(context);
     final touch = platform?.touch == true;
     final history = ProductionHistoryScope.maybeOf(context)?.history;
-    final target = service.canvasRef(canvasId);
-    final queries = ProductionHistoryScope.queriesFor(context, service);
-    final commands = service.commandsFor(canvasId, history: history);
+    final service = this.service;
+    final target = _bound?.target ?? service!.canvasRef(canvasId);
+    late final commands = service!.commandsFor(canvasId, history: history);
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final appBackgroundActive = ref.watch(appBackgroundActiveProvider);
+    final appBackgroundActive =
+        !touch && ref.watch(appBackgroundActiveProvider);
     final fontFamily = Theme.of(context).textTheme.bodyMedium?.fontFamily;
     // NodeFlowTheme 按引用比较；每次 build 新建会让 editor 换主题，所有节点和连线跟着重建。
     final flowTheme = useMemoized(
@@ -251,10 +379,6 @@ class ProductionBoard extends HookConsumerWidget {
         colors,
       ),
       [colors, typo, appBackgroundActive, fontFamily],
-    );
-    final content = useStream(
-      useMemoized(() => queries.watchSnapshot(target), [queries, target]),
-      preserveState: false,
     );
     final bands = useMemoized(_BandLayer.new, [service, target]);
     final controller = useMemoized(
@@ -341,17 +465,10 @@ class ProductionBoard extends HookConsumerWidget {
       )),
     );
     final modes = clipInfo;
-    final providers = useGenerationProviders(service).data;
     final providersById = {
       for (final provider in providers ?? []) provider.id: provider,
     };
     // 素材卡片按入库宽高布局，与 Agent 落点、分组转换共用同一尺寸来源。
-    final assets =
-        useStream(
-          useMemoized(() => service.workAssets.watchAll(), [service]),
-        ).data ??
-        [];
-    final assetsById = {for (final asset in assets) asset.id: asset};
     Size sizeOf(CanvasNode node) {
       final clip = clipInfo == null ? null : clipInfo[node.clipId];
       final parent = byId[node.parentId];
@@ -361,10 +478,10 @@ class ProductionBoard extends HookConsumerWidget {
       return productionNodeSize(
         node,
         groupCellSize: layout is StoryboardGroupLayout ? layout.cellSize : null,
-        mediaType: assetsById[node.mediaAssetId]?.type,
+        mediaType: assets[node.mediaAssetId]?.type,
         aspect: node.clipId != null
             ? clip?.aspect
-            : productionMediaAspect(assetsById[node.mediaAssetId]?.content),
+            : productionMediaAspect(assets[node.mediaAssetId]?.content),
       );
     }
 
@@ -444,7 +561,12 @@ class ProductionBoard extends HookConsumerWidget {
       [controller],
     );
     nodeWidgets.removeWhere((id, _) => !byId.containsKey(id));
-    final latestOnOpenDirector = useRef(onOpenDirector)..value = onOpenDirector;
+    final callbacks = (
+      select: onSelect,
+      clear: onClear,
+      director: onOpenDirector,
+    );
+    final latestCallbacks = useRef(callbacks)..value = callbacks;
     final latestOnPreviewText = useRef(onPreviewText)..value = onPreviewText;
     final hasPreviewText = onPreviewText != null;
     final contextMenus = useRef((onContextMenu, onStoryboardCellContextMenu))
@@ -499,7 +621,7 @@ class ProductionBoard extends HookConsumerWidget {
     };
     final latestEdgeIds = useRef(edgeIds)..value = edgeIds;
     final latestEdges = useRef(edges)..value = edges;
-    final assetTypes = {for (final asset in assets) asset.id: asset.type};
+    final assetTypes = assets.map((id, item) => MapEntry(id, item.type));
     final latestModes = useRef(modes)..value = modes;
     final latestProviders = useRef(providersById)..value = providersById;
     final latestAssetTypes = useRef(assetTypes)..value = assetTypes;
@@ -854,7 +976,7 @@ class ProductionBoard extends HookConsumerWidget {
                 : null;
             productionRun(context, () async {
               try {
-                if (panorama != null) {
+                if (panorama != null && service != null) {
                   final source = await ref
                       .read(productionPanoramaServiceProvider(service))
                       .source(localWorkRef(service.novelId), row.id);
@@ -871,11 +993,17 @@ class ProductionBoard extends HookConsumerWidget {
                   }
                   return;
                 }
-                await previewProductionAsset(
+                await productionPlatform(context).previewAsset(
                   context,
-                  service,
-                  assetId,
-                  nodeId: row.id,
+                  asset: (source: target.work.source, assetId: assetId),
+                  work: target.work,
+                  onAddFrameToChat: service == null
+                      ? null
+                      : ProductionFrameChatScope.forNode(
+                          context,
+                          service,
+                          row.id,
+                        ),
                 );
               } finally {
                 previewing.value = false;
@@ -889,7 +1017,7 @@ class ProductionBoard extends HookConsumerWidget {
                 controller.selectedNodeIds.contains(node.id)) {
               interaction.pendingFocus = node.id;
               tapped.value = node.id;
-              onSelect(row);
+              latestCallbacks.value.select(row);
             }
           },
           // 按下任意键时 flow 已按点选处理过；只有多选里右键时才收成单选。
@@ -914,7 +1042,7 @@ class ProductionBoard extends HookConsumerWidget {
               controller.selectNode(node.id);
               interaction.pendingFocus = node.id;
               tapped.value = node.id;
-              onSelect(row);
+              latestCallbacks.value.select(row);
             }
             open(row, position.offset);
           },
@@ -1032,7 +1160,7 @@ class ProductionBoard extends HookConsumerWidget {
                 target != null &&
                 pointer != null &&
                 box != null) {
-              onConnect(source, target, box.localToGlobal(pointer));
+              onConnect!(source, target, box.localToGlobal(pointer));
             }
           },
         ),
@@ -1040,7 +1168,7 @@ class ProductionBoard extends HookConsumerWidget {
           onCanvasTap: (_) {
             if (interaction.focused != null) {
               interaction.pendingFocus = interaction.focused;
-              onClear();
+              latestCallbacks.value.clear();
             }
           },
         ),
@@ -1064,52 +1192,54 @@ class ProductionBoard extends HookConsumerWidget {
             stored: Offset(n.x, n.y),
           ),
       });
-    bands.onMove = (moved) => productionRun(context, () async {
-      // 场次节点是场次位置的真源：片段整场移动时，场次节点一起移到片段最左、最上的位置，
-      // 并进入同一条撤销记录。
-      final positions = {...moved};
-      for (final MapEntry(key: sceneId, value: anchor)
-          in bands.anchors.entries) {
-        final members = [
-          for (final entry in interaction.sceneForNode.entries)
-            if (entry.value == sceneId) ?positions[entry.key],
-        ];
-        if (members.isNotEmpty && !positions.containsKey(anchor.id)) {
-          positions[anchor.id] = Offset(
-            members.map((at) => at.dx).reduce(math.min),
-            members.map((at) => at.dy).reduce(math.min),
-          );
-        }
-      }
-      try {
-        await commands.applyLayout(
-          positions,
-          groupFrames: {
-            for (final group
-                in controller.nodes.values.whereType<ProductionFlowGroup>())
-              if (group.layout is FreeGroupLayout &&
-                  (positions.containsKey(group.id) ||
-                      group.nodeIds.any(positions.containsKey)))
-                group.id: group.constrain(
-                  group.position.value & group.size.value,
-                ),
-          },
-        );
-      } catch (_) {
-        for (final id in positions.keys) {
-          final row = latest.value[id];
-          if (row != null) {
-            controller.setNodePosition(
-              id,
-              latestScenePositions.value[id] ?? Offset(row.x, row.y),
-            );
+    Future<void> move(Map<String, Offset> moved) =>
+        productionRun(context, () async {
+          // 场次节点是场次位置的真源：片段整场移动时，场次节点一起移到片段最左、最上的位置，
+          // 并进入同一条撤销记录。
+          final positions = {...moved};
+          for (final MapEntry(key: sceneId, value: anchor)
+              in bands.anchors.entries) {
+            final members = [
+              for (final entry in interaction.sceneForNode.entries)
+                if (entry.value == sceneId) ?positions[entry.key],
+            ];
+            if (members.isNotEmpty && !positions.containsKey(anchor.id)) {
+              positions[anchor.id] = Offset(
+                members.map((at) => at.dx).reduce(math.min),
+                members.map((at) => at.dy).reduce(math.min),
+              );
+            }
           }
-        }
-        bands.forget(positions.keys);
-        rethrow;
-      }
-    });
+          try {
+            await commands.applyLayout(
+              positions,
+              groupFrames: {
+                for (final group
+                    in controller.nodes.values.whereType<ProductionFlowGroup>())
+                  if (group.layout is FreeGroupLayout &&
+                      (positions.containsKey(group.id) ||
+                          group.nodeIds.any(positions.containsKey)))
+                    group.id: group.constrain(
+                      group.position.value & group.size.value,
+                    ),
+              },
+            );
+          } catch (_) {
+            for (final id in positions.keys) {
+              final row = latest.value[id];
+              if (row != null) {
+                controller.setNodePosition(
+                  id,
+                  latestScenePositions.value[id] ?? Offset(row.x, row.y),
+                );
+              }
+            }
+            bands.forget(positions.keys);
+            rethrow;
+          }
+        });
 
+    bands.onMove = readOnly ? null : move;
     if (content.hasError) {
       return Center(child: Text(context.t(LocaleKeys.productionFailed)));
     }
@@ -1234,7 +1364,7 @@ class ProductionBoard extends HookConsumerWidget {
                             onFill: (slot) => productionRun(context, () async {
                               final asset = await pickProductionAsset(
                                 context,
-                                service,
+                                service!,
                                 types: {'image'},
                                 confirmLabel: context.t(LocaleKeys.commonAdd),
                               );
@@ -1265,10 +1395,16 @@ class ProductionBoard extends HookConsumerWidget {
                       final segmentLabel = segmentLabels[row.clipId];
                       final fromDirector = outputIds.contains(row.id);
                       final derived = derivedIds.contains(row.id);
+                      final clip = content.data?.clips[row.clipId];
+                      final asset = source.assetFor(
+                        row.mediaAssetId ?? clip?.adoptedAssetId,
+                      );
                       final inputs = (
                         row,
+                        clip,
+                        asset?.resource,
                         node,
-                        service,
+                        source,
                         parent,
                         layout,
                         storyboardNumber,
@@ -1278,7 +1414,6 @@ class ProductionBoard extends HookConsumerWidget {
                         derived,
                         cardTaskActions,
                         hasPreviewText,
-                        readOnly,
                         touch,
                       );
                       final cached = nodeWidgets[row.id];
@@ -1288,7 +1423,8 @@ class ProductionBoard extends HookConsumerWidget {
                       final widget = Observer(
                         builder: (_) {
                           final card = ProductionNodeCard(
-                            service: service,
+                            source: source,
+                            clip: clip,
                             node: row,
                             storyboardNumber: storyboardNumber,
                             storyboardCell: storyboardCell,
@@ -1298,14 +1434,15 @@ class ProductionBoard extends HookConsumerWidget {
                             segmentLabel: segmentLabel,
                             fromDirector: fromDirector,
                             derived: derived,
-                            onOpenDirector: () =>
-                                latestOnOpenDirector.value(row),
+                            onOpenDirector: onOpenDirector == null
+                                ? null
+                                : () =>
+                                      latestCallbacks.value.director?.call(row),
                             onPreviewText: hasPreviewText
                                 ? () => latestOnPreviewText.value?.call(row)
                                 : null,
                             taskActions: cardTaskActions,
                             textTitle: readOnly ? null : textTitle,
-                            readOnly: readOnly,
                           );
                           return !readOnly &&
                                   parent is ProductionFlowGroup &&
@@ -1360,7 +1497,7 @@ class ProductionBoard extends HookConsumerWidget {
                         final source = latest.value[groupId];
                         final target = latest.value[targetId];
                         if (source != null && target != null) {
-                          onConnect(source, target, at);
+                          onConnect!(source, target, at);
                         }
                       },
                     ),
@@ -1393,14 +1530,17 @@ class ProductionBoard extends HookConsumerWidget {
                                       key: ValueKey('title/$selected'),
                                       title: textTitle,
                                       nodeId: selected!,
-                                      load: () => service.nodeTitle(selected!),
+                                      load: () => service!.nodeTitle(selected!),
                                       commit: (text) =>
                                           commands.renameNode(selected!, text),
                                     ),
                           },
                     bar:
                         bar == null ||
-                            interaction.storyboardParents.containsKey(selected)
+                            (!readOnly &&
+                                interaction.storyboardParents.containsKey(
+                                  selected,
+                                ))
                         ? null
                         // 移动工具条按可用宽度滚动，避免整体缩小触控区域。
                         : CanvasEnter(
@@ -1427,15 +1567,17 @@ class ProductionBoard extends HookConsumerWidget {
                                     ),
                             ),
                           ),
-                    composer: CanvasEnter(
-                      key: ValueKey('composer/$selected'),
-                      slideFrom: const Offset(0, -.04),
-                      child: ProductionViewComposer(
-                        service: service,
-                        node: byId[selected]!,
-                        child: composer,
-                      ),
-                    ),
+                    composer: composer == null
+                        ? const SizedBox.shrink()
+                        : CanvasEnter(
+                            key: ValueKey('composer/$selected'),
+                            slideFrom: const Offset(0, -.04),
+                            child: ProductionViewComposer(
+                              service: service!,
+                              node: byId[selected]!,
+                              child: composer,
+                            ),
+                          ),
                   ),
                 if (!readOnly)
                   Positioned(
@@ -1446,7 +1588,10 @@ class ProductionBoard extends HookConsumerWidget {
                         : composerBottomInset + RevericSpacing.sm,
                     child: Center(
                       child: ProductionSelectionActions(
-                        queries: queries,
+                        queries: ProductionHistoryScope.queriesFor(
+                          context,
+                          service!,
+                        ),
                         commands: commands,
                         controller: controller,
                         beforeDelete: beforeRemoveSelection,
@@ -1455,35 +1600,18 @@ class ProductionBoard extends HookConsumerWidget {
                     ),
                   ),
                 ...controls,
-                if (verticalTools)
-                  Positioned(
-                    left: RevericSpacing.lg,
-                    top: topInset + RevericSpacing.md,
-                    bottom: primaryAction == null
-                        ? bottomMargin
-                        : composerBottomInset,
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: floatingCluster(
-                        axis: Axis.vertical,
-                        scrollable: true,
-                      ),
-                    ),
-                  )
-                else
-                  Positioned(
-                    left: RevericSpacing.x2l,
-                    bottom: bottomMargin,
-                    right: toolsRight,
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      widthFactor: 1,
-                      child: floatingCluster(
-                        axis: Axis.horizontal,
-                        scrollable: touch,
-                      ),
-                    ),
+                positionProductionTools(
+                  vertical: verticalTools,
+                  topInset: topInset,
+                  bottom: verticalTools && primaryAction != null
+                      ? composerBottomInset
+                      : bottomMargin,
+                  right: toolsRight,
+                  child: floatingCluster(
+                    axis: verticalTools ? Axis.vertical : Axis.horizontal,
+                    scrollable: touch,
                   ),
+                ),
                 if (primaryAction case final action?)
                   Positioned(
                     left: 0,
@@ -1514,7 +1642,7 @@ class ProductionBoard extends HookConsumerWidget {
     }
     if (platform?.nativeCanvasInput == true) {
       return platform!.wrapCanvasInput(
-        service: service,
+        service: service!,
         canvasId: canvasId,
         controller: controller,
         progress: importProgress,
@@ -1947,20 +2075,30 @@ class _BandLayer extends flow.NodeFlowPlugin implements LayerProvider {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: ElementScope(
-                        createSession: () => _controller!.createSession(
-                          DragSessionType.nodeDrag,
-                        ),
-                        cursor: SystemMouseCursors.grab,
-                        onDragStart: (_) => startDrag(band.sceneId),
-                        onDragUpdate: (details) => drag(details.delta),
-                        onDragEnd: (_) => endDrag(),
-                        onDragCancel: () => endDrag(cancel: true),
-                        child: Tooltip(
-                          message: context.t(LocaleKeys.productionMoveScene),
-                          child: _Band(label: sceneLabels[band.sceneId] ?? ''),
-                        ),
-                      ),
+                      child: onMove == null
+                          ? IgnorePointer(
+                              child: _Band(
+                                label: sceneLabels[band.sceneId] ?? '',
+                              ),
+                            )
+                          : ElementScope(
+                              createSession: () => _controller!.createSession(
+                                DragSessionType.nodeDrag,
+                              ),
+                              cursor: SystemMouseCursors.grab,
+                              onDragStart: (_) => startDrag(band.sceneId),
+                              onDragUpdate: (details) => drag(details.delta),
+                              onDragEnd: (_) => endDrag(),
+                              onDragCancel: () => endDrag(cancel: true),
+                              child: Tooltip(
+                                message: context.t(
+                                  LocaleKeys.productionMoveScene,
+                                ),
+                                child: _Band(
+                                  label: sceneLabels[band.sceneId] ?? '',
+                                ),
+                              ),
+                            ),
                     ),
                     if (add != null)
                       Positioned(

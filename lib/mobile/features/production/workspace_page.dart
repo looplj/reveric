@@ -25,10 +25,14 @@ import '../../../shared/database/app_database.dart' show Novel;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/ai_provider.dart';
+import '../../../shared/models/content_kind.dart';
 import '../../../shared/models/novel_workspace.dart';
 import '../../../shared/models/queued_chat_message.dart';
 import '../../../shared/models/screenplay_workspace_state.dart';
+import '../../../shared/providers/production_canvas.dart';
 import '../../../shared/providers/production_view.dart';
+import '../../../shared/providers/remote_production.dart';
+import '../../../shared/providers/workspace_capabilities.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/providers/settings_providers.dart';
 import '../../../shared/services/ai/chat_attachments.dart';
@@ -45,41 +49,56 @@ import '../../../shared/widgets/production/region.dart';
 import '../../../shared/widgets/production/scene_recognition.dart';
 import '../../../shared/widgets/production/support.dart';
 import '../../../shared/widgets/production/text_node.dart';
+import '../../../shared/widgets/production/touch_toolbar.dart';
 import '../../../shared/widgets/screenplay/director_shell.dart';
 import '../../pages/novel_chat_page.dart';
 import '../director/export.dart';
 import '../director/page.dart' show showMobileDirectorPanel;
 import '../editing/host.dart';
 import 'platform.dart';
+import 'snapshot_binding.dart';
 import 'storyboard.dart';
+import '../screenplay/editor_page.dart';
 import 'workspace_header.dart';
 
-class MobileProductionWorkspacePage extends HookConsumerWidget {
+class MobileProductionWorkspacePage extends ConsumerWidget {
   const MobileProductionWorkspacePage.canvas({
     super.key,
     required this.novel,
+    this.source = localSource,
+    this.canvasId,
+    this.nodeId,
     this.onAttachReference,
     this.directorViewportBuilder,
+    this.seasonId,
+    this.hasMultipleSeasons = false,
   }) : episodeId = '',
-       seasonId = null,
-       hasMultipleSeasons = false;
+       onReturnToScene = null;
 
   const MobileProductionWorkspacePage.episode({
     super.key,
     required this.novel,
     required this.episodeId,
+    this.onReturnToScene,
+    this.canvasId,
+    this.nodeId,
+    this.source = localSource,
+    this.onAttachReference,
     this.seasonId,
     this.hasMultipleSeasons = false,
     this.directorViewportBuilder,
-  }) : assert(episodeId != ''),
-       onAttachReference = null;
+  }) : assert(episodeId != '');
 
   final Novel novel;
+  final SourceRef source;
+  WorkRef get work => (source: source, workId: novel.id);
+  final String? canvasId, nodeId;
   final String episodeId;
+  final ValueChanged<String>? onReturnToScene;
   final String? seasonId;
   final bool hasMultipleSeasons;
 
-  /// 从作品聊天打开画布时，保存并返回后将节点引用带回原草稿。
+  /// 从作品聊天打开画布时，返回后将节点引用带回原草稿。
   final ValueChanged<AiContextReference>? onAttachReference;
 
   @visibleForTesting
@@ -87,8 +106,218 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final canEdit = ref.watch(
+      workspaceCapabilitiesProvider(source).select((access) => access.canEdit),
+    );
     final path = novel.contentDatabasePath;
-    const productionPlatform = MobileProductionPlatformAdapter();
+    if (canEdit && (path == null || path.isEmpty)) {
+      return Scaffold(
+        appBar: AppBar(title: Text(novel.title)),
+        body: Center(
+          child: RevericPlaceholder.error(
+            title: context.t(LocaleKeys.libraryWorkspaceLoadFailed),
+          ),
+        ),
+      );
+    }
+
+    final body = Scaffold(
+      resizeToAvoidBottomInset: false,
+      backgroundColor: RevericTheme.colorsOf(context).canvas,
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: ProductionPlatformScope(
+          adapter: const MobileProductionPlatformAdapter(),
+          child: Consumer(
+            builder: (context, ref, _) => _workspace(context, ref, canEdit),
+          ),
+        ),
+      ),
+    );
+    return canEdit ? NovelOpenBoundary(novelId: novel.id, child: body) : body;
+  }
+
+  Widget _header(VoidCallback onBack, {bool canRename = false}) =>
+      MobileProductionWorkspaceHeader(
+        title: novel.title,
+        work: work,
+        canRename: canRename,
+        onBack: onBack,
+      );
+
+  Widget _workspace(BuildContext context, WidgetRef ref, bool canEdit) {
+    // 聊天卡片只有画布 ID；独立画布没有所属剧集，已从剧集进入时也无需反查。
+    final canvas = canvasId;
+    final link =
+        canvas != null &&
+            episodeId.isEmpty &&
+            novel.contentKind == contentKindScreenplay
+        ? ref.watch(
+            productionCanvasEpisodeProvider((work: work, canvasId: canvas)),
+          )
+        : AsyncData<String?>(episodeId);
+    final episode = link.value;
+    if (episode == null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Center(
+            child: link.isLoading
+                ? const CircularProgressIndicator()
+                : RevericPlaceholder.error(
+                    title: context.t(LocaleKeys.commonLoadFailed),
+                  ),
+          ),
+          ProductionTouchToolbar(
+            leading: _header(() => Navigator.of(context).pop()),
+            storyboard: false,
+            showSwitch: false,
+            onSwitch: null,
+          ),
+        ],
+      );
+    }
+    return canEdit
+        ? HookConsumer(
+            builder: (context, ref, _) => _editor(context, ref, episode),
+          )
+        : _canvas(context, episode);
+  }
+
+  Widget _canvas(
+    BuildContext context,
+    String episodeId, {
+    ({
+      ScreenplayDirectorOpen openDirector,
+      ValueChanged<Future<void> Function()?> registerFlush,
+      Future<void> Function({String? sceneId, VoidCallback? afterPop}) close,
+    })?
+    edit,
+  }) {
+    void close({VoidCallback? afterPop}) {
+      if (edit == null) {
+        Navigator.of(context).pop();
+        afterPop?.call();
+      } else {
+        unawaited(productionRun(context, () => edit.close(afterPop: afterPop)));
+      }
+    }
+
+    void attachReference(AiContextReference reference) {
+      if (onAttachReference case final attach?) {
+        close(afterPop: () => attach(reference));
+      } else {
+        unawaited(_referenceChat(context, reference, episodeId));
+      }
+    }
+
+    final leading = _header(
+      close,
+      canRename: edit != null && episodeId.isEmpty,
+    );
+    if (edit == null) {
+      return ProductionSnapshotBinding(
+        episode: (work: work, episodeId: episodeId),
+        canvasId: canvasId,
+        nodeId: nodeId,
+        leading: leading,
+        onAttach: attachReference,
+        onSource: (sceneId) async {
+          if (onReturnToScene case final select?) {
+            close(afterPop: () => select(sceneId));
+          } else {
+            await openRemoteScreenplay(
+              context,
+              work,
+              episodeId: episodeId,
+              sceneId: sceneId,
+            );
+          }
+        },
+      );
+    }
+    return ProductionTextAsk(
+      ask: (prompt, {model, effort}) => _openTaskChat(
+        context,
+        episodeId,
+        PendingChatHandoff(
+          label: '',
+          content: prompt,
+          initialText: prompt,
+          providerId: model?.providerId,
+          model: model?.model,
+          reasoningEffort: effort,
+          autoSend: true,
+        ),
+      ),
+      child: ProductionCanvasRegion(
+        platform: const MobileProductionPlatformAdapter(),
+        novel: novel,
+        episodeId: episodeId,
+        touchLeading: leading,
+        registerFlush: edit.registerFlush,
+        sceneActions: ProductionSceneActions(
+          openDirector: edit.openDirector,
+          openSource: episodeId.isEmpty
+              ? null
+              : (id) => edit.close(sceneId: id),
+          attachReference: attachReference,
+        ),
+        storyboardBuilder: episodeId.isEmpty
+            ? null
+            : ({
+                required novel,
+                required editSession,
+                required focusedClipId,
+                required sceneActions,
+                required taskActions,
+                required onProduce,
+              }) => MobileProductionStoryboard(
+                work: work,
+                episodeId: episodeId,
+                focusedClipId: focusedClipId,
+                onProduce: (clip) => onProduce(clip.id),
+                onSource: sceneActions.openSource,
+              ),
+      ),
+    );
+  }
+
+  Future<void> _referenceChat(
+    BuildContext context,
+    AiContextReference reference,
+    String episode,
+  ) => _openTaskChat(
+    context,
+    episode,
+    PendingChatHandoff(
+      label: reference.label,
+      content: '',
+      references: [reference],
+    ),
+  );
+
+  Future<void> _openTaskChat(
+    BuildContext context,
+    String episode,
+    PendingChatHandoff request,
+  ) => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => ScaffoldMessenger(
+        child: MobileNovelChatPage(
+          work: work,
+          currentSeasonId: seasonId,
+          currentEpisodeId: episode.isEmpty ? null : episode,
+          hasMultipleSeasons: hasMultipleSeasons,
+          workspaceSection: NovelWorkspaceSection.storyboard,
+          handoff: request,
+        ),
+      ),
+    ),
+  );
+
+  Widget _editor(BuildContext context, WidgetRef ref, String episodeId) {
     final overlay = useMemoized(
       () => CanvasWorkOverlayBus(handlesRoutePop: true),
     );
@@ -101,7 +330,9 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
         : ref.watch(aiSettingsProvider.select(_recognitionModel));
 
     Future<void> back({String? sceneId, VoidCallback? afterPop}) async {
-      if (leaving.value || allowPop.value) return;
+      if (leaving.value || allowPop.value) {
+        return;
+      }
       leaving.value = true;
       try {
         if (overlay.returnsToCanvas) {
@@ -109,11 +340,11 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
           return;
         }
         await register.value?.call();
-        if (!context.mounted) return;
+        if (!context.mounted) {
+          return;
+        }
         if (sceneId != null) {
-          final state = screenplayWorkspaceStateControllerProvider(
-            localWorkRef(novel.id),
-          );
+          final state = screenplayWorkspaceStateControllerProvider(work);
           final controller = ref.read(state.notifier);
           controller.update(
             ref
@@ -143,45 +374,21 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
       }
     }
 
-    // 独立制片画布和剧集共用制片工具，canvas 分区仅用于按名称寻址的构思画布。
-    const section = NovelWorkspaceSection.storyboard;
-    final currentEpisodeId = episodeId.isEmpty ? null : episodeId;
-
-    // 制作任务使用独立全屏会话，保留画布下面原有的对话及输入状态。
-    Future<void> openTaskChat(PendingChatHandoff request) async {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ScaffoldMessenger(
-            child: MobileNovelChatPage(
-              work: localWorkRef(novel.id),
-              currentSeasonId: seasonId,
-              currentEpisodeId: currentEpisodeId,
-              hasMultipleSeasons: hasMultipleSeasons,
-              workspaceSection: section,
-              handoff: request,
-            ),
-          ),
-        ),
-      );
-    }
-
-    void attachReference(AiContextReference reference) {
-      if (onAttachReference case final attach?) {
-        unawaited(
-          productionRun(context, () => back(afterPop: () => attach(reference))),
-        );
-        return;
+    // 聊天卡片的定位请求交给当前编辑会话，等画布就绪后由画布消费。
+    useEffect(() {
+      final canvas = canvasId;
+      final node = nodeId;
+      if (canvas != null && node != null && node.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) {
+            ref
+                .read(productionCanvasFocusProvider.notifier)
+                .request(work: work, canvasId: canvas, nodeId: node);
+          }
+        });
       }
-      unawaited(
-        openTaskChat(
-          PendingChatHandoff(
-            label: reference.label,
-            content: '',
-            references: [reference],
-          ),
-        ),
-      );
-    }
+      return null;
+    }, [work, canvasId, nodeId]);
 
     Future<void> recognize(
       BuildContext directorContext, {
@@ -189,10 +396,10 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
     }) async {
       final history = ProductionHistoryScope.of(directorContext);
       final service = history.service;
-      final stagingId = ref
-          .read(productionSubpageProvider(localWorkRef(novel.id)))
-          ?.stagingId;
-      if (stagingId == null) throw StateError('No active director stage');
+      final stagingId = ref.read(productionSubpageProvider(work))?.stagingId;
+      if (stagingId == null) {
+        throw StateError('No active director stage');
+      }
       final choice = await showSceneRecognitionDialog(
         directorContext,
         service: service,
@@ -202,7 +409,9 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
         return;
       }
       final asset = await service.requireAsset(choice.assetId, type: 'image');
-      if (!directorContext.mounted || !context.mounted) return;
+      if (!directorContext.mounted || !context.mounted) {
+        return;
+      }
       final model = _recognitionModel(ref.read(aiSettingsProvider));
       if (model == null) {
         ScaffoldMessenger.of(directorContext).showSnackBar(
@@ -215,14 +424,20 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
         return;
       }
       final file = service.library.resolve(asset);
-      if (choice.overwrite) await reset();
-      if (!directorContext.mounted || !context.mounted) return;
+      if (choice.overwrite) {
+        await reset();
+      }
+      if (!directorContext.mounted || !context.mounted) {
+        return;
+      }
       final prompt = sceneRecognitionPrompt(
         overwrite: choice.overwrite,
         stagingId: stagingId,
       );
       final title = context.t(LocaleKeys.directorRecognizeTitle);
-      await openTaskChat(
+      await _openTaskChat(
+        context,
+        episodeId,
         PendingChatHandoff(
           label: title,
           content: prompt,
@@ -235,104 +450,58 @@ class MobileProductionWorkspacePage extends HookConsumerWidget {
       );
     }
 
-    if (path == null || path.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: Text(novel.title)),
-        body: Center(
-          child: RevericPlaceholder.error(
-            title: context.t(LocaleKeys.libraryWorkspaceLoadFailed),
+    return PopScope(
+      canPop: allowPop.value,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          unawaited(productionRun(context, back));
+        }
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ListenableBuilder(
+            listenable: overlay,
+            builder: (context, _) => overlay.returnsToCanvas
+                ? const LandscapeScope(child: SizedBox.shrink())
+                : const SizedBox.shrink(),
           ),
-        ),
-      );
-    }
-
-    return NovelOpenBoundary(
-      novelId: novel.id,
-      child: PopScope(
-        canPop: allowPop.value,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) {
-            unawaited(productionRun(context, back));
-          }
-        },
-        child: Scaffold(
-          resizeToAvoidBottomInset: false,
-          backgroundColor: RevericTheme.colorsOf(context).canvas,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              ListenableBuilder(
-                listenable: overlay,
-                builder: (context, _) => overlay.returnsToCanvas
-                    ? const LandscapeScope(child: SizedBox.shrink())
-                    : const SizedBox.shrink(),
-              ),
-              SafeArea(
-                top: false,
-                bottom: false,
-                child: CanvasWorkOverlayScope(
-                  bus: overlay,
-                  child: ProductionPlatformScope(
-                    adapter: productionPlatform,
-                    child: ProductionHistoryRegion(
-                      novel: novel,
-                      episodeId: episodeId,
-                      child: ScreenplayDirectorShell(
-                        work: localWorkRef(novel.id),
-                        viewportBuilder: directorViewportBuilder,
-                        presentPanel: showMobileDirectorPanel,
-                        exportPresentation: const MobileDirectorExport(),
-                        recognize: recognitionModel == null ? null : recognize,
-                        registerFlush: (flush) => register.value = flush,
-                        builder: (openDirector, registerDirector) {
-                          Widget canvas(
-                            ValueChanged<Future<void> Function()?>
-                            registerCanvas,
-                          ) {
-                            return _WorkspaceCanvas(
-                              target: (novel: novel, episodeId: episodeId),
-                              onBack: () => productionRun(context, back),
-                              registerFlush: registerCanvas,
-                              ask: (prompt, {model, effort}) => openTaskChat(
-                                PendingChatHandoff(
-                                  label: '',
-                                  content: prompt,
-                                  initialText: prompt,
-                                  providerId: model?.providerId,
-                                  model: model?.model,
-                                  reasoningEffort: effort,
-                                  autoSend: true,
-                                ),
-                              ),
-                              actions: ProductionSceneActions(
-                                openDirector: openDirector,
-                                openSource: episodeId.isEmpty
-                                    ? null
-                                    : (id) => back(sceneId: id),
-                                attachReference: attachReference,
-                              ),
-                            );
-                          }
-
-                          const platform = MobileEditingPlatform();
-                          return CanvasEditingShell(
-                            episodeId: episodeId.isEmpty ? null : episodeId,
-                            novel: novel,
-                            platform: platform,
-                            readCanvasService: (context) =>
-                                ProductionHistoryScope.of(context).service,
-                            registerFlush: registerDirector,
-                            builder: canvas,
-                          );
-                        },
+          CanvasWorkOverlayScope(
+            bus: overlay,
+            child: ProductionHistoryRegion(
+              novel: novel,
+              episodeId: episodeId,
+              child: ScreenplayDirectorShell(
+                work: work,
+                viewportBuilder: directorViewportBuilder,
+                presentPanel: showMobileDirectorPanel,
+                exportPresentation: const MobileDirectorExport(),
+                recognize: recognitionModel == null ? null : recognize,
+                registerFlush: (flush) => register.value = flush,
+                builder: (openDirector, registerDirector) {
+                  const platform = MobileEditingPlatform();
+                  return CanvasEditingShell(
+                    episodeId: episodeId.isEmpty ? null : episodeId,
+                    novel: novel,
+                    platform: platform,
+                    readCanvasService: (context) =>
+                        ProductionHistoryScope.of(context).service,
+                    registerFlush: registerDirector,
+                    builder: (registerCanvas) => _canvas(
+                      context,
+                      episodeId,
+                      edit: (
+                        openDirector: openDirector,
+                        registerFlush: registerCanvas,
+                        close: back,
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -345,56 +514,3 @@ AiModelOption? _recognitionModel(AiSettings settings) =>
           .toList(),
       preferredOptionId: settings.defaultChatModelId,
     );
-
-class _WorkspaceCanvas extends StatelessWidget {
-  const _WorkspaceCanvas({
-    required this.target,
-    required this.onBack,
-    required this.registerFlush,
-    required this.ask,
-    required this.actions,
-  });
-
-  final ({Novel novel, String episodeId}) target;
-  final VoidCallback onBack;
-  final ValueChanged<Future<void> Function()?> registerFlush;
-  final void Function(String prompt, {AiModelOption? model, String? effort})
-  ask;
-  final ProductionSceneActions actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final (:novel, :episodeId) = target;
-    return ProductionTextAsk(
-      ask: ask,
-      child: ProductionCanvasRegion(
-        platform: const MobileProductionPlatformAdapter(),
-        novel: novel,
-        episodeId: episodeId,
-        touchLeading: MobileProductionWorkspaceHeader(
-          novel: novel,
-          canvasWork: episodeId.isEmpty,
-          onBack: onBack,
-        ),
-        registerFlush: registerFlush,
-        sceneActions: actions,
-        storyboardBuilder: episodeId.isEmpty
-            ? null
-            : ({
-                required novel,
-                required editSession,
-                required focusedClipId,
-                required sceneActions,
-                required taskActions,
-                required onProduce,
-              }) => MobileProductionStoryboard(
-                novel: novel,
-                episodeId: episodeId,
-                focusedClipId: focusedClipId,
-                onProduce: onProduce,
-                onSource: sceneActions.openSource,
-              ),
-      ),
-    );
-  }
-}

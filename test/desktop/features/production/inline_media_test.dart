@@ -26,6 +26,8 @@ import 'package:reveric/desktop/features/asset/media_preview.dart';
 import 'package:reveric/shared/widgets/production/board.dart';
 import 'package:reveric/shared/widgets/production/node_bar.dart';
 import 'package:reveric/shared/widgets/production/support.dart';
+import 'package:reveric/shared/providers/production_canvas.dart';
+import 'package:reveric/shared/widgets/production/board_source.dart';
 import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
@@ -94,7 +96,11 @@ void main() {
               width: 320,
               height: 180,
               child: ProductionInlineVideo(
-                service: service,
+                source: LocalProductionBoardSource(
+                  service,
+                  target: service.canvasRef('canvas'),
+                  readOnly: false,
+                ),
                 nodeId: 'node',
                 filePath: path,
                 selected: false,
@@ -646,7 +652,11 @@ void main() {
                 width: 320,
                 height: 180,
                 child: ProductionInlineVideo(
-                  service: localService,
+                  source: LocalProductionBoardSource(
+                    localService,
+                    target: localService.canvasRef('canvas'),
+                    readOnly: false,
+                  ),
                   nodeId: 'node',
                   filePath: path,
                   selected: false,

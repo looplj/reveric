@@ -12,6 +12,7 @@
 // 遵循的 Rules:
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
+import 'board_source.dart';
 import 'history_region.dart';
 import '../../providers/production_canvas.dart';
 import 'package:material_ui/material_ui.dart';
@@ -141,6 +142,11 @@ class ProductionNodeGrid extends HookConsumerWidget {
     }
 
     final target = service.canvasRef(canvasId);
+    final source = useMemoized(
+      () =>
+          LocalProductionBoardSource(service, target: target, readOnly: false),
+      [service, target],
+    );
     final queries = ProductionHistoryScope.queriesFor(context, service);
     final content = useStream(
       useMemoized(() => queries.watchSnapshot(target), [queries, target]),
@@ -242,7 +248,7 @@ class ProductionNodeGrid extends HookConsumerWidget {
                                         ),
                                       )
                                     : ProductionAdoptedFrame(
-                                        service: service,
+                                        source: source,
                                         assetId:
                                             clip?.adoptedAssetId ??
                                             node.mediaAssetId,

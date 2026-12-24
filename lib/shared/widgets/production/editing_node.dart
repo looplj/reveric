@@ -34,28 +34,29 @@ import '../../theme/theme.dart';
 import '../editing/canvas_shell.dart';
 import '../editing/export_dialog.dart';
 import '../editing/support.dart' show editingTimecode;
+import 'board_source.dart';
 import 'support.dart';
 
-class ProductionEditingNode extends HookConsumerWidget {
+class ProductionEditingNode extends HookWidget {
   const ProductionEditingNode({
     super.key,
-    required this.service,
     required this.node,
-    required this.editing,
+    required this.meta,
   });
-  final ProductionCanvasService service;
   final CanvasNode node;
-  final AsyncSnapshot<VideoEditingRow?> editing;
+  final ProductionProjectMeta meta;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final row = editing.data;
+  Widget build(BuildContext context) {
     final enabled = TickerMode.valuesOf(context).enabled;
-    final renderer = ref.watch(editingPostersProvider(service));
-    final cached = useMemoized(() => <(String, int), Uint8List>{}, [renderer]);
+    final frames = meta.frames;
+    final revision = meta.version;
+    final readFrame = meta.readFrame;
+    final cached = useMemoized(() => <(String, int), Uint8List>{}, [
+      node.editingId,
+    ]);
     final token = useMemoized(MediaCancellation.new, [
-      renderer,
-      row?.id,
-      row?.revision,
+      node.editingId,
+      meta.frameKey,
       enabled,
     ]);
     useEffect(
@@ -66,18 +67,19 @@ class ProductionEditingNode extends HookConsumerWidget {
     );
     final frame = useFuture(
       useMemoized(() async {
-        if (!enabled || row == null || row.document.totalFrames == 0) {
+        if (!enabled ||
+            frames == null ||
+            frames == 0 ||
+            revision == null ||
+            readFrame == null) {
           return null;
         }
-        final key = (row.id, row.revision);
+        final key = (node.editingId!, revision);
         if (cached[key] case final bytes?) {
           return bytes;
         }
-        final bytes = await renderer.firstFrame(
-          row.document,
-          cancellation: token,
-        );
-        if (!token.cancelled) {
+        final bytes = await readFrame(true, token);
+        if (bytes != null && !token.cancelled) {
           cached
             ..clear()
             ..[key] = bytes;
@@ -88,14 +90,11 @@ class ProductionEditingNode extends HookConsumerWidget {
     );
     final colors = RevericTheme.colorsOf(context),
         typo = RevericTheme.typographyOf(context);
-    final missing =
-        node.editingId == null ||
-        editing.hasError ||
-        editing.connectionState == ConnectionState.active && row == null;
+    final missing = node.editingId == null || meta.missing;
     final open = CanvasEditingScope.maybeOf(context)?.open;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onDoubleTap: missing || row == null || open == null
+      onDoubleTap: missing || !meta.canOpen || open == null
           ? null
           : () => productionRun(context, () => open(node.id)),
       child: Stack(
@@ -128,7 +127,7 @@ class ProductionEditingNode extends HookConsumerWidget {
                 style: typo.uiSmall.copyWith(color: colors.error),
               ),
             )
-          else if (row != null)
+          else if (frames != null)
             Positioned(
               right: RevericSpacing.sm,
               bottom: RevericSpacing.sm,
@@ -143,7 +142,7 @@ class ProductionEditingNode extends HookConsumerWidget {
                     vertical: RevericSpacing.xxs,
                   ),
                   child: Text(
-                    editingTimecode(row.document.totalFrames),
+                    editingTimecode(frames),
                     style: typo.uiTiny.copyWith(color: colors.textPrimary),
                   ),
                 ),

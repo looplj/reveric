@@ -14,10 +14,12 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import '../../logger/app_logger.dart';
 import '../../models/production/media.dart';
 import '../../models/work_ref.dart';
+import '../../providers/asset_resources.dart';
 import '../../services/production/canvas_service.dart';
 import '../../services/production/ffmpeg_runner.dart';
 import '../../theme/theme.dart';
@@ -102,12 +104,14 @@ class ProductionVideoThumb extends HookWidget {
     super.key,
     required this.service,
     required this.filePath,
+    this.resource,
     required this.maxZoom,
     this.compact = false,
   });
 
-  final ProductionCanvasService service;
-  final String filePath;
+  final ProductionCanvasService? service;
+  final String? filePath;
+  final AssetResourceRef? resource;
   final double maxZoom;
   final bool compact;
 
@@ -116,11 +120,9 @@ class ProductionVideoThumb extends HookWidget {
     final colors = RevericTheme.colorsOf(context);
     final enabled = TickerMode.valuesOf(context).enabled;
     final active = enabled && !compact;
-    final token = useMemoized(MediaCancellation.new, [
-      service.library,
-      filePath,
-      active,
-    ]);
+    final library = service?.library;
+    final path = filePath;
+    final token = useMemoized(MediaCancellation.new, [library, path, active]);
     useEffect(
       () =>
           () => unawaited(token.cancel()),
@@ -128,30 +130,27 @@ class ProductionVideoThumb extends HookWidget {
     );
     final thumb = useFuture(
       useMemoized(() async {
-        if (!active) {
+        if (!active || library == null || path == null) {
           return null;
         }
         try {
-          return await service.library.videoThumbnail(
-            filePath,
-            cancellation: token,
-          );
+          return await library.videoThumbnail(path, cancellation: token);
         } on MediaException catch (error) {
           if (error.reason != MediaFailure.cancelled) {
             _log.warning(
-              'video thumbnail failed name=${p.basename(filePath)}: $error',
+              'video thumbnail failed name=${p.basename(path)}: $error',
             );
           }
           return null;
         } catch (error, stack) {
           _log.error(
-            'video thumbnail failed name=${p.basename(filePath)}',
+            'video thumbnail failed name=${p.basename(path)}',
             error: error,
             stackTrace: stack,
           );
           return null;
         }
-      }, [service.library, filePath, active, token]),
+      }, [library, path, active, token]),
       preserveState: false,
     );
     final placeholder = ColoredBox(
@@ -164,17 +163,28 @@ class ProductionVideoThumb extends HookWidget {
         ),
       ),
     );
-    final file = thumb.data;
-    if (file == null) {
-      return placeholder;
+    final resource = this.resource;
+    Widget render(File? file) {
+      if (file == null) {
+        return placeholder;
+      }
+      return ProductionCoverFileImage(
+        key: ValueKey(file.path),
+        file: file,
+        resource: resource,
+        maxZoom: maxZoom,
+        fallback: placeholder,
+        gaplessPlayback: true,
+        placeholderUntilDecoded: true,
+      );
     }
-    return ProductionCoverFileImage(
-      key: ValueKey(file.path),
-      file: file,
-      maxZoom: maxZoom,
-      fallback: placeholder,
-      gaplessPlayback: true,
-      placeholderUntilDecoded: true,
+
+    if (resource == null || !active) {
+      return render(thumb.data);
+    }
+    return Consumer(
+      builder: (_, ref, _) =>
+          render(ref.watch(assetThumbnailProvider(resource)).value),
     );
   }
 }

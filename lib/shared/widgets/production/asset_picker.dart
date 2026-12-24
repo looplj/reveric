@@ -64,8 +64,10 @@ class ProductionAssetPicker extends HookConsumerWidget {
     required this.types,
     this.confirmLabel,
     this.addToCanvas,
+    this.readOnly = false,
   });
   final WorkRef work;
+  final bool readOnly;
   final Set<String> types;
 
   /// 主按钮文案；默认「确认」。
@@ -79,7 +81,7 @@ class ProductionAssetPicker extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final showSources = addToCanvas != null;
+    final showSources = readOnly || addToCanvas != null;
     final source = useState<String?>(work.workId);
     final tab = useState<String?>(null);
     final picked = useState<LibraryAsset?>(null);
@@ -123,7 +125,10 @@ class ProductionAssetPicker extends HookConsumerWidget {
       }
       return null;
     }, [workTypes.error, works.error]);
-    final extensions = [for (final type in types) ...?_mediaExtensions[type]];
+    final extensions = [
+      if (!readOnly)
+        for (final type in types) ...?_mediaExtensions[type],
+    ];
     final selection = picked.value;
     // 翻页和切换筛选不应丢失选中项。就地导入的素材未必已收进库。
     final current = selection != null && selection.inLibrary
@@ -297,12 +302,22 @@ class ProductionAssetPicker extends HookConsumerWidget {
                 key: ValueKey(asset.id),
                 asset: asset,
                 selected: isSelected,
-                onTap: busy || (isSelected && foreign)
+                onTap: readOnly
+                    ? () => productionPlatform(context).previewAsset(
+                        context,
+                        asset: asset.ref,
+                        work: (
+                          source: work.source,
+                          workId: asset.novelId ?? work.workId,
+                        ),
+                      )
+                    : busy || (isSelected && foreign)
                     ? null
                     : isSelected
                     ? () => confirm(asset)
                     : () => chooseAsset(asset),
-                canManage: !busy && !foreign && !asset.isProtectedBuiltin,
+                canManage:
+                    !readOnly && !busy && !foreign && !asset.isProtectedBuiltin,
               );
             },
           );
@@ -453,20 +468,25 @@ class ProductionAssetPicker extends HookConsumerWidget {
       ),
       actions: [
         RevericButton.secondary(
-          label: context.t(LocaleKeys.commonCancel),
+          label: context.t(
+            readOnly ? LocaleKeys.commonClose : LocaleKeys.commonCancel,
+          ),
           onPressed: adding.value ? null : () => Navigator.pop(context),
         ),
-        RevericButton.primary(
-          label: showSources
-              ? context.t(
-                  selected != null && needsSharing(selected)
-                      ? LocaleKeys.productionAssetShareAndAdd
-                      : LocaleKeys.productionAssetAddToCanvas,
-                )
-              : confirmLabel ?? context.t(LocaleKeys.commonConfirm),
-          loading: adding.value,
-          onPressed: selected == null || busy ? null : () => confirm(selected),
-        ),
+        if (!readOnly)
+          RevericButton.primary(
+            label: showSources
+                ? context.t(
+                    selected != null && needsSharing(selected)
+                        ? LocaleKeys.productionAssetShareAndAdd
+                        : LocaleKeys.productionAssetAddToCanvas,
+                  )
+                : confirmLabel ?? context.t(LocaleKeys.commonConfirm),
+            loading: adding.value,
+            onPressed: selected == null || busy
+                ? null
+                : () => confirm(selected),
+          ),
       ],
     );
     return PopScope(canPop: !adding.value, child: dialog);

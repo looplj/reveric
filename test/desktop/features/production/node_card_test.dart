@@ -20,7 +20,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:reveric/shared/providers/production_canvas.dart';
+import 'package:reveric/shared/widgets/production/board_source.dart';
 import 'package:reveric/shared/widgets/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/task_status.dart';
 import 'package:reveric/shared/widgets/production/node_bar.dart';
 import 'package:reveric/shared/widgets/editing/export_dialog.dart';
 import 'package:reveric/shared/components/reveric_button.dart';
@@ -275,7 +278,11 @@ void main() {
                   child: CanvasEditingScope(
                     open: (id) async => opened = id,
                     child: ProductionNodeCard(
-                      service: service,
+                      source: LocalProductionBoardSource(
+                        service,
+                        target: service.canvasRef(node.canvasId),
+                        readOnly: false,
+                      ),
                       node: node,
                       selected: true,
                     ),
@@ -380,7 +387,13 @@ void main() {
                             stream: db.canvasDao.watchNodeById(text.id),
                             initialData: text,
                             builder: (context, snapshot) => ProductionNodeCard(
-                              service: service,
+                              source: LocalProductionBoardSource(
+                                service,
+                                target: service.canvasRef(
+                                  snapshot.data!.canvasId,
+                                ),
+                                readOnly: false,
+                              ),
                               node: snapshot.data!,
                               selected: true,
                               textTitle: title,
@@ -758,7 +771,11 @@ void main() {
       }) => SizedBox.fromSize(
         size: productionNodeSize(node, aspect: 1),
         child: ProductionNodeCard(
-          service: service,
+          source: LocalProductionBoardSource(
+            service,
+            target: service.canvasRef(node.canvasId),
+            readOnly: false,
+          ),
           node: node,
           selected: selected,
           compact: compact,
@@ -794,11 +811,18 @@ void main() {
         expect(find.text('Asset library'), findsOneWidget);
         expect(_portHint, findsNothing);
 
+        // 悬停只改变端口提示，任务流的订阅依赖保持不变。
+        final status = find.byType(ProductionTaskStatus);
+        final access = tester.widget<ProductionTaskStatus>(status).access;
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: tester.getCenter(cardFinder));
         addTearDown(mouse.removePointer);
         await tester.pumpAndSettle();
         expect(_portHint, findsNWidgets(2));
+        expect(
+          tester.widget<ProductionTaskStatus>(status).access,
+          same(access),
+        );
         await mouse.moveTo(Offset.zero);
         await tester.pumpAndSettle();
         expect(_portHint, findsNothing);
@@ -1132,7 +1156,11 @@ void main() {
                 width: 220,
                 height: 220,
                 child: ProductionNodeCard(
-                  service: service,
+                  source: LocalProductionBoardSource(
+                    service,
+                    target: service.canvasRef(node.canvasId),
+                    readOnly: false,
+                  ),
                   node: node,
                   selected: false,
                 ),

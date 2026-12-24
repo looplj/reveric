@@ -10,8 +10,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../shared/database/app_database.dart';
-import '../../../shared/models/work_ref.dart';
-import '../../../shared/providers/screenplay_workspace_state_provider.dart';
+import 'episode_reading.dart';
+import 'support.dart';
 import '../../../shared/widgets/screenplay/document_editor.dart';
 import 'character_picker_sheet.dart';
 import 'assistant_bar.dart';
@@ -20,20 +20,28 @@ class MobileScreenplayDocument extends ConsumerWidget {
   const MobileScreenplayDocument({
     super.key,
     required this.novel,
+    required this.selection,
     required this.registerFlush,
     required this.onOpenAssistant,
   });
   final Novel novel;
+  final MobileScreenplaySelection selection;
   final ValueChanged<Future<void> Function()?> registerFlush;
   final VoidCallback onOpenAssistant;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final workspace = ref.watch(
-      screenplayWorkspaceStateControllerProvider(localWorkRef(novel.id)),
-    );
+    final workspace = selection.state;
     final episode = workspace.episodeId;
     if (episode == null) {
       return const SizedBox.shrink();
+    }
+    if (!selection.canEdit) {
+      return MobileReadonlyScript(
+        key: ValueKey((selection.work, episode, workspace.sceneId)),
+        target: (work: selection.work, episodeId: episode),
+        sceneId: workspace.sceneId,
+        onOpenAssistant: onOpenAssistant,
+      );
     }
     return ScreenplayDocumentEditor(
       novel: novel,

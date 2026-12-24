@@ -24,19 +24,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reveric/mobile/features/reading/work_references.dart';
 import 'package:reveric/mobile/features/screenplay/overview.dart';
-import 'package:reveric/mobile/features/screenplay/episode_card.dart';
+import 'package:reveric/mobile/features/screenplay/script_page.dart';
+import 'package:reveric/mobile/features/screenplay/assistant_bar.dart';
+import 'package:reveric/shared/providers/work_resume.dart';
+import 'package:reveric/shared/providers/remote_reading.dart';
+import 'package:reveric/shared/providers/settings_providers.dart'
+    show appSettingsDatabaseProvider;
 import 'package:reveric/mobile/features/screenplay/scene_card.dart';
 import 'package:reveric/mobile/widgets/workspace_header.dart';
 import 'package:reveric/mobile/features/screenplay/support.dart';
 import 'package:reveric/mobile/features/screenplay/editor_page.dart';
 import 'package:reveric/mobile/widgets/section_chips.dart';
 import 'package:reveric/mobile/pages/workspace_editor_page.dart';
+import 'package:reveric/shared/providers/remote_production.dart';
 import 'package:reveric/mobile/pages/novel_chat_page.dart';
 import 'package:reveric/shared/models/novel_workspace.dart';
 import 'package:reveric/shared/providers/screenplay_workspace_state_provider.dart';
 import 'package:reveric/shared/providers/screenplay_providers.dart';
 import 'package:reveric/shared/widgets/md/reveric_markdown_editor.dart';
 import 'package:reveric/shared/widgets/screenplay/readonly_element.dart';
+import 'package:reveric/shared/widgets/screenplay/scene_properties_form.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/localization/merging_asset_loader.dart';
@@ -72,6 +79,8 @@ void main() {
       addTearDown(tester.view.reset);
       final db = NovelContentDatabase.forTest(NativeDatabase.memory());
       addTearDown(db.close);
+      final assets = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(assets.close);
       final dao = db.screenplayDao;
       final service = ScreenplayService(db, novelId: work.workId);
       final first = await service.createInitialStructure();
@@ -120,14 +129,50 @@ void main() {
           ],
         );
       }
+      final resumeScene = (await dao.watchScenes(first.episodeId).first).single;
       final novel = _screenplay(null);
       final observer = _RouteObserver();
       final loaded = <String>[];
+      final detailRequests = <String>[];
       final stats = StreamController<ScreenplayOverview>.broadcast();
       addTearDown(stats.close);
       final container = ProviderContainer(
         overrides: [
           novelProvider(work).overrideWith((_) => Stream.value(novel)),
+          appSettingsDatabaseProvider.overrideWithValue(assets),
+          remoteSceneDetailsProvider.overrideWith((_, target) async {
+            expect(target.work, work);
+            detailRequests.add(target.sceneId);
+            final scene = await dao.getScene(target.sceneId);
+            if (scene == null) {
+              return null;
+            }
+            return (
+              episodeId: scene.episodeId,
+              cast: ['Mira'],
+              events: [
+                {
+                  'title': 'Crew',
+                  'summary': 'A landing',
+                  'state_change': 'At rest',
+                },
+              ],
+            );
+          }),
+          screenplayResumeProvider(work).overrideWith(
+            (_) => Stream.value((
+              seasonNumber: 1,
+              episodeId: first.episodeId,
+              episodeNumber: 1,
+              episodeTitle: '',
+              scene: resumeScene,
+              excerpt: 'First dock',
+            )),
+          ),
+          remoteSceneHeadersProvider((
+            work: work,
+            episodeId: finale,
+          )).overrideWith((_) => dao.watchScenes(finale)),
           screenplayRootProvider(work).overrideWith((_) => dao.watchRoot()),
           characterProfilesProvider(
             work,
@@ -195,8 +240,18 @@ void main() {
       expect(find.byType(ScreenplayInlineStat), findsWidgets);
       expect(find.byType(MobileScreenplayEditorPage), findsOneWidget);
       expect(find.byType(MobileScreenplayOverview), findsOneWidget);
-      expect(find.byType(MobileScreenplayEpisodeCard), findsNWidgets(3));
-      expect(find.text('Keep writing'), findsNothing);
+      // 继续写作卡片占据视口后，末集滚入视口前不会挂载。
+      expect(
+        tester
+            .widget<MobileScreenplayOverview>(
+              find.byType(MobileScreenplayOverview),
+            )
+            .episodes
+            .map((e) => e.id),
+        unorderedEquals([first.episodeId, second.episodeId, finale]),
+      );
+      expect(find.text('Keep writing'), findsOneWidget);
+      expect(find.text('First dock'), findsOneWidget);
       expect(find.text('Read Only'), findsOneWidget);
       expect(find.text('Logline'), findsOneWidget);
       expect(loaded, isEmpty);
@@ -206,7 +261,7 @@ void main() {
       }
 
       Future<void> selectTab(String label) async {
-        final tabs = find.byType(MobileSectionChips);
+        final tabs = find.byType(MobileSectionChips).first;
         final tab = find.descendant(of: tabs, matching: find.text(label));
         await tester.scrollUntilVisible(
           tab,
@@ -233,7 +288,9 @@ void main() {
         expect(find.text('Add season'), findsNothing);
       }
 
-      await tap('Episode 1');
+      await tap('Keep writing');
+      expect(find.byType(MobileScreenplayScriptPage), findsOneWidget);
+      expect(find.byType(MobileScreenplayAssistantBar), findsOneWidget);
       expect(find.text('First dock'), findsOneWidget);
       expect(container.read(characterProfilesProvider(work).exists), isFalse);
       expect(container.read(locationsProvider(work).exists), isFalse);
@@ -242,8 +299,11 @@ void main() {
       await tap('Season 2 · Storm');
       await tap('Episode 1');
       expect(find.text('The crossing'), findsOneWidget);
-      expect(find.textContaining('Mira', findRichText: true), findsOneWidget);
-      expect(find.textContaining('East pier'), findsOneWidget);
+      expect(find.textContaining('Mira', findRichText: true), findsWidgets);
+      expect(
+        find.textContaining('East pier', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.text('First dock'), findsNothing);
       await picker();
       await tap('Episode 2 · Finale');
@@ -255,12 +315,29 @@ void main() {
       await selectTab('Scenes');
       expect(find.byType(MobileScreenplaySceneCard), findsOneWidget);
       expect(find.text('Synopsis of Safe harbour'), findsOneWidget);
+      expect(detailRequests, isEmpty);
       await tap('Synopsis of Safe harbour');
-      expect(find.text('Safe harbour'), findsOneWidget);
-      expect(find.byType(EditableText), findsNothing);
-      Navigator.of(tester.element(find.text('Safe harbour'))).pop();
+      expect(detailRequests, hasLength(1));
+      expect(find.text('Mira'), findsOneWidget);
+      expect(find.textContaining('A landing'), findsOneWidget);
+      expect(find.textContaining('At rest'), findsOneWidget);
+      expect(find.text('Scene properties'), findsOneWidget);
+      expect(find.byType(ScenePropertiesForm), findsOneWidget);
+      expect(find.text('Safe harbour'), findsNothing);
+      expect(find.text('Save'), findsNothing);
+      final fields = tester.widgetList<EditableText>(find.byType(EditableText));
+      expect(fields, isNotEmpty);
+      expect(fields.every((field) => field.readOnly), isTrue);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Script'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(loaded, [first.episodeId, second.episodeId, finale]);
+      expect(find.byType(MobileScreenplayScriptPage), findsOneWidget);
+      expect(find.text('Safe harbour'), findsOneWidget);
+      expect(loaded, [first.episodeId, second.episodeId, finale, finale]);
       await selectTab('Characters');
       final references = tester.widget<MobileWorkReferences>(
         find.byType(MobileWorkReferences),

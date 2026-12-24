@@ -1,7 +1,7 @@
-// 职责: 展示可生成图片节点铺满卡片的采用结果与进行中的任务反馈。
+// 职责: 展示可生成图片节点铺满卡片的采用结果。
 // 关联文件:
 //   lib/shared/widgets/production/node_card.dart
-//   lib/shared/services/production/canvas_service.dart
+//   lib/shared/widgets/production/board_source.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
 //   assets/translations/zh-CN/common.json
@@ -14,34 +14,31 @@ import '../../database/novel_content_database.dart';
 import '../../database/app_database.dart' show GenerationTaskRequest;
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
-import '../../services/production/canvas_service.dart';
+import '../../models/production/subject.dart';
 import '../../services/production/image_generation.dart';
 import '../../theme/theme.dart';
+import 'board_source.dart';
 import 'node_card.dart';
-import 'task_status.dart';
 
 class ProductionImageNode extends HookWidget {
   const ProductionImageNode({
     super.key,
-    required this.service,
+    required this.source,
     required this.node,
     required this.clip,
-    this.taskActions,
     this.selected = false,
-    this.readOnly = false,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
   final CanvasNode node;
   final ProductionClipRow? clip;
-  final ProductionTaskActions? taskActions;
   final bool selected;
-  final bool readOnly;
   @override
   Widget build(BuildContext context) {
     final clip = this.clip;
+    final service = source.service;
     final runs = useStream(
       useMemoized(
-        () => service.imageGenerationQueries.watchSource(node.clipId!),
+        () => service?.imageGenerationQueries.watchSource(node.clipId!),
         [service, node.clipId],
       ),
       preserveState: false,
@@ -60,34 +57,28 @@ class ProductionImageNode extends HookWidget {
             ?.resultAssetIds
             .length ??
         0;
-    return ProductionNodeFrame(
-      service: service,
+    return ProductionAdoptedFrame(
+      source: source,
+      assetId: adopted,
       node: node,
-      taskActions: taskActions,
-      frame: ProductionAdoptedFrame(
-        service: service,
-        assetId: adopted,
-        node: node,
-        borderRadius: 0,
-        playing: selected,
-        well: true,
-        readOnly: readOnly,
-        badge: uploaded && !readOnly
-            ? context.t(LocaleKeys.commonImport)
-            : candidates > 1
-            ? context.t(
-                LocaleKeys.productionImageCandidates,
-                namedArgs: {'count': '$candidates'},
-              )
-            : null,
-        emptyIcon: clip?.characterId != null
-            ? RevericIcons.person
-            : clip?.locationId != null
-            ? RevericIcons.location_on
-            : clip?.itemId != null
-            ? RevericIcons.inventory_2
-            : RevericIcons.image,
-      ),
+      borderRadius: 0,
+      playing: selected,
+      well: true,
+      badge: uploaded && !source.readOnly
+          ? context.t(LocaleKeys.commonImport)
+          : candidates > 1
+          ? context.t(
+              LocaleKeys.productionImageCandidates,
+              namedArgs: {'count': '$candidates'},
+            )
+          : null,
+      emptyIcon: clip?.characterId != null
+          ? RevericIcons.person
+          : clip?.locationId != null
+          ? RevericIcons.location_on
+          : clip?.itemId != null
+          ? RevericIcons.inventory_2
+          : RevericIcons.image,
     );
   }
 }

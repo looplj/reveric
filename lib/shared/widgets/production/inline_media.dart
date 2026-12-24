@@ -20,10 +20,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:video_player/video_player.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
+import '../../models/production/library_asset.dart';
 import '../../providers/production_media.dart';
-import '../../services/production/canvas_service.dart';
 import '../../services/production/playback_service.dart';
 import '../../theme/theme.dart';
+import 'board_source.dart';
 import 'node_card.dart' show ProductionAssetThumb, ProductionPlayMark;
 import 'support.dart';
 
@@ -38,18 +39,27 @@ Duration? productionInlinePosition(PlaybackService playback, String nodeId) =>
 
 /// 卡片就地播放的会话：[start] 打开并播放；别处（预览弹窗、剪辑）打开播放器后 active 自动变回 false。
 /// 取消选中、卸载或换了文件（重新采用）时归还播放器。[nodeId] 为 null 时不可播放，始终不 active。
-({bool active, bool opening, VoidCallback start}) useProductionInlinePlayback(
+({bool active, bool opening, VoidCallback start, VoidCallback release})
+useProductionInlinePlayback(
   BuildContext context,
   PlaybackService playback, {
-  required ProductionCanvasService service,
+  required ProductionBoardSource source,
+  required LibraryAsset? asset,
   required String? nodeId,
-  required String filePath,
+  required String? filePath,
   required bool selected,
 }) {
   final owner = nodeId == null ? null : productionInlineOwner(nodeId);
   final current = useValueListenable(playback.active);
   final opening = useState(false);
+  final lease = useRef<ProductionPlaybackLease?>(null);
+  void closeLease() {
+    lease.value?.close();
+    lease.value = null;
+  }
+
   void release() {
+    closeLease();
     if (owner != null) {
       unawaited(playback.release(owner));
     }
@@ -61,8 +71,20 @@ Duration? productionInlinePosition(PlaybackService playback, String nodeId) =>
     }
     return null;
   }, [selected, playback, owner]);
-  useEffect(() => release, [playback, owner]);
-  useValueChanged<String, void>(filePath, (_, _) => release());
+  useEffect(() => release, [
+    playback,
+    owner,
+    filePath,
+    source.target,
+    source.service,
+    asset?.resource,
+  ]);
+  useEffect(() {
+    if (!opening.value && current != owner) {
+      closeLease();
+    }
+    return null;
+  }, [opening.value, current, owner]);
 
   void start() => productionRun(context, () async {
     if (owner == null || opening.value) {
@@ -70,11 +92,18 @@ Duration? productionInlinePosition(PlaybackService playback, String nodeId) =>
     }
     opening.value = true;
     try {
-      await playback.open(
-        owner: owner,
-        path: service.library.resolvePath(filePath),
-        play: true,
+      closeLease();
+      final opened = source.openPlayback(
+        context,
+        filePath: filePath,
+        asset: asset,
       );
+      lease.value = opened;
+      final path = await opened.path;
+      if (lease.value != opened) {
+        return;
+      }
+      await playback.open(owner: owner, path: path, play: true);
     } finally {
       if (context.mounted) {
         opening.value = false;
@@ -86,6 +115,7 @@ Duration? productionInlinePosition(PlaybackService playback, String nodeId) =>
     active: owner != null && current == owner,
     opening: opening.value,
     start: start,
+    release: release,
   );
 }
 
@@ -93,22 +123,25 @@ Duration? productionInlinePosition(PlaybackService playback, String nodeId) =>
 class ProductionInlineVideo extends HookConsumerWidget {
   const ProductionInlineVideo({
     super.key,
-    required this.service,
+    required this.source,
+    this.asset,
     required this.nodeId,
     required this.filePath,
     required this.selected,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
+  final LibraryAsset? asset;
   final String nodeId;
-  final String filePath;
+  final String? filePath;
   final bool selected;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final playback = ref.watch(playbackServiceProvider);
-    final (:active, :opening, :start) = useProductionInlinePlayback(
+    final (:active, :opening, :start, :release) = useProductionInlinePlayback(
       context,
       playback,
-      service: service,
+      source: source,
+      asset: asset,
       nodeId: nodeId,
       filePath: filePath,
       selected: selected,
@@ -120,11 +153,18 @@ class ProductionInlineVideo extends HookConsumerWidget {
       hoverTimer.value = null;
       if (hoverPlayback.value) {
         hoverPlayback.value = false;
-        unawaited(playback.release(productionInlineOwner(nodeId)));
+        release();
       }
     }
 
-    useEffect(() => cancelHover, [playback, nodeId, filePath, service]);
+    useEffect(() => cancelHover, [
+      playback,
+      nodeId,
+      filePath,
+      asset?.resource,
+      source.target,
+      source.service,
+    ]);
 
     void playOnClick() {
       hoverTimer.value?.cancel();
@@ -149,7 +189,11 @@ class ProductionInlineVideo extends HookConsumerWidget {
           ? Stack(
               fit: StackFit.expand,
               children: [
-                ProductionAssetThumb(service: service, filePath: filePath),
+                ProductionAssetThumb(
+                  service: source.service,
+                  filePath: filePath,
+                  remoteAsset: asset,
+                ),
                 Center(
                   child: opening
                       ? const SizedBox.square(

@@ -5,6 +5,8 @@
 //   lib/shared/widgets/screenplay/document_session.dart
 //   lib/shared/models/screenplay_element.dart
 //   lib/shared/localization/locale_keys.dart
+//   assets/translations/en/common.json
+//   assets/translations/zh-CN/common.json
 //   assets/translations/en/mobile.json
 //   assets/translations/zh-CN/mobile.json
 //   assets/translations/en/screenplay.json
@@ -34,19 +36,22 @@ class MobileScreenplayAssistantBar extends HookWidget {
     super.key,
     required this.onOpenAssistant,
     required this.session,
+    this.readOnlyElements,
   });
 
   final VoidCallback onOpenAssistant;
   final ScreenplayDocumentSession? session;
+  final List<ScreenplayElement>? readOnlyElements;
 
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final elements = useListenableSelector(
+    final edited = useListenableSelector(
       session?.controller,
       () => session?.controller.value,
     );
+    final elements = readOnlyElements ?? edited;
     final counts = useMemoized(() {
       if (elements == null) {
         return null;
@@ -78,7 +83,9 @@ class MobileScreenplayAssistantBar extends HookWidget {
     ].join(' · ');
     useListenable(session?.queue);
     final savedAt = session?.lastSavedAt;
-    final statusText = savedAt == null
+    final statusText = readOnlyElements != null
+        ? context.t(LocaleKeys.commonReadOnly)
+        : savedAt == null
         ? context.t(LocaleKeys.screenplayAutosaveOn)
         : context.t(
             LocaleKeys.mobileEditorAutosaveAt,

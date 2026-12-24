@@ -15,6 +15,8 @@ import '../models/ai_provider.dart' show AiProviderX;
 import '../models/openrouter_media.dart';
 import '../models/plugin/provider_registry.dart';
 import '../models/work_ref.dart';
+import '../services/remote_access/production.dart';
+import 'remote_reading.dart';
 import '../services/ai/purefox_media.dart';
 import '../services/production/canvas_service.dart';
 import '../services/production/generation_tasks.dart';
@@ -209,7 +211,10 @@ final productionClipTaskFeedbackProvider = StreamProvider.autoDispose
       ({WorkRef work, String clipId, String? adoptedAssetId})
     >((ref, target) {
       if (target.work.source != localSource) {
-        return const Stream.empty();
+        return watchRemoteReading(ref, target.work, remoteClipFeedback, {
+          'clipId': target.clipId,
+          'adoptedAssetId': target.adoptedAssetId,
+        });
       }
       return _watchClipTasks(
         ref.watch(appDatabaseProvider),

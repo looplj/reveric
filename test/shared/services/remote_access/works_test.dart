@@ -29,8 +29,14 @@ import 'package:reveric/shared/providers/maps_providers.dart';
 import 'package:reveric/shared/providers/novel_collection_providers.dart';
 import 'package:reveric/shared/providers/novel_providers.dart';
 import 'package:reveric/shared/providers/production_media.dart';
-import 'package:reveric/shared/services/remote_access/subscriptions.dart';
+import 'package:reveric/shared/models/work_ref.dart';
+import 'package:reveric/shared/providers/production_canvas.dart';
+import 'package:reveric/shared/providers/remote_production.dart';
 import 'package:reveric/shared/providers/remote_reading.dart';
+import 'package:reveric/shared/providers/storyboard.dart';
+import 'package:reveric/shared/services/production/canvas_service.dart';
+import 'package:reveric/shared/services/remote_access/production.dart';
+import 'package:reveric/shared/services/remote_access/subscriptions.dart';
 import 'package:reveric/shared/providers/relation_providers.dart';
 import 'package:reveric/shared/services/entity_relations_service.dart';
 import 'package:reveric/shared/providers/remote_access_providers.dart';
@@ -88,6 +94,7 @@ void main() {
     addTearDown(desktop.dispose);
     router = RemoteRouter();
     registerWorkRoutes(router, desktop);
+    registerProductionRoutes(router, desktop);
     final host = RemoteHost(
       router: router,
       settings: () => RemoteSettings('pc', hostEnabled: true).withPeer(
@@ -125,6 +132,141 @@ void main() {
     );
     addTearDown(phone.dispose);
   });
+
+  test(
+    'phone observes the standalone canvas, node connections and live edits',
+    () async {
+      final id = await phone
+          .read(novelCommandsProvider(_source))
+          .createCanvas(defaultTitle: 'Board');
+      final work = (source: _source, workId: id);
+      final service = await desktop.readFuture(
+        productionCanvasServiceProvider(localWorkRef(id)).future,
+      );
+      final canvasId = await phone.readFuture(
+        productionEpisodeCanvasProvider((work: work, episodeId: '')).future,
+      );
+      final target = (work: work, canvasId: canvasId!);
+      expect(
+        (await phone.readFuture(
+          productionCanvasSnapshotProvider(target).future,
+        )).nodes,
+        isEmpty,
+      );
+      final note = await service.addText(
+        canvasId,
+        title: 'Note',
+        content: 'First',
+      );
+      final video = await service.shots.createVideo('');
+      final node = await service.shots.ensureClipNode(video.id);
+      final prompt = ProductionInput.text(note.id);
+      await service.shots.restoreInputs(video.id, [prompt.toJson()]);
+      expect(
+        await phone.readFuture(productionCanvasEpisodeProvider(target).future),
+        isNull,
+      );
+      final snapshots = StreamIterator(
+        watchProvider(phone, productionCanvasSnapshotProvider(target)),
+      );
+      addTearDown(snapshots.cancel);
+      expect(await snapshots.moveNext(), isTrue);
+      final first = snapshots.current;
+      expect(first.edges.single.sourceNodeId, note.id);
+      expect(first.edges.single.targetNodeId, node.id);
+      expect(first.clips[video.id]!.inputs.single.sourceNodeId, note.id);
+      await service.renameNode(note.id, 'Edited');
+      expect(await snapshots.moveNext(), isTrue);
+      expect(
+        snapshots.current.nodes.singleWhere((n) => n.id == note.id).title,
+        'Edited',
+      );
+      expect(
+        await phone.readFuture(
+          productionClipTaskFeedbackProvider((
+            work: work,
+            clipId: video.id,
+            adoptedAssetId: null,
+          )).future,
+        ),
+        isNull,
+      );
+      expect(
+        await phone.readFuture(
+          productionClipResultsProvider((work: work, clipId: video.id)).future,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'episode opens read-only before canvas creation and streams its shots',
+    () async {
+      const work = (source: _source, workId: 'film');
+      const path = 'film.sqlite';
+      await db.novelDao.create(
+        id: 'film',
+        title: 'Film',
+        description: '',
+        contentKind: contentKindScreenplay,
+        contentDatabasePath: path,
+      );
+      final content = desktop.read(novelContentDatabaseProvider(path));
+      final script = ScreenplayService(content, novelId: 'film');
+      final season = await script.createInitialStructure();
+      final episode = (work: work, episodeId: season.episodeId);
+      final screenplayId = (await content.screenplayDao.getRoot())!.id;
+      final scene = await script.createScene(
+        screenplayId: screenplayId,
+        episodeId: season.episodeId,
+        title: 'Port',
+      );
+      final episodes = await phone.readFuture(
+        screenplayEpisodesOfScreenplayProvider(work, screenplayId).future,
+      );
+      final scenes = await phone.readFuture(
+        screenplayScenesOfScreenplayProvider(work, screenplayId).future,
+      );
+      expect(episodes.single.id, season.episodeId);
+      expect(scenes[season.episodeId]!.single.id, scene);
+      final service = await desktop.readFuture(
+        productionCanvasServiceProvider(localWorkRef('film')).future,
+      );
+      final links = StreamIterator(
+        watchProvider(phone, productionEpisodeCanvasProvider(episode)),
+      );
+      addTearDown(links.cancel);
+      expect(await links.moveNext(), isTrue);
+      expect(links.current, isNull);
+      expect(await content.select(content.canvases).get(), isEmpty);
+      final canvas = await service.ensureCanvas(episode.episodeId);
+      expect(await links.moveNext(), isTrue);
+      expect(links.current, canvas.id);
+      final shot = await service.shots.create(scene, values: {'title': 'Dock'});
+      expect(
+        await phone.readFuture(
+          productionCanvasEpisodeProvider((
+            work: work,
+            canvasId: canvas.id,
+          )).future,
+        ),
+        episode.episodeId,
+      );
+      expect(
+        (await phone.readFuture(
+          remoteSceneHeadersProvider(episode).future,
+        )).single.title,
+        'Port',
+      );
+      expect(
+        (await phone.readFuture(
+          remoteStoryboardShotsProvider(episode).future,
+        )).single.id,
+        shot.id,
+      );
+    },
+  );
 
   test(
     'paired shelf creates all work types, preserves server collections and hides the content path',
@@ -530,10 +672,15 @@ void main() {
       expect(await queries.watchLibraryWorkTypes(_source).first, {
         'story': {'video'},
       });
+      final catalog = phone.listen(productionAssetsProvider(work), (_, _) {});
       final available = await phone.readFuture(
         mediaAssetsProvider(work).future,
       );
       expect(available.map((a) => a.id), unorderedEquals(['film', 'music']));
+      final indexed = catalog.read().requireValue;
+      expect(indexed['film']?.ref, (source: _source, assetId: 'film'));
+      expect(indexed['music']?.ref, (source: _source, assetId: 'music'));
+      catalog.close();
       final film = items.single;
       expect(film.fileName, isNull);
       expect(film.type, 'video');

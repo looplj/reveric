@@ -10,6 +10,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/work_ref.dart';
+import '../services/remote_access/production.dart';
+import 'remote_access_providers.dart';
 import '../services/working_overlay.dart';
 import '../services/production/canvas_commands.dart';
 import '../services/production/canvas_history.dart';
@@ -63,6 +65,20 @@ final productionCanvasCommandsProvider = FutureProvider.autoDispose
 
 final productionCanvasSnapshotProvider = StreamProvider.autoDispose
     .family<ProductionCanvasSnapshot, CanvasRef>((ref, target) async* {
+      if (target.work.source != localSource) {
+        final client = ref.watch(
+          remoteAccessProvider.select(
+            (s) => s.clients[target.work.source.sourceId],
+          ),
+        );
+        if (client != null) {
+          yield* client.watch(remoteCanvasSnapshot, {
+            'workId': target.work.workId,
+            'canvasId': target.canvasId,
+          });
+          return;
+        }
+      }
       final queries = await ref.watch(
         productionCanvasQueriesProvider(target.work).future,
       );

@@ -113,6 +113,49 @@ typedef ProductionAssetDrawerBuilder =
       required Future<void> Function(LibraryAsset asset) onAddToCanvas,
     });
 
+/// 画布与只读预览按同一场次顺序标注色带和片段。
+({Map<String, String> sceneLabels, Map<String, String> segmentLabels})
+productionBoardLabels(
+  BuildContext context,
+  WidgetRef ref,
+  WorkRef work,
+  List<ScreenplaySceneSummary> scenes,
+  List<ProductionClipRow> clips,
+) {
+  final locationNames = {
+    if (scenes.any((scene) => scene.locationId != null))
+      for (final location
+          in ref.watch(locationsProvider(work)).value ?? const <Location>[])
+        location.id: location.name,
+  };
+  final sceneLabels = <String, String>{};
+  final sceneNumbers = <String, int>{};
+  for (final scene in scenes) {
+    final (time, interiorExterior) = screenplaySceneCondition(context, scene);
+    sceneNumbers[scene.id] = scene.sceneNumber;
+    sceneLabels[scene.id] = [
+      screenplaySceneLabel(context, scene),
+      if (scene.locationId != null)
+        screenplaySceneLocation(context, scene, locationNames: locationNames),
+      [time, interiorExterior].where((s) => s.isNotEmpty).join(' / '),
+    ].where((s) => s.isNotEmpty).join(' · ');
+  }
+  final segmentLabels = <String, String>{};
+  final sceneCounts = <String, int>{};
+  for (final clip in clips) {
+    final n = sceneCounts.update(
+      clip.sceneId ?? '',
+      (n) => n + 1,
+      ifAbsent: () => 1,
+    );
+    segmentLabels[clip.id] = context.t(
+      LocaleKeys.productionExportSegment,
+      namedArgs: {'number': '${sceneNumbers[clip.sceneId] ?? '?'}-$n'},
+    );
+  }
+  return (sceneLabels: sceneLabels, segmentLabels: segmentLabels);
+}
+
 class ProductionCanvasRegion extends StatelessWidget {
   const ProductionCanvasRegion({
     super.key,
@@ -545,41 +588,13 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
                   )
                   .value) ??
         const <ScreenplaySceneSummary>[];
-    final locationNames = {
-      for (final location
-          in (canvasWork
-                  ? null
-                  : ref
-                        .watch(locationsProvider(localWorkRef(novel.id)))
-                        .value) ??
-              const <Location>[])
-        location.id: location.name,
-    };
-    final sceneLabels = <String, String>{};
-    final sceneNumbers = <String, int>{};
-    for (final scene in scenes) {
-      final (time, interiorExterior) = screenplaySceneCondition(context, scene);
-      sceneNumbers[scene.id] = scene.sceneNumber;
-      sceneLabels[scene.id] = [
-        screenplaySceneLabel(context, scene),
-        if (scene.locationId != null)
-          screenplaySceneLocation(context, scene, locationNames: locationNames),
-        [time, interiorExterior].where((s) => s.isNotEmpty).join(' / '),
-      ].where((s) => s.isNotEmpty).join(' · ');
-    }
-    final segmentLabels = <String, String>{};
-    final sceneCounts = <String, int>{};
-    for (final clip in canvasWork ? <ProductionClipRow>[] : clips) {
-      final n = sceneCounts.update(
-        clip.sceneId ?? '',
-        (n) => n + 1,
-        ifAbsent: () => 1,
-      );
-      segmentLabels[clip.id] = context.t(
-        LocaleKeys.productionExportSegment,
-        namedArgs: {'number': '${sceneNumbers[clip.sceneId] ?? '?'}-$n'},
-      );
-    }
+    final (:sceneLabels, :segmentLabels) = productionBoardLabels(
+      context,
+      ref,
+      work,
+      scenes,
+      canvasWork ? const [] : clips,
+    );
     void attachToChat(CanvasNode node) {
       final clipId = node.clipId;
       final clip = clipId == selectedClip?.id
@@ -1172,7 +1187,7 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
         : EdgeInsets.zero;
     final showViewSwitch = !canvasWork && storyboardBuilder != null;
     final showTouchToolbar = touch && (touchLeading != null || showViewSwitch);
-    final toolbarTop = mediaPadding.top + RevericSpacing.xs;
+    final toolbarTop = touch ? ProductionTouchToolbar.topOf(context) : 0.0;
     final topInset =
         canvasTopInset ??
         (showTouchToolbar
@@ -1513,25 +1528,20 @@ class _ProductionCanvasRegion extends HookConsumerWidget {
           ),
         ),
         if (showTouchToolbar)
-          Positioned(
-            top: toolbarTop,
-            left: RevericSpacing.md,
-            right: RevericSpacing.md,
-            child: ProductionTouchToolbar(
-              leading: touchLeading,
-              service: service,
-              storyboard: storyboard,
-              showSwitch: showViewSwitch,
-              onSwitch: busy.value
-                  ? null
-                  : () => run(
-                      () => switchView(
-                        storyboard
-                            ? ProductionViewMode.canvas
-                            : ProductionViewMode.segments,
-                      ),
+          ProductionTouchToolbar(
+            leading: touchLeading,
+            service: service,
+            storyboard: storyboard,
+            showSwitch: showViewSwitch,
+            onSwitch: busy.value
+                ? null
+                : () => run(
+                    () => switchView(
+                      storyboard
+                          ? ProductionViewMode.canvas
+                          : ProductionViewMode.segments,
                     ),
-            ),
+                  ),
           ),
         if (!touch && !canvasWork && view.value != ProductionViewMode.segments)
           Positioned(top: 0, left: 0, right: 0, child: toolbar),

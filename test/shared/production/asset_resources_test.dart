@@ -20,6 +20,15 @@ import 'package:reveric/desktop/features/production/platform.dart';
 import 'package:reveric/mobile/features/production/platform.dart';
 import 'package:reveric/mobile/features/production/asset_library_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
+import 'package:reveric/shared/database/novel_content_database.dart'
+    show
+        CanvasNode,
+        canvasNodeRefTypeAsset,
+        canvasNodeTypeMedia,
+        notDeletedSentinel;
+import 'package:reveric/shared/widgets/production/board_source.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
+import 'package:reveric/shared/widgets/production/inline_media.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
 import 'package:reveric/shared/models/work_ref.dart';
@@ -193,6 +202,99 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(playback.active.value, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'canvas plays an audio resource inline and releases it when deselected',
+    (tester) async {
+      const source = (sourceId: 'computer');
+      const work = (source: source, workId: 'work');
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _insertAudio(db);
+      final sound = libraryAssetFromRow(
+        (await db.assetDao.getAsset('sound'))!,
+        source,
+      );
+      final playback = _Playback();
+      addTearDown(playback.dispose);
+      final selected = ValueNotifier((
+        active: true,
+        catalog: {sound.id: sound},
+      ));
+      addTearDown(selected.dispose);
+      var opened = false;
+      const url = 'http://127.0.0.1:9123/sound';
+      final now = DateTime(2026);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playbackServiceProvider.overrideWithValue(playback),
+            remotePlaybackUriProvider((
+              resource: sound.resource,
+              work: work,
+            )).overrideWith((ref) async {
+              opened = true;
+              ref.onDispose(() => opened = false);
+              return Uri.parse(url);
+            }),
+          ],
+          child: directorTestApp(
+            Center(
+              child: SizedBox(
+                width: 280,
+                height: 90,
+                child: ValueListenableBuilder(
+                  valueListenable: selected,
+                  builder: (_, value, _) => ProductionNodeCard(
+                    source: SnapshotProductionBoardSource(
+                      target: (work: work, canvasId: 'canvas'),
+                      lookup: (id) => value.catalog[id],
+                    ),
+                    selected: value.active,
+                    node: CanvasNode(
+                      id: 'node',
+                      canvasId: 'canvas',
+                      type: canvasNodeTypeMedia,
+                      refType: canvasNodeRefTypeAsset,
+                      refId: sound.id,
+                      title: 'Sound',
+                      content: '',
+                      x: 0,
+                      y: 0,
+                      zIndex: 0,
+                      sortOrder: 0,
+                      createdAt: now,
+                      updatedAt: now,
+                      deletedAt: notDeletedSentinel,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(opened, isFalse);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      expect(playback.paths, [url]);
+      expect(find.byType(ProductionInlineControls), findsOneWidget);
+      expect(opened, isTrue);
+      // 素材目录更新后，正在播放的音频版本没变，应继续持有原播放地址。
+      selected.value = (active: true, catalog: {...selected.value.catalog});
+      await tester.pumpAndSettle();
+      expect(opened, isTrue);
+      expect(playback.paths, [url]);
+      expect(find.byType(ProductionInlineControls), findsOneWidget);
+      selected.value = (active: false, catalog: selected.value.catalog);
+      await tester.pumpAndSettle();
+      expect(playback.active.value, isNull);
+      expect(opened, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     },

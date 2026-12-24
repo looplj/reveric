@@ -49,13 +49,27 @@ class ProductionTaskActions {
 class ProductionTaskStatus extends HookWidget {
   const ProductionTaskStatus({
     super.key,
-    required this.access,
+    required ClipTaskAccess this.access,
     required this.clipId,
     this.actions,
     this.compact = false,
     this.floating = false,
-  });
-  final ClipTaskAccess access;
+  }) : feedback = null,
+       clip = null;
+
+  const ProductionTaskStatus.node({
+    super.key,
+    required this.feedback,
+    required this.clip,
+    required this.clipId,
+    required this.access,
+    this.actions,
+  }) : compact = true,
+       floating = true;
+
+  final ClipTaskFeedback? feedback;
+  final ProductionClipRow? clip;
+  final ClipTaskAccess? access;
   final String clipId;
 
   /// 为 null 时失败提醒只能关闭，不给解决动作。
@@ -68,21 +82,24 @@ class ProductionTaskStatus extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final access = this.access;
     final clipState = useStream(
       useMemoized(
-        () => access.queries.watchClip((work: access.work, clipId: clipId)),
-        [access.work, access.queries, clipId],
+        () => this.clip != null || access == null
+            ? null
+            : access.queries.watchClip((work: access.work, clipId: clipId)),
+        [access?.work, access?.queries, clipId, this.clip != null],
       ),
       preserveState: false,
     );
-    final clip = clipState.data;
-    final tasks = useStream<ClipTaskFeedback?>(
-      useMemoized(() {
-        if (clip == null) {
-          return const Stream<ClipTaskFeedback?>.empty();
-        }
-        return access.watchTasks(clipId, clip.adoptedAssetId);
-      }, [access, clipId, clip?.kind, clip?.adoptedAssetId]),
+    final clip = this.clip ?? clipState.data;
+    final tasks = useStream(
+      useMemoized(
+        () => clip == null
+            ? null
+            : access?.watchTasks(clipId, clip.adoptedAssetId),
+        [access, clipId, clip?.kind, clip?.adoptedAssetId],
+      ),
       preserveState: false,
     );
     final busy = useState(false);
@@ -92,7 +109,7 @@ class ProductionTaskStatus extends HookWidget {
     if (clip == null || clip.deletedAt != notDeletedSentinel) {
       return const SizedBox.shrink();
     }
-    final task = tasks.data;
+    final task = feedback ?? tasks.data;
     final image = clip.kind != 'video';
     final videoRecovery = !image && task != null
         ? productionVideoRecovery(
@@ -305,7 +322,7 @@ class ProductionTaskStatus extends HookWidget {
               ),
             ),
           ),
-          if (failure)
+          if (failure && access != null)
             RevericIconButton(
               icon: RevericIcons.close,
               tooltip: context.t(LocaleKeys.productionDismissFailure),

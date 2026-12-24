@@ -9,6 +9,11 @@ class MobileProductionCanvasPage extends MobileProductionWorkspacePage {
   const MobileProductionCanvasPage({
     super.key,
     required super.novel,
+    super.source,
+    super.canvasId,
+    super.nodeId,
+    super.seasonId,
+    super.hasMultipleSeasons,
     super.onAttachReference,
   }) : super.canvas();
 }

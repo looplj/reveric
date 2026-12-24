@@ -15,6 +15,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:reveric/mobile/features/director/remote_page.dart';
 import 'package:reveric/mobile/features/editing/remote_page.dart';
 import 'package:reveric/shared/components/reveric_select.dart';
+import 'package:reveric/shared/database/novel_content_database.dart';
+import 'package:reveric/shared/widgets/production/board_source.dart';
+import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/models/director/document.dart';
 import 'package:reveric/shared/models/editing/document.dart';
 import 'package:reveric/shared/providers/remote_access_providers.dart';
@@ -96,6 +99,60 @@ void main() {
     }
     return endpoint;
   }
+
+  testWidgets(
+    'canvas cards display the project title and request the first frame',
+    (tester) async {
+      final now = DateTime(2026);
+      Widget card(String type, String refType) => SizedBox(
+        width: 210,
+        height: 150,
+        child: ProductionNodeCard(
+          source: SnapshotProductionBoardSource(
+            target: (work: _work, canvasId: 'board'),
+            lookup: (_) => null,
+          ),
+          selected: false,
+          node: CanvasNode(
+            id: type,
+            type: type,
+            refType: refType,
+            refId: type,
+            canvasId: 'board',
+            title: '',
+            content: '',
+            x: 0,
+            y: 0,
+            zIndex: 0,
+            sortOrder: 0,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: notDeletedSentinel,
+          ),
+        ),
+      );
+      final client = await open(
+        tester,
+        Center(
+          child: Row(
+            children: [
+              card(canvasNodeTypeStaging, canvasNodeRefTypeStaging),
+              card(canvasNodeTypeEditing, canvasNodeRefTypeEditing),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Studio'), findsNWidgets(2));
+      expect(
+        client.reads.map((r) => r['method']),
+        unorderedEquals([directorFrame, editingFrame]),
+      );
+      expect(client.reads.map((r) => r['frame']), everyElement(0));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'selects a live camera and requests only the final scrub position',

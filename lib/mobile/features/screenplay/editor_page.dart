@@ -53,7 +53,6 @@ import '../production/workspace_page.dart';
 import 'production_entry.dart';
 import 'shared_content.dart';
 import 'episode_picker_sheet.dart';
-import 'episode_reading.dart';
 import 'outline_page.dart';
 import 'overview.dart';
 import 'scenes_page.dart';
@@ -322,7 +321,15 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
       open(
         (_) => MobileProductionWorkspacePage.episode(
           novel: novel,
+          source: source,
           episodeId: episode.id,
+          onReturnToScene: canEdit
+              ? null
+              : (id) {
+                  if (context.mounted) {
+                    selection.openScript(episode, sceneId: id);
+                  }
+                },
           seasonId: episode.seasonId,
           hasMultipleSeasons: seasons.length > 1,
         ),
@@ -331,6 +338,11 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
     }
 
     Widget content(Novel item) => switch (section) {
+      ScreenplayWorkspaceSection.script when !canEdit && episode == null =>
+        MobileScreenplayEmpty(
+          icon: RevericIcons.description_outlined,
+          label: context.t(LocaleKeys.screenplayNoScenes),
+        ),
       ScreenplayWorkspaceSection.overview => MobileScreenplayOverview(
         novel: item,
         screenplayId: screenplayId,
@@ -338,20 +350,9 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
         seasons: seasons,
         episodes: episodes,
       ),
-      ScreenplayWorkspaceSection.script || ScreenplayWorkspaceSection.scenes
-          when !canEdit =>
-        episode == null
-            ? MobileScreenplayEmpty(
-                icon: RevericIcons.description_outlined,
-                label: context.t(LocaleKeys.screenplayNoScenes),
-              )
-            : EpisodeReading(
-                key: ValueKey(episode.id),
-                target: (work: work, episodeId: episode.id),
-                scenes: section == ScreenplayWorkspaceSection.scenes,
-              ),
       ScreenplayWorkspaceSection.script => MobileScreenplayScriptPage(
         novel: item,
+        selection: selection,
         registerFlush: (value) => flushRef.value = value,
         onOpenAssistant: openAssistant,
       ),
@@ -362,6 +363,7 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
       ),
       ScreenplayWorkspaceSection.scenes => MobileScreenplayScenesPage(
         novel: item,
+        selection: selection,
       ),
       ScreenplayWorkspaceSection.video => switch (episode) {
         final row? => MobileEpisodeProductionEntry(
@@ -481,7 +483,10 @@ class MobileScreenplayEditorPage extends HookConsumerWidget {
       },
       child: Scaffold(
         backgroundColor: colors.canvas,
-        body: SafeArea(bottom: !canEdit, child: body()),
+        body: SafeArea(
+          bottom: !canEdit && section != ScreenplayWorkspaceSection.script,
+          child: body(),
+        ),
       ),
     );
   }

@@ -1,8 +1,8 @@
 // 职责: 移动端剧本概览的继续写作卡与故事简介卡。
 // 关联文件:
 //   lib/mobile/features/screenplay/overview.dart
-//   lib/shared/providers/screenplay_providers.dart
-//   lib/shared/providers/screenplay_workspace_state_provider.dart
+//   lib/shared/providers/work_resume.dart
+//   lib/mobile/features/screenplay/support.dart
 //   lib/shared/widgets/screenplay/inline_stat.dart
 //   lib/shared/localization/locale_keys.dart
 //   assets/translations/en/common.json
@@ -24,10 +24,7 @@ import '../../../shared/database/novel_content_database.dart'
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
-import '../../../shared/models/screenplay_workspace_state.dart';
 import '../../../shared/models/work_ref.dart';
-import '../../../shared/providers/screenplay_providers.dart';
-import '../../../shared/providers/screenplay_workspace_state_provider.dart';
 import '../../../shared/theme/theme.dart';
 import '../../../shared/widgets/collections/cover.dart';
 import '../../../shared/widgets/screenplay/chips.dart';
@@ -35,59 +32,26 @@ import '../../../shared/widgets/screenplay/inline_stat.dart';
 import 'support.dart';
 
 /// 继续写作 —— 落在当前选中的场次，引这一场正文的最后一句。
-class MobileScreenplayContinueCard extends ConsumerWidget {
+class MobileScreenplayContinueCard extends StatelessWidget {
   const MobileScreenplayContinueCard({
     super.key,
-    required this.novelId,
+    required this.scene,
+    required this.quote,
+    required this.onOpen,
     required this.episode,
   });
 
-  final String novelId;
+  final ScreenplaySceneSummary? scene;
+  final String? quote;
+  final VoidCallback onOpen;
   final ScreenplayEpisodeRow episode;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
-    final provider = screenplayWorkspaceStateControllerProvider(
-      localWorkRef(novelId),
-    );
-    final workspace = ref.watch(provider);
-    final previews =
-        ref
-            .watch(
-              screenplayEpisodeScriptPreviewProvider(
-                localWorkRef(novelId),
-                episode.id,
-              ),
-            )
-            .value ??
-        const <EpisodeScriptScenePreview>[];
-    final (:preview, :quote) = screenplayContinuePoint(
-      previews,
-      workspace.sceneId,
-    );
-    final scene = preview?.scene;
-    void open() {
-      final current = ref.read(provider);
-      ref
-          .read(provider.notifier)
-          .update(
-            scene == null
-                ? current.copyWith(
-                    section: ScreenplayWorkspaceSection.script,
-                    seasonId: episode.seasonId,
-                    episodeId: episode.id,
-                    clearSceneId: true,
-                  )
-                : current.copyWith(
-                    section: ScreenplayWorkspaceSection.script,
-                    seasonId: episode.seasonId,
-                    episodeId: episode.id,
-                    sceneId: scene.id,
-                  ),
-          );
-    }
+    final scene = this.scene;
+    final quote = this.quote;
 
     return Container(
       padding: const EdgeInsets.all(RevericSpacing.lg),
@@ -148,7 +112,7 @@ class MobileScreenplayContinueCard extends ConsumerWidget {
           ],
           const SizedBox(height: RevericSpacing.lg),
           FilledButton.icon(
-            onPressed: open,
+            onPressed: onOpen,
             icon: const RevericIcon(RevericIcons.pencil_simple, size: 18),
             label: Text(
               context.t(LocaleKeys.screenplayContinueWriting),

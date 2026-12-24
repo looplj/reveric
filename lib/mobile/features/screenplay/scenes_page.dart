@@ -21,7 +21,9 @@ import '../../../shared/database/novel_content_database.dart' show Location;
 import '../../../shared/localization/app_localization.dart';
 import '../../../shared/localization/locale_keys.dart';
 import '../../../shared/models/screenplay.dart';
-import '../../../shared/models/work_ref.dart';
+import '../../../shared/providers/remote_production.dart';
+import '../../../shared/components/reveric_placeholder.dart';
+import '../../../shared/widgets/screenplay/loading.dart';
 import '../../../shared/providers/maps_providers.dart';
 import '../../../shared/providers/screenplay_providers.dart';
 import '../../../shared/providers/screenplay_workspace_state_provider.dart';
@@ -33,20 +35,37 @@ import 'support.dart';
 import '../../../shared/widgets/screenplay/scene_properties.dart';
 
 class MobileScreenplayScenesPage extends ConsumerWidget {
-  const MobileScreenplayScenesPage({super.key, required this.novel});
+  const MobileScreenplayScenesPage({
+    super.key,
+    required this.novel,
+    required this.selection,
+  });
+
+  final MobileScreenplaySelection selection;
 
   final Novel novel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final work = localWorkRef(novel.id);
+    final work = selection.work;
     final provider = screenplayWorkspaceStateControllerProvider(work);
-    final workspace = ref.watch(provider);
+    final workspace = selection.state;
     final episodeId = workspace.episodeId;
-    final scenes = episodeId == null
-        ? const <ScreenplaySceneSummary>[]
-        : ref.watch(screenplayScenesProvider(work, episodeId)).value ??
-              const <ScreenplaySceneSummary>[];
+    final source = episodeId == null
+        ? null
+        : ref.watch(
+            productionSceneHeadersProvider((work: work, episodeId: episodeId)),
+          );
+    if (source != null && !source.hasValue) {
+      return source.hasError
+          ? Center(
+              child: RevericPlaceholder.error(
+                title: context.t(LocaleKeys.commonLoadFailed),
+              ),
+            )
+          : const ScreenplayLoading();
+    }
+    final scenes = source?.value ?? const <ScreenplaySceneSummary>[];
     final writer = screenplaySceneCommandsProvider(work).future;
 
     Future<void> add() async {
@@ -75,14 +94,12 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
     }
 
     void open(ScreenplaySceneSummary scene) {
-      ref
-          .read(provider.notifier)
-          .update(
-            workspace.copyWith(
-              sceneId: scene.id,
-              section: ScreenplayWorkspaceSection.script,
-            ),
-          );
+      selection.update(
+        workspace.copyWith(
+          sceneId: scene.id,
+          section: ScreenplayWorkspaceSection.script,
+        ),
+      );
     }
 
     final locations =
@@ -94,7 +111,7 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
 
-    final appearances = episodeId == null
+    final appearances = !selection.canEdit || episodeId == null
         ? const <ScreenplayAppearanceMatrixRow>[]
         : ref
                   .watch(screenplayAppearanceMatrixProvider(work, episodeId))
@@ -166,47 +183,61 @@ class MobileScreenplayScenesPage extends ConsumerWidget {
         for (var index = 0; index < scenes.length; index++)
           Padding(
             padding: const EdgeInsets.only(bottom: RevericSpacing.md),
-            child: Dismissible(
-              key: ValueKey(scenes[index].id),
-              direction: DismissDirection.endToStart,
-              confirmDismiss: (_) => showConfirmDialog(
-                context,
-                title: context.t(LocaleKeys.commonDelete),
-                message: context.t(LocaleKeys.screenplayConfirmDelete),
-                variant: ConfirmDialogVariant.warning,
-              ),
-              onDismissed: (_) async {
-                final commands = await ref.read(writer);
-                await commands.deleteScene((
-                  work: work,
-                  sceneId: scenes[index].id,
-                ));
-                if (context.mounted) {
-                  await ref.read(provider.notifier).reconcile();
-                }
-              },
-              background: Container(color: colors.deletionBg),
-              child: MobileScreenplaySceneCard(
-                scene: scenes[index],
-                names: names,
-                characterCount: characterCounts[scenes[index].id] ?? 0,
-                onTap: () => showMobileScreenplaySceneSheet(
-                  context,
-                  novel: novel,
-                  scene: scenes[index],
-                ),
-                onLongPress: () => actions(scenes[index], index),
-              ),
+            child: !selection.canEdit
+                ? MobileScreenplaySceneCard(
+                    scene: scenes[index],
+                    names: names,
+                    onTap: () => showReadonlySceneProperties(
+                      context,
+                      work,
+                      scenes[index],
+                      names,
+                      onOpenScript: () => open(scenes[index]),
+                    ),
+                    onLongPress: () => open(scenes[index]),
+                  )
+                : Dismissible(
+                    key: ValueKey(scenes[index].id),
+                    direction: DismissDirection.endToStart,
+                    confirmDismiss: (_) => showConfirmDialog(
+                      context,
+                      title: context.t(LocaleKeys.commonDelete),
+                      message: context.t(LocaleKeys.screenplayConfirmDelete),
+                      variant: ConfirmDialogVariant.warning,
+                    ),
+                    onDismissed: (_) async {
+                      final commands = await ref.read(writer);
+                      await commands.deleteScene((
+                        work: work,
+                        sceneId: scenes[index].id,
+                      ));
+                      if (context.mounted) {
+                        await ref.read(provider.notifier).reconcile();
+                      }
+                    },
+                    background: Container(color: colors.deletionBg),
+                    child: MobileScreenplaySceneCard(
+                      scene: scenes[index],
+                      names: names,
+                      characterCount: characterCounts[scenes[index].id] ?? 0,
+                      onTap: () => showMobileScreenplaySceneSheet(
+                        context,
+                        novel: novel,
+                        scene: scenes[index],
+                      ),
+                      onLongPress: () => actions(scenes[index], index),
+                    ),
+                  ),
+          ),
+        if (selection.canEdit)
+          OutlinedButton.icon(
+            onPressed: episodeId == null ? null : add,
+            icon: const RevericIcon(RevericIcons.add, size: 18),
+            label: Text(
+              context.t(LocaleKeys.screenplayAddScene),
+              style: typo.uiSemibold,
             ),
           ),
-        OutlinedButton.icon(
-          onPressed: episodeId == null ? null : add,
-          icon: const RevericIcon(RevericIcons.add, size: 18),
-          label: Text(
-            context.t(LocaleKeys.screenplayAddScene),
-            style: typo.uiSemibold,
-          ),
-        ),
       ],
     );
   }

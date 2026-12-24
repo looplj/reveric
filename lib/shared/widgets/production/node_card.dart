@@ -22,8 +22,6 @@
 //   .agents/rules/hooks.md
 //   .agents/rules/design-system.md
 
-import 'history_region.dart';
-import '../../providers/production_canvas.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
@@ -33,19 +31,21 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../components/reveric_button.dart';
 import '../../database/app_database.dart' show AssetRow;
 import '../../database/novel_content_database.dart';
-import '../../providers/storyboard.dart';
 import '../../localization/app_localization.dart';
 import '../../localization/locale_keys.dart';
 import '../../logger/app_logger.dart';
-import '../../providers/director.dart';
 export '../../models/production/group_layout.dart' show productionAspect;
 import '../../models/storyboard/prompt.dart';
+import '../../models/production/library_asset.dart';
+import '../../models/production/asset_content.dart' show AudioAssetContent;
+import '../../providers/asset_resources.dart';
+import '../../providers/storyboard.dart';
 import '../../providers/production_media.dart';
-import '../../services/director/file_output.dart' show DirectorPoster;
 import '../../services/production/canvas_service.dart';
 import '../../theme/canvas_colors.dart';
 import '../../theme/theme.dart';
 import '../canvas/glass.dart';
+import 'board_source.dart';
 import 'task_status.dart';
 export '../../services/production/derived_placement.dart'
     show productionNodeSize, productionAudioNodeSize;
@@ -115,12 +115,13 @@ const double productionNodeHeaderExtent = productionCardHeaderExtent;
 double productionHeaderScale(double zoom) =>
     zoom <= 0 ? 1 : (1 / zoom).clamp(1.0, 1.6);
 
-class ProductionNodeCard extends HookWidget {
+class ProductionNodeCard extends StatelessWidget {
   const ProductionNodeCard({
     super.key,
-    required this.service,
+    required this.source,
     required this.node,
     required this.selected,
+    this.clip,
     this.headerScale,
     this.compact,
     this.segmentLabel,
@@ -132,9 +133,11 @@ class ProductionNodeCard extends HookWidget {
     this.onPreviewText,
     this.taskActions,
     this.textTitle,
-    this.readOnly = false,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
+
+  /// 有画布快照时直接使用，避免可见节点重复订阅片段。
+  final ProductionClipRow? clip;
   final CanvasNode node;
   final bool selected;
 
@@ -160,58 +163,60 @@ class ProductionNodeCard extends HookWidget {
 
   /// 片段节点的「段 x-y」；null 表示自由视频节点。
   final String? segmentLabel;
-  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) => source.buildProjectMeta(
+    context,
+    node,
+    (context, meta) => _NodeCardBody(card: this, meta: meta),
+  );
+}
+
+class _NodeCardBody extends HookWidget {
+  const _NodeCardBody({required this.card, required this.meta});
+  final ProductionNodeCard card;
+  final ProductionProjectMeta meta;
 
   @override
   Widget build(BuildContext context) {
-    final colors = RevericTheme.colorsOf(context);
+    final source = card.source;
+    final service = source.service;
+    final readOnly = source.readOnly;
+    final node = card.node;
+    final selected = card.selected;
+    final textTitle = card.textTitle;
+    final segmentLabel = card.segmentLabel;
+    final fromDirector = card.fromDirector;
+    final derived = card.derived;
+    final storyboardCell = card.storyboardCell;
+    final storyboardNumber = card.storyboardNumber;
+    final headerScale = card.headerScale;
+    final compact = card.compact;
+    final onOpenDirector = card.onOpenDirector;
+    final onPreviewText = card.onPreviewText;
+    final taskActions = card.taskActions;
     final hovered = useState(false);
-    final clip = useStream(
-      useMemoized(
-        () => node.clipId == null
-            ? const Stream<ProductionClipRow?>.empty()
-            : service.clipQueries.watchClip(service.clipRef(node.clipId!)),
-        [service, node.clipId],
-      ),
-      preserveState: false,
-    ).data;
-    final target = service.canvasRef(node.canvasId);
-    final queries = ProductionHistoryScope.queriesFor(context, service);
-    final staging = useStream(
-      useMemoized(
-        () => node.stagingId == null
-            ? const Stream<VideoStagingRow?>.empty()
-            : queries.watchStaging(target, node.stagingId!),
-        [queries, target, node.stagingId],
-      ),
-      preserveState: false,
-    ).data;
-    final media = useProductionAsset(service, node.mediaAssetId)?.type;
     final titleEditing = useListenableSelector(
       textTitle?.editing,
       () => textTitle?.editing.value == node.id,
     );
-    final editing = useStream(
+    final watched = useStream(
       useMemoized(
-        () => node.editingId == null
-            ? const Stream<VideoEditingRow?>.empty()
-            : queries.watchEditing(target, node.editingId!),
-        [queries, target, node.editingId],
+        () => node.clipId == null || service == null || card.clip != null
+            ? null
+            : service.clipQueries.watchClip(service.clipRef(node.clipId!)),
+        [service, node.clipId, card.clip != null],
       ),
       preserveState: false,
     );
-    final ports = productionNodePorts(node, derived: fromDirector || derived);
-    final radius = BorderRadius.circular(
-      storyboardCell ? 0 : RevericRadius.canvasNode,
-    );
-    final lit = hovered.value || selected;
-    final ring = canvasNodeSelectionRing(colors, colors.accent);
-    final body = switch (node.type) {
-      canvasNodeTypeEditing => ProductionEditingNode(
-        service: service,
-        node: node,
-        editing: editing,
-      ),
+    final clip = card.clip ?? watched.data;
+    final mediaType =
+        useProductionAsset(service, node.mediaAssetId)?.type ??
+        source.assetFor(node.mediaAssetId)?.type;
+    final title = meta.title;
+    final row = title == null ? node : node.copyWith(title: title);
+    final frame = switch (node.type) {
+      canvasNodeTypeEditing => ProductionEditingNode(node: node, meta: meta),
       canvasNodeTypeText => ProductionTextNode(
         service: service,
         node: node,
@@ -221,49 +226,53 @@ class ProductionNodeCard extends HookWidget {
         onPreview: onPreviewText,
       ),
       canvasNodeTypeAudio => ProductionAudioNode(
-        service: service,
+        source: source,
         node: node,
         clip: clip,
         selected: selected,
-        taskActions: taskActions,
-        readOnly: readOnly,
       ),
       canvasNodeTypeImage => ProductionImageNode(
         selected: selected,
-        service: service,
+        source: source,
         node: node,
         clip: clip,
-        taskActions: taskActions,
-        readOnly: readOnly,
       ),
       canvasNodeTypeVideo => _VideoBody(
-        service: service,
+        source: source,
         node: node,
         clip: clip,
         segment: segmentLabel != null,
         selected: selected,
-        taskActions: taskActions,
-        readOnly: readOnly,
       ),
       canvasNodeTypeStaging => _DirectorBody(
-        key: ValueKey((service, node.stagingId, readOnly)),
-        service: service,
+        key: ValueKey((source, node.stagingId)),
         node: node,
-        staging: staging,
+        meta: meta,
         readOnly: readOnly,
         showOpen: hovered.value || selected,
         onOpen: onOpenDirector,
       ),
-      _ => _MediaBody(
-        service: service,
-        node: node,
-        selected: selected,
-        readOnly: readOnly,
-      ),
+      _ => _MediaBody(source: source, node: node, selected: selected),
     };
+    final body = node.isGenerationNode
+        ? ProductionNodeFrame(
+            source: source,
+            clip: clip,
+            node: node,
+            frame: frame,
+            taskActions: taskActions,
+          )
+        : frame;
+    final colors = RevericTheme.colorsOf(context);
+    final ports = productionNodePorts(node, derived: fromDirector || derived);
+    final radius = BorderRadius.circular(
+      storyboardCell ? 0 : RevericRadius.canvasNode,
+    );
+    final lit = hovered.value || selected;
+    final ring = canvasNodeSelectionRing(colors, colors.accent);
     // 卡片是浮在点阵上的半透明层：悬停时底色变实、描边变亮，选中时外加强调色环，
     // 全部做成短过渡，不硬切。
-    final card = MouseRegion(
+    final surface = MouseRegion(
       onEnter: (_) => hovered.value = true,
       onExit: (_) => hovered.value = false,
       child: AnimatedContainer(
@@ -297,7 +306,7 @@ class ProductionNodeCard extends HookWidget {
               ? body
               : Observer(
                   builder: (_) =>
-                      ProductionCardCompact(compact: compact!(), child: body),
+                      ProductionCardCompact(compact: compact(), child: body),
                 ),
         ),
       ),
@@ -308,7 +317,7 @@ class ProductionNodeCard extends HookWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned.fill(child: card),
+          Positioned.fill(child: surface),
           if (storyboardNumber != null)
             Positioned(
               left: RevericSpacing.sm,
@@ -338,29 +347,26 @@ class ProductionNodeCard extends HookWidget {
                   scale: headerScale,
                   lifted: lit,
                   child: _NodeHeader(
-                    node: (
-                      row: editing.data == null
-                          ? node
-                          : node.copyWith(title: editing.data!.title),
-                      mediaType: media,
-                    ),
+                    node: (row: row, mediaType: mediaType),
                     clip: clip,
-                    staging: staging,
                     segmentLabel: segmentLabel,
                     fromDirector: fromDirector,
                     lit: lit,
                     editing: titleEditing,
-                    certification: switch ((node.type, media)) {
-                      (canvasNodeTypeImage, _) ||
-                      (
-                        canvasNodeTypeMedia,
-                        'image',
-                      ) => ProductionCertificationMark(
-                        database: service.library.database,
-                        assetId: node.mediaAssetId ?? clip?.adoptedAssetId,
-                      ),
-                      _ => null,
-                    },
+                    certification: service == null
+                        ? null
+                        : switch ((node.type, mediaType)) {
+                            (canvasNodeTypeImage, _) ||
+                            (
+                              canvasNodeTypeMedia,
+                              'image',
+                            ) => ProductionCertificationMark(
+                              database: service.library.database,
+                              assetId:
+                                  node.mediaAssetId ?? clip?.adoptedAssetId,
+                            ),
+                            _ => null,
+                          },
                   ),
                 ),
               ),
@@ -480,7 +486,6 @@ class _NodeHeader extends StatelessWidget {
   const _NodeHeader({
     required this.node,
     required this.clip,
-    required this.staging,
     required this.segmentLabel,
     required this.fromDirector,
     required this.lit,
@@ -492,7 +497,6 @@ class _NodeHeader extends StatelessWidget {
   /// 图片素材的 Seedance 合规校验标记。
   final Widget? certification;
   final ProductionClipRow? clip;
-  final VideoStagingRow? staging;
   final String? segmentLabel;
   final bool fromDirector;
 
@@ -548,11 +552,7 @@ class _NodeHeader extends StatelessWidget {
         _ => (RevericIcons.image, LocaleKeys.productionImage),
       },
     };
-    final name =
-        (node.row.type == canvasNodeTypeStaging
-                ? staging?.title ?? node.row.title
-                : clip?.title ?? node.row.title)
-            .trim();
+    final name = (clip?.title ?? node.row.title).trim();
     final muted = typo.uiSmall.copyWith(
       color: colors.textMuted,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -608,77 +608,65 @@ class _NodeHeader extends StatelessWidget {
 
 class _VideoBody extends StatelessWidget {
   const _VideoBody({
-    required this.service,
+    required this.source,
     required this.node,
     required this.clip,
     required this.segment,
     required this.selected,
-    required this.taskActions,
-    this.readOnly = false,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
   final CanvasNode node;
   final ProductionClipRow? clip;
   final bool segment;
   final bool selected;
-  final ProductionTaskActions? taskActions;
-  final bool readOnly;
   @override
   Widget build(BuildContext context) {
     final prompt = StoryboardPrompt.parse(clip?.prompt ?? '').plainText.trim();
-    return ProductionNodeFrame(
-      service: service,
+    return ProductionAdoptedFrame(
+      source: source,
+      assetId: clip?.adoptedAssetId,
       node: node,
-      taskActions: taskActions,
-      frame: ProductionAdoptedFrame(
-        service: service,
-        assetId: clip?.adoptedAssetId,
-        node: node,
-        borderRadius: 0,
-        well: true,
-        playing: selected,
-        readOnly: readOnly,
-        emptyIcon: segment
-            ? RevericIcons.movie_outlined
-            : RevericIcons.video_camera,
-        hint: prompt.isEmpty ? null : prompt,
-      ),
+      borderRadius: 0,
+      well: true,
+      playing: selected,
+      emptyIcon: segment
+          ? RevericIcons.movie_outlined
+          : RevericIcons.video_camera,
+      hint: prompt.isEmpty ? null : prompt,
     );
   }
 }
 
 /// 生成节点的卡片内容：画面铺满，任务反馈叠在画面上（生成中盖住画面，其余在左下角）。
-class ProductionNodeFrame extends HookWidget {
+class ProductionNodeFrame extends StatelessWidget {
   const ProductionNodeFrame({
     super.key,
-    required this.service,
+    required this.source,
+    required this.clip,
     required this.node,
     required this.frame,
     this.taskActions,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
+  final ProductionClipRow? clip;
   final CanvasNode node;
   final Widget frame;
   final ProductionTaskActions? taskActions;
   @override
-  Widget build(BuildContext context) {
-    final clipTasks = useMemoized(() => service.clipTasks, [service]);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        frame,
-        Positioned.fill(
-          child: ProductionTaskStatus(
-            access: clipTasks,
-            clipId: node.clipId!,
-            actions: taskActions,
-            compact: true,
-            floating: true,
-          ),
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      frame,
+      Positioned.fill(
+        child: source.buildTaskStatus(
+          context,
+          node: node,
+          clip: clip,
+          actions: taskActions,
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }
 
 /// 「段 x-y」「视频」或「图片」小标签。
@@ -733,7 +721,7 @@ class ProductionSegmentTag extends StatelessWidget {
 class ProductionAdoptedFrame extends HookWidget {
   const ProductionAdoptedFrame({
     super.key,
-    required this.service,
+    required this.source,
     required this.assetId,
     this.node,
     this.badge,
@@ -742,9 +730,8 @@ class ProductionAdoptedFrame extends HookWidget {
     this.borderRadius = RevericRadius.medium,
     this.well = false,
     this.playing,
-    this.readOnly = false,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
 
   /// 采用的结果或素材节点引用的资产；null 显示空画面。
   final String? assetId;
@@ -765,17 +752,22 @@ class ProductionAdoptedFrame extends HookWidget {
   /// 空画面里的提示文字，比如已写好的提示词摘要。
   final String? hint;
   final double borderRadius;
-  final bool readOnly;
   @override
   Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final radius = BorderRadius.circular(borderRadius);
+    final service = source.service;
+    final remoteAsset = source.assetFor(assetId);
     final asset = useProductionAsset(service, assetId);
     final filePath = asset?.path;
-    if (filePath == null) {
+    final type = remoteAsset?.type ?? asset?.type;
+    if (filePath == null && remoteAsset == null) {
+      if (node?.type == canvasNodeTypeMedia) {
+        return Center(child: Text(context.t(LocaleKeys.productionFileMissing)));
+      }
       final empty = _EmptyFrame(
         service: service,
-        node: !readOnly && node?.isGenerationNode == true ? node : null,
+        node: !source.readOnly && node?.isGenerationNode == true ? node : null,
         icon:
             emptyIcon ??
             (node?.type == canvasNodeTypeImage
@@ -796,41 +788,44 @@ class ProductionAdoptedFrame extends HookWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (node?.style?['panorama'] != null &&
-              productionMediaFormat(filePath)?.$1 == 'image')
+          if (node?.style?['panorama'] != null && type == 'image')
             ProductionPanoramaNode(
-              service: service,
+              key: ValueKey(source.runtimeType),
+              source: source,
               node: node!,
-              asset: asset!,
+              localAsset: asset,
+              assetId: assetId!,
               selected: playing ?? false,
-              readOnly: readOnly,
             )
-          else if (productionMediaFormat(filePath)?.$1 == 'audio')
+          else if (type == 'audio')
             _AudioBody(
-              service: service,
+              source: source,
               filePath: filePath,
+              remoteAsset: remoteAsset,
               nodeId: playing == null ? null : node?.id,
               selected: playing ?? false,
             )
-          else if (productionMediaFormat(filePath)?.$1 == 'video' &&
-              playing != null &&
-              node != null)
+          else if (type == 'video' && playing != null && node != null)
             ProductionInlineVideo(
-              service: service,
+              source: source,
               nodeId: node!.id,
               filePath: filePath,
+              asset: remoteAsset,
               selected: playing!,
             )
           else
-            ProductionAssetThumb(service: service, filePath: filePath),
+            ProductionAssetThumb(
+              service: service,
+              remoteAsset: remoteAsset,
+              filePath: filePath,
+            ),
           if (badge != null)
             Positioned(
               left: RevericSpacing.sm,
               top: RevericSpacing.sm,
               child: _FrameBadge(text: badge!),
             ),
-          if (productionMediaFormat(filePath)?.$1 == 'video' &&
-              (playing == null || node == null))
+          if (type == 'video' && (playing == null || node == null))
             const Center(child: ProductionPlayMark()),
         ],
       ),
@@ -861,12 +856,12 @@ class ProductionNodeWell extends StatelessWidget {
 
 class _EmptyFrame extends StatelessWidget {
   const _EmptyFrame({
-    required this.service,
-    required this.node,
+    this.service,
+    this.node,
     required this.icon,
     required this.hint,
   });
-  final ProductionCanvasService service;
+  final ProductionCanvasService? service;
 
   /// 有值时才给入口；素材缩略等只读场景传 null。
   final CanvasNode? node;
@@ -877,6 +872,7 @@ class _EmptyFrame extends StatelessWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final target = node;
+    final service = this.service;
     if (ProductionCardCompact.of(context)) {
       return Center(
         child: RevericIcon(icon, size: 22, color: colors.textSubtle),
@@ -885,7 +881,7 @@ class _EmptyFrame extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final width = math.max(0.0, box.maxWidth - RevericSpacing.lg * 2);
-        final actions = target == null
+        final actions = target == null || service == null
             ? const <Widget>[]
             : [
                 RevericButton.text(
@@ -1005,11 +1001,13 @@ class ProductionAssetThumb extends HookWidget {
   const ProductionAssetThumb({
     super.key,
     required this.service,
+    this.remoteAsset,
     this.asset,
     this.assetId,
     this.filePath,
   });
-  final ProductionCanvasService service;
+  final ProductionCanvasService? service;
+  final LibraryAsset? remoteAsset;
   final AssetRow? asset;
 
   /// 只有资产 id 时按 id 监听资产。
@@ -1020,41 +1018,50 @@ class ProductionAssetThumb extends HookWidget {
     final colors = RevericTheme.colorsOf(context);
     final watched = useProductionAsset(service, assetId);
     final path = filePath ?? asset?.path ?? watched?.path;
-    final type = path == null ? null : productionMediaFormat(path)?.$1;
-    final absolute = path == null ? null : service.library.resolvePath(path);
-    if (absolute != null && !File(absolute).existsSync()) {
-      return Tooltip(
-        message: context.t(LocaleKeys.productionFileMissing),
-        child: Center(
-          child: RevericIcon(
-            RevericIcons.broken_image_outlined,
-            color: colors.error,
-          ),
+    final type =
+        remoteAsset?.type ??
+        (path == null ? null : productionMediaFormat(path)?.$1);
+    final resource = remoteAsset?.resource;
+    final absolute = path == null ? null : service?.library.resolvePath(path);
+    final file = absolute == null ? null : File(absolute);
+    Widget missing() => Tooltip(
+      message: context.t(LocaleKeys.productionFileMissing),
+      child: Center(
+        child: RevericIcon(
+          RevericIcons.broken_image_outlined,
+          color: colors.error,
         ),
-      );
+      ),
+    );
+    if (file != null && !file.existsSync()) {
+      return missing();
     }
-    if (type == 'image' && absolute != null) {
-      return ProductionCoverFileImage(
-        file: File(absolute),
-        maxZoom: productionCanvasMaxZoom,
-        fallback: ColoredBox(
-          color: colors.surfaceDim,
-          child: Center(
-            child: RevericIcon(
-              RevericIcons.broken_image_outlined,
-              size: 16,
-              color: colors.error,
-            ),
-          ),
-        ),
-      );
-    }
-    if (type == 'video' && path != null && absolute != null) {
+    if (type == 'video') {
       return ProductionVideoThumb(
         service: service,
         filePath: path,
+        resource: resource,
         maxZoom: productionCanvasMaxZoom,
         compact: ProductionCardCompact.of(context),
+      );
+    }
+    if (type == 'image') {
+      Widget render(File? image) => image == null
+          ? ColoredBox(color: colors.surfaceDim)
+          : ProductionCoverFileImage(
+              file: image,
+              resource: resource,
+              maxZoom: productionCanvasMaxZoom,
+              fallback: ColoredBox(color: colors.surfaceDim, child: missing()),
+            );
+      if (resource == null) {
+        return render(file);
+      }
+      return Consumer(
+        builder: (context, ref, _) {
+          final result = ref.watch(assetFileProvider(resource));
+          return result.hasError ? missing() : render(result.value);
+        },
       );
     }
     // 音频和未识别占位沿用低一级底色 + 类型图标，不借文字色当底避免深色主题发亮。
@@ -1076,61 +1083,36 @@ class ProductionAssetThumb extends HookWidget {
 }
 
 /// 素材节点：图片 / 视频铺满画面，视频可就地播放；音频是一条波形和时长，也可就地播放。
-class _MediaBody extends HookWidget {
+class _MediaBody extends StatelessWidget {
   const _MediaBody({
-    required this.service,
+    required this.source,
     required this.node,
     required this.selected,
-    this.readOnly = false,
   });
-  final ProductionCanvasService service;
+  final ProductionBoardSource source;
   final CanvasNode node;
   final bool selected;
-  final bool readOnly;
   @override
-  Widget build(BuildContext context) {
-    final asset = useProductionAsset(service, node.mediaAssetId);
-    if (asset == null) {
-      return Center(child: Text(context.t(LocaleKeys.productionFileMissing)));
-    }
-    if (asset.type == 'audio') {
-      return _AudioBody(
-        service: service,
-        filePath: asset.path!,
-        nodeId: node.id,
-        selected: selected,
-      );
-    }
-    if (asset.type == 'video') {
-      return ProductionInlineVideo(
-        service: service,
-        nodeId: node.id,
-        filePath: asset.path!,
-        selected: selected,
-      );
-    }
-    if (asset.type == 'image' && node.style?['panorama'] != null) {
-      return ProductionPanoramaNode(
-        service: service,
-        node: node,
-        asset: asset,
-        selected: selected,
-        readOnly: readOnly,
-      );
-    }
-    return ProductionAssetThumb(service: service, filePath: asset.path);
-  }
+  Widget build(BuildContext context) => ProductionAdoptedFrame(
+    source: source,
+    node: node,
+    assetId: node.mediaAssetId,
+    playing: selected,
+    borderRadius: 0,
+  );
 }
 
 class _AudioBody extends HookConsumerWidget {
   const _AudioBody({
-    required this.service,
+    required this.source,
+    required this.remoteAsset,
     required this.filePath,
     this.nodeId,
     this.selected = false,
   });
-  final ProductionCanvasService service;
-  final String filePath;
+  final ProductionBoardSource source;
+  final LibraryAsset? remoteAsset;
+  final String? filePath;
 
   /// 非 null 时可在卡片里就地播放，[selected] 为 false 即停。
   final String? nodeId;
@@ -1140,32 +1122,35 @@ class _AudioBody extends HookConsumerWidget {
     final colors = RevericTheme.colorsOf(context);
     final typo = RevericTheme.typographyOf(context);
     final playback = ref.watch(playbackServiceProvider);
+    final path = filePath;
+    final library = source.service?.library;
     final metadata = useFuture(
-      useMemoized(() => service.library.probePath(filePath), [
-        service.library,
+      useMemoized(() => path == null ? null : library?.probePath(path), [
+        library,
         filePath,
       ]),
+      preserveState: false,
     );
     final inline = useProductionInlinePlayback(
       context,
       playback,
-      service: service,
+      source: source,
+      asset: remoteAsset,
       nodeId: nodeId,
       filePath: filePath,
       selected: selected,
     );
-    final info = metadata.data;
-    final spec = info == null
+    final durationMs = switch (remoteAsset?.content) {
+      AudioAssetContent(:final durationMs) => durationMs,
+      _ => metadata.data?.duration.inMilliseconds,
+    };
+    final spec = durationMs == null
         ? (metadata.hasError
               ? context.t(LocaleKeys.productionMediaUnavailable)
               : '…')
         : context.t(
             LocaleKeys.productionSeconds,
-            namedArgs: {
-              'seconds': (info.duration.inMilliseconds / 1000).toStringAsFixed(
-                1,
-              ),
-            },
+            namedArgs: {'seconds': (durationMs / 1000).toStringAsFixed(1)},
           );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: RevericSpacing.lg),
@@ -1194,7 +1179,11 @@ class _AudioBody extends HookConsumerWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             else
-              ProductionPlayMark(onTap: info == null ? null : inline.start),
+              ProductionPlayMark(
+                onTap: metadata.data != null || remoteAsset != null
+                    ? inline.start
+                    : null,
+              ),
           ],
         ],
       ),
@@ -1202,54 +1191,37 @@ class _AudioBody extends HookConsumerWidget {
   }
 }
 
-/// 导演台节点：可写模式读调度工作区静帧；只读画廊模式按需渲染第 0 帧到沙箱缓存。
-class _DirectorBody extends HookConsumerWidget {
+/// 导演台节点：可写模式读调度工作区静帧；只读画廊或快照模式按需渲染第 0 帧。
+class _DirectorBody extends HookWidget {
   const _DirectorBody({
     super.key,
-    required this.service,
     required this.node,
-    required this.staging,
+    required this.meta,
     required this.readOnly,
     required this.showOpen,
     required this.onOpen,
   });
-  final ProductionCanvasService service;
   final CanvasNode node;
-  final VideoStagingRow? staging;
+  final ProductionProjectMeta meta;
   final bool readOnly;
   final bool showOpen;
   final VoidCallback? onOpen;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = RevericTheme.colorsOf(context);
     final stagingId = node.stagingId!;
     final enabled = TickerMode.valuesOf(context).enabled;
     final compact = ProductionCardCompact.of(context);
-    final DirectorPoster poster = readOnly
-        ? ref.watch(
-            galleryDirectorPosterProvider((
-              canvas: service,
-              stagingId: stagingId,
-            )),
-          )
-        : ref.watch(
-            directorPreviewsProvider((
-              target: (
-                work: service.canvasRef(node.canvasId).work,
-                stagingId: stagingId,
-              ),
-              canvas: service,
-            )),
-          );
-    final previewUpdate = useStream(
-      useMemoized(() => poster.updates, [poster]),
-    ).data;
-    // 编辑期间保留原图；仅在画廊需要显示时才补绘沙箱封面。
-    final render = readOnly && enabled && !compact && staging?.document != null;
+    // 编辑期间保留原图；仅在画廊或快照需要显示时才补绘封面。
+    final render = readOnly && enabled && !compact;
+    final readFrame = meta.readFrame;
     final preview = useFuture(
       useMemoized(() async {
+        if (readFrame == null) {
+          return null;
+        }
         try {
-          return await poster.read(document: render ? staging!.document : null);
+          return await readFrame(render, null);
         } catch (error, stack) {
           _log.error(
             'director preview failed stagingId=$stagingId',
@@ -1258,7 +1230,7 @@ class _DirectorBody extends HookConsumerWidget {
           );
           return null;
         }
-      }, [poster, render, previewUpdate]),
+      }, [meta.frameKey, render]),
     ).data;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

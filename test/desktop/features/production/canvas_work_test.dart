@@ -41,6 +41,7 @@ import 'package:reveric/shared/services/ai/prompt_template.dart';
 import 'package:reveric/shared/services/ai/chat_prompt_builder.dart';
 import 'package:reveric/shared/widgets/production/canvas_empty.dart';
 import 'package:reveric/shared/widgets/production/board.dart';
+import 'package:reveric/shared/widgets/production/history_region.dart';
 import 'package:reveric/shared/widgets/production/node_card.dart';
 import 'package:reveric/shared/widgets/production/prompt_field.dart';
 import 'package:reveric/shared/widgets/editing/region.dart';
@@ -704,9 +705,7 @@ void main() {
         expect(controller.text, instruction);
 
         final board = tester.element(find.byType(ProductionBoard));
-        final service = tester
-            .widget<ProductionBoard>(find.byType(ProductionBoard))
-            .service;
+        final service = ProductionHistoryScope.of(board).service;
         final addFrame = ProductionFrameChatScope.forNode(
           board,
           service,

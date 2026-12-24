@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/database/app_database.dart';
 import 'document.dart';
+import 'support.dart';
 
 export 'scene_editor.dart';
 
@@ -24,16 +25,19 @@ class MobileScreenplayScriptPage extends ConsumerWidget {
   const MobileScreenplayScriptPage({
     super.key,
     required this.novel,
+    required this.selection,
     required this.registerFlush,
     required this.onOpenAssistant,
   });
   final Novel novel;
+  final MobileScreenplaySelection selection;
   final ValueChanged<Future<void> Function()?> registerFlush;
   final VoidCallback onOpenAssistant;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return MobileScreenplayDocument(
       novel: novel,
+      selection: selection,
       registerFlush: registerFlush,
       onOpenAssistant: onOpenAssistant,
     );
