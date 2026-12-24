@@ -456,7 +456,7 @@ void main() {
   );
 
   test(
-    'phone sends image bytes with their draft position and display name',
+    'phone sends image and audio bytes with their draft position and display name',
     () async {
       final endpoint = _RecordingSessionCommands();
       final desktop = ProviderContainer.test(
@@ -467,7 +467,13 @@ void main() {
       final image = Uint8List(300000)..last = 31;
       final input = await SessionInput.freeze(
         originId: 'phone',
-        draft: ChatDraft('See \ue000 here', {
+        draft: ChatDraft('See \ue000 here\ue001', {
+          '\ue001': ChatDraftAttachment(
+            NamedChatFile.data(
+              Uint8List.fromList([10, 20, 30]),
+              name: 'voice.wav',
+            ),
+          ),
           '\ue000': ChatDraftAttachment(
             NamedChatFile.data(image, name: '场景.png'),
             imageNumber: 2,
@@ -486,6 +492,9 @@ void main() {
         final file = draft.attachments['\ue000']!;
         expect(file.name, '场景.png');
         expect(file.imageNumber, 2);
+        final audio = draft.attachments['\ue001']!;
+        expect(audio.name, 'voice.wav');
+        expect(await audio.readBytes(), [10, 20, 30]);
         expect(await file.readBytes(), orderedEquals(image));
       });
     },
@@ -546,6 +555,64 @@ void main() {
         } finally {
           await history.cancel();
         }
+      });
+    },
+  );
+
+  test(
+    'opening a remote audio attachment resolves its host block and releases the stream',
+    () async {
+      final root = File(databasePath).parent;
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await RevericPaths.initialize();
+      const clip = AiAttachmentBlock(
+        id: 'sound',
+        name: 'speech.wav',
+        path: 'file_workspaces/$novelId/sessions/source/recording.wav',
+        mimeType: 'audio/wav',
+      );
+      final recording = File('${root.path}/${clip.path}');
+      await recording.parent.create(recursive: true);
+      await recording.writeAsBytes([1, 2, 3, 4]);
+      final lease = container.listen(
+        aiChatSessionProvider('source'),
+        (_, _) {},
+      );
+      addTearDown(lease.close);
+      container
+          .read(aiChatSessionProvider('source').notifier)
+          .loadSession(
+            sessionId: 'source',
+            title: 'Conversation',
+            messages: [
+              AiMessage.user(id: 'voice', content: '', blocks: const [clip]),
+            ],
+          );
+      await _withPhone(container, (phone) async {
+        const current = (work: remoteWork, sessionId: 'source');
+        final media = phone.read(sessionMediaProvider(current))!;
+        final player = await media.audio(clip.withPath(clip.id));
+        final uri = Uri.parse(player.dataSource);
+        final http = HttpOverrides.runWithHttpOverrides(
+          () => HttpClient(),
+          _Loopback(),
+        );
+        addTearDown(() => http.close(force: true));
+        try {
+          final response = await (await http.getUrl(uri)).close();
+          expect(response.headers.contentType?.mimeType, 'audio/wav');
+          expect((await response.toList()).expand((b) => b), [1, 2, 3, 4]);
+        } finally {
+          await player.dispose();
+        }
+        await expectLater(
+          Socket.connect(uri.host, uri.port),
+          throwsA(isA<SocketException>()),
+        );
       });
     },
   );

@@ -149,9 +149,6 @@ final class RemoteSessionCommands implements SessionCommands {
 
   @override
   Future<SubmitOutcome> submit(SessionRef target, SessionInput input) async {
-    if (input.draft.hasAudio) {
-      return const SubmitRejected('audio_unsupported');
-    }
     final files = <Uint8List>[];
     for (final attachment in input.draft.attachments.values) {
       files.add(await attachment.readBytes());

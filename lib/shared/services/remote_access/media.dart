@@ -1,4 +1,4 @@
-// 职责: 通过会话内的消息块读取图片和文本附件，手机按需解码图片。
+// 职责: 通过会话内的消息块读取图片和文本，按需播放音频附件。
 // 关联文件:
 //   lib/shared/providers/session_media.dart
 //   lib/shared/services/remote_access/session_codec.dart
@@ -17,9 +17,12 @@ import '../../models/work_ref.dart';
 import '../../providers/ai_providers.dart';
 import '../../providers/session_media.dart';
 import '../../providers/session_tools.dart';
+import '../ai/files/session_files.dart';
+import 'playback.dart';
 import 'rpc.dart';
 import 'session_codec.dart';
 
+const _audio = 'session.audio';
 const _image = 'session.image';
 final _text = RemoteMethod<SessionTextPreview>(
   'session.text',
@@ -81,6 +84,14 @@ void registerSessionMedia(RemoteRouter router, ProviderContainer container) {
       _ => throw StateError('session.image_unavailable'),
     };
   });
+  registerPlayback(router, _audio, (args) async {
+    final target = localSession(args);
+    final item = await block(target, args['block']) as AiAttachmentBlock;
+    if (!item.isAudio || !SessionFiles.isSessionPath(item.path)) {
+      throw StateError('session.audio_unavailable');
+    }
+    return (file: await SessionFiles().resolve(item.path), mime: item.mimeType);
+  });
   router.handle(_text, (args) async {
     final target = localSession(args);
     final item = await block(target, args['block']) as AiAttachmentBlock;
@@ -117,8 +128,25 @@ final class RemoteSessionMedia implements SessionMedia {
   Future<SessionTextPreview> text(AiAttachmentBlock block) =>
       client.call(_text, _args(block.id));
   @override
-  Future<VideoPlayerController> audio(AiAttachmentBlock block) =>
-      throw UnsupportedError('session.audio');
+  Future<VideoPlayerController> audio(AiAttachmentBlock block) async =>
+      _AudioPlayer(
+        await RemoteMediaProxy.open(client, _audio, _args(block.id)),
+      );
+}
+
+// 预览弹窗持有播放器，初始化失败、退出或切换来源时由同一 dispose 释放代理。
+final class _AudioPlayer extends VideoPlayerController {
+  _AudioPlayer(this.proxy) : super.networkUrl(proxy.uri);
+  final RemoteMediaProxy proxy;
+
+  @override
+  Future<void> dispose() async {
+    try {
+      await super.dispose();
+    } finally {
+      await proxy.close();
+    }
+  }
 }
 
 @immutable
