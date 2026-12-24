@@ -72,16 +72,24 @@ void main() {
     'returns one labeled image preserving unsorted and duplicate samples',
     () async {
       final result = await command.frames('session', 'source.mp4', [
-        2000,
+        4125,
         0,
-        2000,
+        4125,
+        1500,
       ], MediaCancellation());
       expect(result['content_format'], 'session_files_v1');
       expect((result['content'] as List).single['type'], 'image');
       expect((result['cells'] as List).map((c) => c['timestamp_ms']), [
-        2000,
+        4125,
         0,
-        2000,
+        4125,
+        1500,
+      ]);
+      expect((result['cells'] as List).map((c) => c['label']), [
+        '4.125s',
+        '0s',
+        '4.125s',
+        '1.5s',
       ]);
       final output = await files.resolve(result['file_path'] as String);
       final sheet = img.decodeJpg(await output.readAsBytes())!;

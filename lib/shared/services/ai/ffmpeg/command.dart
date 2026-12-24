@@ -244,7 +244,7 @@ class FfmpegCommand {
         captures,
         [
           for (final time in positions)
-            {'label': '${time}ms', 'timestamp_ms': time},
+            {'label': frameTimeLabel(time), 'timestamp_ms': time},
         ],
         first.width,
         first.height,

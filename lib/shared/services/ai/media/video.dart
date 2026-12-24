@@ -2,6 +2,7 @@
 // 关联文件:
 //   lib/shared/services/ai/tools_media.dart
 //   lib/shared/services/ai/media/frames.dart
+//   lib/shared/services/ai/media/overview.dart
 //   lib/shared/services/production/ffmpeg_runner.dart
 //   lib/shared/services/production/contact_sheet.dart
 import 'dart:convert';
@@ -15,6 +16,8 @@ import '../../production/contact_sheet.dart';
 import '../../production/ffmpeg_runner.dart';
 import '../files/session_files.dart';
 import 'frames.dart';
+
+part 'overview.dart';
 
 const _scanFps = 8;
 const _stepUs = 1000000 ~/ _scanFps;
@@ -177,7 +180,11 @@ Future<Map<String, dynamic>> readVideoInterval(
         (endUs - startUs + _stepUs - 1) ~/ _stepUs,
         scan: true,
       );
-      final analysis = await _scan(raw, pts);
+      final analysis = await _scan(
+        raw,
+        pts,
+        overviewMs: action == 'visualize' ? end - start : null,
+      );
       _check(cancellation);
       result.addAll({
         'scan_fps': _scanFps,
@@ -219,7 +226,7 @@ Future<Map<String, dynamic>> readVideoInterval(
       [
         for (final (i, us) in times.indexed)
           {
-            'label': '${us ~/ 1000}ms',
+            'label': frameTimeLabel(us ~/ 1000),
             'timestamp_ms': us ~/ 1000,
             'timestamp_us': us,
             'reason': reasons[i],
@@ -285,18 +292,19 @@ typedef _Analysis = ({
   Map<int, String> selection,
 });
 
-Future<_Analysis> _scan(File file, List<int> pts) =>
-    Isolate.run(() => _analyze(file, pts));
+Future<_Analysis> _scan(File file, List<int> pts, {required int? overviewMs}) =>
+    Isolate.run(() => _analyze(file, pts, overviewMs));
 
-_Analysis _analyze(File file, List<int> pts) {
+_Analysis _analyze(File file, List<int> pts, int? overviewMs) {
   final raw = file.readAsBytesSync();
   if (raw.length != _frameBytes * pts.length) {
     throw const FormatException('Incomplete video scan.');
   }
   Uint8List frame(int i) =>
       Uint8List.sublistView(raw, i * _frameBytes, (i + 1) * _frameBytes);
+  final signatures = List.generate(pts.length, (i) => _Fingerprint(frame(i)));
+  final steps = <_Change>[(global: 0, local: 0, ratio: 0)];
   final changes = <int, _Change>{};
-  final cuts = <int>{};
   final spans = <Map<String, dynamic>>[];
   var stillStart = 0;
   void finishSpan(int i) {
@@ -310,9 +318,7 @@ _Analysis _analyze(File file, List<int> pts) {
 
   for (var i = 1; i < pts.length; i++) {
     var delta = _compare(frame(i - 1), frame(i));
-    if (delta.global > 0.38 && delta.ratio > 0.65) {
-      cuts.add(i);
-    }
+    steps.add(delta);
     // 相邻帧变化很小时，再对照静止段起点，避免漏掉渐变。
     if (i > stillStart + 1 && delta.global <= 0.012 && delta.local <= 0.16) {
       delta = _compare(frame(stillStart), frame(i));
@@ -325,47 +331,65 @@ _Analysis _analyze(File file, List<int> pts) {
   }
   finishSpan(pts.length - 1);
 
-  // 时间邻域去重只作用于普通峰值，切点两侧一并保留。分数相同时优先覆盖空白时段。
-  final selection = <int, String>{
-    0: 'first',
-    if (pts.length > 1) pts.length - 1: 'last',
-  };
+  // 连续运镜也会造成大面积像素错位。用相邻变化的突增或色彩分布突变确认切点。
+  final cuts = <int>{};
+  for (var i = 1; i < steps.length; i++) {
+    final step = steps[i];
+    if (step.global <= 0.38 || step.ratio <= 0.65) {
+      continue;
+    }
+    final neighbor = math.max(
+      steps[i - 1].global,
+      i + 1 < steps.length ? steps[i + 1].global : 0.0,
+    );
+    final color = signatures[i].colorDistance(signatures[i - 1]);
+    if (step.global > neighbor + 0.12 ||
+        (step.global > neighbor && color > 0.2) ||
+        color > 0.5) {
+      cuts.add(i);
+    }
+  }
+  return (
+    cuts: [for (final i in cuts) pts[i] ~/ 1000],
+    spans: spans,
+    peaks: overviewMs == null ? _changePeaks(pts, changes, cuts) : const [],
+    selection: overviewMs == null
+        ? const {}
+        : _selectOverview(pts, signatures, changes, cuts, overviewMs),
+  );
+}
+
+List<Map<String, dynamic>> _changePeaks(
+  List<int> pts,
+  Map<int, _Change> changes,
+  Set<int> cuts,
+) {
   final peaks = <Map<String, dynamic>>[];
   double score(int i) {
     final d = changes[i]!;
     return d.global + d.local * 0.5;
   }
 
-  int distance(int i) =>
-      selection.keys.map((j) => (pts[i] - pts[j]).abs()).reduce(math.min);
-  final pending = changes.keys.toSet();
-  while (pending.isNotEmpty && selection.length < contactSheetMaxFrames) {
-    final candidates = pending.where(cuts.contains).toList();
-    final pool = candidates.isEmpty ? pending : candidates;
-    final highest = pool.map(score).reduce(math.max);
-    final best = pool
-        .where((i) => score(i) >= highest - 0.02)
-        .reduce((a, b) => distance(b) > distance(a) ? b : a);
-    pending.remove(best);
-    final d = changes[best]!;
-    final cut = cuts.contains(best);
-    if (cut) {
-      final extra = [
-        best - 1,
-        best,
-      ].where((i) => !selection.containsKey(i)).length;
-      if (selection.length + extra > contactSheetMaxFrames) {
+  final ranked = changes.keys.toList()
+    ..sort((a, b) {
+      if (cuts.contains(a) != cuts.contains(b)) {
+        return cuts.contains(a) ? -1 : 1;
+      }
+      final order = score(b).compareTo(score(a));
+      return order == 0 ? a.compareTo(b) : order;
+    });
+  final ordinary = <int>[];
+  for (final best in ranked) {
+    if (peaks.length == contactSheetMaxFrames) {
+      break;
+    }
+    if (!cuts.contains(best)) {
+      if (ordinary.any((i) => (pts[i] - pts[best]).abs() < 250000)) {
         continue;
       }
-      selection.putIfAbsent(best - 1, () => 'before_cut');
-      selection.putIfAbsent(best, () => 'after_cut');
-    } else {
-      selection.putIfAbsent(
-        best,
-        () => d.local > 3 * d.global ? 'local_change' : 'motion',
-      );
-      pending.removeWhere((i) => (pts[i] - pts[best]).abs() < 250000);
+      ordinary.add(best);
     }
+    final d = changes[best]!;
     peaks.add({
       'timestamp_ms': pts[best] ~/ 1000,
       'global_change': double.parse(d.global.toStringAsFixed(4)),
@@ -376,10 +400,5 @@ _Analysis _analyze(File file, List<int> pts) {
   peaks.sort(
     (a, b) => (a['timestamp_ms'] as int).compareTo(b['timestamp_ms'] as int),
   );
-  return (
-    cuts: [for (final i in cuts) pts[i] ~/ 1000],
-    spans: spans,
-    peaks: peaks,
-    selection: selection,
-  );
+  return peaks;
 }

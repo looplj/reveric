@@ -402,8 +402,10 @@ void main() {
       final result = await read('visualize');
       final cells = result['cells'] as List;
       final times = cells.map((c) => c['timestamp_ms']).toList();
-      expect(times, containsAllInOrder([0, 1000, 1875, 2000, 2875]));
-      expect(times.length, lessThanOrEqualTo(7));
+      // 两个端点已覆盖黑白场，概览只需另外保留短暂出现的白块。
+      expect(result['scene_cuts_ms'], metrics['scene_cuts_ms']);
+      expect(times, [0, 1000, 2875]);
+      expect(cells.map((c) => c['label']), ['0s', '1s', '2.875s']);
       expect(cells[times.indexOf(1000)]['reason'], 'local_change');
       final image = img.decodeJpg(
         await (await files.resolve(
@@ -411,17 +413,118 @@ void main() {
         )).readAsBytes(),
       )!;
       expect(image.getPixel(50, 55).r, lessThan(10));
-      final white = times.indexOf(2000);
-      final width = (image.width - 8) ~/ 3;
-      final height = (image.height - 4) ~/ 2;
+      final cellWidth = (image.width - 4) ~/ 2;
+      final cellHeight = (image.height - 4) ~/ 2;
+      final boxX = cellWidth + 4 + cellWidth * 116 ~/ 320;
+      final boxY = cellHeight * 116 ~/ 192;
+      expect(image.getPixel(boxX, boxY).r, greaterThan(240));
+      expect(image.getPixel(50, image.height ~/ 2 + 55).r, greaterThan(240));
+    },
+    skip: _binary.isEmpty ? 'Set FFMPEG_TEST_BIN for video analysis.' : false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'overview spaces even hard cuts by interval length and deduplicates repeated scenes',
+    () async {
+      final root = await Directory.systemTemp.createTemp('reveric-overview-');
+      addTearDown(() => root.delete(recursive: true));
+      final runner = _NativeRunner();
+      final files = SessionFiles(root: root.path, novelId: 'work');
+      final source = File('${root.path}/cuts.mp4');
+      await runner.execute(
+        [
+          '-f',
+          'lavfi',
+          '-i',
+          'color=gray:s=160x96:r=8:d=31,'
+              "drawbox=c=red:t=fill:enable='eq(n,16)+eq(n,32)',"
+              "drawbox=c=blue:t=fill:enable='eq(n,17)',"
+              "drawbox=c=yellow:t=fill:enable='eq(n,26)',"
+              "drawbox=c=green:t=fill:enable='eq(n,28)',"
+              "drawbox=c=cyan:t=fill:enable='eq(n,35)'",
+          '-c:v',
+          'libx264',
+          source.path,
+        ],
+        probe: false,
+        cancellation: MediaCancellation(),
+      );
+      Future<Map<String, dynamic>> read(String action, int lengthMs) =>
+          readVideoInterval(runner, files, 'session', source, action, {
+            'start_ms': 1000,
+            'end_ms': 1000 + lengthMs,
+          }, MediaCancellation());
+      final metrics = await read('inspect', 30000);
+      expect(metrics['scene_cuts_ms'], containsAll([2000, 2125, 2250]));
+      for (final (length, gap) in [
+        (5000, 125),
+        (10000, 250),
+        (15000, 375),
+        (30000, 500),
+      ]) {
+        final overview = await read('visualize', length);
+        final times = (overview['cells'] as List)
+            .map((c) => c['timestamp_ms'] as int)
+            .toList();
+        expect(overview['scene_cuts_ms'], metrics['scene_cuts_ms']);
+        expect(times.first, 1000);
+        expect(times.last, 1000 + length - 125);
+        expect(times.where((t) => t == 2000 || t == 4000), hasLength(1));
+        expect(
+          times.where((t) => t == 3250 || t == 3500),
+          hasLength(gap <= 250 ? 2 : 1),
+        );
+        expect(times, contains(4375));
+        for (var i = 1; i < times.length; i++) {
+          expect(times[i] - times[i - 1], greaterThanOrEqualTo(gap));
+        }
+      }
+    },
+    skip: _binary.isEmpty ? 'Set FFMPEG_TEST_BIN for video analysis.' : false,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'continuous panning covers each distinct view without reporting a cut at every step',
+    () async {
+      final root = await Directory.systemTemp.createTemp('reveric-pan-');
+      addTearDown(() => root.delete(recursive: true));
+      final runner = _NativeRunner();
+      final files = SessionFiles(root: root.path, novelId: 'work');
+      final source = File('${root.path}/pan.mp4');
+      // 黑白条纹每帧平移 4 像素，四帧后回到原位。每一步都有大面积像素变化。
+      await runner.execute(
+        [
+          '-f',
+          'lavfi',
+          '-i',
+          'nullsrc=s=160x96:r=8:d=4,'
+              "geq=lum='if(lt(mod(X+4*N,16),8),16,235)':cb=128:cr=128",
+          '-c:v',
+          'libx264',
+          '-crf',
+          '0',
+          source.path,
+        ],
+        probe: false,
+        cancellation: MediaCancellation(),
+      );
+      final overview = await readVideoInterval(
+        runner,
+        files,
+        'session',
+        source,
+        'visualize',
+        {'start_ms': 0, 'end_ms': 4000},
+        MediaCancellation(),
+      );
+      final cells = overview['cells'] as List;
+      expect(overview['scanned_frames'], 32);
+      expect(overview['scene_cuts_ms'], isEmpty);
       expect(
-        image
-            .getPixel(
-              (white % 3) * (width + 4) + 50,
-              (white ~/ 3) * (height + 4) + 55,
-            )
-            .r,
-        greaterThan(240),
+        cells.map((c) => c['timestamp_ms'] % 500),
+        unorderedEquals([0, 125, 250, 375]),
       );
     },
     skip: _binary.isEmpty ? 'Set FFMPEG_TEST_BIN for video analysis.' : false,
@@ -469,6 +572,7 @@ void main() {
       expect(second['has_more'], isFalse);
       expect(second, isNot(contains('next_offset')));
       final cells = [...first['cells'] as List, ...second['cells'] as List];
+      expect(cells.first['label'], '0.133s');
       expect(cells.map((c) => c['timestamp_us']), [
         for (var n = 4; n < 30; n++)
           if (n != 8 && n != 20) (n * 1000000 / 30).round(),
