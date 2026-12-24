@@ -141,13 +141,14 @@ void main() {
         'pid': marker['pid'],
         'session_token': marker['session_token'],
         'native_exit_source': 'none',
-        'native_exit_phase': 'running',
+        'native_exit_phase': 'requested',
         'native_crash': false,
       }),
     );
     final crash = (await sentinel.checkPreviousSession())!;
     expect(crash.classification, 'exit_incomplete');
     expect(crash.toString(), contains('closing_app_database'));
+    expect(crash.toString(), contains('"native_exit_phase":"requested"'));
     await sentinel.markCleanExit();
     expect(await sentinel.checkPreviousSession(), isNull);
   });
@@ -168,6 +169,16 @@ void main() {
         'dump_status': 'failed',
         'dump_error': 5,
         'summary_error': 13,
+        'module': 'flutter_windows.dll',
+        'rva': '0x12345678',
+        'access': 'write',
+        'thread': 'other',
+        'target': 'near_null',
+        'playback': 'playing>releasing',
+        'playback_ms': 100,
+        'prior_phase': 'running',
+        'uptime_ms': 3000,
+        'exception_code': '0xC0000005',
       };
       native.writeAsStringSync(jsonEncode(evidence));
       expect(
@@ -186,6 +197,14 @@ void main() {
       await next.reportPendingSessionCrashes();
       expect(reports.single, contains('classification=confirmed_crash'));
       expect(reports.single, contains('"summary_error":13'));
+      final payload =
+          jsonDecode(reports.single.substring(reports.single.indexOf('{')))
+              as Map;
+      expect(payload['module'], 'flutter_windows.dll');
+      expect(payload['access'], 'write');
+      expect(payload['rva'], '0x12345678');
+      expect(payload['playback'], 'playing>releasing');
+      expect(reports.single.length, lessThanOrEqualTo(500));
     },
   );
 

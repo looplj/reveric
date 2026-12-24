@@ -157,7 +157,7 @@
   "settings.language_section": "Language",
   "settings.privacy_section": "Privacy",
   "settings.anonymous_reporting": "Share anonymous diagnostics",
-  "settings.anonymous_reporting_description": "Share anonymous data to help us improve the product.",
+  "settings.anonymous_reporting_description": "Send diagnostics to help troubleshoot issues. After a Windows crash, a minidump is uploaded automatically and may include fragments of text and file paths from memory.",
   "settings.custom_themes": "Custom themes",
   "settings.custom_themes_load_error": "Could not load custom themes. Please retry.",
   "settings.custom_theme_apply_error": "Could not apply this theme. Please try again.",

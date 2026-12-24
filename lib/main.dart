@@ -353,8 +353,20 @@ Future<void> _initializeCrashReporting() async {
   // marker 与原生 handler 初始化完成后后台串行补报，不能阻塞 runApp。
   unawaited(_reportPendingSessionCrashes(sentinel));
   if (dumpDir != null) {
-    unawaited(crashReporting.reportPendingCrashes(dumpDir));
+    unawaited(_reportNativeCrashes(crashReporting, dumpDir));
   }
+}
+
+Future<void> _reportNativeCrashes(
+  NativeCrashReporting reporting,
+  String dir,
+) async {
+  try {
+    await reporting.reportPendingCrashes(dir);
+  } catch (error, stack) {
+    _log.error('Crash summary scan failed', error: error, stackTrace: stack);
+  }
+  await NativeCrashReporting.uploadPendingDumps(dir);
 }
 
 Future<void> _reportPendingSessionCrashes(CrashSentinel sentinel) async {

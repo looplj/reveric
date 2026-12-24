@@ -6,6 +6,10 @@
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:archive/archive.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:reveric/shared/services/anonymous_file_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:reveric/shared/logger/startup_failure_reporter.dart';
@@ -409,7 +413,7 @@ void main() {
   );
 
   test(
-    'reportPendingCrashes caps reports per launch and marks stale ones',
+    'reportPendingCrashes caps reports per launch and retains unsent summaries',
     () async {
       for (var i = 0; i < NativeCrashReporting.maxReportsPerLaunch + 2; i++) {
         writeSummary(
@@ -428,10 +432,88 @@ void main() {
 
       await reporting.reportPendingCrashes(tempDir.path);
 
-      // 只上报最新的 maxReportsPerLaunch 条，更早的标记为已上报但不发送。
+      // 只上报最新的 maxReportsPerLaunch 条，未确认的文件保留下次发送。
       expect(reports, hasLength(NativeCrashReporting.maxReportsPerLaunch));
       expect(reports.first, contains('pid=2'));
-      expect(reporting.scanPending(tempDir.path), isEmpty);
+      expect(reporting.scanPending(tempDir.path), hasLength(2));
+    },
+  );
+
+  test(
+    'automatic upload zips only the dump and removes it after confirmation',
+    () async {
+      final dump = File(
+        '${tempDir.path}/crash_20261224_154201_pid42_v0.15.0+82.dmp',
+      );
+      final bytes = [...'MDMP'.codeUnits, ...List.filled(48, 0)];
+      await dump.writeAsBytes(bytes);
+      final copy = File('${tempDir.path}/latest.dump');
+      final attachment = await NativeCrashReporting.prepareLatestDump(
+        tempDir.path,
+      );
+      expect(attachment?.path, dump.path);
+      expect(copy.existsSync(), isFalse);
+      final old = await dump.copy(
+        '${tempDir.path}/crash_20261222_154201_pid42.dmp',
+      );
+      final link = Link(
+        '${tempDir.path}/crash_20261224_154201_pid45_v0.15.0.dmp',
+      );
+      if (!Platform.isWindows) {
+        link.createSync(old.path);
+      }
+      var calls = 0;
+      var enabled = false;
+      Future<void> run() => NativeCrashReporting.uploadPendingDumps(
+        tempDir.path,
+        enabled: () async => enabled,
+        service: AnonymousFileService(
+          baseUrl: 'https://example.invalid',
+          createClient: () => MockClient((r) async {
+            calls++;
+            expect(r.headers['X-App-Version'], '0.15.0+82');
+            expect(r.url.path, '/v1/diagnostics');
+            expect(r.headers['Content-Type'], 'application/zip');
+            final dumpEntry = ZipDecoder()
+                .decodeBytes(r.bodyBytes)
+                .files
+                .single;
+            expect(dumpEntry.name, 'minidump.dmp');
+            expect(dumpEntry.content, bytes);
+            if (calls == 1) {
+              return http.Response('', 503);
+            }
+            if (calls == 2) {
+              return http.Response('{}', 201);
+            }
+            if (calls == 4) {
+              await dump.writeAsBytes([...bytes, 1]);
+            }
+            return http.Response(
+              jsonEncode({'upload_id': 'upload-$calls'}),
+              201,
+            );
+          }),
+        ),
+      );
+      await run();
+      expect(calls, 0);
+      enabled = true;
+      await run();
+      await run();
+      expect(dump.existsSync(), true);
+      expect(copy.existsSync(), false);
+      await run();
+      await run();
+      expect(calls, 3);
+      expect(dump.existsSync(), false);
+      expect(old.existsSync(), true);
+      await dump.writeAsBytes(bytes);
+      await copy.writeAsBytes([...bytes.reversed]);
+      await run();
+      expect(calls, 4);
+      expect(await dump.readAsBytes(), [...bytes, 1]);
+      expect(await copy.readAsBytes(), [...bytes.reversed]);
     },
   );
 

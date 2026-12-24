@@ -1,4 +1,4 @@
-// 职责: 将用户主动提交的诊断文件上传到私有诊断后端。
+// 职责: 将诊断文件和 Windows 崩溃转储上传到私有诊断后端。
 // 关联文件:
 //   lib/shared/providers/upload_providers.dart
 //   lib/shared/app_config.dart
@@ -28,6 +28,7 @@ class AnonymousFileService {
     required String namespace,
     required List<int> fileBytes,
     required String contentType,
+    String? crashBuild,
   }) async {
     if (namespace != 'diagnostics' ||
         fileBytes.isEmpty ||
@@ -43,7 +44,7 @@ class AnonymousFileService {
             uri,
             headers: {
               'Content-Type': contentType,
-              'X-App-Version': appVersion,
+              'X-App-Version': crashBuild ?? appVersion,
               'X-Platform': Platform.operatingSystem,
             },
             body: fileBytes,

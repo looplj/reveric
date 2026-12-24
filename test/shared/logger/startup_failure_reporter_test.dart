@@ -375,6 +375,23 @@ void main() {
     expect(message.length, lessThanOrEqualTo(520));
   });
 
+  test('a failed consent read keeps crash evidence retryable', () async {
+    final client = _RecordingClient();
+    final reporter = StartupFailureReporter(
+      httpClient: client,
+      getEnabled: () async => throw StateError('unavailable'),
+    );
+    expect(
+      await reporter.reportWithOutcome(
+        phase: 'native_crash',
+        error: StateError('failed'),
+        stackTrace: StackTrace.empty,
+      ),
+      StartupFailureReportOutcome.retryableFailure,
+    );
+    expect(client.requests, isEmpty);
+  });
+
   test('does not send when anonymous reporting is disabled', () async {
     SharedPreferences.setMockInitialValues({});
     await const AnonymousReportingConsentService().setGranted(false);

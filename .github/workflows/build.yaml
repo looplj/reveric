@@ -372,6 +372,32 @@ jobs:
           retention-days: 1
       - name: Build installer
         run: fastforge release --name release --jobs windows-exe --skip-clean
+      - name: Archive private Windows symbols for crash analysis
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_R2_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TAG_NAME: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          build = Path('build/windows/x64')
+          symbols = build / 'symbols'
+          if not (symbols / 'reveric.pdb').is_file():
+              raise SystemExit('Missing release runner PDB')
+          with ZipFile('windows-symbols.zip', 'w', ZIP_DEFLATED) as archive:
+              for pdb in sorted(symbols.glob('*.pdb')):
+                  archive.write(pdb, pdb.name)
+                  for suffix in ('.exe', '.dll'):
+                      binary = build / 'runner/Release' / pdb.with_suffix(suffix).name
+                      if binary.is_file():
+                          archive.write(binary, binary.name)
+          PY
+          npx --yes wrangler@4.160.1 r2 object put \
+            "reveric-diagnosis/symbols/windows/${TAG_NAME#v}+${GITHUB_RUN_NUMBER}/${GITHUB_RUN_ATTEMPT}.zip" \
+            --file=windows-symbols.zip --content-type=application/zip --remote --force
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}

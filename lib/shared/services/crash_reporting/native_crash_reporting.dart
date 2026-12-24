@@ -7,15 +7,21 @@
 //   lib/shared/services/diagnostics_upload_orchestrator.dart
 // 遵循的 Rules:
 //   .agents/rules/error-handling.md
-import 'dart:io';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
+import '../../app_config.dart';
 import '../../logger/app_logger.dart';
 import '../../logger/startup_failure_reporter.dart';
+import '../anonymous_file_service.dart';
+import '../anonymous_reporting_consent_service.dart';
 import 'crash_sentinel.dart';
 
 final _log = AppLogger.forModule('NativeCrashReporting');
@@ -94,7 +100,7 @@ class NativeCrashReport implements Exception {
 /// 原生侧（windows/runner/crash_handler.cpp）在进程崩溃时把 minidump 与摘要
 /// 写入 `%APPDATA%\<CompanyName>\<ProductName>\crashes`；这里在下次启动时扫描该目录，
 /// 上报未处理过的摘要并把 txt 改名为 `.reported.txt` 防止重复上报。
-/// minidump 文件保留在本地，最近一份另存为 latest.dump，供用户主动上传诊断日志。
+/// 新版转储由匿名上报开关控制，收到服务端上传回执后清理原文件。
 class NativeCrashReporting {
   NativeCrashReporting({CrashReportSink? reportSink})
     : _reportSink = reportSink ?? _defaultReportSink;
@@ -168,7 +174,7 @@ class NativeCrashReporting {
     }
   }
 
-  /// 单次启动最多上报的崩溃数量；更早的标记为已上报但不发送，避免积压刷屏。
+  /// 每次启动限制上传份数，未发送的留待下次启动。
   static const int maxReportsPerLaunch = 5;
 
   static final RegExp _summaryFileName = RegExp(r'^crash_.*\.txt$');
@@ -192,8 +198,7 @@ class NativeCrashReporting {
     ),
   };
 
-  /// 保留历史转储，并以固定文件名提供最近一份非空转储。
-  /// 同时覆盖升级前已经上报过摘要的 .dmp 文件。
+  /// 新版转储直接用原文件作为附件，旧版转储沿用 latest.dump 副本。
   static Future<File?> prepareLatestDump(String crashDumpDir) async {
     final directory = Directory(crashDumpDir);
     if (!await directory.exists()) {
@@ -219,7 +224,9 @@ class NativeCrashReporting {
         modified = stat.modified;
       }
     }
-    if (newest == null || newest.path == latest.path) {
+    if (newest == null ||
+        newest.path == latest.path ||
+        _dumpName.hasMatch(p.basename(newest.path))) {
       return newest;
     }
 
@@ -398,10 +405,6 @@ class NativeCrashReporting {
     final staleCount = pending.length > maxReportsPerLaunch
         ? pending.length - maxReportsPerLaunch
         : 0;
-    for (final summary in pending.sublist(0, staleCount)) {
-      _log.info('Skipping stale native crash report: ${summary.txtPath}');
-      await markReported(summary);
-    }
     for (final summary in pending.sublist(staleCount)) {
       try {
         final report = NativeCrashReport(summary);
@@ -426,6 +429,108 @@ class NativeCrashReporting {
           stackTrace: stackTrace,
         );
       }
+    }
+  }
+
+  // 仅发送新版 runner 生成的文件。旧转储仍由用户主动上传。
+  static final _dumpName = RegExp(
+    r'^crash_[0-9]{8}_[0-9]{6}_pid[0-9]+_v([0-9]+\.[0-9]+\.[0-9]+[\w.+-]*)\.dmp$',
+  );
+
+  // 自动上报只包含转储，文件名与手动诊断包中的 latest.dump 区分。
+  static Future<List<int>> _zipDump(String path, int expectedLength) =>
+      Isolate.run(() {
+        final bytes = File(path).readAsBytesSync();
+        if (bytes.length != expectedLength ||
+            bytes.buffer.asByteData().getUint32(0) != 0x4d444d50) {
+          throw const FormatException('Incomplete minidump');
+        }
+        final archive = Archive()
+          ..addFile(ArchiveFile.bytes('minidump.dmp', bytes));
+        return ZipEncoder().encodeBytes(archive);
+      });
+
+  static Future<void> uploadPendingDumps(
+    String dir, {
+    Future<bool> Function()? enabled,
+    AnonymousFileService? service,
+  }) async {
+    final consent =
+        enabled ?? const AnonymousReportingConsentService().isGranted;
+    final uploader =
+        service ??
+        AnonymousFileService(
+          createClient: http.Client.new,
+          baseUrl: diagnosticsBaseUrl,
+        );
+    try {
+      final directory = Directory(dir);
+      if (!await directory.exists()) {
+        return;
+      }
+      final dumps = await directory
+          .list(followLinks: false)
+          .where(
+            (entry) =>
+                entry is File && _dumpName.hasMatch(p.basename(entry.path)),
+          )
+          .toList();
+      dumps.sort((a, b) => b.path.compareTo(a.path));
+      var attempts = 0;
+      for (final entry in dumps) {
+        if (attempts >= maxReportsPerLaunch || !await consent()) {
+          break;
+        }
+        final file = File(entry.path);
+        try {
+          final before = await file.stat();
+          final length = before.size;
+          if (length < 32 || length > 50 * 1024 * 1024) {
+            _log.warning('Invalid minidump length=$length, retaining file');
+            continue;
+          }
+          final zip = await _zipDump(file.path, length);
+          final version = _dumpName
+              .firstMatch(p.basename(file.path))!
+              .group(1)!;
+          if (!await consent()) {
+            break;
+          }
+          attempts++;
+          final result = await uploader.upload(
+            namespace: 'diagnostics',
+            contentType: 'application/zip',
+            crashBuild: version,
+            fileBytes: zip,
+          );
+          if (!result.success ||
+              result.uploadId == null ||
+              result.uploadId!.isEmpty) {
+            throw const FormatException('Missing minidump upload receipt');
+          }
+          // 只清理本次上传的文件，上传期间被替换或修改的文件留待下次处理。
+          if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          final after = await file.stat();
+          if (after.size == length && after.modified == before.modified) {
+            await file.delete();
+          }
+        } catch (error, stack) {
+          _log.error(
+            'Minidump delivery or cleanup failed, will retry',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
+    } catch (error, stack) {
+      _log.error(
+        'Minidump scan or consent check failed, will retry',
+        error: error,
+        stackTrace: stack,
+      );
     }
   }
 

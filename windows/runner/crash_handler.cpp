@@ -63,16 +63,16 @@ bool OwnsSessionMarker() {
 }
 
 // 独立快照避免在异常处理器中解析/重写 Dart marker；token 防止 PID 复用误关联。
-void WriteNativeState() {
+void WriteNativeState(const char* details = "") {
   if (!OwnsSessionMarker()) {
     return;
   }
   char data[1024] = {};
   const int length = snprintf(data, sizeof(data),
       "{\"pid\":%lu,\"session_token\":\"%s\",\"native_exit_source\":\"%s\","
-      "\"native_exit_phase\":\"%s\",\"native_crash\":%s,\"dump_error\":%lu,\"summary_error\":%lu,\"marker_error\":%lu,\"dump_status\":\"%s\",\"exception_code\":\"0x%08lX\"}",
+      "\"native_exit_phase\":\"%s\",\"native_crash\":%s,\"dump_error\":%lu,\"summary_error\":%lu,\"marker_error\":%lu,\"dump_status\":\"%s\",\"exception_code\":\"0x%08lX\"%s}",
       ::GetCurrentProcessId(), g_session_token.c_str(), g_exit_source.load(), g_exit_phase.load(),
-      g_crash_handled.load() ? "true" : "false", g_dump_error.load(), g_summary_error.load(), g_marker_error.load(), g_dump_status.load(), g_exception_code.load());
+      g_crash_handled.load() ? "true" : "false", g_dump_error.load(), g_summary_error.load(), g_marker_error.load(), g_dump_status.load(), g_exception_code.load(), details);
   if (length <= 0 || static_cast<size_t>(length) >= sizeof(data)) {
     return;
   }
@@ -204,6 +204,51 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
     }
   }
 
+  // Only an ASCII basename is safe to embed in the anonymous marker.
+  char basename[81] = {};
+  const size_t start = module_path.find_last_of(L"\\/") + 1;
+  for (size_t i = 0; i < sizeof(basename) - 1 && start + i < module_path.size(); ++i) {
+    const wchar_t c = module_path[start + i];
+    const bool safe = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                      (c >= L'0' && c <= L'9') || c == L'.' || c == L'-' || c == L'_';
+    basename[i] = safe ? static_cast<char>(c) : '_';
+  }
+  char rva[16] = {};
+  if (module != nullptr) {
+    const auto offset = reinterpret_cast<ULONG_PTR>(exception_address) -
+                        reinterpret_cast<ULONG_PTR>(module);
+    snprintf(rva, sizeof(rva), "0x%08lX", static_cast<DWORD>(offset));
+  }
+  const char* access = nullptr;
+  const char* target = "";
+  if (exception_code == EXCEPTION_ACCESS_VIOLATION &&
+      exception_pointers->ExceptionRecord->NumberParameters >= 2) {
+    const auto* info = exception_pointers->ExceptionRecord->ExceptionInformation;
+    access = info[0] == 0 ? "read" : info[0] == 1 ? "write" :
+             info[0] == 8 ? "execute" : "unknown";
+    target = info[1] == 0 ? "null" : info[1] < 65536 ? "near_null" : "other";
+  }
+  const char* thread = ::GetCurrentThreadId() == g_main_thread_id ? "main" : "other";
+  const auto uptime = ::GetTickCount64() - g_started_ms;
+  const auto playback = g_playback.load();
+  const DWORD playback_ms = ::GetTickCount() - playback.tick;
+  const bool include_playback =
+      playback.current != 0 || (playback.previous != 0 && playback_ms <= 5000);
+  char playback_details[96] = {};
+  if (include_playback) {
+    snprintf(playback_details, sizeof(playback_details),
+             ",\"playback\":\"%s>%s\",\"playback_ms\":%lu",
+             kPlaybackPhases[playback.previous], kPlaybackPhases[playback.current],
+             playback_ms);
+  }
+  char details[512] = {};
+  snprintf(details, sizeof(details),
+           ",\"module\":\"%s\",\"rva\":\"%s\",\"access\":\"%s\",\"target\":\"%s\","
+           "\"thread\":\"%s\",\"uptime_ms\":%llu,\"prior_phase\":\"%s\"%s",
+           basename, rva, access ? access : "", target, thread, uptime, prior_phase,
+           playback_details);
+  WriteNativeState(details);
+
   // 摘要 txt 采用 "key: value" 行格式（UTF-8），由 Dart 侧解析上报。
   const std::wstring txt_path = std::wstring(base_path) + L".txt";
   FILE* txt_file = nullptr;
@@ -223,27 +268,15 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
     fwprintf(txt_file, L"build: %hs\n", FLUTTER_VERSION);
 #endif
     if (module != nullptr) {
-      const auto offset = reinterpret_cast<ULONG_PTR>(exception_address) -
-                          reinterpret_cast<ULONG_PTR>(module);
-      fwprintf(txt_file, L"rva: 0x%08lX\n", static_cast<DWORD>(offset));
+      fwprintf(txt_file, L"rva: %hs\n", rva);
     }
-    if (exception_code == EXCEPTION_ACCESS_VIOLATION &&
-        exception_pointers->ExceptionRecord->NumberParameters >= 2) {
-      const auto* info = exception_pointers->ExceptionRecord->ExceptionInformation;
-      const char* access = info[0] == 0 ? "read" : info[0] == 1 ? "write" :
-                           info[0] == 8 ? "execute" : "unknown";
-      fwprintf(txt_file, L"access: %hs\ntarget: %hs\n", access,
-               info[1] == 0 ? "null" : info[1] < 65536 ? "near_null" : "other");
+    if (access != nullptr) {
+      fwprintf(txt_file, L"access: %hs\ntarget: %hs\n", access, target);
     }
-    fwprintf(txt_file, L"thread: %hs\nuptime_ms: %llu\n",
-             ::GetCurrentThreadId() == g_main_thread_id ? "main" : "other",
-             ::GetTickCount64() - g_started_ms);
+    fwprintf(txt_file, L"thread: %hs\nuptime_ms: %llu\n", thread, uptime);
     fwprintf(txt_file, L"exit_source: %hs\nprior_phase: %hs\n", exit_source,
              prior_phase);
-    const auto playback = g_playback.load();
-    const DWORD playback_ms = ::GetTickCount() - playback.tick;
-    // 释放后的迟到回调也可能崩溃。仅短暂保留明确标为 idle 的关联信息。
-    if (playback.current != 0 || (playback.previous != 0 && playback_ms <= 5000)) {
+    if (include_playback) {
       fwprintf(txt_file, L"playback: %hs>%hs\nplayback_ms: %lu\n",
                kPlaybackPhases[playback.previous], kPlaybackPhases[playback.current],
                playback_ms);
@@ -253,13 +286,15 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
       g_summary_error = static_cast<unsigned long>(errno);
     }
   }
-  WriteNativeState();
   g_dump_status = "writing";
-  WriteNativeState();
-  const std::wstring dump_path = std::wstring(base_path) + L".dmp";
+  WriteNativeState(details);
+  // Only publish the versioned upload candidate after MiniDumpWriteDump succeeds.
+  const std::wstring dump_path =
+      std::wstring(base_path) + L"_v" FLUTTER_VERSION L".dmp";
+  const std::wstring partial_path = std::wstring(base_path) + L".partial";
   bool dump_written = false;
   HANDLE dump_file =
-      ::CreateFileW(dump_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+      ::CreateFileW(partial_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                     FILE_ATTRIBUTE_NORMAL, nullptr);
   if (dump_file != INVALID_HANDLE_VALUE) {
     MINIDUMP_EXCEPTION_INFORMATION exception_info = {};
@@ -277,15 +312,16 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
       g_dump_error = ::GetLastError();
     }
     ::CloseHandle(dump_file);
-  }
-  if (dump_file == INVALID_HANDLE_VALUE) {
+    if (!dump_written) {
+      ::DeleteFileW(partial_path.c_str());
+    } else if (!::MoveFileW(partial_path.c_str(), dump_path.c_str())) {
+      g_dump_error = ::GetLastError();
+      dump_written = false;
+    }
+  } else {
     g_dump_error = ::GetLastError();
   }
   g_dump_status = dump_written ? "written" : "failed";
-  if (!dump_written) {
-    // 避免留下 0 字节 dump 干扰 Dart 侧扫描。
-    ::DeleteFileW(dump_path.c_str());
-  }
 
   if (txt_file != nullptr) {
     fwprintf(txt_file, L"dump_file: %ls\n", dump_written ? dump_path.c_str() : L"");
@@ -294,7 +330,7 @@ void WriteCrashReport(EXCEPTION_POINTERS* exception_pointers,
       g_summary_error = static_cast<unsigned long>(errno);
     }
   }
-  WriteNativeState();
+  WriteNativeState(details);
 }
 
 LONG WINAPI RevericUnhandledExceptionFilter(

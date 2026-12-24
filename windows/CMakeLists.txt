@@ -39,6 +39,17 @@ add_definitions(-DUNICODE -D_UNICODE)
 # of modifying this function.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
+  # Keep linker symbols outside runner/Release so the installer never includes PDBs.
+  if(MSVC)
+    target_compile_options(${TARGET} PRIVATE "$<$<CONFIG:Release>:/Zi>")
+    get_target_property(target_type ${TARGET} TYPE)
+    if(target_type STREQUAL "EXECUTABLE" OR target_type STREQUAL "SHARED_LIBRARY")
+      set_target_properties(${TARGET} PROPERTIES
+        PDB_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/symbols")
+      target_link_options(${TARGET} PRIVATE
+        "$<$<CONFIG:Release>:/DEBUG:FULL;/OPT:REF;/OPT:ICF;/INCREMENTAL:NO>")
+    endif()
+  endif()
   target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")
   target_compile_options(${TARGET} PRIVATE /EHsc)
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")

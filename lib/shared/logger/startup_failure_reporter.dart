@@ -142,14 +142,14 @@ class StartupFailureReporter {
     required Object error,
     required StackTrace stackTrace,
   }) async {
-    if (!await _getEnabled()) {
-      if (_log.isDebugEnabled) {
-        _log.debug('skipped: reporting disabled phase=$phase');
-      }
-      return StartupFailureReportOutcome.skipped;
-    }
-
     try {
+      if (!await _getEnabled()) {
+        if (_log.isDebugEnabled) {
+          _log.debug('skipped: reporting disabled phase=$phase');
+        }
+        return StartupFailureReportOutcome.skipped;
+      }
+
       final baseUrl = _getBaseUrl().trim();
       if (baseUrl.isEmpty) {
         _log.warning('failed: empty base URL phase=$phase');
@@ -229,12 +229,8 @@ class StartupFailureReporter {
     if (startupFailureReportingUrl.isEmpty) {
       return false;
     }
-    try {
-      return await const AnonymousReportingConsentService().isGranted();
-    } catch (error) {
-      _log.warning('consent unavailable; skip reporting error=$error');
-      return false;
-    }
+    // A failed read is retryable and must never be treated as consent.
+    return const AnonymousReportingConsentService().isGranted();
   }
 
   String _errorCodeFor(String phase) {

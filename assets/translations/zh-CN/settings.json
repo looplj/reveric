@@ -157,7 +157,7 @@
   "settings.language_section": "语言",
   "settings.privacy_section": "隐私",
   "settings.anonymous_reporting": "发送匿名诊断数据",
-  "settings.anonymous_reporting_description": "上报匿名数据，帮助我们改善产品。",
+  "settings.anonymous_reporting_description": "发送诊断数据帮助排查问题。Windows 崩溃后会自动上传小型转储，可能包含内存中的部分文本和文件路径。",
   "settings.custom_themes": "自定义主题",
   "settings.custom_themes_load_error": "自定义主题加载失败，请重试。",
   "settings.custom_theme_apply_error": "主题切换失败，请重试。",

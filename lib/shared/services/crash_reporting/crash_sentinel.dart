@@ -66,17 +66,28 @@ class PreviousSessionCrash implements Exception {
   String toString() {
     final data = diagnostic;
     final nativePhase = data['native_exit_phase'];
-    final phase = switch (nativePhase) {
-      null || 'running' => data['exit_phase'],
-      // Native crash capture replaces its phase with crash_handler.
-      'crash_handler' => data['exit_phase'] ?? nativePhase,
-      _ => nativePhase,
-    };
+    final phase = data['exit_phase'];
+    final confirmed = data['native_crash'] == true;
     final summary = {
       'pid': data['pid'],
       'exit_source': data['exit_source'] ?? data['native_exit_source'],
-      'exit_phase': phase,
-      if (data['native_crash'] == true) 'native_crash': true,
+      'exit_phase': phase ?? nativePhase,
+      if (nativePhase != null && nativePhase != phase)
+        'native_exit_phase': nativePhase,
+      if (confirmed) 'native_crash': true,
+      if (confirmed)
+        for (final key in [
+          'module',
+          'rva',
+          'access',
+          'target',
+          'thread',
+          'playback',
+          'prior_phase',
+          'uptime_ms',
+          'playback_ms',
+        ])
+          if (data[key] != null && data[key] != '') key: data[key],
       for (final key in [
         'exception_code',
         'dump_status',
@@ -88,10 +99,39 @@ class PreviousSessionCrash implements Exception {
         'app_version',
         'preserved_from',
       ])
-        if (data.containsKey(key)) key: data[key],
+        if (data.containsKey(key) &&
+            (!confirmed ||
+                (data[key] != 0 &&
+                    key != 'preserved_from' &&
+                    key != 'native_handler_configured')))
+          key: data[key],
     };
-    return 'PreviousSessionCrash(classification=$classification, origin=${origin.traceName}): '
-        '${data.isEmpty ? markerContent : jsonEncode(summary)}';
+    final prefix =
+        'PreviousSessionCrash(classification=$classification, origin=${origin.traceName}): ';
+    if (data.isEmpty) {
+      return '$prefix$markerContent';
+    }
+    // Keep the JSON intact when the 500-character transport budget is tight.
+    const envelope = 'phase=previous_session_crashed error=';
+    final budget = 500 - envelope.length;
+    final full = '$prefix${jsonEncode(summary)}';
+    if (full.length <= budget) {
+      return full;
+    }
+    final compact = 'classification=$classification ';
+    for (final optional in [
+      'playback_ms',
+      'uptime_ms',
+      'prior_phase',
+      'native_crash',
+      'preserved_from',
+    ]) {
+      if (compact.length + jsonEncode(summary).length <= budget) {
+        break;
+      }
+      summary.remove(optional);
+    }
+    return '$compact${jsonEncode(summary)}';
   }
 }
 
@@ -259,7 +299,7 @@ class CrashSentinel {
       final outcome = await _reportSink(
         phase: 'previous_session_crashed',
         error: crash,
-        stackTrace: StackTrace.current,
+        stackTrace: StackTrace.empty,
       );
       return outcome != StartupFailureReportOutcome.retryableFailure;
     } catch (error, stackTrace) {
