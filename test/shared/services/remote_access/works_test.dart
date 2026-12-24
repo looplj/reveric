@@ -19,6 +19,7 @@ import 'package:reveric/shared/database/novel_content_database.dart';
 import 'package:reveric/shared/entity_graph/providers.dart';
 import 'package:reveric/shared/models/content_kind.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
+import 'package:reveric/shared/models/production/library_asset.dart';
 import 'package:reveric/shared/providers/map_studio_providers.dart';
 import 'package:reveric/shared/services/map_image_store.dart';
 import 'package:reveric/shared/models/screenplay_element.dart';
@@ -41,6 +42,7 @@ import 'package:reveric/shared/services/novel_write.dart';
 import 'package:reveric/shared/services/remote_access/client.dart';
 import 'package:reveric/shared/services/remote_access/host.dart';
 import 'package:reveric/shared/services/remote_access/pairing.dart';
+import 'package:reveric/shared/services/remote_access/playback.dart';
 import 'package:reveric/shared/services/remote_access/rpc.dart';
 import 'package:reveric/shared/services/remote_access/works.dart';
 import 'package:reveric/shared/services/screenplay_service.dart';
@@ -63,6 +65,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer phone;
   late ProviderContainer desktop;
+  late RemoteRouter router;
   late AppDatabase db;
   late Directory root;
   setUp(() async {
@@ -83,7 +86,7 @@ void main() {
       overrides: [appDatabaseProvider.overrideWithValue(db)],
     );
     addTearDown(desktop.dispose);
-    final router = RemoteRouter();
+    router = RemoteRouter();
     registerWorkRoutes(router, desktop);
     final host = RemoteHost(
       router: router,
@@ -473,6 +476,159 @@ void main() {
         ),
         isNull,
       );
+    },
+  );
+
+  test(
+    'remote video seeks via loopback, reads split ranges and closes with the preview',
+    () async {
+      const work = (source: _source, workId: 'story');
+      const path = 'file_workspaces/story/videos/demo.mp4';
+      final original = File(p.join(root.path, path));
+      await original.parent.create(recursive: true);
+      const size = 900000;
+      final bytes = Uint8List.fromList(
+        List.generate(size, (index) => index % 251),
+      );
+      await original.writeAsBytes(bytes);
+      await db.assetDao.insertAsset(
+        AssetsCompanion.insert(
+          id: 'film',
+          type: 'video',
+          purpose: 'upload',
+          novelId: const Value('story'),
+          path: const Value(path),
+          name: const Value('Movie'),
+          inLibrary: const Value(true),
+          content: const Value(
+            VideoAssetContent(
+              mimeType: 'video/mp4',
+              width: 1280,
+              height: 720,
+              durationMs: 4200,
+            ),
+          ),
+        ),
+      );
+      await db.assetDao.insertAsset(
+        AssetsCompanion.insert(
+          id: 'music',
+          type: 'audio',
+          purpose: 'upload',
+          path: const Value('file_workspaces/shared/audio/music.wav'),
+          content: const Value(AudioAssetContent(mimeType: 'audio/wav')),
+        ),
+      );
+      final queries = phone.read(assetQueriesProvider(_source));
+      const filter = AssetQueryFilter(
+        novelId: 'story',
+        includeShared: true,
+        type: 'video',
+      );
+      final items = await queries.watchPage(_source, filter, limit: 10).first;
+      expect(await queries.watchCount(_source, filter).first, 1);
+      expect(await queries.watchLibraryWorkTypes(_source).first, {
+        'story': {'video'},
+      });
+      final available = await phone.readFuture(
+        mediaAssetsProvider(work).future,
+      );
+      expect(available.map((a) => a.id), unorderedEquals(['film', 'music']));
+      final film = items.single;
+      expect(film.fileName, isNull);
+      expect(film.type, 'video');
+      expect((film.content as VideoAssetContent).width, 1280);
+      final provider = remotePlaybackUriProvider((
+        work: work,
+        resource: film.resource,
+      ));
+      final lease = phone.listen(provider, (_, _) {});
+      final uri = await phone.read(provider.future);
+      expect(uri.host, '127.0.0.1');
+      final http = HttpOverrides.runWithHttpOverrides(
+        () => HttpClient(),
+        _Loopback(),
+      );
+      addTearDown(() => http.close(force: true));
+      final head = await (await http.headUrl(uri)).close();
+      expect(head.statusCode, 200);
+      expect(head.contentLength, size);
+      expect(head.headers.contentType?.mimeType, 'video/mp4');
+      await head.drain<void>();
+      for (final (range, start, end) in [
+        ('0-1', 0, 2),
+        ('7000-650000', 7000, 650001),
+        ('-7', size - 7, size),
+        ('899980-', size - 20, size),
+      ]) {
+        final request = await http.getUrl(uri);
+        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$range');
+        final response = await request.close();
+        expect(response.statusCode, 206);
+        expect(
+          response.headers.value(HttpHeaders.contentRangeHeader),
+          'bytes $start-${end - 1}/$size',
+        );
+        final body = await response.toList();
+        expect(
+          body.expand((chunk) => chunk),
+          orderedEquals(bytes.sublist(start, end)),
+        );
+      }
+      final invalid = await http.getUrl(uri);
+      invalid.headers.set(HttpHeaders.rangeHeader, 'bytes=$size-');
+      final rejected = await invalid.close();
+      expect(rejected.statusCode, 416);
+      expect(
+        rejected.headers.value(HttpHeaders.contentRangeHeader),
+        'bytes */$size',
+      );
+      await rejected.drain<void>();
+      lease.close();
+      await phone.pump();
+      await expectLater(
+        Socket.connect(uri.host, uri.port),
+        throwsA(isA<SocketException>()),
+      );
+    },
+  );
+
+  test(
+    'playback sends 502 before the first chunk and aborts an interrupted stream',
+    () async {
+      final file = File(p.join(root.path, 'track.mp4'));
+      await file.writeAsBytes(Uint8List(900000));
+      var failAt = 0;
+      registerPlayback(router, 'interrupted.track', (args) async {
+        final offset = args['offset'] as int?;
+        if (offset != null && offset >= failAt) {
+          throw StateError('media.incomplete_read');
+        }
+        return (file: file, mime: 'video/mp4');
+      });
+      final proxy = await RemoteMediaProxy.open(
+        phone.read(remoteClientProvider(_source)),
+        'interrupted.track',
+        {},
+      );
+      addTearDown(proxy.close);
+      final http = HttpOverrides.runWithHttpOverrides(
+        () => HttpClient(),
+        _Loopback(),
+      );
+      addTearDown(() => http.close(force: true));
+      final request = await http.getUrl(proxy.uri);
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-99');
+      final rejected = await request.close();
+      expect(rejected.statusCode, HttpStatus.badGateway);
+      expect(rejected.headers.value(HttpHeaders.contentRangeHeader), isNull);
+      expect(rejected.contentLength, 0);
+      await rejected.drain<void>();
+
+      failAt = 1;
+      final started = await (await http.getUrl(proxy.uri)).close();
+      expect(started.statusCode, HttpStatus.ok);
+      await expectLater(started.drain<void>(), throwsA(isA<IOException>()));
     },
   );
 

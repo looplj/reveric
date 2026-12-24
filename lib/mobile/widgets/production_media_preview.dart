@@ -30,6 +30,7 @@ import '../../shared/logger/app_logger.dart';
 import '../../shared/models/work_ref.dart';
 import '../../shared/providers/asset_resources.dart';
 import '../../shared/providers/production_media.dart';
+import '../../shared/providers/workspace_capabilities.dart';
 import '../../shared/theme/theme.dart';
 import '../../shared/widgets/production/asset_thumbnail.dart';
 import '../services/share_production_media.dart';
@@ -43,46 +44,51 @@ class MobileAssetPreviewPage extends ConsumerWidget {
     super.key,
     required this.asset,
     required this.work,
+    this.startAt = Duration.zero,
   });
 
   final AssetRef asset;
   final WorkRef work;
+  final Duration startAt;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final preview = ref.watch(assetPreviewProvider((asset: asset, work: work)));
+    Widget loading() =>
+        const Scaffold(body: Center(child: CircularProgressIndicator()));
+    Widget unavailable() => Scaffold(
+      backgroundColor: RevericTheme.colorsOf(context).canvas,
+      body: Center(
+        child: RevericPlaceholder.error(
+          title: context.t(LocaleKeys.productionMediaUnavailable),
+          action: RevericIconButton(
+            icon: RevericIcons.arrow_back,
+            tooltip: context.t(LocaleKeys.commonBack),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ),
+      ),
+    );
+    final preview = ref.watch(
+      playableAssetProvider((asset: asset, work: work)),
+    );
+    final canExport = ref.watch(
+      workspaceCapabilitiesProvider(work.source).select((v) => v.canExport),
+    );
     return preview.when(
       data: (value) {
         final asset = value.asset;
         return MobileProductionMediaPage(
-          key: ObjectKey(value.media.handle),
+          key: ValueKey(value.media?.handle ?? asset.resource),
           media: value.media,
-          source: (
-            path: value.media.file.path,
-            type: asset.type,
-            startAt: Duration.zero,
-          ),
-          shareFile: asset.mimeType == null
+          source: (path: value.path, type: asset.type, startAt: startAt),
+          shareFile: !canExport || asset.mimeType == null
               ? null
               : (name: asset.name, mimeType: asset.mimeType!),
           autoplay: asset.type == 'video',
         );
       },
-      loading: () =>
-          const Scaffold(body: Center(child: CircularProgressIndicator())),
-      error: (_, _) => Scaffold(
-        backgroundColor: RevericTheme.colorsOf(context).canvas,
-        body: Center(
-          child: RevericPlaceholder.error(
-            title: context.t(LocaleKeys.productionMediaUnavailable),
-            action: RevericIconButton(
-              icon: RevericIcons.arrow_back,
-              tooltip: context.t(LocaleKeys.commonBack),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ),
-        ),
-      ),
+      loading: loading,
+      error: (_, _) => unavailable(),
     );
   }
 }

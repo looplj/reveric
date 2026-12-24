@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:reveric/desktop/features/production/platform.dart';
 import 'package:reveric/mobile/features/production/platform.dart';
+import 'package:reveric/mobile/features/production/asset_library_page.dart';
 import 'package:reveric/shared/database/app_database.dart';
 import 'package:reveric/shared/models/production/asset_content.dart';
 import 'package:reveric/shared/models/production/media.dart';
@@ -139,6 +140,61 @@ void main() {
       next.close();
       await container.pump();
       expect(resources.released, [old, current]);
+    },
+  );
+
+  testWidgets(
+    'remote library filters by media type and only opens audio on tap',
+    (tester) async {
+      const source = (sourceId: 'computer');
+      const work = (source: source, workId: 'work');
+      final db = AppDatabase.forTest(NativeDatabase.memory());
+      addTearDown(db.close);
+      await _insertAudio(db);
+      final queries = LocalAssetQueries(db, source: source);
+      final sound = libraryAssetFromRow(
+        (await db.assetDao.getAsset('sound'))!,
+        source,
+      );
+      final playback = _Playback();
+      addTearDown(playback.dispose);
+      final resources = _TrackedResources();
+      const url = 'http://127.0.0.1:9123/sound';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playbackServiceProvider.overrideWithValue(playback),
+            assetQueriesProvider(source).overrideWithValue(queries),
+            assetResourcesProvider(source).overrideWithValue(resources),
+            remotePlaybackUriProvider((
+              resource: sound.resource,
+              work: work,
+            )).overrideWith((_) async => Uri.parse(url)),
+          ],
+          child: directorTestApp(
+            const MobileAssetLibraryPage(work: work),
+            platform: TargetPlatform.android,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sound'), findsOneWidget);
+      expect(resources.opened, isEmpty);
+      expect(playback.paths, isEmpty);
+      await tester.tap(find.text('Videos'));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching media'), findsOneWidget);
+      await tester.tap(find.text('Audio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sound'));
+      await tester.pumpAndSettle();
+      expect(playback.paths, [url]);
+      expect(resources.opened, isEmpty);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(playback.active.value, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     },
   );
 

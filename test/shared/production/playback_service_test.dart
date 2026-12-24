@@ -49,6 +49,14 @@ void main() {
     addTearDown(() => VideoPlayerPlatform.instance = original);
   });
 
+  test('local range proxy is opened as network playback', () async {
+    const proxy = 'http://127.0.0.1:9123/media';
+    await service.open(owner: 'remote', path: proxy);
+    expect(service.player.dataSource, proxy);
+    expect(service.player.dataSourceType, DataSourceType.network);
+    await service.dispose();
+  });
+
   test('opening B waits for the native release of A', () async {
     await service.open(owner: 'A', path: path);
     final gate = platform.releaseGate = Completer<void>();

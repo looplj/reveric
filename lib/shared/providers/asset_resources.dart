@@ -32,6 +32,22 @@ final assetResourcesProvider = Provider.autoDispose
       return LocalAssetResources(ref.watch(mediaLibraryServiceProvider));
     }, dependencies: const []);
 
+/// 仅在预览音视频时打开回环地址。退出页面后即使 stat 迟到，也要释放刚绑定的端口。
+final remotePlaybackUriProvider = FutureProvider.autoDispose
+    .family<Uri, ({WorkRef work, AssetResourceRef resource})>((ref, key) async {
+      final proxy = await openAssetPlayback(
+        ref.watch(remoteClientProvider(key.work.source)),
+        key.resource,
+        key.work,
+      );
+      if (!ref.mounted) {
+        await proxy.close();
+        throw const MediaException(MediaFailure.cancelled);
+      }
+      ref.onDispose(() => unawaited(proxy.close()));
+      return proxy.uri;
+    }, retry: (_, _) => null);
+
 typedef AssetFile = ({
   File file,
   AssetResourceRef resource,
@@ -104,35 +120,73 @@ final assetThumbnailProvider = Provider.autoDispose
     );
 
 /// 作品预览只能读取当前作品和共享素材，素材库全局预览不限制作品。
+AsyncValue<T> _preview<T>(
+  Ref ref,
+  ({AssetRef asset, WorkRef? work}) key,
+  AsyncValue<T> Function(LibraryAsset) open,
+) {
+  final current = ref.watch(libraryAssetProvider(key.asset));
+  if (current.hasError) {
+    return AsyncError(current.error!, current.stackTrace!);
+  }
+  if (!current.hasValue) {
+    return const AsyncLoading();
+  }
+  final asset = current.value;
+  final work = key.work;
+  if (asset == null ||
+      asset.ref != key.asset ||
+      (work != null && !asset.visibleIn(work))) {
+    return AsyncError(
+      const MediaException(MediaFailure.invalid_media),
+      StackTrace.current,
+    );
+  }
+  return open(asset);
+}
+
 final assetPreviewProvider = Provider.autoDispose
-    .family<AsyncValue<AssetPreview>, ({AssetRef asset, WorkRef? work})>((
-      ref,
-      key,
-    ) {
-      final current = ref.watch(libraryAssetProvider(key.asset));
-      if (current.hasError) {
-        return AsyncError(current.error!, current.stackTrace!);
-      }
-      if (!current.hasValue) {
-        return const AsyncLoading();
-      }
-      final asset = current.requireValue;
-      final work = key.work;
-      if (asset == null ||
-          asset.ref != key.asset ||
-          (work != null && !asset.visibleIn(work))) {
-        return AsyncError(
-          const MediaException(MediaFailure.invalid_media),
-          StackTrace.current,
-        );
-      }
-      return ref
-          .watch(
-            _readProvider((
-              resource: asset.resource,
-              work: work,
-              thumbnail: false,
-            )),
-          )
-          .whenData((media) => (asset: asset, media: media));
-    }, dependencies: [libraryAssetProvider, _readProvider]);
+    .family<AsyncValue<AssetPreview>, ({AssetRef asset, WorkRef? work})>(
+      (ref, key) => _preview(
+        ref,
+        key,
+        (asset) => ref
+            .watch(
+              _readProvider((
+                resource: asset.resource,
+                work: key.work,
+                thumbnail: false,
+              )),
+            )
+            .whenData((media) => (asset: asset, media: media)),
+      ),
+      dependencies: [libraryAssetProvider, _readProvider],
+    );
+
+/// 播放器统一接收可打开的地址，文件资源随预览持有，流媒体随订阅释放。
+typedef PlayableAsset = ({LibraryAsset asset, String path, AssetFile? media});
+
+final playableAssetProvider = Provider.autoDispose
+    .family<AsyncValue<PlayableAsset>, ({AssetRef asset, WorkRef work})>(
+      (ref, key) => _preview<PlayableAsset>(ref, key, (asset) {
+        final request = (work: key.work, resource: asset.resource);
+        if (asset.ref.source != localSource &&
+            (asset.type == 'video' || asset.type == 'audio')) {
+          return ref
+              .watch(remotePlaybackUriProvider(request))
+              .whenData(
+                (uri) => (asset: asset, path: uri.toString(), media: null),
+              );
+        }
+        return ref
+            .watch(workAssetFileProvider(request))
+            .whenData(
+              (file) => (asset: asset, path: file.file.path, media: file),
+            );
+      }),
+      dependencies: [
+        libraryAssetProvider,
+        workAssetFileProvider,
+        remotePlaybackUriProvider,
+      ],
+    );

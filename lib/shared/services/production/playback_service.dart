@@ -162,8 +162,12 @@ class PlaybackService {
       if (generation != _generation) {
         return;
       }
-      final file = File(path);
-      if (!await file.exists()) {
+      // 远端媒体由本机代理按播放器的 Range 请求供给，普通路径仍只走文件播放器。
+      final proxy = path.startsWith('http://127.0.0.1:')
+          ? Uri.parse(path)
+          : null;
+      final file = proxy?.host == '127.0.0.1' ? null : File(path);
+      if (file != null && !await file.exists()) {
         final error = FileSystemException('Media file is missing');
         _reportFailure(PlaybackPhase.opening, error, StackTrace.current);
         throw error;
@@ -175,7 +179,9 @@ class PlaybackService {
         await _run(PlaybackPhase.opening, () async {
           await _initializeRuntime();
           if (generation == _generation) {
-            final next = VideoPlayerController.file(file);
+            final next = file == null
+                ? VideoPlayerController.networkUrl(proxy!)
+                : VideoPlayerController.file(file);
             _player = next;
             await next.initialize();
             if (next.value.hasError) {

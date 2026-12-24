@@ -35,6 +35,18 @@ class AssetLibraryThumbnail extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = RevericTheme.colorsOf(context);
+    if (asset.type == 'audio') {
+      return ColoredBox(
+        color: colors.surfaceDim,
+        child: Center(
+          child: RevericIcon(
+            RevericIcons.waveform,
+            size: 26,
+            color: colors.textMuted,
+          ),
+        ),
+      );
+    }
     final video = asset.type == 'video';
     final placeholder = ColoredBox(
       color: colors.surfaceDim,
@@ -75,18 +87,6 @@ class AssetLibraryThumbnail extends ConsumerWidget {
     final file = result.value;
     if (file == null) {
       return placeholder;
-    }
-    if (asset.type == 'audio') {
-      return ColoredBox(
-        color: colors.surfaceDim,
-        child: Center(
-          child: RevericIcon(
-            RevericIcons.waveform,
-            size: 26,
-            color: colors.textMuted,
-          ),
-        ),
-      );
     }
     return ProductionCoverFileImage(
       key: ValueKey(asset.resource),
