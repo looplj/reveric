@@ -1970,7 +1970,10 @@ class NovelContentDatabase extends _$NovelContentDatabase {
 }
 
 QueryExecutor _openConnection(String filePath) {
-  return NativeDatabase.createInBackground(File(filePath));
+  return NativeDatabase.createInBackground(
+    File(filePath),
+    setup: (db) => db.execute('PRAGMA busy_timeout = 3000'),
+  );
 }
 
 class _CachedNovelContentDatabase {
