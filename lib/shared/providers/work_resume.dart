@@ -25,28 +25,28 @@ final lastWrittenPreviewProvider = _chapterPreview(lastWritten: true);
 
 StreamProviderFamily<ChapterResume?, WorkRef> _chapterPreview({
   required bool lastWritten,
-}) => StreamProvider.autoDispose.family<ChapterResume?, WorkRef>((
-  ref,
-  work,
-) async* {
+}) => StreamProvider.autoDispose.family<ChapterResume?, WorkRef>((ref, work) {
   if (work.source != localSource) {
-    yield* watchRemoteReading(ref, work, remoteChapterResume, {
+    return watchRemoteReading(ref, work, remoteChapterResume, {
       if (lastWritten) 'lastWritten': true,
     });
-    return;
   }
   final provider = lastWritten
       ? lastWrittenChapterProvider
       : lastEditedChapterProvider;
-  final chapter = await ref.watch(provider(work).future);
-  yield chapter == null
-      ? null
-      : (
-          id: chapter.id,
-          number: chapter.chapterNum,
-          title: chapter.title,
-          excerpt: extractLastWrittenSentence(chapter.content),
-        );
+  return ref
+      .watch(provider(work).future)
+      .asStream()
+      .map(
+        (chapter) => chapter == null
+            ? null
+            : (
+                id: chapter.id,
+                number: chapter.chapterNum,
+                title: chapter.title,
+                excerpt: extractLastWrittenSentence(chapter.content),
+              ),
+      );
 });
 
 final screenplayResumeProvider = StreamProvider.autoDispose

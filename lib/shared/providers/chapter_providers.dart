@@ -45,51 +45,54 @@ final chapterCommandsProvider = FutureProvider.autoDispose
     });
 
 final chapterTreeProvider = StreamProvider.autoDispose
-    .family<List<Chapter>, WorkRef>((ref, work) async* {
+    .family<List<Chapter>, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteChapterTree);
-        return;
+        return watchRemoteReading(ref, work, remoteChapterTree);
       }
-      final queries = await ref.watch(chapterQueriesProvider(work).future);
-      yield* queries.watchChapterTree(work);
+      return ref
+          .watch(chapterQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchChapterTree(work));
     });
 
 final chapterByIdProvider = StreamProvider.autoDispose
-    .family<Chapter?, ChapterRef>((ref, target) async* {
+    .family<Chapter?, ChapterRef>((ref, target) {
       if (target.work.source != localSource) {
-        yield* watchRemoteReading(ref, target.work, remoteChapter, {
+        return watchRemoteReading(ref, target.work, remoteChapter, {
           'chapterId': target.chapterId,
         });
-        return;
       }
-      final queries = await ref.watch(
-        chapterQueriesProvider(target.work).future,
-      );
-      yield* queries.watchChapterById(target);
+      return ref
+          .watch(chapterQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchChapterById(target));
     });
 
 final chapterContentByIdProvider = StreamProvider.autoDispose
-    .family<Chapter?, ChapterRef>((ref, target) async* {
+    .family<Chapter?, ChapterRef>((ref, target) {
       if (target.work.source != localSource) {
-        yield* watchRemoteReading(ref, target.work, remoteChapterBody, {
+        return watchRemoteReading(ref, target.work, remoteChapterBody, {
           'chapterId': target.chapterId,
         });
-        return;
       }
-      final queries = await ref.watch(
-        chapterQueriesProvider(target.work).future,
-      );
-      yield* queries.watchChapterContentById(target);
+      return ref
+          .watch(chapterQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchChapterContentById(target));
     });
 
 final lastWrittenChapterProvider = StreamProvider.autoDispose
-    .family<Chapter?, WorkRef>((ref, work) async* {
-      final queries = await ref.watch(chapterQueriesProvider(work).future);
-      yield* queries.watchLastWrittenChapter(work);
+    .family<Chapter?, WorkRef>((ref, work) {
+      return ref
+          .watch(chapterQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchLastWrittenChapter(work));
     });
 
 final lastEditedChapterProvider = StreamProvider.autoDispose
-    .family<Chapter?, WorkRef>((ref, work) async* {
-      final queries = await ref.watch(chapterQueriesProvider(work).future);
-      yield* queries.watchLastEditedChapter(work);
+    .family<Chapter?, WorkRef>((ref, work) {
+      return ref
+          .watch(chapterQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchLastEditedChapter(work));
     });

@@ -45,26 +45,30 @@ final outlineCommandsProvider = FutureProvider.autoDispose
     });
 
 final outlinesProvider = StreamProvider.autoDispose
-    .family<List<OutlineDraft>, WorkRef>((ref, work) async* {
+    .family<List<OutlineDraft>, WorkRef>((ref, work) {
       if (work.source != localSource) {
-        yield* watchRemoteReading(ref, work, remoteOutlines);
-        return;
+        return watchRemoteReading(ref, work, remoteOutlines);
       }
-      final queries = await ref.watch(outlineQueriesProvider(work).future);
-      yield* queries.watchAll(work);
+      return ref
+          .watch(outlineQueriesProvider(work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watchAll(work));
     });
 
 final outlineProvider = StreamProvider.autoDispose
-    .family<OutlineDraft?, OutlineRef>((ref, target) async* {
+    .family<OutlineDraft?, OutlineRef>((ref, target) {
       if (target.work.source != localSource) {
-        final drafts = await ref.watch(outlinesProvider(target.work).future);
-        yield drafts
-            .where((d) => d.documentId == target.documentId)
-            .firstOrNull;
-        return;
+        return ref
+            .watch(outlinesProvider(target.work).future)
+            .asStream()
+            .map(
+              (drafts) => drafts
+                  .where((d) => d.documentId == target.documentId)
+                  .firstOrNull,
+            );
       }
-      final queries = await ref.watch(
-        outlineQueriesProvider(target.work).future,
-      );
-      yield* queries.watch(target);
+      return ref
+          .watch(outlineQueriesProvider(target.work).future)
+          .asStream()
+          .asyncExpand((queries) => queries.watch(target));
     });
